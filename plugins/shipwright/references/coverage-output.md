@@ -156,3 +156,15 @@ path.
   in the result's `deadEntries` array (for example `excludePrefixes:
   vendor/`). The field is omitted when every entry matched. Dead entries are
   reported, not fatal; remove them.
+
+## Drop guard
+
+The reader compares each artifact with the previous default-branch artifact
+(the newest one older than the first selected; it is read only as a baseline,
+never recorded). When measured file count (lcov only) or total lines fall by
+more than `DROP_THRESHOLD_FILES_PCT` / `DROP_THRESHOLD_LINES_PCT` (10% each,
+in `coverage-summary.ts`) in one step, the result carries a `dropWarning`
+string. `measuredFiles` is the distinct non-excluded file count. Both fields
+are omitted for a first artifact, a stable set, growth, or non-lcov formats
+(no per-file data). The warning is a signal in the Coverage Gate only: it does
+not change the verdict or the dashboard trend.
