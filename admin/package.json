@@ -19,8 +19,8 @@
     "db:migrate": "prisma migrate deploy"
   },
   "dependencies": {
-    "@app-vitals/agent-admin": "1.95.0",
-    "@app-vitals/agent-lib": "1.95.0",
+    "@app-vitals/agent-admin": "1.96.0",
+    "@app-vitals/agent-lib": "1.96.0",
     "@hono/zod-openapi": "^1.0.0",
     "hono": "^4.13.1"
   },
