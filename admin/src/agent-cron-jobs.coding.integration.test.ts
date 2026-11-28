@@ -115,15 +115,6 @@ const GOLDEN_CODING_CRONS: GoldenCron[] = [
     enabled: false,
     parentCron: null,
   },
-  {
-    name: "prompt-audit-maintenance",
-    schedule: "0 7 * * 1",
-    prompt: "/shipwright:prompt-scan --with-doctor\n/shipwright:prompt-fix",
-    silent: true,
-    preCheck: "shipwright:check-prompt-audit.ts",
-    enabled: false,
-    parentCron: null,
-  },
 ];
 
 describeOrSkip("AgentCronJobService coding golden set (integration)", () => {
@@ -318,7 +309,7 @@ describeOrSkip("AgentCronJobService coding golden set (integration)", () => {
     const systemJobs = (await service.list(agentId)).filter((j) => j.system);
     const names = systemJobs.map((j) => j.name);
     for (const name of legacy) expect(names).not.toContain(name);
-    expect(names).toContain("prompt-audit-maintenance");
+    expect(names).not.toContain("prompt-audit-maintenance");
     expect(names).toContain("learn-dream");
     expect(systemJobs.length).toBe(GOLDEN_CODING_CRONS.length);
   });

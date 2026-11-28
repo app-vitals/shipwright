@@ -14,7 +14,7 @@ longer run as per-agent crons.
 - `entropy-patrol-maintenance`, `error-patrol-maintenance`, `security-patrol-maintenance` and
   `consolidation-patrol-maintenance` are removed from the coding specialty defaults, and
   `reconcileSystemCrons()` deletes the four seeded rows from existing coding agents on the next
-  reconcile. The other crons (including `learn-dream` and `prompt-audit-maintenance`) are untouched.
+  reconcile. The other crons (including `learn-dream`) are untouched.
 - The `check-patrol-scope.ts`, `check-error-patrol.ts` and `check-consolidation-patrol.ts`
   prechecks are deleted.
 - The patrols are now admin system crons that queue one task per repo. They ship disabled: enable

@@ -1,6 +1,6 @@
 # Prompt Audit
 
-> Measured, report-only auditing of the prompts the agent loads (CLAUDE.md files, rules, skills, commands, agents, templates). `prompt-scan` finds token-cost, staleness, structure and instruction-density problems, tracks them in a ledger, and lets a human accept a cost deliberately. The `prompt-audit-maintenance` cron runs it weekly (disabled by default, opt-in per agent). Design rationale: [`docs/superpowers/specs/2026-10-07-prompt-audit-patrol-design.md`](./superpowers/specs/2026-10-07-prompt-audit-patrol-design.md).
+> Measured, report-only auditing of the prompts the agent loads (CLAUDE.md files, rules, skills, commands, agents, templates). `prompt-scan` finds token-cost, staleness, structure and instruction-density problems, tracks them in a ledger, and lets a human accept a cost deliberately. Design rationale: [`docs/superpowers/specs/2026-10-07-prompt-audit-patrol-design.md`](./superpowers/specs/2026-10-07-prompt-audit-patrol-design.md).
 
 ## Overview
 
@@ -62,7 +62,7 @@ Task shape: `id: prompt-{class}-{fp8}-shipwright-{YYYY-Www}`, `title: "Prompt au
 
 ## The cron
 
-`prompt-audit-maintenance` (`0 7 * * 1`, weekly Monday 07:00, `silent: true`, **disabled by default**) is defined in `admin/src/coding/coding-specialty-defaults.ts`. Its `check-prompt-audit.ts` precheck exits 0 when the ledger is missing or unreadable (so the first scan can bootstrap it), when `lastRun` is null or 7+ days old, or when a recent ledger holds `proposed` findings; otherwise it exits 1 and the run is skipped. See [`docs/agent-ops.md`](./agent-ops.md) for the cron table.
+The weekly maintenance cron has been removed from the coding specialty defaults (reconcile deletes its row from agents that had it). The `check-prompt-audit.ts` precheck exits 0 when the ledger is missing or unreadable (so the first scan can bootstrap it), when `lastRun` is null or 7+ days old, or when a recent ledger holds `proposed` findings; otherwise it exits 1 and the run is skipped. See [`docs/agent-ops.md`](./agent-ops.md) for the cron table.
 
 ## Measurement
 

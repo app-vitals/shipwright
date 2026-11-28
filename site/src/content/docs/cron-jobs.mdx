@@ -119,7 +119,6 @@ querying Sentry for unresolved errors), with no dependency on
 | `shipwright-merge` | every minute | `/shipwright:merge` | — | off | Merges the approved, CI-green PR `shipwright-loop` selects. Inert if `shipwright-loop` is disabled. |
 | `shipwright-loop` | every minute | internal | — | off | Drives the five phases above — merges their candidates and dispatches exactly one winning item per phase, per tick, until the queue is dry. |
 | `learn-dream` | daily 03:00 | `/shipwright:learn-dream --since 1d --review` | — | off | Mines the last day of merged PRs for durable learnings. |
-| `prompt-audit-maintenance` | weekly Mon 07:00 | `/shipwright:prompt-scan --with-doctor` → `/shipwright:prompt-fix` | prompt-scan, prompt-fix | off | Scans plugin prompts for drift and proposes fixes (propose-only). |
 
 `shipwright-site-docs-freshness` isn't in the table above — its precheck and command are scoped to this repo's own marketing site rather than being useful for every agent's repo, so it's available to wire in per-agent as a custom, non-system cron rather than being seeded by default.
 

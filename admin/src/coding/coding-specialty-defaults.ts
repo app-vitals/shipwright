@@ -69,14 +69,6 @@ export const CODING_SPECIALTY_DEFAULTS: SpecialtyDefaults = {
       silent: true,
       enabled: false,
     },
-    {
-      name: "prompt-audit-maintenance",
-      schedule: "0 7 * * 1",
-      prompt: "/shipwright:prompt-scan --with-doctor\n/shipwright:prompt-fix",
-      preCheck: "shipwright:check-prompt-audit.ts",
-      silent: true,
-      enabled: false,
-    },
   ],
   tools: [
     "Read",

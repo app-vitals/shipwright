@@ -23,7 +23,7 @@ describe("coding specialtyDefaults hook", () => {
     expect(defaults).toBe(CODING_SPECIALTY_DEFAULTS);
   });
 
-  it("returns exactly the 8 system crons, by name and in order", () => {
+  it("returns exactly the 7 system crons, by name and in order", () => {
     expect(crons.map((c) => c.name)).toEqual([
       "shipwright-plan",
       "shipwright-dev-task",
@@ -32,7 +32,6 @@ describe("coding specialtyDefaults hook", () => {
       "shipwright-merge",
       "shipwright-loop",
       "learn-dream",
-      "prompt-audit-maintenance",
     ]);
   });
 
@@ -78,17 +77,16 @@ describe("coding specialtyDefaults hook", () => {
     for (const n of ["entropy", "error", "security", "consolidation"]) {
       expect(names).not.toContain(`${n}-patrol-maintenance`);
     }
-    expect(names).toContain("prompt-audit-maintenance");
     expect(names).toContain("learn-dream");
   });
 
-  it("prompt-audit-maintenance has the weekly scan + fix prompt and preCheck", () => {
-    const cron = byName("prompt-audit-maintenance");
-    expect(cron?.schedule).toBe("0 7 * * 1");
-    expect(cron?.prompt).toContain("/shipwright:prompt-scan --with-doctor");
-    expect(cron?.prompt).toContain("/shipwright:prompt-fix");
-    expect(cron?.preCheck).toBe("shipwright:check-prompt-audit.ts");
-    expect(cron?.enabled).toBe(false);
+  it("no cron references the removed prompt-audit system", () => {
+    expect(crons.map((c) => c.name)).not.toContain("prompt-audit-maintenance");
+    for (const cron of crons) {
+      expect(cron.prompt).not.toContain("prompt-scan");
+      expect(cron.prompt).not.toContain("prompt-fix");
+      expect(cron.preCheck ?? "").not.toContain("prompt-audit");
+    }
   });
 
   it("returns the full tool set, in order", () => {
