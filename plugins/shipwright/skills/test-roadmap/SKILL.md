@@ -305,6 +305,10 @@ Anything the audit couldn't determine without a human call. Common entries:
      Unmeasured branch coverage is reported as `not measured` and **does not block** the
      gate; a measured value below `targets.branch` (default 80) does. Never derive a branch
      figure from the line figure, and never pass `0` for unmeasured.
+   - `dropWarning`: from that same reader result, pass its `dropWarning` string when present
+     (omit it otherwise). It flags a sharp fall in measured file count or total lines vs the
+     previous default-branch artifact. It is a signal only: the script echoes it as
+     `coverage_drop_warning` and the verdict is unchanged.
    - `featurePct` / `featureSource`: read `feature_coverage_pct` from
      `docs/test-readiness/test-inventory.md` (already a Process step 1 prerequisite
      artifact for this run). `featureSource` cites that file.
@@ -411,6 +415,9 @@ Anything the audit couldn't determine without a human call. Common entries:
      `{{LINE_COVERAGE_SOURCE}}`, `{{BRANCH_COVERAGE_PCT}}`, `{{BRANCH_COVERAGE_SOURCE}}`,
      `{{COVERAGE_VERDICT}}`, `{{FEATURE_TARGET}}`, `{{LINE_TARGET}}`,
      `{{BRANCH_TARGET}}`) verbatim from step 8's script output.
+    - When step 8's `coverage_drop_warning` is non-null, add one line directly under the
+      verdict inside `## Coverage Gate`: `> Warning: {coverage_drop_warning}`. Omit it when
+      null. It never alters the verdict text.
     - **`{{M3_HEADING_AND_DOD}}` is gated on `deploy_model`** (Process step 1) — the
       template has no static text for this milestone precisely because it must reflect
       the gate:

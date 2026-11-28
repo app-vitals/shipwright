@@ -525,3 +525,50 @@ describe("CLI entrypoint (subprocess)", () => {
     expect(JSON.parse(stdout.trim())).toEqual(computeCoverageGate(BASE_INPUT));
   });
 });
+
+describe("coverage drop warning", () => {
+  it("passes the warning through without changing the verdict", () => {
+    const base = computeCoverageGate(BASE_INPUT);
+    const warned = computeCoverageGate({
+      ...BASE_INPUT,
+      dropWarning:
+        "coverage measured set dropped sharply: files 10 -> 5 (-50.0%)",
+    });
+    expect(warned.coverage_drop_warning).toContain("files 10 -> 5");
+    expect(warned.verdict).toBe(base.verdict);
+  });
+
+  it("is null with no warning, a null warning, or growth", () => {
+    expect(computeCoverageGate(BASE_INPUT).coverage_drop_warning).toBeNull();
+    expect(
+      computeCoverageGate({ ...BASE_INPUT, dropWarning: null })
+        .coverage_drop_warning,
+    ).toBeNull();
+  });
+
+  it("does not turn a READY verdict into BLOCKED", () => {
+    const r = computeCoverageGate({
+      ...BASE_INPUT,
+      featurePct: 100,
+      linePct: 100,
+      branchPct: 100,
+      branchSource: "x",
+      dropWarning: "drop",
+    });
+    expect(r.verdict).toBe("READY");
+  });
+
+  it("parseCliInput accepts a string or null dropWarning and rejects others", () => {
+    expect(
+      parseCliInput(JSON.stringify({ ...BASE_INPUT, dropWarning: "w" }))
+        .dropWarning,
+    ).toBe("w");
+    expect(
+      parseCliInput(JSON.stringify({ ...BASE_INPUT, dropWarning: null }))
+        .dropWarning,
+    ).toBeNull();
+    expect(() =>
+      parseCliInput(JSON.stringify({ ...BASE_INPUT, dropWarning: 5 })),
+    ).toThrow("dropWarning");
+  });
+});

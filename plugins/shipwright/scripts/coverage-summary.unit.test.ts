@@ -7,6 +7,10 @@ import {
   type HttpRequest,
   type HttpResponse,
   type NotReporting,
+  countLcovFiles,
+  DROP_THRESHOLD_FILES_PCT,
+  DROP_THRESHOLD_LINES_PCT,
+  detectCoverageDrop,
   parseArgs,
   type ReaderDeps,
   readCoverageSummary,
@@ -400,8 +404,14 @@ describe("multi-file lcov artifact", () => {
     const { deps, reqs } = setup({
       artifacts: [art(1, "a", "2026-01-01T00:00:00Z")],
       reports: () => [
-        { name: "unit/lcov.info", content: "SF:a.ts\nDA:1,1\nDA:2,0\nend_of_record\n" },
-        { name: "e2e/lcov.info", content: "SF:a.ts\nDA:1,1\nDA:2,1\nend_of_record\n" },
+        {
+          name: "unit/lcov.info",
+          content: "SF:a.ts\nDA:1,1\nDA:2,0\nend_of_record\n",
+        },
+        {
+          name: "e2e/lcov.info",
+          content: "SF:a.ts\nDA:1,1\nDA:2,1\nend_of_record\n",
+        },
       ],
     });
     await readCoverageSummary({ ...opts, record: true }, deps);
@@ -590,5 +600,138 @@ describe("source hygiene", () => {
     expect(src).not.toMatch(
       /\.github\/workflows|workflow_name|job_name|step_name/,
     );
+  });
+});
+
+describe("coverage drop guard", () => {
+  it("exposes the thresholds as named constants", () => {
+    expect(DROP_THRESHOLD_FILES_PCT).toBe(10);
+    expect(DROP_THRESHOLD_LINES_PCT).toBe(10);
+  });
+
+  it("warns when files drop more than the threshold", () => {
+    const w = detectCoverageDrop(
+      { files: 100, lines: 1000 },
+      { files: 80, lines: 1000 },
+    );
+    expect(w).toContain("files 100 -> 80 (-20.0%)");
+    expect(w).not.toContain("lines");
+  });
+
+  it("warns when total lines drop more than the threshold", () => {
+    const w = detectCoverageDrop(
+      { files: 100, lines: 1000 },
+      { files: 100, lines: 800 },
+    );
+    expect(w).toContain("lines 1000 -> 800 (-20.0%)");
+  });
+
+  it("does not warn on a stable set, a small dip, or growth", () => {
+    const prev = { files: 100, lines: 1000 };
+    expect(detectCoverageDrop(prev, { files: 100, lines: 1000 })).toBeNull();
+    expect(detectCoverageDrop(prev, { files: 91, lines: 910 })).toBeNull();
+    expect(detectCoverageDrop(prev, { files: 150, lines: 2000 })).toBeNull();
+  });
+
+  it("does not warn with no prior artifact", () => {
+    expect(detectCoverageDrop(null, { files: 1, lines: 1 })).toBeNull();
+    expect(detectCoverageDrop(undefined, { files: 1, lines: 1 })).toBeNull();
+  });
+
+  it("skips the file check when file counts are unknown", () => {
+    expect(
+      detectCoverageDrop({ lines: 1000 }, { files: 1, lines: 1000 }),
+    ).toBeNull();
+  });
+
+  it("countLcovFiles counts distinct non-excluded SF paths across reports", () => {
+    const reports = [
+      {
+        name: "a/lcov.info",
+        content:
+          "SF:a.ts\nLF:1\nLH:1\nend_of_record\nSF:b.ts\nLF:1\nLH:1\nend_of_record\n",
+      },
+      {
+        name: "b/lcov.info",
+        content:
+          "SF:a.ts\nLF:1\nLH:1\nend_of_record\nSF:c.ts\nLF:1\nLH:1\nend_of_record\n",
+      },
+    ];
+    expect(countLcovFiles(reports)).toBe(3);
+    expect(countLcovFiles(reports, (p) => p === "c.ts")).toBe(2);
+    expect(countLcovFiles([{ name: "x.json", content: "{}" }])).toBeUndefined();
+  });
+
+  const files = (n: number, lf: number) =>
+    Array.from(
+      { length: n },
+      (_, i) => `SF:f${i}.ts\nLF:${lf}\nLH:${lf}\nend_of_record\n`,
+    ).join("");
+
+  it("flags a new artifact against the previous default-branch artifact", async () => {
+    const { deps } = setup({
+      artifacts: [
+        art(1, "old", "2026-01-01T00:00:00Z"),
+        art(2, "new", "2026-01-02T00:00:00Z"),
+      ],
+      snapshot: { snapshots: [{ measuredAt: "2026-01-01T00:00:00Z" }] },
+      reports: (runId) => [
+        {
+          name: "lcov.info",
+          content: runId === 1001 ? files(10, 10) : files(5, 10),
+        },
+      ],
+    });
+    const [r] = asResults(await readCoverageSummary(opts, deps));
+    expect(r?.commitSha).toBe("new");
+    expect(r?.dropWarning).toContain("files 10 -> 5");
+  });
+
+  it("does not warn on growth or when there is no prior artifact", async () => {
+    const grow = setup({
+      artifacts: [
+        art(1, "old", "2026-01-01T00:00:00Z"),
+        art(2, "new", "2026-01-02T00:00:00Z"),
+      ],
+      snapshot: { snapshots: [{ measuredAt: "2026-01-01T00:00:00Z" }] },
+      reports: (runId) => [
+        {
+          name: "lcov.info",
+          content: runId === 1001 ? files(5, 10) : files(10, 10),
+        },
+      ],
+    });
+    const [g] = asResults(await readCoverageSummary(opts, grow.deps));
+    expect(g?.dropWarning).toBeUndefined();
+
+    const first = setup({
+      artifacts: one,
+      reports: () => [{ name: "lcov.info", content: files(3, 10) }],
+    });
+    const [f] = asResults(await readCoverageSummary(opts, first.deps));
+    expect(f?.dropWarning).toBeUndefined();
+  });
+
+  it("compares consecutive artifacts within a backfill batch", async () => {
+    const { deps } = setup({
+      artifacts: [
+        art(1, "a", "2026-01-01T00:00:00Z"),
+        art(2, "b", "2026-01-02T00:00:00Z"),
+        art(3, "c", "2026-01-03T00:00:00Z"),
+      ],
+      reports: (runId) => [
+        {
+          name: "lcov.info",
+          content:
+            runId === 1002 ? files(10, 10) : files(runId === 1001 ? 10 : 5, 10),
+        },
+      ],
+    });
+    const rs = asResults(await readCoverageSummary(opts, deps));
+    expect(rs.map((r) => r.dropWarning !== undefined)).toEqual([
+      false,
+      false,
+      true,
+    ]);
   });
 });

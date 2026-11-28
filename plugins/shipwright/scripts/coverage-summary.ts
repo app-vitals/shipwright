@@ -31,11 +31,16 @@ import {
   isExcludedPath,
   parseExclusionConfig,
 } from "./coverage/exclusions.ts";
+import { detectFormat } from "./coverage/detect.ts";
 import { normalizeReports, type ReportFile } from "./coverage/normalize.ts";
 import type { NormalizedCoverage } from "./coverage/types.ts";
 
 export const ARTIFACT_NAME = "shipwright-coverage";
 export const DEFAULT_MAX_BACKFILL = 50;
+/** A drop in measured file count of more than this percent in one step warns. */
+export const DROP_THRESHOLD_FILES_PCT = 10;
+/** A drop in total measured lines of more than this percent in one step warns. */
+export const DROP_THRESHOLD_LINES_PCT = 10;
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -92,12 +97,22 @@ export type CommitResult = NormalizedCoverage & {
   excluded: ExcludedSummary;
   /** Exclusion entries that matched no file in the report; omitted if none. */
   deadEntries?: string[];
+  /** Distinct source files measured (lcov only); omitted when unknown. */
+  measuredFiles?: number;
+  /** Set when the measured set fell sharply vs the previous default-branch artifact. */
+  dropWarning?: string;
   commitSha: string;
   branch: string;
   runUrl: string;
   measuredAt: string;
   record?: RecordOutcome;
 };
+
+/** What a drop check compares between consecutive artifacts. */
+export interface MeasuredSet {
+  files?: number;
+  lines: number;
+}
 
 export type NotReportingReason =
   | "no_artifact"
@@ -175,6 +190,59 @@ export function extractLatestMeasuredAt(body: unknown): string | null {
   if (!Array.isArray(list) || list.length === 0) return null;
   const at = (list[0] as { measuredAt?: unknown } | null)?.measuredAt;
   return typeof at === "string" && !Number.isNaN(Date.parse(at)) ? at : null;
+}
+
+// ─── Drop guard ───────────────────────────────────────────────────────────────
+
+function dropPct(prev: number, curr: number): number | null {
+  return prev > 0 ? ((prev - curr) / prev) * 100 : null;
+}
+
+/**
+ * Warning text when files or total lines fell by more than the thresholds
+ * since the previous artifact; null with no prior, a stable set, or growth.
+ * A signal only — it never changes the gate verdict.
+ */
+export function detectCoverageDrop(
+  prev: MeasuredSet | null | undefined,
+  curr: MeasuredSet,
+): string | null {
+  if (!prev) return null;
+  const parts: string[] = [];
+  if (prev.files !== undefined && curr.files !== undefined) {
+    const d = dropPct(prev.files, curr.files);
+    if (d !== null && d > DROP_THRESHOLD_FILES_PCT) {
+      parts.push(`files ${prev.files} -> ${curr.files} (-${d.toFixed(1)}%)`);
+    }
+  }
+  const dl = dropPct(prev.lines, curr.lines);
+  if (dl !== null && dl > DROP_THRESHOLD_LINES_PCT) {
+    parts.push(`lines ${prev.lines} -> ${curr.lines} (-${dl.toFixed(1)}%)`);
+  }
+  return parts.length === 0
+    ? null
+    : `coverage measured set dropped sharply: ${parts.join(", ")}`;
+}
+
+/** Distinct, non-excluded SF paths across lcov reports; undefined if none are lcov. */
+export function countLcovFiles(
+  reports: ReportFile[],
+  exclude?: (path: string) => boolean,
+): number | undefined {
+  const lcov = reports.filter(
+    (r) => detectFormat(r.name, r.content) === "lcov",
+  );
+  if (lcov.length === 0) return undefined;
+  const paths = new Set<string>();
+  for (const r of lcov) {
+    for (const raw of r.content.split("\n")) {
+      const line = raw.trim();
+      if (!line.startsWith("SF:")) continue;
+      const path = line.slice(3);
+      if (!exclude?.(path)) paths.add(path);
+    }
+  }
+  return paths.size;
 }
 
 // ─── I/O helpers ──────────────────────────────────────────────────────────────
@@ -331,9 +399,15 @@ export async function readCoverageSummary(
     return { status: "not_reporting", reason: "no_new_artifact" };
   }
 
-  const results: CommitResult[] = [];
+  // Baseline: the newest default-branch artifact older than the first selected
+  // one. It is read only to anchor the drop check, never returned or recorded.
+  const oldestSelected = Date.parse(selected[0]?.created_at ?? "");
+  const baselineArtifact = dedupeByCommit(filtered.artifacts)
+    .filter((a) => Date.parse(a.created_at) < oldestSelected)
+    .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at))[0];
+
   let downloadFailures = 0;
-  for (const artifact of selected) {
+  const readOne = (artifact: Artifact): CommitResult | null => {
     const runId = artifact.workflow_run?.id;
     const dir = deps.makeTempDir();
     try {
@@ -355,15 +429,16 @@ export async function readCoverageSummary(
       ]);
       if (!dl.ok || !runInfo.html_url) {
         downloadFailures++;
-        continue;
+        return null;
       }
       const sha = artifact.workflow_run?.head_sha ?? "";
       const exclusions = fetchExclusionConfig(deps.run, repo, sha);
-      const normalized = normalizeReports(
-        deps.readReports(dir),
-        exclusions ? (p) => isExcludedPath(exclusions, p) : undefined,
-      );
-      if (!normalized) continue;
+      const exclude = exclusions
+        ? (p: string) => isExcludedPath(exclusions, p)
+        : undefined;
+      const reports = deps.readReports(dir);
+      const normalized = normalizeReports(reports, exclude);
+      if (!normalized) return null;
       const { excludedLines = 0, paths = [], ...counts } = normalized;
       const allLines = counts.lines.total + excludedLines;
       const excluded: ExcludedSummary = {
@@ -379,21 +454,47 @@ export async function readCoverageSummary(
         }
         deadEntries = findDeadEntries(exclusions, paths);
       }
-      results.push({
+      const measuredFiles = countLcovFiles(reports, exclude);
+      return {
         ...counts,
         excluded,
         ...(deadEntries.length > 0 ? { deadEntries } : {}),
+        ...(measuredFiles !== undefined ? { measuredFiles } : {}),
         commitSha: sha,
         branch: defaultBranch,
         runUrl: runInfo.html_url,
         measuredAt: artifact.created_at,
-      });
+      };
     } catch (e) {
       if (e instanceof CoverageExclusionError) throw e;
       downloadFailures++;
+      return null;
     } finally {
       deps.removeDir(dir);
     }
+  };
+
+  const measuredOf = (r: CommitResult): MeasuredSet => ({
+    files: r.measuredFiles,
+    lines: r.lines.total,
+  });
+
+  let prevSet: MeasuredSet | null = null;
+  if (baselineArtifact) {
+    const baseline = readOne(baselineArtifact);
+    prevSet = baseline ? measuredOf(baseline) : null;
+    // A failed baseline read must not count against the selected artifacts.
+    if (!baseline) downloadFailures = 0;
+  }
+
+  const results: CommitResult[] = [];
+  for (const artifact of selected) {
+    const r = readOne(artifact);
+    if (!r) continue;
+    const warning = detectCoverageDrop(prevSet, measuredOf(r));
+    if (warning) r.dropWarning = warning;
+    prevSet = measuredOf(r);
+    results.push(r);
   }
 
   if (results.length === 0) {

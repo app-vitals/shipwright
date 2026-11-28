@@ -2,7 +2,7 @@
 // when the toolchain measures it).
 //
 // See planning/dual-coverage-gates/PRODUCT-SPEC.md, Feature 2: computes the
-// eight-field coverage_gate block (feature_coverage_pct, feature_coverage_source,
+// coverage_gate block (feature_coverage_pct, feature_coverage_source,
 // line_coverage_pct, line_coverage_source, branch_coverage_pct,
 // branch_coverage_source, verdict, targets) and a
 // self-consistency guard — a caller-supplied verdict that doesn't match the
@@ -48,6 +48,11 @@ export type ComputeCoverageGateInput = {
   targets?: Partial<CoverageGateTargets>;
   /** Caller-supplied verdict, checked against the recomputed verdict. */
   verdict?: string;
+  /**
+   * `dropWarning` from the coverage reader's latest result (a sharp fall in
+   * measured files or lines). Surfaced only; never affects the verdict.
+   */
+  dropWarning?: string | null;
 };
 
 type CoverageGate = {
@@ -59,6 +64,8 @@ type CoverageGate = {
   branch_coverage_source: string;
   verdict: string;
   targets: CoverageGateTargets;
+  /** Drop-guard signal from the reader; null when there is none. Not a block. */
+  coverage_drop_warning: string | null;
 };
 
 // Branch defaults to the test-design blueprint's ≥80% floor: branch coverage
@@ -149,6 +156,7 @@ export function computeCoverageGate(
     branch_coverage_source: branchSource,
     verdict,
     targets,
+    coverage_drop_warning: input.dropWarning || null,
   };
 }
 
@@ -197,6 +205,15 @@ export function parseCliInput(raw: string): ComputeCoverageGateInput {
       'Input JSON must have a string "branchSource" field when "branchPct" is a number',
     );
   }
+  if (
+    parsed.dropWarning !== undefined &&
+    parsed.dropWarning !== null &&
+    typeof parsed.dropWarning !== "string"
+  ) {
+    throw new Error(
+      'Input JSON "dropWarning" must be a string or null when present',
+    );
+  }
   if (parsed.targets !== undefined) {
     if (
       typeof parsed.targets !== "object" ||
@@ -223,6 +240,7 @@ export function parseCliInput(raw: string): ComputeCoverageGateInput {
     input.branchSource = parsed.branchSource;
   if (parsed.targets !== undefined) input.targets = parsed.targets;
   if (parsed.verdict !== undefined) input.verdict = parsed.verdict;
+  if (parsed.dropWarning !== undefined) input.dropWarning = parsed.dropWarning;
   return input;
 }
 
