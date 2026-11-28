@@ -464,6 +464,15 @@ else
   pass "unreadable index fails"
 fi
 
+echo "=== PAGES_URL redirect-following tests ==="
+
+DRIFT_WF="$SCRIPT_DIR/check-chart-drift.yml"
+PAGES_CURLS="$(grep -E 'curl .*\$\{PAGES_URL\}' "$DRIFT_WF" || true)"
+PAGES_CURLS_TOTAL="$(printf '%s\n' "$PAGES_CURLS" | grep -c 'curl' || true)"
+PAGES_CURLS_WITH_L="$(printf '%s\n' "$PAGES_CURLS" | grep -cE 'curl -[a-zA-Z]*L' || true)"
+assert_eq "check-chart-drift.yml has three PAGES_URL curl calls" "3" "$PAGES_CURLS_TOTAL"
+assert_eq "every PAGES_URL curl follows redirects (-L)" "$PAGES_CURLS_TOTAL" "$PAGES_CURLS_WITH_L"
+
 # ---------------------------------------------------------------------------
 # Results
 # ---------------------------------------------------------------------------
