@@ -476,6 +476,8 @@ Verification command: {verify}
 Task: {T-NNN} | Route: {auto|review|plan}
 ```
 
+**Layer-split / naming tasks carry a coverage comparison criterion.** When a row is the M1 naming + runner-exclusion task or the CI-pipeline-split task (it changes which files a runner or CI job picks up), append this to its `acceptanceCriteria` and `Verification command`: "Measured files and lines in the `shipwright-coverage` artifact before and after the change are compared; neither drops, and the artifact contains every layer." Contract: `references/coverage-output.md` ("All-layer coverage") — cite it, do not restate it.
+
 Resolve the three context anchors the same way the former GitHub-issue publish skill's Step
 5.4 resolved context links — by matching the row's task ID / outcome against the corresponding
 section headers in each artifact file. If an anchor can't be confidently resolved, omit that

@@ -129,3 +129,12 @@ describe("SCM-8.2 cron origin override", () => {
     expect(text).toContain("without `--origin-cron`");
   });
 });
+
+describe("SKILL.md — layer-split coverage comparison criterion", () => {
+  it("adds a before/after measured files/lines criterion to naming and CI-split tasks", () => {
+    const text = readSkill();
+    expect(text).toContain("Layer-split / naming tasks carry a coverage comparison criterion");
+    expect(text).toContain("before and after the change are compared; neither drops");
+    expect(text).toContain("references/coverage-output.md");
+  });
+});
