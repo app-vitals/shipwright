@@ -119,6 +119,34 @@ describe("coverage-output.md — exclusion contract", () => {
   });
 });
 
+describe("coverage-output.md — all-layer coverage", () => {
+  it("requires every test layer to be measured", () => {
+    expect(content).toContain("## All-layer coverage");
+    expect(content).toContain("every test layer");
+    for (const l of ["unit", "integration", "smoke"]) {
+      expect(content).toContain(l);
+    }
+  });
+
+  it("states that splitting CI must not shrink the measured set", () => {
+    expect(content).toContain("Splitting CI must not shrink the measured set");
+  });
+
+  it("documents union semantics and drops the summed claim", () => {
+    expect(content).toContain("unioned by `(file, line)`");
+    expect(content).toContain("lcov reports are unioned, not summed");
+    expect(content).not.toContain("and are summed");
+  });
+
+  it("includes a per-layer example with one aggregate upload", () => {
+    expect(content).toContain("per-layer jobs, one aggregate upload");
+    expect(content).toContain("coverage/unit/lcov.info");
+    expect(content).toContain("needs: [unit, integration, smoke]");
+    const uploads = content.match(/name: shipwright-coverage/g) ?? [];
+    expect(uploads.length).toBeGreaterThanOrEqual(2);
+  });
+});
+
 describe("coverage-output.md — no repo-specific names", () => {
   it("does not name an org, repo or workflow", () => {
     expect(content).not.toContain("app-vitals");
