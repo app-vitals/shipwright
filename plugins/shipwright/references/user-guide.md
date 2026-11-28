@@ -238,7 +238,6 @@ crons — each fully self-contained, doing its own discovery with no dependency 
 | Cron | Default | What it does |
 |---|---|---|
 | `learn-dream` | off | Mines the last day of merged PRs for durable learnings. |
-| `prompt-audit-maintenance` | off | Scans plugin prompts for drift and proposes fixes (propose-only). |
 
 Docs freshness and test-readiness are no longer agent crons: the admin system-cron scheduler queues one `/shipwright:research-docs --auto --repo {repo}` or `/shipwright:test-readiness --repo {repo} --full --publish` task per repo, and both skills require `--repo`.
 
