@@ -58,13 +58,7 @@ import {
 export function createCodingExtension(
   ctx: AgentExtensionContext,
 ): AgentExtension<AgentConfigResponse> {
-  const {
-    config,
-    runner,
-    sessions,
-    cronRunReporter,
-    contextStamp,
-  } = ctx;
+  const { config, runner, sessions, cronRunReporter, contextStamp } = ctx;
 
   const workQueueReporter =
     config.shipwright.apiUrl &&
