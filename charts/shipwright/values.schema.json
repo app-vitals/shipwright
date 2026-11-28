@@ -271,16 +271,6 @@
                 "enabled": { "type": "boolean" }
               }
             },
-            "loopTranscriptUpload": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "agentIds": {
-                  "type": "array",
-                  "items": { "type": "string", "minLength": 1 }
-                }
-              }
-            },
             "templateSeed": {
               "type": "object",
               "additionalProperties": false,
