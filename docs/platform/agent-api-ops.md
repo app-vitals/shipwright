@@ -26,7 +26,7 @@ One nuance the spec doesn't carry: reconcile's parent-linking (Pass 2) self-heal
 
 Cron runs record each execution of a cron job, including token usage, cost, and telemetry. `POST`/`GET /agents/:id/crons/:cronId/runs` and `PATCH .../runs/:runId` are fully described in the spec.
 
-**Telemetry fields** (nullable; populated by agent builds with prompt-audit support, older builds leave these unset): first-turn context baseline (`baselineModel`, `baselineContextTokens`, `baselineInputTokens`, `baselineCacheCreationTokens`, `baselineCacheReadTokens` — the measured always-loaded context independent of cache warmth), run-level counts (`turns` distinct usage-bearing assistant turns, `toolCalls` distinct tool_use blocks), content fingerprinting (`contextFingerprint` sha256[:12] grouping runs by what the model was given, `pluginVersion`, `claudeCodeVersion`), and per-skill attribution (separate `skillUsage` rows per skill/subagent, tracking invocations, turns, token breakdown per skill, and the context delta on first invoke). See `admin/src/agent-cron-runs.ts` for the `PatchAgentCronRunInput` shape (fields `contextBaseline`, `turns`, `toolCalls`, `contextFingerprint`, `pluginVersion`, `claudeCodeVersion`, `skillUsage`).
+**Telemetry fields** (nullable; populated by newer agent builds, older builds leave these unset): first-turn context baseline (`baselineModel`, `baselineContextTokens`, `baselineInputTokens`, `baselineCacheCreationTokens`, `baselineCacheReadTokens` — the measured always-loaded context independent of cache warmth), run-level counts (`turns` distinct usage-bearing assistant turns, `toolCalls` distinct tool_use blocks), content fingerprinting (`contextFingerprint` sha256[:12] grouping runs by what the model was given, `pluginVersion`, `claudeCodeVersion`), and per-skill attribution (separate `skillUsage` rows per skill/subagent, tracking invocations, turns, token breakdown per skill, and the context delta on first invoke). See `admin/src/agent-cron-runs.ts` for the `PatchAgentCronRunInput` shape (fields `contextBaseline`, `turns`, `toolCalls`, `contextFingerprint`, `pluginVersion`, `claudeCodeVersion`, `skillUsage`).
 
 `skipReason` follows a `{command}:{category}:{reason}[:{detail}]` taxonomy (STD-1.1) rather than free text. On a `[silent]`-marker dispatch it's populated from the dispatched command's own `[skip-reason:text]` marker when present (DBV-1.1), falling back to `"command:no-work"` otherwise. No category is exempt (SRB-1.1): every skip reason, including `deferred` ones, is forwarded to the task store's reason-aware streak counter, so only the same reason repeating three times in a row auto-blocks — see `runtime/markers.ts` and the shipwright coding loop orchestrator (`agent/src/coding/loop-orchestrator.ts` in app-vitals/shipwright).
 
@@ -46,7 +46,7 @@ Admin-only, described in the spec. One nuance: `byPhase` excludes runs with no p
 GET /agents/all/cron-runs/outcomes
 ```
 
-Admin-only. Returns per-(phase, contextFingerprint) outcome series, primarily for prompt-audit before/after comparison. Unlike the `stats` endpoint, outcomes include skipped runs in the run count and in a `skipReasons` histogram, but exclude them from duration, turn, tool-call, and context-token averages. Each series row contains:
+Admin-only. Returns per-(phase, contextFingerprint) outcome series, primarily for before/after comparison. Unlike the `stats` endpoint, outcomes include skipped runs in the run count and in a `skipReasons` histogram, but exclude them from duration, turn, tool-call, and context-token averages. Each series row contains:
 
 - **Counts:** `runs` (total), `completed`, `failed`, `skipped`
 - **Skip reasons:** `skipReasons` histogram mapping reason → count (across this series' skipped runs; null reasons key as `"unknown"`)
@@ -73,7 +73,6 @@ Admin-only. Returns the `dev-task` step-adherence report: per run, which require
 
 Supports optional `from`/`to` ISO datetime query parameters to bound the date range on `startedAt`. Returns `404` when adherence reporting is not configured.
 
-The prompt-audit tool consumes this through `fetchCommandAdherence` (`plugins/shipwright/scripts/prompt-audit/adherence.ts` in app-vitals/shipwright), which reads `overall.runs` and `overall.adherentRuns` to rank findings by `dev-task` adherence. That client returns `null` when the endpoint is unreachable, returns a non-OK status, or the body is unusable, and never throws.
 
 PR-side outcomes (review state mix, review/patch cycles, time to merge) are not served here — they are read-only aggregates over existing task-store `PullRequest` fields, exposed by the metrics service at `GET /metrics/pr-outcomes` (see [`docs/metrics.md`](https://github.com/app-vitals/shipwright/blob/main/docs/metrics.md)).
 
