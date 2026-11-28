@@ -85,3 +85,36 @@ test("a rejected shipwright-coverage.json is ignored as unparseable", () => {
     normalizeReports([{ name: "shipwright-coverage.json", content: bad }]),
   ).toBeNull();
 });
+
+const DA_A = "SF:a\nDA:1,1\nDA:2,0\nDA:3,0\nLF:3\nLH:1\nend_of_record\n";
+const DA_B = "SF:a\nDA:1,0\nDA:2,1\nDA:3,0\nLF:3\nLH:1\nend_of_record\n";
+
+test("unions overlapping lcov reports instead of summing", () => {
+  const r = normalizeReports([
+    { name: "unit/lcov.info", content: DA_A },
+    { name: "e2e/lcov.info", content: DA_B },
+  ]);
+  expect(r?.lines).toEqual({ covered: 2, total: 3 });
+});
+
+test("single lcov file keeps its LF/LH totals", () => {
+  const r = normalizeReports([{ name: "lcov.info", content: DA_A }]);
+  expect(r?.lines).toEqual({ covered: 1, total: 3 });
+});
+
+test("multi-lcov exclusions, scan and mixed formats", () => {
+  const ex = (p: string) => p === "gen";
+  const go = "mode: set\na.go:1.1,2.2 3 1\n";
+  const r = normalizeReports(
+    [
+      { name: "1/lcov.info", content: `${DA_A}SF:gen\nLF:9\nend_of_record\n` },
+      { name: "2/lcov.info", content: DA_B },
+      { name: "g", content: go },
+    ],
+    ex,
+  );
+  expect(r?.lines).toEqual({ covered: 5, total: 6 });
+  expect(r?.excludedLines).toBe(9);
+  expect(r?.paths).toEqual(["a", "gen"]);
+  expect(r?.tool).toBe("go-cover+lcov");
+});

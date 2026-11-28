@@ -10,7 +10,7 @@ import { parseCobertura } from "./cobertura.ts";
 import { detectFormat } from "./detect.ts";
 import { parseGoCover } from "./go-cover.ts";
 import { parseJacoco } from "./jacoco.ts";
-import { type LcovScan, parseLcov } from "./lcov.ts";
+import { type LcovScan, parseLcov, parseLcovUnion } from "./lcov.ts";
 import type { CoverageCounts, NormalizedCoverage } from "./types.ts";
 
 export interface ReportFile {
@@ -93,9 +93,24 @@ export function normalizeReports(
   files: ReportFile[],
   exclude?: (path: string) => boolean,
 ): (NormalizedCoverage & Partial<LcovScan>) | null {
+  // Multiple lcov reports (e.g. one per test layer) are unioned by file and
+  // line so overlapping coverage counts once. A single lcov file keeps the
+  // original summing parser so its totals are unchanged.
+  const lcovFiles = files.filter(
+    (f) => detectFormat(f.name, f.content) === "lcov",
+  );
+  const unionLcov = lcovFiles.length > 1;
+  const merged = unionLcov
+    ? parseLcovUnion(
+        lcovFiles.map((f) => f.content),
+        exclude,
+      )
+    : null;
   const parsed = files
+    .filter((f) => !unionLcov || !lcovFiles.includes(f))
     .map((f) => parseFile(f, exclude))
     .filter((r): r is Parsed => r !== null);
+  if (merged) parsed.push(merged);
   if (parsed.length === 0) return null;
 
   let lines: CoverageCounts = { covered: 0, total: 0 };

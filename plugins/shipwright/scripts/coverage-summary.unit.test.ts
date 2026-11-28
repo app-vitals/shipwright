@@ -395,6 +395,23 @@ const cfg = (over: Record<string, unknown> = {}) =>
   });
 const one = [art(1, "aaa", "2026-01-01T00:00:00Z")];
 
+describe("multi-file lcov artifact", () => {
+  it("records union counts, not summed counts", async () => {
+    const { deps, reqs } = setup({
+      artifacts: [art(1, "a", "2026-01-01T00:00:00Z")],
+      reports: () => [
+        { name: "unit/lcov.info", content: "SF:a.ts\nDA:1,1\nDA:2,0\nend_of_record\n" },
+        { name: "e2e/lcov.info", content: "SF:a.ts\nDA:1,1\nDA:2,1\nend_of_record\n" },
+      ],
+    });
+    await readCoverageSummary({ ...opts, record: true }, deps);
+    const post = reqs.find((q) => q.method === "POST");
+    const body = JSON.parse(post?.body as string);
+    expect(body.linesCovered).toBe(2);
+    expect(body.linesTotal).toBe(2);
+  });
+});
+
 describe("coverage exclusions", () => {
   it("absent file (404): raw totals and zero excluded", async () => {
     const { deps } = setup({ artifacts: one, ...multi });
