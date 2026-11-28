@@ -70,7 +70,7 @@ Both null comparisons returned the right verdict, so the verdict-level false-pos
 
 At 90 pairs and ~20% discordance the MDE is 11–16 pp, above the 5–10 point changes the audit expects to see. Reaching a 5 pp MDE at the same discordance needs roughly 630 pairs (≈210 cases at 3 runs, or 30 cases at 21 runs), about seven times the spend per arm, before any improvement to the graders.
 
-Cross-check against production: the Sonnet 4.6 → 5.5 series the task names does not exist (telemetry began 2026-10-08 with the fleet already on 5.5; see the cutover note in [`docs/prompt-audit.md`](./prompt-audit.md#model-cutover-decision-2026-10-24)). `productionSeries` was run on the two best-populated dev-task fingerprints since 2026-10-08 (25 and 23 non-skipped runs); both report a completion rate of 1.0, delta 0. No phase run has recorded `failed` since 2026-10-06 because deferrals are classified as skips, so the completion-rate series currently has no discriminating power either.
+Cross-check against production: the Sonnet 4.6 → 5.5 series the task names does not exist (telemetry began 2026-10-08 with the fleet already on 5.5; see the cutover note in [`docs/decisions/2026-10-24-sonnet-5-5-default.md`](./decisions/2026-10-24-sonnet-5-5-default.md)). `productionSeries` was run on the two best-populated dev-task fingerprints since 2026-10-08 (25 and 23 non-skipped runs); both report a completion rate of 1.0, delta 0. No phase run has recorded `failed` since 2026-10-06 because deferrals are classified as skips, so the completion-rate series currently has no discriminating power either.
 
 ## 6. Replayability and the gold set
 
