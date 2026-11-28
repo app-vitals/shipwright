@@ -62,7 +62,7 @@ jobs:
           source .github/workflows/lib/chart-drift-check.sh
 
           WORK=$(mktemp -d)
-          if ! curl -fsS --retry 3 --retry-delay 5 -o "$WORK/index.yaml" "${PAGES_URL}/index.yaml"; then
+          if ! curl -fsSL --retry 3 --retry-delay 5 -o "$WORK/index.yaml" "${PAGES_URL}/index.yaml"; then
             echo "::error::could not fetch ${PAGES_URL}/index.yaml; the published chart pins were NOT checked."
             exit 1
           fi
@@ -71,7 +71,7 @@ jobs:
             echo "::error::no shipwright chart versions in ${PAGES_URL}/index.yaml."
             exit 1
           fi
-          if ! curl -fsS --retry 3 --retry-delay 5 -o "$WORK/chart.tgz" "${PAGES_URL}/shipwright-${LATEST_CHART}.tgz" \
+          if ! curl -fsSL --retry 3 --retry-delay 5 -o "$WORK/chart.tgz" "${PAGES_URL}/shipwright-${LATEST_CHART}.tgz" \
             || ! tar -xzf "$WORK/chart.tgz" -C "$WORK" shipwright/values.yaml; then
             echo "::error::could not fetch or unpack ${PAGES_URL}/shipwright-${LATEST_CHART}.tgz."
             exit 1
@@ -122,7 +122,7 @@ jobs:
           source .github/workflows/lib/chart-drift-check.sh
 
           INDEX=$(mktemp)
-          if ! curl -fsS --retry 3 --retry-delay 5 -o "$INDEX" "${PAGES_URL}/index.yaml"; then
+          if ! curl -fsSL --retry 3 --retry-delay 5 -o "$INDEX" "${PAGES_URL}/index.yaml"; then
             echo "::error::could not fetch ${PAGES_URL}/index.yaml; chart tags were NOT checked."
             exit 1
           fi
