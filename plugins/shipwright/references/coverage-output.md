@@ -90,7 +90,95 @@ Replace `path` with the report path from the recipe table.
 | PHP | `phpunit --coverage-cobertura coverage.xml` | `coverage.xml` |
 
 Report paths vary with tool configuration; check the tool's output directory.
-Multiple report files may be uploaded in one artifact and are summed.
+Multiple report files may be uploaded in one artifact. lcov reports are
+unioned by `(file, line)`, not summed (see
+[All-layer coverage](#all-layer-coverage)).
+
+## All-layer coverage
+
+The artifact must measure **every test layer** the repo runs: unit,
+integration and smoke. A figure that covers only the unit layer understates
+what the tests exercise, and one that silently drops a layer is not
+comparable across commits.
+
+- **Splitting CI must not shrink the measured set.** Moving layers into
+  separate jobs is fine, but each layer's report still has to reach the
+  artifact. A job split that uploads only one layer's report is a coverage
+  regression.
+- **One artifact, many files.** Per-layer lcov files (for example
+  `coverage/unit/lcov.info`, `coverage/integration/lcov.info`,
+  `coverage/smoke/lcov.info`) may be uploaded together in the single
+  `shipwright-coverage` artifact.
+- **lcov reports are unioned, not summed.** The reader merges lcov files by
+  `(file, line)`: a line is covered if any layer hit it, and a line hit by
+  several layers counts once. Summing would double-count lines exercised by
+  more than one layer and inflate the total.
+
+### Example: per-layer jobs, one aggregate upload
+
+Each layer writes lcov into its own directory and uploads it as an
+intermediate artifact (any name other than `shipwright-coverage`). A single
+aggregate job downloads them all and uploads the one `shipwright-coverage`
+artifact.
+
+```yaml
+on:
+  push:
+    branches: [main]   # the default branch
+  pull_request:
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # ... run unit tests with coverage, writing coverage/unit/lcov.info ...
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-unit
+          path: coverage/unit
+          if-no-files-found: warn
+
+  integration:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # ... run integration tests, writing coverage/integration/lcov.info ...
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-integration
+          path: coverage/integration
+          if-no-files-found: warn
+
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # ... run smoke tests, writing coverage/smoke/lcov.info ...
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: coverage-smoke
+          path: coverage/smoke
+          if-no-files-found: warn
+
+  coverage:
+    needs: [unit, integration, smoke]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: coverage-*
+          path: coverage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shipwright-coverage
+          path: coverage/**/lcov.info
+          if-no-files-found: warn
+```
 
 ## Path exclusions (`.shipwright/coverage.json`)
 
