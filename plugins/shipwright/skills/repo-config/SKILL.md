@@ -68,7 +68,7 @@ jobs:
       - uses: actions/checkout@v4
       # ... unit, integration and smoke tests ...
 
-  coverage:
+  coverage-check:
     needs: [changes, test]
     if: always() && needs.changes.outputs.run_tests == 'true'
     runs-on: ubuntu-latest
@@ -76,7 +76,7 @@ jobs:
       - run: echo "publish shipwright-coverage, then check the rising minimum on the combined all-layer report; a missing or failed report fails this job"
 
   CI:
-    needs: [changes, test, coverage]
+    needs: [changes, test, coverage-check]
     if: always()
     runs-on: ubuntu-latest
     steps:

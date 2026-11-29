@@ -158,7 +158,7 @@ describe("repo-config — one required check named CI", () => {
 
   it("includes a YAML example with a CI job that always runs and needs the other jobs", () => {
     expect(content).toMatch(
-      /\n {2}CI:\n {4}needs: \[changes, test, coverage\]\n {4}if: always\(\)/,
+      /\n {2}CI:\n {4}needs: \[changes, test, coverage-check\]\n {4}if: always\(\)/,
     );
   });
 
