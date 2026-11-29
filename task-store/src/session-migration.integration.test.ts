@@ -53,6 +53,8 @@ const LATER_SESSION_MIGRATION_DIRS = [
   "20261117180000_add_planning_documents",
   // PWE-2.1: drops Session.declaredRepos again.
   "20261119000000_drop_session_declared_repos",
+  // ACM-3.1: nullable ownerId / ownerType.
+  "20261129000000_add_owner_id_owner_type",
 ];
 
 function makePrisma(): PrismaClient {

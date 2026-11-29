@@ -164,6 +164,11 @@ describeOrSkip("add planning documents migration (integration)", () => {
     await prisma.$executeRawUnsafe(
       'ALTER TABLE "Session" DROP COLUMN IF EXISTS "declaredRepos";',
     );
+    // ACM-3.1: the later migration adds ownerId/ownerType to the table this
+    // one re-creates (Task and Session keep theirs, only PlanDocument was dropped).
+    await prisma.$executeRawUnsafe(
+      'ALTER TABLE "PlanDocument" ADD COLUMN IF NOT EXISTS "ownerId" TEXT, ADD COLUMN IF NOT EXISTS "ownerType" TEXT;',
+    );
     await prisma.$disconnect();
   });
 
@@ -295,6 +300,10 @@ describeOrSkip("add planning documents migration (integration)", () => {
 
   it("exposes PlanDocument and the new columns through the Prisma client", async () => {
     await runMigration(prisma);
+    // ACM-3.1 columns on the re-created table (the client selects them).
+    await prisma.$executeRawUnsafe(
+      'ALTER TABLE "PlanDocument" ADD COLUMN IF NOT EXISTS "ownerId" TEXT, ADD COLUMN IF NOT EXISTS "ownerType" TEXT;',
+    );
 
     const doc = await prisma.planDocument.create({
       data: {

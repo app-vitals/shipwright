@@ -5366,6 +5366,27 @@
             "example": "dev@example.com",
             "description": "Requester's email (PLU-2.5). Null when unknown — never invented for scanner/cron tasks. Distinct from `assignee`/`claimedBy`, which identify agents."
           },
+          "ownerId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "cm0member0001",
+            "description": "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set."
+          },
+          "ownerType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "user",
+              "agent",
+              null
+            ],
+            "example": "user",
+            "description": "ACM-3.1: kind of principal `ownerId` names."
+          },
           "planDocumentId": {
             "type": [
               "string",
@@ -5674,6 +5695,27 @@
               "null"
             ],
             "example": "dev@example.com"
+          },
+          "ownerId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "cm0member0001",
+            "description": "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set."
+          },
+          "ownerType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "user",
+              "agent",
+              null
+            ],
+            "example": "user",
+            "description": "ACM-3.1: kind of principal `ownerId` names."
           },
           "planDocumentId": {
             "type": [
@@ -7094,6 +7136,27 @@
             "example": "dev@example.com",
             "description": "Owner email, set from the session's first document."
           },
+          "ownerId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "cm0member0001",
+            "description": "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set."
+          },
+          "ownerType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "user",
+              "agent",
+              null
+            ],
+            "example": "user",
+            "description": "ACM-3.1: kind of principal `ownerId` names."
+          },
           "homeRepo": {
             "type": [
               "string",
@@ -7278,6 +7341,27 @@
             ],
             "example": "dev@example.com"
           },
+          "ownerId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "cm0member0001",
+            "description": "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set."
+          },
+          "ownerType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "user",
+              "agent",
+              null
+            ],
+            "example": "user",
+            "description": "ACM-3.1: kind of principal `ownerId` names."
+          },
           "repos": {
             "type": "array",
             "items": {
@@ -7381,6 +7465,27 @@
             ],
             "example": "dev@example.com",
             "description": "Omitted: untouched. A string: set. null: clears."
+          },
+          "ownerId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "cm0member0001",
+            "description": "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set."
+          },
+          "ownerType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "user",
+              "agent",
+              null
+            ],
+            "example": "user",
+            "description": "ACM-3.1: kind of principal `ownerId` names."
           },
           "homeRepo": {
             "type": [
@@ -7601,6 +7706,27 @@
             "example": "dev@example.com",
             "description": "Sets the session's owner when it has none (first one wins, as POST /documents)."
           },
+          "ownerId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "cm0member0001",
+            "description": "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set."
+          },
+          "ownerType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "user",
+              "agent",
+              null
+            ],
+            "example": "user",
+            "description": "ACM-3.1: kind of principal `ownerId` names."
+          },
           "repos": {
             "type": "array",
             "items": {
@@ -7661,6 +7787,27 @@
               "null"
             ],
             "example": "dev@example.com"
+          },
+          "ownerId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "cm0member0001",
+            "description": "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set."
+          },
+          "ownerType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "user",
+              "agent",
+              null
+            ],
+            "example": "user",
+            "description": "ACM-3.1: kind of principal `ownerId` names."
           },
           "repos": {
             "type": "array",
@@ -7756,6 +7903,27 @@
               "null"
             ],
             "example": null
+          },
+          "ownerId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "cm0member0001",
+            "description": "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set."
+          },
+          "ownerType": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "user",
+              "agent",
+              null
+            ],
+            "example": "user",
+            "description": "ACM-3.1: kind of principal `ownerId` names."
           },
           "state": {
             "type": "string",

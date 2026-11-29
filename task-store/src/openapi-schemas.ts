@@ -178,6 +178,15 @@ export const TaskSchema = z
       description:
         "Requester's email (PLU-2.5). Null when unknown — never invented for scanner/cron tasks. Distinct from `assignee`/`claimedBy`, which identify agents.",
     }),
+    ownerId: z.string().nullable().optional().openapi({
+      example: "cm0member0001",
+      description:
+        "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set.",
+    }),
+    ownerType: z.enum(["user", "agent"]).nullable().optional().openapi({
+      example: "user",
+      description: "ACM-3.1: kind of principal `ownerId` names.",
+    }),
     planDocumentId: z.string().nullable().optional().openapi({
       example: "doc-plan-1",
       description: "Id of the plan document this task came from.",
@@ -606,6 +615,15 @@ export const PlanDocumentSchema = z
       .openapi({ example: "planning/shipwright-may-launch/SPEC-0002.md" }),
     title: z.string().nullable().openapi({ example: "Planning documents" }),
     owner: z.string().nullable().openapi({ example: "dev@example.com" }),
+    ownerId: z.string().nullable().optional().openapi({
+      example: "cm0member0001",
+      description:
+        "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set.",
+    }),
+    ownerType: z.enum(["user", "agent"]).nullable().optional().openapi({
+      example: "user",
+      description: "ACM-3.1: kind of principal `ownerId` names.",
+    }),
     repos: z.array(z.string()).openapi({ example: ["org/repo"] }),
     prUrl: z
       .string()
@@ -661,6 +679,15 @@ export const SessionSchema = z
     owner: z.string().nullable().openapi({
       example: "dev@example.com",
       description: "Owner email, set from the session's first document.",
+    }),
+    ownerId: z.string().nullable().optional().openapi({
+      example: "cm0member0001",
+      description:
+        "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set.",
+    }),
+    ownerType: z.enum(["user", "agent"]).nullable().optional().openapi({
+      example: "user",
+      description: "ACM-3.1: kind of principal `ownerId` names.",
     }),
     homeRepo: z.string().nullable().openapi({
       example: "org/repo",
@@ -805,6 +832,15 @@ export const SessionPatchBodySchema = z
     owner: z.string().nullable().optional().openapi({
       example: "dev@example.com",
       description: "Omitted: untouched. A string: set. null: clears.",
+    }),
+    ownerId: z.string().nullable().optional().openapi({
+      example: "cm0member0001",
+      description:
+        "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set.",
+    }),
+    ownerType: z.enum(["user", "agent"]).nullable().optional().openapi({
+      example: "user",
+      description: "ACM-3.1: kind of principal `ownerId` names.",
     }),
     homeRepo: z.string().nullable().optional().openapi({
       example: "org/repo",
@@ -1053,6 +1089,15 @@ export const CreateTaskBodySchema = z
     owner: z.string().nullable().optional().openapi({
       example: "dev@example.com",
     }),
+    ownerId: z.string().nullable().optional().openapi({
+      example: "cm0member0001",
+      description:
+        "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set.",
+    }),
+    ownerType: z.enum(["user", "agent"]).nullable().optional().openapi({
+      example: "user",
+      description: "ACM-3.1: kind of principal `ownerId` names.",
+    }),
     planDocumentId: z.string().nullable().optional().openapi({
       example: "doc-plan-1",
     }),
@@ -1148,6 +1193,15 @@ const SessionPlanDocumentSchema = z
       example: "dev@example.com",
       description:
         "Sets the session's owner when it has none (first one wins, as POST /documents).",
+    }),
+    ownerId: z.string().nullable().optional().openapi({
+      example: "cm0member0001",
+      description:
+        "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set.",
+    }),
+    ownerType: z.enum(["user", "agent"]).nullable().optional().openapi({
+      example: "user",
+      description: "ACM-3.1: kind of principal `ownerId` names.",
     }),
     repos: z
       .array(z.string().min(1))
@@ -2699,6 +2753,15 @@ export const RegisterPlanDocumentBodySchema = z
       .nullable()
       .optional()
       .openapi({ example: "dev@example.com" }),
+    ownerId: z.string().nullable().optional().openapi({
+      example: "cm0member0001",
+      description:
+        "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set.",
+    }),
+    ownerType: z.enum(["user", "agent"]).nullable().optional().openapi({
+      example: "user",
+      description: "ACM-3.1: kind of principal `ownerId` names.",
+    }),
     repos: z
       .array(z.string())
       .optional()
@@ -2727,6 +2790,15 @@ export const PatchPlanDocumentBodySchema = z
     }),
     prUrl: z.string().nullable().optional().openapi({ example: null }),
     owner: z.string().nullable().optional().openapi({ example: null }),
+    ownerId: z.string().nullable().optional().openapi({
+      example: "cm0member0001",
+      description:
+        "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set.",
+    }),
+    ownerType: z.enum(["user", "agent"]).nullable().optional().openapi({
+      example: "user",
+      description: "ACM-3.1: kind of principal `ownerId` names.",
+    }),
     state: z.enum(PLAN_DOCUMENT_STATE_VALUES).optional().openapi({
       example: "merged",
     }),

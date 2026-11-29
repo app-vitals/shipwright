@@ -30,6 +30,7 @@ import type {
   Prisma,
   PrismaClient,
 } from "./index.ts";
+import type { OwnerType } from "./owner-types.ts";
 import { isBlankSession } from "./session-service.ts";
 
 /** Caller scope. `repos: null` = unrestricted (admin); `accountId: null` = no account restriction. */
@@ -47,6 +48,9 @@ export interface RegisterDocumentInput {
   path: string;
   title?: string | null;
   owner?: string | null;
+  /** ACM-3.1: principal id behind `owner` (AccountMember.id or Agent.id). */
+  ownerId?: string | null;
+  ownerType?: OwnerType | null;
   repos?: string[];
   prUrl?: string | null;
   state?: PlanDocumentState;
@@ -59,6 +63,8 @@ export interface PatchDocumentInput {
   plannedAt?: string | null;
   prUrl?: string | null;
   owner?: string | null;
+  ownerId?: string | null;
+  ownerType?: OwnerType | null;
   state?: PlanDocumentState;
 }
 
@@ -149,6 +155,8 @@ export class DocumentService implements DocumentServiceLike {
       path: input.path,
       title: input.title,
       owner: input.owner,
+      ownerId: input.ownerId,
+      ownerType: input.ownerType,
       repos: input.repos,
       prUrl: input.prUrl,
       state: input.state,
@@ -189,7 +197,22 @@ export class DocumentService implements DocumentServiceLike {
       if (input.owner) {
         await tx.session.updateMany({
           where: { accountId, slug, owner: null },
-          data: { owner: input.owner },
+          data: {
+            owner: input.owner,
+            ...definedOnly({
+              ownerId: input.ownerId,
+              ownerType: input.ownerType,
+            }),
+          },
+        });
+      } else if (input.ownerId) {
+        // Principal without an email: fill the session's id only when it has none.
+        await tx.session.updateMany({
+          where: { accountId, slug, ownerId: null },
+          data: definedOnly({
+            ownerId: input.ownerId,
+            ownerType: input.ownerType,
+          }),
         });
       }
       await tx.session.updateMany({
@@ -289,6 +312,8 @@ export class DocumentService implements DocumentServiceLike {
               : new Date(patch.plannedAt),
         prUrl: patch.prUrl,
         owner: patch.owner,
+        ownerId: patch.ownerId,
+        ownerType: patch.ownerType,
         state: patch.state,
       }),
     });

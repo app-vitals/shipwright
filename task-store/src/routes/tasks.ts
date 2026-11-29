@@ -106,6 +106,7 @@ import {
   ORIGIN_KINDS,
   type OriginKind,
 } from "../origin-kinds.ts";
+import { isOwnerType, OWNER_TYPES } from "../owner-types.ts";
 import { CLOSED_STATUSES, OPEN_STATUSES } from "../statuses.ts";
 import {
   MAX_BULK_TASKS,
@@ -224,6 +225,8 @@ export const TASK_PATCH_FIELDS: ReadonlySet<string> = new Set([
   "hitl",
   "kind",
   "owner",
+  "ownerId",
+  "ownerType",
   "planDocumentId",
   "specDocumentId",
   "originKind",
@@ -289,6 +292,7 @@ const TASK_STRING_ARRAY_FIELDS = [
 
 const TASK_PROVENANCE_STRING_FIELDS = [
   "owner",
+  "ownerId",
   "planDocumentId",
   "specDocumentId",
   "originRef",
@@ -324,6 +328,11 @@ export function assertTaskFieldTypes(body: Record<string, unknown>): void {
   for (const f of TASK_PROVENANCE_STRING_FIELDS) {
     const v = body[f];
     if (v != null && typeof v !== "string") bad(f, "a string or null");
+  }
+  if (body.ownerType != null && !isOwnerType(body.ownerType)) {
+    throw new BadRequestError(
+      `invalid ownerType: '${String(body.ownerType)}' (accepted: ${OWNER_TYPES.join(", ")})`,
+    );
   }
   if (body.originKind != null && !isOriginKind(body.originKind)) {
     throw new BadRequestError(
