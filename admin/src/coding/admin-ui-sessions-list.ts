@@ -43,12 +43,7 @@ import {
   renderCursorPager,
 } from "./cursor-paging.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
-import {
-  documentsSummary,
-  type OwnerView,
-  resolveOwnerView,
-  type SessionDocument,
-} from "./session-documents.ts";
+import { type OwnerView, resolveOwnerView } from "./session-documents.ts";
 import type { SessionFollowService } from "./session-follow-service.ts";
 import {
   accountIdFromCallerScope,
@@ -88,8 +83,6 @@ export interface Session {
   owner?: string | null;
   /** The org/repo the session's planning files live in. */
   homeRepo?: string | null;
-  /** The session's planning documents. */
-  documents?: SessionDocument[];
   /** The session's account (SSP-6.7); every task-store row carries one. */
   accountId?: string;
 }
@@ -270,15 +263,6 @@ function sessionRow(
     showAccount && session.accountId && session.accountId !== DEFAULT_ACCOUNT_ID
       ? `?accountId=${encodeURIComponent(session.accountId)}`
       : "";
-  const docs = documentsSummary(session.documents);
-  const documentsCell =
-    docs.specCount === 0 && !docs.needsAttention
-      ? '<span style="color:var(--vos-text-faint, #9ca3af)">—</span>'
-      : `${docs.specCount} ${docs.specCount === 1 ? "spec" : "specs"}${
-          docs.needsAttention
-            ? ' <span class="badge badge-warning" title="A document is a draft, has an open PR, or was abandoned">unmerged</span>'
-            : ""
-        }`;
   const accountCell = showAccount
     ? `<td style="font-size:12px">${badgeList(session.accountId ? [session.accountId] : [], "badge-gray")}</td>`
     : "";
@@ -287,7 +271,6 @@ function sessionRow(
     <td style="font-size:12px">${session.owner ? escapeHtml(session.owner) : '<span style="color:var(--vos-text-faint, #9ca3af)">—</span>'}</td>
     <td style="font-size:12px">${badgeList(agentLabels, "badge-gray")}</td>
     <td style="font-size:12px">${badgeList(session.repos, "badge-purple")}</td>
-    <td style="font-size:12px">${documentsCell}</td>
     <td style="font-size:12px">${session.counts.open}/${session.counts.total}</td>
     <td style="font-size:12px">${formatTimestamp(session.waitingSince, timezone)}</td>
     <td style="font-size:12px">${formatTimestamp(session.lastActivityAt, timezone)}</td>
@@ -315,7 +298,6 @@ function renderSection(
             <th>Owner</th>
             <th>Agents</th>
             <th>Repos</th>
-            <th>Documents</th>
             <th>Open/Total</th>
             <th>Waiting since</th>
             <th>Last activity</th>

@@ -1,12 +1,12 @@
 /**
  * admin/src/coding/session-documents.unit.test.ts
- * Unit tests for the pure document-link, summary and Mine/All helpers.
+ * Unit tests for the pure document-link, rendering and Mine/All helpers.
  */
 
 import { describe, expect, it } from "bun:test";
 import {
   documentLink,
-  documentsSummary,
+  renderDocumentsBlock,
   resolveOwnerView,
   type SessionDocument,
 } from "./session-documents.ts";
@@ -14,71 +14,90 @@ import {
 function doc(overrides: Partial<SessionDocument> = {}): SessionDocument {
   return {
     kind: "spec",
-    number: 1,
     repo: "org/home",
     path: "planning/s/SPEC-0001.md",
-    owner: "a@example.com",
     prUrl: null,
-    state: "merged",
-    commitSha: null,
-    plannedAt: null,
+    prState: null,
     ...overrides,
   };
 }
 
+const FILE = "https://github.com/org/home/blob/main/planning/s/SPEC-0001.md";
+const PR = "https://github.com/org/home/pull/3";
+
 describe("documentLink", () => {
-  it("links a merged document to the GitHub file at main when no sha", () => {
-    expect(documentLink(doc())).toBe(
-      "https://github.com/org/home/blob/main/planning/s/SPEC-0001.md",
-    );
+  it("links merged to the file on main", () => {
+    expect(documentLink(doc({ prState: "merged", prUrl: PR }))).toBe(FILE);
   });
 
-  it("pins a merged document to its commitSha", () => {
-    expect(documentLink(doc({ commitSha: "abc123" }))).toBe(
-      "https://github.com/org/home/blob/abc123/planning/s/SPEC-0001.md",
-    );
+  it("links to the file on main when there is no PR info", () => {
+    expect(documentLink(doc())).toBe(FILE);
   });
 
-  it("links an unmerged document to its PR", () => {
+  it("links an open PR document to the PR", () => {
+    expect(documentLink(doc({ prState: "open", prUrl: PR }))).toBe(PR);
+  });
+
+  it("does not link a closed PR document", () => {
+    expect(documentLink(doc({ prState: "closed", prUrl: PR }))).toBeNull();
+  });
+
+  it("returns null for an open document with a non-http or missing prUrl", () => {
     expect(
-      documentLink(
-        doc({ state: "pr_open", prUrl: "https://github.com/org/home/pull/3" }),
-      ),
-    ).toBe("https://github.com/org/home/pull/3");
-  });
-
-  it("returns null for an unmerged document with no PR", () => {
-    expect(documentLink(doc({ state: "draft" }))).toBeNull();
-  });
-
-  it("returns null for a non-http prUrl", () => {
-    expect(
-      documentLink(doc({ state: "pr_open", prUrl: "javascript:alert(1)" })),
+      documentLink(doc({ prState: "open", prUrl: "javascript:alert(1)" })),
     ).toBeNull();
+    expect(documentLink(doc({ prState: "open" }))).toBeNull();
   });
 });
 
-describe("documentsSummary", () => {
-  it("counts specs and flags no attention when all merged", () => {
-    expect(
-      documentsSummary([doc(), doc({ number: 2 }), doc({ kind: "plan" })]),
-    ).toEqual({ specCount: 2, needsAttention: false });
+describe("renderDocumentsBlock", () => {
+  it("renders exactly Kind, Path and PR status columns", () => {
+    const html = renderDocumentsBlock([doc()]);
+    expect(html).toContain('id="session-documents"');
+    expect(html).toContain(
+      "<tr><th>Kind</th><th>Path</th><th>PR status</th></tr>",
+    );
+    expect(html).not.toMatch(/Owner|Planned|Link<|State/);
   });
 
-  it.each(["draft", "pr_open", "abandoned"] as const)(
-    "flags %s documents",
-    (state) => {
-      expect(documentsSummary([doc(), doc({ state })]).needsAttention).toBe(
-        true,
-      );
-    },
-  );
+  it("shows kind badge, path link and merged badge", () => {
+    const html = renderDocumentsBlock([
+      doc({ kind: "plan", prState: "merged" }),
+    ]);
+    expect(html).toContain('<span class="badge badge-gray">plan</span>');
+    expect(html).toContain(`href="${FILE}"`);
+    expect(html).toContain(">planning/s/SPEC-0001.md</a>");
+    expect(html).toContain('<span class="badge badge-green">merged</span>');
+  });
 
-  it("handles empty/undefined", () => {
-    expect(documentsSummary(undefined)).toEqual({
-      specCount: 0,
-      needsAttention: false,
-    });
+  it("links open to the PR with an open badge", () => {
+    const html = renderDocumentsBlock([doc({ prState: "open", prUrl: PR })]);
+    expect(html).toContain(`href="${PR}"`);
+    expect(html).not.toContain(FILE);
+    expect(html).toContain('badge-blue">open');
+  });
+
+  it("renders closed as plain text with a closed badge", () => {
+    const html = renderDocumentsBlock([doc({ prState: "closed", prUrl: PR })]);
+    expect(html).not.toContain("<a ");
+    expect(html).toContain("planning/s/SPEC-0001.md");
+    expect(html).toContain('badge-red">closed');
+  });
+
+  it("renders no PR badge when prState is null", () => {
+    const html = renderDocumentsBlock([doc()]);
+    expect(html).toContain(`href="${FILE}"`);
+    expect(html).not.toMatch(/badge-(green|blue|red)/);
+  });
+
+  it("escapes the path", () => {
+    const html = renderDocumentsBlock([doc({ path: "a/<script>.md" })]);
+    expect(html).not.toContain("<script>");
+  });
+
+  it("is empty with no documents", () => {
+    expect(renderDocumentsBlock([])).toBe("");
+    expect(renderDocumentsBlock(undefined)).toBe("");
   });
 });
 

@@ -1,7 +1,7 @@
 /**
  * admin/src/coding/session-documents.ts
  * Pure helpers and render fragments for a session's planning documents and
- * owner: the document link, the compact list summary, the Mine/All default,
+ * owner: the document link, the Mine/All default,
  * and the detail page's Documents block. Rendering never calls GitHub — links
  * are derived from the document's own fields.
  */
@@ -9,18 +9,10 @@
 import { escapeHtml } from "@app-vitals/agent-admin/admin-ui-styles";
 import type { components } from "./task-store-types.ts";
 
-/** The slice of the task-store PlanDocument this UI reads. */
+/** The slice of the task-store PlanDocumentView this UI reads. */
 export type SessionDocument = Pick<
-  components["schemas"]["PlanDocument"],
-  | "kind"
-  | "number"
-  | "repo"
-  | "path"
-  | "owner"
-  | "prUrl"
-  | "state"
-  | "commitSha"
-  | "plannedAt"
+  components["schemas"]["PlanDocumentView"],
+  "kind" | "repo" | "path" | "prUrl" | "prState"
 >;
 
 /** Owner/home repo/documents fields carried by a session from GET /sessions. */
@@ -30,29 +22,17 @@ export interface SessionOwnership {
   documents?: SessionDocument[];
 }
 
-const UNMERGED_STATES = new Set(["draft", "pr_open", "abandoned"]);
-
 /**
- * Where a document can be read: its GitHub file (home repo + path, pinned to
- * commitSha when known) once merged, else its docs PR. Null when there is
- * nothing safe to link to.
+ * Where a document's path links to: its PR while that PR is open (when the
+ * URL is http(s)), nothing once the PR is closed, else the file on main in
+ * the document's repo (merged, or no PR info). Null means render plain text.
  */
 export function documentLink(doc: SessionDocument): string | null {
-  if (doc.state === "merged") {
-    return `https://github.com/${doc.repo}/blob/${doc.commitSha ?? "main"}/${doc.path}`;
+  if (doc.prState === "closed") return null;
+  if (doc.prState === "open") {
+    return doc.prUrl && /^https?:\/\//i.test(doc.prUrl) ? doc.prUrl : null;
   }
-  return doc.prUrl && /^https?:\/\//i.test(doc.prUrl) ? doc.prUrl : null;
-}
-
-export function documentsSummary(documents: SessionDocument[] | undefined): {
-  specCount: number;
-  needsAttention: boolean;
-} {
-  const docs = documents ?? [];
-  return {
-    specCount: docs.filter((d) => d.kind === "spec").length,
-    needsAttention: docs.some((d) => UNMERGED_STATES.has(d.state)),
-  };
+  return `https://github.com/${doc.repo}/blob/main/${doc.path}`;
 }
 
 export type OwnerView =
@@ -111,31 +91,25 @@ export function renderOwnerSwitch(
     </div>`;
 }
 
-const STATE_BADGE: Record<SessionDocument["state"], string> = {
-  draft: "badge-gray",
-  pr_open: "badge-blue",
+const PR_BADGE: Record<string, string> = {
   merged: "badge-green",
-  abandoned: "badge-red",
+  open: "badge-blue",
+  closed: "badge-red",
 };
 
-const DASH = '<span style="color:var(--vos-text-faint, #9ca3af)">—</span>';
-
 function documentRow(doc: SessionDocument): string {
-  const label = `${doc.kind === "plan" ? "Plan" : `Spec ${doc.number}`}`;
   const link = documentLink(doc);
-  const linkHtml = link
-    ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer" style="color:var(--vos-brand, #6366f1);text-decoration:none">${escapeHtml(doc.state === "merged" ? "File" : "PR")}</a>`
-    : DASH;
-  const planned =
-    doc.kind === "spec" ? (doc.plannedAt ? "Planned" : "Not planned") : DASH;
+  const path = escapeHtml(doc.path);
+  const pathHtml = link
+    ? `<a href="${escapeHtml(link)}" target="_blank" rel="noopener noreferrer" style="color:var(--vos-brand, #6366f1);text-decoration:none">${path}</a>`
+    : path;
+  const prBadge = doc.prState
+    ? `<span class="badge ${PR_BADGE[doc.prState] ?? "badge-gray"}">${escapeHtml(doc.prState)}</span>`
+    : "";
   return `<tr>
-      <td>${escapeHtml(doc.kind)}</td>
-      <td>${escapeHtml(label)}</td>
-      <td style="font-size:12px">${doc.owner ? escapeHtml(doc.owner) : DASH}</td>
-      <td><span class="badge ${STATE_BADGE[doc.state] ?? "badge-gray"}">${escapeHtml(doc.state)}</span></td>
-      <td style="font-size:12px">${planned}</td>
-      <td class="mono" style="font-size:11px">${escapeHtml(doc.path)}</td>
-      <td>${linkHtml}</td>
+      <td><span class="badge badge-gray">${escapeHtml(doc.kind)}</span></td>
+      <td class="mono" style="font-size:11px">${pathHtml}</td>
+      <td>${prBadge}</td>
     </tr>`;
 }
 
@@ -149,7 +123,7 @@ export function renderDocumentsBlock(
       <div class="data-table-wrapper">
         <table class="data-table">
           <thead>
-            <tr><th>Kind</th><th>Document</th><th>Owner</th><th>State</th><th>Planned</th><th>Path</th><th>Link</th></tr>
+            <tr><th>Kind</th><th>Path</th><th>PR status</th></tr>
           </thead>
           <tbody>
             ${documents.map(documentRow).join("\n")}
