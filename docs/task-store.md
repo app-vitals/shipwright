@@ -215,6 +215,8 @@ Every system cron (docs-freshness, test-readiness, entropy, environments, securi
 6. **No local state.** No agent-local `state/` files after the one-time import.
 7. **Seeded disabled.** Operators enable and scope the cron on the admin system-crons page.
 
+**Agent-level exemption: `learn-dream`.** `learn-dream` is the one cron that is not a system cron. It is an agent cron (`0 3 * * 0`, seeded disabled in `coding-specialty-defaults.ts`) and one run covers every repo the agent's sessions touched, so it takes no `--repo`, queues no per-repo task and writes no `RepoCronRun`; its run history is the agent cron log, and its precheck anchors on the end time of its last successful run there. Points 1 (one task per repo) and 3 (one run record) therefore do not apply. Point 5 applies: every queued candidate is routed `auto` or `review` through `scripts/learn-dream-tasks.ts`, each task carrying a valid repo and branch. Point 7 applies: it is seeded disabled. Points 2, 4 and 6 are met trivially (no repo doc, no local state).
+
 **Exemptions.** `agent-readiness` is a scorer, not a patrol, and is exempt from two points: it queues **no fix tasks** (point 5 does not apply; each failing check is owned and fixed by another cron), and it writes **no repo doc** (point 4's repo doc does not apply; its output is one `ReadinessSnapshot` per commit plus the run record). It still meets the other points: one task per repo, a single scoring step, one run record (with `metrics: {}`, since the numbers live in the snapshot), no local state, and seeded disabled.
 
 ### Coverage snapshots

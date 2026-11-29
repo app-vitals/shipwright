@@ -19,7 +19,7 @@ A `preCheck` is a script whose stdout becomes the cron's live prompt; a non-zero
 skips the tick. Plugin scripts use the `plugin:script.ts` form and resolve to the plugin's `scripts/` dir:
 
 - `shipwright:check-site-docs-freshness.ts` — site docs freshness guard; needs `SHIPWRIGHT_TASK_STORE_URL`/`SHIPWRIGHT_TASK_STORE_TOKEN` because per-page anchors are read from the task store's latest `site-docs-freshness` run (`/cron-runs/latest`), not a local state file
-- `shipwright:check-learn-dream.ts` — learn-dream batch
+- `shipwright:check-learn-dream.ts` — learn-dream batch; anchors on the end time of this agent's last successful `learn-dream` run in the agent cron log (no `state/` file) and skips the tick when no new transcripts exist
 
 ```bash
 # Set a preCheck without touching schedule/prompt; pass null to clear it
