@@ -80,8 +80,8 @@ type LookupBlockedPrNumbers = (
  */
 export interface SessionListFilters {
   state?: "waiting" | "active" | "closed" | "empty" | "archived" | "all";
-  /** Order results. Defaults to "lastActivityAt" desc (nulls last). */
-  sort?: "waitingSince" | "lastActivityAt";
+  /** Order results. Defaults to "lastActivityAt" desc (nulls last). "createdAt" is newest-created first. */
+  sort?: "waitingSince" | "lastActivityAt" | "createdAt";
   /** Caller filter: only sessions whose rollup.agentIds includes this agent. */
   agentId?: string;
   /** Caller filter: only sessions whose rollup.repos includes any of these repos. */
@@ -578,6 +578,10 @@ export class SessionService implements SessionServiceLike {
           activityTime(b.lastActivityAt) - activityTime(a.lastActivityAt),
       );
       items = [...waiting, ...nonWaiting];
+    } else if (filters.sort === "createdAt") {
+      items = [...items].sort(
+        (a, b) => b.createdAt.getTime() - a.createdAt.getTime(),
+      );
     } else {
       items = [...items].sort(
         (a, b) =>

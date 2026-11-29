@@ -598,6 +598,40 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
     expect(notWaitingNewerIdx).toBeLessThan(notWaitingOlderIdx);
   });
 
+  it("list({sort:'createdAt'}) orders sessions by Session.createdAt desc, independent of activity", async () => {
+    for (const session of ["ca-oldest", "ca-newest", "ca-middle"]) {
+      await taskService.create({
+        title: session,
+        status: "pending",
+        session,
+      });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    }
+    // Activity order is oldest < newest < middle; pin createdAt to a
+    // different order so the assertion can only pass via createdAt.
+    const createdAt = {
+      "ca-oldest": new Date("2026-01-01T00:00:00.000Z"),
+      "ca-middle": new Date("2026-02-01T00:00:00.000Z"),
+      "ca-newest": new Date("2026-03-01T00:00:00.000Z"),
+    };
+    for (const [slug, date] of Object.entries(createdAt)) {
+      await prisma.session.updateMany({
+        where: { slug },
+        data: { createdAt: date },
+      });
+    }
+
+    const result = await sessionService.list({
+      state: "all",
+      sort: "createdAt",
+    });
+    expect(result.sessions.map((s) => s.slug)).toEqual([
+      "ca-newest",
+      "ca-middle",
+      "ca-oldest",
+    ]);
+  });
+
   it("list({repo}) only returns sessions whose rollup.repos includes any of the given repo(s)", async () => {
     await taskService.create({
       title: "in target repo",

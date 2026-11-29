@@ -141,6 +141,8 @@ function fakeSessionService(records: FakeSessionRecord[]): SessionServiceLike {
             activityTime(b.lastActivityAt) - activityTime(a.lastActivityAt),
         );
         sorted = [...waiting, ...nonWaiting];
+      } else if (filters.sort === "createdAt") {
+        sorted.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
       } else {
         sorted.sort(
           (a, b) =>
@@ -477,6 +479,15 @@ describe("GET /sessions (smoke)", () => {
     expect(rest.indexOf("active-2")).toBeLessThan(rest.indexOf("closed-1"));
     expect(rest.indexOf("closed-1")).toBeLessThan(rest.indexOf("archived-1"));
     expect(rest[rest.length - 1]).toBe("empty-1");
+  });
+
+  it("?sort=createdAt orders sessions by createdAt desc", async () => {
+    const parent = makeAdminParent(makeApp());
+    const res = await parent.request("/?state=all&sort=createdAt");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as SessionListResult;
+    const times = body.sessions.map((s) => new Date(s.createdAt).getTime());
+    expect(times).toEqual([...times].sort((a, b) => b - a));
   });
 
   it("?agentId=agent-1 filters to sessions touching that agent", async () => {

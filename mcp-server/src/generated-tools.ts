@@ -67,9 +67,9 @@ export const generatedTools: GeneratedTool[] = [
               },
             },
           ],
+          example: "org/repo",
           description:
             "Filter by repo (`org/repo` format). Repeatable — pass `?repo=` multiple times to match any repo in the list (e.g. `?repo=org/a&repo=org/b`). A single `?repo=` behaves identically to before (exact match).",
-          example: "org/repo",
         },
         org: {
           anyOf: [
@@ -83,13 +83,32 @@ export const generatedTools: GeneratedTool[] = [
               },
             },
           ],
+          example: "org",
           description:
             "Filter by org — matches any repo whose `org/repo` string starts with `<org>/`. Repeatable — pass `?org=` multiple times to match any of several orgs. Combines with `repo` as an AND filter.",
-          example: "org",
         },
         assignee: {
           type: "string",
           example: "user@example.com",
+        },
+        owner: {
+          type: "string",
+          example: "dev@example.com",
+          description:
+            "Only tasks whose owner (requester email) equals this exactly.",
+        },
+        originKind: {
+          type: "string",
+          enum: ["document", "skill", "cron", "human"],
+          example: "cron",
+          description:
+            "Only tasks with this origin kind. Typed origin of the task: one of document, skill, cron, human. Writes and the `?originKind=` filter share this one list; any other value is 400.",
+        },
+        originRef: {
+          type: "string",
+          example: "test-readiness",
+          description:
+            "Only tasks with this origin ref (exact match). For cron tasks this is the SystemCronDefinition id.",
         },
         claimedBy: {
           type: "string",
@@ -107,10 +126,28 @@ export const generatedTools: GeneratedTool[] = [
           type: "string",
           example: "50",
         },
+        column: {
+          type: "string",
+          enum: ["planning", "ideas", "queued", "in_progress", "blocked"],
+          example: "blocked",
+          description:
+            "Only tasks the admin board places in this column (planning, ideas, queued, in_progress, blocked) — identical to bucketTaskColumn, including dependency-blocked, hitl and PR-blocked tasks. Composes with limit/cursor; `total` is the exact column size. Paginated list only; an unknown value is a 400.",
+        },
+        cursor: {
+          type: "string",
+          description:
+            "Opaque keyset cursor from a previous response's `nextCursor`. Returns rows after that (createdAt, id) position. A malformed cursor is a 400. Paginated list only.",
+        },
         ready: {
           type: "string",
           enum: ["true", "false"],
           example: "true",
+        },
+        accountId: {
+          type: "string",
+          example: "default",
+          description:
+            "Admin tokens only: narrow results to one account. Ignored for agent tokens, which are always pinned to their own account.",
         },
         hitl: {
           type: "string",
@@ -120,9 +157,27 @@ export const generatedTools: GeneratedTool[] = [
         kind: {
           type: "string",
           enum: ["dev", "prd", "initiative", "idea"],
+          example: "prd",
           description:
             "Filter by TaskKind. Combines with every other filter as an AND. Note `?kind=<prd|initiative|idea>&ready=true` is always empty — ready.ts excludes every non-dev kind structurally.",
-          example: "prd",
+        },
+        scopeAgentIds: {
+          type: "string",
+          example: "agent-a,agent-b",
+          description:
+            "Admin tokens only: comma-separated agent ids. With `scopeRepos`, restricts the list to tasks whose `assignee` is in these ids OR whose `repo` is in `scopeRepos` (assignee only, not claimedBy). The scope is active when either param is present; an empty scope returns no tasks. ANDs with every other filter. Agent tokens get a 400 — they cannot widen their own visibility.",
+        },
+        repos: {
+          type: "string",
+          example: "org/a,org/b",
+          description:
+            "Admin tokens only: comma-separated repos (`org/repo`) restricting the list (and its total) to tasks in those repos. An empty value returns no tasks; absent is unrestricted. Ignored for agent tokens (their own repo scope wins).",
+        },
+        scopeRepos: {
+          type: "string",
+          example: "org/a,org/b",
+          description:
+            "Admin tokens only: comma-separated repos (`org/repo`). See `scopeAgentIds`.",
         },
         sort: {
           type: "string",
@@ -131,9 +186,21 @@ export const generatedTools: GeneratedTool[] = [
         },
         updatedSince: {
           type: "string",
+          example: "2026-01-01T00:00:00.000Z",
           description:
             "Only return tasks with updatedAt >= this ISO timestamp. A conservative pre-filter, not a precise sync anchor.",
-          example: "2026-01-01T00:00:00.000Z",
+        },
+        createdFrom: {
+          type: "string",
+          example: "2026-11-01T00:00:00.000Z",
+          description:
+            "Only return tasks with createdAt >= this ISO timestamp (inclusive). Applies to the paginated list only, not `?state=ready|blocked`.",
+        },
+        createdTo: {
+          type: "string",
+          example: "2026-11-08T00:00:00.000Z",
+          description:
+            "Only return tasks with createdAt <= this ISO timestamp (inclusive). Applies to the paginated list only, not `?state=ready|blocked`.",
         },
       },
       required: [],
@@ -149,15 +216,26 @@ export const generatedTools: GeneratedTool[] = [
       "repo",
       "org",
       "assignee",
+      "owner",
+      "originKind",
+      "originRef",
       "claimedBy",
       "branch",
       "pr",
       "limit",
+      "column",
+      "cursor",
       "ready",
+      "accountId",
       "hitl",
       "kind",
+      "scopeAgentIds",
+      "repos",
+      "scopeRepos",
       "sort",
       "updatedSince",
+      "createdFrom",
+      "createdTo",
     ],
     pathParams: [],
     hasBody: false,
@@ -198,6 +276,11 @@ export const generatedTools: GeneratedTool[] = [
           type: "string",
           example: "feat/feature-x",
         },
+        pr: {
+          example: 42,
+          description:
+            'PR number. Accepts a positive integer, an integer string (`"42"`), or a github.com pull-request URL (`https://github.com/<owner>/<repo>/pull/<n>`); stored as the integer. Any other value is rejected with 400 by the handler (not the schema, so the error message names the accepted forms).',
+        },
         dependencies: {
           type: "array",
           items: {
@@ -228,11 +311,46 @@ export const generatedTools: GeneratedTool[] = [
           type: "string",
           example: "manual",
         },
+        owner: {
+          type: ["string", "null"],
+          example: "dev@example.com",
+        },
+        ownerId: {
+          type: ["string", "null"],
+          example: "cm0member0001",
+          description:
+            "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set.",
+        },
+        ownerType: {
+          type: ["string", "null"],
+          enum: ["user", "agent", null],
+          example: "user",
+          description: "ACM-3.1: kind of principal `ownerId` names.",
+        },
+        planDocumentId: {
+          type: ["string", "null"],
+          example: "doc-plan-1",
+        },
+        specDocumentId: {
+          type: ["string", "null"],
+          example: "doc-spec-1",
+        },
+        originKind: {
+          type: ["string", "null"],
+          enum: ["document", "skill", "cron", "human", null],
+          example: "skill",
+          description:
+            "Typed origin of the task: one of document, skill, cron, human. Writes and the `?originKind=` filter share this one list; any other value is 400.",
+        },
+        originRef: {
+          type: ["string", "null"],
+          example: "plan-session",
+        },
         kind: {
           type: "string",
           enum: ["dev", "prd", "initiative", "idea"],
-          description: "What the task is (TKD-1.1). Defaults to `dev`.",
           example: "dev",
+          description: "What the task is (TKD-1.1). Defaults to `dev`.",
         },
       },
       required: [],
@@ -270,7 +388,13 @@ export const generatedTools: GeneratedTool[] = [
                 type: ["string", "null"],
                 example: "org/repo",
               },
+              pr: {
+                example: 42,
+                description:
+                  'PR number. Accepts a positive integer, an integer string (`"42"`), or a github.com pull-request URL (`https://github.com/<owner>/<repo>/pull/<n>`); stored as the integer. Any other value is rejected with 400 by the handler (not the schema, so the error message names the accepted forms).',
+              },
             },
+            additionalProperties: {},
           },
         },
       },
@@ -283,6 +407,50 @@ export const generatedTools: GeneratedTool[] = [
     pathParams: [],
     hasBody: true,
     hasArrayBody: true,
+  },
+  {
+    name: "tasks_by_pr",
+    description: "Mark merged tasks deployed or released by PR number",
+    inputSchema: {
+      type: "object",
+      properties: {
+        repo: {
+          type: "string",
+          minLength: 1,
+          example: "org/repo",
+        },
+        prNumbers: {
+          type: "array",
+          items: {
+            type: "integer",
+            exclusiveMinimum: 0,
+          },
+          minItems: 1,
+          maxItems: 100,
+          example: [101, 102],
+          description: "PR numbers of `repo`, 1 to 100 positive integers.",
+        },
+        status: {
+          type: "string",
+          enum: ["deployed", "released"],
+          example: "deployed",
+        },
+        at: {
+          type: "string",
+          minLength: 1,
+          example: "2026-07-02T00:00:00.000Z",
+          description:
+            "ISO timestamp stamped into deployedAt/releasedAt. Defaults to now.",
+        },
+      },
+      required: [],
+      additionalProperties: false,
+    },
+    method: "PATCH",
+    pathTemplate: "/tasks/by-pr",
+    queryParams: [],
+    pathParams: [],
+    hasBody: true,
   },
   {
     name: "tasks_distinct",
@@ -328,6 +496,18 @@ export const generatedTools: GeneratedTool[] = [
         id: {
           type: "string",
           example: "clx1234567890",
+        },
+        pr: {
+          example: 42,
+          description:
+            'PR number. Accepts a positive integer, an integer string (`"42"`), or a github.com pull-request URL (`https://github.com/<owner>/<repo>/pull/<n>`); stored as the integer. Any other value is rejected with 400 by the handler (not the schema, so the error message names the accepted forms).',
+        },
+        kind: {
+          type: "string",
+          enum: ["dev", "prd", "initiative", "idea"],
+          example: "initiative",
+          description:
+            "Change what the task is (INI-1.1) — e.g. promote an `idea` to an `initiative`, or an `initiative` to `dev`.",
         },
       },
       required: ["id"],
@@ -478,6 +658,10 @@ export const generatedTools: GeneratedTool[] = [
           type: "string",
           example: "clx1234567890",
         },
+        reason: {
+          type: "string",
+          example: "dev-task:deferred:unmet-hidden-requirement",
+        },
       },
       required: ["id"],
       additionalProperties: false,
@@ -486,7 +670,7 @@ export const generatedTools: GeneratedTool[] = [
     pathTemplate: "/tasks/{id}/skip",
     queryParams: [],
     pathParams: ["id"],
-    hasBody: false,
+    hasBody: true,
   },
   {
     name: "tasks_reset",
@@ -510,13 +694,20 @@ export const generatedTools: GeneratedTool[] = [
   },
   {
     name: "tasks_unblock",
-    description: "Atomically unblock a task back to pending",
+    description:
+      "Atomically unblock a task to pending, pr_open, merged, deployed or released",
     inputSchema: {
       type: "object",
       properties: {
         id: {
           type: "string",
           example: "clx1234567890",
+        },
+        to: {
+          type: "string",
+          enum: ["pending", "pr_open", "merged", "deployed", "released"],
+          description:
+            "Target status. Omit to infer from task.pr and the PR record (never deployed/released).",
         },
       },
       required: ["id"],
@@ -526,7 +717,7 @@ export const generatedTools: GeneratedTool[] = [
     pathTemplate: "/tasks/{id}/unblock",
     queryParams: [],
     pathParams: ["id"],
-    hasBody: false,
+    hasBody: true,
   },
   {
     name: "tasks_events",
@@ -541,8 +732,13 @@ export const generatedTools: GeneratedTool[] = [
         },
         limit: {
           type: "string",
-          description: "Max records to return",
           example: "50",
+          description: "Max records to return",
+        },
+        cursor: {
+          type: "string",
+          description:
+            "Opaque cursor from a previous response's `nextCursor`. Returns the next page of events. A malformed cursor is a 400.",
         },
       },
       required: ["id"],
@@ -550,7 +746,7 @@ export const generatedTools: GeneratedTool[] = [
     },
     method: "GET",
     pathTemplate: "/tasks/{id}/events",
-    queryParams: ["limit"],
+    queryParams: ["limit", "cursor"],
     pathParams: ["id"],
     hasBody: false,
   },
@@ -659,9 +855,15 @@ export const generatedTools: GeneratedTool[] = [
               },
             },
           ],
+          example: "org/repo",
           description:
             "Filter by repo. Repeatable (?repo=a&repo=b) to match any of several repos.",
-          example: "org/repo",
+        },
+        repos: {
+          type: "string",
+          example: "org/a,org/b",
+          description:
+            "Admin tokens only: comma-separated repos restricting the list (and its total) to PRs in those repos. An empty value returns no PRs; absent is unrestricted. Ignored for agent tokens (their own repo scope wins).",
         },
         org: {
           anyOf: [
@@ -675,14 +877,14 @@ export const generatedTools: GeneratedTool[] = [
               },
             },
           ],
+          example: "org",
           description:
             "Filter by org — matches repos whose 'org/repo' starts with '<org>/'. Repeatable (?org=a&org=b) to match any of several orgs. Composable with repo (AND).",
-          example: "org",
         },
         prNumber: {
           type: "string",
-          description: "PR number (parsed as integer)",
           example: "42",
+          description: "PR number (parsed as integer)",
         },
         state: {
           type: "string",
@@ -697,46 +899,51 @@ export const generatedTools: GeneratedTool[] = [
         staged: {
           type: "string",
           enum: ["true", "false"],
-          description: "Filter by staged flag",
           example: "false",
+          description: "Filter by staged flag",
         },
         limit: {
           type: "string",
-          description: "Max records to return",
           example: "50",
+          description: "Max records to return",
         },
         ready: {
           type: "string",
           enum: ["true", "false"],
+          example: "true",
           description:
             "When true, return only unclaimed PRs (claimedBy IS NULL) — mirrors /tasks?ready=true. Composable with other filters (repo, state, reviewState); does not itself apply state/reviewState eligibility rules the way claim-next does.",
-          example: "true",
         },
         blocked: {
           type: "string",
           enum: ["true", "false"],
+          example: "true",
           description:
             "When true, return only PRs considered blocked: pr.blocked===true OR (linked task exists AND task.status==='blocked'). Task.hitl is not consulted — post-redesign, Type A tasks (the only ones that keep hitl:true) never have a linked PR. Composable with other filters (e.g. state=open).",
-          example: "true",
         },
         sort: {
           type: "string",
           enum: ["asc", "desc"],
+          example: "asc",
           description:
             "Order results by createdAt. Default is ascending (asc), preserving current behavior for existing callers. Unrelated to claim-next's own deterministic ordering.",
-          example: "asc",
         },
         updatedSince: {
           type: "string",
+          example: "2026-01-01T00:00:00.000Z",
           description:
             "Only return PRs with updatedAt >= this ISO timestamp. A conservative pre-filter, not a precise sync anchor.",
-          example: "2026-01-01T00:00:00.000Z",
         },
         origin: {
           type: "string",
+          example: "shipwright,ci",
           description:
             "Comma-separated list of PrOrigin values (shipwright, ci, dependency_bot, human, unknown). Matches rows whose origin is any of the given values.",
-          example: "shipwright,ci",
+        },
+        cursor: {
+          type: "string",
+          description:
+            "Opaque cursor from a previous response's `nextCursor`. Returns the next page of pull requests. A malformed cursor is a 400.",
         },
       },
       required: [],
@@ -746,6 +953,7 @@ export const generatedTools: GeneratedTool[] = [
     pathTemplate: "/prs",
     queryParams: [
       "repo",
+      "repos",
       "org",
       "prNumber",
       "state",
@@ -757,6 +965,7 @@ export const generatedTools: GeneratedTool[] = [
       "sort",
       "updatedSince",
       "origin",
+      "cursor",
     ],
     pathParams: [],
     hasBody: false,
@@ -769,54 +978,72 @@ export const generatedTools: GeneratedTool[] = [
       properties: {
         repo: {
           type: "string",
-          description: "Repository in org/repo format",
           example: "org/repo",
+          description: "Repository in org/repo format",
         },
         prNumber: {
           type: "integer",
-          description: "Pull request number",
           example: 42,
+          description: "Pull request number",
         },
         commitSha: {
           type: "string",
-          description: "Commit SHA to associate",
           example: "abc123def456",
+          description: "Commit SHA to associate",
         },
         claimedBy: {
           type: "string",
-          description: "Agent claiming this PR (admin tokens only)",
           example: "agent-id-123",
+          description: "Agent claiming this PR (admin tokens only)",
         },
         phase: {
           type: "string",
           enum: ["review", "patch", "merge"],
+          example: "patch",
           description:
             "Pipeline phase this claim is for (defaults to 'review' when omitted)",
-          example: "patch",
         },
         prCreatedAt: {
           type: "string",
+          example: "2026-01-01T00:00:00.000Z",
           description:
             "ISO timestamp of the GitHub PR's actual creation time. Only applied on first claim (record creation); ignored on subsequent claims since the field is immutable once set.",
-          example: "2026-01-01T00:00:00.000Z",
         },
         authorLogin: {
           type: ["string", "null"],
+          example: "octocat",
           description:
             "PR author's GitHub login (POM-1.2). Used server-side to derive `origin` (first-write-wins) and refreshed unconditionally on every claim.",
-          example: "octocat",
         },
         headRef: {
           type: ["string", "null"],
+          example: "feat/some-branch",
           description:
             "PR's head branch name (POM-1.2). Used server-side to derive `origin` (first-write-wins) and refreshed unconditionally on every claim.",
-          example: "feat/some-branch",
         },
         title: {
           type: ["string", "null"],
+          example: "Add the origin metrics dimension",
           description:
             "PR title (POM-1.2). Refreshed unconditionally on every claim.",
-          example: "Add the origin metrics dimension",
+        },
+        authorIsBot: {
+          type: "boolean",
+          example: true,
+          description:
+            "True when the caller's GitHub client reports `is_bot: true` for the PR author (POF-1.1), e.g. `gh pr list --json author` normalizing a bot author to `app/<slug>`. Used server-side to derive `origin`, checked ahead of the legacy `authorLogin` string matching.",
+        },
+        hasAutomatedLabel: {
+          type: "boolean",
+          example: false,
+          description:
+            "True when the PR carries a label indicating CI/automation opened it (POF-1.1). Used server-side to derive `origin='ci'`, independent of `authorLogin`.",
+        },
+        hasShipwrightLabel: {
+          type: "boolean",
+          example: false,
+          description:
+            "True when the PR carries a label indicating Shipwright itself opened it (POF-1.1). Used server-side to derive `origin='shipwright'` at the same precedence step as a linked Task row — no linked task is required.",
         },
       },
       required: ["repo", "prNumber", "commitSha"],
@@ -836,14 +1063,14 @@ export const generatedTools: GeneratedTool[] = [
       properties: {
         agentId: {
           type: "string",
+          example: "agent-id-123",
           description:
             "Agent ID (admin tokens only; agent tokens use token identity)",
-          example: "agent-id-123",
         },
         maxConcurrent: {
           type: "integer",
-          description: "Maximum concurrent PRs to claim",
           example: 1,
+          description: "Maximum concurrent PRs to claim",
         },
       },
       required: [],
@@ -887,8 +1114,8 @@ export const generatedTools: GeneratedTool[] = [
       properties: {
         repo: {
           type: "string",
-          description: "Repository in org/repo format.",
           example: "org/repo",
+          description: "Repository in org/repo format.",
         },
       },
       required: ["repo"],
@@ -993,15 +1220,15 @@ export const generatedTools: GeneratedTool[] = [
         },
         commitSha: {
           type: "string",
+          example: "abc123def456",
           description:
             "Current head commit SHA. When provided and it differs from the record's stored commitSha, reviewState resets to pending and commitSha is updated. When it matches, reviewState is left untouched (no-op patch cycle). When omitted, reviewState unconditionally resets to pending (legacy behavior).",
-          example: "abc123def456",
         },
         ciFailureSignature: {
           type: "string",
+          example: "npm-test-failed-foo.unit.test.ts",
           description:
             "Signature identifying the current CI failure (e.g. which check + which test). When it matches the record's stored lastCiFailureSignature, consecutiveCiFailureCount increments; when it differs (or none is stored), the count resets to 1 and the new signature is stored. Crossing CI_FAILURE_BLOCK_THRESHOLD (3) auto-sets blocked:true plus a descriptive blockedReason. When omitted (e.g. merge-conflict/review-fix patch calls unrelated to CI), both fields are left untouched.",
-          example: "npm-test-failed-foo.unit.test.ts",
         },
       },
       required: ["id"],
@@ -1076,6 +1303,27 @@ export const generatedTools: GeneratedTool[] = [
     hasBody: false,
   },
   {
+    name: "prs_unblock",
+    description:
+      "Unblock a blocked PR — atomically resets blocked, blockedReason, blockedHeadSha, skip tracking and the CI-failure streak",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: {
+          type: "string",
+          example: "clx0987654321",
+        },
+      },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    method: "POST",
+    pathTemplate: "/prs/{id}/unblock",
+    queryParams: [],
+    pathParams: ["id"],
+    hasBody: false,
+  },
+  {
     name: "prs_findings",
     description:
       "Append a review/patch finding to a PR — source:'patch' may only submit disposition:'rejected'",
@@ -1088,21 +1336,21 @@ export const generatedTools: GeneratedTool[] = [
         },
         ref: {
           type: "string",
-          description: "Identifier for the finding (e.g. file:line or a slug).",
           example: "src/foo.ts:42",
+          description: "Identifier for the finding (e.g. file:line or a slug).",
         },
         disposition: {
           type: "string",
           enum: ["resolved", "superseded", "rejected"],
+          example: "resolved",
           description:
             "Triage outcome. source:'patch' may only submit 'rejected' — server-enforced (400 otherwise); source:'review' may submit any value.",
-          example: "resolved",
         },
         source: {
           type: "string",
           enum: ["review", "patch"],
-          description: "Which pipeline phase is recording this finding.",
           example: "review",
+          description: "Which pipeline phase is recording this finding.",
         },
         evidence: {
           type: "string",
@@ -1110,14 +1358,14 @@ export const generatedTools: GeneratedTool[] = [
         },
         at: {
           type: "string",
+          example: "2026-08-17T12:00:00.000Z",
           description:
             "ISO timestamp of when the finding was triaged. Defaults to the current time when omitted.",
-          example: "2026-08-17T12:00:00.000Z",
         },
         agentId: {
           type: "string",
-          description: "Agent instance that triaged this finding.",
           example: "agent-abc123",
+          description: "Agent instance that triaged this finding.",
         },
       },
       required: ["id", "ref", "disposition", "source", "evidence"],
@@ -1142,8 +1390,13 @@ export const generatedTools: GeneratedTool[] = [
         },
         limit: {
           type: "string",
-          description: "Max records to return",
           example: "50",
+          description: "Max records to return",
+        },
+        cursor: {
+          type: "string",
+          description:
+            "Opaque cursor from a previous response's `nextCursor`. Returns the next page of events. A malformed cursor is a 400.",
         },
       },
       required: ["id"],
@@ -1151,7 +1404,7 @@ export const generatedTools: GeneratedTool[] = [
     },
     method: "GET",
     pathTemplate: "/prs/{id}/events",
-    queryParams: ["limit"],
+    queryParams: ["limit", "cursor"],
     pathParams: ["id"],
     hasBody: false,
   },
@@ -1164,22 +1417,22 @@ export const generatedTools: GeneratedTool[] = [
         state: {
           type: "string",
           enum: ["waiting", "active", "closed", "empty", "archived", "all"],
+          example: "waiting",
           description:
             "Omitted: archived===false AND state!=='closed'. A named state (waiting/active/closed/empty) matches rollup.state alone (not additionally archived-filtered). 'archived': archived===true (rollup state ignored). 'all': no filtering.",
-          example: "waiting",
         },
         sort: {
           type: "string",
-          enum: ["waitingSince", "lastActivityAt"],
-          description:
-            "'waitingSince': waiting sessions first (oldest waitingSince first), then non-waiting sessions by lastActivityAt desc. Default (or 'lastActivityAt'): all sessions by lastActivityAt desc, nulls last.",
+          enum: ["waitingSince", "lastActivityAt", "createdAt"],
           example: "waitingSince",
+          description:
+            "'waitingSince': waiting sessions first (oldest waitingSince first), then non-waiting sessions by lastActivityAt desc. 'createdAt': all sessions by createdAt desc (newest first). Default (or 'lastActivityAt'): all sessions by lastActivityAt desc, nulls last.",
         },
         agentId: {
           type: "string",
+          example: "agent-id-123",
           description:
             "Only sessions whose rollup.agentIds includes this agent.",
-          example: "agent-id-123",
         },
         repo: {
           anyOf: [
@@ -1193,9 +1446,9 @@ export const generatedTools: GeneratedTool[] = [
               },
             },
           ],
+          example: "org/repo",
           description:
             "Only sessions whose rollup.repos includes any of the given repo(s). Repeatable (?repo=a&repo=b).",
-          example: "org/repo",
         },
         org: {
           anyOf: [
@@ -1209,19 +1462,41 @@ export const generatedTools: GeneratedTool[] = [
               },
             },
           ],
+          example: "org",
           description:
             "Only sessions with a repo whose `org/repo` string starts with `<org>/`. Repeatable — pass `?org=` multiple times to match any of several orgs (e.g. `?org=a&org=b`).",
-          example: "org",
+        },
+        repos: {
+          type: "string",
+          example: "org/a,org/b",
+          description:
+            "Admin tokens only: comma-separated repos. A session is returned only when it has at least one task and every task repo is in this set; an empty value returns no sessions; absent is unrestricted. Ignored for agent tokens (their own scope wins).",
         },
         q: {
           type: "string",
+          example: "launch",
           description:
             "Case-insensitive substring match against slug OR title.",
-          example: "launch",
+        },
+        owner: {
+          type: "string",
+          example: "a@example.com",
+          description: "Only sessions whose owner equals this email exactly.",
+        },
+        accountId: {
+          type: "string",
+          example: "default",
+          description:
+            "Admin tokens only: restrict to one account's sessions. Omitted: every account's sessions, each labeled by `accountId`. Ignored for agent tokens, which are pinned to their own account.",
         },
         limit: {
           type: "string",
           example: "50",
+        },
+        cursor: {
+          type: "string",
+          description:
+            "Opaque cursor from a previous response's `nextCursor`. Returns the next page of sessions. A malformed cursor is a 400.",
         },
       },
       required: [],
@@ -1229,7 +1504,19 @@ export const generatedTools: GeneratedTool[] = [
     },
     method: "GET",
     pathTemplate: "/sessions",
-    queryParams: ["state", "sort", "agentId", "repo", "org", "q", "limit"],
+    queryParams: [
+      "state",
+      "sort",
+      "agentId",
+      "repo",
+      "org",
+      "repos",
+      "q",
+      "owner",
+      "accountId",
+      "limit",
+      "cursor",
+    ],
     pathParams: [],
     hasBody: false,
   },
@@ -1243,19 +1530,25 @@ export const generatedTools: GeneratedTool[] = [
           type: "string",
           example: "shipwright-may-launch",
         },
+        accountId: {
+          type: "string",
+          example: "default",
+          description:
+            "Admin tokens only: the account whose session to address (default: 'default'). Ignored for agent tokens, which are pinned to their own account.",
+        },
       },
       required: ["slug"],
       additionalProperties: false,
     },
     method: "GET",
     pathTemplate: "/sessions/{slug}",
-    queryParams: [],
+    queryParams: ["accountId"],
     pathParams: ["slug"],
     hasBody: false,
   },
   {
     name: "sessions_update",
-    description: "Update a session (title, archive, owner, homeRepo, repos)",
+    description: "Update a session (title, archive, owner, homeRepo)",
     inputSchema: {
       type: "object",
       properties: {
@@ -1263,17 +1556,45 @@ export const generatedTools: GeneratedTool[] = [
           type: "string",
           example: "shipwright-may-launch",
         },
+        accountId: {
+          type: "string",
+          example: "default",
+          description:
+            "Admin tokens only: the account whose session to address (default: 'default'). Ignored for agent tokens, which are pinned to their own account.",
+        },
         title: {
           type: ["string", "null"],
+          example: "May launch prep",
           description:
             "Omitted: title untouched. A string: set. null: clears the title.",
-          example: "May launch prep",
         },
         archived: {
           type: "boolean",
+          example: true,
           description:
             "Omitted: archive fields untouched. true: stamps archivedAt/archivedBy. false: clears both.",
-          example: true,
+        },
+        owner: {
+          type: ["string", "null"],
+          example: "dev@example.com",
+          description: "Omitted: untouched. A string: set. null: clears.",
+        },
+        ownerId: {
+          type: ["string", "null"],
+          example: "cm0member0001",
+          description:
+            "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set.",
+        },
+        ownerType: {
+          type: ["string", "null"],
+          enum: ["user", "agent", null],
+          example: "user",
+          description: "ACM-3.1: kind of principal `ownerId` names.",
+        },
+        homeRepo: {
+          type: ["string", "null"],
+          example: "org/repo",
+          description: "Omitted: untouched. A string: set. null: clears.",
         },
       },
       required: ["slug"],
@@ -1281,8 +1602,1415 @@ export const generatedTools: GeneratedTool[] = [
     },
     method: "PATCH",
     pathTemplate: "/sessions/{slug}",
-    queryParams: [],
+    queryParams: ["accountId"],
     pathParams: ["slug"],
     hasBody: true,
+  },
+  {
+    name: "sessions_scope",
+    description: "Scope preflight for a list of repos",
+    inputSchema: {
+      type: "object",
+      properties: {
+        repo: {
+          anyOf: [
+            {
+              type: "string",
+            },
+            {
+              type: "array",
+              items: {
+                type: "string",
+              },
+            },
+          ],
+          example: "org/repo",
+          description:
+            "A repo (org/repo) to check. Repeatable (?repo=a&repo=b).",
+        },
+      },
+      required: ["repo"],
+      additionalProperties: false,
+    },
+    method: "GET",
+    pathTemplate: "/sessions/preflight/scope",
+    queryParams: ["repo"],
+    pathParams: [],
+    hasBody: false,
+  },
+  {
+    name: "sessions_lock",
+    description: "Acquire the session planning lock",
+    inputSchema: {
+      type: "object",
+      properties: {
+        slug: {
+          type: "string",
+          example: "shipwright-may-launch",
+        },
+        accountId: {
+          type: "string",
+          example: "default",
+          description:
+            "Admin tokens only: the account whose session to address (default: 'default'). Ignored for agent tokens, which are pinned to their own account.",
+        },
+        holder: {
+          type: "string",
+          minLength: 1,
+          example: "agent-1",
+          description:
+            "Who holds the lock. Defaults to the calling token's agent id (or 'admin' for admin tokens). Release must name the same holder.",
+        },
+      },
+      required: ["slug"],
+      additionalProperties: false,
+    },
+    method: "POST",
+    pathTemplate: "/sessions/{slug}/lock",
+    queryParams: ["accountId"],
+    pathParams: ["slug"],
+    hasBody: true,
+  },
+  {
+    name: "sessions_lock",
+    description: "Release the session planning lock",
+    inputSchema: {
+      type: "object",
+      properties: {
+        slug: {
+          type: "string",
+          example: "shipwright-may-launch",
+        },
+        accountId: {
+          type: "string",
+          example: "default",
+          description:
+            "Admin tokens only: the account whose session to address (default: 'default'). Ignored for agent tokens, which are pinned to their own account.",
+        },
+        holder: {
+          type: "string",
+          minLength: 1,
+          example: "agent-1",
+          description:
+            "Who holds the lock. Defaults to the calling token's agent id (or 'admin' for admin tokens). Release must name the same holder.",
+        },
+      },
+      required: ["slug"],
+      additionalProperties: false,
+    },
+    method: "DELETE",
+    pathTemplate: "/sessions/{slug}/lock",
+    queryParams: ["accountId"],
+    pathParams: ["slug"],
+    hasBody: true,
+  },
+  {
+    name: "sessions_plan",
+    description:
+      "Write a session's plan document, tasks and planned specs atomically",
+    inputSchema: {
+      type: "object",
+      properties: {
+        slug: {
+          type: "string",
+          example: "shipwright-may-launch",
+        },
+        accountId: {
+          type: "string",
+          example: "default",
+          description:
+            "Admin tokens only: the account whose session to address (default: 'default'). Ignored for agent tokens, which are pinned to their own account.",
+        },
+        plan: {
+          $ref: "#/components/schemas/SessionPlanDocument",
+        },
+        tasks: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              title: {
+                type: "string",
+                minLength: 1,
+                example: "Implement feature X",
+              },
+              status: {
+                type: "string",
+                minLength: 1,
+                example: "pending",
+              },
+              repo: {
+                type: ["string", "null"],
+                example: "org/repo",
+              },
+              pr: {
+                example: 42,
+                description:
+                  'PR number. Accepts a positive integer, an integer string (`"42"`), or a github.com pull-request URL (`https://github.com/<owner>/<repo>/pull/<n>`); stored as the integer. Any other value is rejected with 400 by the handler (not the schema, so the error message names the accepted forms).',
+              },
+            },
+            additionalProperties: {},
+          },
+          maxItems: 500,
+          description:
+            "Tasks to create, same shape and validation as POST /tasks/bulk (at most 500). Each is stamped with the session, `planDocumentId` and `originRef` (both the plan document id) and `originKind: document`; a task's own `session` must be absent or equal the slug. A task that omits `owner` gets the session's owner. A task may carry `specNumber` (the number of a spec in `specs`; resolved to `specDocumentId` and not stored) instead of `specDocumentId`.",
+        },
+        specs: {
+          type: "array",
+          items: {
+            type: "integer",
+            exclusiveMinimum: 0,
+          },
+          example: [1, 2],
+          description:
+            "Spec numbers in this session to mark planned (`plannedAt`). An unregistered number, or a number no task references (via `specNumber` or `specDocumentId`), is a 400 and rolls back the whole write; an already-planned spec keeps its `plannedAt`.",
+        },
+        holder: {
+          type: "string",
+          minLength: 1,
+          example: "agent-1",
+          description:
+            "Planning-lock identity. Defaults to the calling token's agent id (or 'admin'). A live lock held by anyone else is a 409. When sent explicitly, the lock is released on success (no-op if free or expired) and left held on failure.",
+        },
+        closes: {
+          type: ["object", "null"],
+          properties: {
+            taskId: {
+              type: "string",
+              minLength: 1,
+              example: "ini-1",
+            },
+          },
+          required: ["taskId"],
+          description:
+            "Close the initiative/idea/prd task this plan answers, in the same transaction: an open one becomes `done` with `source` = the plan path and `planDocumentId` set; an already-closed one only gets `planDocumentId` linked. A missing task, a `dev` task or a task outside an agent token's repo scope is left alone (never an error).",
+        },
+      },
+      required: ["slug", "plan", "tasks"],
+      additionalProperties: false,
+    },
+    method: "POST",
+    pathTemplate: "/sessions/{slug}/plan",
+    queryParams: ["accountId"],
+    pathParams: ["slug"],
+    hasBody: true,
+  },
+  {
+    name: "documents_list",
+    description: "List planning documents",
+    inputSchema: {
+      type: "object",
+      properties: {
+        session: {
+          type: "string",
+          example: "shipwright-may-launch",
+        },
+        kind: {
+          type: "string",
+          enum: ["spec", "plan"],
+          example: "spec",
+        },
+        owner: {
+          type: "string",
+          example: "dev@example.com",
+        },
+        planned: {
+          type: "string",
+          enum: ["true", "false"],
+          example: "false",
+          description:
+            "Derived from tasks, not `plannedAt`: `false` returns specs no task references (via `specDocumentId`) whose PR is not `closed`; `true` returns specs a task references.",
+        },
+        accountId: {
+          type: "string",
+          example: "default",
+          description:
+            "Admin tokens only: narrow to one account. Ignored for agent tokens.",
+        },
+      },
+      required: [],
+      additionalProperties: false,
+    },
+    method: "GET",
+    pathTemplate: "/documents",
+    queryParams: ["session", "kind", "owner", "planned", "accountId"],
+    pathParams: [],
+    hasBody: false,
+  },
+  {
+    name: "documents_create",
+    description: "Register a planning document",
+    inputSchema: {
+      type: "object",
+      properties: {
+        session: {
+          type: "string",
+          example: "shipwright-may-launch",
+        },
+        kind: {
+          type: "string",
+          enum: ["spec", "plan"],
+          example: "spec",
+        },
+        number: {
+          type: "integer",
+          exclusiveMinimum: 0,
+          example: 2,
+          description:
+            "Required for specs; plans are always number 1 (omit it or send 1).",
+        },
+        repo: {
+          type: "string",
+          example: "org/repo",
+          description:
+            "Home repo (org/repo) the file lives in. Agent tokens: must be in the token's repo scope (else 403).",
+        },
+        path: {
+          type: "string",
+          example: "planning/shipwright-may-launch/SPEC-0002.md",
+        },
+        title: {
+          type: ["string", "null"],
+          example: "Spec title",
+        },
+        owner: {
+          type: ["string", "null"],
+          example: "dev@example.com",
+        },
+        ownerId: {
+          type: ["string", "null"],
+          example: "cm0member0001",
+          description:
+            "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set.",
+        },
+        ownerType: {
+          type: ["string", "null"],
+          enum: ["user", "agent", null],
+          example: "user",
+          description: "ACM-3.1: kind of principal `ownerId` names.",
+        },
+        repos: {
+          type: "array",
+          items: {
+            type: "string",
+          },
+          example: ["org/repo", "org/other"],
+        },
+        prUrl: {
+          type: ["string", "null"],
+          example: "https://github.com/org/repo/pull/12",
+        },
+        state: {
+          type: "string",
+          enum: ["draft", "pr_open", "merged", "abandoned"],
+          example: "pr_open",
+          description: "Defaults to draft on first registration.",
+        },
+        commitSha: {
+          type: ["string", "null"],
+          example: null,
+        },
+        originTaskId: {
+          type: ["string", "null"],
+          example: null,
+          description:
+            "Specs only: the initiative/idea/prd task this spec answers. When set, an open task is closed (`done`, `source` = the spec path) and gets `specDocumentId` linked; an already-closed one is only linked; a `dev` task or missing task is left alone.",
+        },
+      },
+      required: ["session", "kind", "repo", "path"],
+      additionalProperties: false,
+    },
+    method: "POST",
+    pathTemplate: "/documents",
+    queryParams: [],
+    pathParams: [],
+    hasBody: true,
+  },
+  {
+    name: "documents_update",
+    description: "Update a planning document",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: {
+          type: "string",
+          example: "clxdoc1234567890",
+        },
+        plannedAt: {
+          type: ["string", "null"],
+          format: "date-time",
+          example: "2026-11-17T12:00:00.000Z",
+          description:
+            "ISO timestamp a planning pass consumed this spec; null clears it. Specs only.",
+        },
+        prUrl: {
+          type: ["string", "null"],
+          example: null,
+        },
+        owner: {
+          type: ["string", "null"],
+          example: null,
+        },
+        ownerId: {
+          type: ["string", "null"],
+          example: "cm0member0001",
+          description:
+            "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set.",
+        },
+        ownerType: {
+          type: ["string", "null"],
+          enum: ["user", "agent", null],
+          example: "user",
+          description: "ACM-3.1: kind of principal `ownerId` names.",
+        },
+        state: {
+          type: "string",
+          enum: ["draft", "pr_open", "merged", "abandoned"],
+          example: "merged",
+        },
+      },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    method: "PATCH",
+    pathTemplate: "/documents/{id}",
+    queryParams: [],
+    pathParams: ["id"],
+    hasBody: true,
+  },
+  {
+    name: "verification-checks_list",
+    description:
+      "List verification checks for a task, a PR, or a repo+checkName pair",
+    inputSchema: {
+      type: "object",
+      properties: {
+        taskId: {
+          type: "string",
+          example: "clx1234567890",
+          description:
+            "Selects task mode. Exactly one of ?taskId=, ?prId=, or (?repo=+?checkName=) is required.",
+        },
+        prId: {
+          type: "string",
+          example: "clx0987654321",
+        },
+        repo: {
+          type: "string",
+          example: "org/repo",
+          description:
+            "Selects repo+checkName mode (LVB-4.4) — paired with ?checkName=, both required together. Returns history for this repo+check across ALL tasks/PRs, ordered by `at` DESCENDING (most recent first) — a deliberate deviation from the taskId/prId modes' ascending order, so a caller can walk backward from the most recent outcome to detect a consecutive skipped/timed_out streak.",
+        },
+        checkName: {
+          type: "string",
+          example: "unit",
+          description:
+            "Paired with ?repo= — supplying only one of the pair is 400.",
+        },
+        limit: {
+          type: "string",
+          example: "50",
+          description: "Max records to return",
+        },
+        cursor: {
+          type: "string",
+          description:
+            "Opaque cursor from a previous response's `nextCursor`. Returns the next page of verification checks. A malformed cursor is a 400.",
+        },
+      },
+      required: [],
+      additionalProperties: false,
+    },
+    method: "GET",
+    pathTemplate: "/verification-checks",
+    queryParams: ["taskId", "prId", "repo", "checkName", "limit", "cursor"],
+    pathParams: [],
+    hasBody: false,
+  },
+  {
+    name: "verification-checks_create",
+    description: "Record a single per-check verification outcome",
+    inputSchema: {
+      type: "object",
+      properties: {
+        taskId: {
+          type: "string",
+          example: "clx1234567890",
+          description:
+            "Exactly one of taskId/prId is required — supplying neither or both is 400.",
+        },
+        prId: {
+          type: "string",
+          example: "clx0987654321",
+        },
+        repo: {
+          type: "string",
+          example: "org/repo",
+        },
+        checkName: {
+          type: "string",
+          example: "unit",
+          description:
+            "Free-form check name — 'install', 'lint', 'typecheck', 'unit', 'integration', etc.",
+        },
+        status: {
+          type: "string",
+          enum: ["ran_passed", "ran_failed", "skipped", "timed_out"],
+          example: "ran_passed",
+        },
+        reasonCategory: {
+          type: "string",
+          enum: [
+            "check_timeout",
+            "install_timeout",
+            "resource_limit",
+            "missing_tool",
+            "missing_secret",
+            "missing_dependency",
+            "not_configured",
+            "learned_skip",
+          ],
+          example: "missing_tool",
+          description:
+            "Only valid alongside status: 'skipped' or 'timed_out'. A status:'ran_failed' (or 'ran_passed') request supplying this is 400.",
+        },
+        learnedFromCategory: {
+          type: "string",
+          enum: [
+            "check_timeout",
+            "install_timeout",
+            "resource_limit",
+            "missing_tool",
+            "missing_secret",
+            "missing_dependency",
+            "not_configured",
+            "learned_skip",
+          ],
+          example: "missing_tool",
+          description:
+            "Only valid alongside reasonCategory: 'learned_skip', and must not itself be 'learned_skip'.",
+        },
+        durationMs: {
+          type: "integer",
+          example: 4200,
+        },
+        at: {
+          type: "string",
+          example: "2026-09-24T12:00:00.000Z",
+          description:
+            "ISO timestamp of when the check completed. Defaults to the current time when omitted.",
+        },
+      },
+      required: ["repo", "checkName", "status"],
+      additionalProperties: false,
+    },
+    method: "POST",
+    pathTemplate: "/verification-checks",
+    queryParams: [],
+    pathParams: [],
+    hasBody: true,
+  },
+  {
+    name: "coverage-snapshots_list",
+    description: "List coverage snapshots, newest first",
+    inputSchema: {
+      type: "object",
+      properties: {
+        repo: {
+          type: "string",
+          example: "org/repo",
+          description: "Only snapshots for this repo.",
+        },
+        since: {
+          type: "string",
+          example: "2026-11-01T00:00:00.000Z",
+          description: "ISO timestamp; only snapshots measured at or after it.",
+        },
+        limit: {
+          type: "string",
+          example: "50",
+          description: "Max records to return",
+        },
+        accountId: {
+          type: "string",
+          example: "default",
+          description: "Admin tokens only: narrow to one account.",
+        },
+        cursor: {
+          type: "string",
+          description:
+            "Opaque cursor from a previous response's `nextCursor`. Returns the next page of snapshots. A malformed cursor is a 400.",
+        },
+      },
+      required: [],
+      additionalProperties: false,
+    },
+    method: "GET",
+    pathTemplate: "/coverage-snapshots",
+    queryParams: ["repo", "since", "limit", "accountId", "cursor"],
+    pathParams: [],
+    hasBody: false,
+  },
+  {
+    name: "coverage-snapshots_create",
+    description: "Record (upsert) a coverage snapshot for a commit",
+    inputSchema: {
+      type: "object",
+      properties: {
+        repo: {
+          type: "string",
+          example: "org/repo",
+          description:
+            "Repository in `owner/repo` form — anything else is 400.",
+        },
+        branch: {
+          type: "string",
+          example: "main",
+        },
+        commitSha: {
+          type: "string",
+          example: "9fceb02d0ae598e95dc970b74767f19372d61af8",
+          description:
+            "Commit the coverage was measured at. (accountId, repo, commitSha) is unique — a repeat POST updates the row.",
+        },
+        linesCovered: {
+          type: "integer",
+          example: 820,
+          description: "Must be >= 0 and <= linesTotal.",
+        },
+        linesTotal: {
+          type: "integer",
+          example: 1000,
+          description: "Must be > 0.",
+        },
+        branchesCovered: {
+          type: "integer",
+          example: 40,
+        },
+        branchesTotal: {
+          type: "integer",
+          example: 50,
+          description:
+            "Optional; branchesCovered/branchesTotal must be given together with covered <= total.",
+        },
+        functionsCovered: {
+          type: "integer",
+          example: 90,
+        },
+        functionsTotal: {
+          type: "integer",
+          example: 100,
+          description:
+            "Optional; functionsCovered/functionsTotal must be given together with covered <= total.",
+        },
+        tool: {
+          type: "string",
+          example: "bun",
+          description:
+            "Tool that produced the measurement (bun, c8, nyc, ...).",
+        },
+        runUrl: {
+          type: "string",
+          example: "https://github.com/org/repo/actions/runs/1",
+        },
+        measuredAt: {
+          type: "string",
+          example: "2026-11-17T12:00:00.000Z",
+          description:
+            "ISO timestamp of the measurement. Defaults to the current time.",
+        },
+        accountId: {
+          type: "string",
+          example: "default",
+          description:
+            "Admin tokens only: the account to stamp the snapshot with (defaults to `default`). Ignored for agent tokens, which always write to their own account.",
+        },
+      },
+      required: [
+        "repo",
+        "branch",
+        "commitSha",
+        "linesCovered",
+        "linesTotal",
+        "tool",
+      ],
+      additionalProperties: false,
+    },
+    method: "POST",
+    pathTemplate: "/coverage-snapshots",
+    queryParams: [],
+    pathParams: [],
+    hasBody: true,
+  },
+  {
+    name: "coverage-snapshots_latest",
+    description: "Latest coverage snapshot per repo",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accountId: {
+          type: "string",
+          example: "default",
+          description: "Admin tokens only: narrow to one account.",
+        },
+      },
+      required: [],
+      additionalProperties: false,
+    },
+    method: "GET",
+    pathTemplate: "/coverage-snapshots/latest",
+    queryParams: ["accountId"],
+    pathParams: [],
+    hasBody: false,
+  },
+  {
+    name: "readiness-snapshots_list",
+    description: "List readiness snapshots, newest first",
+    inputSchema: {
+      type: "object",
+      properties: {
+        repo: {
+          type: "string",
+          example: "org/repo",
+          description: "Only snapshots for this repo.",
+        },
+        since: {
+          type: "string",
+          example: "2026-11-01T00:00:00.000Z",
+          description: "ISO timestamp; only snapshots measured at or after it.",
+        },
+        limit: {
+          type: "string",
+          example: "50",
+          description: "Max records to return",
+        },
+        accountId: {
+          type: "string",
+          example: "default",
+          description: "Admin tokens only: narrow to one account.",
+        },
+        cursor: {
+          type: "string",
+          description:
+            "Opaque cursor from a previous response's `nextCursor`. Returns the next page of snapshots. A malformed cursor is a 400.",
+        },
+      },
+      required: [],
+      additionalProperties: false,
+    },
+    method: "GET",
+    pathTemplate: "/readiness-snapshots",
+    queryParams: ["repo", "since", "limit", "accountId", "cursor"],
+    pathParams: [],
+    hasBody: false,
+  },
+  {
+    name: "readiness-snapshots_create",
+    description: "Record (upsert) a readiness snapshot for a commit",
+    inputSchema: {
+      type: "object",
+      properties: {
+        repo: {
+          type: "string",
+          example: "org/repo",
+          description:
+            "Repository in `owner/repo` form — anything else is 400.",
+        },
+        commitSha: {
+          type: "string",
+          example: "9fceb02d0ae598e95dc970b74767f19372d61af8",
+          description:
+            "Commit the repo was scored at. (accountId, repo, commitSha) is unique — a repeat POST updates the row.",
+        },
+        level: {
+          type: "integer",
+          example: 3,
+          description: "Integer 0-5; anything else is 400.",
+        },
+        passing: {
+          type: "integer",
+          example: 17,
+          description: "Count of passing checks; must be >= 0.",
+        },
+        failing: {
+          type: "integer",
+          example: 5,
+          description: "Count of failing checks; must be >= 0.",
+        },
+        checks: {
+          type: "array",
+          items: {
+            $ref: "#/components/schemas/ReadinessCheckResult",
+          },
+          description:
+            "Per-check results. Each entry needs `id`, integer `level` 1-5, `result` (`pass` | `fail` | `n/a`) and `owner`; a malformed entry is 400.",
+        },
+        catalogueVersion: {
+          type: "string",
+          example: "1",
+        },
+        measuredAt: {
+          type: "string",
+          example: "2026-11-28T06:00:00.000Z",
+          description:
+            "ISO timestamp of the measurement. Defaults to the current time.",
+        },
+        accountId: {
+          type: "string",
+          example: "default",
+          description:
+            "Admin tokens only: the account to stamp the snapshot with (defaults to `default`). Ignored for agent tokens, which always write to their own account.",
+        },
+      },
+      required: [
+        "repo",
+        "commitSha",
+        "level",
+        "passing",
+        "failing",
+        "checks",
+        "catalogueVersion",
+      ],
+      additionalProperties: false,
+    },
+    method: "POST",
+    pathTemplate: "/readiness-snapshots",
+    queryParams: [],
+    pathParams: [],
+    hasBody: true,
+  },
+  {
+    name: "readiness-snapshots_latest",
+    description: "Latest readiness snapshot per repo",
+    inputSchema: {
+      type: "object",
+      properties: {
+        repo: {
+          type: "string",
+          example: "org/repo",
+          description:
+            "Only this repo's newest snapshot. An out-of-scope repo is 403 for agent tokens.",
+        },
+        accountId: {
+          type: "string",
+          example: "default",
+          description: "Admin tokens only: narrow to one account.",
+        },
+      },
+      required: [],
+      additionalProperties: false,
+    },
+    method: "GET",
+    pathTemplate: "/readiness-snapshots/latest",
+    queryParams: ["repo", "accountId"],
+    pathParams: [],
+    hasBody: false,
+  },
+  {
+    name: "readiness_summary",
+    description: "Fleet agent-readiness summary",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accountId: {
+          type: "string",
+          example: "default",
+          description: "Admin tokens only: narrow to one account.",
+        },
+      },
+      required: [],
+      additionalProperties: false,
+    },
+    method: "GET",
+    pathTemplate: "/readiness/summary",
+    queryParams: ["accountId"],
+    pathParams: [],
+    hasBody: false,
+  },
+  {
+    name: "cron-runs_list",
+    description: "List cron runs, newest first",
+    inputSchema: {
+      type: "object",
+      properties: {
+        cronId: {
+          type: "string",
+          example: "error-patrol",
+        },
+        repo: {
+          type: "string",
+          example: "org/repo",
+        },
+        includeDetail: {
+          type: "string",
+          example: "true",
+          description: "`true` to include `machineState` on each run.",
+        },
+        limit: {
+          type: "string",
+          example: "50",
+          description: "Max records to return",
+        },
+        accountId: {
+          type: "string",
+          example: "default",
+          description: "Admin tokens only: narrow to one account.",
+        },
+        cursor: {
+          type: "string",
+          description:
+            "Opaque cursor from a previous response's `nextCursor`. Returns the next page of runs. A malformed cursor is a 400.",
+        },
+      },
+      required: [],
+      additionalProperties: false,
+    },
+    method: "GET",
+    pathTemplate: "/cron-runs",
+    queryParams: [
+      "cronId",
+      "repo",
+      "includeDetail",
+      "limit",
+      "accountId",
+      "cursor",
+    ],
+    pathParams: [],
+    hasBody: false,
+  },
+  {
+    name: "cron-runs_create",
+    description: "Append a per-repo cron run record",
+    inputSchema: {
+      type: "object",
+      properties: {
+        cronId: {
+          type: "string",
+          example: "error-patrol",
+        },
+        repo: {
+          type: "string",
+          example: "org/repo",
+          description:
+            "Repository in `owner/repo` form — anything else is 400.",
+        },
+        taskId: {
+          type: ["string", "null"],
+          example: "SC-2026-11-27-1",
+          description: "The SC task that ran the cron.",
+        },
+        scheduledFor: {
+          type: ["string", "null"],
+          example: "2026-11-27T06:00:00.000Z",
+          description: "ISO timestamp of the trigger slot.",
+        },
+        startedAt: {
+          type: "string",
+          example: "2026-11-27T06:00:05.000Z",
+        },
+        finishedAt: {
+          type: "string",
+          example: "2026-11-27T06:04:00.000Z",
+        },
+        commitSha: {
+          type: "string",
+          example: "9fceb02d0ae598e95dc970b74767f19372d61af8",
+          description: "Commit of the repo the run observed.",
+        },
+        outcome: {
+          type: "string",
+          enum: ["ok", "no_op", "failed"],
+        },
+        metrics: {
+          type: "object",
+          additionalProperties: {},
+          example: {
+            scanned: 12,
+            auto: 2,
+            review: 1,
+            plan: 0,
+          },
+          description:
+            "Object of finite numbers (else 400). `auto` / `review` / `plan`, when present, must be non-negative integers.",
+        },
+        machineState: {
+          type: ["object", "null"],
+          additionalProperties: {},
+        },
+        accountId: {
+          type: "string",
+          example: "default",
+          description:
+            "Admin tokens only: the account to stamp the run with (defaults to `default`). Ignored for agent tokens.",
+        },
+      },
+      required: [
+        "cronId",
+        "repo",
+        "startedAt",
+        "finishedAt",
+        "commitSha",
+        "outcome",
+        "metrics",
+      ],
+      additionalProperties: false,
+    },
+    method: "POST",
+    pathTemplate: "/cron-runs",
+    queryParams: [],
+    pathParams: [],
+    hasBody: true,
+  },
+  {
+    name: "cron-runs_latest",
+    description: "Latest successful run for a cron + repo",
+    inputSchema: {
+      type: "object",
+      properties: {
+        cronId: {
+          type: "string",
+          example: "error-patrol",
+        },
+        repo: {
+          type: "string",
+          example: "org/repo",
+        },
+        accountId: {
+          type: "string",
+          example: "default",
+          description: "Admin tokens only: narrow to one account.",
+        },
+      },
+      required: ["cronId", "repo"],
+      additionalProperties: false,
+    },
+    method: "GET",
+    pathTemplate: "/cron-runs/latest",
+    queryParams: ["cronId", "repo", "accountId"],
+    pathParams: [],
+    hasBody: false,
+  },
+  {
+    name: "patrol-findings_batch",
+    description: "Batch-upsert patrol findings for one cron + repo",
+    inputSchema: {
+      type: "object",
+      properties: {
+        cronId: {
+          type: "string",
+          example: "consolidation-patrol",
+        },
+        repo: {
+          type: "string",
+          example: "org/repo",
+          description:
+            "Repository in `owner/repo` form — anything else is 400.",
+        },
+        observedAt: {
+          type: "string",
+          example: "2026-11-27T06:00:00.000Z",
+          description:
+            "ISO timestamp of the scan (default: now). A finding whose `lastSeen` is already >= this is treated as a replay and left unchanged, which makes retries idempotent.",
+        },
+        findings: {
+          type: "array",
+          items: {
+            type: "object",
+            properties: {
+              fingerprint: {
+                type: "string",
+                example: "dup-3f9a1c",
+              },
+              status: {
+                type: "string",
+                enum: [
+                  "tracking",
+                  "ready_to_propose",
+                  "open",
+                  "resolved",
+                  "suppressed",
+                ],
+              },
+              detail: {
+                type: ["object", "null"],
+                additionalProperties: {},
+              },
+              taskId: {
+                type: ["string", "null"],
+              },
+            },
+            required: ["fingerprint", "status"],
+          },
+          description: "At most 500 findings; fingerprints unique.",
+        },
+        accountId: {
+          type: "string",
+          example: "default",
+          description:
+            "Admin tokens only: the account to stamp the rows with (defaults to `default`). Ignored for agent tokens.",
+        },
+      },
+      required: ["cronId", "repo", "findings"],
+      additionalProperties: false,
+    },
+    method: "POST",
+    pathTemplate: "/patrol-findings/batch",
+    queryParams: [],
+    pathParams: [],
+    hasBody: true,
+  },
+  {
+    name: "patrol-findings_list",
+    description: "List patrol findings, most recently seen first",
+    inputSchema: {
+      type: "object",
+      properties: {
+        cronId: {
+          type: "string",
+          example: "consolidation-patrol",
+        },
+        repo: {
+          type: "string",
+          example: "org/repo",
+        },
+        status: {
+          type: "string",
+          example: "tracking",
+        },
+        limit: {
+          type: "string",
+          example: "50",
+          description: "Max records to return",
+        },
+        accountId: {
+          type: "string",
+          example: "default",
+          description: "Admin tokens only: narrow to one account.",
+        },
+        cursor: {
+          type: "string",
+          description:
+            "Opaque cursor from a previous response's `nextCursor`. Returns the next page of findings. A malformed cursor is a 400.",
+        },
+      },
+      required: [],
+      additionalProperties: false,
+    },
+    method: "GET",
+    pathTemplate: "/patrol-findings",
+    queryParams: ["cronId", "repo", "status", "limit", "accountId", "cursor"],
+    pathParams: [],
+    hasBody: false,
+  },
+  {
+    name: "system-crons_list",
+    description: "List system-cron definitions — admin-only",
+    inputSchema: {
+      type: "object",
+      properties: {
+        enabled: {
+          type: "string",
+          enum: ["true", "false"],
+          example: "true",
+          description: "Only definitions with this enabled state.",
+        },
+        accountId: {
+          type: "string",
+          example: "default",
+          description:
+            "Restrict to one account's definitions. Omitted: every account's definitions.",
+        },
+      },
+      required: [],
+      additionalProperties: false,
+    },
+    method: "GET",
+    pathTemplate: "/system-crons",
+    queryParams: ["enabled", "accountId"],
+    pathParams: [],
+    hasBody: false,
+  },
+  {
+    name: "system-crons_create",
+    description: "Create a system-cron definition — admin-only",
+    inputSchema: {
+      type: "object",
+      properties: {
+        accountId: {
+          type: "string",
+          example: "default",
+          description:
+            "Optional: require the definition to belong to this account (404 otherwise).",
+        },
+        id: {
+          type: "string",
+          example: "dep-audit",
+        },
+        name: {
+          type: "string",
+          example: "Dependency audit",
+        },
+        schedule: {
+          type: "string",
+          example: "0 9 * * 1",
+        },
+        timezone: {
+          type: "string",
+          example: "UTC",
+          description: "Defaults to UTC.",
+        },
+        enabled: {
+          type: "boolean",
+          example: true,
+          description: "Defaults to true.",
+        },
+        titleTemplate: {
+          type: "string",
+          example: "Dependency audit: {repo}",
+        },
+        descriptionTemplate: {
+          type: "string",
+          example: "Audit {repo}'s dependencies.",
+        },
+        repoScope: {
+          type: "string",
+          enum: ["all", "selected"],
+          example: "all",
+          description: "Defaults to 'all'.",
+        },
+        repos: {
+          type: "array",
+          items: {
+            type: "string",
+          },
+          example: ["acme/widgets"],
+          description:
+            "org/repo list; required non-empty when repoScope is 'selected', ignored when 'all'. De-duplicated; capped at 500.",
+        },
+      },
+      required: [
+        "id",
+        "name",
+        "schedule",
+        "titleTemplate",
+        "descriptionTemplate",
+      ],
+      additionalProperties: false,
+    },
+    method: "POST",
+    pathTemplate: "/system-crons",
+    queryParams: ["accountId"],
+    pathParams: [],
+    hasBody: true,
+  },
+  {
+    name: "system-crons_update",
+    description: "Update a system-cron definition — admin-only",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: {
+          type: "string",
+          example: "dep-audit",
+        },
+        accountId: {
+          type: "string",
+          example: "default",
+          description:
+            "Optional: require the definition to belong to this account (404 otherwise).",
+        },
+        name: {
+          type: "string",
+        },
+        schedule: {
+          type: "string",
+        },
+        timezone: {
+          type: "string",
+        },
+        titleTemplate: {
+          type: "string",
+        },
+        descriptionTemplate: {
+          type: "string",
+        },
+        repoScope: {
+          type: "string",
+          enum: ["all", "selected"],
+        },
+        repos: {
+          type: "array",
+          items: {
+            type: "string",
+          },
+        },
+      },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    method: "PATCH",
+    pathTemplate: "/system-crons/{id}",
+    queryParams: ["accountId"],
+    pathParams: ["id"],
+    hasBody: true,
+  },
+  {
+    name: "system-crons_enable",
+    description: "Enable a system-cron definition — admin-only",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: {
+          type: "string",
+          example: "dep-audit",
+        },
+        accountId: {
+          type: "string",
+          example: "default",
+          description:
+            "Optional: require the definition to belong to this account (404 otherwise).",
+        },
+      },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    method: "POST",
+    pathTemplate: "/system-crons/{id}/enable",
+    queryParams: ["accountId"],
+    pathParams: ["id"],
+    hasBody: false,
+  },
+  {
+    name: "system-crons_disable",
+    description: "Disable a system-cron definition — admin-only",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: {
+          type: "string",
+          example: "dep-audit",
+        },
+        accountId: {
+          type: "string",
+          example: "default",
+          description:
+            "Optional: require the definition to belong to this account (404 otherwise).",
+        },
+      },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    method: "POST",
+    pathTemplate: "/system-crons/{id}/disable",
+    queryParams: ["accountId"],
+    pathParams: ["id"],
+    hasBody: false,
+  },
+  {
+    name: "system-crons_fire",
+    description: "Fire one slot of a system cron, exactly once — admin-only",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: {
+          type: "string",
+          example: "dep-audit",
+        },
+        accountId: {
+          type: "string",
+          example: "default",
+          description:
+            "Optional: require the definition to belong to this account (404 otherwise).",
+        },
+        scheduledFor: {
+          type: "string",
+          example: "2026-11-14T09:00:00Z",
+          description:
+            "The slot being fired — ISO-8601 with an explicit timezone (`Z` or `±HH:MM`), truncated to whole seconds. Together with the cron id this is the idempotency key.",
+        },
+        repos: {
+          type: "array",
+          items: {
+            type: "string",
+          },
+          minItems: 1,
+          maxItems: 500,
+          example: ["org/repo-a", "org/repo-b"],
+          description: "One task is created per distinct org/repo (max 500).",
+        },
+      },
+      required: ["id", "scheduledFor", "repos"],
+      additionalProperties: false,
+    },
+    method: "POST",
+    pathTemplate: "/system-crons/{id}/fire",
+    queryParams: ["accountId"],
+    pathParams: ["id"],
+    hasBody: true,
+  },
+  {
+    name: "system-crons_last_trigger",
+    description: "Most recent claimed slot of a system cron — admin-only",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: {
+          type: "string",
+          example: "dep-audit",
+        },
+        accountId: {
+          type: "string",
+          example: "default",
+          description:
+            "Optional: require the definition to belong to this account (404 otherwise).",
+        },
+      },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    method: "GET",
+    pathTemplate: "/system-crons/{id}/last-trigger",
+    queryParams: ["accountId"],
+    pathParams: ["id"],
+    hasBody: false,
+  },
+  {
+    name: "system-crons_triggers",
+    description: "Recent claimed slots of a system cron — admin-only",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: {
+          type: "string",
+          example: "dep-audit",
+        },
+        accountId: {
+          type: "string",
+          example: "default",
+          description:
+            "Optional: require the definition to belong to this account (404 otherwise).",
+        },
+        limit: {
+          type: "integer",
+          minimum: 1,
+          maximum: 50,
+          default: 5,
+          example: 5,
+          description: "Max triggers to return (1-50, default 5).",
+        },
+        cursor: {
+          type: "string",
+          description:
+            "Opaque cursor from a previous response's `nextCursor`. Returns the next page of triggers. A malformed cursor is a 400.",
+        },
+      },
+      required: ["id"],
+      additionalProperties: false,
+    },
+    method: "GET",
+    pathTemplate: "/system-crons/{id}/triggers",
+    queryParams: ["accountId", "limit", "cursor"],
+    pathParams: ["id"],
+    hasBody: false,
   },
 ];

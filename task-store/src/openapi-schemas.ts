@@ -781,11 +781,14 @@ export const SessionListQuerySchema = z
         description:
           "Omitted: archived===false AND state!=='closed'. A named state (waiting/active/closed/empty) matches rollup.state alone (not additionally archived-filtered). 'archived': archived===true (rollup state ignored). 'all': no filtering.",
       }),
-    sort: z.enum(["waitingSince", "lastActivityAt"]).optional().openapi({
-      example: "waitingSince",
-      description:
-        "'waitingSince': waiting sessions first (oldest waitingSince first), then non-waiting sessions by lastActivityAt desc. Default (or 'lastActivityAt'): all sessions by lastActivityAt desc, nulls last.",
-    }),
+    sort: z
+      .enum(["waitingSince", "lastActivityAt", "createdAt"])
+      .optional()
+      .openapi({
+        example: "waitingSince",
+        description:
+          "'waitingSince': waiting sessions first (oldest waitingSince first), then non-waiting sessions by lastActivityAt desc. 'createdAt': all sessions by createdAt desc (newest first). Default (or 'lastActivityAt'): all sessions by lastActivityAt desc, nulls last.",
+      }),
     agentId: z.string().optional().openapi({
       example: "agent-id-123",
       description: "Only sessions whose rollup.agentIds includes this agent.",
