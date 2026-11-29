@@ -161,10 +161,12 @@ Logged a Harness TODO for the shipwright plugin. The dream job will pick it up.
 
 ### The dream job flushes the queue
 
-`/learn-dream` reads `# Harness TODO`, locates each local repo, makes the **small** edits,
-opens an issue for the **large** ones, and bundles everything per repo into **one PR** —
-not one interruption per correction. For a `github`-source plugin with no local clone, it
-leaves a note: to fix upstream, clone the marketplace as a local `directory` source.
+`/learn-dream` reads `# Harness TODO` and routes each entry like any other dream
+candidate: in-scope repos become `auto` or `review` tasks in the task store (built by
+`scripts/learn-dream-tasks.ts`, each with a repo and branch), so the change lands through
+a normal PR. Entries for repos outside the agent's scope are reported as unroutable, and
+truly-local entries are edited in the agent workspace. Flushed entries are removed from the
+queue — not one interruption per correction.
 
 If you do not run a nightly dream job, run `/learn-dream` on demand to flush the queue.
 

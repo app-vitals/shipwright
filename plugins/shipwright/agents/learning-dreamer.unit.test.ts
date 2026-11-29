@@ -14,40 +14,24 @@ beforeAll(() => {
   normalized = content.replace(/\s+/g, " ");
 });
 
-describe("learning-dreamer.md — Harness TODO flush, step 5 hitl-seeding fallback", () => {
+describe("learning-dreamer.md — Harness TODO flush routes candidates, not hitl tasks", () => {
   it("no longer tells the agent to leave the entry in the queue", () => {
     expect(content).not.toContain("Leave the entry in the queue");
   });
 
-  it("describes seeding a hitl:true task in the task store", () => {
-    const hasHitlSeed =
-      content.includes('"hitl": true') && content.includes("task store");
-    expect(hasHitlSeed).toBe(true);
+  it("no longer seeds branchless hitl tasks or POSTs /tasks itself", () => {
+    expect(content).not.toContain('"hitl": true');
+    expect(content).not.toContain('"$SHIPWRIGHT_TASK_STORE_URL/tasks"');
+    expect(normalized).toContain("Never create branchless hitl tasks");
   });
 
-  it("documents the POST /tasks curl pattern", () => {
-    const hasPostPattern =
-      content.includes("POST") && content.includes('"$SHIPWRIGHT_TASK_STORE_URL/tasks"');
-    expect(hasPostPattern).toBe(true);
+  it("emits harness entries as candidates and never edits other repos directly", () => {
+    expect(normalized).toContain("Route it as a candidate");
+    expect(normalized).toContain("never writes to other repos directly");
   });
 
-  it("explicitly says to omit branch and states the reason why", () => {
-    const hasOmitBranch =
-      content.includes("omit `branch`") || content.includes("Omit `branch`");
-    const hasReason =
-      content.includes("commands/dev-task.md") && content.includes("skips the task");
-    expect(hasOmitBranch && hasReason).toBe(true);
-  });
-
-  it("states the broad trigger condition — not narrowly scoped to other plugins", () => {
-    const hasBroadTrigger =
-      content.includes("broad") && content.includes("other plugins");
-    expect(hasBroadTrigger).toBe(true);
-  });
-
-  it("says to remove the entry from the Harness TODO queue once seeded", () => {
-    const hasRemoval = normalized.includes("remove the entry from `# Harness TODO`");
-    expect(hasRemoval).toBe(true);
+  it("reports out-of-scope repos as unroutable", () => {
+    expect(normalized).toContain("`unroutable`");
   });
 });
 

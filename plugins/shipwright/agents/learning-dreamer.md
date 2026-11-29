@@ -148,42 +148,24 @@ For each `# Harness TODO` entry:
 1. **Locate the tool's repo.** The entry should name it. Confirm via the session working
    directories and `~/.claude/plugins/known_marketplaces.json`. A `directory` marketplace
    source is a local clone you can edit; a `github` source is not.
-2. **Act by size.** Small entry → make the edit in the tool's repo. Large entry ("the
-   design is wrong") → do **not** attempt the redesign; open a GitHub issue in that repo
-   with the context from the queue.
-3. **Batch per repo.** Collect every entry targeting the same repo. Make all the small
-   edits on **one branch**, then open **one PR** per repo. A day of harness corrections
-   becomes one reviewable PR per tool, not a scatter of commits.
+2. **Route it as a candidate.** Do **not** edit the tool's repo, open issues or open PRs
+   yourself. Turn each entry into a candidate in the JSON array defined in
+   [Output](#output) (`repo`, `file`, `change`, `evidence`, `route`). A small, obvious
+   edit is `route: "auto"`; a large one ("the design is wrong") is `route: "review"` with
+   the question in `needs_review`. The command's task builder turns candidates into
+   tasks; repos outside the agent's scope come back `unroutable`.
+3. **Batch per repo.** Group entries targeting the same repo so related candidates sit
+   together in the array.
 4. **Clear.** Remove flushed entries from `# Harness TODO`. Do **not** add a prose
    summary of applied edits, filed issues or PR links to the final answer — it stays the
    JSON array defined in [Output](#output). The PR, the GitHub issue and the task-store
    record are the durable report of each flushed entry.
-5. **Repo not available / not owned.** This trigger is broad — any target repo/plugin
-   outside our accessible repos (no local `directory`-source clone we can branch and push
-   to), not narrowly scoped to "other plugins." Do not leave the entry in the queue —
-   nobody re-reads that file, so the finding is effectively lost. Seed a task in the
-   Shipwright task store instead, using the `POST /tasks` pattern from
-   `skills/task-store/SKILL.md`:
+5. **Repo not available / not owned.** Emit the candidate anyway. The builder reports it
+   as `unroutable` with its evidence, and the command removes the entry from the queue.
+   Never create branchless hitl tasks or hand-written task JSON.
 
-   ```bash
-   curl -sf -X POST \
-     -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-     -H "Content-Type: application/json" \
-     "$SHIPWRIGHT_TASK_STORE_URL/tasks" \
-     -d '{"id": "HIT-X.1", "title": "...", "status": "pending", "repo": "owner/repo", "hitl": true, "description": "..."}' | jq .
-   ```
-
-   Set `hitl: true`, a title summarizing the proposed change, and a `description`
-   carrying the evidence from the transcripts plus the target repo/file/why.
-   **Deliberately omit `branch`** — per `commands/dev-task.md`'s "Validate required
-   fields" step, an absent `branch` means `/dev-task` skips the task, so it never
-   attempts to build a worktree for a repo we can't push to. This surfaces the task via
-   `/shipwright:hitl` for a human to action by hand. Once seeded, remove the entry
-   from `# Harness TODO` — the task store record is now the durable one, not the queue
-   file.
-
-The Harness flush *does* write to other repos, because those writes are PRs — nothing
-merges without a human. Everything else leaves as routed output, never as a direct edit.
+The Harness flush never writes to other repos directly: every entry leaves as routed
+output and becomes a task that goes through the normal PR flow.
 
 ## Anti-patterns
 

@@ -13,7 +13,7 @@ Two systems both answer "how does an agent get better between sessions?" but the
 |---|---|---|
 | Unit | One concise rule or a skill, edited into a context file | A `MEMORY.md` entry (text, up to 3 trigger phrases, importance 1-10), daily notes, ingested transcripts |
 | Where | Files in git: `CLAUDE.md`, `CLAUDE.local.md`, `~/.claude/CLAUDE.md`, skills, plugin repos, `workspace/LEARNINGS.md` ([routing table](../plugins/shipwright/skills/learning-capture/SKILL.md)) | Postgres + pgvector behind an HTTP service, one private store per agent ([schema](https://github.com/app-vitals/specialists/blob/main/services/memory/prisma/schema.prisma): `Document`, `Chunk`, `MemoryEntry`, `Recall`, `DreamRun`) |
-| Who writes | Interactive: the model edits the file in-turn after the [generalization gate](../plugins/shipwright/skills/learning-capture/references/generalization-gate.md). Batch: the `learning-dreamer` agent ([agent](../plugins/shipwright/agents/learning-dreamer.md)), default `--review` writing `LEARNINGS-REVIEW.md` | Agent via `memory_write`; hooks ingest transcripts at Stop; nightly `/memory:dream` where the agent returns add/merge/supersede operations and the service validates and applies them ([dream.md](https://github.com/app-vitals/specialists/blob/main/plugins/memory/commands/dream.md), [docs/memory.md](https://github.com/app-vitals/specialists/blob/main/docs/memory.md)) |
+| Who writes | Interactive: the model edits the file in-turn after the [generalization gate](../plugins/shipwright/skills/learning-capture/references/generalization-gate.md). Batch: the `learning-dreamer` agent ([agent](../plugins/shipwright/agents/learning-dreamer.md)), whose routed candidates `/learn-dream` turns into task-store tasks (each then goes through the normal PR flow) | Agent via `memory_write`; hooks ingest transcripts at Stop; nightly `/memory:dream` where the agent returns add/merge/supersede operations and the service validates and applies them ([dream.md](https://github.com/app-vitals/specialists/blob/main/plugins/memory/commands/dream.md), [docs/memory.md](https://github.com/app-vitals/specialists/blob/main/docs/memory.md)) |
 | Who reads | Every session in that repo/user scope, because Claude Code loads the files into the prompt. No query step | Only the owning agent: SessionStart injects `MEMORY.md` (about 2,000 tokens) plus today's and yesterday's notes; everything else via `memory_search` / `memory_get` |
 | Recall | Always-on, whole file | Hybrid vector + keyword search, reciprocal-rank fusion, recency decay, importance weighting, MMR |
 | Audit trail | Git history and PR review | `DREAMS.md` diary, `DreamRun` counts, `MemoryEntry.supersededBy` chain |
@@ -34,7 +34,7 @@ What learn has that memory lacks:
 
 - **Output is reviewable code.** Learnings land in a diff, can be reviewed in a PR, and travel with the repo to every clone, human or agent. Memory content is invisible to humans unless they query the service.
 - **Team/shared scope.** `CLAUDE.md` is shared across everyone on the repo. Memory is deliberately per-agent private.
-- **Cross-repo routing** of harness improvements (Harness TODO queue flushed into one PR per tool).
+- **Cross-repo routing** of harness improvements (Harness TODO queue flushed into task-store tasks routed to the owning repo).
 - **No infrastructure**: works with a bare checkout, no Postgres, embedding service or API keys.
 
 What memory has that learn lacks:
@@ -62,7 +62,7 @@ Note the two are disjoint on the key axis: learn captures *durable, general, rep
 
 - learn owns **rules and procedures**: things a teammate should also follow. Lives in git, reviewed in PRs.
 - memory owns **experience**: who, what happened, what was decided. Lives in the service, private per agent.
-- Bridge (later, optional): the memory dream may *propose* a candidate to learn when an entry is general, recurring and not agent-specific, emitted as a `LEARNINGS-REVIEW.md` item. Never an automatic `CLAUDE.md` write. This reuses learn-dream's existing review mode and its gate.
+- Bridge (later, optional): the memory dream may *propose* a candidate to learn when an entry is general, recurring and not agent-specific, emitted as a candidate for `/learn-dream`'s task builder. Never an automatic `CLAUDE.md` write. This reuses learn-dream's routing and its gate.
 - Pros: no migration; keeps shipwright self-hostable without the memory stack; each system keeps the property it is good at; the bridge gives one-way promotion from episodic to durable.
 - Cons: two dream jobs and two vocabularies to explain; the Person/agent routing row overlaps with memory entries and needs a rule ("about a person the agent works with and agent-private -> memory; standing rule -> learn"); duplicate capture is possible until the bridge exists.
 

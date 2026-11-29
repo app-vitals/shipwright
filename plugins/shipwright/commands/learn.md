@@ -59,4 +59,4 @@ no separate promote step. Git is the audit trail.
   when run bare, which candidate insight to capture.
 - The gate still applies to `/learn`. Running the command does not force a bad learning
   through; if it fails the gate, the command declines and explains why.
-- For learnings across many past sessions rather than this one, use `/learn-dream`.
+- For learnings across many past sessions rather than this one, use `/learn-dream`, which routes them into task-store tasks (and drains the `# Harness TODO` queue the same way).
