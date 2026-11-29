@@ -71,7 +71,11 @@ import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { resolveAccountScope } from "../account-scope.ts";
-import { NO_ACCESS_ACCOUNT_ID, type TaskStoreAuthEnv } from "../auth.ts";
+import {
+  adminReposNarrowing,
+  NO_ACCESS_ACCOUNT_ID,
+  type TaskStoreAuthEnv,
+} from "../auth.ts";
 import { DEFAULT_ACCOUNT_ID } from "../default-account.ts";
 import {
   BadRequestError,
@@ -407,6 +411,15 @@ export function validateBulkTasks(
  * (NO_ACCESS_ACCOUNT_ID) can't create at all. Admin tokens use `?accountId=`
  * or fall back to DEFAULT_ACCOUNT_ID — never a body-supplied value.
  */
+/** ACM-7.6: post-filter an unpaginated task list to an admin `?repos=` set. */
+function narrowToRepos<T extends { repo: string | null }>(
+  tasks: T[],
+  repos: string[] | undefined,
+): T[] {
+  if (repos === undefined) return tasks;
+  return tasks.filter((t) => t.repo !== null && repos.includes(t.repo));
+}
+
 export function accountIdForCreate(c: Context<TaskStoreAuthEnv>): string {
   const callerAccountId = c.get("accountId");
   if (callerAccountId === NO_ACCESS_ACCOUNT_ID) {
@@ -1054,6 +1067,8 @@ export function createTasksRoutes(
     const repos = c.get("repos");
     const scopeDegraded = c.get("scopeDegraded");
     const accountId = resolveAccountScope(c);
+    // ACM-7.6: admin-only ?repos= narrowing (agent tokens: undefined).
+    const narrowedRepos = adminReposNarrowing(c);
     const stateRaw = c.req.query("state");
     const prRaw = c.req.query("pr");
     const hitl =
@@ -1083,7 +1098,7 @@ export function createTasksRoutes(
     // ?ready=true is the legacy spelling; ?state=ready is the new form.
     if (c.req.query("ready") === "true" || stateRaw === "ready") {
       // Pass repos to listReady for repo-scoped agent tokens.
-      const tasks = await taskService.listReady(
+      const readyAll = await taskService.listReady(
         agentId ?? undefined,
         repos ?? undefined,
         {
@@ -1103,6 +1118,7 @@ export function createTasksRoutes(
         },
         accountId,
       );
+      const tasks = narrowToRepos(readyAll, narrowedRepos);
       return c.json(
         { tasks, total: tasks.length, nextCursor: null, scopeDegraded },
         200,
@@ -1111,7 +1127,7 @@ export function createTasksRoutes(
 
     // ?state=blocked delegates to listBlocked().
     if (stateRaw === "blocked") {
-      const tasks = await taskService.listBlocked(
+      const blockedAll = await taskService.listBlocked(
         agentId ?? undefined,
         repos !== null ? repos : undefined,
         c.req.query("sort") === "desc" ? "desc" : undefined,
@@ -1132,6 +1148,7 @@ export function createTasksRoutes(
         },
         accountId,
       );
+      const tasks = narrowToRepos(blockedAll, narrowedRepos);
       return c.json(
         { tasks, total: tasks.length, nextCursor: null, scopeDegraded },
         200,
@@ -1175,6 +1192,7 @@ export function createTasksRoutes(
         .filter(Boolean);
 
     const result = await taskService.list({
+      repoIn: narrowedRepos,
       ...(scopeRequested
         ? {
             scope: {

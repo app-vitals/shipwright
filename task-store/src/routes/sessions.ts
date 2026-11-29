@@ -46,7 +46,7 @@ import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { resolveAccountScope } from "../account-scope.ts";
-import type { TaskStoreAuthEnv } from "../auth.ts";
+import { adminReposNarrowing, type TaskStoreAuthEnv } from "../auth.ts";
 import { DEFAULT_ACCOUNT_ID } from "../default-account.ts";
 import {
   BadRequestError,
@@ -452,6 +452,7 @@ export function createSessionsRoutes(
       q: c.req.query("q"),
       owner: c.req.query("owner"),
       accountId: resolveAccountScope(c),
+      repoScope: adminReposNarrowing(c),
       cursor,
       limit:
         limitRaw !== undefined

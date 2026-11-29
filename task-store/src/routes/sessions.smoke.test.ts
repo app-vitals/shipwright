@@ -70,6 +70,12 @@ function fakeSessionService(records: FakeSessionRecord[]): SessionServiceLike {
   return {
     async list(filters: SessionListFilters = {}): Promise<SessionListResult> {
       let items = records.filter((r) => visible(r, filters.agentScope));
+      if (filters.repoScope !== undefined) {
+        const allowed = new Set(filters.repoScope);
+        items = items.filter(
+          (r) => r.repos.length > 0 && r.repos.every((x) => allowed.has(x)),
+        );
+      }
 
       if (filters.accountId != null) {
         const accountId = filters.accountId;
@@ -480,6 +486,48 @@ describe("GET /sessions (smoke)", () => {
     const body = (await res.json()) as SessionListResult;
     expect(body.sessions.map((s) => s.slug).sort()).toEqual(
       ["waiting-old", "active-1", "closed-1", "archived-1"].sort(),
+    );
+  });
+
+  it("admin ?repos= restricts to sessions wholly inside the set (ACM-7.6)", async () => {
+    const parent = makeAdminParent(makeApp());
+    const res = await parent.request("/?state=all&repos=org%2Fa,org%2Fb");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as SessionListResult;
+    expect(body.sessions.length).toBeGreaterThan(0);
+    for (const s of body.sessions) {
+      expect(s.repos.length).toBeGreaterThan(0);
+      for (const r of s.repos) expect(["org/a", "org/b"]).toContain(r);
+    }
+    expect(body.total).toBe(body.sessions.length);
+  });
+
+  it("admin empty ?repos= returns no sessions; absent keeps all (ACM-7.6)", async () => {
+    const parent = makeAdminParent(makeApp());
+    const empty = (await (
+      await parent.request("/?state=all&repos=")
+    ).json()) as SessionListResult;
+    expect(empty.sessions).toEqual([]);
+    expect(empty.total).toBe(0);
+    const absent = (await (
+      await parent.request("/?state=all")
+    ).json()) as SessionListResult;
+    expect(absent.total).toBe(FIXTURES.length);
+  });
+
+  it("agent token ignores ?repos= and cannot widen its scope (ACM-7.6)", async () => {
+    const withParam = makeAgentParent(makeApp(), "agent-1", ["org/b"]);
+    const without = makeAgentParent(makeApp(), "agent-1", ["org/b"]);
+    const a = (await (
+      await withParam.request(
+        "/?state=all&repos=org%2Fa,org%2Fb,org%2Fc,org%2Fz",
+      )
+    ).json()) as SessionListResult;
+    const b = (await (
+      await without.request("/?state=all")
+    ).json()) as SessionListResult;
+    expect(a.sessions.map((s) => s.slug)).toEqual(
+      b.sessions.map((s) => s.slug),
     );
   });
 

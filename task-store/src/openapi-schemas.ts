@@ -806,6 +806,11 @@ export const SessionListQuerySchema = z
         description:
           "Only sessions with a repo whose `org/repo` string starts with `<org>/`. Repeatable — pass `?org=` multiple times to match any of several orgs (e.g. `?org=a&org=b`).",
       }),
+    repos: z.string().optional().openapi({
+      example: "org/a,org/b",
+      description:
+        "Admin tokens only: comma-separated repos. A session is returned only when it has at least one task and every task repo is in this set; an empty value returns no sessions; absent is unrestricted. Ignored for agent tokens (their own scope wins).",
+    }),
     q: z.string().optional().openapi({
       example: "launch",
       description: "Case-insensitive substring match against slug OR title.",
@@ -1030,6 +1035,11 @@ export const TaskListQuerySchema = z.object({
     example: "agent-a,agent-b",
     description:
       "Admin tokens only: comma-separated agent ids. With `scopeRepos`, restricts the list to tasks whose `assignee` is in these ids OR whose `repo` is in `scopeRepos` (assignee only, not claimedBy). The scope is active when either param is present; an empty scope returns no tasks. ANDs with every other filter. Agent tokens get a 400 — they cannot widen their own visibility.",
+  }),
+  repos: z.string().optional().openapi({
+    example: "org/a,org/b",
+    description:
+      "Admin tokens only: comma-separated repos (`org/repo`) restricting the list (and its total) to tasks in those repos. An empty value returns no tasks; absent is unrestricted. Ignored for agent tokens (their own repo scope wins).",
   }),
   scopeRepos: z.string().optional().openapi({
     example: "org/a,org/b",
@@ -1376,6 +1386,11 @@ export const PrListQuerySchema = z
         description:
           "Filter by repo. Repeatable (?repo=a&repo=b) to match any of several repos.",
       }),
+    repos: z.string().optional().openapi({
+      example: "org/a,org/b",
+      description:
+        "Admin tokens only: comma-separated repos restricting the list (and its total) to PRs in those repos. An empty value returns no PRs; absent is unrestricted. Ignored for agent tokens (their own repo scope wins).",
+    }),
     org: z
       .union([z.string(), z.array(z.string())])
       .optional()

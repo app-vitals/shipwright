@@ -440,6 +440,41 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
     await prisma.$disconnect();
   });
 
+  it("list({ repoScope }) returns a session only when every task repo is in the set (ACM-7.6)", async () => {
+    const mk = (id: string, session: string, repo: string) =>
+      taskService.create({ id, title: id, status: "pending", session, repo });
+    await mk("rs-a1", "rs-inside", "org/a");
+    await mk("rs-a2", "rs-inside", "org/b");
+    await mk("rs-b1", "rs-mixed", "org/a");
+    await mk("rs-b2", "rs-mixed", "org/z");
+    await mk("rs-c1", "rs-outside", "org/z");
+    await taskService.create({
+      id: "rs-d1",
+      title: "no repo",
+      status: "pending",
+      session: "rs-norepo",
+    });
+
+    const slugsFor = async (repoScope?: string[]) =>
+      (await sessionService.list({ state: "all", repoScope })).sessions
+        .map((s) => s.slug)
+        .sort();
+
+    expect(await slugsFor(["org/a", "org/b"])).toEqual(["rs-inside"]);
+    expect(await slugsFor(["org/a", "org/b", "org/z"])).toEqual([
+      "rs-inside",
+      "rs-mixed",
+      "rs-outside",
+    ]);
+    expect(await slugsFor([])).toEqual([]);
+    expect(await slugsFor(undefined)).toEqual([
+      "rs-inside",
+      "rs-mixed",
+      "rs-norepo",
+      "rs-outside",
+    ]);
+  });
+
   it("list() with no filters excludes closed and archived sessions by default", async () => {
     await taskService.create({
       title: "active task",

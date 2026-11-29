@@ -344,6 +344,27 @@ describe("GET /tasks multi-agent scope (smoke, MPV-1.1)", () => {
     expect(captured[0]?.scope).toEqual({ agentIds: [], repos: [] });
   });
 
+  it("admin ?repos= is passed as repoIn; empty stays [] (ACM-7.6)", async () => {
+    const captured: TaskListFilters[] = [];
+    const app = makeApp(fakeTaskService({ capturedListFilters: captured }));
+    await app.request("/tasks?repos=org/a,org/b", { headers: auth() });
+    await app.request("/tasks?repos=", { headers: auth() });
+    await app.request("/tasks", { headers: auth() });
+    expect(captured[0]?.repoIn).toEqual(["org/a", "org/b"]);
+    expect(captured[1]?.repoIn).toEqual([]);
+    expect(captured[2]?.repoIn).toBeUndefined();
+  });
+
+  it("agent token: ?repos= is ignored and never widens scope (ACM-7.6)", async () => {
+    const captured: TaskListFilters[] = [];
+    const app = makeApp(fakeTaskService({ capturedListFilters: captured }));
+    const res = await app.request("/tasks?repos=org/other", {
+      headers: agentAuth(),
+    });
+    expect(res.status).toBe(200);
+    expect(captured[0]?.repoIn).toBeUndefined();
+  });
+
   it("admin token without the params: no scope is set", async () => {
     const captured: TaskListFilters[] = [];
     const app = makeApp(fakeTaskService({ capturedListFilters: captured }));
