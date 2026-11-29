@@ -1099,6 +1099,7 @@ describe("GET /admin/sessions — owner view (ownerId)", () => {
     // The resolved email wins over the stale legacy `owner` column value.
     expect(html).not.toContain("stale-legacy@example.com");
     expect(html).not.toContain("<th>Documents</th>");
+    expect(html).not.toContain("unmerged");
     expect(resolveCalls).toHaveLength(1);
     expect([...resolveCalls[0]].sort()).toEqual([ME_ID, OTHER_ID]);
   });
