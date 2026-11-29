@@ -139,6 +139,6 @@ The registry is always re-checked live by `consolidation-scan` before promotion,
 - [`plugins/shipwright/skills/consolidation-fix/SKILL.md`](../plugins/shipwright/skills/consolidation-fix/SKILL.md) — the fix skill
 - [`plugins/shipwright/skills/consolidation-scan/references/ledger-schema.md`](../plugins/shipwright/skills/consolidation-scan/references/ledger-schema.md) — the finding `detail` schema and the legacy shape the one-time import reads
 - [`.claude/shipwright/consolidation-decisions.md`](../.claude/shipwright/consolidation-decisions.md) — the decisions registry
-- [`plugins/shipwright/references/decisions-registry.md`](../plugins/shipwright/references/decisions-registry.md) — the shared decisions-registry pattern this registry is one instance of (also consumed by test-inventory/test-fix and prompt-scan)
+- [`plugins/shipwright/references/decisions-registry.md`](../plugins/shipwright/references/decisions-registry.md) — the shared decisions-registry pattern this registry is one instance of (also consumed by test-inventory/test-fix)
 - [`plugins/shipwright/scripts/cron-run-recorder.ts`](../plugins/shipwright/scripts/cron-run-recorder.ts) — the run recorder and legacy import
 - [`plugins/shipwright/scripts/check-patrol-docs.ts`](../plugins/shipwright/scripts/check-patrol-docs.ts) — validates `docs/patrols/consolidation.md`

@@ -36,7 +36,7 @@ Stage-3 promotion remains `done` (`test-t-083-shipwright`).
 
 | Layer | Existing tests | Inventory items | Coverage gap |
 |---|---|---|---|
-| Unit | 227 `.unit.test.ts` | Dominant category-1 surface (decision/classification logic, mutable-box refs, parsing/validation, coverage-gate tooling, readiness model and detectors, suppressions, prompt-audit rules) | None |
+| Unit | 227 `.unit.test.ts` | Dominant category-1 surface (decision/classification logic, mutable-box refs, parsing/validation, coverage-gate tooling, readiness model and detectors, suppressions) | None |
 | Integration | 88 `.integration.test.ts` | Every category-2/5 service-boundary and external-integration item, including the new cron-run, patrol-finding and readiness-snapshot services | One Net-new (`coverage-snapshot-service`, medium tier) |
 | Smoke | 71 `.smoke.test.ts` | Every category-3 HTTP route across metrics, task-store, mcp-server and the admin coding extension, plus the image-contract smoke | None |
 | E2E | 30 `site/tests/*.spec.ts` + 6 `{admin,metrics,preview}/e2e/*.e2e.ts` | 4 of 5 identified journeys are browser-driven or partially so (journey #5, HITL bootstrap, is integration-composed, not E2E) | None |

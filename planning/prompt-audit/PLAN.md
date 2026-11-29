@@ -1,3 +1,5 @@
+> **Superseded** by the `prompt-audit-removal` plan (session `prompt-audit-removal`): the prompt audit was removed. Kept as history.
+
 # Plan: prompt-audit
 
 Repo: app-vitals/shipwright · Spec: planning/prompt-audit/PRODUCT-SPEC.md

@@ -5679,7 +5679,7 @@ describe("buildClaimPrRequest", () => {
   });
 });
 
-// ─── prompt-audit telemetry forwarding (PAU-1.4) ─────────────────────────────
+// ─── run telemetry forwarding ─────────────────────────────
 
 describe("createLoopOrchestrator — run telemetry forwarding", () => {
   const telemetry: RunTelemetry = {

@@ -1,3 +1,5 @@
+> **Superseded** by the `prompt-audit-removal` plan (session `prompt-audit-removal`): the prompt audit was removed. Kept as history.
+
 # Prompt-Audit Patrol — Product Specification
 
 **Date**: 2026-10-07
