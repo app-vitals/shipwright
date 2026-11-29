@@ -881,6 +881,8 @@ describe("SSP-6.8 — agent detail verification rollup scoped by account", () =>
       await get(app, "/admin/sessions/sess-a", A_USER)
     ).text();
     expect(after).toContain(A_USER);
+    // The owner really changed: the caller now owns it, so the action is gone.
+    expect(after).not.toContain("/admin/sessions/sess-a/assign-to-me");
   });
 
   it("assign to me: hidden when the caller already owns the session", async () => {
