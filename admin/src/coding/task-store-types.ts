@@ -2346,7 +2346,7 @@ export interface paths {
             | "archived"
             | "all";
           /** @description 'waitingSince': waiting sessions first (oldest waitingSince first), then non-waiting sessions by lastActivityAt desc. Default (or 'lastActivityAt'): all sessions by lastActivityAt desc, nulls last. */
-          sort?: "waitingSince" | "lastActivityAt";
+          sort?: "waitingSince" | "lastActivityAt" | "createdAt";
           /** @description Only sessions whose rollup.agentIds includes this agent. */
           agentId?: string;
           /** @description Only sessions whose rollup.repos includes any of the given repo(s). Repeatable (?repo=a&repo=b). */

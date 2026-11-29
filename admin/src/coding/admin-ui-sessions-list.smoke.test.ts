@@ -209,6 +209,38 @@ describe("GET /admin/sessions — admin view", () => {
     expect(captured.sort).toBe("waitingSince");
   });
 
+  it("offers a 'Created (newest first)' sort option and forwards sort=createdAt, selected and kept in pagination links", async () => {
+    const captured: { sort: string | null } = { sort: null };
+    const sessions = Array.from({ length: 3 }, (_, i) =>
+      makeSession({ slug: `s-${i}`, title: `Session ${i}` }),
+    );
+    const app = buildApp({
+      fetchTaskStoreSessions: async (params) => {
+        captured.sort = params.get("sort");
+        return { sessions, total: sessions.length, limit: 1 };
+      },
+    });
+    const res = await app.request("/admin/sessions?sort=createdAt&limit=1");
+    expect(res.status).toBe(200);
+    expect(captured.sort).toBe("createdAt");
+    const html = await res.text();
+    expect(html).toContain("Created (newest first)");
+    expect(html).toContain('<option value="createdAt" selected>');
+    expect(html).toContain("sort=createdAt");
+  });
+
+  it("falls back to waitingSince for unknown sort values", async () => {
+    const captured: { sort: string | null } = { sort: null };
+    const app = buildApp({
+      fetchTaskStoreSessions: async (params) => {
+        captured.sort = params.get("sort");
+        return { sessions: [], total: 0, limit: 50 };
+      },
+    });
+    await app.request("/admin/sessions?sort=bogus");
+    expect(captured.sort).toBe("waitingSince");
+  });
+
   it("excludes archived sessions from the default (non-archived) view", async () => {
     const sessions = [
       makeSession({

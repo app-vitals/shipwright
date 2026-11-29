@@ -159,12 +159,14 @@ export interface SessionsListDeps {
   html: (content: string, opts?: { status?: number }) => Response;
 }
 
+type SessionsSort = "waitingSince" | "lastActivityAt" | "createdAt";
+
 interface SessionsListFilters {
   repo: string[];
   org: string[];
   agentId?: string;
   q?: string;
-  sort: "waitingSince" | "lastActivityAt";
+  sort: SessionsSort;
   archived: boolean;
   /** Mine / All / specific-owner view, kept in the URL as `?owner=`. */
   ownerView: OwnerView;
@@ -445,6 +447,7 @@ function renderSessionsListPage(
       <select id="sort" name="sort" class="form-input">
         <option value="waitingSince"${filters.sort === "waitingSince" ? " selected" : ""}>Waiting since</option>
         <option value="lastActivityAt"${filters.sort === "lastActivityAt" ? " selected" : ""}>Last activity</option>
+        <option value="createdAt"${filters.sort === "createdAt" ? " selected" : ""}>Created (newest first)</option>
       </select>
     </div>
     <input type="hidden" name="owner" value="${escapeHtml(filters.ownerView.mode === "all" ? "all" : filters.ownerView.owner)}" />
@@ -569,9 +572,10 @@ export function registerSessionsListRoutes(
     const org = c.req.queries("org") ?? [];
     const agentId = c.req.query("agent") || undefined;
     const q = c.req.query("q") || undefined;
-    const sort: "waitingSince" | "lastActivityAt" =
-      c.req.query("sort") === "lastActivityAt"
-        ? "lastActivityAt"
+    const sortRaw = c.req.query("sort");
+    const sort: SessionsSort =
+      sortRaw === "lastActivityAt" || sortRaw === "createdAt"
+        ? sortRaw
         : "waitingSince";
     const limitRaw = c.req.query("limit");
     const limit = limitRaw

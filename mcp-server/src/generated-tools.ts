@@ -1170,9 +1170,9 @@ export const generatedTools: GeneratedTool[] = [
         },
         sort: {
           type: "string",
-          enum: ["waitingSince", "lastActivityAt"],
+          enum: ["waitingSince", "lastActivityAt", "createdAt"],
           description:
-            "'waitingSince': waiting sessions first (oldest waitingSince first), then non-waiting sessions by lastActivityAt desc. Default (or 'lastActivityAt'): all sessions by lastActivityAt desc, nulls last.",
+            "'waitingSince': waiting sessions first (oldest waitingSince first), then non-waiting sessions by lastActivityAt desc. 'createdAt': all sessions by createdAt desc (newest first). Default (or 'lastActivityAt'): all sessions by lastActivityAt desc, nulls last.",
           example: "waitingSince",
         },
         agentId: {
