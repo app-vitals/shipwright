@@ -268,15 +268,29 @@ Branch statuses: `blocked`, `cancelled`, `deployed`, `released`, `done`
 
 ### Write a whole plan (planning sessions)
 
-`/shipwright:plan-session` writes a session's plan document, its tasks and the planned-spec
-marks with one call, `POST /sessions/{slug}/plan`, instead of separate document, bulk-task
-and `plannedAt` calls. Body: `{plan: {repo, path, owner?, title?, repos?}, tasks: [...], specs?: [numbers], holder?}`;
-response: `{planDocumentId, inserted}`. Each task is stamped with the session,
-`planDocumentId`, `originKind: "document"` and `originRef` (the plan document id) server-side,
-and the session's repos follow from its tasks and documents (no `PATCH /sessions` needed).
+`/shipwright:plan-session` reads the session once (`GET /sessions/{slug}`: `homeRepo`, `owner`,
+`documents[]` with derived `prState` and, for specs, `planned`), acquires the planning lock, and
+then writes the plan document, its tasks, the planned-spec marks and the close-out with one call,
+`POST /sessions/{slug}/plan`. Body: `{plan: {repo, path, owner?, title?, repos?}, tasks: [...],
+specs?: [numbers], holder?, closes?: {taskId}}`; response: `{planDocumentId, inserted}`. Each task
+is stamped with the session, `planDocumentId`, `originKind: "document"`, `originRef` (the plan
+document id) and the session's owner server-side; a task names its spec with `specNumber`. Send
+`plan.owner` only for a new session. `holder` (the holder returned by the lock acquire) releases
+the planning lock on success. `closes` marks an open `initiative`/`idea`/`prd` task `done` (and
+links the plan), or only links an already-closed one. The session's repos follow from its tasks
+and documents (no `PATCH /sessions` needed). A `403` also covers a token whose scope misses a
+session repo (there is no separate preflight call).
 It is atomic: a `409` (planning lock held by someone else, or a task id already taken),
-`400` (invalid task or unregistered spec number), `403` (repo out of scope) or `502`
-writes nothing. Use it only for planning passes; every other skill that queues tasks
+`400` (invalid task, or a listed spec no task references), `403` (repo out of scope) or `502`
+writes nothing.
+
+`/shipwright:prd` writes a spec with one `POST /documents` (`{session, kind: "spec", number, repo,
+path, repos?, originTaskId?}`; `owner` only for a new session): `originTaskId` closes the
+initiative/idea/prd task and links `specDocumentId`.
+
+Both commands open the docs PR through `scripts/open-docs-pr.ts`, which also PATCHes `prUrl` on
+each document it is given (`--doc kind:number:id`), so a command never issues that PATCH itself.
+Use it only for planning passes; every other skill that queues tasks
 (`error-fix`, `security-fix`, `entropy-fix`, `test-fix`, …) keeps using `POST /tasks/bulk`
 (all-or-nothing, `409` on any existing id, at most `MAX_BULK_TASKS` per call).
 

@@ -24,10 +24,10 @@ arguments:
 Parse `$ARGUMENTS` to extract:
 - **repo** (two-argument form only): the first positional argument when two are given
 - **session**: the last positional argument (the only one in the new form)
-- **`--repos a,b`** (optional): extra `org/repo` targets for this pass; see Step 0.3
-- **`--owner {email}`** (optional): overrides the owner resolved in Step 0.6
-- **`--autonomous {task-id}`** (optional): the id of the originating PRD task in the task store — the one recorded as `kind: "prd"`. `{task-id}` is used by Step 4 and Step 5 for the hard-contradiction PATCH-to-blocked escape hatch, and by Step 6 for the on-success PATCH-to-done. **When `--autonomous` is present, `repo` and `session` are always passed explicitly by the machine dispatcher invoking this mode** — the single-argument auto-detect-and-confirm flow below does not apply and must not run in this mode.
-- **`--initiative {task-id}`** (optional): the id of an `initiative` or `idea` task in the task store that this planning session fulfils. Used only by Step 6c.2 to close that task out once the plan's tasks are written. Independent of `--autonomous` (which closes a `kind: "prd"` task) — both may be passed. Without it, behavior is unchanged.
+- **`--repos a,b`** (optional): extra `org/repo` targets for this pass; see Step 0.2
+- **`--owner {email}`** (optional): sent once as `plan.owner` when the session is new (default: `git config user.email`); see Step 0.4
+- **`--autonomous {task-id}`** (optional): the id of the originating PRD task in the task store — the one recorded as `kind: "prd"`. `{task-id}` is used by Step 4 and Step 5 for the hard-contradiction PATCH-to-blocked escape hatch, and by Step 6b as `closes` (the plan POST marks it done on success). **When `--autonomous` is present, `repo` and `session` are always passed explicitly by the machine dispatcher invoking this mode** — the single-argument auto-detect-and-confirm flow below does not apply and must not run in this mode.
+- **`--initiative {task-id}`** (optional): the id of an `initiative` or `idea` task in the task store that this planning session fulfils. Sent as `closes: {taskId}` in the Step 6b plan POST, which closes that task and links the plan. `--autonomous {task-id}` takes precedence when both are passed (`closes` names one task). Without either, nothing is closed.
 - _(no arguments)_: respond `[silent]` and stop immediately — no repo auto-detect, no
   task-store queries, no planning work. This command always targets one explicitly-named
   planning session; it never self-selects work.
@@ -42,7 +42,7 @@ off an untargeted planning session against whatever repo the working directory h
 The single-argument auto-detect-and-confirm flow below applies only when a `session` slug **is**
 supplied.
 
-**If only one argument is provided** (a positional one, and `--autonomous` was not passed), treat it as `session`. Look the session up first (Step 0.1): an existing session's stored home repo is used and nothing below runs. For a new session, auto-detect `repo`:
+**If only one argument is provided** (a positional one, and `--autonomous` was not passed), treat it as `session`. Read the session first (Step 0.1): an existing session's stored home repo is used and nothing below runs. For a new session, auto-detect `repo`:
 1. `git remote get-url origin` → parse the `org/repo` value, stripping trailing `.git`. Preserve the full owner/repo value — do not strip it down to just the repo segment. This is the `repo` value used for the task-store `repo` field.
 2. Fallback (only when the remote parse fails): `basename $(git rev-parse --show-toplevel)`. In this fallback case there is no owner segment, so `repo` and `repo-slug` end up the same bare value.
 3. Derive `repo-slug` from `repo`: the last path segment, lowercased — e.g. `app-vitals/shipwright` → `shipwright`. Use `repo-slug` for all local filesystem path references.
@@ -59,7 +59,7 @@ Wait for user confirmation before continuing to Step 1.
 
 This is the engineering planning pass. The product spec (what and why) is already done — either from `/prd` or handed in directly. This session translates that spec into a concrete technical design and task queue.
 
-**Input:** the session's unplanned specs (`planned=false`), each at `planning/{session}/` in the home repo — a legacy `PRODUCT-SPEC.md` is spec 1, later specs are `SPEC-NNNN.md` (or a verbal description if none exists; under `--autonomous`, the originating task's `description` is materialized as the spec — see Step 1)
+**Input:** the session's unplanned specs (documents of kind `spec` with `planned: false`), each at `planning/{session}/` in the home repo — a legacy `PRODUCT-SPEC.md` is spec 1, later specs are `SPEC-NNNN.md` (or a verbal description if none exists; under `--autonomous`, the originating task's `description` is materialized as the spec — see Step 1)
 **Output:** Tasks in the task store, ready for `dev-task` to execute
 
 ---
@@ -76,50 +76,36 @@ Interactive mode only; `--autonomous` runs have no human and are unchanged. This
 
 Runs before any file is written. Use `$SHIPWRIGHT_TASK_STORE_URL` and `Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN` for every call.
 
-**0.1 Document endpoints.** Probe once: `GET $SHIPWRIGHT_TASK_STORE_URL/documents?session=$SESSION`. A 404/405 or an unreachable store means the store lacks the document endpoints: warn once (`⚠ Task store has no document endpoints — continuing without document registration.`), set `DOCS_API=off`, and continue with today's behaviour — the named repo is home and sole target, `PRODUCT-SPEC.md` is the only spec, the scope preflight, document registration, `plannedAt` and the document ids below are skipped, and tasks are written as before. Warn once, never per step.
+**0.1 Session read.** One call: `GET /sessions/{session}`. A `404` means a new session. For an existing session the response carries `homeRepo`, `owner` and `documents[]`; each document has `id`, `kind`, `number`, `path`, `repos`, `prUrl` and, for specs, `planned`. Everything below (home repo, the specs to plan, the spec ids) comes from this one response — there is no separate documents, session or `planned=false` list call.
 
-**0.2 Home repo.** Look the session up with `GET /sessions/{session}`. For an existing session its stored `homeRepo` wins (fall back to the `repo` of its document rows); in the two-argument form the named repo is added as a target. For a new session the named (or auto-detected and confirmed) repo is home and, in the two-argument form, sole target. `{home}` below is the resolved home repo.
+**0.2 Home repo, specs and target repos.** For an existing session its stored `homeRepo` wins; in the two-argument form the named repo is added as a target. For a new session the named (or auto-detected and confirmed) repo is home and, in the two-argument form, sole target. `{home}` below is the resolved home repo. The specs to plan are the `documents` with `kind: "spec"` and `planned: false`; read each one's content from git at its `path` in the home repo. With no unplanned specs and a human is present, ask what to add (point to `/shipwright:prd` for a full spec, or collect a short description as in Step 1); under `--autonomous` the spec arrives through Step 1's materialization. Target repos are the union of the unplanned specs' `repos` and `--repos`, plus `{home}`; each task's `repo` must be one of them. A repo outside the token's scope is rejected by the plan POST itself (`403`) — there is no separate scope check.
 
-**0.2a Session slug.** For a **new** session (the lookup in 0.2 returned 404), validate `session` against `^[a-z][a-z0-9-]{0,63}$` before anything else runs — in particular before the Step 0.7 lock is acquired. An invalid slug is never truncated or rewritten: stop, write nothing, and ask for a different name (`⚠ Session slug '{session}' must match ^[a-z][a-z0-9-]{0,63}$ (lowercase, starts with a letter, at most 64 characters). Choose a different name and re-run.`). Under `--autonomous` block the originating task with `plan_session_invalid_session_slug` instead of asking. Existing sessions are grandfathered and skip this check.
+**0.2a Session slug.** For a **new** session (the read in 0.1 returned 404), validate `session` against `^[a-z][a-z0-9-]{0,63}$` before anything else runs — in particular before the Step 0.5 lock is acquired. An invalid slug is never truncated or rewritten: stop, write nothing, and ask for a different name (`⚠ Session slug '{session}' must match ^[a-z][a-z0-9-]{0,63}$ (lowercase, starts with a letter, at most 64 characters). Choose a different name and re-run.`). Under `--autonomous` block the originating task with `plan_session_invalid_session_slug` instead of asking. Existing sessions are grandfathered and skip this check.
 
-**0.3 Specs and target repos.** Fetch `GET /documents?session=$SESSION&kind=spec&planned=false` — the session's unplanned specs — and read each spec's content from git at its `path` in the home repo. With no unplanned specs and a human is present, ask what to add (point to `/shipwright:prd` for a full spec, or collect a short description as in Step 1); under `--autonomous` the spec arrives through Step 1's materialization. Target repos are the union of the unplanned specs' `repos` and `--repos`, plus `{home}`; each task's `repo` must be one of them.
+**0.3 Checkouts.** Each target repo is explored from its checkout under `${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo-slug}` (the current checkout counts for the repo it is). A missing checkout stops the run naming the repo — nothing is written.
 
-**0.4 Checkouts.** Each target repo is explored from its checkout under `${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo-slug}` (the current checkout counts for the repo it is). A missing checkout stops the run naming the repo — nothing is written.
+**0.4 Owner.** Only a **new** session needs one: send `--owner` if given, else `git config user.email`, once, as `plan.owner` in the Step 6b plan POST (omit it when both are empty). An existing session already has its owner, which the plan's tasks inherit server-side — send nothing. The owner is held for task-store calls only and is never written to a committed file (plan, spec, branch, PR title or body). Show `Home repo`, `Repos` and `Specs` in the orientation below so the human can correct them.
 
-**0.5 Scope preflight and staffing.** Before Step 6a writes anything, call `GET /sessions/preflight/scope?repo=a&repo=b` with every target repo. A non-empty `uncovered` list stops the run naming the uncovered repos; write nothing. It is a credential check, not a permission model. Under `--autonomous {task-id}` an uncovered repo is a hard contradiction: PATCH the task to `blocked` with `plan_session_autonomous_hard_contradiction: uncovered repos {list}` (same call as Step 4) and stop. Then a best-effort warning: when no agent has a target repo in scope (checked through the admin API when reachable), print `⚠ No agent has {repo} in scope — tasks there will not be picked up.` This never blocks and is silently skipped when the API is unreachable.
-
-**0.6 Owner.** `--owner` overrides; else the `--initiative` task's `owner` when set; else the owner of the spec being planned (a plan inherits its spec's owner, and tasks inherit the plan's); else, interactively, `git config user.email`. Under `--autonomous` use the originating `prd` task's `owner`; a missing owner never blocks — note `owner left empty` in the Decision Log. The owner is held for task-store calls only and is never written to a committed file (plan, spec, branch, PR title or body). Show `Home repo`, `Repos`, `Specs` and `Owner` in the orientation below so the human can correct them.
-
-
-**0.7 Planning lock.** Skip when `DOCS_API=off`. Before reading the plan (Step 1) take the session's planning lock so two passes never interleave. The lock is self-expiring (15 minutes) and the current holder re-acquiring just extends it — re-run the acquire before Step 6 if the pass has been long. Bash calls do not share shell state, so declare the functions in every block that uses them.
+**0.5 Planning lock.** Before reading the plan (Step 1) take the session's planning lock so two passes never interleave. The lock is self-expiring (15 minutes) and the current holder re-acquiring just extends it. There is no release step: the Step 6b plan POST releases the lock for `holder` on success, and an abandoned pass simply lets it expire.
 
 ```bash
 # plan-lock
 SESSION="{session}"
-plan_lock_acquire() {
-  local body code
-  body=$(mktemp)
-  code=$(curl -s -o "$body" -w '%{http_code}' -X POST \
-    -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-    "$SHIPWRIGHT_TASK_STORE_URL/sessions/$SESSION/lock")
-  case "$code" in
-    200) echo "PLAN_LOCK=acquired" ;;
-    404) echo "PLAN_LOCK=none (session has no row yet — planning without a lock)" ;;
-    409) echo "PLAN_LOCK=held"
-         echo "⚠ Session $SESSION is already being planned by $(jq -r .holder "$body") (locked since $(jq -r .acquiredAt "$body"), expires $(jq -r .expiresAt "$body")). Stopping — retry once that pass finishes."
-         return 1 ;;
-    *)   echo "PLAN_LOCK=unavailable (HTTP $code) — planning without a lock" ;;
-  esac
-}
-plan_lock_release() {
-  # Idempotent: releasing a free or expired lock is a 200 no-op; a 403 or 404 is ignored.
-  curl -s -o /dev/null -X DELETE -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-    "$SHIPWRIGHT_TASK_STORE_URL/sessions/$SESSION/lock"
-  echo "PLAN_LOCK=released"
-}
+BODY=$(mktemp)
+CODE=$(curl -s -o "$BODY" -w '%{http_code}' -X POST \
+  -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
+  "$SHIPWRIGHT_TASK_STORE_URL/sessions/$SESSION/lock")
+case "$CODE" in
+  200) echo "PLAN_LOCK=acquired"
+       echo "PLAN_LOCK_HOLDER=$(jq -r .holder "$BODY")" ;;
+  404) echo "PLAN_LOCK=none (session has no row yet — planning without a lock)" ;;
+  409) echo "PLAN_LOCK=held"
+       echo "⚠ Session $SESSION is already being planned by $(jq -r .holder "$BODY") (locked since $(jq -r .acquiredAt "$BODY"), expires $(jq -r .expiresAt "$BODY")). Stopping — retry once that pass finishes." ;;
+  *)   echo "PLAN_LOCK=unavailable (HTTP $CODE) — planning without a lock" ;;
+esac
 ```
 
-Run `plan_lock_acquire`. On `PLAN_LOCK=held` **stop**: print the holder and time it reported, write nothing, and do not release (this pass never held the lock). A missing session row (404), or an unreachable lock endpoint, never blocks — there is nothing to race on a brand-new session. After a successful acquire, **every exit from this pass releases the lock** (`plan_lock_release`): the normal end in Step 6e, and also every stop or failure after the acquire — a hard-contradiction block, a failed plan write, an abandoned design, a failed schema validation, a missing checkout. Release first, then print the stop message.
+On `PLAN_LOCK=held` **stop**: print the holder and time it reported and write nothing. A missing session row (404), or an unreachable lock endpoint, never blocks — there is nothing to race on a brand-new session. Keep `PLAN_LOCK_HOLDER` (when acquired) and send it as `holder` in the Step 6b plan POST; leave `holder` out when no lock was acquired.
 
 ---
 
@@ -147,22 +133,22 @@ Run `plan_lock_acquire`. On `PLAN_LOCK=held` **stop**: print the holder and time
    Keep these in mind when designing the dependency map in Step 5 — new tasks may depend on them.
    ```
    If empty, continue silently. These IDs are valid `dependencies` values in Step 5.
-5. Build `specs[]` from Step 0.3 — each `{number, path, content}`, the primary input. A legacy `PRODUCT-SPEC.md` is spec 1; when `DOCS_API=off`, read `planning/{session}/PRODUCT-SPEC.md` if it exists as the only entry
-6. Read the session's existing plan, if any — after the lock from Step 0.7 is held. `planning/{session}/PLAN.md` is read **from git**, first match wins: the open docs branch (`origin/docs/plan-{session}`, or the open `docs/plan-{session}-{n}` branch), then the default branch, then the local checkout. A `PLAN.md` that exists but carries no `## Pass {n}` headings is a legacy plan and counts as **plan 1** (pass 1). Set `PASS_NUMBER` to the highest pass number found plus one (`1` when there is no existing plan). Earlier passes' tasks, design and Decision Log are context — never re-plan them.
+5. Build `specs[]` from Step 0.2 — each `{number, path, content}`, the primary input. A legacy `PRODUCT-SPEC.md` is spec 1
+6. Read the session's existing plan, if any — after the lock from Step 0.5 is held. `planning/{session}/PLAN.md` is read **from git**, first match wins: the open docs branch (`origin/docs/plan-{session}`, or the open `docs/plan-{session}-{n}` branch), then the default branch, then the local checkout. A `PLAN.md` that exists but carries no `## Pass {n}` headings is a legacy plan and counts as **plan 1** (pass 1). Set `PASS_NUMBER` to the highest pass number found plus one (`1` when there is no existing plan). Earlier passes' tasks, design and Decision Log are context — never re-plan them.
 
 ### `--autonomous` Mode
 
 When `--autonomous {task-id}` was passed, the spec arrives through the originating task record, not through a human. Run this between 1.5 and the orientation header:
 
-1. If `planning/{session}/PRODUCT-SPEC.md` already exists in the worktree, use it as-is and continue to the orientation header — unless the session already has a spec registered with this task as its origin (`GET /documents?session={session}&kind=spec`, `originTaskId == {task-id}`), in which case that spec is the input and nothing is written.
+1. If `planning/{session}/PRODUCT-SPEC.md` already exists in the worktree, use it as-is and continue to the orientation header.
 2. If the file does not exist, fetch the originating PRD task and materialize the spec from its `description`:
    ```bash
    curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
      "$SHIPWRIGHT_TASK_STORE_URL/tasks/{task-id}" | jq -r '.description // ""'
    ```
-   Submitters (e.g. an external `submit-prd` gateway) prefix the spec with the instruction line `Commit as PRODUCT-SPEC.md and run /shipwright:plan-session.` — strip that line and any blank lines that follow it. Write what remains as **the session's next spec file**: `planning/{session}/PRODUCT-SPEC.md` when the session has no spec yet (spec 1), otherwise `planning/{session}/SPEC-{NNNN}.md` where `NNNN` is the highest existing spec number plus one, zero-padded (create the directory if needed; never overwrite an existing spec). Unless `DOCS_API=off`, register it with the originating task id — `POST $SHIPWRIGHT_TASK_STORE_URL/documents` with `{"session": "{session}", "kind": "spec", "number": {N}, "repo": "{home}", "path": "{spec path}", "originTaskId": "{task-id}", "owner": "{owner}"}` (the owner is the originating task's `owner`; omit `owner` when it is empty — a missing owner never blocks the run) — and keep the returned id as that spec's `SPEC_DOC_ID`. From here on it is the primary input for Steps 2–5, exactly as if `/prd` had written it.
+   Submitters (e.g. an external `submit-prd` gateway) prefix the spec with the instruction line `Commit as PRODUCT-SPEC.md and run /shipwright:plan-session.` — strip that line and any blank lines that follow it. Write what remains as **the session's next spec file**: `planning/{session}/PRODUCT-SPEC.md` when the session has no spec yet (spec 1), otherwise `planning/{session}/SPEC-{NNNN}.md` where `NNNN` is the highest existing spec number plus one, zero-padded (create the directory if needed; never overwrite an existing spec). Register it with `POST $SHIPWRIGHT_TASK_STORE_URL/documents` and `{"session": "{session}", "kind": "spec", "number": {N}, "repo": "{home}", "path": "{spec path}"}`; it is spec number `{N}` of this pass's `specs`. The originating task is closed later by the Step 6b `closes`, not here. From here on it is the primary input for Steps 2–5, exactly as if `/prd` had written it.
 
-   **Missing owner.** When the originating task has no `owner` (and no `--owner` was given), the run still completes: add the line `- owner: left empty — the originating task carried no owner; tasks and documents are written without one` to the `## Decision Log` in PLAN.md.
+   **Owner.** For a new session without `--owner`, use the originating task's `owner` (fetched above) before falling back to `git config user.email`; a missing owner never blocks the run.
 3. If the description is missing, or blank after stripping, there is nothing to plan and no human to ask. Block the task and stop:
    ```bash
    curl -sf -X PATCH -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
@@ -178,12 +164,12 @@ Present a condensed orientation — a headline plus 2-3 lines (Chat Message Rule
 
 ```
 PLAN SESSION: {session} — {home}, specs {numbers planned / none found}
-Repos: {target repos} · Owner: {owner or none}
+Repos: {target repos}
 {If found: one sentence on what's being built}
 {If not found: "No PRODUCT-SPEC.md found — I'll ask for a description."}
 ```
 
-Keep `Home repo`, `Repos`, `Specs` and `Owner` visible so the human can correct them (Step 0.6).
+Keep `Home repo`, `Repos` and `Specs` visible so the human can correct them (Step 0.4).
 
 If no spec exists (and `--autonomous` was not passed — see the `--autonomous` Mode subsection above), ask: **"What are we building?"** and collect enough to proceed. Keep it brief — this is an engineering session, not a discovery session.
 
@@ -343,7 +329,7 @@ Let its `architecture`, `testing`, and `security` domain entries inform each tas
 
 For each task:
 - **ID**: `{session-slug}-{N}.{M}` — the stem is the session slug (e.g. `session-slug-task-ids-1.1`); when adding to a session, keep the existing id stem (the slug for a new session, the legacy prefix for an older one) and continue the milestone number — new milestones start at highest existing `N` + 1 (Step 1.3), with `M` restarting at 1 in each — instead of restarting at 1
-- **Repo**: one of the session's target repos (Step 0.3), full `org/repo`; `{home}` when the task has no other target
+- **Repo**: one of the session's target repos (Step 0.2), full `org/repo`; `{home}` when the task has no other target
 - **Title**: a Conventional-Commit subject, `type: verb-first summary` (e.g., "feat: add billing schema migration"). dev-task uses the title verbatim as the PR title, which the repo's pr-title-lint checks. `type` must be one of `feat`, `fix`, `perf`, `revert`, `docs`, `refactor`, `test`, `build`, `ci`, `chore`, chosen by the nature of the work: docs-only → `docs`; tests only → `test`; CI/workflow → `ci`; build/dependency → `build`; behavior change → `feat` or `fix`; refactor → `refactor`; otherwise `chore`
 - **Description**: what to build, not how
 - **Acceptance Criteria**: 2-5 bullet points — specific, testable. Every task **must** include at least one test decision bullet that names: (a) which test layers are affected, (b) what tests are added (layer + scenario, e.g., "add integration test for X"), and (c) what existing tests are retired and why (be specific — "remove mocked unit test Y because real integration test now covers this path", not just "update tests"). If no test change is needed, state that explicitly and justify it.
@@ -573,14 +559,14 @@ Steps 2 through 5.5 were skipped and this section produces the breakdown in thei
 Assemble exactly the inputs `plugins/shipwright/references/methodology-contracts/plan-session.md`
 specifies — no more, no less:
 
-- **`specs`** — the session's unplanned specs from Step 0.3, each `{number, path, content}`
+- **`specs`** — the session's unplanned specs from Step 0.2, each `{number, path, content}`
   (`content` verbatim as loaded in Step 1; a legacy `PRODUCT-SPEC.md` is number 1). Required —
   never omitted. When Step 0 found no spec and the human answered **"What are we building?"**
   (a path that never runs under `--autonomous`), pass one entry carrying the description
   collected in that exchange — the configured methodology is never dispatched with `specs`
   empty. The single `specContent` input no longer exists.
 - **`homeRepo`** — the home repo `{home}` from Step 0.2.
-- **`repos`** — the target repos from Step 0.3: the union of the specs' repos and `--repos`,
+- **`repos`** — the target repos from Step 0.2: the union of the specs' repos and `--repos`,
   always including `homeRepo`.
 - **`session`** — the session slug from the arguments.
 - **`existingSessionTaskIds`** — the task ids returned by Step 1.3's dedup scan; omit when empty.
@@ -678,8 +664,8 @@ failure — a top-level failure is not attributable to any task id.
    and nothing server-side rejects it either: `/tasks/bulk`'s handler only requires a JSON
    array, and `TaskService.bulk()` gates on the upper `MAX_BULK_TASKS` cap only — an empty batch
    opens a transaction, creates nothing, and returns `200 {inserted: 0}`. Step 6b would read
-   that as a successful POST, Step 6c would then transition the originating PRD task to `done`,
-   and Step 6d would open a plan PR — so under `--autonomous`, where there is no human to notice
+   that as a successful POST, `closes` would then mark the originating PRD task `done`,
+   and Step 6c would open a plan PR — so under `--autonomous`, where there is no human to notice
    zero work got queued, a decomposition that silently produced nothing would close out its own
    PRD task as complete. A methodology that genuinely has nothing to decompose must say so via
    `hardContradiction`, which has its own handled path above.
@@ -830,13 +816,11 @@ A task on its own branch is unaffected. This ensures a `haiku`-scored task bundl
 
 Write the full plan markdown — session name, technical design, task table, Dependency Map, Breaking Change Safety notes, and (under `--autonomous`) the `## Decision Log` — **verbatim** to `planning/{session}/PLAN.md`. Create the directory if it doesn't exist.
 
-**Append-only passes.** A session keeps exactly one `PLAN.md`. The first pass (`PASS_NUMBER` = 1, no existing plan) writes the plan exactly as above. Every later pass starts from the existing `PLAN.md` content read from git in Step 1.6 (open docs branch, default branch, local — first match wins), writes that content to the local `planning/{session}/PLAN.md` **unchanged** (a fresh checkout has no local copy, and Step 6d copies the local file onto the docs branch — seeding it from git is what keeps earlier passes from being overwritten), and appends one new section headed `## Pass {PASS_NUMBER} — {YYYY-MM-DD} — specs {spec numbers planned}` containing this pass's design, task table, Dependency Map, Breaking Change Safety notes and Decision Log. A later pass **never rewrites, reorders, reformats or deletes** an earlier section — not to fix a typo, not to mark tasks done. A legacy `PLAN.md` (no pass headings) is plan 1 and stays as it is above the first appended section.
+**Append-only passes.** A session keeps exactly one `PLAN.md`. The first pass (`PASS_NUMBER` = 1, no existing plan) writes the plan exactly as above. Every later pass starts from the existing `PLAN.md` content read from git in Step 1.6 (open docs branch, default branch, local — first match wins), writes that content to the local `planning/{session}/PLAN.md` **unchanged** (a fresh checkout has no local copy, and Step 6c copies the local file onto the docs branch — seeding it from git is what keeps earlier passes from being overwritten), and appends one new section headed `## Pass {PASS_NUMBER} — {YYYY-MM-DD} — specs {spec numbers planned}` containing this pass's design, task table, Dependency Map, Breaking Change Safety notes and Decision Log. A later pass **never rewrites, reorders, reformats or deletes** an earlier section — not to fix a typo, not to mark tasks done. A legacy `PLAN.md` (no pass headings) is plan 1 and stays as it is above the first appended section.
 
 Source-neutral, and verbatim either way: on the built-in path this markdown is what Steps 4–5 produced; on the Configured Methodology Dispatch path it is the returned `planMarkdown`, which the PSM-1.1 contract requires the caller to write through unchanged. **Do not re-synthesize the plan from the task list** — a re-synthesized plan silently drops the design rationale, the Breaking Change Safety notes, and the embedded Decision Log that the `source` link on every queued task points at.
 
 This mirrors the PRD pattern (`planning/{session}/PRODUCT-SPEC.md`) and keeps the plan co-located with the spec that produced it.
-
-**Step 6a.2 — Plan document and spec ids** (skip when `DOCS_API=off`): the plan document is no longer registered by a call of its own — the single `POST /sessions/{session}/plan` in Step 6b registers it (number 1, idempotent on `(session, kind, number)`), and returns its id as `planDocumentId`. Nothing is written to the store here. Each planned spec's id is its `SPEC_DOC_ID` from Step 0.3, and the numbers of the specs this pass plans become `specs` in the Step 6b body.
 
 **Link to the plan visualization (additive — never blocks the plan).** The
 `PLAN.md` write above is complete and unchanged; this step only surfaces a
@@ -859,9 +843,9 @@ When (and only when) a URL was produced, also emit `[plan:{url}]` on its own
 line — the agent strips this marker and posts a "View plan" link to the bound
 Slack channel/thread. Omit it if the step was skipped.
 
-**Step 6b — Write tasks to the store:**
+**Step 6b — Write the plan, tasks and close-out in one call:**
 
-Write the tasks to `/tmp/new-tasks-{session}.json`. Set `source` to `"planning/{session}/PLAN.md"` on every task — this links each task back to the plan on disk. `repo` is the full `org/repo` of the task's target repo, one of the session's target repos. `specDocumentId` is the `SPEC_DOC_ID` of the spec the task implements (its `specNumber`). `owner` is the spec's owner (Step 0.6: resolved by Step 0.6 precedence: `--owner`, then initiative, then the spec's own), which the plan and its tasks inherit; omit `owner` when empty. Do not send `planDocumentId`, `originKind` or `originRef`: on the document path the store stamps them (with `session`) from the plan document it registers, so each task gets `originKind: "document"` and `originRef` = the plan document id. Omit `specDocumentId` when `DOCS_API=off`:
+Write the tasks to `/tmp/new-tasks-{session}.json`. Set `source` to `"planning/{session}/PLAN.md"` on every task — this links each task back to the plan on disk. `repo` is the full `org/repo` of the task's target repo, one of the session's target repos. `specNumber` is the number of the spec the task implements (the store resolves it to `specDocumentId`). Do not send `owner`, `planDocumentId`, `originKind` or `originRef`: the store stamps the session's owner and the plan document provenance (`originKind: "document"`, `originRef` = the plan document id) on every task.
 
 ```json
 [
@@ -870,8 +854,7 @@ Write the tasks to `/tmp/new-tasks-{session}.json`. Set `source` to `"planning/{
     "source": "planning/{session}/PLAN.md",
     "session": "{session}",
     "repo": "{target-repo}",
-    "specDocumentId": "{SPEC_DOC_ID}",
-    "owner": "{owner}",
+    "specNumber": {N},
     "title": "feat: verb-first summary",
     "description": "...",
     "acceptanceCriteria": ["...", "..."],
@@ -890,14 +873,22 @@ Write the tasks to `/tmp/new-tasks-{session}.json`. Set `source` to `"planning/{
 
 Set `"hitl": true` (and include the `## Human steps` section in `description`) for every Type A HITL task in the breakdown, whichever path produced it — flagged by Step 5.5 on the built-in path, or already carried as `hitl: true` plus an injected `## Human steps` section on the returned `tasks[]` on the Configured Methodology Dispatch path. Step 6b writes the flag through as received on that path; it does not re-run Step 5.5's detection over a dispatched breakdown. That write-through is safe because the dispatch section's Schema Validation gate (check 12) already rejected any returned task whose `hitl` is missing or non-boolean, or whose `hitl: true` came without a `## Human steps` section — nothing unvalidated reaches this step.
 
-Post the plan to the store in one call. `POST /sessions/{session}/plan` is a single transaction: it ensures the session row, registers the plan document, creates the tasks, and sets `plannedAt` on the listed specs. The session's repos are derived from its tasks and documents, so there is no separate `PATCH /sessions/{session}` to widen them. Build the body with `jq`: `plan` is `{"repo": "{home}", "path": "planning/{session}/PLAN.md", "owner": "{owner}", "repos": [{target repos}]}` (omit `owner` when empty), `tasks` is the file above, and `specs` is the array of spec numbers this pass plans.
+`POST /sessions/{session}/plan` is a single transaction and the only write: it ensures the session row, registers the plan document, creates the tasks, marks the listed specs planned, closes the `closes` task and — when `holder` is sent — releases the planning lock. The session's repos derive from its tasks and documents. Build the body with `jq`:
+
+- `plan`: `{"repo": "{home}", "path": "planning/{session}/PLAN.md", "repos": [{target repos}]}`, plus `"owner"` only for a **new** session (Step 0.4).
+- `tasks`: the file above. `specs`: the array of spec numbers this pass plans.
+- `holder`: `PLAN_LOCK_HOLDER` from Step 0.5 (omit when no lock was acquired).
+- `closes`: `{"taskId": "{task-id}"}` — the `--autonomous` task id, else the `--initiative` id (omit when neither was passed). The store closes an open `initiative`/`idea`/`prd` task (`done`, `source` = the plan path, `planDocumentId` linked), only links an already-closed one, and leaves anything else alone. There is no separate close-out call.
 
 ```bash
 jq -n --slurpfile tasks /tmp/new-tasks-{session}.json \
   --arg home "{home}" --arg path "planning/{session}/PLAN.md" --arg owner "{owner}" \
+  --arg holder "{PLAN_LOCK_HOLDER}" --arg closes "{task-id}" \
   --argjson repos '["{target-repo}"]' --argjson specs '[{spec numbers}]' \
   '{plan: ({repo: $home, path: $path, repos: $repos} + (if $owner == "" then {} else {owner: $owner} end)),
-    tasks: $tasks[0], specs: $specs}' > /tmp/plan-body-{session}.json
+    tasks: $tasks[0], specs: $specs}
+   + (if $holder == "" then {} else {holder: $holder} end)
+   + (if $closes == "" then {} else {closes: {taskId: $closes}} end)' > /tmp/plan-body-{session}.json
 curl -sf -X POST \
   -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
   -H "Content-Type: application/json" \
@@ -905,139 +896,22 @@ curl -sf -X POST \
   --data-binary @/tmp/plan-body-{session}.json | jq .
 ```
 
-The response is `{"planDocumentId": "...", "inserted": N}`; keep `planDocumentId` as `PLAN_DOC_ID` (Step 6c.2 links it to the initiative). The write is all-or-nothing: a `409` (the planning lock is held by someone else, or a task id is already taken), a `400` (an invalid task or an unregistered spec number), a `403` (a repo outside the token's scope) or a `502` leaves the store untouched — no session row, plan document, tasks or `plannedAt`. On any of them release the planning lock (Step 0.7), print the response body and stop; do not run Step 6c, 6c.2 or 6d. Re-sending the same plan is safe for the document but a `409` for task ids that now exist, so a retry after a success is not needed.
+The response is `{"planDocumentId": "...", "inserted": N}`; keep `planDocumentId` as `PLAN_DOC_ID`. The write is all-or-nothing: a `409` (the planning lock is held by someone else, or a task id is already taken), a `400` (an invalid task, or a listed spec no task references), a `403` (a repo outside the token's scope, or an agent without access to the session) or a `502` leaves the store untouched. On any of them print the response body and stop; do not run Step 6c. The lock simply expires. Re-sending the same plan is a `409` for task ids that now exist, so a retry after a success is not needed.
 
-**`DOCS_API=off` path** (the store lacks the document endpoints, so `/sessions/{session}/plan` does not exist either): post the same tasks file with the original bulk call, omitting `planDocumentId`, `originKind` and `originRef`, and skip `plannedAt` and the session repos entirely:
+**Step 6c — Persist the docs to the repo (additive — never blocks the plan):**
 
-```bash
-curl -sf -X POST \
-  -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  -H "Content-Type: application/json" \
-  "$SHIPWRIGHT_TASK_STORE_URL/tasks/bulk" \
-  --data-binary @/tmp/new-tasks-{session}.json | jq .
-```
-
-**Step 6b.2 — Spec state and session repos are written by Step 6b** (nothing to run here): `plannedAt` is set on the specs listed in `specs` and the session's repos follow from its tasks and documents, both inside the Step 6b transaction, so no step marks specs planned or widens the session afterwards. On the `DOCS_API=off` path there are no spec documents or session repos to update.
-
-**Step 6c — Autonomous mode: close out the originating PRD task** (only when `--autonomous {task-id}` was passed):
-
-Once Step 6b's plan POST succeeds (real tasks are in the queue), transition the originating PRD task to `done` and point its `source` at the plan just written:
+Every task's `source` points at `planning/{session}/PLAN.md`, but that file only exists in *this* checkout — and many repos gitignore `planning/`. Open (or update) the docs PR with the shared script and let it record the PR URL on the documents. Run it once Step 6b succeeded; it never fails the command:
 
 ```bash
-curl -sf -X PATCH -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  -H "Content-Type: application/json" \
-  "$SHIPWRIGHT_TASK_STORE_URL/tasks/{task-id}" \
-  -d "{\"status\": \"done\", \"source\": \"planning/{session}/PLAN.md\"}" | jq .
+bun "${CLAUDE_PLUGIN_ROOT}/scripts/open-docs-pr.ts" --session "{session}" \
+  --title "docs(planning): add {session} plan" \
+  --body "Plan for session \`{session}\` — the \`source\` of every task in this session." \
+  --doc "plan:1:$PLAN_DOC_ID" --doc "spec:{N}:{spec doc id}"   # one --doc per spec this pass planned
 ```
 
-Only run this after the Step 6b write succeeds — a failed write (or a partial `tasks/bulk` POST on the `DOCS_API=off` path) must not mark the originating task done.
+The script uses a throwaway worktree around the session's `PLAN.md`, `PRODUCT-SPEC.md` and `SPEC-*.md`, force-adds them (`planning/` is commonly gitignored), runs the secret-pattern scrub, reuses the open `docs/plan-{session}` PR or opens `docs/plan-{session}` / `docs/plan-{session}-{n}`, labels it `shipwright`, PATCHes `prUrl` on every `--doc` (also when it reused an open PR) and prints the PR URL (empty when none). A repo's own stricter hygiene (banned-string scan, CLAUDE.md rules) still applies before you run it. Warnings go to stderr; on any failure print `⚠ Plan PR not opened — {reason}` and continue. Spec document ids come from the Step 0.1 read (or the id returned when Step 1 registered an autonomous spec).
 
-**Step 6c.2 — Initiative close-out** (only when `--initiative {task-id}` was passed):
-
-Both the built-in path and the Configured Methodology Dispatch path converge on Step 6b, so this step runs identically after either one. Run it only once Step 6b's write has succeeded — if the write fails (or is only partial), skip it entirely.
-
-1. `GET $SHIPWRIGHT_TASK_STORE_URL/tasks/{task-id}` (same auth header as above). On 404 or any other failure, print a warning and continue.
-2. If `kind` is not `initiative` or `idea`, print a warning and continue.
-3. If `status` is already one of `done`, `merged`, `deployed`, `released`, `cancelled` (typically because `/prd` closed it), print a warning (already closed), leave `status` and `source` alone, and still link the plan — PATCH only `planDocumentId` (skip when `PLAN_DOC_ID` is empty):
-
-```bash
-curl -sf -X PATCH -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  -H "Content-Type: application/json" \
-  "$SHIPWRIGHT_TASK_STORE_URL/tasks/{task-id}" \
-  -d "{\"planDocumentId\": \"$PLAN_DOC_ID\"}" | jq .
-```
-4. Otherwise PATCH it to done and set `planDocumentId` in the same call (omit `planDocumentId` when `PLAN_DOC_ID` is empty):
-
-```bash
-curl -sf -X PATCH -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  -H "Content-Type: application/json" \
-  "$SHIPWRIGHT_TASK_STORE_URL/tasks/{task-id}" \
-  -d "{\"status\": \"done\", \"source\": \"planning/{session}/PLAN.md\", \"planDocumentId\": \"$PLAN_DOC_ID\"}" | jq .
-```
-
-A failed PATCH also prints a warning and continues. This step never fails the session — the plan is already in the queue.
-
-**Step 6d — Persist the plan to the repo (additive — never blocks the plan):**
-
-Every task's `source` points at `planning/{session}/PLAN.md`, but that file only exists in *this* checkout — and many repos gitignore `planning/`. When the session runs inside an ephemeral agent workspace, the plan is lost with the pod unless it is committed. Open a docs-only PR carrying the plan so the `source` link resolves for everyone once it merges.
-
-Run this after Step 6b succeeds (and after 6c when `--autonomous`, and 6c.2 when `--initiative`). Use a throwaway worktree so the current checkout's branch and working tree are never touched. It is the same block `prd.md` uses for specs (PLU-3.2): the **first pass** opens `docs/plan-{session}`; a **second or later pass commits the updated `PLAN.md` instead of skipping** — it pushes to the open `docs/plan-{session}` PR when there is one, and otherwise (that PR has merged or closed) opens `docs/plan-{session}-{n}` for the next free `n`, starting at 2. `planning/` is commonly gitignored, so it stages with `git add -f` on specific files only — never `-A`, and never edit the repo's `.gitignore`.
-
-```bash
-# plan-docs-pr
-SESSION="{session}"
-PLAN_PR_URL=""
-BRANCH="docs/plan-$SESSION"
-REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null)
-if [ -z "$REPO_ROOT" ] || ! command -v gh >/dev/null; then
-  echo "⏭ Plan PR skipped — not a git checkout or gh unavailable."
-else
-  git -C "$REPO_ROOT" fetch -q origin
-  DEFAULT=$(git -C "$REPO_ROOT" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)
-  # Reuse an OPEN docs PR; if the previous PR merged (or closed), move on to
-  # docs/plan-$SESSION-2, -3, ... until one is open or unused.
-  REUSE=""
-  N=1
-  while [ "$N" -lt 50 ]; do
-    INFO=$(gh pr list --head "$BRANCH" --state all --json url,state -q '.[0] | select(.) | "\(.state) \(.url)"')
-    [ -z "$INFO" ] && break
-    if [ "${INFO%% *}" = "OPEN" ]; then REUSE=1; PLAN_PR_URL="${INFO#* }"; break; fi
-    N=$((N + 1))
-    BRANCH="docs/plan-$SESSION-$N"
-  done
-  WT=$(mktemp -d)/plan-wt
-  PUSH_FORCE=""            # an open PR's branch is fast-forwarded, never force-pushed
-  [ -z "$REUSE" ] && PUSH_FORCE="-f"
-  if [ -n "$REUSE" ]; then
-    git -C "$REPO_ROOT" worktree add -q -B "$BRANCH" "$WT" "origin/$BRANCH"
-  else
-    # -B (not -b): a prior run may have pushed this branch and failed before
-    # `gh pr create` — reset it to $DEFAULT instead of erroring out.
-    git -C "$REPO_ROOT" worktree add -q -B "$BRANCH" "$WT" "$DEFAULT"
-  fi
-  mkdir -p "$WT/planning/$SESSION"
-  FILES=""
-  for f in "$REPO_ROOT/planning/$SESSION/PLAN.md" "$REPO_ROOT/planning/$SESSION/PRODUCT-SPEC.md" "$REPO_ROOT"/planning/"$SESSION"/SPEC-*.md; do
-    [ -f "$f" ] || continue
-    cp "$f" "$WT/planning/$SESSION/$(basename "$f")"
-    FILES="$FILES planning/$SESSION/$(basename "$f")"
-  done
-  # -f: planning/ is commonly gitignored. Stage only these files — never -A.
-  for f in $FILES; do git -C "$WT" add -f "$f"; done
-  # Mechanical scrub gate — planning/ is gitignored precisely because it can carry
-  # internal detail, and --autonomous runs with no human present to catch it. Block
-  # the commit on the same class of pattern a secret scanner flags: private key
-  # headers and well-known cloud/vendor token prefixes.
-  SECRET_PATTERN='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|xox[baprs]-[A-Za-z0-9-]+|AIza[0-9A-Za-z_-]{35}'
-  if git -C "$WT" diff --cached --quiet; then
-    echo "⏭ Plan PR skipped — plan already on $BRANCH."
-  elif git -C "$WT" diff --cached | grep -qE -- "$SECRET_PATTERN"; then
-    echo "⚠ Plan PR not opened — staged plan content matched a secret-pattern scan; scrub planning/$SESSION and retry."
-    PLAN_PR_URL=""
-  else
-    git -C "$WT" commit -q -m "docs(planning): $([ -n "$REUSE" ] && echo update || echo add) $SESSION plan" \
-      && git -C "$WT" push -q $PUSH_FORCE -u origin "$BRANCH" \
-      && if [ -z "$REUSE" ]; then
-           (cd "$WT" && gh label create shipwright --description "Opened autonomously by Shipwright" --color 1D76DB --force) \
-           && PLAN_PR_URL=$(cd "$WT" && gh pr create --head "$BRANCH" --base "${DEFAULT#origin/}" \
-                --title "docs(planning): add $SESSION plan" \
-                --body "Plan for session \`$SESSION\` — the \`source\` of every task in this session." \
-                --label shipwright)
-         fi
-  fi
-  git -C "$REPO_ROOT" worktree remove --force "$WT"
-fi
-echo "PLAN_PR_BRANCH=$BRANCH"
-echo "PLAN_PR_URL=$PLAN_PR_URL"
-```
-
-The block above runs a mechanical secret-pattern scan over the staged diff before committing — never rely on prose discipline alone here, since `--autonomous` runs with no human reviewing the commit before it lands. If the repo has its own stricter pre-commit hygiene (a public repo's banned-string scan, or its CLAUDE.md rules on client names and internal infra identifiers), apply that too. If a file fails either check, or any command above fails, print `⚠ Plan PR not opened — {reason}` and continue: the tasks are already queued and the command must never fail on this step. An already-merged PR for the branch is not reused and an open one is never duplicated — a second PR is only opened on the next free `docs/plan-{session}-{n}` branch.
-
-The `gh label create` step uses `--force` to make it idempotent — it will upsert the label if it already exists rather than erroring — same convention applied across Shipwright skills for autonomously-opened PRs (see `research-docs.md` Step A7.5, `SKILL.md` Step 3.5 in `skills/test-readiness/`).
-
-When a PR was opened (or already existed), surface it in the confirmation as `Plan PR: {url}`; otherwise omit that line.
-
-**Step 6e — Release the planning lock** (skip when `DOCS_API=off`): once the tasks are written and the plan is pushed (Step 6d finished, whether or not it opened a PR), run `plan_lock_release` from Step 0.7. Releasing is idempotent and never fails the session. The same release runs on **every failure or stop path** after the lock was acquired — see Step 0.7.
+When a PR URL was printed, surface it in the confirmation as `Plan PR: {url}`; otherwise omit that line.
 
 ---
 
@@ -1050,5 +924,5 @@ Ready first: {ids of tasks with no deps}
 {if SHIPWRIGHT_AGENT_ID is unset:} Run /shipwright:dev-task {first ready task id} to start.
 Plan: planning/{session}/PLAN.md
 Plan viz: {url}   ← omit this line if the render step was skipped
-Plan PR: {url}    ← omit this line if Step 6d skipped or failed
+Plan PR: {url}    ← omit this line if Step 6c opened no PR
 ```

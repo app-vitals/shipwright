@@ -8,7 +8,7 @@ arguments:
     description: "Optional `--repos a,b` — comma-separated org/repo list this spec covers (the home repo is always included)"
     required: false
   - name: --owner
-    description: "Optional `--owner email` — the requester recorded as the spec's owner in the task store (never written to a file)"
+    description: "Optional `--owner email` — the requester recorded as the session owner when the session is new (never written to a file)"
     required: false
   - name: --initiative
     description: "Optional `--initiative {task-id}` — id of an `initiative` or `idea` task to close out (and link via specDocumentId) once the spec is finalized"
@@ -21,7 +21,7 @@ Run an interactive requirements session for `planning/$ARGUMENTS/`. Ask qualifyi
 
 **Form:** `/shipwright:prd {session} [--repos a,b] [--owner email] [--initiative id]`
 
-**Argument parsing:** `$ARGUMENTS` is the session token, optionally followed by `--repos a,b`, `--owner email` and `--initiative {task-id}`. The first token is the session (`{session}`); every `$ARGUMENTS` reference below that names the folder (e.g. `planning/$ARGUMENTS/`) means that token only, never a flag. **`--repos a,b`** (optional) lists the `org/repo` values the spec covers; the home repo is always included. **`--owner email`** (optional) overrides the owner (see step 2c). **`--initiative {task-id}`** (optional) is the id of an `initiative` or `idea` task in the task store that this PRD fulfils; it feeds the owner default in step 2c and the Phase 5 initiative close-out step.
+**Argument parsing:** `$ARGUMENTS` is the session token, optionally followed by `--repos a,b`, `--owner email` and `--initiative {task-id}`. The first token is the session (`{session}`); every `$ARGUMENTS` reference below that names the folder (e.g. `planning/$ARGUMENTS/`) means that token only, never a flag. **`--repos a,b`** (optional) lists the `org/repo` values the spec covers; the home repo is always included. **`--owner email`** (optional) overrides the owner (see step 2c). **`--initiative {task-id}`** (optional) is the id of an `initiative` or `idea` task in the task store that this PRD fulfils; it is sent as `originTaskId` in step 4a, which closes it and links the spec.
 
 Throughout this command, `{SPEC_FILE}` is the spec file chosen in step 2c (`SPEC-{NNNN}.md` or the legacy `PRODUCT-SPEC.md`) and `{SPEC_PATH}` is `planning/$ARGUMENTS/{SPEC_FILE}`.
 
@@ -67,7 +67,7 @@ not itself a dispatchable subagent — it's the main thread's own inline convers
 human. So the empty value is the built-in path, not a name to dispatch.
 
 **When `PRD_SUBAGENT_TYPE` is non-empty**, still run step 2b below (repo detection) and step 2c (session
-documents, spec number, repos and owner — the dispatch needs `{SPEC_PATH}` regardless of which
+read, spec number, repos and owner — the dispatch needs `{SPEC_PATH}` regardless of which
 path produces the spec), then skip the
 rest of step 2, step 3, step 4, and Phases 1 through 4 entirely, and jump straight to the
 **Configured Methodology Dispatch (PRM-1.2)** section that follows Phase 4. Continue to Phase
@@ -92,23 +92,21 @@ rest of step 2, step 3, step 4, and Phases 1 through 4 entirely, and jump straig
 
 2c. **Resolve session documents, spec number, repos and owner (PLU-3.2).** Runs on both paths.
 
-   **Document endpoints.** Probe the store once: `GET $SHIPWRIGHT_TASK_STORE_URL/documents?session=$ARGUMENTS` (header `Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN`). A 404/405 or an unreachable store means the store lacks the document endpoints: print one warning (`⚠ Task store has no document endpoints — continuing without document registration.`), set `DOCS_API=off`, and continue with today's behaviour — the numbering rule below works from files alone, and every registration, `prUrl` and `specDocumentId` step is skipped. Warn once, never per step.
+   **Session read.** One call: `GET $SHIPWRIGHT_TASK_STORE_URL/sessions/$ARGUMENTS` (header `Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN`). A `404` means a new session. Otherwise the response carries `homeRepo`, `owner` and `documents[]` (`kind`, `number`, `path`, `repos`, `prUrl`) — that one response is everything the store has to say before the document write.
 
-   **What the session already has.** The document rows decide which specs exist; file *content* is read from git. Read order for existing content (spec files, `PLAN.md`, any prior spec you reference): (1) the open docs branch — `origin/docs/plan-$ARGUMENTS` (or the suffixed `docs/plan-$ARGUMENTS-{n}` branch that has an open PR), (2) the default branch (`origin/HEAD`), (3) the local checkout, because `planning/` is commonly gitignored and a pass may run on another machine. First match wins.
+   **Existing content.** The document rows decide which specs exist; file *content* is read from git. Read order for existing content (spec files, `PLAN.md`, any prior spec you reference): (1) the open docs branch — `origin/docs/plan-$ARGUMENTS` (or the suffixed `docs/plan-$ARGUMENTS-{n}` branch that has an open PR), (2) the default branch (`origin/HEAD`), (3) the local checkout, because `planning/` is commonly gitignored and a pass may run on another machine. First match wins.
 
-   **Lazy registration.** If the session has zero document rows but planning files exist for it in git (any read-order source), register them first, before numbering, using the shared PLU-3.1 module `${CLAUDE_PLUGIN_ROOT}/scripts/register-planning-documents.ts` (`registerPlanningSessions` with `sessions: [$ARGUMENTS]`, `repo: {repo}`, a store client backed by the `/documents` and `/tasks` endpoints, and `chainContentSources` in the read order above). Registration is additive bookkeeping: it never throws, and entries in `result.errors` are printed as warnings and never block the session.
+   **Home repo.** The home repo is the repo this command runs in (`{repo}` from step 2b). If the session exists and its `homeRepo` (or a document's `repo`) differs from `{repo}`, **stop** and print `Session $ARGUMENTS already lives in {home repo} — its documents are at planning/$ARGUMENTS/ in that repo. Run /shipwright:prd $ARGUMENTS there.` Write nothing.
 
-   **Home repo.** The home repo is the repo this command runs in (`{repo}` from step 2b). If the session already has document rows whose `repo` differs from `{repo}`, **stop** and print `Session $ARGUMENTS already lives in {home repo} — its documents are at planning/$ARGUMENTS/ in that repo. Run /shipwright:prd $ARGUMENTS there.` Write nothing.
-
-   **Next spec number.** Take the highest spec number across the document rows and the spec files found in git/local (`PRODUCT-SPEC.md` counts as spec 1 — the legacy file is spec 1 and keeps its name; `SPEC-{NNNN}.md` counts as `NNNN`). The new spec is that number plus one, zero-padded to four digits: `SPEC-{NNNN}.md`. A session with no specs gets spec 1; a session whose only spec is a legacy `PRODUCT-SPEC.md` gets `SPEC-0002.md` — never rename or overwrite the legacy file. `{SPEC_FILE}` is the new file name.
+   **Next spec number.** Take the highest spec number across the session's document rows and the spec files found in git/local (`PRODUCT-SPEC.md` counts as spec 1 — the legacy file is spec 1 and keeps its name; `SPEC-{NNNN}.md` counts as `NNNN`). The new spec is that number plus one, zero-padded to four digits: `SPEC-{NNNN}.md`. A session with no specs gets spec 1; a session whose only spec is a legacy `PRODUCT-SPEC.md` gets `SPEC-0002.md` — never rename or overwrite the legacy file. `{SPEC_FILE}` is the new file name.
 
    **Interim spec-1 filename (until PLU-4.2).** `plan-session` today reads only `planning/{session}/PRODUCT-SPEC.md`, so spec 1 of a session that has no specs yet is written as `PRODUCT-SPEC.md` (header `spec=0001`, registered as number 1) rather than `SPEC-0001.md`. Specs 2 and up use `SPEC-{NNNN}.md`. Once `plan-session` reads numbered specs (PLU-4.2), spec 1 becomes `SPEC-0001.md` too.
 
    **Repos.** `{repos}` = the `--repos` list (trimmed, de-duplicated) plus `{repo}` if absent, home repo first.
 
-   **Owner.** Precedence: `--owner` if given; else, when `--initiative {task-id}` was passed and `GET /tasks/{task-id}` returns an `owner`, that owner; else `git config user.email` (if unset, no owner is recorded). The owner is held only for the task-store registration call. **Never write the owner (or any email) into the spec file, its header line, the PR title or the PR body.**
+   **Owner.** `--owner` if given, else `git config user.email` (if unset, no owner is recorded). Only a **new** session needs one: it is sent once, on the step 4a document write, and sets the session's owner. For an existing session send nothing. **Never write the owner (or any email) into the spec file, its header line, the PR title or the PR body.**
 
-   **Phase 0 summary (chat).** Condense to a headline plus at most 3 bullets plus the spec path as the link, ask last, per the Chat Message Rules: bullet 1 `Detected repo: {repo}` and `Spec: {SPEC_PATH}`, bullet 2 `Repos: {repos}` and `Owner: {owner}`, bullet 3 (optional) one line on what the docs/research already made clear. Then end with the ask, e.g. `Look right? 1 yes / 2 correct something`, so the user can fix any of them before investing time in the session. Do not paste doc excerpts or research output.
+   **Phase 0 summary (chat).** Condense to a headline plus at most 3 bullets plus the spec path as the link, ask last, per the Chat Message Rules: bullet 1 `Detected repo: {repo}` and `Spec: {SPEC_PATH}`, bullet 2 `Repos: {repos}`, bullet 3 (optional) one line on what the docs/research already made clear. Then end with the ask, e.g. `Look right? 1 yes / 2 correct something`, so the user can fix any of them before investing time in the session. Do not paste doc excerpts or research output.
 
 3. **Read project documentation** (lightweight scan — highlights only, no deep code dive):
    - `CLAUDE.md` — conventions, architecture decisions, and constraints
@@ -123,7 +121,7 @@ rest of step 2, step 3, step 4, and Phases 1 through 4 entirely, and jump straig
 
 4. **Research existing context**: Spawn the `agents/researcher.md` agent with the task: "Based on the project documentation, summarize: (1) the project's current feature set and key modules, (2) architectural patterns a new feature should follow, (3) any existing utilities or abstractions available for reuse." Use the output to further enrich your understanding before asking questions — don't surface what the docs already made clear.
 
-Store detected toolchain, detected repo name, `{SPEC_PATH}`, `{repos}`, `{owner}`, doc findings, and research output for use in Phase 1 (to inform questions), Phase 2 (to enrich technical considerations), and Phase 4 (writing, registering and opening the docs PR).
+Store detected toolchain, detected repo name, `{SPEC_PATH}`, `{repos}`, `{owner}` (new session only), doc findings, and research output for use in Phase 1 (to inform questions), Phase 2 (to enrich technical considerations), and Phase 4 (writing, registering and opening the docs PR).
 
 ## Phase 1: Interactive Discovery
 
@@ -294,69 +292,18 @@ Wait for the answer before the next section. `2 adjust` means ask what to change
    ```
 3. Iterate on feedback until the user approves
 4. Write the approved spec to `{SPEC_PATH}` (new files start with the header line from Phase 3; the file never contains the owner).
-4a. **Register the document** (skip when `DOCS_API=off`): `POST $SHIPWRIGHT_TASK_STORE_URL/documents` with `{"session": "$ARGUMENTS", "kind": "spec", "number": {N}, "repo": "{repo}", "path": "{SPEC_PATH}", "title": "{first H1}", "owner": "{owner}", "repos": [{repos}]}` (omit `owner` when empty). Registration is idempotent on `(session, kind, number)`. Keep the returned `id` as `SPEC_DOC_ID`. A failure prints a warning and continues.
-4b. **Open the docs PR** with the shell block below — the same throwaway-worktree pattern as `plan-session.md` Step 6d. It reuses the open `docs/plan-{session}` PR when one exists (adding the spec to that branch); when that PR has already merged (or closed) it opens `docs/plan-{session}-{n}` with the next free `n`, starting at 2. `planning/` is commonly gitignored, so it stages with `git add -f` on the specific file only — never `-A`, and never edit the repo's `.gitignore`. The mechanical secret-pattern scrub gate still runs before any commit; on a match the PR is not opened.
+4a. **Register the document and close the initiative (one call).** `POST $SHIPWRIGHT_TASK_STORE_URL/documents` with `{"session": "$ARGUMENTS", "kind": "spec", "number": {N}, "repo": "{repo}", "path": "{SPEC_PATH}", "repos": [{repos}]}`. Add `"originTaskId": "{task-id}"` when `--initiative {task-id}` was passed: the store then closes that open `initiative`/`idea`/`prd` task (`done`, `source` = the spec path, `specDocumentId` linked), only links an already-closed one, and leaves anything else alone — there is no separate close-out call. Add `"owner": "{owner}"` only for a new session (it sets the session owner; first one wins). Do not send `state`, `title` or a document `owner` on an existing session. The write is idempotent on `(session, kind, number)`. Keep the returned `id` as `SPEC_DOC_ID`. A failure prints a warning and continues.
+4b. **Open the docs PR and record it.** One script call does the whole step — throwaway worktree, force-add of the spec file (`planning/` is commonly gitignored), the mechanical secret-pattern scrub, reuse of the open `docs/plan-{session}` PR or a new `docs/plan-{session}` / `docs/plan-{session}-{n}` PR, the `shipwright` label — and then PATCHes `prUrl` on the document. It prints the PR URL (empty when none) and never fails the command:
 
 ```bash
-# prd-docs-pr
-SESSION="{session}"
-SPEC_FILE="{SPEC_FILE}"
-SPEC_PR_URL=""
-BRANCH="docs/plan-$SESSION"
-REPO_ROOT=$(git rev-parse --show-toplevel 2>/dev/null)
-if [ -z "$REPO_ROOT" ] || ! command -v gh >/dev/null; then
-  echo "⏭ Spec PR skipped — not a git checkout or gh unavailable."
-else
-  git -C "$REPO_ROOT" fetch -q origin
-  DEFAULT=$(git -C "$REPO_ROOT" symbolic-ref --short refs/remotes/origin/HEAD 2>/dev/null || echo origin/main)
-  # Reuse an OPEN docs PR; if the previous PR merged (or closed), move on to
-  # docs/plan-$SESSION-2, -3, ... until one is open or unused.
-  REUSE=""
-  N=1
-  while [ "$N" -lt 50 ]; do
-    INFO=$(gh pr list --head "$BRANCH" --state all --json url,state -q '.[0] | select(.) | "\(.state) \(.url)"')
-    [ -z "$INFO" ] && break
-    if [ "${INFO%% *}" = "OPEN" ]; then REUSE=1; SPEC_PR_URL="${INFO#* }"; break; fi
-    N=$((N + 1))
-    BRANCH="docs/plan-$SESSION-$N"
-  done
-  WT=$(mktemp -d)/spec-wt
-  if [ -n "$REUSE" ]; then
-    git -C "$REPO_ROOT" worktree add -q -B "$BRANCH" "$WT" "origin/$BRANCH"
-  else
-    # -B: a prior run may have pushed this branch and failed before `gh pr create`.
-    git -C "$REPO_ROOT" worktree add -q -B "$BRANCH" "$WT" "$DEFAULT"
-  fi
-  mkdir -p "$WT/planning/$SESSION"
-  cp "$REPO_ROOT/planning/$SESSION/$SPEC_FILE" "$WT/planning/$SESSION/$SPEC_FILE"
-  # -f: planning/ is commonly gitignored. Stage only this file — never -A.
-  git -C "$WT" add -f "planning/$SESSION/$SPEC_FILE"
-  # Mechanical scrub gate — private key headers and well-known cloud/vendor token prefixes.
-  SECRET_PATTERN='-----BEGIN [A-Z ]*PRIVATE KEY-----|AKIA[0-9A-Z]{16}|gh[pousr]_[A-Za-z0-9]{36,}|xox[baprs]-[A-Za-z0-9-]+|AIza[0-9A-Za-z_-]{35}'
-  if git -C "$WT" diff --cached --quiet; then
-    echo "⏭ Spec PR skipped — $SPEC_FILE already on $BRANCH."
-  elif git -C "$WT" diff --cached | grep -qE -- "$SECRET_PATTERN"; then
-    echo "⚠ Spec PR not opened — staged spec content matched a secret-pattern scan; scrub planning/$SESSION and retry."
-    SPEC_PR_URL=""
-  else
-    git -C "$WT" commit -q -m "docs(planning): add $SESSION ${SPEC_FILE%.md}" \
-      && git -C "$WT" push -q -u origin "$BRANCH" \
-      && if [ -z "$REUSE" ]; then
-           (cd "$WT" && gh label create shipwright --description "Opened autonomously by Shipwright" --color 1D76DB --force) \
-           && SPEC_PR_URL=$(cd "$WT" && gh pr create --head "$BRANCH" --base "${DEFAULT#origin/}" \
-                --title "docs(planning): add $SESSION ${SPEC_FILE%.md}" \
-                --body "Spec \`$SPEC_FILE\` for session \`$SESSION\`." \
-                --label shipwright)
-         fi
-  fi
-  git -C "$REPO_ROOT" worktree remove --force "$WT"
-fi
-echo "SPEC_PR_BRANCH=$BRANCH"
-echo "SPEC_PR_URL=$SPEC_PR_URL"
+bun "${CLAUDE_PLUGIN_ROOT}/scripts/open-docs-pr.ts" --session "$ARGUMENTS" \
+  --file "{SPEC_FILE}" \
+  --title "docs(planning): add $ARGUMENTS {SPEC_FILE%.md}" \
+  --body "Spec \`{SPEC_FILE}\` for session \`$ARGUMENTS\`." \
+  --doc "spec:{N}:$SPEC_DOC_ID"
 ```
 
-   If any check or command fails, print `⚠ Spec PR not opened — {reason}` and continue: the spec is already on disk and the command never fails on this step. If the repo has its own stricter hygiene (banned-string scan, CLAUDE.md rules), apply that too before running the block.
-4c. **Record the PR** (skip when `DOCS_API=off` or `SPEC_PR_URL` is empty): `PATCH $SHIPWRIGHT_TASK_STORE_URL/documents/{SPEC_DOC_ID}` with `{"prUrl": "{SPEC_PR_URL}", "state": "pr_open"}`. A failure prints a warning and continues. Surface `Spec PR: {url}` in the Phase 5 summary.
+   Omit `--doc` when step 4a returned no id. If the script prints a warning or an empty URL, print `⚠ Spec PR not opened — {reason}` and continue: the spec is already on disk. If the repo has its own stricter hygiene (banned-string scan, CLAUDE.md rules), apply that too before running it. Surface `Spec PR: {url}` in the Phase 5 summary.
 5. **Link to the plan visualization (additive — never blocks the spec).** The
    spec write above is complete and unchanged; this step only
    surfaces a shareable link to the session view for what was just written.
@@ -394,7 +341,7 @@ no pre-assembled input payload the way review, patch, merge, and plan-session do
 inputs are:
 
 - **Session folder name** — `$ARGUMENTS`.
-- **`specPath`, `specNumber`, `repos`, `owner`** — resolved in step 2c: `{SPEC_PATH}`, its spec number, the repo list, and the owner (held for registration only — the subagent must never write it into the file).
+- **`specPath`, `specNumber`, `repos`, `owner`** — resolved in step 2c: `{SPEC_PATH}`, its spec number, the repo list, and the owner (held for the document write only — the subagent must never write it into the file).
 - **Live human interaction** — the configured subagent conducts its own discovery questions,
   research, complexity review, and drafting directly with the human, one turn at a time,
   exactly as the built-in Phases 1 through 4 do. There is no pre-gathered answer set to hand
@@ -469,8 +416,7 @@ built-in PRD flow.
 ```
 
 Either way — configured subagent success, or fallback to the built-in flow — Phase 5 always
-runs against a real, structurally valid spec on disk. Steps 4a-4c (register, docs PR, record
-the PR) run after either path, once the file is validated.
+runs against a real, structurally valid spec on disk. Steps 4a-4b (register and close the initiative, then the docs PR) run after either path, once the file is validated.
 
 ## Phase 5: Summary and Next Steps
 
@@ -534,23 +480,6 @@ When `{SPEC_FILE}` is a `SPEC-{NNNN}.md` file (spec 2 or later), print one more 
 On the dispatch path, drop the `Complexity Flags:` line from the printed summary entirely and
 print `Resolved Decisions:` with only its total (see the two exceptions above the template)
 rather than printing a partial or guessed count.
-
-**Initiative close-out** (only when `--initiative {task-id}` was passed):
-
-Run this after the spec is finalized, alongside the summary. Phase 5 is path-agnostic, so this step runs identically after the built-in path and after the Configured Methodology Dispatch path.
-
-1. `GET $SHIPWRIGHT_TASK_STORE_URL/tasks/{task-id}` (header `Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN`). On 404 or any other failure, print a warning and continue.
-2. If `kind` is not `initiative` or `idea`, print a warning and continue. If `status` is already one of `done`, `merged`, `deployed`, `released`, `cancelled`, print a warning (already closed) and continue.
-3. Otherwise PATCH it to done and — unless `DOCS_API=off` or no `SPEC_DOC_ID` exists — set `specDocumentId` to `SPEC_DOC_ID` in the same body (omit that key otherwise):
-
-```bash
-curl -sf -X PATCH -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  -H "Content-Type: application/json" \
-  "$SHIPWRIGHT_TASK_STORE_URL/tasks/{task-id}" \
-  -d "{\"status\": \"done\", \"source\": \"{SPEC_PATH}\", \"specDocumentId\": \"{SPEC_DOC_ID}\"}" | jq .
-```
-
-A failed PATCH also prints a warning and continues. This step never fails the session — the spec is already on disk.
 
 ---
 

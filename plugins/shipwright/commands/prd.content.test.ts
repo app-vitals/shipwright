@@ -289,71 +289,6 @@ describe("prd.md — Phase 3 acceptance criteria require automated verification"
   });
 });
 
-describe("prd.md — --initiative close-out (ICO-1.2)", () => {
-  const extractCloseout = () => {
-    const phase5Idx = content.indexOf("## Phase 5: Summary and Next Steps");
-    const start = content.indexOf("**Initiative close-out**", phase5Idx);
-    expect(phase5Idx).toBeGreaterThan(-1);
-    expect(start).toBeGreaterThan(phase5Idx);
-    const end = content.indexOf("## Important Notes", start);
-    expect(end).toBeGreaterThan(start);
-    return content.slice(start, end);
-  };
-
-  it("documents --initiative {task-id} and folder-name parsing before Phase 0", () => {
-    const head = content.slice(0, content.indexOf("## Phase 0"));
-    expect(head).toContain("`--initiative {task-id}`");
-    expect(head).toMatch(/first token is the session/);
-    expect(head).toContain("`--repos a,b`");
-    expect(head).toContain("`--owner email`");
-    expect(head).toContain("name: --initiative");
-  });
-
-  it("places the close-out inside Phase 5, after the heading", () => {
-    const phase5Idx = content.indexOf("## Phase 5: Summary and Next Steps");
-    const specWriteIdx = content.indexOf("4. Write the approved spec to");
-    expect(specWriteIdx).toBeGreaterThan(-1);
-    expect(specWriteIdx).toBeLessThan(phase5Idx);
-    expect(extractCloseout().length).toBeGreaterThan(0);
-  });
-
-  it("checks kind is initiative or idea", () => {
-    const s = extractCloseout();
-    expect(s).toContain("GET");
-    expect(s).toMatch(/`initiative`/);
-    expect(s).toMatch(/`idea`/);
-  });
-
-  it("skips tasks that are already closed", () => {
-    const s = extractCloseout();
-    for (const st of ["done", "merged", "deployed", "released", "cancelled"]) {
-      expect(s).toContain(st);
-    }
-  });
-
-  it("PATCHes to done with source pointing at the spec path and sets specDocumentId", () => {
-    const s = extractCloseout();
-    expect(s).toContain("PATCH");
-    expect(s).toContain("{SPEC_PATH}");
-    expect(s).toContain("specDocumentId");
-    expect(s).toMatch(/\\"status\\": \\"done\\"/);
-  });
-
-  it("warns and continues on wrong kind, already closed, 404, or failed PATCH — never fails the session", () => {
-    const s = extractCloseout();
-    expect(s).toMatch(/warning/i);
-    expect(s).toContain("404");
-    expect(s).toMatch(/never fails the session/i);
-  });
-
-  it("states both built-in and Configured Methodology Dispatch paths reach it", () => {
-    const s = extractCloseout();
-    expect(s).toContain("path-agnostic");
-    expect(s).toContain("Configured Methodology Dispatch");
-    expect(s).toMatch(/built-in/);
-  });
-});
-
 describe("prd.md — numbered specs, repos, owner (PLU-3.2)", () => {
   const step2c = () =>
     content.slice(
@@ -395,33 +330,55 @@ describe("prd.md — numbered specs, repos, owner (PLU-3.2)", () => {
     expect(c).toBeGreaterThan(b);
   });
 
-  it("specifies lazy registration through the PLU-3.1 module before numbering", () => {
-    const s = step2c();
-    expect(s).toContain("**Lazy registration.**");
-    expect(s).toContain("scripts/register-planning-documents.ts");
-    expect(s).toContain("zero document rows");
-    expect(s).toContain("before numbering");
-  });
-
   it("stops and says where the documents live when the home repo differs", () => {
     const s = step2c();
     expect(s).toContain("**stop**");
     expect(s).toContain("already lives in {home repo}");
   });
 
-  it("defaults owner to git config user.email, with --owner and initiative owner overriding, and never writes it to a file", () => {
+  it("reads the session once with GET /sessions/{slug} instead of probing documents", () => {
+    const s = step2c();
+    expect(s).toContain("**Session read.**");
+    expect(s).toContain("/sessions/$ARGUMENTS");
+    expect(s).toContain("`documents[]`");
+    expect(content).not.toContain("/documents?session=");
+  });
+
+  it("owner is --owner else git config user.email, sent only for a new session, never written to a file", () => {
     const s = step2c();
     expect(s).toContain("git config user.email");
     expect(s).toContain("`--owner`");
+    expect(s).toMatch(/Only a \*\*new\*\* session needs one/);
     expect(s).toMatch(/Never write the owner/);
-    expect(s).toContain("Owner: {owner}");
+    expect(s).not.toContain("GET /tasks/{task-id}");
   });
 
-  it("warns once and continues when the store lacks document endpoints", () => {
-    const s = step2c();
-    expect(s).toContain("Warn once");
-    expect(s).toContain("DOCS_API=off");
-    expect(s).toContain("today's behaviour");
+  it("registers the spec and closes the initiative with one POST /documents carrying originTaskId", () => {
+    expect(content).toContain("4a. **Register the document and close the initiative (one call).**");
+    expect(content).toContain("POST $SHIPWRIGHT_TASK_STORE_URL/documents");
+    expect(content).toContain('"originTaskId": "{task-id}"');
+    expect(content).toMatch(/there is no separate close-out call/);
+    expect(content).toMatch(/Do not send `state`, `title` or a document `owner` on an existing session/);
+    expect(content).not.toContain("Initiative close-out");
+    expect(content).not.toContain('"state": "pr_open"');
+  });
+
+  it("opens the docs PR and records prUrl through the shared script, not a copied bash block", () => {
+    expect(content).toContain("4b. **Open the docs PR and record it.**");
+    expect(content).toContain("scripts/open-docs-pr.ts");
+    expect(content).toContain('--doc "spec:{N}:$SPEC_DOC_ID"');
+    expect(content).toMatch(/never fails the command/);
+    expect(content).not.toContain("# prd-docs-pr");
+    expect(content).not.toContain("SECRET_PATTERN=");
+    expect(content).not.toContain("git worktree add");
+    expect(content).not.toContain("4c.");
+  });
+
+  it("removed DOCS_API, lazy registration, the registration module and the preflight", () => {
+    expect(content).not.toContain("DOCS_API");
+    expect(content).not.toContain("Lazy registration");
+    expect(content).not.toContain("register-planning-documents");
+    expect(content).not.toContain("preflight");
   });
 
   it("starts each new file with a header line without the owner", () => {
@@ -429,19 +386,6 @@ describe("prd.md — numbered specs, repos, owner (PLU-3.2)", () => {
       "<!-- shipwright: session={session} repos={repos} spec={NNNN} -->",
     );
     expect(content).toMatch(/never the owner/);
-  });
-
-  it("registers the document, opens the docs PR, and records prUrl and state", () => {
-    expect(content).toContain("4a. **Register the document**");
-    expect(content).toContain("/documents");
-    expect(content).toContain("4c. **Record the PR**");
-    expect(content).toContain('"state": "pr_open"');
-  });
-
-  it("keeps git add -f on the specific file, never edits .gitignore, and keeps the scrub gate", () => {
-    expect(content).toContain('git -C "$WT" add -f "planning/$SESSION/$SPEC_FILE"');
-    expect(content).toMatch(/never edit the repo's `\.gitignore`/);
-    expect(content).toContain("SECRET_PATTERN=");
   });
 
   it("hands off with the two-argument form plan-session accepts today", () => {
