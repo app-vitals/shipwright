@@ -95,7 +95,7 @@ Fully green run. `bun test` step 43.75s; 9,560 tests across 471 files (9,553 pas
 - **Speed budgets per layer** — Unit <50ms p95 / Integration <2s / Smoke <5s / E2E <30s /
   full PR pipeline <15min. Tier 1 aggregate confirms comfortable headroom (~14% of budget); no per-layer breakdown needed since Tier 2 has never triggered.
 - **Zero `rebuild` / `delete (redundant)` buckets, and every Promote/deepen finding closed
-  promptly** — Rebuild, Delete and Promote are empty; the previous cycle's Promote item (T-091) is deployed.
+  promptly** — Rebuild, Delete and Promote are empty; T-091 is deployed.
 - **Every critical- and high-tier inventory item covered at its prescribed layer** — no open
   critical/high *coverage* gap.
 
@@ -107,9 +107,9 @@ Fully green run. `bun test` step 43.75s; 9,560 tests across 471 files (9,553 pas
   that has no coverage gap despite not fitting the existing taxonomy.
 - **Wrong-layer tests:** 0.
 - **External-only deps with no local substitute:** none.
-- **No open convention gap.** The previous cycle's items are closed: T-089 (`bump-chart.sh` harness), T-090
+- **No open convention gap.** T-089 (`bump-chart.sh` harness), T-090
   (`cutover-validate.ts` test) and T-091 (the `globalThis.fetch` wrapper in `admin-ui-session-detail.smoke.test.ts`)
-  are all `deployed`.
+  are all `deployed` and closed.
 - **One uncovered feature.** Coverage tracking (CVT): `task-store/src/coverage-snapshot-service.ts` is
   proven only against a Prisma double in `routes/coverage-snapshots.smoke.test.ts`; its newer siblings all have
   real-Postgres integration suites. This is what holds `feature_coverage_pct` at 96.4%.

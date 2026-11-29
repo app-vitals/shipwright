@@ -102,7 +102,7 @@ in full where unchanged.
 
 ### Promote / deepen
 
-None. The previous cycle's only Promote item (a `globalThis.fetch` wrapper in `admin-ui-session-detail.smoke.test.ts`) no longer exists in the file.
+None. No Promote candidates remain.
 
 Still worth doing: widen the isolation sweep's assignment pattern to `global(This)?\.(fetch|console)\s*=` so this class is caught automatically (it must skip string-literal preloads such as the one in `cutover-validate.integration.test.ts`).
 
@@ -192,7 +192,7 @@ platform packages' own behavior is no longer exercised in this repo's CI.
 - **Run:** [46243032028](https://github.com/app-vitals/shipwright/actions/runs/46243032028) (CI on `main`, commit `dfd2bc8fa`). All 8 jobs `success` (`gh run view --json jobs` + `--log`).
 - **Job wall-clock:** about 2m04s (`lint / typecheck / test`); full workflow about 3m50s including both e2e jobs; `bun test` step 43.75s.
 - **Tests:** 9,560 tests across 471 files (9,553 pass, 7 skip, 0 fail).
-- **Coverage:** the coverage-summary reader returned `not_reporting` (`no_new_artifact`) because that run's artifact was already recorded; the repo is reporting. Read from the latest recorded task-store coverage snapshot for the same run and commit instead: `line_coverage_pct` 91.51% (36408/39787, [run 46243032028](https://github.com/app-vitals/shipwright/actions/runs/46243032028) @ `dfd2bc8fa`), `function_coverage_pct` 89.20% (2760/3094), `branch_coverage_pct` `null` (lcov carries no branch data). Both CI floors passed (90% lines, 89% functions); the function margin is 0.20 points. `feature_coverage_pct` is carried forward from `docs/test-readiness/test-inventory.md`.
+- **Coverage:** the coverage-summary reader returned `not_reporting` (`no_new_artifact`) because that run's artifact was already recorded; the repo is reporting. Read from the latest recorded task-store coverage snapshot for the same run and commit instead: `line_coverage_pct` 91.51% (36408/39787, [run 46243032028](https://github.com/app-vitals/shipwright/actions/runs/46243032028) @ `dfd2bc8fa`), `function_coverage_pct` 89.20% (2760/3094), `branch_coverage_pct` `null` (lcov carries no branch data). Both CI floors passed (90% lines, 89% functions); the function margin is 0.20 points. `feature_coverage_pct` is read from `docs/test-readiness/test-inventory.md`.
 - **vs. budget:** about 2m04s of the <15 min Full-PR-pipeline budget, roughly 14%. Tier 2 trigger (aggregate above 7.5 min sustained across 2 measurements) not approached; no per-layer numbers fabricated.
 
 ### Tier 2 - per-layer breakdown (conditional)
