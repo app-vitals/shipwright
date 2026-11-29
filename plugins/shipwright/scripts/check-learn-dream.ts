@@ -4,9 +4,12 @@
  *
  * Pre-check for the learn-dream cron.
  *
- * The anchor is the `startedAt` of the agent's newest successful `learn-dream`
- * cron run, read from the agent cron log via the admin API
+ * The anchor is the end time (`completedAt`) of the agent's newest successful
+ * `learn-dream` cron run, read from the agent cron log via the admin API
  * (`GET /agents/{id}/crons`, then `GET /agents/{id}/crons/{cronId}/runs`).
+ * Anchoring on the end time (not `startedAt`) keeps that run's own session
+ * transcript — written while it ran — from counting as new activity.
+ * `startedAt` is only a fallback when `completedAt` is absent or unparsable.
  * - If no anchor can be found (cron missing, no successful run, API error,
  *   missing env) → exit 0 (permissive, always worth running)
  * - If no session transcript is newer than the anchor → exit 1 (nothing new to learn from)
@@ -105,12 +108,15 @@ const LEARN_DREAM_CRON_NAME = "learn-dream";
 const RUNS_LIMIT = 20;
 
 /**
- * Return the `startedAt` of the agent's newest successful learn-dream cron run,
+ * Return the end time of the agent's newest successful learn-dream cron run,
  * or null when it cannot be determined (missing env, cron absent, no completed
  * run, non-2xx, network/JSON error). Never throws.
  *
- * Runs come back newest-first (`startedAt desc`); a run is successful when
- * `outcome === "completed"` and it was not skipped.
+ * The end time is `completedAt`; `startedAt` is the fallback only when
+ * `completedAt` is absent or unparsable. Anchoring on `startedAt` alone would
+ * let the run's own transcript (mtime > startedAt) always count as new.
+ *
+ * A run is successful when `outcome === "completed"` and it was not skipped.
  */
 export async function fetchLastRunAnchor(
   deps: {
@@ -148,22 +154,31 @@ export async function fetchLastRunAnchor(
     if (!runsRes.ok) return null;
     const runsBody = (await runsRes.json()) as { items?: unknown } | null;
     const items = Array.isArray(runsBody?.items) ? runsBody.items : [];
-    const runs = items.filter(
-      (r: { outcome?: unknown; skipped?: unknown; startedAt?: unknown }) =>
-        r?.outcome === "completed" &&
-        r.skipped !== true &&
-        typeof r.startedAt === "string",
-    ) as { startedAt: string }[];
-    if (runs.length === 0) return null;
-    // Don't rely on server ordering: pick the newest parsable startedAt.
-    let best: { startedAt: string; ms: number } | null = null;
-    for (const r of runs) {
-      const ms = Date.parse(r.startedAt);
+    const anchors = (
+      items as { outcome?: unknown; skipped?: unknown; startedAt?: unknown; completedAt?: unknown }[]
+    )
+      .filter((r) => r?.outcome === "completed" && r.skipped !== true)
+      .map((r) => {
+        const completed =
+          typeof r.completedAt === "string" &&
+          !Number.isNaN(Date.parse(r.completedAt))
+            ? r.completedAt
+            : null;
+        return (
+          completed ?? (typeof r.startedAt === "string" ? r.startedAt : null)
+        );
+      })
+      .filter((a): a is string => a !== null);
+    if (anchors.length === 0) return null;
+    // Don't rely on server ordering: pick the newest parsable anchor.
+    let best: { anchor: string; ms: number } | null = null;
+    for (const anchor of anchors) {
+      const ms = Date.parse(anchor);
       if (!Number.isNaN(ms) && (best === null || ms > best.ms)) {
-        best = { startedAt: r.startedAt, ms };
+        best = { anchor, ms };
       }
     }
-    return best?.startedAt ?? runs[0]?.startedAt ?? null;
+    return best?.anchor ?? anchors[0] ?? null;
   } catch {
     return null;
   }

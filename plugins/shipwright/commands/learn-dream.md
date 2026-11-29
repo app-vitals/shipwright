@@ -67,8 +67,10 @@ Delegate the heavy reading to the `learning-dreamer` agent. It:
      every dreamed change is reviewable in the diff and revertable.
 
 7. **No manual anchor.** The precheck (`scripts/check-learn-dream.ts`) derives its anchor
-   from the `startedAt` of this agent's last successful `learn-dream` cron run in the
-   agent cron log, so nothing needs to be written here. A run that fails partway through
+   from the end time (`completedAt`, falling back to `startedAt` only when absent) of this
+   agent's last successful `learn-dream` cron run in the agent cron log, so nothing needs
+   to be written here. Anchoring on the end time keeps this run's own session transcript
+   from counting as new activity on the next firing. A run that fails partway through
    is not recorded as successful, so the anchor does not advance past unprocessed
    transcripts.
 

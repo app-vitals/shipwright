@@ -169,7 +169,7 @@ const CRONS = [
 ];
 
 describe("fetchLastRunAnchor", () => {
-  test("returns startedAt of the newest completed run", async () => {
+  test("falls back to startedAt of the newest completed run when completedAt is absent", async () => {
     const { fn, calls } = stubFetch(
       json(CRONS),
       json({
@@ -202,6 +202,76 @@ describe("fetchLastRunAnchor", () => {
     );
     expect(calls[0]).toBe("https://api.example.com/agents/agent-1/crons");
     expect(calls[1]).toContain("/agents/agent-1/crons/c-dream/runs?limit=");
+  });
+
+  test("anchors on completedAt (run end), not startedAt", async () => {
+    const { fn } = stubFetch(
+      json(CRONS),
+      json({
+        items: [
+          {
+            startedAt: "2026-07-03T00:00:00.000Z",
+            completedAt: "2026-07-03T00:20:00.000Z",
+            outcome: "completed",
+            skipped: false,
+          },
+          {
+            startedAt: "2026-07-02T00:00:00.000Z",
+            completedAt: "2026-07-02T00:20:00.000Z",
+            outcome: "completed",
+            skipped: false,
+          },
+        ],
+      }),
+    );
+    expect(await fetchLastRunAnchor({ fetchFn: fn, env: ENV })).toBe(
+      "2026-07-03T00:20:00.000Z",
+    );
+  });
+
+  test("the run's own transcript (written during the run) does not trigger another run", async () => {
+    const { fn } = stubFetch(
+      json(CRONS),
+      json({
+        items: [
+          {
+            startedAt: "2026-07-03T00:00:00.000Z",
+            completedAt: "2026-07-03T00:20:00.000Z",
+            outcome: "completed",
+          },
+        ],
+      }),
+    );
+    const anchor = await fetchLastRunAnchor({ fetchFn: fn, env: ENV });
+    // Own transcript last written mid-run: after startedAt, before completedAt.
+    const result = await run({
+      readLastRunAnchor: async () => anchor,
+      listTranscriptMtimes: () => [Date.parse("2026-07-03T00:19:00.000Z")],
+    });
+    expect(result.exit).toBe(1);
+  });
+
+  test("falls back to startedAt when completedAt is null or unparsable", async () => {
+    const { fn } = stubFetch(
+      json(CRONS),
+      json({
+        items: [
+          {
+            startedAt: "2026-07-03T00:00:00.000Z",
+            completedAt: null,
+            outcome: "completed",
+          },
+          {
+            startedAt: "2026-07-02T00:00:00.000Z",
+            completedAt: "garbage",
+            outcome: "completed",
+          },
+        ],
+      }),
+    );
+    expect(await fetchLastRunAnchor({ fetchFn: fn, env: ENV })).toBe(
+      "2026-07-03T00:00:00.000Z",
+    );
   });
 
   test("accepts a { crons: [...] } wrapped listing", async () => {
