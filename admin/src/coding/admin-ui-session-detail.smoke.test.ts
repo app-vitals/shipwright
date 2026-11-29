@@ -17,8 +17,8 @@ import {
   createCodingTestApp,
   makeCodingMockDeps,
 } from "./admin-ui-coding.fixtures.ts";
-import { createTaskStoreFetchers } from "./task-store-fetchers.ts";
 import type { PrListItem } from "./admin-ui-work-item-pages.ts";
+import { createTaskStoreFetchers } from "./task-store-fetchers.ts";
 
 // ─── Session detail page (ASV-1.1) ──────────────────────────────────────────
 
@@ -1164,11 +1164,8 @@ describe("admin UI — session detail documents block", () => {
     number: 1,
     repo: "org/home",
     path: "planning/s/SPEC-0001.md",
-    owner: "dev@example.com",
     prUrl: null,
-    state: "merged" as const,
-    commitSha: null,
-    plannedAt: null,
+    prState: null as "open" | "merged" | "closed" | null,
   };
 
   function appWithSession(session: Record<string, unknown> | null) {
@@ -1193,20 +1190,19 @@ describe("admin UI — session detail documents block", () => {
       owner: "dev@example.com",
       homeRepo: "org/home",
       documents: [
-        { ...baseDoc, commitSha: "abc123" },
+        { ...baseDoc, prState: "merged" as const },
         {
           ...baseDoc,
-          number: 2,
           path: "planning/s/SPEC-0002.md",
-          state: "pr_open",
+          prState: "open" as const,
           prUrl: "https://github.com/org/home/pull/9",
         },
         {
           ...baseDoc,
           kind: "plan",
           path: "planning/s/PLAN.md",
-          plannedAt: null,
-          state: "draft",
+          prState: "closed" as const,
+          prUrl: "https://github.com/org/home/pull/10",
         },
       ],
     };
@@ -1238,9 +1234,15 @@ describe("admin UI — session detail documents block", () => {
     const html = await res.text();
     expect(html).toContain('id="session-documents"');
     expect(html).toContain(
-      'href="https://github.com/org/home/blob/abc123/planning/s/SPEC-0001.md"',
+      'href="https://github.com/org/home/blob/main/planning/s/SPEC-0001.md"',
     );
     expect(html).toContain('href="https://github.com/org/home/pull/9"');
+    expect(html).not.toContain("pull/10");
+    expect(html).toContain(
+      "<tr><th>Kind</th><th>Path</th><th>PR status</th></tr>",
+    );
+    expect(html).toContain("merged</span>");
+    expect(html).toContain("closed</span>");
     expect(html).toContain("Owner: <strong>dev@example.com</strong>");
     expect(html).toContain("org/target");
     expect(html).toContain("org/home");
