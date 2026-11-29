@@ -6,7 +6,11 @@ let content: string;
 let normalized: string;
 let flushSection: string;
 
-function extractSection(text: string, startHeading: string, endHeading: string): string {
+function extractSection(
+  text: string,
+  startHeading: string,
+  endHeading: string,
+): string {
   const startIdx = text.indexOf(startHeading);
   const endIdx = text.indexOf(endHeading, startIdx + startHeading.length);
   if (startIdx === -1 || endIdx === -1 || startIdx >= endIdx) return "";
@@ -16,7 +20,11 @@ function extractSection(text: string, startHeading: string, endHeading: string):
 beforeAll(() => {
   content = readFileSync(join(import.meta.dir, "learn-dream.md"), "utf-8");
   normalized = content.replace(/\s+/g, " ");
-  flushSection = extractSection(content, "## Flushing the Harness TODO queue", "## Scheduling");
+  flushSection = extractSection(
+    content,
+    "## Flushing the Harness TODO queue",
+    "## Scheduling",
+  );
 });
 
 describe("learn-dream.md — retired surfaces", () => {
@@ -48,8 +56,12 @@ describe("learn-dream.md — flow", () => {
 
   it("posts only emitted tasks; invalid and unroutable are never queued", () => {
     expect(normalized).toMatch(/only the `tasks`/i);
-    expect(normalized).toMatch(/`invalid`[^.]*never[^.]*(queued|posted)|never[^.]*(queue|post)[^.]*`invalid`/i);
-    expect(normalized).toMatch(/`unroutable`[^.]*never[^.]*(queued|posted)|never[^.]*(queue|post)[^.]*`unroutable`/i);
+    expect(normalized).toMatch(
+      /`invalid`[^.]*never[^.]*(queued|posted)|never[^.]*(queue|post)[^.]*`invalid`/i,
+    );
+    expect(normalized).toMatch(
+      /`unroutable`[^.]*never[^.]*(queued|posted)|never[^.]*(queue|post)[^.]*`unroutable`/i,
+    );
   });
 
   it("has no hand-written task JSON", () => {
@@ -61,12 +73,23 @@ describe("learn-dream.md — flow", () => {
   it("confines local edits to the agent workspace and lists them in the summary", () => {
     expect(normalized).toMatch(/agent workspace/i);
     expect(normalized).toMatch(/CLAUDE\.local\.md/);
-    expect(normalized).toMatch(/nothing is ever applied to a repo checkout without a PR/i);
-    expect(normalized).toMatch(/local edits?[^.]*summary|summary[^.]*local edits?/i);
+    expect(normalized).toMatch(
+      /nothing is ever applied to a repo checkout without a PR/i,
+    );
+    expect(normalized).toMatch(
+      /local edits?[^.]*summary|summary[^.]*local edits?/i,
+    );
   });
 
   it("summary covers queued, invalid, unroutable, dropped and deduped", () => {
-    for (const w of ["auto", "review", "invalid", "unroutable", "dropped", "deduped"]) {
+    for (const w of [
+      "auto",
+      "review",
+      "invalid",
+      "unroutable",
+      "dropped",
+      "deduped",
+    ]) {
       expect(normalized.toLowerCase()).toContain(w);
     }
   });
@@ -82,7 +105,9 @@ describe("learn-dream.md — Harness TODO flush", () => {
     expect(flushSection).not.toBe("");
     expect(flushSection).toContain("learn-dream-tasks.ts");
     expect(flushSection).toMatch(/unroutable/);
-    expect(flushSection).toMatch(/removed? from `# Harness TODO`|remove[^.]*`# Harness TODO`/i);
+    expect(flushSection).toMatch(
+      /removed? from `# Harness TODO`|remove[^.]*`# Harness TODO`/i,
+    );
   });
 
   it("creates no branchless hitl tasks and overrides the agent's older wording", () => {
