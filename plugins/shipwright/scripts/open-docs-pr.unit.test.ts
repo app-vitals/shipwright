@@ -477,7 +477,7 @@ describe("repo slug and worktree list parsing", () => {
     expect(repoSlug("git@github.com:App-Vitals/Shipwright.git\n")).toBe(
       "shipwright",
     );
-    expect(repoSlug("https://github.com/o/Vitals-OS/")).toBe("vitals-os");
+    expect(repoSlug("https://github.com/o/My-Repo/")).toBe("my-repo");
   });
   it("parses porcelain output", () => {
     expect(parseWorktreeList(wtList("/w/x", "b"))).toEqual([
