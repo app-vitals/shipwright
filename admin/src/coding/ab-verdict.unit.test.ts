@@ -147,11 +147,32 @@ describe("computeAbVerdict relative-change verdicts", () => {
     expect(r.metrics.turns.verdict).toBe("no-regression-detected-within-MDE");
   });
 
-  it("handles a zero default mean (relative change undefined)", () => {
+  it("explains a zero default mean instead of blaming the sample size", () => {
     const zero = { ...arm(30, 30, 5), patchCycles: Array(30).fill(0) };
     const r = computeAbVerdict(zero, arm(30, 30, 5));
-    expect(r.metrics.patchCycles.change).toBeNull();
-    expect(r.metrics.patchCycles.verdict).toBe("insufficient-data");
+    const m = r.metrics.patchCycles;
+    expect(m.change).toBeNull();
+    expect(m.verdict).toBe("insufficient-data");
+    expect(m.summary).toContain("baseline) mean is 0");
+    expect(m.summary).toContain("relative change is undefined");
+    expect(m.summary).toContain("alternate mean 5");
+    expect(m.summary).not.toContain("need at least");
+  });
+
+  it("keeps the sample-size wording for a zero baseline when the gate is closed", () => {
+    const zero = { ...arm(10, 10, 5), patchCycles: Array(10).fill(0) };
+    const m = computeAbVerdict(zero, arm(10, 10, 5)).metrics.patchCycles;
+    expect(m.verdict).toBe("insufficient-data");
+    expect(m.summary).toContain(`need at least ${MIN_RUNS_PER_ARM} values`);
+    expect(m.summary).not.toContain("mean is 0");
+  });
+
+  it("explains a zero baseline even when both arms are all zero", () => {
+    const zero = { ...arm(30, 30, 5), patchCycles: Array(30).fill(0) };
+    const m = computeAbVerdict(zero, zero).metrics.patchCycles;
+    expect(m.verdict).toBe("insufficient-data");
+    expect(m.summary).toContain("relative change is undefined");
+    expect(m.summary).toContain("alternate mean 0");
   });
 
   it("handles zero-variance arms", () => {

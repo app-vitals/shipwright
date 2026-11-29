@@ -16,6 +16,9 @@
  *    the same unit as the change (points, or relative to the default mean).
  *  - Sample gate: fewer than MIN_RUNS_PER_ARM runs in either arm, or fewer than
  *    MIN_RUNS_PER_ARM contributing values for a metric, is insufficient-data.
+ *  - Zero baseline: when the gate is open but a relative metric's default mean
+ *    is 0, the relative change is undefined; the verdict stays
+ *    insufficient-data and the summary says so (not "need more values").
  *
  * Verdicts (a change smaller than the MDE is never called):
  *  - regression: the change is in the worse direction, at least the regression
@@ -122,6 +125,8 @@ interface Core {
   /** +1 when higher is worse (all metrics except none here), kept explicit. */
   worseWhenHigher: boolean;
   gateOpen: boolean;
+  /** Relative metric whose default mean is exactly 0: relative change undefined. */
+  zeroBaseline: boolean;
 }
 
 function render(c: Core, label: string): AbMetricVerdict {
@@ -142,6 +147,15 @@ function render(c: Core, label: string): AbMetricVerdict {
       ? "the minimum detectable effect could not be computed"
       : `minimum detectable effect at 80% power is ${fmtChange(c.mde)}`;
 
+  if (c.gateOpen && c.zeroBaseline) {
+    const alt =
+      c.alternateValue === null ? "n/a" : String(+c.alternateValue.toFixed(3));
+    return {
+      ...base,
+      verdict: "insufficient-data",
+      summary: `${label}: insufficient data — default (baseline) mean is 0, so the relative change is undefined (default ${c.defaultN} values, alternate ${c.alternateN} values, alternate mean ${alt}); no verdict is given.`,
+    };
+  }
   if (!c.gateOpen || c.change === null) {
     return {
       ...base,
@@ -213,6 +227,7 @@ function proportionCore(
     regressionBar: ADHERENCE_REGRESSION_BAR_POINTS,
     worseWhenHigher: false,
     gateOpen,
+    zeroBaseline: false,
   };
 }
 
@@ -247,6 +262,7 @@ function relativeCore(def: number[], alt: number[]): Core {
     regressionBar: RELATIVE_REGRESSION_BAR,
     worseWhenHigher: true,
     gateOpen,
+    zeroBaseline: dm === 0 && am !== null,
   };
 }
 
