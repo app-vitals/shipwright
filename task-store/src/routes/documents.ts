@@ -6,13 +6,18 @@
  * Routes:
  *   POST  /documents      register a document — idempotent on
  *                         (accountId, session, kind, number); re-registering
- *                         updates prUrl/title/owner/repos/state. Ensures the
- *                         session row, sets its owner from the first document
- *                         only, and sets homeRepo when empty. 403 when the home
+ *                         updates repo/path/prUrl/repos. Ensures the session
+ *                         row, sets its owner from the first document only,
+ *                         and sets homeRepo when empty. 403 when the home
  *                         repo is outside an agent token's repo scope.
- *   GET   /documents      list (?session, ?kind, ?owner, ?planned, ?accountId);
+ *   GET   /documents      list (?session, ?kind, ?planned, ?accountId);
  *                         unknown parameters are 400 (PLU-1.1 helper).
- *   PATCH /documents/:id  set plannedAt / prUrl / owner / state.
+ *   PATCH /documents/:id  set prUrl.
+ *
+ * session-documents-simplify-2.3: `state`, `plannedAt`, `commitSha` and
+ * `title` are no longer stored. Installed plugins can lag the store, so bodies
+ * that still send them (or a document-level `owner` on PATCH) are accepted and
+ * the fields ignored; on POST `owner` still seeds the session owner.
  */
 
 import { readJson } from "@app-vitals/agent-lib/http";
@@ -31,7 +36,6 @@ import type {
   RegisterDocumentInput,
 } from "../document-service.ts";
 import { BadRequestError } from "../errors.ts";
-import { optOwnerType } from "../owner-types.ts";
 import { rejectUnknownQuery } from "../lib/reject-unknown-query.ts";
 import {
   ErrorSchema,
@@ -42,6 +46,7 @@ import {
   PlanDocumentSchema,
   RegisterPlanDocumentBodySchema,
 } from "../openapi-schemas.ts";
+import { optOwnerType } from "../owner-types.ts";
 
 const registerRoute = createRoute({
   method: "post",
@@ -49,7 +54,7 @@ const registerRoute = createRoute({
   tags: ["documents"],
   summary: "Register a planning document",
   description:
-    "Idempotent on `(accountId, session, kind, number)`: registering the same key again updates `prUrl`, `title`, `owner`, `repos` and `state` on the one row. Ensures the session row exists, sets the session's `owner` from the first document that carries one (never overwritten by later documents) and sets its `homeRepo` when empty. Plans are always number 1. Optional `originTaskId` on a spec: when that task is an open initiative/idea/prd task it is closed (`done`, `source` = the spec path) and its `specDocumentId` linked; an already-closed one is only linked; any other task is left alone (never an error). Agent tokens: `repo` — and the repo of any existing document at that key — must be in the token's repo scope, else `403`. Admin tokens may pass `?accountId=` (default: `default`).",
+    "Idempotent on `(accountId, session, kind, number)`: registering the same key again updates `repo`, `path`, `prUrl`, `repos` and `originTaskId` on the one row. Ensures the session row exists, sets the session's `owner` from the first document that carries one (never overwritten by later documents; the document itself stores no owner) and sets its `homeRepo` when empty. PR status and planned-ness are derived on read, never stored: `state`, `plannedAt`, `commitSha` and `title` sent by older plugins are accepted and ignored. Plans are always number 1. Optional `originTaskId` on a spec: when that task is an open initiative/idea/prd task it is closed (`done`, `source` = the spec path) and its `specDocumentId` linked; an already-closed one is only linked; any other task is left alone (never an error). Agent tokens: `repo` — and the repo of any existing document at that key — must be in the token's repo scope, else `403`. Admin tokens may pass `?accountId=` (default: `default`).",
   request: {
     body: {
       content: {
@@ -85,7 +90,7 @@ const listRoute = createRoute({
   tags: ["documents"],
   summary: "List planning documents",
   description:
-    "Returns `{ documents, total }`. `?planned=false` returns specs no task references (`specDocumentId`) whose PR is not `closed`; `?planned=true` returns specs a task references (derived from tasks, not `plannedAt`). Each document carries derived `prState` and `planned`. Any query parameter not documented here is rejected with `400`. Agent tokens only see documents in their account whose home repo is in the token's repo scope.",
+    "Returns `{ documents, total }`. `?planned=false` returns specs no task references (`specDocumentId`) whose PR is not `closed`; `?planned=true` returns specs a task references (derived from tasks). Each document carries derived `prState` and `planned`. Any query parameter not documented here is rejected with `400`. Agent tokens only see documents in their account whose home repo is in the token's repo scope.",
   request: { query: PlanDocumentListQuerySchema },
   responses: {
     200: {
@@ -111,7 +116,7 @@ const patchRoute = createRoute({
   tags: ["documents"],
   summary: "Update a planning document",
   description:
-    "Sets any of `plannedAt` (specs only; null clears), `prUrl`, `owner`, `state`. Omitted fields are untouched. `404` when the document does not exist or is outside the caller's scope.",
+    "Sets `prUrl` (and the ACM-3.1 `ownerId` / `ownerType`). Omitted fields are untouched. `owner`, `state`, `plannedAt`, `commitSha` and `title` sent by older plugins are accepted and ignored. `404` when the document does not exist or is outside the caller's scope.",
   request: {
     params: PlanDocumentIdParamSchema,
     body: {
@@ -171,14 +176,11 @@ export function createDocumentsRoutes(
       number: typeof body.number === "number" ? body.number : undefined,
       repo: typeof body.repo === "string" ? body.repo : "",
       path: typeof body.path === "string" ? body.path : "",
-      title: optString(body, "title"),
       owner: optString(body, "owner"),
       ownerId: optString(body, "ownerId"),
       ownerType: optOwnerType(body),
       prUrl: optString(body, "prUrl"),
-      commitSha: optString(body, "commitSha"),
       originTaskId: optString(body, "originTaskId"),
-      state: body.state as RegisterDocumentInput["state"],
     };
     if (body.kind !== "spec" && body.kind !== "plan") {
       throw new BadRequestError("kind must be 'spec' or 'plan'");
@@ -217,7 +219,6 @@ export function createDocumentsRoutes(
     const filters: DocumentListFilters = {
       session: c.req.query("session"),
       kind: kind as DocumentListFilters["kind"],
-      owner: c.req.query("owner"),
       planned: planned === undefined ? undefined : planned === "true",
     };
     return c.json(await service.list(filters, callerScope(c)), 200);
@@ -227,27 +228,12 @@ export function createDocumentsRoutes(
   app.openapi(patchRoute, async (c): Promise<any> => {
     const body = await readJson(c);
     const patch: PatchDocumentInput = {};
-    if ("plannedAt" in body) {
-      const v = body.plannedAt;
-      if (
-        v !== null &&
-        (typeof v !== "string" || Number.isNaN(Date.parse(v)))
-      ) {
-        throw new BadRequestError("plannedAt must be an ISO timestamp or null");
-      }
-      patch.plannedAt = v as string | null;
-    }
     const prUrl = optString(body, "prUrl");
     if (prUrl !== undefined) patch.prUrl = prUrl;
-    const owner = optString(body, "owner");
-    if (owner !== undefined) patch.owner = owner;
     const ownerId = optString(body, "ownerId");
     if (ownerId !== undefined) patch.ownerId = ownerId;
     const ownerType = optOwnerType(body);
     if (ownerType !== undefined) patch.ownerType = ownerType;
-    if ("state" in body) {
-      patch.state = body.state as PatchDocumentInput["state"];
-    }
     const doc = await service.patch(c.req.param("id"), patch, callerScope(c));
     return c.json(doc, 200);
   });

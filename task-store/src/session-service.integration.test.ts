@@ -1231,7 +1231,6 @@ describeOrSkip(
           repo: "org/home",
           path: "planning/derived/SPEC-0001.md",
           prUrl: "https://github.com/org/home/pull/7",
-          state: "pr_open", // stale stored state; the derived prState wins
         },
       });
       await prisma.planDocument.create({

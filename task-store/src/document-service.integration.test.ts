@@ -37,6 +37,9 @@ describeOrSkip("DocumentService (integration)", () => {
   beforeEach(async () => {
     prisma = createPrismaClient(TEST_DB as string);
     service = new DocumentService(prisma);
+    // TaskEvent's FK is ON DELETE RESTRICT: sibling suites on the shared
+    // TEST_DB (plan writes) leave events behind.
+    await prisma.taskEvent.deleteMany();
     await prisma.task.deleteMany();
     await prisma.pullRequest.deleteMany();
     await prisma.planDocument.deleteMany();
@@ -49,17 +52,14 @@ describeOrSkip("DocumentService (integration)", () => {
 
   it("registering the same session/kind/number twice yields one row with the later prUrl", async () => {
     const first = await service.register(
-      spec(1, { prUrl: "https://github.com/org/home/pull/1", title: "A" }),
+      spec(1, { prUrl: "https://github.com/org/home/pull/1" }),
       ACCOUNT,
       ADMIN,
     );
     const second = await service.register(
       spec(1, {
         prUrl: "https://github.com/org/home/pull/2",
-        title: "B",
-        owner: "a@x.com",
         repos: ["org/a"],
-        state: "pr_open",
       }),
       ACCOUNT,
       ADMIN,
@@ -67,17 +67,19 @@ describeOrSkip("DocumentService (integration)", () => {
     expect(second.id).toBe(first.id);
     expect(await prisma.planDocument.count()).toBe(1);
     expect(second.prUrl).toBe("https://github.com/org/home/pull/2");
-    expect(second.title).toBe("B");
-    expect(second.owner).toBe("a@x.com");
     expect(second.repos).toEqual(["org/a"]);
-    expect(second.state).toBe("pr_open");
   });
 
   it("re-registering without optional fields does not wipe them", async () => {
-    await service.register(spec(1, { prUrl: "u", title: "T" }), ACCOUNT, ADMIN);
+    await service.register(
+      spec(1, { prUrl: "u", repos: ["org/a"], originTaskId: "INI-9" }),
+      ACCOUNT,
+      ADMIN,
+    );
     const again = await service.register(spec(1), ACCOUNT, ADMIN);
     expect(again.prUrl).toBe("u");
-    expect(again.title).toBe("T");
+    expect(again.repos).toEqual(["org/a"]);
+    expect(again.originTaskId).toBe("INI-9");
   });
 
   it("plans are always number 1", async () => {
@@ -152,7 +154,6 @@ describeOrSkip("DocumentService (integration)", () => {
           path: "planning/x/HIJACK.md",
           prUrl: "https://github.com/org/a/pull/9",
           owner: "evil@x.com",
-          state: "abandoned",
         }),
         ACCOUNT,
         scopeA,
@@ -170,21 +171,21 @@ describeOrSkip("DocumentService (integration)", () => {
 
     // A key the scoped token does own still upserts in place.
     const mine = await service.register(
-      spec(2, { repo: "org/a", title: "first" }),
+      spec(2, { repo: "org/a", prUrl: "first" }),
       ACCOUNT,
       scopeA,
     );
     const again = await service.register(
-      spec(2, { repo: "org/a", title: "second" }),
+      spec(2, { repo: "org/a", prUrl: "second" }),
       ACCOUNT,
       scopeA,
     );
     expect(again.id).toBe(mine.id);
-    expect(again.title).toBe("second");
+    expect(again.prUrl).toBe("second");
     expect(await prisma.planDocument.count()).toBe(2);
   });
 
-  it("planned filter derives from tasks, not plannedAt", async () => {
+  it("planned filter derives from tasks", async () => {
     const unplanned = await service.register(spec(1), ACCOUNT, ADMIN);
     const planned = await service.register(spec(2), ACCOUNT, ADMIN);
     const closed = await service.register(
@@ -215,18 +216,12 @@ describeOrSkip("DocumentService (integration)", () => {
         specDocumentId: planned.id,
       },
     });
-    // plannedAt is ignored by the filter: stamping it on the unplanned spec
-    // must not make it planned.
-    await prisma.planDocument.update({
-      where: { id: unplanned.id },
-      data: { plannedAt: new Date() },
-    });
 
     const un = await service.list(
       { session: "x", kind: "spec", planned: false },
       ADMIN,
     );
-    expect(un.documents.map((d) => d.number)).toEqual([1]);
+    expect(un.documents.map((d) => d.id)).toEqual([unplanned.id]);
     expect(un.total).toBe(1);
     const done = await service.list({ planned: true }, ADMIN);
     expect(done.documents.map((d) => d.number)).toEqual([2]);
@@ -331,42 +326,23 @@ describeOrSkip("DocumentService (integration)", () => {
     ]);
   });
 
-  it("filters by owner, session and account", async () => {
-    await service.register(spec(1, { owner: "a@x.com" }), ACCOUNT, ADMIN);
-    await service.register(
-      spec(2, { owner: "b@x.com", session: "y" }),
-      "other",
-      ADMIN,
-    );
-    expect(
-      (await service.list({ owner: "b@x.com" }, ADMIN)).documents,
-    ).toHaveLength(1);
+  it("filters by session and account", async () => {
+    await service.register(spec(1), ACCOUNT, ADMIN);
+    await service.register(spec(2, { session: "y" }), "other", ADMIN);
     expect(
       (await service.list({}, { repos: null, accountId: "other" })).documents,
     ).toHaveLength(1);
     expect((await service.list({ session: "x" }, ADMIN)).total).toBe(1);
   });
 
-  it("patch sets plannedAt, prUrl, owner and state; out-of-scope is not found", async () => {
+  it("patch sets prUrl; out-of-scope is not found", async () => {
     const doc = await service.register(spec(1), ACCOUNT, ADMIN);
-    const patched = await service.patch(
-      doc.id,
-      {
-        plannedAt: "2026-11-17T12:00:00.000Z",
-        prUrl: "u",
-        owner: "o@x.com",
-        state: "merged",
-      },
-      ADMIN,
-    );
-    expect(patched.plannedAt?.toISOString()).toBe("2026-11-17T12:00:00.000Z");
+    const patched = await service.patch(doc.id, { prUrl: "u" }, ADMIN);
     expect(patched.prUrl).toBe("u");
-    expect(patched.owner).toBe("o@x.com");
-    expect(patched.state).toBe("merged");
     await expect(
       service.patch(
         doc.id,
-        { state: "draft" },
+        { prUrl: "v" },
         {
           repos: ["org/else"],
           accountId: null,

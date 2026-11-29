@@ -29,6 +29,8 @@ export interface paths {
           assignee?: string;
           /** @description Only tasks whose owner (requester email) equals this exactly. */
           owner?: string;
+          /** @description ACM-3.3: only tasks whose ownerId (AccountMember.id or Agent.id) equals this exactly. */
+          ownerId?: string;
           /** @description Only tasks with this origin kind. Typed origin of the task: one of document, skill, cron, human. Writes and the `?originKind=` filter share this one list; any other value is 400. */
           originKind?: "document" | "skill" | "cron" | "human";
           /** @description Only tasks with this origin ref (exact match). For cron tasks this is the SystemCronDefinition id. */
@@ -49,6 +51,8 @@ export interface paths {
           kind?: "dev" | "prd" | "initiative" | "idea";
           /** @description Admin tokens only: comma-separated agent ids. With `scopeRepos`, restricts the list to tasks whose `assignee` is in these ids OR whose `repo` is in `scopeRepos` (assignee only, not claimedBy). The scope is active when either param is present; an empty scope returns no tasks. ANDs with every other filter. Agent tokens get a 400 — they cannot widen their own visibility. */
           scopeAgentIds?: string;
+          /** @description Admin tokens only: comma-separated repos (`org/repo`) restricting the list (and its total) to tasks in those repos. An empty value returns no tasks; absent is unrestricted. Ignored for agent tokens (their own repo scope wins). */
+          repos?: string;
           /** @description Admin tokens only: comma-separated repos (`org/repo`). See `scopeAgentIds`. */
           scopeRepos?: string;
           sort?: "asc" | "desc";
@@ -1447,6 +1451,8 @@ export interface paths {
         query?: {
           /** @description Filter by repo. Repeatable (?repo=a&repo=b) to match any of several repos. */
           repo?: string | string[];
+          /** @description Admin tokens only: comma-separated repos restricting the list (and its total) to PRs in those repos. An empty value returns no PRs; absent is unrestricted. Ignored for agent tokens (their own repo scope wins). */
+          repos?: string;
           /** @description Filter by org — matches repos whose 'org/repo' starts with '<org>/'. Repeatable (?org=a&org=b) to match any of several orgs. Composable with repo (AND). */
           org?: string | string[];
           /** @description PR number (parsed as integer) */
@@ -2345,7 +2351,7 @@ export interface paths {
             | "empty"
             | "archived"
             | "all";
-          /** @description 'waitingSince': waiting sessions first (oldest waitingSince first), then non-waiting sessions by lastActivityAt desc. Default (or 'lastActivityAt'): all sessions by lastActivityAt desc, nulls last. */
+          /** @description 'waitingSince': waiting sessions first (oldest waitingSince first), then non-waiting sessions by lastActivityAt desc. 'createdAt': all sessions by createdAt desc (newest first). Default (or 'lastActivityAt'): all sessions by lastActivityAt desc, nulls last. */
           sort?: "waitingSince" | "lastActivityAt" | "createdAt";
           /** @description Only sessions whose rollup.agentIds includes this agent. */
           agentId?: string;
@@ -2353,10 +2359,14 @@ export interface paths {
           repo?: string | string[];
           /** @description Only sessions with a repo whose `org/repo` string starts with `<org>/`. Repeatable — pass `?org=` multiple times to match any of several orgs (e.g. `?org=a&org=b`). */
           org?: string | string[];
+          /** @description Admin tokens only: comma-separated repos. A session is returned only when it has at least one task and every task repo is in this set; an empty value returns no sessions; absent is unrestricted. Ignored for agent tokens (their own scope wins). */
+          repos?: string;
           /** @description Case-insensitive substring match against slug OR title. */
           q?: string;
           /** @description Only sessions whose owner equals this email exactly. */
           owner?: string;
+          /** @description ACM-3.3: only sessions whose ownerId (AccountMember.id or Agent.id) equals this exactly. */
+          ownerId?: string;
           /** @description Admin tokens only: restrict to one account's sessions. Omitted: every account's sessions, each labeled by `accountId`. Ignored for agent tokens, which are pinned to their own account. */
           accountId?: string;
           limit?: string;
@@ -2723,7 +2733,7 @@ export interface paths {
     put?: never;
     /**
      * Write a session's plan document, tasks and planned specs atomically
-     * @description One transaction for what a planning pass used to do in three calls (POST /documents, POST /tasks/bulk, PATCH /documents/:id). Ensures the session row (setting `owner` and `homeRepo` as POST /documents does), registers the plan document (number 1, idempotent), creates the tasks (same shape and validation as POST /tasks/bulk) stamped with the session, `planDocumentId`, `originKind: document` and `originRef` (the plan document id), and sets `plannedAt` on the listed specs. Agent tokens: every repo involved — the plan's `repo` and `repos`, every task `repo`, and every repo the session already spans — must be in the token's scope, else `403`. Slug rules (STI-1.2): a NEW session's slug must match `^[a-z][a-z0-9-]{0,63}$` (`400` otherwise, asking for a different name); existing sessions are grandfathered under their legacy slug, and a slug that differs from an existing one only by case is a `409` naming the existing slug. A planning lock held (unexpired) by anyone other than `holder` is a `409` with the lock body; when `holder` is sent explicitly the lock is released on success (and kept on failure). Tasks without `owner` inherit the session's owner. A listed spec that no task references (`specNumber` / `specDocumentId`) is a `400`. Optional `closes: { taskId }` closes an open initiative/idea/prd task (`done`, `source` = plan path, `planDocumentId` linked) or only links an already-closed one; anything else is left alone. A task id collision is a `409` (agent tokens get the generic `task id unavailable` body) and, like a webhook delivery failure (`502`) or an unregistered spec (`400`), rolls back everything — including the session row and the plan document. Re-sending the same plan is idempotent for the document and a `409` for task ids that already exist. Admin tokens may pass `?accountId=` (default: `default`). POST /tasks/bulk is unchanged.
+     * @description One transaction for what a planning pass used to do in three calls (POST /documents, POST /tasks/bulk, PATCH /documents/:id). Ensures the session row (setting `owner` and `homeRepo` as POST /documents does), registers the plan document (number 1, idempotent), creates the tasks (same shape and validation as POST /tasks/bulk) stamped with the session, `planDocumentId`, `originKind: document` and `originRef` (the plan document id); a listed spec is `planned` through those task references (derived, nothing is stamped on the spec). A `plan.title` from older plugins is ignored. Agent tokens: every repo involved — the plan's `repo` and `repos`, every task `repo`, and every repo the session already spans — must be in the token's scope, else `403`. Slug rules (STI-1.2): a NEW session's slug must match `^[a-z][a-z0-9-]{0,63}$` (`400` otherwise, asking for a different name); existing sessions are grandfathered under their legacy slug, and a slug that differs from an existing one only by case is a `409` naming the existing slug. A planning lock held (unexpired) by anyone other than `holder` is a `409` with the lock body; when `holder` is sent explicitly the lock is released on success (and kept on failure). Tasks without `owner` inherit the session's owner. A listed spec that no task references (`specNumber` / `specDocumentId`) is a `400`. Optional `closes: { taskId }` closes an open initiative/idea/prd task (`done`, `source` = plan path, `planDocumentId` linked) or only links an already-closed one; anything else is left alone. A task id collision is a `409` (agent tokens get the generic `task id unavailable` body) and, like a webhook delivery failure (`502`) or an unregistered spec (`400`), rolls back everything — including the session row and the plan document. Re-sending the same plan is idempotent for the document and a `409` for task ids that already exist. Admin tokens may pass `?accountId=` (default: `default`). POST /tasks/bulk is unchanged.
      */
     post: {
       parameters: {
@@ -2814,15 +2824,14 @@ export interface paths {
     };
     /**
      * List planning documents
-     * @description Returns `{ documents, total }`. `?planned=false` returns specs no task references (`specDocumentId`) whose PR is not `closed`; `?planned=true` returns specs a task references (derived from tasks, not `plannedAt`). Each document carries derived `prState` and `planned`. Any query parameter not documented here is rejected with `400`. Agent tokens only see documents in their account whose home repo is in the token's repo scope.
+     * @description Returns `{ documents, total }`. `?planned=false` returns specs no task references (`specDocumentId`) whose PR is not `closed`; `?planned=true` returns specs a task references (derived from tasks). Each document carries derived `prState` and `planned`. Any query parameter not documented here is rejected with `400`. Agent tokens only see documents in their account whose home repo is in the token's repo scope.
      */
     get: {
       parameters: {
         query?: {
           session?: string;
           kind?: "spec" | "plan";
-          owner?: string;
-          /** @description Derived from tasks, not `plannedAt`: `false` returns specs no task references (via `specDocumentId`) whose PR is not `closed`; `true` returns specs a task references. */
+          /** @description Derived from tasks: `false` returns specs no task references (via `specDocumentId`) whose PR is not `closed`; `true` returns specs a task references. */
           planned?: "true" | "false";
           /** @description Admin tokens only: narrow to one account. Ignored for agent tokens. */
           accountId?: string;
@@ -2865,7 +2874,7 @@ export interface paths {
     put?: never;
     /**
      * Register a planning document
-     * @description Idempotent on `(accountId, session, kind, number)`: registering the same key again updates `prUrl`, `title`, `owner`, `repos` and `state` on the one row. Ensures the session row exists, sets the session's `owner` from the first document that carries one (never overwritten by later documents) and sets its `homeRepo` when empty. Plans are always number 1. Optional `originTaskId` on a spec: when that task is an open initiative/idea/prd task it is closed (`done`, `source` = the spec path) and its `specDocumentId` linked; an already-closed one is only linked; any other task is left alone (never an error). Agent tokens: `repo` — and the repo of any existing document at that key — must be in the token's repo scope, else `403`. Admin tokens may pass `?accountId=` (default: `default`).
+     * @description Idempotent on `(accountId, session, kind, number)`: registering the same key again updates `repo`, `path`, `prUrl`, `repos` and `originTaskId` on the one row. Ensures the session row exists, sets the session's `owner` from the first document that carries one (never overwritten by later documents; the document itself stores no owner) and sets its `homeRepo` when empty. PR status and planned-ness are derived on read, never stored: `state`, `plannedAt`, `commitSha` and `title` sent by older plugins are accepted and ignored. Plans are always number 1. Optional `originTaskId` on a spec: when that task is an open initiative/idea/prd task it is closed (`done`, `source` = the spec path) and its `specDocumentId` linked; an already-closed one is only linked; any other task is left alone (never an error). Agent tokens: `repo` — and the repo of any existing document at that key — must be in the token's repo scope, else `403`. Admin tokens may pass `?accountId=` (default: `default`).
      */
     post: {
       parameters: {
@@ -2939,7 +2948,7 @@ export interface paths {
     head?: never;
     /**
      * Update a planning document
-     * @description Sets any of `plannedAt` (specs only; null clears), `prUrl`, `owner`, `state`. Omitted fields are untouched. `404` when the document does not exist or is outside the caller's scope.
+     * @description Sets `prUrl` (and the ACM-3.1 `ownerId` / `ownerType`). Omitted fields are untouched. `owner`, `state`, `plannedAt`, `commitSha` and `title` sent by older plugins are accepted and ignored. `404` when the document does not exist or is outside the caller's scope.
      */
     patch: {
       parameters: {
@@ -4430,6 +4439,17 @@ export interface components {
        */
       owner?: string | null;
       /**
+       * @description ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set.
+       * @example cm0member0001
+       */
+      ownerId?: string | null;
+      /**
+       * @description ACM-3.1: kind of principal `ownerId` names.
+       * @example user
+       * @enum {string|null}
+       */
+      ownerType?: "user" | "agent" | null;
+      /**
        * @description Id of the plan document this task came from.
        * @example doc-plan-1
        */
@@ -4561,6 +4581,17 @@ export interface components {
       source?: string;
       /** @example dev@example.com */
       owner?: string | null;
+      /**
+       * @description ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set.
+       * @example cm0member0001
+       */
+      ownerId?: string | null;
+      /**
+       * @description ACM-3.1: kind of principal `ownerId` names.
+       * @example user
+       * @enum {string|null}
+       */
+      ownerType?: "user" | "agent" | null;
       /** @example doc-plan-1 */
       planDocumentId?: string | null;
       /** @example doc-spec-1 */
@@ -5227,6 +5258,17 @@ export interface components {
        */
       owner: string | null;
       /**
+       * @description ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set.
+       * @example cm0member0001
+       */
+      ownerId?: string | null;
+      /**
+       * @description ACM-3.1: kind of principal `ownerId` names.
+       * @example user
+       * @enum {string|null}
+       */
+      ownerType?: "user" | "agent" | null;
+      /**
        * @description The org/repo the session's planning files live in.
        * @example org/repo
        */
@@ -5317,10 +5359,17 @@ export interface components {
       repo: string;
       /** @example planning/shipwright-may-launch/SPEC-0002.md */
       path: string;
-      /** @example Planning documents */
-      title: string | null;
-      /** @example dev@example.com */
-      owner: string | null;
+      /**
+       * @description ACM-3.1: principal id — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until set. The session's `owner` is the document's owner.
+       * @example cm0member0001
+       */
+      ownerId?: string | null;
+      /**
+       * @description ACM-3.1: kind of principal `ownerId` names.
+       * @example user
+       * @enum {string|null}
+       */
+      ownerType?: "user" | "agent" | null;
       /**
        * @example [
        *       "org/repo"
@@ -5329,19 +5378,6 @@ export interface components {
       repos: string[];
       /** @example https://github.com/org/repo/pull/12 */
       prUrl: string | null;
-      /**
-       * @example draft
-       * @enum {string}
-       */
-      state: "draft" | "pr_open" | "merged" | "abandoned";
-      /** @example null */
-      commitSha: string | null;
-      /**
-       * Format: date-time
-       * @description Specs only.
-       * @example null
-       */
-      plannedAt: string | null;
       /** @example null */
       originTaskId: string | null;
       /**
@@ -5371,6 +5407,17 @@ export interface components {
        * @example dev@example.com
        */
       owner?: string | null;
+      /**
+       * @description ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set.
+       * @example cm0member0001
+       */
+      ownerId?: string | null;
+      /**
+       * @description ACM-3.1: kind of principal `ownerId` names.
+       * @example user
+       * @enum {string|null}
+       */
+      ownerType?: "user" | "agent" | null;
       /**
        * @description Omitted: untouched. A string: set. null: clears.
        * @example org/repo
@@ -5445,7 +5492,7 @@ export interface components {
         [key: string]: unknown;
       })[];
       /**
-       * @description Spec numbers in this session to mark planned (`plannedAt`). An unregistered number, or a number no task references (via `specNumber` or `specDocumentId`), is a 400 and rolls back the whole write; an already-planned spec keeps its `plannedAt`.
+       * @description Spec numbers in this session this plan covers. Each must be registered and referenced by a task (via `specNumber` or `specDocumentId`) — that reference is what makes a spec `planned` (derived, nothing is stamped on the spec). An unregistered number, or a number no task references, is a 400 and rolls back the whole write.
        * @example [
        *       1,
        *       2
@@ -5471,13 +5518,22 @@ export interface components {
       repo: string;
       /** @example planning/shipwright-may-launch/PLAN.md */
       path: string;
-      /** @example null */
-      title?: string | null;
       /**
-       * @description Sets the session's owner when it has none (first one wins, as POST /documents).
+       * @description Sets the session's owner when it has none (first one wins, as POST /documents). Not stored on the document. A `title` sent by older plugins is ignored.
        * @example dev@example.com
        */
       owner?: string | null;
+      /**
+       * @description ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set.
+       * @example cm0member0001
+       */
+      ownerId?: string | null;
+      /**
+       * @description ACM-3.1: kind of principal `ownerId` names.
+       * @example user
+       * @enum {string|null}
+       */
+      ownerType?: "user" | "agent" | null;
       /**
        * @example [
        *       "org/repo",
@@ -5506,10 +5562,22 @@ export interface components {
       repo: string;
       /** @example planning/shipwright-may-launch/SPEC-0002.md */
       path: string;
-      /** @example Spec title */
-      title?: string | null;
-      /** @example dev@example.com */
+      /**
+       * @description Sets the session's owner when it has none (first one wins). Not stored on the document.
+       * @example dev@example.com
+       */
       owner?: string | null;
+      /**
+       * @description ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set.
+       * @example cm0member0001
+       */
+      ownerId?: string | null;
+      /**
+       * @description ACM-3.1: kind of principal `ownerId` names.
+       * @example user
+       * @enum {string|null}
+       */
+      ownerType?: "user" | "agent" | null;
       /**
        * @example [
        *       "org/repo",
@@ -5519,14 +5587,6 @@ export interface components {
       repos?: string[];
       /** @example https://github.com/org/repo/pull/12 */
       prUrl?: string | null;
-      /**
-       * @description Defaults to draft on first registration.
-       * @example pr_open
-       * @enum {string}
-       */
-      state?: "draft" | "pr_open" | "merged" | "abandoned";
-      /** @example null */
-      commitSha?: string | null;
       /**
        * @description Specs only: the initiative/idea/prd task this spec answers. When set, an open task is closed (`done`, `source` = the spec path) and gets `specDocumentId` linked; an already-closed one is only linked; a `dev` task or missing task is left alone.
        * @example null
@@ -5539,21 +5599,19 @@ export interface components {
       total: number;
     };
     PatchPlanDocumentBody: {
-      /**
-       * Format: date-time
-       * @description ISO timestamp a planning pass consumed this spec; null clears it. Specs only.
-       * @example 2026-11-17T12:00:00.000Z
-       */
-      plannedAt?: string | null;
       /** @example null */
       prUrl?: string | null;
-      /** @example null */
-      owner?: string | null;
       /**
-       * @example merged
-       * @enum {string}
+       * @description ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set.
+       * @example cm0member0001
        */
-      state?: "draft" | "pr_open" | "merged" | "abandoned";
+      ownerId?: string | null;
+      /**
+       * @description ACM-3.1: kind of principal `ownerId` names.
+       * @example user
+       * @enum {string|null}
+       */
+      ownerType?: "user" | "agent" | null;
     };
     VerificationCheck: {
       /** @example clxvcheck1234567 */

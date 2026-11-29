@@ -3255,7 +3255,7 @@
           "sessions"
         ],
         "summary": "Write a session's plan document, tasks and planned specs atomically",
-        "description": "One transaction for what a planning pass used to do in three calls (POST /documents, POST /tasks/bulk, PATCH /documents/:id). Ensures the session row (setting `owner` and `homeRepo` as POST /documents does), registers the plan document (number 1, idempotent), creates the tasks (same shape and validation as POST /tasks/bulk) stamped with the session, `planDocumentId`, `originKind: document` and `originRef` (the plan document id), and sets `plannedAt` on the listed specs. Agent tokens: every repo involved — the plan's `repo` and `repos`, every task `repo`, and every repo the session already spans — must be in the token's scope, else `403`. Slug rules (STI-1.2): a NEW session's slug must match `^[a-z][a-z0-9-]{0,63}$` (`400` otherwise, asking for a different name); existing sessions are grandfathered under their legacy slug, and a slug that differs from an existing one only by case is a `409` naming the existing slug. A planning lock held (unexpired) by anyone other than `holder` is a `409` with the lock body; when `holder` is sent explicitly the lock is released on success (and kept on failure). Tasks without `owner` inherit the session's owner. A listed spec that no task references (`specNumber` / `specDocumentId`) is a `400`. Optional `closes: { taskId }` closes an open initiative/idea/prd task (`done`, `source` = plan path, `planDocumentId` linked) or only links an already-closed one; anything else is left alone. A task id collision is a `409` (agent tokens get the generic `task id unavailable` body) and, like a webhook delivery failure (`502`) or an unregistered spec (`400`), rolls back everything — including the session row and the plan document. Re-sending the same plan is idempotent for the document and a `409` for task ids that already exist. Admin tokens may pass `?accountId=` (default: `default`). POST /tasks/bulk is unchanged.",
+        "description": "One transaction for what a planning pass used to do in three calls (POST /documents, POST /tasks/bulk, PATCH /documents/:id). Ensures the session row (setting `owner` and `homeRepo` as POST /documents does), registers the plan document (number 1, idempotent), creates the tasks (same shape and validation as POST /tasks/bulk) stamped with the session, `planDocumentId`, `originKind: document` and `originRef` (the plan document id); a listed spec is `planned` through those task references (derived, nothing is stamped on the spec). A `plan.title` from older plugins is ignored. Agent tokens: every repo involved — the plan's `repo` and `repos`, every task `repo`, and every repo the session already spans — must be in the token's scope, else `403`. Slug rules (STI-1.2): a NEW session's slug must match `^[a-z][a-z0-9-]{0,63}$` (`400` otherwise, asking for a different name); existing sessions are grandfathered under their legacy slug, and a slug that differs from an existing one only by case is a `409` naming the existing slug. A planning lock held (unexpired) by anyone other than `holder` is a `409` with the lock body; when `holder` is sent explicitly the lock is released on success (and kept on failure). Tasks without `owner` inherit the session's owner. A listed spec that no task references (`specNumber` / `specDocumentId`) is a `400`. Optional `closes: { taskId }` closes an open initiative/idea/prd task (`done`, `source` = plan path, `planDocumentId` linked) or only links an already-closed one; anything else is left alone. A task id collision is a `409` (agent tokens get the generic `task id unavailable` body) and, like a webhook delivery failure (`502`) or an unregistered spec (`400`), rolls back everything — including the session row and the plan document. Re-sending the same plan is idempotent for the document and a `409` for task ids that already exist. Admin tokens may pass `?accountId=` (default: `default`). POST /tasks/bulk is unchanged.",
         "parameters": [
           {
             "schema": {
@@ -3358,7 +3358,7 @@
           "documents"
         ],
         "summary": "Register a planning document",
-        "description": "Idempotent on `(accountId, session, kind, number)`: registering the same key again updates `prUrl`, `title`, `owner`, `repos` and `state` on the one row. Ensures the session row exists, sets the session's `owner` from the first document that carries one (never overwritten by later documents) and sets its `homeRepo` when empty. Plans are always number 1. Optional `originTaskId` on a spec: when that task is an open initiative/idea/prd task it is closed (`done`, `source` = the spec path) and its `specDocumentId` linked; an already-closed one is only linked; any other task is left alone (never an error). Agent tokens: `repo` — and the repo of any existing document at that key — must be in the token's repo scope, else `403`. Admin tokens may pass `?accountId=` (default: `default`).",
+        "description": "Idempotent on `(accountId, session, kind, number)`: registering the same key again updates `repo`, `path`, `prUrl`, `repos` and `originTaskId` on the one row. Ensures the session row exists, sets the session's `owner` from the first document that carries one (never overwritten by later documents; the document itself stores no owner) and sets its `homeRepo` when empty. PR status and planned-ness are derived on read, never stored: `state`, `plannedAt`, `commitSha` and `title` sent by older plugins are accepted and ignored. Plans are always number 1. Optional `originTaskId` on a spec: when that task is an open initiative/idea/prd task it is closed (`done`, `source` = the spec path) and its `specDocumentId` linked; an already-closed one is only linked; any other task is left alone (never an error). Agent tokens: `repo` — and the repo of any existing document at that key — must be in the token's repo scope, else `403`. Admin tokens may pass `?accountId=` (default: `default`).",
         "requestBody": {
           "required": true,
           "content": {
@@ -3417,7 +3417,7 @@
           "documents"
         ],
         "summary": "List planning documents",
-        "description": "Returns `{ documents, total }`. `?planned=false` returns specs no task references (`specDocumentId`) whose PR is not `closed`; `?planned=true` returns specs a task references (derived from tasks, not `plannedAt`). Each document carries derived `prState` and `planned`. Any query parameter not documented here is rejected with `400`. Agent tokens only see documents in their account whose home repo is in the token's repo scope.",
+        "description": "Returns `{ documents, total }`. `?planned=false` returns specs no task references (`specDocumentId`) whose PR is not `closed`; `?planned=true` returns specs a task references (derived from tasks). Each document carries derived `prState` and `planned`. Any query parameter not documented here is rejected with `400`. Agent tokens only see documents in their account whose home repo is in the token's repo scope.",
         "parameters": [
           {
             "schema": {
@@ -3444,24 +3444,15 @@
           {
             "schema": {
               "type": "string",
-              "example": "dev@example.com"
-            },
-            "required": false,
-            "name": "owner",
-            "in": "query"
-          },
-          {
-            "schema": {
-              "type": "string",
               "enum": [
                 "true",
                 "false"
               ],
               "example": "false",
-              "description": "Derived from tasks, not `plannedAt`: `false` returns specs no task references (via `specDocumentId`) whose PR is not `closed`; `true` returns specs a task references."
+              "description": "Derived from tasks: `false` returns specs no task references (via `specDocumentId`) whose PR is not `closed`; `true` returns specs a task references."
             },
             "required": false,
-            "description": "Derived from tasks, not `plannedAt`: `false` returns specs no task references (via `specDocumentId`) whose PR is not `closed`; `true` returns specs a task references.",
+            "description": "Derived from tasks: `false` returns specs no task references (via `specDocumentId`) whose PR is not `closed`; `true` returns specs a task references.",
             "name": "planned",
             "in": "query"
           },
@@ -3517,7 +3508,7 @@
           "documents"
         ],
         "summary": "Update a planning document",
-        "description": "Sets any of `plannedAt` (specs only; null clears), `prUrl`, `owner`, `state`. Omitted fields are untouched. `404` when the document does not exist or is outside the caller's scope.",
+        "description": "Sets `prUrl` (and the ACM-3.1 `ownerId` / `ownerType`). Omitted fields are untouched. `owner`, `state`, `plannedAt`, `commitSha` and `title` sent by older plugins are accepted and ignored. `404` when the document does not exist or is outside the caller's scope.",
         "parameters": [
           {
             "schema": {
@@ -7421,27 +7412,13 @@
             "type": "string",
             "example": "planning/shipwright-may-launch/SPEC-0002.md"
           },
-          "title": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": "Planning documents"
-          },
-          "owner": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": "dev@example.com"
-          },
           "ownerId": {
             "type": [
               "string",
               "null"
             ],
             "example": "cm0member0001",
-            "description": "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set."
+            "description": "ACM-3.1: principal id — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until set. The session's `owner` is the document's owner."
           },
           "ownerType": {
             "type": [
@@ -7472,32 +7449,6 @@
             ],
             "example": "https://github.com/org/repo/pull/12"
           },
-          "state": {
-            "type": "string",
-            "enum": [
-              "draft",
-              "pr_open",
-              "merged",
-              "abandoned"
-            ],
-            "example": "draft"
-          },
-          "commitSha": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": null
-          },
-          "plannedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time",
-            "example": null,
-            "description": "Specs only."
-          },
           "originTaskId": {
             "type": [
               "string",
@@ -7524,13 +7475,8 @@
           "number",
           "repo",
           "path",
-          "title",
-          "owner",
           "repos",
           "prUrl",
-          "state",
-          "commitSha",
-          "plannedAt",
           "originTaskId",
           "createdAt",
           "updatedAt"
@@ -7757,7 +7703,7 @@
               1,
               2
             ],
-            "description": "Spec numbers in this session to mark planned (`plannedAt`). An unregistered number, or a number no task references (via `specNumber` or `specDocumentId`), is a 400 and rolls back the whole write; an already-planned spec keeps its `plannedAt`."
+            "description": "Spec numbers in this session this plan covers. Each must be registered and referenced by a task (via `specNumber` or `specDocumentId`) — that reference is what makes a spec `planned` (derived, nothing is stamped on the spec). An unregistered number, or a number no task references, is a 400 and rolls back the whole write."
           },
           "holder": {
             "type": "string",
@@ -7802,20 +7748,13 @@
             "minLength": 1,
             "example": "planning/shipwright-may-launch/PLAN.md"
           },
-          "title": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": null
-          },
           "owner": {
             "type": [
               "string",
               "null"
             ],
             "example": "dev@example.com",
-            "description": "Sets the session's owner when it has none (first one wins, as POST /documents)."
+            "description": "Sets the session's owner when it has none (first one wins, as POST /documents). Not stored on the document. A `title` sent by older plugins is ignored."
           },
           "ownerId": {
             "type": [
@@ -7885,19 +7824,13 @@
             "type": "string",
             "example": "planning/shipwright-may-launch/SPEC-0002.md"
           },
-          "title": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": "Spec title"
-          },
           "owner": {
             "type": [
               "string",
               "null"
             ],
-            "example": "dev@example.com"
+            "example": "dev@example.com",
+            "description": "Sets the session's owner when it has none (first one wins). Not stored on the document."
           },
           "ownerId": {
             "type": [
@@ -7937,24 +7870,6 @@
             ],
             "example": "https://github.com/org/repo/pull/12"
           },
-          "state": {
-            "type": "string",
-            "enum": [
-              "draft",
-              "pr_open",
-              "merged",
-              "abandoned"
-            ],
-            "example": "pr_open",
-            "description": "Defaults to draft on first registration."
-          },
-          "commitSha": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": null
-          },
           "originTaskId": {
             "type": [
               "string",
@@ -7993,23 +7908,7 @@
       "PatchPlanDocumentBody": {
         "type": "object",
         "properties": {
-          "plannedAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time",
-            "example": "2026-11-17T12:00:00.000Z",
-            "description": "ISO timestamp a planning pass consumed this spec; null clears it. Specs only."
-          },
           "prUrl": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": null
-          },
-          "owner": {
             "type": [
               "string",
               "null"
@@ -8036,16 +7935,6 @@
             ],
             "example": "user",
             "description": "ACM-3.1: kind of principal `ownerId` names."
-          },
-          "state": {
-            "type": "string",
-            "enum": [
-              "draft",
-              "pr_open",
-              "merged",
-              "abandoned"
-            ],
-            "example": "merged"
           }
         }
       },

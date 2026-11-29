@@ -16,8 +16,9 @@
  *   4. register the plan document (number 1, idempotent) — this also sets
  *      the session's owner (first one wins) and homeRepo (when empty), the
  *      same way POST /documents does;
- *   5. set plannedAt on the listed specs (left untouched when already set);
- *      a listed spec no task references (specNumber / specDocumentId) is a 400;
+ *   5. check the listed specs: each must be registered and referenced by a
+ *      task (specNumber / specDocumentId), else a 400 — "planned" is derived
+ *      from that reference, nothing is stamped on the spec;
  *      `closes` closes/links an initiative/idea/prd task (task-close-out.ts);
  *   6. create the tasks stamped with planDocumentId, originKind=document and
  *      originRef=<plan document id> via TaskService.bulk() on the same
@@ -66,7 +67,7 @@ export interface SessionPlanDocumentInput {
   /** The session's home repo (org/repo) the plan file lives in. */
   repo: string;
   path: string;
-  title?: string | null;
+  /** Not stored on the document: seeds the session's owner when it has none. */
   owner?: string | null;
   /** ACM-3.1: principal behind `owner`. */
   ownerId?: string | null;
@@ -215,7 +216,6 @@ export class SessionPlanService implements SessionPlanServiceLike {
             kind: "plan",
             repo: input.plan.repo,
             path: input.plan.path,
-            title: input.plan.title,
             owner: input.plan.owner,
             ownerId: input.plan.ownerId,
             ownerType: input.plan.ownerType,
@@ -227,7 +227,7 @@ export class SessionPlanService implements SessionPlanServiceLike {
           sessionPrincipal ?? null,
         );
 
-        // 5. Specs planned. Every listed spec must be referenced by a task
+        // 5. Specs planned (derived). Every listed spec must be referenced by a task
         // (specDocumentId, or specNumber resolved to the spec's id).
         const specIds = new Map<number, string>();
         for (const number of specs) {
@@ -277,13 +277,6 @@ export class SessionPlanService implements SessionPlanServiceLike {
             `spec ${unreferenced.join(", ")} is listed in specs but no task references it (set specNumber or specDocumentId on a task)`,
           );
         }
-        for (const id of specIds.values()) {
-          await tx.planDocument.updateMany({
-            where: { id, plannedAt: null },
-            data: { plannedAt: now },
-          });
-        }
-
         // 5b. Close (or link) the initiative/prd task this plan answers.
         // A missing or non-closable task is left alone, never an error.
         if (input.closes?.taskId) {

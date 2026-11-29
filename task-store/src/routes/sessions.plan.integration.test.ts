@@ -204,8 +204,11 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
       where: { session: "s", kind: "spec" },
       orderBy: { number: "asc" },
     });
-    expect(specs[0].plannedAt?.toISOString()).toBe(NOW.toISOString());
-    expect(specs[1].plannedAt).toBeNull(); // not listed
+    // Planned is derived: the listed spec is referenced by a task.
+    expect(tasks.find((t) => t.id === "S-1.1")?.specDocumentId).toBe(
+      specs[0].id,
+    );
+    expect(tasks.some((t) => t.specDocumentId === specs[1].id)).toBe(false);
 
     // One webhook for the whole batch.
     expect(dispatched).toHaveLength(1);
@@ -222,20 +225,6 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
     expect(await prisma.task.count()).toBe(2);
   });
 
-  it("an already-planned spec keeps its plannedAt", async () => {
-    const earlier = new Date("2026-01-01T00:00:00.000Z");
-    const spec = await seedSpec("s", 1);
-    await prisma.planDocument.update({
-      where: { id: spec.id },
-      data: { plannedAt: earlier },
-    });
-    expect((await post(admin(), "s", planBodyWithSpec())).status).toBe(200);
-    const after = await prisma.planDocument.findUnique({
-      where: { id: spec.id },
-    });
-    expect(after?.plannedAt?.toISOString()).toBe(earlier.toISOString());
-  });
-
   // ─── Atomicity: a forced failure at any stage writes nothing ────────────
 
   it("a task id collision is 409 and rolls back the session, plan, tasks and specs", async () => {
@@ -249,16 +238,15 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
     expect(dispatched).toHaveLength(0);
   });
 
-  it("a collision leaves an existing spec's plannedAt unset", async () => {
+  it("a collision leaves an existing spec unreferenced", async () => {
     const spec = await seedSpec("s", 1);
     await prisma.task.create({
       data: { id: "S-1.2", title: "taken", status: "pending", repo: "org/z" },
     });
     expect((await post(admin(), "s", planBodyWithSpec())).status).toBe(409);
-    const after = await prisma.planDocument.findUnique({
-      where: { id: spec.id },
-    });
-    expect(after?.plannedAt).toBeNull();
+    expect(
+      await prisma.task.count({ where: { specDocumentId: spec.id } }),
+    ).toBe(0);
     expect(
       await prisma.planDocument.count({
         where: { session: "s", kind: "plan" },
@@ -320,7 +308,7 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
       await real.bulk(...args);
       throw new Error("forced failure after bulk");
     };
-    const spec = await seedSpec("s", 1);
+    await seedSpec("s", 1);
     const res = await post(
       admin({ taskService: failing }),
       "s",
@@ -333,10 +321,6 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
         where: { session: "s", kind: "plan" },
       }),
     ).toBe(0);
-    expect(
-      (await prisma.planDocument.findUnique({ where: { id: spec.id } }))
-        ?.plannedAt,
-    ).toBeNull();
   });
 
   // ─── Scope ──────────────────────────────────────────────────────────────
@@ -896,10 +880,9 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
       expect(await prisma.planDocument.count({ where: { kind: "plan" } })).toBe(
         0,
       );
-      const specs = await prisma.planDocument.findMany({
-        where: { kind: "spec" },
-      });
-      expect(specs.every((d) => d.plannedAt === null)).toBe(true);
+      expect(
+        await prisma.task.count({ where: { specDocumentId: { not: null } } }),
+      ).toBe(0);
       expect(
         (await prisma.task.findUnique({ where: { id: "INI-1" } }))?.status,
       ).toBe("pending");
