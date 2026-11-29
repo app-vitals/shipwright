@@ -108,8 +108,8 @@ const GOLDEN_CODING_CRONS: GoldenCron[] = [
   },
   {
     name: "learn-dream",
-    schedule: "0 3 * * *",
-    prompt: "/shipwright:learn-dream --since 1d --review",
+    schedule: "0 3 * * 0",
+    prompt: "/shipwright:learn-dream --since 14d",
     silent: true,
     preCheck: "shipwright:check-learn-dream.ts",
     enabled: false,

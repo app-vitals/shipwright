@@ -63,8 +63,8 @@ export const CODING_SPECIALTY_DEFAULTS: SpecialtyDefaults = {
     },
     {
       name: "learn-dream",
-      schedule: "0 3 * * *",
-      prompt: "/shipwright:learn-dream --since 1d --review",
+      schedule: "0 3 * * 0",
+      prompt: "/shipwright:learn-dream --since 14d",
       preCheck: "shipwright:check-learn-dream.ts",
       silent: true,
       enabled: false,
