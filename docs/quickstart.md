@@ -150,7 +150,7 @@ The earlier planning estimate for steps 1 to 5 was 19 to 56 minutes; that range 
 The path leaves a few things behind:
 
 - **A worktree** from dev-task at `~/worktrees/<repo>-<branch>` (or under `$SHIPWRIGHT_WORKTREE_DIR`). Remove it with `git worktree remove <path>` once the PR is merged.
-- **Untracked files in your checkout:** `planning/first-pr/` and `state/reviews/`. Delete them or add them to `.gitignore`.
+- **Untracked files in your checkout:** `planning/first-pr/` and `state/reviews/`. Delete them.
 - **The open plan PR** from step 3. Merge or close it.
 - **The local task store**, when you are finished: `~/shipwright/scripts/local-store.sh --down`.
 

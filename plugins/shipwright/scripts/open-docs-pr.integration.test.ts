@@ -121,7 +121,7 @@ beforeEach(() => {
   chmodSync(join(dir, "bin", "gh"), 0o755);
   sh(`git init -q --bare -b main ${origin}`, dir);
   sh(
-    `git clone -q ${origin} work && cd work && git checkout -q -b main && echo x > README.md && echo planning/ > .gitignore && git add README.md .gitignore && git commit -q -m init && git push -q -u origin main && git remote set-head origin main`,
+    `git clone -q ${origin} work && cd work && git checkout -q -b main && echo x > README.md && git add README.md && git commit -q -m init && git push -q -u origin main && git remote set-head origin main`,
     dir,
   );
 });
@@ -133,13 +133,12 @@ afterEach(() => {
 });
 
 describe("open-docs-pr (real git, shimmed gh)", () => {
-  it("opens docs/plan-{session}, force-adding PLAN.md despite .gitignore, and records prUrl", async () => {
+  it("opens docs/plan-{session}, staging PLAN.md and records prUrl", async () => {
     const r = await run("p1", { "PLAN.md": "# Plan\n## Pass 1\n" });
     expect(r.warnings).toEqual([]);
     expect(r.branch).toBe("docs/plan-p1");
     expect(r.url).toBe("https://github.com/o/r/pull/99");
     expect(remoteTree("docs/plan-p1")).toContain("planning/p1/PLAN.md");
-    expect(readFileSync(join(work, ".gitignore"), "utf-8")).toBe("planning/\n");
     expect(patches).toEqual([
       {
         url: "http://store/documents/P1",

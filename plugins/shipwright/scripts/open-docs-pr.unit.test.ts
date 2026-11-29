@@ -112,8 +112,9 @@ describe("open-docs-pr", () => {
     });
     expect(h.patches[0]?.auth).toBe("Bearer tok");
     expect(r.patched).toEqual(["P1", "S2"]);
-    // force-add only the listed files, never -A
-    expect(ran(h.calls, "git", "add", "-f")).toBe(true);
+    // plain add of only the listed files, never -A
+    expect(h.calls.some((c) => c.cmd === "git" && c.args[2] === "add" && c.args[3] !== "-f")).toBe(true);
+    expect(ran(h.calls, "git", "add", "-f")).toBe(false);
     expect(h.calls.some((c) => c.args.includes("-A"))).toBe(false);
     expect(ran(h.calls, "git", "worktree", "remove")).toBe(true);
   });
@@ -235,14 +236,14 @@ describe("open-docs-pr", () => {
     const h = harness();
     await openDocsPr(base, h.deps);
     const added = h.calls
-      .filter((c) => c.cmd === "git" && c.args.includes("add") && c.args.includes("-f"))
+      .filter((c) => c.cmd === "git" && c.args[2] === "add" && c.args[3] !== "-f")
       .map((c) => c.args[c.args.length - 1]);
     expect(added).toEqual(["planning/s1/PLAN.md", "planning/s1/SPEC-0002.md"]);
 
     const h2 = harness();
     await openDocsPr({ ...base, files: ["SPEC-0002.md"] }, h2.deps);
     const added2 = h2.calls
-      .filter((c) => c.cmd === "git" && c.args.includes("add") && c.args.includes("-f"))
+      .filter((c) => c.cmd === "git" && c.args[2] === "add" && c.args[3] !== "-f")
       .map((c) => c.args[c.args.length - 1]);
     expect(added2).toEqual(["planning/s1/SPEC-0002.md"]);
   });

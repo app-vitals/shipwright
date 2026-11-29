@@ -3,7 +3,7 @@
  *
  * The one docs-PR step shared by /prd and /plan-session. It
  *   1. stages the session's planning files on a docs branch in a throwaway
- *      worktree (`git add -f`: planning/ is commonly gitignored),
+ *      worktree (plain `git add` of the specific files),
  *   2. runs the mechanical secret-pattern scrub over the staged diff,
  *   3. reuses the open `docs/plan-{session}` PR, or opens `docs/plan-{session}`
  *      / the next free `docs/plan-{session}-{n}` (n starts at 2) with the
@@ -289,9 +289,9 @@ async function stageAndOpen(
       warn(`Docs PR skipped — no planning files found in planning/${opts.session}.`);
       return null;
     }
-    // -f: planning/ is commonly gitignored. Stage only these files — never -A.
+    // Stage only these files — never -A.
     for (const f of staged) {
-      await exec("git", ["-C", wt, "add", "-f", f]);
+      await exec("git", ["-C", wt, "add", f]);
     }
 
     const nothing = await exec("git", ["-C", wt, "diff", "--cached", "--quiet"]);
