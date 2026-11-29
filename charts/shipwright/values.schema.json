@@ -264,13 +264,6 @@
                 "enabled": { "type": "boolean" }
               }
             },
-            "transcriptApi": {
-              "type": "object",
-              "additionalProperties": false,
-              "properties": {
-                "enabled": { "type": "boolean" }
-              }
-            },
             "templateSeed": {
               "type": "object",
               "additionalProperties": false,

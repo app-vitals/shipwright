@@ -306,10 +306,6 @@ admin:
   cronRunNow:
     # -- Enable the cron run-now route (sets SHIPWRIGHT_CRON_RUN_NOW_ENABLED).
     enabled: false
-  # -- Cron-run transcript API configuration.
-  transcriptApi:
-    # -- Enable the transcript API routes (sets SHIPWRIGHT_TRANSCRIPT_API_ENABLED).
-    enabled: false
   # -- Default marketplaces and plugins seeded into the admin on boot. Renders
   # SHIPWRIGHT_TEMPLATE_SEED (JSON) on the admin container whenever a
   # `marketplaces` or `plugins` key is set; the seed is applied on each admin
