@@ -272,7 +272,7 @@ const planRoute = createRoute({
   summary:
     "Write a session's plan document, tasks and planned specs atomically",
   description:
-    "One transaction for what a planning pass used to do in three calls (POST /documents, POST /tasks/bulk, PATCH /documents/:id). Ensures the session row (setting `owner` and `homeRepo` as POST /documents does), registers the plan document (number 1, idempotent), creates the tasks (same shape and validation as POST /tasks/bulk) stamped with the session, `planDocumentId`, `originKind: document` and `originRef` (the plan document id), and sets `plannedAt` on the listed specs. Agent tokens: every repo involved — the plan's `repo` and `repos`, every task `repo`, and every repo the session already spans — must be in the token's scope, else `403`. Slug rules (STI-1.2): a NEW session's slug must match `^[a-z][a-z0-9-]{0,63}$` (`400` otherwise, asking for a different name); existing sessions are grandfathered under their legacy slug, and a slug that differs from an existing one only by case is a `409` naming the existing slug. A planning lock held (unexpired) by anyone other than `holder` is a `409` with the lock body. A task id collision is a `409` (agent tokens get the generic `task id unavailable` body) and, like a webhook delivery failure (`502`) or an unregistered spec (`400`), rolls back everything — including the session row and the plan document. Re-sending the same plan is idempotent for the document and a `409` for task ids that already exist. Admin tokens may pass `?accountId=` (default: `default`). POST /tasks/bulk is unchanged.",
+    "One transaction for what a planning pass used to do in three calls (POST /documents, POST /tasks/bulk, PATCH /documents/:id). Ensures the session row (setting `owner` and `homeRepo` as POST /documents does), registers the plan document (number 1, idempotent), creates the tasks (same shape and validation as POST /tasks/bulk) stamped with the session, `planDocumentId`, `originKind: document` and `originRef` (the plan document id), and sets `plannedAt` on the listed specs. Agent tokens: every repo involved — the plan's `repo` and `repos`, every task `repo`, and every repo the session already spans — must be in the token's scope, else `403`. Slug rules (STI-1.2): a NEW session's slug must match `^[a-z][a-z0-9-]{0,63}$` (`400` otherwise, asking for a different name); existing sessions are grandfathered under their legacy slug, and a slug that differs from an existing one only by case is a `409` naming the existing slug. A planning lock held (unexpired) by anyone other than `holder` is a `409` with the lock body; when `holder` is sent explicitly the lock is released on success (and kept on failure). Tasks without `owner` inherit the session's owner. A listed spec that no task references (`specNumber` / `specDocumentId`) is a `400`. Optional `closes: { taskId }` closes an open initiative/idea/prd task (`done`, `source` = plan path, `planDocumentId` linked) or only links an already-closed one; anything else is left alone. A task id collision is a `409` (agent tokens get the generic `task id unavailable` body) and, like a webhook delivery failure (`502`) or an unregistered spec (`400`), rolls back everything — including the session row and the plan document. Re-sending the same plan is idempotent for the document and a `409` for task ids that already exist. Admin tokens may pass `?accountId=` (default: `default`). POST /tasks/bulk is unchanged.",
   request: {
     params: SessionSlugParamSchema,
     query: SessionAccountQuerySchema,
@@ -606,6 +606,15 @@ export function createSessionsRoutes(
     // every repo in the request (bulk answers an out-of-scope task repo 400).
     const accountId = accountIdForCreate(c);
     validateBulkTasks(tasks, null, accountId);
+    const closesBody = body.closes as { taskId?: unknown } | null | undefined;
+    if (closesBody !== undefined && closesBody !== null) {
+      if (
+        typeof closesBody !== "object" ||
+        typeof closesBody.taskId !== "string"
+      ) {
+        throw new BadRequestError("closes must be { taskId: string }");
+      }
+    }
     const holder =
       typeof body.holder === "string" ? body.holder : (agentId ?? "admin");
 
@@ -618,6 +627,8 @@ export function createSessionsRoutes(
           plan,
           tasks: tasks as Prisma.TaskCreateInput[],
           specs,
+          releaseLock: typeof body.holder === "string",
+          closes: closesBody ? { taskId: closesBody.taskId as string } : null,
         },
         { repos: agentId === null ? null : (c.get("repos") ?? []) },
       );

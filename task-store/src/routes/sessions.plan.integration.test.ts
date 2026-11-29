@@ -125,6 +125,16 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
     ...extra,
   });
 
+  /** planBody whose first task references spec 1 (required for specs: [1]). */
+  const planBodyWithSpec = (extra: Record<string, unknown> = {}) =>
+    planBody({
+      tasks: [
+        task("S-1.1", "org/a", { specNumber: 1 }),
+        task("S-1.2", "org/b"),
+      ],
+      ...extra,
+    });
+
   async function seedSpec(slug: string, number: number, repo = "org/home") {
     return prisma.planDocument.create({
       data: {
@@ -158,7 +168,7 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
   it("creates the session, plan document, stamped tasks and planned specs", async () => {
     await seedSpec("s", 1);
     await seedSpec("s", 2);
-    const res = await post(admin(), "s", planBody());
+    const res = await post(admin(), "s", planBodyWithSpec());
     expect(res.status).toBe(200);
     const body = (await res.json()) as {
       planDocumentId: string;
@@ -219,7 +229,7 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
       where: { id: spec.id },
       data: { plannedAt: earlier },
     });
-    expect((await post(admin(), "s", planBody())).status).toBe(200);
+    expect((await post(admin(), "s", planBodyWithSpec())).status).toBe(200);
     const after = await prisma.planDocument.findUnique({
       where: { id: spec.id },
     });
@@ -244,7 +254,7 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
     await prisma.task.create({
       data: { id: "S-1.2", title: "taken", status: "pending", repo: "org/z" },
     });
-    expect((await post(admin(), "s", planBody())).status).toBe(409);
+    expect((await post(admin(), "s", planBodyWithSpec())).status).toBe(409);
     const after = await prisma.planDocument.findUnique({
       where: { id: spec.id },
     });
@@ -311,7 +321,11 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
       throw new Error("forced failure after bulk");
     };
     const spec = await seedSpec("s", 1);
-    const res = await post(admin({ taskService: failing }), "s", planBody());
+    const res = await post(
+      admin({ taskService: failing }),
+      "s",
+      planBodyWithSpec(),
+    );
     expect(res.status).toBe(500);
     expect(await prisma.task.count()).toBe(0);
     expect(
@@ -422,9 +436,25 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
       planBody({ specs: [], holder: "plan-pass-7" }),
     );
     expect(res.status).toBe(200);
-    expect((await post(admin(), "s", planBody({ specs: [] }))).status).toBe(
-      409,
+    // The explicit holder released the lock on success (PWE bookkeeping), so
+    // the next default-holder write is free to proceed.
+    expect(
+      (await post(admin(), "s", planBody({ specs: [], tasks: [] }))).status,
+    ).toBe(200);
+  });
+
+  it("an explicit body holder that is NOT the lock holder is still 409", async () => {
+    await lockSession("plan-pass-7", live);
+    const res = await post(
+      admin(),
+      "s",
+      planBody({ specs: [], holder: "someone-else" }),
     );
+    expect(res.status).toBe(409);
+    const row = await prisma.session.findUnique({
+      where: { accountId_slug: { accountId: "default", slug: "s" } },
+    });
+    expect(row?.planningLockHolder).toBe("plan-pass-7");
   });
 
   it("an expired lock does not block the write", async () => {
@@ -437,10 +467,12 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
 
   it("re-running the same plan reuses the document and 409s on existing task ids", async () => {
     await seedSpec("s", 1);
-    const first = (await (await post(admin(), "s", planBody())).json()) as {
+    const first = (await (
+      await post(admin(), "s", planBodyWithSpec())
+    ).json()) as {
       planDocumentId: string;
     };
-    const again = await post(admin(), "s", planBody());
+    const again = await post(admin(), "s", planBodyWithSpec());
     expect(again.status).toBe(409);
     expect(
       await prisma.planDocument.count({
@@ -452,7 +484,10 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
     const more = await post(
       admin(),
       "s",
-      planBody({ tasks: [task("S-2.1")], specs: [1] }),
+      planBody({
+        tasks: [task("S-2.1", "org/a", { specNumber: 1 })],
+        specs: [1],
+      }),
     );
     expect(more.status).toBe(200);
     const body = (await more.json()) as {
@@ -653,6 +688,264 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
         { repos: null, accountId: null },
       );
       expect(docs.documents).toHaveLength(1);
+    });
+  });
+
+  // ─── Write-side bookkeeping (owner, lock release, closes, specs) ────────
+
+  const sessionRow = (slug = "s") =>
+    prisma.session.findUnique({
+      where: { accountId_slug: { accountId: "default", slug } },
+    });
+
+  const seedKindTask = (
+    id: string,
+    kind: "initiative" | "idea" | "prd" | "dev",
+    status = "pending",
+    repo: string | null = "org/home",
+  ) =>
+    prisma.task.create({
+      data: { id, title: id, status: status as never, kind, repo },
+    });
+
+  describe("owner stamping", () => {
+    it("tasks without owner get the session owner; an explicit owner wins", async () => {
+      const res = await post(
+        admin(),
+        "s",
+        planBody({
+          specs: [],
+          tasks: [task("S-1.1"), task("S-1.2", "org/a", { owner: "x@y.com" })],
+        }),
+      );
+      expect(res.status).toBe(200);
+      const rows = await prisma.task.findMany({ orderBy: { id: "asc" } });
+      expect(rows.map((t) => t.owner)).toEqual([
+        "owner@example.com",
+        "x@y.com",
+      ]);
+    });
+
+    it("uses the owner the session already has (first one wins)", async () => {
+      await prisma.session.create({
+        data: { slug: "s", accountId: "default", owner: "first@example.com" },
+      });
+      await post(admin(), "s", planBody({ specs: [] }));
+      const rows = await prisma.task.findMany();
+      expect(rows.every((t) => t.owner === "first@example.com")).toBe(true);
+    });
+  });
+
+  describe("planning lock release", () => {
+    it("releases the lock held by holder on success", async () => {
+      await lockSession("plan-pass-7", live);
+      const res = await post(
+        admin(),
+        "s",
+        planBody({ specs: [], holder: "plan-pass-7" }),
+      );
+      expect(res.status).toBe(200);
+      const row = await sessionRow();
+      expect(row?.planningLockHolder).toBeNull();
+      expect(row?.planningLockExpiresAt).toBeNull();
+    });
+
+    it("is a no-op when the lock is free (explicit holder)", async () => {
+      const res = await post(
+        admin(),
+        "s",
+        planBody({ specs: [], holder: "plan-pass-7" }),
+      );
+      expect(res.status).toBe(200);
+      expect((await sessionRow())?.planningLockHolder).toBeNull();
+    });
+
+    it("leaves the lock alone when no holder was passed", async () => {
+      await lockSession("admin", live);
+      const res = await post(admin(), "s", planBody({ specs: [] }));
+      expect(res.status).toBe(200);
+      expect((await sessionRow())?.planningLockHolder).toBe("admin");
+    });
+
+    it("keeps the lock when the write fails (409 id collision)", async () => {
+      await lockSession("plan-pass-7", live);
+      await prisma.task.create({
+        data: { id: "S-1.2", title: "taken", status: "pending", repo: "org/z" },
+      });
+      const res = await post(
+        admin(),
+        "s",
+        planBody({ specs: [], holder: "plan-pass-7" }),
+      );
+      expect(res.status).toBe(409);
+      expect((await sessionRow())?.planningLockHolder).toBe("plan-pass-7");
+    });
+  });
+
+  describe("closes", () => {
+    const closesBody = (taskId: string, extra = {}) =>
+      planBody({ specs: [], closes: { taskId }, ...extra });
+
+    for (const kind of ["initiative", "idea", "prd"] as const) {
+      it(`closes an open ${kind} task: done, source = plan path, planDocumentId`, async () => {
+        await seedKindTask("INI-1", kind);
+        const res = await post(admin(), "s", closesBody("INI-1"));
+        expect(res.status).toBe(200);
+        const { planDocumentId } = (await res.json()) as {
+          planDocumentId: string;
+        };
+        const row = await prisma.task.findUnique({ where: { id: "INI-1" } });
+        expect(row?.status).toBe("done");
+        expect(row?.source).toBe("planning/s/PLAN.md");
+        expect(row?.planDocumentId).toBe(planDocumentId);
+        expect(row?.completedAt).toBe(NOW.toISOString());
+      });
+    }
+
+    it("an already-closed task is only linked", async () => {
+      await prisma.task.create({
+        data: {
+          id: "INI-1",
+          title: "t",
+          status: "cancelled",
+          kind: "initiative",
+          source: "orig",
+        },
+      });
+      const res = await post(admin(), "s", closesBody("INI-1"));
+      const { planDocumentId } = (await res.json()) as {
+        planDocumentId: string;
+      };
+      const row = await prisma.task.findUnique({ where: { id: "INI-1" } });
+      expect(row?.status).toBe("cancelled");
+      expect(row?.source).toBe("orig");
+      expect(row?.planDocumentId).toBe(planDocumentId);
+    });
+
+    it("a dev task is left alone, no error", async () => {
+      await seedKindTask("DEV-1", "dev");
+      const res = await post(admin(), "s", closesBody("DEV-1"));
+      expect(res.status).toBe(200);
+      const row = await prisma.task.findUnique({ where: { id: "DEV-1" } });
+      expect(row?.status).toBe("pending");
+      expect(row?.planDocumentId).toBeNull();
+    });
+
+    it("a missing task is ignored (200)", async () => {
+      expect((await post(admin(), "s", closesBody("NOPE"))).status).toBe(200);
+      expect(await prisma.task.count({ where: { id: "NOPE" } })).toBe(0);
+    });
+
+    it("an agent cannot close a task in a repo outside its scope", async () => {
+      await seedKindTask("INI-1", "initiative", "pending", "org/secret");
+      const res = await post(
+        agent(["org/home", "org/a", "org/b"]),
+        "s",
+        closesBody("INI-1"),
+      );
+      expect(res.status).toBe(200);
+      expect(
+        (await prisma.task.findUnique({ where: { id: "INI-1" } }))?.status,
+      ).toBe("pending");
+    });
+
+    it("a failed write (409 collision) leaves the closed-to-be task untouched", async () => {
+      await seedKindTask("INI-1", "initiative");
+      await prisma.task.create({
+        data: { id: "S-1.2", title: "taken", status: "pending", repo: "org/z" },
+      });
+      const res = await post(admin(), "s", closesBody("INI-1"));
+      expect(res.status).toBe(409);
+      const row = await prisma.task.findUnique({ where: { id: "INI-1" } });
+      expect(row?.status).toBe("pending");
+      expect(row?.source).toBeNull();
+      expect(row?.planDocumentId).toBeNull();
+    });
+
+    it("a malformed closes is 400", async () => {
+      const res = await post(
+        admin(),
+        "s",
+        planBody({ specs: [], closes: { taskId: 5 } }),
+      );
+      expect(res.status).toBe(400);
+    });
+  });
+
+  describe("every listed spec must be referenced by a task", () => {
+    it("an unreferenced spec is 400 and writes nothing (lock + closes untouched)", async () => {
+      await seedSpec("s", 1);
+      await seedSpec("s", 2);
+      await seedKindTask("INI-1", "initiative");
+      await lockSession("h", live);
+      const res = await post(
+        admin(),
+        "s",
+        planBody({
+          holder: "h",
+          closes: { taskId: "INI-1" },
+          specs: [1, 2],
+          tasks: [task("S-1.1", "org/a", { specNumber: 1 })],
+        }),
+      );
+      expect(res.status).toBe(400);
+      expect(((await res.json()) as { error: string }).error).toContain(
+        "spec 2",
+      );
+      expect(await prisma.task.count({ where: { id: "S-1.1" } })).toBe(0);
+      expect(await prisma.planDocument.count({ where: { kind: "plan" } })).toBe(
+        0,
+      );
+      const specs = await prisma.planDocument.findMany({
+        where: { kind: "spec" },
+      });
+      expect(specs.every((d) => d.plannedAt === null)).toBe(true);
+      expect(
+        (await prisma.task.findUnique({ where: { id: "INI-1" } }))?.status,
+      ).toBe("pending");
+      expect((await sessionRow())?.planningLockHolder).toBe("h");
+    });
+
+    it("specNumber resolves to specDocumentId and is not stored", async () => {
+      const spec = await seedSpec("s", 1);
+      const res = await post(
+        admin(),
+        "s",
+        planBody({
+          specs: [1],
+          tasks: [task("S-1.1", "org/a", { specNumber: 1 })],
+        }),
+      );
+      expect(res.status).toBe(200);
+      const row = await prisma.task.findUnique({ where: { id: "S-1.1" } });
+      expect(row?.specDocumentId).toBe(spec.id);
+    });
+
+    it("a task may reference the spec through specDocumentId", async () => {
+      const spec = await seedSpec("s", 1);
+      const res = await post(
+        admin(),
+        "s",
+        planBody({
+          specs: [1],
+          tasks: [task("S-1.1", "org/a", { specDocumentId: spec.id })],
+        }),
+      );
+      expect(res.status).toBe(200);
+    });
+
+    it("a specNumber outside specs is 400", async () => {
+      await seedSpec("s", 1);
+      const res = await post(
+        admin(),
+        "s",
+        planBody({
+          specs: [],
+          tasks: [task("S-1.1", "org/a", { specNumber: 1 })],
+        }),
+      );
+      expect(res.status).toBe(400);
+      expect(await prisma.task.count()).toBe(0);
     });
   });
 });

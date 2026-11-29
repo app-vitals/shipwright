@@ -1096,3 +1096,100 @@ describe("POST /sessions/:slug/plan new-slug validation (smoke)", () => {
     expect(res.status).not.toBe(409);
   });
 });
+
+describe("POST /sessions/:slug/plan request/response shapes (smoke)", () => {
+  function recordingApp() {
+    const inputs: unknown[] = [];
+    const planner = {
+      async plan(input: unknown) {
+        inputs.push(input);
+        return { planDocumentId: "doc1", inserted: 0 };
+      },
+    };
+    // biome-ignore lint/suspicious/noExplicitAny: minimal planner double
+    const app = createSessionsRoutes(fakeSessionService([]), planner as any);
+    const parent = makeAdminParent(app);
+    parent.onError((err, c) => {
+      if (err instanceof ApiError) {
+        return c.json({ error: err.message }, err.statusCode as 400);
+      }
+      return c.json({ error: String(err) }, 500);
+    });
+    return { app: parent, inputs };
+  }
+  const post = (app: ReturnType<typeof recordingApp>["app"], body: object) =>
+    app.request("/s/plan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        plan: { repo: "org/home", path: "planning/s/PLAN.md" },
+        tasks: [],
+        ...body,
+      }),
+    });
+
+  it("without holder/closes: releaseLock false, closes null", async () => {
+    const { app, inputs } = recordingApp();
+    const res = await post(app, {});
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ planDocumentId: "doc1", inserted: 0 });
+    expect(inputs[0]).toMatchObject({
+      holder: "admin",
+      releaseLock: false,
+      closes: null,
+    });
+  });
+
+  it("an explicit holder asks for the lock release; closes is forwarded", async () => {
+    const { app, inputs } = recordingApp();
+    const res = await post(app, {
+      holder: "pass-1",
+      closes: { taskId: "INI-1" },
+    });
+    expect(res.status).toBe(200);
+    expect(inputs[0]).toMatchObject({
+      holder: "pass-1",
+      releaseLock: true,
+      closes: { taskId: "INI-1" },
+    });
+  });
+
+  it("a malformed closes is 400", async () => {
+    const { app, inputs } = recordingApp();
+    const res = await post(app, { closes: { taskId: 3 } });
+    expect(res.status).toBe(400);
+    expect(inputs).toHaveLength(0);
+  });
+});
+
+describe("session documents derived fields (smoke)", () => {
+  const documents = [
+    { id: "d1", kind: "spec", number: 1, prState: "merged", planned: true },
+    { id: "d2", kind: "plan", number: 1, prState: null, planned: null },
+  ] as unknown as SessionListItem["documents"];
+  const records = () => [makeRecord({ slug: "with-docs", documents })];
+
+  it("GET / embeds documents with prState and planned", async () => {
+    const parent = makeAdminParent(makeApp(records()));
+    const res = await parent.request("/?state=all");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as SessionListResult;
+    expect(
+      body.sessions[0].documents.map((d) => [d.id, d.prState, d.planned]),
+    ).toEqual([
+      ["d1", "merged", true],
+      ["d2", null, null],
+    ]);
+  });
+
+  it("GET /:slug embeds documents with prState and planned", async () => {
+    const parent = makeAdminParent(makeApp(records()));
+    const res = await parent.request("/with-docs");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as SessionListItem;
+    expect(body.documents.map((d) => [d.id, d.prState, d.planned])).toEqual([
+      ["d1", "merged", true],
+      ["d2", null, null],
+    ]);
+  });
+});

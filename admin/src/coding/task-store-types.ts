@@ -2723,7 +2723,7 @@ export interface paths {
     put?: never;
     /**
      * Write a session's plan document, tasks and planned specs atomically
-     * @description One transaction for what a planning pass used to do in three calls (POST /documents, POST /tasks/bulk, PATCH /documents/:id). Ensures the session row (setting `owner` and `homeRepo` as POST /documents does), registers the plan document (number 1, idempotent), creates the tasks (same shape and validation as POST /tasks/bulk) stamped with the session, `planDocumentId`, `originKind: document` and `originRef` (the plan document id), and sets `plannedAt` on the listed specs. Agent tokens: every repo involved — the plan's `repo` and `repos`, every task `repo`, and every repo the session already spans — must be in the token's scope, else `403`. A planning lock held (unexpired) by anyone other than `holder` is a `409` with the lock body. A task id collision is a `409` (agent tokens get the generic `task id unavailable` body) and, like a webhook delivery failure (`502`) or an unregistered spec (`400`), rolls back everything — including the session row and the plan document. Re-sending the same plan is idempotent for the document and a `409` for task ids that already exist. Admin tokens may pass `?accountId=` (default: `default`). POST /tasks/bulk is unchanged.
+     * @description One transaction for what a planning pass used to do in three calls (POST /documents, POST /tasks/bulk, PATCH /documents/:id). Ensures the session row (setting `owner` and `homeRepo` as POST /documents does), registers the plan document (number 1, idempotent), creates the tasks (same shape and validation as POST /tasks/bulk) stamped with the session, `planDocumentId`, `originKind: document` and `originRef` (the plan document id), and sets `plannedAt` on the listed specs. Agent tokens: every repo involved — the plan's `repo` and `repos`, every task `repo`, and every repo the session already spans — must be in the token's scope, else `403`. Slug rules (STI-1.2): a NEW session's slug must match `^[a-z][a-z0-9-]{0,63}$` (`400` otherwise, asking for a different name); existing sessions are grandfathered under their legacy slug, and a slug that differs from an existing one only by case is a `409` naming the existing slug. A planning lock held (unexpired) by anyone other than `holder` is a `409` with the lock body; when `holder` is sent explicitly the lock is released on success (and kept on failure). Tasks without `owner` inherit the session's owner. A listed spec that no task references (`specNumber` / `specDocumentId`) is a `400`. Optional `closes: { taskId }` closes an open initiative/idea/prd task (`done`, `source` = plan path, `planDocumentId` linked) or only links an already-closed one; anything else is left alone. A task id collision is a `409` (agent tokens get the generic `task id unavailable` body) and, like a webhook delivery failure (`502`) or an unregistered spec (`400`), rolls back everything — including the session row and the plan document. Re-sending the same plan is idempotent for the document and a `409` for task ids that already exist. Admin tokens may pass `?accountId=` (default: `default`). POST /tasks/bulk is unchanged.
      */
     post: {
       parameters: {
@@ -2752,7 +2752,7 @@ export interface paths {
             "application/json": components["schemas"]["SessionPlanResponse"];
           };
         };
-        /** @description Bad request — malformed body, an invalid task (as POST /tasks/bulk), a task whose `session` differs from the slug, or an unregistered spec number */
+        /** @description Bad request — malformed body, an invalid task (as POST /tasks/bulk), a task whose `session` differs from the slug, an unregistered spec number, or an invalid slug for a NEW session (must match `^[a-z][a-z0-9-]{0,63}$`; the message asks for a different name — slugs are never truncated) */
         400: {
           headers: {
             [name: string]: unknown;
@@ -2779,7 +2779,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Conflict — the planning lock is held by someone else (lock body), or a task id is unavailable; nothing was written */
+        /** @description Conflict — the planning lock is held by someone else (lock body), a task id is unavailable, or the slug differs only by case from an existing session (the message names it); nothing was written */
         409: {
           headers: {
             [name: string]: unknown;
@@ -2814,7 +2814,7 @@ export interface paths {
     };
     /**
      * List planning documents
-     * @description Returns `{ documents, total }`. `?planned=false` returns specs with no `plannedAt` and excludes `abandoned` ones; `?planned=true` returns documents with `plannedAt` set. Any query parameter not documented here is rejected with `400`. Agent tokens only see documents in their account whose home repo is in the token's repo scope.
+     * @description Returns `{ documents, total }`. `?planned=false` returns specs no task references (`specDocumentId`) whose PR is not `closed`; `?planned=true` returns specs a task references (derived from tasks, not `plannedAt`). Each document carries derived `prState` and `planned`. Any query parameter not documented here is rejected with `400`. Agent tokens only see documents in their account whose home repo is in the token's repo scope.
      */
     get: {
       parameters: {
@@ -2822,7 +2822,7 @@ export interface paths {
           session?: string;
           kind?: "spec" | "plan";
           owner?: string;
-          /** @description `false` returns specs with no plannedAt, excluding abandoned ones; `true` returns documents with plannedAt set. */
+          /** @description Derived from tasks, not `plannedAt`: `false` returns specs no task references (via `specDocumentId`) whose PR is not `closed`; `true` returns specs a task references. */
           planned?: "true" | "false";
           /** @description Admin tokens only: narrow to one account. Ignored for agent tokens. */
           accountId?: string;
@@ -2865,7 +2865,7 @@ export interface paths {
     put?: never;
     /**
      * Register a planning document
-     * @description Idempotent on `(accountId, session, kind, number)`: registering the same key again updates `prUrl`, `title`, `owner`, `repos` and `state` on the one row. Ensures the session row exists, sets the session's `owner` from the first document that carries one (never overwritten by later documents) and sets its `homeRepo` when empty. Plans are always number 1. Agent tokens: `repo` — and the repo of any existing document at that key — must be in the token's repo scope, else `403`. Admin tokens may pass `?accountId=` (default: `default`).
+     * @description Idempotent on `(accountId, session, kind, number)`: registering the same key again updates `prUrl`, `title`, `owner`, `repos` and `state` on the one row. Ensures the session row exists, sets the session's `owner` from the first document that carries one (never overwritten by later documents) and sets its `homeRepo` when empty. Plans are always number 1. Optional `originTaskId` on a spec: when that task is an open initiative/idea/prd task it is closed (`done`, `source` = the spec path) and its `specDocumentId` linked; an already-closed one is only linked; any other task is left alone (never an error). Agent tokens: `repo` — and the repo of any existing document at that key — must be in the token's repo scope, else `403`. Admin tokens may pass `?accountId=` (default: `default`).
      */
     post: {
       parameters: {
@@ -3262,6 +3262,214 @@ export interface paths {
           };
           content: {
             "application/json": components["schemas"]["CoverageSnapshotLatestResponse"];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/readiness-snapshots": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * List readiness snapshots, newest first
+     * @description Returns `{ snapshots, total, limit, nextCursor }` ordered by `measuredAt` descending (default `limit=50`). Optional `?repo=` filters to one repo and `?since=` (ISO timestamp, else `400`) keeps only snapshots measured at or after it. Agent tokens only see their own account's rows; admin tokens are unrestricted and may narrow with `?accountId=`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400.
+     */
+    get: {
+      parameters: {
+        query?: {
+          /** @description Only snapshots for this repo. */
+          repo?: string;
+          /** @description ISO timestamp; only snapshots measured at or after it. */
+          since?: string;
+          /** @description Max records to return */
+          limit?: string;
+          /** @description Admin tokens only: narrow to one account. */
+          accountId?: string;
+          /** @description Opaque cursor from a previous response's `nextCursor`. Returns the next page of snapshots. A malformed cursor is a 400. */
+          cursor?: string;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Readiness snapshot history */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["ReadinessSnapshotListResponse"];
+          };
+        };
+        /** @description Bad request — `since` is not a valid ISO timestamp */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    put?: never;
+    /**
+     * Record (upsert) a readiness snapshot for a commit
+     * @description Records the agent-readiness score for one commit: `level` (integer 0-5), `passing`/`failing` counts, the per-check `checks` array (`{id, level 1-5, result pass|fail|n/a, owner}`) and `catalogueVersion`. The row is unique on (account, `repo`, `commitSha`): the first POST returns `201`, a repeat POST for the same commit replaces the measurements and returns `200`. `400` when `level` is not an integer 0-5, a count is negative, a `checks` entry is malformed, `commitSha` is empty, or `repo` is not `owner/repo`. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and may pass `accountId` (default `default`).
+     */
+    post: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody: {
+        content: {
+          "application/json": components["schemas"]["CreateReadinessSnapshotBody"];
+        };
+      };
+      responses: {
+        /** @description Existing snapshot for this commit, updated */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["ReadinessSnapshot"];
+          };
+        };
+        /** @description Created readiness snapshot */
+        201: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["ReadinessSnapshot"];
+          };
+        };
+        /** @description Bad request — missing/invalid fields, level, counts or checks */
+        400: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Forbidden — `repo` is not in the agent token's scope */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/readiness-snapshots/latest": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Latest readiness snapshot per repo
+     * @description Returns `{ snapshots }` with exactly one row per repo — the newest by `measuredAt` — across the repos visible to the caller. With `?repo=` it returns just that repo's newest snapshot (an empty array when none exists); an agent token asking for a repo outside its scope gets `403`. Agent tokens only see their own account's rows; admin tokens are unrestricted and may narrow with `?accountId=`.
+     */
+    get: {
+      parameters: {
+        query?: {
+          /** @description Only this repo's newest snapshot. An out-of-scope repo is 403 for agent tokens. */
+          repo?: string;
+          /** @description Admin tokens only: narrow to one account. */
+          accountId?: string;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Newest snapshot per repo */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["ReadinessSnapshotLatestResponse"];
+          };
+        };
+        /** @description Forbidden — `repo` is not in the agent token's scope */
+        403: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/readiness/summary": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Fleet agent-readiness summary
+     * @description Rolls up each repo's latest readiness snapshot: `percentAtOrAboveFloor` (Level 3+) and `repoCount`, `levelDistribution` (count per level 0-5), `repos` (latest level, failing checks with `owner` and server-computed `ownerRunning`, `scoredAt`, `stale`) and a 12-point weekly `trend` (oldest first; each week uses every repo's latest snapshot in that week). Repos whose latest snapshot is more than 7 days old are listed with `stale: true` and excluded from the percentage, `repoCount` and `levelDistribution`. `ownerRunning` is false when the owner system cron is disabled, missing, or not scoped to the repo; the `operator` owner is always true. Agent tokens see only repos in their scope and their own account; admin tokens see everything and may narrow with `?accountId=`.
+     */
+    get: {
+      parameters: {
+        query?: {
+          /** @description Admin tokens only: narrow to one account. */
+          accountId?: string;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Readiness summary */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["ReadinessSummaryResponse"];
           };
         };
       };
@@ -5024,7 +5232,7 @@ export interface components {
        */
       homeRepo: string | null;
       /** @description The session's planning documents. Agent tokens only see documents whose home repo or a target repo is in their scope. */
-      documents: components["schemas"]["PlanDocument"][];
+      documents: components["schemas"]["PlanDocumentView"][];
       /**
        * @example active
        * @enum {string}
@@ -5074,6 +5282,19 @@ export interface components {
       }[];
       /** @example false */
       archived: boolean;
+    };
+    PlanDocumentView: components["schemas"]["PlanDocument"] & {
+      /**
+       * @description Derived from the task store's PullRequest record for the document's `prUrl` (same account): `open`, `merged` or `closed`. `null` when there is no `prUrl`, it is not a GitHub PR URL, or no PullRequest record exists. Never calls GitHub.
+       * @example merged
+       * @enum {string|null}
+       */
+      prState: "open" | "merged" | "closed" | null;
+      /**
+       * @description Specs only (`null` for plans): `true` when a task references this spec through `specDocumentId`. Sessions whose tasks predate `specDocumentId` show unplanned specs.
+       * @example true
+       */
+      planned: boolean | null;
     };
     PlanDocument: {
       /** @example clxdoc1234567890 */
@@ -5207,7 +5428,7 @@ export interface components {
     };
     SessionPlanBody: {
       plan: components["schemas"]["SessionPlanDocument"];
-      /** @description Tasks to create, same shape and validation as POST /tasks/bulk (at most 500). Each is stamped with the session, `planDocumentId` and `originRef` (both the plan document id) and `originKind: document`; a task's own `session` must be absent or equal the slug. */
+      /** @description Tasks to create, same shape and validation as POST /tasks/bulk (at most 500). Each is stamped with the session, `planDocumentId` and `originRef` (both the plan document id) and `originKind: document`; a task's own `session` must be absent or equal the slug. A task that omits `owner` gets the session's owner. A task may carry `specNumber` (the number of a spec in `specs`; resolved to `specDocumentId` and not stored) instead of `specDocumentId`. */
       tasks: ({
         /** @example Implement feature X */
         title?: string;
@@ -5224,7 +5445,7 @@ export interface components {
         [key: string]: unknown;
       })[];
       /**
-       * @description Spec numbers in this session to mark planned (`plannedAt`). An unregistered number is a 400 and rolls back the whole write; an already-planned spec keeps its `plannedAt`.
+       * @description Spec numbers in this session to mark planned (`plannedAt`). An unregistered number, or a number no task references (via `specNumber` or `specDocumentId`), is a 400 and rolls back the whole write; an already-planned spec keeps its `plannedAt`.
        * @example [
        *       1,
        *       2
@@ -5232,10 +5453,15 @@ export interface components {
        */
       specs?: number[];
       /**
-       * @description Planning-lock identity. Defaults to the calling token's agent id (or 'admin'). A live lock held by anyone else is a 409.
+       * @description Planning-lock identity. Defaults to the calling token's agent id (or 'admin'). A live lock held by anyone else is a 409. When sent explicitly, the lock is released on success (no-op if free or expired) and left held on failure.
        * @example agent-1
        */
       holder?: string;
+      /** @description Close the initiative/idea/prd task this plan answers, in the same transaction: an open one becomes `done` with `source` = the plan path and `planDocumentId` set; an already-closed one only gets `planDocumentId` linked. A missing task, a `dev` task or a task outside an agent token's repo scope is left alone (never an error). */
+      closes?: {
+        /** @example ini-1 */
+        taskId: string;
+      } | null;
     };
     SessionPlanDocument: {
       /**
@@ -5301,11 +5527,14 @@ export interface components {
       state?: "draft" | "pr_open" | "merged" | "abandoned";
       /** @example null */
       commitSha?: string | null;
-      /** @example null */
+      /**
+       * @description Specs only: the initiative/idea/prd task this spec answers. When set, an open task is closed (`done`, `source` = the spec path) and gets `specDocumentId` linked; an already-closed one is only linked; a `dev` task or missing task is left alone.
+       * @example null
+       */
       originTaskId?: string | null;
     };
     PlanDocumentListResponse: {
-      documents: components["schemas"]["PlanDocument"][];
+      documents: components["schemas"]["PlanDocumentView"][];
       /** @example 1 */
       total: number;
     };
@@ -5570,6 +5799,185 @@ export interface components {
     CoverageSnapshotLatestResponse: {
       /** @description Exactly one snapshot per repo — the newest by `measuredAt` — ordered by repo. */
       snapshots: components["schemas"]["CoverageSnapshot"][];
+    };
+    ReadinessSnapshot: {
+      /** @example clxrdy1234567890 */
+      id: string;
+      /** @example default */
+      accountId: string;
+      /** @example org/repo */
+      repo: string;
+      /** @example 9fceb02d0ae598e95dc970b74767f19372d61af8 */
+      commitSha: string;
+      /**
+       * @description Readiness level 0-5 (0 = a Level 1 check fails).
+       * @example 3
+       */
+      level: number;
+      /** @example 17 */
+      passing: number;
+      /** @example 5 */
+      failing: number;
+      checks: components["schemas"]["ReadinessCheckResult"][];
+      /** @example 1 */
+      catalogueVersion: string;
+      /**
+       * Format: date-time
+       * @example 2026-11-28T06:00:00.000Z
+       */
+      measuredAt: string;
+      /**
+       * Format: date-time
+       * @example 2026-11-28T06:00:05.000Z
+       */
+      createdAt: string;
+    };
+    ReadinessCheckResult: {
+      /** @example readme-present */
+      id: string;
+      /** @example 1 */
+      level: number;
+      /**
+       * @example pass
+       * @enum {string}
+       */
+      result: "pass" | "fail" | "n/a";
+      /** @example docs-freshness */
+      owner: string;
+    };
+    CreateReadinessSnapshotBody: {
+      /**
+       * @description Repository in `owner/repo` form — anything else is 400.
+       * @example org/repo
+       */
+      repo: string;
+      /**
+       * @description Commit the repo was scored at. (accountId, repo, commitSha) is unique — a repeat POST updates the row.
+       * @example 9fceb02d0ae598e95dc970b74767f19372d61af8
+       */
+      commitSha: string;
+      /**
+       * @description Integer 0-5; anything else is 400.
+       * @example 3
+       */
+      level: number;
+      /**
+       * @description Count of passing checks; must be >= 0.
+       * @example 17
+       */
+      passing: number;
+      /**
+       * @description Count of failing checks; must be >= 0.
+       * @example 5
+       */
+      failing: number;
+      /** @description Per-check results. Each entry needs `id`, integer `level` 1-5, `result` (`pass` | `fail` | `n/a`) and `owner`; a malformed entry is 400. */
+      checks: components["schemas"]["ReadinessCheckResult"][];
+      /** @example 1 */
+      catalogueVersion: string;
+      /**
+       * @description ISO timestamp of the measurement. Defaults to the current time.
+       * @example 2026-11-28T06:00:00.000Z
+       */
+      measuredAt?: string;
+      /**
+       * @description Admin tokens only: the account to stamp the snapshot with (defaults to `default`). Ignored for agent tokens, which always write to their own account.
+       * @example default
+       */
+      accountId?: string;
+    };
+    ReadinessSnapshotListResponse: {
+      /** @description Snapshots ordered by `measuredAt` descending (newest first). */
+      snapshots: components["schemas"]["ReadinessSnapshot"][];
+      /** @example 1 */
+      total: number;
+      /** @example 50 */
+      limit: number;
+      /**
+       * @description Opaque cursor for the next page (pass as `?cursor=`); null on the last page.
+       * @example null
+       */
+      nextCursor: string | null;
+    };
+    ReadinessSnapshotLatestResponse: {
+      /** @description One snapshot per repo — the newest by `measuredAt` — ordered by repo. With `?repo=` it holds that repo's newest snapshot, or is empty when none exists. */
+      snapshots: components["schemas"]["ReadinessSnapshot"][];
+    };
+    ReadinessSummaryResponse: {
+      /**
+       * @description Percent (0-100, 1 decimal) of non-stale repos at Level 3+; null when there are none.
+       * @example 75
+       */
+      percentAtOrAboveFloor: number | null;
+      /**
+       * @description Non-stale repos counted in the percentage.
+       * @example 4
+       */
+      repoCount: number;
+      /** @example 0 */
+      staleCount: number;
+      /**
+       * @description Non-stale repo count per level, keys "0" to "5" always present.
+       * @example {
+       *       "0": 0,
+       *       "1": 1,
+       *       "2": 0,
+       *       "3": 2,
+       *       "4": 1,
+       *       "5": 0
+       *     }
+       */
+      levelDistribution: {
+        [key: string]: number;
+      };
+      repos: components["schemas"]["ReadinessSummaryRepo"][];
+      /** @description 12 weekly points, oldest first. */
+      trend: components["schemas"]["ReadinessSummaryTrendPoint"][];
+    };
+    ReadinessSummaryRepo: {
+      /** @example org/repo */
+      repo: string;
+      /** @example 3 */
+      level: number;
+      failingChecks: components["schemas"]["ReadinessSummaryFailingCheck"][];
+      /**
+       * Format: date-time
+       * @example 2026-11-28T06:00:00.000Z
+       */
+      scoredAt: string;
+      /** @description True when the latest snapshot is more than 7 days old; stale repos are excluded from the percentage, `repoCount` and `levelDistribution`. */
+      stale: boolean;
+    };
+    ReadinessSummaryFailingCheck: {
+      /** @example linter-configured */
+      id: string;
+      /** @example 1 */
+      level: number;
+      /** @example entropy-patrol */
+      owner: string;
+      /** @description False when the owning system cron is disabled, does not exist, or is not scoped to this repo. The `operator` owner is always true. */
+      ownerRunning: boolean;
+    };
+    ReadinessSummaryTrendPoint: {
+      /**
+       * Format: date-time
+       * @description Inclusive start of the 7-day bucket.
+       * @example 2026-11-21T12:00:00.000Z
+       */
+      weekStart: string;
+      /**
+       * Format: date-time
+       * @description Exclusive end of the 7-day bucket.
+       * @example 2026-11-28T12:00:00.000Z
+       */
+      weekEnd: string;
+      /**
+       * @description Share of repos at Level 3+ using each repo's latest snapshot in the week; null when no repo was scored that week.
+       * @example 66.7
+       */
+      percentAtOrAboveFloor: number | null;
+      /** @example 3 */
+      repoCount: number;
     };
     RepoCronRun: {
       /** @example clxrcr1234567890 */

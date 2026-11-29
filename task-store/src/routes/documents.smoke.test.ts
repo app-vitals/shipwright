@@ -30,6 +30,7 @@ interface Calls {
 
 function build() {
   const calls: Calls = { register: [], list: [], patch: [] };
+  let listDocuments: unknown[] = [];
   const documentService: DocumentServiceLike = {
     async register(input, accountId, scope) {
       calls.register.push([input, accountId, scope]);
@@ -40,7 +41,10 @@ function build() {
     },
     async list(filters, scope) {
       calls.list.push([filters, scope]);
-      return { documents: [], total: 0 };
+      return {
+        documents: listDocuments as never[],
+        total: listDocuments.length,
+      };
     },
     async patch(id, patch, scope) {
       calls.patch.push([id, patch, scope]);
@@ -64,7 +68,13 @@ function build() {
     documentService,
     scopeResolver,
   });
-  return { app, calls };
+  return {
+    app,
+    calls,
+    setListResult: (docs: unknown[]) => {
+      listDocuments = docs;
+    },
+  };
 }
 
 const auth = (t: string) => ({
@@ -96,6 +106,17 @@ describe("/documents routes (smoke)", () => {
     expect(res.status).toBe(200);
     expect(calls.register).toHaveLength(1);
     expect((calls.register[0]?.[0] as { prUrl: string })?.prUrl).toBe("u");
+  });
+
+  it("POST forwards originTaskId to the service", async () => {
+    const { app, calls } = build();
+    const res = await app.request("/documents", {
+      method: "POST",
+      headers: auth(ADMIN),
+      body: JSON.stringify({ ...BODY, originTaskId: "INI-1" }),
+    });
+    expect(res.status).toBe(200);
+    expect(calls.register[0]?.[0]).toMatchObject({ originTaskId: "INI-1" });
   });
 
   it("POST rejects an invalid kind with 400", async () => {
@@ -131,6 +152,23 @@ describe("/documents routes (smoke)", () => {
       owner: "a@x.com",
       planned: false,
     });
+  });
+
+  it("GET returns documents with derived prState and planned", async () => {
+    const { app, setListResult } = build();
+    setListResult([
+      { id: "d1", kind: "spec", prState: "merged", planned: true },
+      { id: "d2", kind: "plan", prState: null, planned: null },
+    ]);
+    const res = await app.request("/documents", { headers: auth(ADMIN) });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      documents: { id: string; prState: unknown; planned: unknown }[];
+    };
+    expect(body.documents.map((d) => [d.id, d.prState, d.planned])).toEqual([
+      ["d1", "merged", true],
+      ["d2", null, null],
+    ]);
   });
 
   it("GET with an unknown parameter is 400", async () => {

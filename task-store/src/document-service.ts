@@ -22,6 +22,10 @@
  */
 
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
+import {
+  type PlanDocumentView,
+  withDerivedFields,
+} from "./document-derived.ts";
 import { BadRequestError, ForbiddenError, NotFoundError } from "./errors.ts";
 import type {
   PlanDocument,
@@ -32,6 +36,7 @@ import type {
 } from "./index.ts";
 import type { OwnerType } from "./owner-types.ts";
 import { isBlankSession } from "./session-service.ts";
+import { closeOutTask } from "./task-close-out.ts";
 
 /** Caller scope. `repos: null` = unrestricted (admin); `accountId: null` = no account restriction. */
 export interface DocumentScope {
@@ -82,7 +87,7 @@ export interface DocumentListFilters {
  */
 export type DocumentTxClient = Pick<
   Prisma.TransactionClient,
-  "session" | "planDocument"
+  "session" | "planDocument" | "task"
 >;
 
 /** The subset of DocumentService the routes depend on. */
@@ -96,7 +101,7 @@ export interface DocumentServiceLike {
   list(
     filters: DocumentListFilters,
     scope: DocumentScope,
-  ): Promise<{ documents: PlanDocument[]; total: number }>;
+  ): Promise<{ documents: PlanDocumentView[]; total: number }>;
   patch(
     id: string,
     patch: PatchDocumentInput,
@@ -220,7 +225,7 @@ export class DocumentService implements DocumentServiceLike {
         data: { homeRepo: input.repo },
       });
 
-      return tx.planDocument.upsert({
+      const doc = await tx.planDocument.upsert({
         where: {
           accountId_session_kind_number: {
             accountId,
@@ -238,6 +243,21 @@ export class DocumentService implements DocumentServiceLike {
         } as never,
         update: mutable,
       });
+
+      // A spec written for an initiative/idea/prd task links and closes it
+      // (source = the spec path). Already-closed: link only; other: untouched.
+      if (input.kind === "spec" && input.originTaskId) {
+        await closeOutTask(tx, {
+          accountId,
+          taskId: input.originTaskId,
+          link: "specDocumentId",
+          documentId: doc.id,
+          documentPath: input.path,
+          scopeRepos: scope.repos,
+          now: new Date(),
+        });
+      }
+      return doc;
     };
     return tx ? write(tx) : this.prisma.$transaction(write);
   }
@@ -245,7 +265,7 @@ export class DocumentService implements DocumentServiceLike {
   async list(
     filters: DocumentListFilters = {},
     scope: DocumentScope = { repos: null, accountId: null },
-  ): Promise<{ documents: PlanDocument[]; total: number }> {
+  ): Promise<{ documents: PlanDocumentView[]; total: number }> {
     const and: object[] = [];
     if (scope.accountId !== null) and.push({ accountId: scope.accountId });
     if (scope.repos !== null) {
@@ -261,21 +281,24 @@ export class DocumentService implements DocumentServiceLike {
       and.push({ session: { equals: filters.session, mode: "insensitive" } });
     if (filters.kind !== undefined) and.push({ kind: filters.kind });
     if (filters.owner !== undefined) and.push({ owner: filters.owner });
-    if (filters.planned === false) {
-      // Unplanned = specs not yet consumed by a planning pass and not abandoned.
-      and.push({
-        kind: "spec",
-        plannedAt: null,
-        state: { not: "abandoned" },
-      });
-    } else if (filters.planned === true) {
-      and.push({ plannedAt: { not: null } });
-    }
+    // planned is derived from tasks (specDocumentId), never plannedAt — it
+    // is filtered in memory below, once the derived fields are known.
+    if (filters.planned !== undefined) and.push({ kind: "spec" });
     const where = and.length ? { AND: and } : {};
-    const documents = await this.prisma.planDocument.findMany({
+    const rows = await this.prisma.planDocument.findMany({
       where,
       orderBy: [{ session: "asc" }, { kind: "asc" }, { number: "asc" }],
     });
+    let documents = await withDerivedFields(this.prisma, rows);
+    if (filters.planned === false) {
+      // Unplanned = specs no task references and whose PR was not closed
+      // (a closed spec PR means the spec was abandoned).
+      documents = documents.filter(
+        (d) => d.planned === false && d.prState !== "closed",
+      );
+    } else if (filters.planned === true) {
+      documents = documents.filter((d) => d.planned === true);
+    }
     return { documents, total: documents.length };
   }
 
