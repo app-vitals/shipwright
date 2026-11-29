@@ -12,8 +12,8 @@ directly. Findings are never turned into direct PRs;
 they always become task-store tasks. Each row is routed **auto** (agents execute it),
 **review** (blocked until a human answers one question, then agents execute it) or **plan**
 (a human plans it first); see "Finding routing" and "System-cron contract" in
-[docs/task-store.md](../../../../docs/task-store.md). This skill never creates a `hitl: true`
-dev task.
+[docs/task-store.md](../../../../docs/task-store.md). This skill creates a `hitl: true` dev task
+only for the human-only branch-protection settings task (Step 5.2).
 
 This is the **Phase 5** replacement for the former GitHub-issue publish skill.
 
@@ -322,7 +322,7 @@ and `repo-slug` values detected in Step 3 — do not re-derive them:
   "kind": "<dev | prd — per the route in 5.2>",
   "status": "<pending | blocked — per the route in 5.2>",
   "blockedReason": "<review route only: needs-review: the specific question — omit otherwise>",
-  "hitl": <false for auto and review; true only for the plan route — see 5.2>,
+  "hitl": <false for auto and review; true for the plan route and the branch-protection settings task — see 5.2>,
   "dependencies": ["test-{predecessor-t-nnn}-{repo-slug}", "..."],
   "acceptanceCriteria": ["...", "Verification command `{verify}` passes"],
   "description": "<see 5.3>"
@@ -381,6 +381,14 @@ count-based backstop ever forces a route). The route sets `kind`, `status`, `blo
 | **auto** (default) | `kind: "dev"`, `status: "pending"`, `hitl: false`. Agents execute it. |
 | **review** | `kind: "dev"`, `status: "blocked"`, `blockedReason: "needs-review: <the specific question>"`, `hitl: false` — never `hitl: true`. A human answers (optionally editing the description) and calls `POST /tasks/{id}/unblock`; the task then enters `?ready=true` and agents execute it. |
 | **plan** | `kind: "prd"`, `status: "pending"`, `hitl: true`, description = a draft problem statement plus the row's findings. A human runs it through `/shipwright:prd` or `/shipwright:plan-session`. |
+| **human-only** (branch-protection settings task only) | `kind: "dev"`, `status: "pending"`, `hitl: true`, no coding, description has `## Human steps`. A human runs it via `/shipwright:hitl`. |
+
+**Human-only branch-protection settings task.** A row that changes branch protection settings
+(the paired task from `repo-config/SKILL.md`'s pairing rule, emitted only when a repo
+first sets up, or switches to, the required `CI` check; adding later jobs to `CI` emits none) is
+filed `hitl: true`, `status: "pending"`, never blocked: unblocking would hand it to an agent that may lack permission to read or change branch
+protection. The description contains no coding and a `## Human steps` section: (1) confirm `CI`
+passed, (2) change the required checks. It keeps its `depends_on` the task that adds `CI`.
 
 **Route to review** (the fix is a single task, but one question needs a human first) when any
 of these hold. Put the question in `blockedReason`:
@@ -392,9 +400,8 @@ of these hold. Put the question in `blockedReason`:
   provision it: question = "provision secret `{NAME}`, then unblock", and list the secret
   name(s) in the description (same procedure as `plan-session.md`'s Step 5.5 "CI workflow
   secret scan").
-- **(b) Branch protection changes** — the task modifies branch protection settings (the paired
-  branch-protection tasks from `repo-config/SKILL.md`'s pairing rule). It is a GitHub Settings
-  action: question = "confirm the required checks, then apply the branch protection change".
+- **(b) Reserved** — branch protection changes are not a review route; see the human-only
+  branch-protection settings task above.
 - **(c) M5 "delete (redundant)" audit tasks with an untested canonical owner** — the audit
   decision-row table flags the canonical owner (the test that supersedes the one being
   deleted) as untested or not yet landed. Question = "is the replacement in place and
@@ -421,8 +428,9 @@ of these hold. Put the question in `blockedReason`:
 layer/suffix convention, the fixture/mocking strategy already has precedent, no ambiguity).
 
 Rules (a)–(d) and the plan triggers are evaluated per row; if both a review and a plan trigger
-fire, plan wins. Credential rotation is not relevant here, so the only `hitl: true` this skill
-ever writes is the plan route's `kind: "prd"` task — never a dev task.
+fire, plan wins. Credential rotation is not relevant here, so the only `hitl: true` writes this skill
+makes are the plan route's `kind: "prd"` task and the human-only branch-protection settings
+task — never any other dev task.
 
 **Worked example.**
 
@@ -648,12 +656,13 @@ and writes nothing.
   remove a row from the Step 5 build list; a fuzzy title match is never, on its own, a reason
   to withhold a task from the bulk POST.
 - **No numeric/count backstop on routing** — the only paths to review are the explicit rules
-  in Step 5.2 (CI workflow secrets, branch protection, untested M5 deletion owner, no
+  in Step 5.2 (CI workflow secrets, untested M5 deletion owner, no
   precedent to mirror, and the Step 2 pre-filing carry-forward); the only paths to plan are
   the cross-boundary and audit-judgment triggers. No file-count, line-count, or
   milestone-number threshold ever forces a route on its own.
-- **Never `hitl: true` on a dev task** — review tasks are `blocked` with `needs-review:`, auto
-  tasks are `hitl: false`; the plan route's `kind: "prd"` task is the only `hitl: true` write.
+- **Never `hitl: true` on a dev task** other than the branch-protection settings task — review
+  tasks are `blocked` with `needs-review:`, auto tasks are `hitl: false`; the only `hitl: true`
+  writes are the plan route's `kind: "prd"` task and that human-only settings task.
 - **Repo-scoped task IDs** — every task ID carries the `{repo-slug}` suffix (Step 3) so
   the same `T-NNN` scanned in two different repos never collides.
 - **`test-readiness-plan.md` is not modified here** — a queued task only means a fix is

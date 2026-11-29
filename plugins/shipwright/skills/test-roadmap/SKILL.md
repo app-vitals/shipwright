@@ -280,7 +280,7 @@ Anything the audit couldn't determine without a human call. Common entries:
    hit a line-coverage target before merge). This sequencing rule — and the matching
    `test-fix/SKILL.md` anti-gaming check — exists to catch that ad-hoc row if and when one is
    added, not to reorder anything this walk generates on its own.
-6. **Apply the pairing rule** from `${CLAUDE_PLUGIN_ROOT}/skills/repo-config/SKILL.md`: every task that creates or modifies a CI workflow file MUST emit a paired branch-protection task that `depends_on` the workflow task. Without this, the audit ships as advisory rather than enforced. The pairing rule is non-negotiable; skipping it is the failure mode the user will catch and the plugin will be blamed for.
+6. **Apply the pairing rule** from `${CLAUDE_PLUGIN_ROOT}/skills/repo-config/SKILL.md`: emit a branch-protection settings task only when the repo first sets up, or switches to, the required `CI` check. Adding later jobs to `CI` emits none. The settings task is a human-only dev task: `hitl: true`, `status: pending`, no coding, with a `## Human steps` section (confirm `CI` passed, then change the required checks), and it `depends_on` the task that adds `CI`. Only work that needs the new rule depends on it. Without it the audit ships as advisory rather than enforced, so do not skip it when `CI` is first set up or switched to.
 
    **Note — the coverage-check pairing has a 3rd, auto-emitted stage.** The general
    2-stage pairing pattern above (workflow task → paired branch-protection task) has a

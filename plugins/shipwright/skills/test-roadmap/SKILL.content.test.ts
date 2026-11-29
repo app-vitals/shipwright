@@ -685,7 +685,9 @@ describe("SKILL.md — all-layer coverage in M1 naming and CI-split tasks", () =
     );
 
   it("requires runner exclusions not to change what the artifact measures", () => {
-    expect(m1()).toContain("never what the `shipwright-coverage` artifact measures");
+    expect(m1()).toContain(
+      "never what the `shipwright-coverage` artifact measures",
+    );
     expect(m1()).toContain("emits its own lcov report");
     expect(m1()).toContain("contains every layer");
   });
@@ -700,5 +702,26 @@ describe("SKILL.md — all-layer coverage in M1 naming and CI-split tasks", () =
 
   it("cites coverage-output.md rather than restating it", () => {
     expect(m1()).toContain("references/coverage-output.md");
+  });
+});
+
+describe("SKILL.md — step 6 emits the settings task as hitl only on CI setup/switch", () => {
+  let section: string;
+  beforeAll(() => {
+    const idx = content.indexOf("6. **Apply the pairing rule**");
+    section = content.slice(idx, content.indexOf("7. **Apply the E2E"));
+  });
+
+  it("emits it only when first setting up or switching to CI", () => {
+    expect(section).toMatch(/first sets up, or switches to/i);
+    expect(section).toMatch(
+      /adding (later )?jobs to `CI`[^\n]*(none|no settings)/i,
+    );
+  });
+
+  it("makes it hitl: true, pending, with ## Human steps and no coding", () => {
+    expect(section).toContain("`hitl: true`");
+    expect(section).toContain("## Human steps");
+    expect(section).toMatch(/no coding/i);
   });
 });

@@ -199,7 +199,7 @@ Patrol and system-cron fix skills route every finding one of three ways, so a hu
 | **review** (non-obvious fix) | `kind: dev`, created `status: blocked` with `blockedReason` starting `needs-review:` and holding the specific question for the human. Never `hitl: true` | A human answers, optionally edits the description, and calls `POST /tasks/{id}/unblock`; the task then enters `?ready=true` and agents execute it |
 | **plan** (bigger than one task) | `kind: prd`, `hitl: true`, description = draft problem statement plus the findings | A human runs it through `/shipwright:prd` or `/shipwright:plan-session`, which produces agent-executable tasks. The autonomous plan phase skips it because it is `hitl: true` |
 
-**Human-only exception.** Credential rotation or revocation findings (security-fix) keep `hitl: true` and go to `/shipwright:hitl`, because no agent can rotate a credential. This is the only use of `hitl: true` on a dev finding.
+**Human-only exceptions.** Two dev tasks keep `hitl: true` and go to `/shipwright:hitl`: credential rotation or revocation findings (security-fix), because no agent can rotate a credential; and the branch-protection settings task (test-fix), filed `status: pending` with a `## Human steps` section and no coding, because an agent may lack permission to read or change branch protection. The settings task is emitted only when a repo first sets up, or switches to, the required `CI` check. These are the only uses of `hitl: true` on a dev finding.
 
 A review task is created directly in `blocked` (see "Create-as-blocked" above), so it is never briefly ready.
 
@@ -211,7 +211,7 @@ Every system cron (docs-freshness, test-readiness, entropy, environments, securi
 2. **Scan then queue.** One task runs the scan step, then the queue-tasks step.
 3. **One run record.** Every run appends one `RepoCronRun` with outcome, commit and metrics. All numbers live there.
 4. **Detail placement.** Human-readable detail goes to one concise repo doc per cron, through a PR, only on material change, with no count tables. Machine state goes to the run's `machineState`, never a repo file. Security and error detail stays out of the repo entirely.
-5. **Routed findings.** Every queued finding is routed auto / review / plan (see "Finding routing"). `hitl: true` is used only for credential rotation.
+5. **Routed findings.** Every queued finding is routed auto / review / plan (see "Finding routing"). `hitl: true` is used only for credential rotation and the branch-protection settings task.
 6. **No local state.** No agent-local `state/` files after the one-time import.
 7. **Seeded disabled.** Operators enable and scope the cron on the admin system-crons page.
 

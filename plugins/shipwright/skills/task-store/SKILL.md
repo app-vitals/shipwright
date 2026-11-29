@@ -222,7 +222,7 @@ Fix skills create follow-on tasks one of three ways. Full contract: [docs/task-s
 | **review** | `kind: "dev"`, `status: "blocked"`, `blockedReason: "needs-review: <the specific question>"`, never `hitl: true`. A human unblocks it with `POST /tasks/{id}/unblock`, then agents execute it. |
 | **plan** | `kind: "prd"`, `hitl: true`, description = draft problem statement plus the findings. A human runs it through `/shipwright:prd` or `/shipwright:plan-session`. |
 
-Credential rotation/revocation is the human-only exception and keeps `hitl: true` (run via `/shipwright:hitl`). Every routed task carries `originKind: "cron"`, `originRef` = the system-cron id, and `repo`; the run's metrics count auto/review/plan separately.
+Human-only dev tasks are the exception and keep `hitl: true` (run via `/shipwright:hitl`): credential rotation/revocation (security-fix) and the branch-protection settings task (test-fix, `status: pending`, `## Human steps`, no coding). Other routes never use it on a dev task. Every routed task carries `originKind: "cron"`, `originRef` = the system-cron id, and `repo`; the run's metrics count auto/review/plan separately.
 
 ---
 

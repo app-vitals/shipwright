@@ -65,7 +65,9 @@ describe("SKILL.md — existing 2-stage pairing table stays intact", () => {
     expect(content).toContain(
       "| Workflow task | Paired branch-protection task |",
     );
-    expect(content).toContain("Create / update `test.yml` with test jobs");
+    expect(content).toContain(
+      "Create / update `test.yml` that first sets up, or switches to, the required `CI` check",
+    );
     expect(content).toContain("Add canary workflow");
     expect(content).toContain("Add deploy workflow");
   });
@@ -206,7 +208,9 @@ describe("repo-config — CI publishes shipwright-coverage lifecycle step", () =
 
 describe("repo-config — one required check named CI", () => {
   it("recommends a single required check named `CI`", () => {
-    expect(content).toMatch(/Required status checks\*\* — a single check named `CI`/);
+    expect(content).toMatch(
+      /Required status checks\*\* — a single check named `CI`/,
+    );
     expect(content).toContain("One required check: `CI`");
     expect(content).toMatch(/Later test jobs join `CI`/);
   });
@@ -227,7 +231,9 @@ describe("repo-config — one required check named CI", () => {
   });
 
   it("includes a YAML example with a CI job that always runs and needs the other jobs", () => {
-    expect(content).toMatch(/\n {2}CI:\n {4}needs: \[changes, test, coverage\]\n {4}if: always\(\)/);
+    expect(content).toMatch(
+      /\n {2}CI:\n {4}needs: \[changes, test, coverage\]\n {4}if: always\(\)/,
+    );
   });
 
   it("warns never to require a workflow that may not start", () => {
@@ -247,7 +253,42 @@ describe("repo-config — one required check named CI", () => {
   });
 
   it("keeps advice against conversation resolution and up-to-date branches", () => {
-    expect(content).toMatch(/Require conversation resolution before merging\*\* — \*\*no/);
-    expect(content).toMatch(/Require branches to be up to date before merging\*\* — \*\*no/);
+    expect(content).toMatch(
+      /Require conversation resolution before merging\*\* — \*\*no/,
+    );
+    expect(content).toMatch(
+      /Require branches to be up to date before merging\*\* — \*\*no/,
+    );
+  });
+});
+
+describe("SKILL.md — pairing rule files the settings task as hitl", () => {
+  let section: string;
+  beforeAll(() => {
+    const idx = content.indexOf("## The pairing rule (Phase 4 — test-roadmap)");
+    const end = content.indexOf(
+      "## Coverage-check pairing (3-stage lifecycle)",
+    );
+    section = content.slice(idx, end);
+  });
+
+  it("emits a settings task only when first setting up or switching to CI", () => {
+    expect(section).toMatch(/first sets up, or switches to/i);
+    expect(section).toMatch(
+      /adding (later )?jobs to `CI`[^\n]*(none|no settings)/i,
+    );
+  });
+
+  it("makes the settings task hitl: true, pending, no coding, with ## Human steps", () => {
+    expect(section).toContain("`hitl: true`");
+    expect(section).toContain("`status: pending`");
+    expect(section).toContain("## Human steps");
+    expect(section).toMatch(/no coding/i);
+    expect(section).toMatch(/confirm `CI` passed/i);
+  });
+
+  it("depends on the CI task and only the work that needs the rule depends on it", () => {
+    expect(section).toMatch(/`depends_on` the task that adds `CI`/);
+    expect(section).toMatch(/only work that needs the new rule/i);
   });
 });
