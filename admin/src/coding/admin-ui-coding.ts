@@ -58,7 +58,6 @@ import { registerSessionFollowRoutes } from "./admin-ui-session-follow.ts";
 import { registerSessionSettingsRoutes } from "./admin-ui-sessions.ts";
 import {
   registerSessionsListRoutes,
-  resolveVisibilityScope,
   type Session,
 } from "./admin-ui-sessions-list.ts";
 import {
@@ -112,15 +111,18 @@ import {
   type SessionForVisibility,
 } from "./session-scope.ts";
 import type { ShipwrightLoopJobService } from "./shipwright-loop-jobs.ts";
-import { withTaskScope } from "./task-store-fetchers.ts";
+import {
+  type RoleViewScope,
+  resolveRoleViewScope,
+  viewScopeQuery,
+  withRepos,
+} from "./view-scope.ts";
 import { fetchRecentVerificationChecks } from "./verification-checks.ts";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
-/** TaskStoreViewScope plus the MPV-1.2 `member` kind (Tasks and PRs read routes only). */
-type TaskReadViewScope =
-  | TaskStoreViewScope
-  | { kind: "member"; agentIds: string[]; repos: string[] };
+/** Role-scoped read view (ACM-7.8): all / account (owner) / member (repos) / none. */
+type TaskReadViewScope = RoleViewScope;
 
 /** The task-store fetchers (task-store-fetchers.ts); each is optional. */
 export interface CodingTaskStoreFetchers extends SystemCronsFetchers {
@@ -679,40 +681,37 @@ export function createCodingAdminUIApp(
   // ─── Task-store view scoping (SSP-6.8) ─────────────────────────────────────
 
   /**
-   * Who may read the Tasks/PRs/Sessions views, and over which account:
-   * platform admins see every account (no filter), an account user (flag
-   * on) exactly their own, anyone else nothing (Tasks/PRs stay admin-only).
-   */
-  async function resolveTaskStoreView(
-    isAdmin: boolean,
-    userEmail: string,
-  ): Promise<TaskStoreViewScope> {
-    if (isAdmin) return { kind: "all" };
-    return taskStoreViewScope(await callerScopeResolver(userEmail, false));
-  }
-
-  /**
-   * MPV-1.2: like resolveTaskStoreView, but a non-admin, non-account caller
-   * with at least one agent membership resolves to a `member` scope (their
-   * agents + those agents' repos, same as the sessions list). Zero memberships
-   * stays `none`. Only the Tasks list/detail read routes use this; every other
-   * route keeps resolveTaskStoreView, so members stay out of PRs, sessions and
-   * the task mutation routes.
+   * ACM-7.8: how the caller may read the Tasks/PRs/Sessions/Queue views —
+   * admin sees all, an owner their account, a member only the repos of their
+   * agents (resolveMemberRepoScope, ACM-7.5); a failed lookup fails closed.
    */
   async function resolveTaskReadView(
     isAdmin: boolean,
     userEmail: string,
   ): Promise<TaskReadViewScope> {
-    const view = await resolveTaskStoreView(isAdmin, userEmail);
-    if (view.kind !== "none") return view;
-    const scope = await resolveVisibilityScope(
-      isAdmin,
-      userEmail,
+    return resolveRoleViewScope(isAdmin, userEmail, {
       callerScopeResolver,
-      agentService,
-    );
-    if (scope.agentIds === "all" || scope.agentIds.length === 0) return view;
-    return { kind: "member", agentIds: scope.agentIds, repos: scope.repos };
+      listAgentRepos: async (ids) =>
+        (await agentService.listByIds(ids)).map((a) => a.repos ?? []),
+    });
+  }
+
+  /**
+   * The mutation routes' scope: like resolveTaskReadView, but a member never
+   * mutates (members stay read-only).
+   */
+  async function resolveTaskStoreView(
+    isAdmin: boolean,
+    userEmail: string,
+  ): Promise<TaskStoreViewScope> {
+    const view = await resolveTaskReadView(isAdmin, userEmail);
+    return view.kind === "member" ? { kind: "none" } : view;
+  }
+
+  /** The task-store fetchers narrowed to a read view's account / repo set. */
+  function storeForView(view: TaskReadViewScope) {
+    const q = viewScopeQuery(view);
+    return scopedTaskStore(q.accountId, q.repos);
   }
 
   /**
@@ -721,16 +720,13 @@ export function createCodingAdminUIApp(
    * undefined. Each route reads through these, so every task-store call it
    * makes, including PR/task joins and suggestion lookups, stays in scope.
    */
-  function scopedTaskStore(
-    accountId: string | undefined,
-    memberScope?: { agentIds: string[]; repos: string[] },
-  ) {
+  function scopedTaskStore(accountId: string | undefined, repos?: string[]) {
     return {
       fetchTasks:
         fetchTaskStoreTasks &&
         ((params: URLSearchParams) =>
           fetchTaskStoreTasks(
-            memberScope ? withTaskScope(params, memberScope) : params,
+            repos ? withRepos(params, repos) : params,
             accountId,
           )),
       fetchTask:
@@ -748,7 +744,11 @@ export function createCodingAdminUIApp(
         fetchDistinctTaskValues && (() => fetchDistinctTaskValues(accountId)),
       fetchPrs:
         fetchTaskStorePrs &&
-        ((params: URLSearchParams) => fetchTaskStorePrs(params, accountId)),
+        ((params: URLSearchParams) =>
+          fetchTaskStorePrs(
+            repos ? withRepos(params, repos) : params,
+            accountId,
+          )),
       fetchPrById:
         fetchTaskStorePrById &&
         ((id: string) => fetchTaskStorePrById(id, accountId)),
@@ -776,10 +776,7 @@ export function createCodingAdminUIApp(
     const scopeView = await resolveTaskReadView(c.var.isAdmin, c.var.userEmail);
     if (scopeView.kind === "none")
       return new Response("Forbidden", { status: 403 });
-    const ts = scopedTaskStore(
-      scopeView.kind === "account" ? scopeView.accountId : undefined,
-      scopeView.kind === "member" ? scopeView : undefined,
-    );
+    const ts = storeForView(scopeView);
     // AXR-1.3: the board is the default layout; ?view=table opts back into
     // the pre-redesign dense table (any other/absent value falls back to
     // the board, matching AC1's "defaults to board" requirement).
@@ -1049,9 +1046,7 @@ export function createCodingAdminUIApp(
   app.get("/admin/tasks/:id", requireAuth, async (c) => {
     const view = await resolveTaskReadView(c.var.isAdmin, c.var.userEmail);
     if (view.kind === "none") return new Response("Forbidden", { status: 403 });
-    const ts = scopedTaskStore(
-      view.kind === "account" ? view.accountId : undefined,
-    );
+    const ts = storeForView(view);
     const taskId = c.req.param("id");
     const backHref = resolveTaskDetailBackHref(c.req.query("from"));
     if (!ts.fetchTask)
@@ -1069,8 +1064,7 @@ export function createCodingAdminUIApp(
     // their scope, so existence isn't leaked.
     if (
       view.kind === "member" &&
-      (!task ||
-        !isTaskVisible(task, { agentIds: view.agentIds, repos: view.repos }))
+      (!task || !isTaskVisible(task, { agentIds: [], repos: view.repos }))
     )
       return NOT_FOUND();
     if (!task) return c.redirect("/admin/tasks?error=task_not_found", 302);
@@ -1317,13 +1311,11 @@ export function createCodingAdminUIApp(
     // SSP-6.8: an account user is pinned to their own account (a supplied
     // ?accountId= is ignored); a platform admin may address another
     // account's same-slug session via ?accountId= (the list links carry it).
-    const view = await resolveTaskStoreView(c.var.isAdmin, c.var.userEmail);
+    const view = await resolveTaskReadView(c.var.isAdmin, c.var.userEmail);
     const accountId =
-      view.kind === "account"
-        ? view.accountId
-        : view.kind === "all"
-          ? c.req.query("accountId") || undefined
-          : undefined;
+      view.kind === "account" || view.kind === "member"
+        ? viewScopeQuery(view).accountId
+        : c.req.query("accountId") || undefined;
     const ts = scopedTaskStore(accountId);
     const fetchTasks = ts.fetchTasks;
 
@@ -1332,6 +1324,10 @@ export function createCodingAdminUIApp(
 
     if (!fetchTasks) {
       degraded = true;
+    } else if (view.kind === "none") {
+      // ACM-7.8: no agents (or a failed scope lookup) sees nothing — 404, so
+      // a session's existence isn't leaked. Never reads the task store.
+      return new Response("Not Found", { status: 404 });
     } else {
       const params = new URLSearchParams();
       params.set("session", sessionId);
@@ -1352,36 +1348,34 @@ export function createCodingAdminUIApp(
     // never breaks the page, it just means no task classifies that way.
     const prsByTaskId = await joinPrsByTaskId(tasks, ts.fetchPrs);
 
-    // SESH-4.2: replaces the old flat `if (!isAdmin) 403` gate with a
-    // session-scope.ts-based visibility check — an admin always sees the
-    // page; a member sees it only when one of the session's own tasks is
-    // assigned/claimed by one of their agents, or is in one of those
-    // agents' repos. Derived from the tasks already fetched above (no
-    // second fetch), using deriveSessionVisibilityFromTasks() so the
-    // agentIds precedence (`claimedBy ?? assignee`) matches the task-store
-    // rollup the list page's check consumes. A session outside the caller's
-    // scope 404s rather than 403s, so its existence isn't leaked to callers
-    // who can't see it.
-    //
-    // Skipped entirely in degraded mode: `tasks` is empty because the task
-    // store is unreachable, so the derived scope would be empty and every
-    // member would be 404'd on sessions they legitimately own. Like every
-    // other degraded-mode route here, render 200 with the "unavailable"
-    // banner instead — the degraded page carries no session data beyond the
-    // slug the caller already supplied, so nothing is leaked.
-    if (!degraded) {
-      const scope = await resolveVisibilityScope(
-        c.var.isAdmin,
-        c.var.userEmail,
-        callerScopeResolver,
-        agentService,
-      );
-      if (scope.agentIds !== "all") {
-        const derived: SessionForVisibility =
-          deriveSessionVisibilityFromTasks(tasks);
-        if (!isSessionVisible(derived, scope)) {
-          return new Response("Not Found", { status: 404 });
-        }
+    // SESH-4.2 / ACM-7.8: an admin sees the page; an owner sees their
+    // account's sessions (the fetch is account-pinned); a member sees only
+    // the session's tasks that sit in their agents' repos, and a session with
+    // none is a 404 (the same as a missing one, so its existence isn't
+    // leaked). Skipped in degraded mode: `tasks` is empty because the task
+    // store is unreachable, and the degraded page carries no session data.
+    if (!degraded && view.kind === "member") {
+      const derived = deriveSessionVisibilityFromTasks(tasks);
+      if (
+        !isSessionVisible(derived, {
+          agentIds: view.agentIds,
+          repos: view.repos,
+          repoOnly: true,
+        })
+      ) {
+        return new Response("Not Found", { status: 404 });
+      }
+    } else if (!degraded && view.kind === "account") {
+      const derived: SessionForVisibility =
+        deriveSessionVisibilityFromTasks(tasks);
+      if (
+        !isSessionVisible(derived, {
+          agentIds: view.agentIds,
+          repos: [],
+          accountId: view.accountId,
+        })
+      ) {
+        return new Response("Not Found", { status: 404 });
       }
     }
 
@@ -1392,6 +1386,12 @@ export function createCodingAdminUIApp(
       try {
         sessionInfo =
           (await fetchTaskStoreSession(sessionId, accountId)) ?? undefined;
+        if (sessionInfo?.repos && view.kind === "member") {
+          sessionInfo = {
+            ...sessionInfo,
+            repos: sessionInfo.repos.filter((r) => view.repos.includes(r)),
+          };
+        }
       } catch {
         sessionInfo = undefined;
       }
@@ -1509,9 +1509,7 @@ export function createCodingAdminUIApp(
   app.get("/admin/prs", requireAuth, async (c) => {
     const view = await resolveTaskReadView(c.var.isAdmin, c.var.userEmail);
     if (view.kind === "none") return new Response("Forbidden", { status: 403 });
-    const ts = scopedTaskStore(
-      view.kind === "account" ? view.accountId : undefined,
-    );
+    const ts = storeForView(view);
     // MPV-1.3: a member's PR list is limited to their agents' repos — the
     // user's own repo filter is intersected with that scope (never widened).
     const requestedRepos = c.req.queries("repo");
@@ -1715,9 +1713,7 @@ export function createCodingAdminUIApp(
   app.get("/admin/prs/:id", requireAuth, async (c) => {
     const view = await resolveTaskReadView(c.var.isAdmin, c.var.userEmail);
     if (view.kind === "none") return new Response("Forbidden", { status: 403 });
-    const ts = scopedTaskStore(
-      view.kind === "account" ? view.accountId : undefined,
-    );
+    const ts = storeForView(view);
     if (!ts.fetchPrById) return c.redirect("/admin/prs", 302);
     const prId = c.req.param("id");
     let pr: PrListItem | null = null;
@@ -1732,7 +1728,7 @@ export function createCodingAdminUIApp(
     // their agents' repos, so existence isn't leaked.
     if (
       view.kind === "member" &&
-      (!pr || !isPrVisible(pr, { agentIds: view.agentIds, repos: view.repos }))
+      (!pr || !isPrVisible(pr, { agentIds: [], repos: view.repos }))
     )
       return NOT_FOUND();
     if (!pr) return c.redirect("/admin/prs", 302);

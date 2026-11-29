@@ -22,6 +22,37 @@ import { createTaskStoreFetchers } from "./task-store-fetchers.ts";
 
 // ─── Session detail page (ASV-1.1) ──────────────────────────────────────────
 
+/** Agent service whose AGENT_ID owns the fixtures' repo (ACM-7.8 repo scope). */
+function repoAgentService() {
+  return {
+    listAll: async () => [],
+    listByIds: async () => [
+      {
+        id: AGENT_ID,
+        name: "Test Agent",
+        slackId: null,
+        selfHosted: false,
+        specialty: "coding",
+        createdAt: new Date("2024-01-01"),
+        updatedAt: new Date("2024-01-01"),
+        repos: ["example-org/example-repo"],
+      },
+    ],
+    searchByName: async () => [],
+    listOptions: async () => [],
+    create: async () => {
+      throw new Error("not used");
+    },
+    delete: async () => {},
+    getDetail: async () => {
+      throw new Error("not used");
+    },
+    updateFields: async () => {
+      throw new Error("not used");
+    },
+  };
+}
+
 describe("admin UI — session detail page", () => {
   let cookie: string;
 
@@ -509,6 +540,7 @@ describe("admin UI — session detail page", () => {
           remove: async () => {},
           listByAgentId: async () => [],
         },
+        agentService: repoAgentService(),
         fetchTaskStoreTasks: async () => ({
           tasks: mockTasks,
           total: mockTasks.length,
@@ -583,6 +615,7 @@ describe("admin UI — session detail page", () => {
             remove: async () => {},
             listByAgentId: async () => [],
           },
+          agentService: repoAgentService(),
           fetchTaskStoreTasks: async () => ({
             tasks: mockTasks,
             total: mockTasks.length,
@@ -861,6 +894,24 @@ describe("admin UI — session detail page", () => {
       );
       const app = createCodingTestApp(
         makeCodingMockDeps({
+          agentMemberService: {
+            listByEmail: async () => [
+              {
+                id: "m1",
+                agentId: AGENT_ID,
+                email: MEMBER_EMAIL,
+                memberId: null,
+                createdAt: new Date("2024-01-01"),
+              },
+            ],
+            exists: async () => false,
+            add: async () => {
+              throw new Error("not used");
+            },
+            remove: async () => {},
+            listByAgentId: async () => [],
+          },
+          agentService: repoAgentService(),
           fetchTaskStoreTasks: async () => {
             throw new Error("task store down");
           },
