@@ -62,7 +62,7 @@ system may require a hosted external service.
 | Dependency | Local substitute | Setup file |
 |---|---|---|
 | Postgres (task-store; admin via `@app-vitals/agent-admin`'s schema, one DB per service via Prisma) | Real DB per test run. CI: native GitHub Actions `services: postgres` container (already the convention — `postgres:18`, see `.github/workflows/ci.yml`), schema synced with `prisma migrate deploy` per workspace. Local dev: testcontainers-managed Postgres 18 — **deferred / not implemented**; today's local-dev flow remains `task db:provision` against a developer-run Postgres (or `task store:local`), and `testcontainers` is not yet a dependency anywhere in the repo. Integration tests hit the DB only through each service's typed Prisma-service-layer interface (`task-service.ts`, `pull-request-service.ts`, `session-service.ts`, `system-cron-service.ts`, `repo-cron-run-service.ts`, `patrol-finding-service.ts`, `readiness-snapshot-service.ts`, etc.); unit tests mock that interface, never the ORM/SQL layer directly. | `docker/docker-compose.test.yml` (local-dev convenience only, **not yet created**; CI needs no compose file) |
-| GitHub REST/GraphQL API (`gh` shellouts in `agent/src/coding/check-*.ts`, `plugins/shipwright/scripts/check-helpers.ts`, `readiness-api-detectors.ts`, `task-store/src/github-plan-client.ts`) | Recorded fixture doubles (hand-authored JSON) against the typed client interface; `gh` CLI shellouts get an injected-exec double (interface + fake), mirroring the pattern in `scripts/minikube.ts` and `scripts/agent-workspace-pull.ts`. | `task-store/src/fixtures/plan-reconciler-github.json`, `plugins/shipwright/scripts/` injected-client fakes |
+| GitHub REST/GraphQL API (`gh` shellouts in `agent/src/coding/check-*.ts`, `plugins/shipwright/scripts/check-helpers.ts`, `readiness-api-detectors.ts`) | Recorded fixture doubles (hand-authored JSON) against the typed client interface; `gh` CLI shellouts get an injected-exec double (interface + fake), mirroring the pattern in `scripts/minikube.ts` and `scripts/agent-workspace-pull.ts`. | `plugins/shipwright/scripts/` injected-client fakes |
 | Internal HTTP services (`metrics` → task-store/accounts/admin-metrics clients; `admin` coding extension → task-store provisioning/fetchers; `mcp-server` → task-store; `plugins/shipwright/scripts/cron-run-recorder.ts` → task-store) | Recorded fixture doubles by default, against each client's typed interface. In-process Hono app-factory boot (two services in one test process) only for the rare test where a real multi-service round-trip is worth the setup cost. | `metrics/src/fixtures/`, `admin/src/coding/fixtures/` (task-store provisioning), `mcp-server/src/fixtures/` (MCP tool-caller) |
 | Sentry (`plugins/shipwright/scripts/error-patrol/repo-filter.ts` — unresolved-issue fetch for `error-scan`) | Injected Sentry client with recorded issue payloads; no live network in tests. | `plugins/shipwright/scripts/error-patrol/` fixtures |
 | Agent platform image (`ghcr.io/app-vitals/agent` base; `agent/Dockerfile`) | A real local `docker build` of `agent/Dockerfile`, then contract smoke tests against the built image, opt-in via `SHIPWRIGHT_CONTRACT_BASE_IMAGE` (Docker is the substitute — there is no cheaper faithful double for "does the image boot as uid 1000 and register the marketplace"). | `agent/src/contract/*.smoke.test.ts` |
@@ -140,7 +140,6 @@ suite-wall-time deploy-gate budget.
 - **Eventual consistency:** this repo has several async/background paths that seeded state may
   need to wait on — `task-store/src/webhook-dispatcher.ts` (outbound `task.write` events),
   `task-store/src/stale-claim-reaper.ts` and `session-retention-reaper.ts` (periodic sweeps),
-  `task-store/src/plan-document-reconciler.ts` (nightly reconcile),
   `admin/src/coding/session-alert-sweeper.ts` (push-notification sweep),
   `admin/src/coding/system-cron-scheduler.ts` (scheduler pass with catch-up), and the
   `shipwright-loop` cron dispatch cycle itself. Any test asserting on state produced by one of
@@ -412,7 +411,7 @@ Per the flat, repo-agnostic `repo-config` recommendation (this repo is on, or mo
 - **Recorded-fixture recording credentials** (used only when re-recording fixtures, never in
   normal CI runs — see the deferred recorded-fixture maintenance loop below): one per external
   integration named in the Local execution architecture table — e.g. a scoped GitHub PAT/App
-  credential (plan-reconciler and `check-*.ts` recordings) and a read-only Sentry token for
+  credential (`check-*.ts` recordings) and a read-only Sentry token for
   `error-patrol` recordings. Scope these to a dedicated
   `recorded-fixture-refresh` GitHub Environment, not shared with the CI integration-test run.
 - **Test Postgres credentials** — already plain workflow env vars in `ci.yml`
