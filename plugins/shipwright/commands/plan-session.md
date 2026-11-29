@@ -900,7 +900,7 @@ The response is `{"planDocumentId": "...", "inserted": N}`; keep `planDocumentId
 
 **Step 6c — Persist the docs to the repo (additive — never blocks the plan):**
 
-Every task's `source` points at `planning/{session}/PLAN.md`, but that file only exists in *this* checkout — and many repos gitignore `planning/`. Open (or update) the docs PR with the shared script and let it record the PR URL on the documents. Run it once Step 6b succeeded; it never fails the command:
+Every task's `source` points at `planning/{session}/PLAN.md`, but that file only exists in *this* checkout — and a later pass may run on another machine. Open (or update) the docs PR with the shared script and let it record the PR URL on the documents. Run it once Step 6b succeeded; it never fails the command:
 
 ```bash
 bun "${CLAUDE_PLUGIN_ROOT}/scripts/open-docs-pr.ts" --session "{session}" \
@@ -909,7 +909,7 @@ bun "${CLAUDE_PLUGIN_ROOT}/scripts/open-docs-pr.ts" --session "{session}" \
   --doc "plan:1:$PLAN_DOC_ID" --doc "spec:{N}:{spec doc id}"   # one --doc per spec this pass planned
 ```
 
-The script uses a throwaway worktree around the session's `PLAN.md`, `PRODUCT-SPEC.md` and `SPEC-*.md`, force-adds them (`planning/` is commonly gitignored), runs the secret-pattern scrub, reuses the open `docs/plan-{session}` PR or opens `docs/plan-{session}` / `docs/plan-{session}-{n}`, labels it `shipwright`, PATCHes `prUrl` on every `--doc` (also when it reused an open PR) and prints the PR URL (empty when none). A repo's own stricter hygiene (banned-string scan, CLAUDE.md rules) still applies before you run it. Warnings go to stderr; on any failure print `⚠ Plan PR not opened — {reason}` and continue. Spec document ids come from the Step 0.1 read (or the id returned when Step 1 registered an autonomous spec).
+The script uses a throwaway worktree around the session's `PLAN.md`, `PRODUCT-SPEC.md` and `SPEC-*.md`, stages them with plain `git add` of the specific files (never `-A`), runs the secret-pattern scrub, reuses the open `docs/plan-{session}` PR or opens `docs/plan-{session}` / `docs/plan-{session}-{n}`, labels it `shipwright`, PATCHes `prUrl` on every `--doc` (also when it reused an open PR) and prints the PR URL (empty when none). A repo's own stricter hygiene (banned-string scan, CLAUDE.md rules) still applies before you run it. Warnings go to stderr; on any failure print `⚠ Plan PR not opened — {reason}` and continue. Spec document ids come from the Step 0.1 read (or the id returned when Step 1 registered an autonomous spec).
 
 When a PR URL was printed, surface it in the confirmation as `Plan PR: {url}`; otherwise omit that line.
 

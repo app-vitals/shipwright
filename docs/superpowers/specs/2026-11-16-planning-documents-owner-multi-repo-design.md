@@ -71,8 +71,7 @@ the description body (follow-up)".
   docs or planning files.
 - **Plugin stays repo-agnostic.** Nothing may assume this repo's layout beyond the
   `planning/{session}/` convention the commands already use.
-- **`planning/` is commonly gitignored** (it is here). Commands keep staging the specific
-  files with `git add -f`; they never edit a repo's `.gitignore`.
+- Commands stage the specific planning files with plain `git add` (never `-A`).
 - **Autonomous dispatch form is fixed for now.** `loop-orchestrator.ts` dispatches
   `/shipwright:plan-session {repo} {session} --autonomous {task-id}`. That form must keep
   working unchanged.
@@ -407,7 +406,7 @@ deploy): warn once, skip registration and linking, and continue with today's beh
 
 - Owner is an email; default is the git email; autonomous runs never block on a missing
   owner.
-- `planning/` stays gitignored where it is; commands keep force-adding their own files.
+- Commands stage their own planning files with plain `git add`.
 - Legacy `PRODUCT-SPEC.md` counts as spec 1 and is never renamed.
 - `/prd` opens the docs PR itself; later commits reuse it while it is open.
 - Adding to a session continues the milestone number under the same prefix.

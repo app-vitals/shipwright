@@ -9,9 +9,6 @@
 # --- Private staged learnings + build-time export specifics (internal) ---
 CLAUDE.local.md
 
-# --- Internal planning artifacts — build-time only, not for the public repo ---
-planning/
-
 # --- Local JSON task-store state (only written if the github backend isn't active) ---
 # Use state/* (not state/) so per-file negations below can take effect.
 state/*
