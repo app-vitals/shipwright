@@ -21,13 +21,13 @@ this is the primary, continuously-tracked number — pulled fresh from the most 
 green run of the `lint / typecheck / test` CI job, the same way this doc's e2e/site
 rows below source their numbers from CI:
 
-- **Run:** [30415213982](https://github.com/app-vitals/shipwright/actions/runs/30415213982)
-  (2026-07-29T01:50:45Z), commit `1a6a085d0ccb91db5c29f0899b686c21dd060ece`
-- **Job wall-clock:** 2m01s (`lint / typecheck / test`, 01:50:59Z–01:53:00Z) — of which
-  the `Test` step (`task test:coverage`) itself ran 35.82s
-- **Tests:** 5762 pass / 1 skip / 0 fail — 5763 tests across 258 files
-- **vs. budget:** 2m01s against the <15 min Full-PR-pipeline budget — **13% of budget,
-  well within.** The escalation formula (aggregate wall-clock >7.5 min, sustained across
+- **Run:** [46243032028](https://github.com/app-vitals/shipwright/actions/runs/46243032028),
+  commit `dfd2bc8fa9f6051c22ca557d46fa3cbdc75f9381`
+- **Job wall-clock:** about 2m04s (`lint / typecheck / test`) - of which the `bun test`
+  step itself ran 43.75s
+- **Tests:** 9553 pass / 7 skip / 0 fail - 9560 tests across 471 files
+- **vs. budget:** about 2m04s against the <15 min Full-PR-pipeline budget - **roughly 14% of
+  budget, well within.** The escalation formula (aggregate wall-clock >7.5 min, sustained across
   2 consecutive measurements) is nowhere near tripped, so no Tier 2 re-measurement is
   warranted by this reading.
 

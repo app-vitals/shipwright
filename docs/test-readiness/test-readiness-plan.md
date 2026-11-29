@@ -10,21 +10,21 @@
 The headline machine-checkable verdict — computed by `plugins/shipwright/scripts/check-coverage-gate.ts`,
 rendered verbatim below.
 
-Coverage read from the latest recorded coverage snapshot for the main CI run [46117225381](https://github.com/app-vitals/shipwright/actions/runs/46117225381) @ `61a1584e5` (lcov, lines 38117/41640 = 91.54%, functions 89.54%, 5.7% excluded; no branch data). The `coverage-summary.ts` reader itself returned `no_new_artifact` because that artifact was already recorded; the repo is reporting.
+Coverage read from the latest recorded coverage snapshot for the main CI run [46243032028](https://github.com/app-vitals/shipwright/actions/runs/46243032028) @ `dfd2bc8fa` (lcov, lines 36408/39787 = 91.51%, functions 89.20%, 6.3% excluded; no branch data). The `coverage-summary.ts` reader itself returned `no_new_artifact` because that artifact was already recorded; the repo is reporting.
 
 ```bash
-echo '{"featurePct": 96.4, "featureSource": "docs/test-readiness/test-inventory.md", "linePct": 91.54, "lineSource": "CI run https://github.com/app-vitals/shipwright/actions/runs/46117225381 @ 61a1584e5", "branchPct": null, "branchSource": "no branch data in the lcov artifact"}' \
+echo '{"featurePct": 96.4, "featureSource": "docs/test-readiness/test-inventory.md", "linePct": 91.51, "lineSource": "CI run https://github.com/app-vitals/shipwright/actions/runs/46243032028 @ dfd2bc8fa", "branchPct": null, "branchSource": "no branch data in the lcov artifact"}' \
   | bun run plugins/shipwright/scripts/check-coverage-gate.ts
 ```
 
 ```json
-{"feature_coverage_pct":96.4,"feature_coverage_source":"docs/test-readiness/test-inventory.md","line_coverage_pct":91.54,"line_coverage_source":"CI run https://github.com/app-vitals/shipwright/actions/runs/46117225381 @ 61a1584e5","branch_coverage_pct":null,"branch_coverage_source":"no branch data in the lcov artifact","verdict":"READY","targets":{"feature":90,"line":90,"branch":80}}
+{"feature_coverage_pct":96.4,"feature_coverage_source":"docs/test-readiness/test-inventory.md","line_coverage_pct":91.51,"line_coverage_source":"CI run https://github.com/app-vitals/shipwright/actions/runs/46243032028 @ dfd2bc8fa","branch_coverage_pct":null,"branch_coverage_source":"no branch data in the lcov artifact","verdict":"READY","targets":{"feature":90,"line":90,"branch":80},"coverage_drop_warning":null}
 ```
 
 | Field | Value |
 |---|---|
 | Feature coverage | 96.4% (target 90%) |
-| Line coverage | 91.54% (target 90%) |
+| Line coverage | 91.51% (target 90%) |
 | Branch coverage | not measured (target 80%) |
 | **Verdict** | **READY** |
 
@@ -36,26 +36,26 @@ Stage-3 promotion remains `done` (`test-t-083-shipwright`).
 
 | Layer | Existing tests | Inventory items | Coverage gap |
 |---|---|---|---|
-| Unit | 227 `.unit.test.ts` | Dominant category-1 surface (decision/classification logic, mutable-box refs, parsing/validation, coverage-gate tooling, readiness model and detectors, suppressions) | None |
-| Integration | 88 `.integration.test.ts` | Every category-2/5 service-boundary and external-integration item, including the new cron-run, patrol-finding and readiness-snapshot services | One Net-new (`coverage-snapshot-service`, medium tier) |
-| Smoke | 71 `.smoke.test.ts` | Every category-3 HTTP route across metrics, task-store, mcp-server and the admin coding extension, plus the image-contract smoke | None |
+| Unit | 212 `.unit.test.ts` | Dominant category-1 surface (decision/classification logic, mutable-box refs, parsing/validation, coverage-gate tooling, readiness model and detectors, suppressions) | None |
+| Integration | 93 `.integration.test.ts` | Every category-2/5 service-boundary and external-integration item, including the cron-run, patrol-finding, readiness-snapshot and readiness-summary services | One Net-new (`coverage-snapshot-service`, medium tier) |
+| Smoke | 76 `.smoke.test.ts` | Every category-3 HTTP route across metrics, task-store, mcp-server and the admin coding extension, plus the image-contract smoke | None |
 | E2E | 30 `site/tests/*.spec.ts` + 6 `{admin,metrics,preview}/e2e/*.e2e.ts` | 4 of 5 identified journeys are browser-driven or partially so (journey #5, HITL bootstrap, is integration-composed, not E2E) | None |
-| Content | 91 `.content.test.ts` | `plugins/shipwright/{commands,agents,skills,references,test}/*` plus root-level content tests | None |
-| Shell (unofficial 6th layer) | 4 `test-*.sh` bash suites (`test-chart-release.sh`, `test-library-pin.sh`, `test-check-chart-drift.sh`, `test-helm-repos.sh`) + `whisper/test_ci_run.py` | `.github/workflows/lib/*.sh`, `.github/actions/helm-repos/helm-repos.sh`, Whisper CI-run picker | `scripts/bump-chart.sh` has no harness (Net-new) |
+| Content | 89 `.content.test.ts` | `plugins/shipwright/{commands,agents,skills,references,test}/*` plus root-level content tests | None |
+| Shell (unofficial 6th layer) | 4 `test-*.sh` bash suites (`test-chart-release.sh`, `test-library-pin.sh`, `test-check-chart-drift.sh`, `test-helm-repos.sh`) + `whisper/test_ci_run.py` | `.github/workflows/lib/*.sh`, `.github/actions/helm-repos/helm-repos.sh`, Whisper CI-run picker | None (`scripts/bump-chart.sh` now has `bump-chart.unit.test.ts`) |
 | Compile-time-only (unformalized) | 1 `*.check.ts` (`task-store/src/blocked-by-type-parity.check.ts`) | Admin/task-store `BlockedByEntry` parity | None — wired into CI's `typecheck` step; only a taxonomy question open (see Open risks) |
 
-**Total (recount via `git ls-files`): 478 `bun test`-scanned files** (227 unit + 88 integration + 71 smoke + 91 content + 1 `*.behavior.test.ts`; CI reports 478 files), plus 6 opt-in `preview/canary/*.canary.test.ts` suites outside the default scan, **+ 30 site E2E + 6 admin/metrics/preview E2E = 520 test files.**
+**Total (recount via `git ls-files`): 471 `bun test`-scanned files** (212 unit + 93 integration + 76 smoke + 89 content + 1 `*.behavior.test.ts`; CI reports 471 files), plus 6 opt-in `preview/canary/*.canary.test.ts` suites outside the default scan, **+ 30 site E2E + 6 admin/metrics/preview E2E = 513 test files** (including one hidden-directory content test).
 
-**`## Features` section in `test-inventory.md`: 28 features, 96.4% covered (27/28).** The one uncovered feature is Operator CLI & chart tooling (`scripts/bump-chart.sh`, `agent/scripts/cutover-validate.ts`).
+**`## Features` section in `test-inventory.md`: 28 features, 96.4% covered (27/28).** The one uncovered feature is Coverage tracking (CVT): `task-store/src/coverage-snapshot-service.ts` has no real-DB integration test.
 
 ### Local-runnable status
 
 **100%** of the `bun test`-scanned files run locally with zero external network. The
 isolation-contract sweep (`mock.module(`, `global.fetch =`, `global.console =`, stray
 `DATABASE_URL` inside `*.unit.test.ts`, `globalThis.fetch =`) finds `mock.module(` hits
-comment-only (plus one string-literal fixture) and one non-leaking `globalThis.fetch` wrapper in
-`admin/src/coding/admin-ui-session-detail.smoke.test.ts` (see Milestone 4). No test is blocked on
-an external service.
+comment-only (plus one string-literal fixture) and one `globalThis.fetch =` that lives inside a
+string-literal preload loaded only by a spawned CLI subprocess (`agent/scripts/cutover-validate.integration.test.ts`),
+so it never runs in the test process. No test is blocked on an external service.
 
 ### Canary status
 
@@ -64,15 +64,15 @@ staging/production GitHub Environments, no deploy→canary→promote pipeline. S
 
 ### Speed status (Tier 1 aggregate vs. budget; Tier 2 not triggered)
 
-**Tier 1 — aggregate (CI, [run 46117225381](https://github.com/app-vitals/shipwright/actions/runs/46117225381) @ `61a1584e5`):**
+**Tier 1 — aggregate (CI, [run 46243032028](https://github.com/app-vitals/shipwright/actions/runs/46243032028) @ `dfd2bc8fa`):**
 
 | Aggregate wall-clock | Budget | Ratio |
 |---|---|---|
-| about 2m11s (`lint / typecheck / test`) | <15 min (Full PR pipeline) | ~15% of budget |
+| about 2m04s (`lint / typecheck / test`) | <15 min (Full PR pipeline) | ~14% of budget |
 
-Fully green run. `bun test` step 56.36s; 9,675 tests across 478 files (9,668 pass, 7 skip, 0 fail).
+Fully green run. `bun test` step 43.75s; 9,560 tests across 471 files (9,553 pass, 7 skip, 0 fail).
 
-**Tier 2 triggered:** no — ~15% of budget, far below the >7.5 min sustained-twice escalation trigger. No per-layer p95 table is populated (no fabricated numbers).
+**Tier 2 triggered:** no — ~14% of budget, far below the >7.5 min sustained-twice escalation trigger. No per-layer p95 table is populated (no fabricated numbers).
 
 ## 2. Where we want to be
 
@@ -93,12 +93,11 @@ Fully green run. `bun test` step 56.36s; 9,675 tests across 478 files (9,668 pas
 - **Canary suite definition** — not applicable under the current `direct` deploy model;
   deferred until a staged-deploy model exists.
 - **Speed budgets per layer** — Unit <50ms p95 / Integration <2s / Smoke <5s / E2E <30s /
-  full PR pipeline <15min. Tier 1 aggregate confirms comfortable headroom (~15% of budget); no per-layer breakdown needed since Tier 2 has never triggered.
+  full PR pipeline <15min. Tier 1 aggregate confirms comfortable headroom (~14% of budget); no per-layer breakdown needed since Tier 2 has never triggered.
 - **Zero `rebuild` / `delete (redundant)` buckets, and every Promote/deepen finding closed
-  promptly** — Rebuild and Delete are empty; one small Promote item is open (T-091).
+  promptly** — Rebuild, Delete and Promote are empty; T-091 is deployed.
 - **Every critical- and high-tier inventory item covered at its prescribed layer** — no open
-  critical/high *coverage* gap; T-091 is a convention fix inside an already-covered
-  high-tier file, not missing coverage.
+  critical/high *coverage* gap.
 
 ## 3. The gap
 
@@ -108,19 +107,20 @@ Fully green run. `bun test` step 56.36s; 9,675 tests across 478 files (9,668 pas
   that has no coverage gap despite not fitting the existing taxonomy.
 - **Wrong-layer tests:** 0.
 - **External-only deps with no local substitute:** none.
-- **One open convention gap.** `admin/src/coding/admin-ui-session-detail.smoke.test.ts` replaces
-  `globalThis.fetch` with a URL-recording wrapper (restored per test, non-leaking). The previous
-  cycle's `check-helpers` fetch-seam item is resolved.
-- **One uncovered feature.** Operator CLI & chart tooling: `scripts/bump-chart.sh` and
-  `agent/scripts/cutover-validate.ts` have no test of any kind. This is what holds
-  `feature_coverage_pct` at 96.4%.
+- **No open convention gap.** T-089 (`bump-chart.sh` harness), T-090
+  (`cutover-validate.ts` test) and T-091 (the `globalThis.fetch` wrapper in `admin-ui-session-detail.smoke.test.ts`)
+  are all `deployed` and closed.
+- **One uncovered feature.** Coverage tracking (CVT): `task-store/src/coverage-snapshot-service.ts` is
+  proven only against a Prisma double in `routes/coverage-snapshots.smoke.test.ts`; its newer siblings all have
+  real-Postgres integration suites. This is what holds `feature_coverage_pct` at 96.4%.
 - **New source files are covered.** The readiness model, detectors and scorer, `cron-run-recorder`,
   `error-patrol`, `environments-scan`, `entropy-baseline`, `check-patrol-docs`, and the
-  `repo-cron-run` / `patrol-finding` / `readiness-snapshot` services and routes each have paired
-  tests at their prescribed layer.
+  `repo-cron-run` / `patrol-finding` / `readiness-snapshot` / `readiness-summary` services and routes, `view-scope`, `owner-display`,
+  `ab-verdict`, `open-docs-pr`, `backfill-owner-ids` and the new task-store helpers (`owner-types`, `session-slug`, `task-close-out`,
+  `document-derived`) each have paired tests at their prescribed layer.
 - **Infra gap: none that blocks.** Runner config (`bunfig.toml`), CI (`.github/`),
   `scripts/check-coverage.ts` and `Taskfile.yml` match `test-system.md`'s documented shape.
-  `speed-baseline.md` is stale (small refresh) and two deferred, optional items remain
+  `speed-baseline.md` is current and two deferred, optional items remain
   (`scripts/verify-layer-naming.ts`, local testcontainers Postgres); none is minted as a task.
   `test-system.md` records one design note — a shared exec interface imported by production
   `agent/` code must come from `@app-vitals/agent-lib` or live in `agent/src/coding/` (not the
@@ -132,7 +132,7 @@ Fully green run. `bun test` step 56.36s; 9,675 tests across 478 files (9,668 pas
 
 | Aggregate wall-clock | Budget | Ratio / time-to-close |
 |---|---|---|
-| about 2m11s | <15 min (Full PR pipeline) | ~15% of budget — no time-to-close concern |
+| about 2m04s | <15 min (Full PR pipeline) | ~14% of budget — no time-to-close concern |
 
 **Tier 2 — per-layer ratio (conditional on Tier 2 having triggered):**
 
@@ -173,14 +173,9 @@ section for what would need to change before this applies.
 ### Milestone 4 — High-tier coverage
 **DOD:** 100% of `high` tier inventory items covered, and every feature has a covered member set.
 
-One open task (T-091), a Promote on a `high`-tier file (`admin-ui-sessions` family, smoke). Two
-further tasks (T-089, T-090) close the one uncovered feature (Operator CLI & chart tooling). Their
-inventory tier is `medium`, so they sit outside a strict high-tier walk, but they are
-feature-coverage-closing, so they are sequenced here, ahead of the Promote (feature-coverage gaps
-first).
-
-`task-store/src/coverage-snapshot-service.ts` (Net-new integration test, medium tier, feature
-already counted covered) is not minted; see Open risks.
+One open task (T-092) closes the one uncovered feature (Coverage tracking): a real-Postgres integration suite
+for `task-store/src/coverage-snapshot-service.ts`. Its inventory tier is `medium`, so it sits outside a strict
+high-tier walk, but it is feature-coverage-closing, so it is sequenced here.
 
 ### Milestone 5 — Cleanup
 **DOD:** Zero tests in `rebuild` or `delete (redundant)` buckets. CI passes.
@@ -194,23 +189,19 @@ Flat, ordered, agent-executable. Format: `T-NNN | M# | files | layer | bucket | 
 
 | ID | Milestone | Files to touch | Layer | Bucket origin | Expected outcome | Verification command | Depends on |
 |---|---|---|---|---|---|---|---|
-| T-089 | M4 | `scripts/bump-chart.sh`, new `scripts/bump-chart.unit.test.ts` | unit (shell harness, fake binaries on `PATH`, modeled on `scripts/local-store.unit.test.ts`) | net-new | `bump-chart.sh` patch/minor/major arithmetic, `--message` and `--dry-run` handling proven against fake `git`/tools, with no real repo writes | `bun test scripts/bump-chart.unit.test.ts` | — |
-| T-090 | M4 | `agent/scripts/cutover-validate.ts`, new `agent/scripts/cutover-validate.integration.test.ts` | integration (recorded-fixture config service) | net-new | Pass and per-check failure reports proven for missing `SLACK_BOT_TOKEN`, missing GitHub credentials and zero crons, with exit codes asserted; injected fetch, no network | `bun test agent/scripts/cutover-validate.integration.test.ts` | — |
-| T-091 | M4 | `admin/src/coding/admin-ui-session-detail.smoke.test.ts` (and the document-link path it exercises, if a fetch seam is needed) | smoke | promote | The "without calling GitHub" group asserts via an injected fetch or injected deps instead of assigning `globalThis.fetch`; no `globalThis.fetch =` remains in the repo (`grep -rnE '(global\|globalThis)\.fetch\s*=' --include=*.ts admin agent task-store metrics plugins scripts` returns nothing) | `bun test admin/src/coding/admin-ui-session-detail.smoke.test.ts` | — |
+| T-092 | M4 | `task-store/src/coverage-snapshot-service.ts`, new `task-store/src/coverage-snapshot-service.integration.test.ts` | integration (real Postgres, skips without `DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST`) | net-new | `CoverageSnapshotService` write, list ordering, unique-constraint and retention behavior proven against real Postgres, modeled on `repo-cron-run-service.integration.test.ts`; account isolation asserted | `bun test task-store/src/coverage-snapshot-service.integration.test.ts` | — |
 
 **Terminal (per task-store query):** the tracked IDs `test-t-076-shipwright` through
-`test-t-088-shipwright` are at a terminal status (`deployed`/`done`); none require action.
-`max_existing` is 88, so `starting_offset` is **T-089** and the three rows above continue from it.
+`test-t-091-shipwright` are at a terminal status (`deployed`/`done`); none require action.
+`max_existing` is 91, so `starting_offset` is **T-092** and the row above continues from it.
 
 ## 6. Open risks
 
-- **`coverage-snapshot-service.ts` has no real-DB integration test (medium, small effort).** CVT-2.1's `CoverageSnapshotService` is covered only via `routes/coverage-snapshots.smoke.test.ts` over a hand-written Prisma double, so unique-constraint, ordering and retention behavior against real Postgres is unproven. Not minted as a task (medium tier, auxiliary feature, outside the critical/high milestone walk). A human may promote it to M4 if coverage snapshots become a decision input; model it on `document-service.integration.test.ts` (or the newer `repo-cron-run-service.integration.test.ts`).
 - **`preview/canary/*.canary.test.ts` is a canary-suffix suite on a `direct` deploy model.** It targets a non-production preview environment, run only by `task preview:canary`; it is not wired as a deploy gate and Milestone 3 stays not applicable. If the team later wants it post-deploy against production, re-run `/test-design` with a declared `staged` model.
-- **Thin coverage margins.** The latest main run is 91.54% lines against the 90% floor and 89.54% functions against the 89% floor (0.54 points of function margin); one large untested module could turn `check-coverage` red. No task filed; a coverage-promotion task is warranted only if a later reading trends lower.
+- **Thin coverage margins.** The latest main run is 91.51% lines against the 90% floor and 89.20% functions against the 89% floor (0.20 points of function margin); one large untested module could turn `check-coverage` red. No task filed; a coverage-promotion task is warranted only if a later reading trends lower.
 - **Non-conventional test suffix:** `plugins/shipwright/commands/jq-arg-newline-fix.behavior.test.ts` (JNL-1.1) is scanned by `bun test` but its `*.behavior.test.ts` suffix is not in the documented convention; rename to `*.unit.test.ts` or extend `naming.md`. Too small to mint a task; fold into the next touching PR.
 - **`scripts/audit-extraction.ts` likely vestigial** after the extraction cleanup (its CLI tests need `gitleaks`); needs a human keep/delete call.
 - **Platform packages are tested elsewhere.** The registry packages (`@app-vitals/agent-runtime`, `-admin`, `-lib`) are covered here only at the seams (pins, flags, migrations, composed surface, image contract). A human should confirm that is the intended boundary (also in `test-inventory.md`'s Ambiguous items).
-- **`scripts/bump-chart.sh` and `agent/scripts/cutover-validate.ts` may be retired rather than tested.** T-089 and T-090 assume they are live; if either is dead tooling, delete it instead and close the task.
 - **Phase 1 freshness gate is age-only.** A human call: whether the cron should gate Phase 1 on commits-since-refresh as well as age.
 - **The isolation sweep is a manual grep, not a CI check.** `test-migration.md` sweeps with
   `global(This)?\.(fetch|console)\s*=`, but it is run by this pipeline rather than enforced — consider whether a lint rule or a `bun test`-time guard (e.g. a
@@ -256,4 +247,4 @@ This document is intended for execution by:
 - An engineer working through the task list manually, OR
 - `shipwright /dev-task` consuming the task list as a queue, OR
 - `/shipwright:test-fix` (Phase 5), which queues every row in the Task list section above as
-  a task-store task (T-089 through T-091).
+  a task-store task (T-092).
