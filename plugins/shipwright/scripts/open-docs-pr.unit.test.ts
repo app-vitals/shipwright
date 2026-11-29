@@ -7,6 +7,8 @@ import {
   openDocsPr,
   parseArgs,
   parseDocRef,
+  parseWorktreeList,
+  repoSlug,
 } from "./open-docs-pr";
 
 interface Call {
@@ -27,6 +29,14 @@ interface Scenario {
   pushCode?: number;
   prCreateUrl?: string;
   files?: string[];
+  /** `git worktree list --porcelain` output. */
+  worktrees?: string;
+  /** `git rev-parse --show-toplevel` for -C <path> calls, by path. */
+  tops?: Record<string, string>;
+  originUrl?: string;
+  worktreeAddCode?: number;
+  /** `git branch -r --list` output. */
+  remoteBranches?: string;
 }
 
 function harness(s: Scenario = {}) {
@@ -39,6 +49,20 @@ function harness(s: Scenario = {}) {
     const line = args.join(" ");
     if (cmd === "git" && args[0] === "rev-parse")
       return s.notGit ? fail() : ok("/repo\n");
+    if (cmd === "git" && args[2] === "rev-parse") {
+      const top = s.tops?.[args[1] as string];
+      return top ? ok(`${top}\n`) : fail();
+    }
+    if (cmd === "git" && line.includes("worktree list"))
+      return ok(
+        s.worktrees ?? "worktree /repo\nHEAD abc\nbranch refs/heads/main\n",
+      );
+    if (cmd === "git" && line.includes("remote get-url"))
+      return ok(s.originUrl ?? "git@github.com:App-Vitals/Shipwright.git\n");
+    if (cmd === "git" && line.includes("branch -r --list"))
+      return ok(s.remoteBranches ?? "");
+    if (cmd === "git" && line.includes("worktree add"))
+      return s.worktreeAddCode ? fail() : ok();
     if (cmd === "gh" && args[0] === "--version") return s.noGh ? fail() : ok();
     if (cmd === "git" && line.includes("symbolic-ref"))
       return ok("origin/main\n");
@@ -62,7 +86,6 @@ function harness(s: Scenario = {}) {
     exec,
     fs: {
       exists: (p) => existing.has(p.split("/").pop() as string),
-      mkdtemp: () => "/tmp/x",
       mkdirp: () => {},
       copy: () => {},
       readDir: () => ["PLAN.md", "SPEC-0002.md", "notes.txt"],
@@ -77,6 +100,7 @@ function harness(s: Scenario = {}) {
     },
     storeUrl: "http://store/",
     storeToken: "tok",
+    env: { HOME: "/home/u" },
   };
   return { deps, calls, patches };
 }
@@ -101,7 +125,9 @@ describe("open-docs-pr", () => {
     const r = await openDocsPr(base, h.deps);
     expect(r.url).toBe("https://github.com/o/r/pull/99");
     expect(r.branch).toBe("docs/plan-s1");
-    expect(ran(h.calls, "gh", "pr", "create", "--label", "shipwright")).toBe(true);
+    expect(ran(h.calls, "gh", "pr", "create", "--label", "shipwright")).toBe(
+      true,
+    );
     expect(ran(h.calls, "git", "push", "-f")).toBe(true);
     expect(h.patches.map((p) => p.url)).toEqual([
       "http://store/documents/P1",
@@ -113,22 +139,41 @@ describe("open-docs-pr", () => {
     expect(h.patches[0]?.auth).toBe("Bearer tok");
     expect(r.patched).toEqual(["P1", "S2"]);
     // plain add of only the listed files, never -A
-    expect(h.calls.some((c) => c.cmd === "git" && c.args[2] === "add" && c.args[3] !== "-f")).toBe(true);
+    expect(
+      h.calls.some(
+        (c) => c.cmd === "git" && c.args[2] === "add" && c.args[3] !== "-f",
+      ),
+    ).toBe(true);
     expect(ran(h.calls, "git", "add", "-f")).toBe(false);
     expect(h.calls.some((c) => c.args.includes("-A"))).toBe(false);
-    expect(ran(h.calls, "git", "worktree", "remove")).toBe(true);
+    expect(ran(h.calls, "git", "worktree", "remove")).toBe(false);
+    expect(
+      ran(
+        h.calls,
+        "git",
+        "worktree",
+        "add",
+        "-B",
+        "/home/u/worktrees/shipwright-docs-plan-s1",
+      ),
+    ).toBe(true);
+    expect(r.notes.join(" ")).toContain("Created worktree");
   });
 
   it("reuses an open PR (no second PR, no force push) and still records prUrl", async () => {
     const h = harness({
-      prs: { "docs/plan-s1": { state: "OPEN", url: "https://github.com/o/r/pull/7" } },
+      prs: {
+        "docs/plan-s1": { state: "OPEN", url: "https://github.com/o/r/pull/7" },
+      },
     });
     const r = await openDocsPr(base, h.deps);
     expect(r.url).toBe("https://github.com/o/r/pull/7");
     expect(ran(h.calls, "gh", "pr", "create")).toBe(false);
     expect(ran(h.calls, "git", "push", "-f")).toBe(false);
     expect(ran(h.calls, "git", "push")).toBe(true);
-    expect(ran(h.calls, "git", "worktree", "add", "origin/docs/plan-s1")).toBe(true);
+    expect(ran(h.calls, "git", "worktree", "add", "origin/docs/plan-s1")).toBe(
+      true,
+    );
     expect(r.patched).toEqual(["P1", "S2"]);
     expect(JSON.parse(h.patches[1]?.body ?? "{}").prUrl).toBe(
       "https://github.com/o/r/pull/7",
@@ -138,7 +183,9 @@ describe("open-docs-pr", () => {
   it("records prUrl on an open PR even when nothing new was staged", async () => {
     const h = harness({
       quietCode: 0,
-      prs: { "docs/plan-s1": { state: "OPEN", url: "https://github.com/o/r/pull/7" } },
+      prs: {
+        "docs/plan-s1": { state: "OPEN", url: "https://github.com/o/r/pull/7" },
+      },
     });
     const r = await openDocsPr(base, h.deps);
     expect(ran(h.calls, "git", "commit")).toBe(false);
@@ -148,7 +195,12 @@ describe("open-docs-pr", () => {
 
   it("moves to docs/plan-{session}-2 when the earlier PR merged", async () => {
     const h = harness({
-      prs: { "docs/plan-s1": { state: "MERGED", url: "https://github.com/o/r/pull/5" } },
+      prs: {
+        "docs/plan-s1": {
+          state: "MERGED",
+          url: "https://github.com/o/r/pull/5",
+        },
+      },
     });
     const r = await openDocsPr(base, h.deps);
     expect(r.branch).toBe("docs/plan-s1-2");
@@ -161,7 +213,10 @@ describe("open-docs-pr", () => {
       prs: {
         "docs/plan-s1": { state: "MERGED", url: "u1" },
         "docs/plan-s1-2": { state: "CLOSED", url: "u2" },
-        "docs/plan-s1-3": { state: "OPEN", url: "https://github.com/o/r/pull/9" },
+        "docs/plan-s1-3": {
+          state: "OPEN",
+          url: "https://github.com/o/r/pull/9",
+        },
       },
     });
     const r = await openDocsPr(base, h.deps);
@@ -177,7 +232,7 @@ describe("open-docs-pr", () => {
     expect(ran(h.calls, "git", "commit")).toBe(false);
     expect(ran(h.calls, "git", "push")).toBe(false);
     expect(h.patches).toEqual([]);
-    expect(ran(h.calls, "git", "worktree", "remove")).toBe(true);
+    expect(ran(h.calls, "git", "worktree", "remove")).toBe(false);
   });
 
   it("without gh it warns, opens nothing and never throws", async () => {
@@ -236,14 +291,18 @@ describe("open-docs-pr", () => {
     const h = harness();
     await openDocsPr(base, h.deps);
     const added = h.calls
-      .filter((c) => c.cmd === "git" && c.args[2] === "add" && c.args[3] !== "-f")
+      .filter(
+        (c) => c.cmd === "git" && c.args[2] === "add" && c.args[3] !== "-f",
+      )
       .map((c) => c.args[c.args.length - 1]);
     expect(added).toEqual(["planning/s1/PLAN.md", "planning/s1/SPEC-0002.md"]);
 
     const h2 = harness();
     await openDocsPr({ ...base, files: ["SPEC-0002.md"] }, h2.deps);
     const added2 = h2.calls
-      .filter((c) => c.cmd === "git" && c.args[2] === "add" && c.args[3] !== "-f")
+      .filter(
+        (c) => c.cmd === "git" && c.args[2] === "add" && c.args[3] !== "-f",
+      )
       .map((c) => c.args[c.args.length - 1]);
     expect(added2).toEqual(["planning/s1/SPEC-0002.md"]);
   });
@@ -251,14 +310,26 @@ describe("open-docs-pr", () => {
 
 describe("argument parsing", () => {
   it("parses doc refs", () => {
-    expect(parseDocRef("spec:2:abc")).toEqual({ kind: "spec", number: 2, id: "abc" });
+    expect(parseDocRef("spec:2:abc")).toEqual({
+      kind: "spec",
+      number: 2,
+      id: "abc",
+    });
     expect(parseDocRef("nope")).toBeNull();
   });
 
   it("parses a full command line", () => {
     const { options, errors } = parseArgs([
-      "--session", "s1", "--title", "t", "--file", "SPEC-0002.md",
-      "--doc", "spec:2:S2", "--doc", "plan:1:P1",
+      "--session",
+      "s1",
+      "--title",
+      "t",
+      "--file",
+      "SPEC-0002.md",
+      "--doc",
+      "spec:2:S2",
+      "--doc",
+      "plan:1:P1",
     ]);
     expect(errors).toEqual([]);
     expect(options?.files).toEqual(["SPEC-0002.md"]);
@@ -269,5 +340,166 @@ describe("argument parsing", () => {
     const r = parseArgs(["--doc", "bad", "--wat"]);
     expect(r.options).toBeNull();
     expect(r.errors.length).toBe(4);
+  });
+});
+
+const wtList = (path: string, branch: string) =>
+  `worktree /repo\nHEAD a\nbranch refs/heads/main\n\nworktree ${path}\nHEAD b\nbranch refs/heads/${branch}\n`;
+const addCalls = (calls: Call[]) =>
+  calls.filter(
+    (c) =>
+      c.cmd === "git" && c.args.includes("worktree") && c.args.includes("add"),
+  );
+const added = (calls: Call[]) =>
+  calls
+    .filter((c) => c.cmd === "git" && c.args[2] === "add" && c.args[3] !== "-f")
+    .map((c) => c.cwd ?? c.args[1]);
+
+describe("worktree resolution order", () => {
+  it("1: --worktree on the expected branch is used with no worktree add or note", async () => {
+    const h = harness({
+      worktrees: wtList("/w/x", "docs/plan-s1"),
+      tops: { "/w/x": "/w/x" },
+    });
+    const r = await openDocsPr({ ...base, worktree: "/w/x" }, h.deps);
+    expect(r.url).toBe("https://github.com/o/r/pull/99");
+    expect(addCalls(h.calls)).toEqual([]);
+    expect(r.notes).toEqual([]);
+    expect(added(h.calls)).toEqual(["/w/x", "/w/x"]);
+    expect(r.patched).toEqual(["P1", "S2"]);
+  });
+
+  it("2: a wrong --worktree falls back to the worktree holding the branch, with a note", async () => {
+    const h = harness({
+      worktrees:
+        wtList("/w/y", "docs/plan-s1") +
+        "\nworktree /w/z\nHEAD c\nbranch refs/heads/other\n",
+      tops: { "/w/z": "/w/z" },
+    });
+    const r = await openDocsPr({ ...base, worktree: "/w/z" }, h.deps);
+    expect(r.url).not.toBeNull();
+    expect(addCalls(h.calls)).toEqual([]);
+    expect(r.notes).toHaveLength(1);
+    expect(r.notes[0]).toContain("/w/y");
+    expect(r.notes[0]).toContain("/w/z is on other");
+    expect(r.warnings).toEqual([]);
+  });
+
+  it("2: --branch only / session only find the existing worktree", async () => {
+    const h = harness({ worktrees: wtList("/w/b", "docs/plan-custom") });
+    const r = await openDocsPr({ ...base, branch: "docs/plan-custom" }, h.deps);
+    expect(r.branch).toBe("docs/plan-custom");
+    expect(addCalls(h.calls)).toEqual([]);
+    expect(r.notes[0]).toContain("/w/b");
+
+    const h2 = harness({ worktrees: wtList("/w/s", "docs/plan-s1") });
+    const r2 = await openDocsPr(base, h2.deps);
+    expect(addCalls(h2.calls)).toEqual([]);
+    expect(r2.notes[0]).toContain("/w/s");
+  });
+
+  it("2: a worktree for the -2 branch is found when the first PR merged", async () => {
+    const h = harness({
+      worktrees: wtList("/w/2", "docs/plan-s1-2"),
+      prs: { "docs/plan-s1": { state: "MERGED", url: "u" } },
+    });
+    const r = await openDocsPr(base, h.deps);
+    expect(r.branch).toBe("docs/plan-s1-2");
+    expect(addCalls(h.calls)).toEqual([]);
+  });
+
+  it("3: creates at $SHIPWRIGHT_WORKTREE_DIR/{slug}-docs-plan-{session}, lowercased slug", async () => {
+    const h = harness();
+    h.deps.env = { SHIPWRIGHT_WORKTREE_DIR: "/wd", HOME: "/home/u" };
+    const r = await openDocsPr(base, h.deps);
+    const add = addCalls(h.calls)[0];
+    expect(add?.args.slice(-2)).toEqual([
+      "/wd/shipwright-docs-plan-s1",
+      "origin/main",
+    ]);
+    expect(add?.args).toContain("-B");
+    expect(r.notes[0]).toContain("/wd/shipwright-docs-plan-s1");
+  });
+
+  it("3: resumes from origin/{branch} when it exists on the remote", async () => {
+    const h = harness({ remoteBranches: "  origin/docs/plan-s1\n" });
+    await openDocsPr(base, h.deps);
+    expect(addCalls(h.calls)[0]?.args.slice(-1)).toEqual([
+      "origin/docs/plan-s1",
+    ]);
+  });
+
+  it("copies planning files from the invoking checkout only when it created the worktree", async () => {
+    const copies: string[] = [];
+    const h = harness();
+    h.deps.fs.copy = (from, to) => void copies.push(`${from}->${to}`);
+    await openDocsPr(base, h.deps);
+    expect(copies[0]).toBe(
+      "/repo/planning/s1/PLAN.md->/home/u/worktrees/shipwright-docs-plan-s1/planning/s1/PLAN.md",
+    );
+
+    const copies2: string[] = [];
+    const h2 = harness({ worktrees: wtList("/w/s", "docs/plan-s1") });
+    h2.deps.fs.copy = (from, to) => void copies2.push(`${from}->${to}`);
+    await openDocsPr(base, h2.deps);
+    expect(copies2).toEqual([]);
+  });
+
+  it("unresolvable: specific warning, nothing pushed, no PR, no PATCH", async () => {
+    const h = harness({
+      worktrees: wtList("/w/z", "other"),
+      tops: { "/w/z": "/w/z" },
+      worktreeAddCode: 1,
+    });
+    const r = await openDocsPr({ ...base, worktree: "/w/z" }, h.deps);
+    expect(r.url).toBeNull();
+    const w = r.warnings.join(" ");
+    expect(w).toContain("--worktree /w/z is on other");
+    expect(w).toContain("no existing worktree holds docs/plan-s1");
+    expect(w).toContain("creating one failed");
+    expect(ran(h.calls, "git", "push")).toBe(false);
+    expect(h.patches).toEqual([]);
+  });
+
+  it("never removes a worktree", async () => {
+    const h = harness();
+    await openDocsPr(base, h.deps);
+    expect(
+      h.calls.some(
+        (c) => c.args.includes("remove") || c.args.includes("prune"),
+      ),
+    ).toBe(false);
+  });
+});
+
+describe("repo slug and worktree list parsing", () => {
+  it("derives the slug from ssh and https remotes", () => {
+    expect(repoSlug("git@github.com:App-Vitals/Shipwright.git\n")).toBe(
+      "shipwright",
+    );
+    expect(repoSlug("https://github.com/o/My-Repo/")).toBe("my-repo");
+  });
+  it("parses porcelain output", () => {
+    expect(parseWorktreeList(wtList("/w/x", "b"))).toEqual([
+      { path: "/repo", branch: "main" },
+      { path: "/w/x", branch: "b" },
+    ]);
+  });
+  it("parses --worktree and --branch", () => {
+    const { options } = parseArgs([
+      "--session",
+      "s",
+      "--title",
+      "t",
+      "--worktree",
+      "/w",
+      "--branch",
+      "docs/x",
+    ]);
+    expect(options?.worktree).toBe("/w");
+    expect(options?.branch).toBe("docs/x");
+    expect(
+      parseArgs(["--session", "s", "--title", "t"]).options?.worktree,
+    ).toBeUndefined();
   });
 });
