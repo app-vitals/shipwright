@@ -5313,7 +5313,8 @@ export interface components {
        * @example [
        *       {
        *         "id": "task-1",
-       *         "kind": "hitl"
+       *         "kind": "hitl",
+       *         "title": "Rotate the API key"
        *       }
        *     ]
        */
@@ -5321,6 +5322,7 @@ export interface components {
         id: string;
         /** @enum {string} */
         kind: "hitl" | "blocked" | "pr_blocked";
+        title: string;
       }[];
       /** @example false */
       archived: boolean;

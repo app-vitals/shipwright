@@ -54,6 +54,7 @@ import { CLOSED_STATUSES } from "./statuses.ts";
 
 /** The minimal Task shape computeSessionRollup needs. */
 export interface SessionRollupTaskLike extends ReadyTaskLike {
+  title: string;
   repo?: string | null;
   assignee?: string | null;
   claimedBy?: string | null;
@@ -74,6 +75,7 @@ export type WaitingKind = "hitl" | "blocked" | "pr_blocked";
 export interface WaitingTaskEntry {
   id: string;
   kind: WaitingKind;
+  title: string;
 }
 
 export interface SessionRollupCounts {
@@ -190,7 +192,7 @@ export function computeSessionRollup(
   for (const task of openTasks) {
     const kind = classifyWaiting(task, dependencyPool, prBlockedSet);
     if (kind) {
-      waitingTasks.push({ id: task.id, kind });
+      waitingTasks.push({ id: task.id, kind, title: task.title });
     }
   }
   const waitingIds = new Set(waitingTasks.map((w) => w.id));

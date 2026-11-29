@@ -727,9 +727,12 @@ export const SessionSchema = z
         z.object({
           id: z.string(),
           kind: z.enum(["hitl", "blocked", "pr_blocked"]),
+          title: z.string(),
         }),
       )
-      .openapi({ example: [{ id: "task-1", kind: "hitl" }] }),
+      .openapi({
+        example: [{ id: "task-1", kind: "hitl", title: "Rotate the API key" }],
+      }),
     archived: z.boolean().openapi({ example: false }),
   })
   .openapi("Session");

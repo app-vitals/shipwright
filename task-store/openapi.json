@@ -7301,17 +7301,22 @@
                     "blocked",
                     "pr_blocked"
                   ]
+                },
+                "title": {
+                  "type": "string"
                 }
               },
               "required": [
                 "id",
-                "kind"
+                "kind",
+                "title"
               ]
             },
             "example": [
               {
                 "id": "task-1",
-                "kind": "hitl"
+                "kind": "hitl",
+                "title": "Rotate the API key"
               }
             ]
           },

@@ -1085,7 +1085,9 @@ describeOrSkip(
       await seed("done");
       const result = await sessionService.get("rcd-b");
       expect(result?.state).toBe("waiting");
-      expect(result?.waitingTasks).toEqual([{ id: "rcd-gated", kind: "hitl" }]);
+      expect(result?.waitingTasks).toEqual([
+        { id: "rcd-gated", kind: "hitl", title: "hitl task in session B" },
+      ]);
       // External dep is never counted.
       expect(result?.counts).toEqual({ total: 1, open: 1, closed: 0 });
     });
@@ -1095,7 +1097,9 @@ describeOrSkip(
       const result = await sessionService.list({ state: "all" });
       const b = result.sessions.find((s) => s.slug === "rcd-b");
       expect(b?.state).toBe("waiting");
-      expect(b?.waitingTasks).toEqual([{ id: "rcd-gated", kind: "hitl" }]);
+      expect(b?.waitingTasks).toEqual([
+        { id: "rcd-gated", kind: "hitl", title: "hitl task in session B" },
+      ]);
       expect(b?.counts).toEqual({ total: 1, open: 1, closed: 0 });
     });
 
