@@ -106,7 +106,7 @@ import {
   ORIGIN_KINDS,
   type OriginKind,
 } from "../origin-kinds.ts";
-import { isOwnerType, OWNER_TYPES } from "../owner-types.ts";
+import { isOwnerType, OWNER_TYPES, type OwnerType } from "../owner-types.ts";
 import { CLOSED_STATUSES, OPEN_STATUSES } from "../statuses.ts";
 import {
   MAX_BULK_TASKS,
@@ -371,6 +371,28 @@ function validateRepo(repo: unknown, repos: string[] | null): void {
 }
 
 /**
+ * ACM-3.4: tasks filed by scanners and crons are owned by the filing agent
+ * principal (ownerType "agent", ownerId = Agent.id) rather than left ownerless
+ * or defaulted to a human. Applies only to agent-token creates whose
+ * provenance is machine-originated (originKind skill|cron) and that name no
+ * owner of their own: an explicit ownerId/ownerType, or a requester `owner`
+ * email (e.g. plan-session propagating the human who asked), always wins.
+ * Admin tokens have no agent principal, so nothing is stamped.
+ */
+export function stampAgentOwner(
+  task: Record<string, unknown>,
+  agentId: string | null,
+): void {
+  if (agentId === null) return;
+  if (task.originKind !== "skill" && task.originKind !== "cron") return;
+  if (task.ownerId != null || task.ownerType != null || task.owner != null) {
+    return;
+  }
+  task.ownerId = agentId;
+  task.ownerType = "agent" satisfies OwnerType;
+}
+
+/**
  * Per-item validation shared by POST /tasks/bulk and POST
  * /sessions/{slug}/plan (PWE-3.1): status/repo presence and format, field
  * types, pr normalization, and the accountId stamp. Mutates each task in
@@ -380,6 +402,7 @@ export function validateBulkTasks(
   tasks: Record<string, unknown>[],
   repos: string[] | null,
   accountId: string,
+  agentId: string | null = null,
 ): void {
   for (const task of tasks) {
     stripRemovedFields(task);
@@ -398,6 +421,7 @@ export function validateBulkTasks(
     normalizePrField(task);
     assertTaskFieldTypes(task);
     task.accountId = accountId;
+    stampAgentOwner(task, agentId);
   }
 }
 
@@ -1252,6 +1276,7 @@ export function createTasksRoutes(
     normalizePrField(body);
     assertTaskFieldTypes(body);
     body.accountId = accountIdForCreate(c);
+    stampAgentOwner(body, agentId);
     const created = await withGenericIdConflict(c, () =>
       taskService.create(body as Prisma.TaskCreateInput),
     );
@@ -1276,6 +1301,7 @@ export function createTasksRoutes(
       body as Record<string, unknown>[],
       agentId !== null ? repos : null,
       accountIdForCreate(c),
+      agentId,
     );
     const result = await withGenericIdConflict(c, () =>
       taskService.bulk(body as Prisma.TaskCreateInput[]),
