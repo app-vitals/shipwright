@@ -37,6 +37,8 @@ describeOrSkip("DocumentService (integration)", () => {
   beforeEach(async () => {
     prisma = createPrismaClient(TEST_DB as string);
     service = new DocumentService(prisma);
+    await prisma.task.deleteMany();
+    await prisma.pullRequest.deleteMany();
     await prisma.planDocument.deleteMany();
     await prisma.session.deleteMany();
   });
@@ -182,28 +184,151 @@ describeOrSkip("DocumentService (integration)", () => {
     expect(await prisma.planDocument.count()).toBe(2);
   });
 
-  it("planned=false returns only specs with no plannedAt and excludes abandoned", async () => {
-    await service.register(spec(1), ACCOUNT, ADMIN);
+  it("planned filter derives from tasks, not plannedAt", async () => {
+    const unplanned = await service.register(spec(1), ACCOUNT, ADMIN);
     const planned = await service.register(spec(2), ACCOUNT, ADMIN);
-    await service.register(spec(3, { state: "abandoned" }), ACCOUNT, ADMIN);
+    const closed = await service.register(
+      spec(3, { prUrl: "https://github.com/org/home/pull/30" }),
+      ACCOUNT,
+      ADMIN,
+    );
     await service.register(
       { session: "x", kind: "plan", repo: "org/home", path: "p" },
       ACCOUNT,
       ADMIN,
     );
-    await service.patch(
-      planned.id,
-      { plannedAt: "2026-11-17T12:00:00.000Z" },
-      ADMIN,
-    );
+    await prisma.pullRequest.create({
+      data: {
+        accountId: ACCOUNT,
+        repo: "org/home",
+        prNumber: 30,
+        state: "closed",
+      },
+    });
+    await prisma.task.create({
+      data: {
+        id: "t-planned",
+        accountId: ACCOUNT,
+        title: "t",
+        status: "pending",
+        session: "x",
+        specDocumentId: planned.id,
+      },
+    });
+    // plannedAt is ignored by the filter: stamping it on the unplanned spec
+    // must not make it planned.
+    await prisma.planDocument.update({
+      where: { id: unplanned.id },
+      data: { plannedAt: new Date() },
+    });
 
-    const unplanned = await service.list(
+    const un = await service.list(
       { session: "x", kind: "spec", planned: false },
       ADMIN,
     );
-    expect(unplanned.documents.map((d) => d.number)).toEqual([1]);
+    expect(un.documents.map((d) => d.number)).toEqual([1]);
+    expect(un.total).toBe(1);
     const done = await service.list({ planned: true }, ADMIN);
     expect(done.documents.map((d) => d.number)).toEqual([2]);
+    expect(closed.id).toBeDefined();
+  });
+
+  it("planned=true includes a planned spec even when its PR is closed", async () => {
+    const d = await service.register(
+      spec(1, { prUrl: "https://github.com/org/home/pull/31" }),
+      ACCOUNT,
+      ADMIN,
+    );
+    await prisma.pullRequest.create({
+      data: {
+        accountId: ACCOUNT,
+        repo: "org/home",
+        prNumber: 31,
+        state: "closed",
+      },
+    });
+    await prisma.task.create({
+      data: {
+        id: "t-c",
+        accountId: ACCOUNT,
+        title: "t",
+        status: "pending",
+        session: "x",
+        specDocumentId: d.id,
+      },
+    });
+    const done = await service.list({ planned: true }, ADMIN);
+    expect(done.documents.map((x) => x.id)).toEqual([d.id]);
+    expect((await service.list({ planned: false }, ADMIN)).total).toBe(0);
+  });
+
+  it("derives prState from the joined PullRequest row", async () => {
+    const urls: Record<number, string | null> = {
+      1: "https://github.com/org/home/pull/41", // open
+      2: "https://github.com/org/home/pull/42", // merged
+      3: "https://github.com/org/home/pull/43", // closed
+      4: "https://github.com/org/home/pull/44", // no PR row
+      5: null, // no prUrl
+      6: "https://gitlab.com/org/home/pull/45", // non-GitHub
+      7: "https://github.com/org/home/pull/46", // PR row in another account
+    };
+    for (const [n, prUrl] of Object.entries(urls)) {
+      await service.register(spec(Number(n), { prUrl }), ACCOUNT, ADMIN);
+    }
+    for (const [n, state] of [
+      [41, "open"],
+      [42, "merged"],
+      [43, "closed"],
+    ] as const) {
+      await prisma.pullRequest.create({
+        data: { accountId: ACCOUNT, repo: "org/home", prNumber: n, state },
+      });
+    }
+    await prisma.pullRequest.create({
+      data: {
+        accountId: "other",
+        repo: "org/home",
+        prNumber: 46,
+        state: "merged",
+      },
+    });
+
+    const { documents } = await service.list({ session: "x" }, ADMIN);
+    expect(documents.map((d) => [d.number, d.prState])).toEqual([
+      [1, "open"],
+      [2, "merged"],
+      [3, "closed"],
+      [4, null],
+      [5, null],
+      [6, null],
+      [7, null],
+    ]);
+  });
+
+  it("planned is true/false for specs and null for plans", async () => {
+    const withTask = await service.register(spec(1), ACCOUNT, ADMIN);
+    await service.register(spec(2), ACCOUNT, ADMIN);
+    await service.register(
+      { session: "x", kind: "plan", repo: "org/home", path: "p" },
+      ACCOUNT,
+      ADMIN,
+    );
+    await prisma.task.create({
+      data: {
+        id: "t-w",
+        accountId: ACCOUNT,
+        title: "t",
+        status: "pending",
+        session: "x",
+        specDocumentId: withTask.id,
+      },
+    });
+    const { documents } = await service.list({ session: "x" }, ADMIN);
+    expect(documents.map((d) => [d.kind, d.number, d.planned])).toEqual([
+      ["spec", 1, true],
+      ["spec", 2, false],
+      ["plan", 1, null],
+    ]);
   });
 
   it("filters by owner, session and account", async () => {
