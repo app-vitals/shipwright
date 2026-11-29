@@ -377,4 +377,99 @@ describeOrSkip("DocumentService (integration)", () => {
       NotFoundError,
     );
   });
+
+  // ─── originTaskId close-out ───────────────────────────────────────────────
+
+  describe("spec originTaskId close-out", () => {
+    const seedTask = (
+      id: string,
+      kind: "initiative" | "idea" | "prd" | "dev",
+      status = "pending",
+    ) =>
+      prisma.task.create({
+        data: {
+          id,
+          title: id,
+          status: status as never,
+          kind,
+          repo: "org/home",
+        },
+      });
+
+    it("closes an open initiative: specDocumentId, status done, source = spec path", async () => {
+      await seedTask("INI-1", "initiative");
+      const doc = await service.register(
+        spec(1, { originTaskId: "INI-1" }),
+        ACCOUNT,
+        ADMIN,
+      );
+      const row = await prisma.task.findUnique({ where: { id: "INI-1" } });
+      expect(row?.status).toBe("done");
+      expect(row?.source).toBe("planning/x/SPEC-0001.md");
+      expect(row?.specDocumentId).toBe(doc.id);
+      expect(row?.completedAt).not.toBeNull();
+    });
+
+    it("an already-closed task is only linked", async () => {
+      await seedTask("INI-1", "prd", "done");
+      const doc = await service.register(
+        spec(1, { originTaskId: "INI-1" }),
+        ACCOUNT,
+        ADMIN,
+      );
+      const row = await prisma.task.findUnique({ where: { id: "INI-1" } });
+      expect(row?.status).toBe("done");
+      expect(row?.source).toBeNull();
+      expect(row?.specDocumentId).toBe(doc.id);
+    });
+
+    it("a dev task, a missing task and a plan document are left alone", async () => {
+      await seedTask("DEV-1", "dev");
+      await seedTask("INI-2", "initiative");
+      await service.register(
+        spec(1, { originTaskId: "DEV-1" }),
+        ACCOUNT,
+        ADMIN,
+      );
+      await service.register(
+        spec(2, { originTaskId: "MISSING" }),
+        ACCOUNT,
+        ADMIN,
+      );
+      await service.register(
+        {
+          session: "x",
+          kind: "plan",
+          repo: "org/home",
+          path: "planning/x/PLAN.md",
+          originTaskId: "INI-2",
+        },
+        ACCOUNT,
+        ADMIN,
+      );
+      const dev = await prisma.task.findUnique({ where: { id: "DEV-1" } });
+      expect(dev?.status).toBe("pending");
+      expect(dev?.specDocumentId).toBeNull();
+      const ini = await prisma.task.findUnique({ where: { id: "INI-2" } });
+      expect(ini?.status).toBe("pending");
+    });
+
+    it("re-registering the same spec is idempotent", async () => {
+      await seedTask("INI-1", "idea");
+      const a = await service.register(
+        spec(1, { originTaskId: "INI-1" }),
+        ACCOUNT,
+        ADMIN,
+      );
+      const b = await service.register(
+        spec(1, { originTaskId: "INI-1" }),
+        ACCOUNT,
+        ADMIN,
+      );
+      expect(b.id).toBe(a.id);
+      expect(
+        (await prisma.task.findUnique({ where: { id: "INI-1" } }))?.status,
+      ).toBe("done");
+    });
+  });
 });

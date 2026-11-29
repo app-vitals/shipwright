@@ -35,6 +35,7 @@ import {
   withDerivedFields,
 } from "./document-derived.ts";
 import { isBlankSession } from "./session-service.ts";
+import { closeOutTask } from "./task-close-out.ts";
 
 /** Caller scope. `repos: null` = unrestricted (admin); `accountId: null` = no account restriction. */
 export interface DocumentScope {
@@ -80,7 +81,7 @@ export interface DocumentListFilters {
  */
 export type DocumentTxClient = Pick<
   Prisma.TransactionClient,
-  "session" | "planDocument"
+  "session" | "planDocument" | "task"
 >;
 
 /** The subset of DocumentService the routes depend on. */
@@ -201,7 +202,7 @@ export class DocumentService implements DocumentServiceLike {
         data: { homeRepo: input.repo },
       });
 
-      return tx.planDocument.upsert({
+      const doc = await tx.planDocument.upsert({
         where: {
           accountId_session_kind_number: {
             accountId,
@@ -219,6 +220,21 @@ export class DocumentService implements DocumentServiceLike {
         } as never,
         update: mutable,
       });
+
+      // A spec written for an initiative/idea/prd task links and closes it
+      // (source = the spec path). Already-closed: link only; other: untouched.
+      if (input.kind === "spec" && input.originTaskId) {
+        await closeOutTask(tx, {
+          accountId,
+          taskId: input.originTaskId,
+          link: "specDocumentId",
+          documentId: doc.id,
+          documentPath: input.path,
+          scopeRepos: scope.repos,
+          now: new Date(),
+        });
+      }
+      return doc;
     };
     return tx ? write(tx) : this.prisma.$transaction(write);
   }
