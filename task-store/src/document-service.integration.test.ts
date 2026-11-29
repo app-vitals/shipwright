@@ -325,9 +325,9 @@ describeOrSkip("DocumentService (integration)", () => {
     });
     const { documents } = await service.list({ session: "x" }, ADMIN);
     expect(documents.map((d) => [d.kind, d.number, d.planned])).toEqual([
-      ["plan", 1, null],
       ["spec", 1, true],
       ["spec", 2, false],
+      ["plan", 1, null],
     ]);
   });
 
