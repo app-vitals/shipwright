@@ -907,58 +907,127 @@ describe("GET /admin/sessions — full-width page (AWT-1.1)", () => {
   });
 });
 
-// ─── PLU-5.1: owner column, Mine / All switch ───────────────
+// ─── PLU-5.1 / ACM-3.3: owner column, Mine / All switch by ownerId ──────────
 
-describe("GET /admin/sessions — owner view", () => {
+describe("GET /admin/sessions — owner view (ownerId)", () => {
   const ME = "me@example.com";
+  const ME_ID = "mem_me";
+  const OTHER_ID = "mem_other";
   const mineSession = makeSession({
     slug: "mine-1",
     title: "Mine One",
     owner: ME,
+    ownerId: ME_ID,
   });
   const otherSession = makeSession({
     slug: "other-1",
     title: "Other One",
-    owner: "other@example.com",
+    owner: "stale-legacy@example.com",
+    ownerId: OTHER_ID,
+  });
+  const ghostSession = makeSession({
+    slug: "ghost-1",
+    title: "Ghost One",
+    ownerId: "mem_ghost",
   });
   const all = [mineSession, otherSession];
 
-  /** Honours ?owner= like the real GET /sessions. */
-  function ownerAwareFetch(calls: URLSearchParams[] = []) {
+  const directory: Record<string, string> = {
+    [ME_ID]: ME,
+    [OTHER_ID]: "other@example.com",
+  };
+
+  /** Fake platform lookup that records every batch call. */
+  function makeLookup() {
+    const resolveCalls: string[][] = [];
+    const lookup = {
+      async resolveMany(ids: string[]) {
+        resolveCalls.push(ids);
+        return {
+          principals: ids
+            .filter((id) => directory[id])
+            .map((id) => ({ id, type: "user", email: directory[id] })),
+          notFound: ids.filter((id) => !directory[id]),
+        };
+      },
+      async findIdByEmail(email: string) {
+        const hit = Object.entries(directory).find(([, e]) => e === email);
+        return hit ? { id: hit[0] } : null;
+      },
+    };
+    return { lookup, resolveCalls };
+  }
+
+  /** Honours ?ownerId= like the real GET /sessions. */
+  function ownerAwareFetch(
+    calls: URLSearchParams[] = [],
+    rowsIn: Session[] = all,
+  ) {
     return async (params: URLSearchParams) => {
       calls.push(params);
-      const owner = params.get("owner");
-      const rows = owner ? all.filter((s) => s.owner === owner) : all;
+      const ownerId = params.get("ownerId");
+      const rows = ownerId
+        ? rowsIn.filter((s) => s.ownerId === ownerId)
+        : rowsIn;
       return { sessions: rows, total: rows.length, limit: 50 };
     };
   }
 
   const headers = { "x-test-user-email": ME };
 
-  it("?owner= shows only that owner's sessions", async () => {
-    const app = buildApp({ fetchTaskStoreSessions: ownerAwareFetch() });
+  it("?owner=<ownerId> filters by ownerId and labels the badge with the email", async () => {
+    const { lookup } = makeLookup();
+    const calls: URLSearchParams[] = [];
+    const app = buildApp({
+      principalLookup: lookup,
+      fetchTaskStoreSessions: ownerAwareFetch(calls),
+    });
     const html = await (
-      await app.request("/admin/sessions?owner=other@example.com", { headers })
+      await app.request(`/admin/sessions?owner=${OTHER_ID}`, { headers })
     ).text();
+    expect(calls.at(-1)?.get("ownerId")).toBe(OTHER_ID);
+    expect(calls.at(-1)?.has("owner")).toBe(false);
     expect(html).toContain("Other One");
     expect(html).not.toContain("Mine One");
+    expect(html).toContain("Owner: other@example.com");
   });
 
-  it("defaults to Mine when the signed-in user owns sessions", async () => {
-    const app = buildApp({ fetchTaskStoreSessions: ownerAwareFetch() });
+  it("maps a legacy ?owner=<email> bookmark to the member id", async () => {
+    const { lookup } = makeLookup();
+    const calls: URLSearchParams[] = [];
+    const app = buildApp({
+      principalLookup: lookup,
+      fetchTaskStoreSessions: ownerAwareFetch(calls),
+    });
+    await app.request("/admin/sessions?owner=other@example.com", { headers });
+    expect(calls.at(-1)?.get("ownerId")).toBe(OTHER_ID);
+  });
+
+  it("defaults to Mine (by member id) when the signed-in user owns sessions", async () => {
+    const { lookup } = makeLookup();
+    const calls: URLSearchParams[] = [];
+    const app = buildApp({
+      principalLookup: lookup,
+      fetchTaskStoreSessions: ownerAwareFetch(calls),
+    });
     const html = await (
       await app.request("/admin/sessions", { headers })
     ).text();
+    expect(calls[0].get("ownerId")).toBe(ME_ID); // the probe
     expect(html).toContain("Mine One");
     expect(html).not.toContain("Other One");
     expect(html).toMatch(
       /class="btn btn-primary"[^>]*aria-current="true">Mine</,
     );
-    expect(html).toContain("owner=me%40example.com");
+    expect(html).toContain(`owner=${ME_ID}`);
   });
 
   it("defaults to All when the user owns nothing", async () => {
-    const app = buildApp({ fetchTaskStoreSessions: ownerAwareFetch() });
+    const { lookup } = makeLookup();
+    const app = buildApp({
+      principalLookup: lookup,
+      fetchTaskStoreSessions: ownerAwareFetch(),
+    });
     const html = await (
       await app.request("/admin/sessions", {
         headers: { "x-test-user-email": "nobody@example.com" },
@@ -972,20 +1041,26 @@ describe("GET /admin/sessions — owner view", () => {
   });
 
   it("?owner=all shows everything even for an owner, and probes nothing", async () => {
+    const { lookup } = makeLookup();
     const calls: URLSearchParams[] = [];
-    const app = buildApp({ fetchTaskStoreSessions: ownerAwareFetch(calls) });
+    const app = buildApp({
+      principalLookup: lookup,
+      fetchTaskStoreSessions: ownerAwareFetch(calls),
+    });
     const html = await (
       await app.request("/admin/sessions?owner=all", { headers })
     ).text();
     expect(html).toContain("Mine One");
     expect(html).toContain("Other One");
     expect(calls.length).toBe(1);
-    expect(calls[0].get("owner")).toBeNull();
+    expect(calls[0].get("ownerId")).toBeNull();
   });
 
   it("falls back to All when the ownership probe fails", async () => {
+    const { lookup } = makeLookup();
     let n = 0;
     const app = buildApp({
+      principalLookup: lookup,
       fetchTaskStoreSessions: async () => {
         if (n++ === 0) throw new Error("boom");
         return { sessions: all, total: 2, limit: 50 };
@@ -997,19 +1072,73 @@ describe("GET /admin/sessions — owner view", () => {
     expect(html).toContain("Other One");
   });
 
-  it("renders the Owner column and no documents column", async () => {
+  it("without a principal lookup Mine is unavailable and the page defaults to All", async () => {
     const app = buildApp({ fetchTaskStoreSessions: ownerAwareFetch() });
+    const html = await (
+      await app.request("/admin/sessions", { headers })
+    ).text();
+    expect(html).toContain("Other One");
+    expect(html).not.toContain(">Mine<");
+    expect(html).toContain("unknown owner");
+  });
+
+  it("renders the Owner column as emails from ONE batch lookup per page", async () => {
+    const { lookup, resolveCalls } = makeLookup();
+    const app = buildApp({
+      principalLookup: lookup,
+      fetchTaskStoreSessions: ownerAwareFetch(
+        [],
+        [mineSession, otherSession, { ...mineSession, slug: "mine-2" }],
+      ),
+    });
     const html = await (
       await app.request("/admin/sessions?owner=all", { headers })
     ).text();
     expect(html).toContain("<th>Owner</th>");
     expect(html).toContain("other@example.com");
+    // The resolved email wins over the stale legacy `owner` column value.
+    expect(html).not.toContain("stale-legacy@example.com");
     expect(html).not.toContain("<th>Documents</th>");
     expect(html).not.toContain("unmerged");
+    expect(resolveCalls).toHaveLength(1);
+    expect([...resolveCalls[0]].sort()).toEqual([ME_ID, OTHER_ID]);
+  });
+
+  it("renders 'unknown owner' for an ownerId the lookup cannot resolve", async () => {
+    const { lookup } = makeLookup();
+    const app = buildApp({
+      principalLookup: lookup,
+      fetchTaskStoreSessions: ownerAwareFetch([], [ghostSession]),
+    });
+    const html = await (
+      await app.request("/admin/sessions?owner=all", { headers })
+    ).text();
+    expect(html).toContain("Ghost One");
+    expect(html).toContain("unknown owner");
+    expect(html).not.toContain("mem_ghost");
+  });
+
+  it("survives a failing lookup: rows render 'unknown owner', no 500", async () => {
+    const app = buildApp({
+      principalLookup: {
+        resolveMany: async () => {
+          throw new Error("down");
+        },
+        findIdByEmail: async () => ({ id: ME_ID }),
+      },
+      fetchTaskStoreSessions: ownerAwareFetch(),
+    });
+    const res = await app.request("/admin/sessions?owner=all", { headers });
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain("unknown owner");
   });
 
   it("keeps the owner view in the filter form and pagination links", async () => {
-    const app = buildApp({ fetchTaskStoreSessions: ownerAwareFetch() });
+    const { lookup } = makeLookup();
+    const app = buildApp({
+      principalLookup: lookup,
+      fetchTaskStoreSessions: ownerAwareFetch(),
+    });
     const html = await (
       await app.request("/admin/sessions?owner=all", { headers })
     ).text();

@@ -174,6 +174,13 @@ describe("task provenance fields (smoke)", () => {
     });
   });
 
+  it("GET /tasks threads ownerId to the service (ACM-3.3)", async () => {
+    const cap = fresh();
+    const res = await send(makeApp(cap), "/tasks?ownerId=mem_1", "GET");
+    expect(res.status).toBe(200);
+    expect(cap.filters[0]).toMatchObject({ ownerId: "mem_1" });
+  });
+
   it("GET /tasks?originKind=bogus is a 400", async () => {
     const res = await send(makeApp(fresh()), "/tasks?originKind=bogus", "GET");
     expect(res.status).toBe(400);

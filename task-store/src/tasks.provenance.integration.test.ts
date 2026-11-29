@@ -81,6 +81,33 @@ describeOrSkip("task provenance (integration)", () => {
     expect(res.tasks.map((t) => t.id)).toEqual(["p-a"]);
   });
 
+  it("list filters on ownerId (ACM-3.3), covering agent principals too", async () => {
+    await service.create({
+      id: "oi-u",
+      title: "U",
+      status: "pending",
+      repo: null,
+      owner: "a@example.com",
+      ownerId: "mem_1",
+      ownerType: "user",
+    });
+    await service.create({
+      id: "oi-a",
+      title: "A",
+      status: "pending",
+      repo: null,
+      ownerId: "agent_1",
+      ownerType: "agent",
+    });
+    expect(
+      (await service.list({ ownerId: "mem_1" })).tasks.map((t) => t.id),
+    ).toEqual(["oi-u"]);
+    expect(
+      (await service.list({ ownerId: "agent_1" })).tasks.map((t) => t.id),
+    ).toEqual(["oi-a"]);
+    expect((await service.list({ ownerId: "nobody" })).total).toBe(0);
+  });
+
   it("list filters on originKind and combines with owner as AND", async () => {
     await seed();
     expect(

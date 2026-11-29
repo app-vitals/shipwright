@@ -368,6 +368,8 @@ function matchesTaskFilters(task: Task, filters: TaskListPostFilters): boolean {
   if (filters.assignee !== undefined && task.assignee !== filters.assignee)
     return false;
   if (filters.owner !== undefined && task.owner !== filters.owner) return false;
+  if (filters.ownerId !== undefined && task.ownerId !== filters.ownerId)
+    return false;
   if (
     filters.originKind !== undefined &&
     task.originKind !== filters.originKind
@@ -474,6 +476,8 @@ interface TaskListPostFilters {
   assignee?: string;
   /** PLU-2.5: exact match on Task.owner (requester email). */
   owner?: string;
+  /** ACM-3.3: exact match on Task.ownerId (AccountMember.id or Agent.id). */
+  ownerId?: string;
   /** PLU-2.5: exact match on Task.originKind (a registered OriginKind). */
   originKind?: OriginKind;
   /** SCM-2.2: exact match on Task.originRef (cron id for cron tasks). */
@@ -509,6 +513,7 @@ export interface TaskListFilters {
   pr?: number;
   branch?: string;
   owner?: string;
+  ownerId?: string;
   originKind?: OriginKind;
   originRef?: string;
   hitl?: boolean;
@@ -684,6 +689,7 @@ export class TaskService implements TaskServiceLike {
     if (filters.hitl !== undefined) where.hitl = filters.hitl;
     if (filters.kind !== undefined) where.kind = filters.kind;
     if (filters.owner !== undefined) where.owner = filters.owner;
+    if (filters.ownerId !== undefined) where.ownerId = filters.ownerId;
     if (filters.originKind !== undefined) where.originKind = filters.originKind;
     if (filters.originRef !== undefined) where.originRef = filters.originRef;
     if (filters.updatedSince) {

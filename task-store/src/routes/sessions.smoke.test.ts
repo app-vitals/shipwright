@@ -91,6 +91,10 @@ function fakeSessionService(records: FakeSessionRecord[]): SessionServiceLike {
         );
       }
 
+      if (filters.ownerId !== undefined) {
+        const ownerId = filters.ownerId;
+        items = items.filter((r) => r.ownerId === ownerId);
+      }
       if (filters.owner !== undefined) {
         const owner = filters.owner;
         items = items.filter((r) => r.owner === owner);
@@ -927,6 +931,20 @@ describe("session owner / homeRepo / repos (smoke, PLU-2.3)", () => {
     expect(body.sessions[0].owner).toBe("a@example.com");
     expect(body.sessions[0].homeRepo).toBe("org/home");
     expect(body.sessions[0].documents).toEqual([]);
+  });
+
+  it("GET /?ownerId= returns only that principal's sessions (ACM-3.3)", async () => {
+    const parent = makeAdminParent(
+      makeApp([
+        makeRecord({ slug: "mine", ownerId: "mem_1" }),
+        makeRecord({ slug: "theirs", ownerId: "mem_2" }),
+        makeRecord({ slug: "unowned" }),
+      ]),
+    );
+    const res = await parent.request("/?ownerId=mem_1&state=all");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as SessionListResult;
+    expect(body.sessions.map((x) => x.slug)).toEqual(["mine"]);
   });
 
   it("PATCH accepts owner and homeRepo, and ignores a stale repos key", async () => {

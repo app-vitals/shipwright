@@ -7,6 +7,7 @@ import { describe, expect, it } from "bun:test";
 import {
   documentLink,
   renderDocumentsBlock,
+  renderOwnerSwitch,
   resolveOwnerView,
   type SessionDocument,
 } from "./session-documents.ts";
@@ -101,10 +102,10 @@ describe("renderDocumentsBlock", () => {
   });
 });
 
-describe("resolveOwnerView", () => {
-  const me = "me@example.com";
+describe("resolveOwnerView (ownerId filter mapping)", () => {
+  const me = "mem_me";
 
-  it("defaults to mine when the user owns sessions", () => {
+  it("defaults to mine (the user's id) when the user owns sessions", () => {
     expect(resolveOwnerView(undefined, me, true)).toEqual({
       mode: "mine",
       owner: me,
@@ -115,7 +116,8 @@ describe("resolveOwnerView", () => {
     expect(resolveOwnerView(undefined, me, false)).toEqual({ mode: "all" });
   });
 
-  it("defaults to all when identity is unknown", () => {
+  it("defaults to all when the user's id is unknown", () => {
+    expect(resolveOwnerView(undefined, null, true)).toEqual({ mode: "all" });
     expect(resolveOwnerView(undefined, "", true)).toEqual({ mode: "all" });
   });
 
@@ -124,14 +126,44 @@ describe("resolveOwnerView", () => {
     expect(resolveOwnerView("all", me, true)).toEqual({ mode: "all" });
   });
 
-  it("treats owner=<me> as mine, case-insensitively", () => {
-    expect(resolveOwnerView("ME@example.com", me, false).mode).toBe("mine");
+  it("treats owner=<my id> as mine", () => {
+    expect(resolveOwnerView(me, me, false).mode).toBe("mine");
   });
 
-  it("treats another email as a specific owner filter", () => {
-    expect(resolveOwnerView("b@example.com", me, true)).toEqual({
+  it("treats another id as a specific owner filter", () => {
+    expect(resolveOwnerView("mem_other", me, true)).toEqual({
       mode: "owner",
-      owner: "b@example.com",
+      owner: "mem_other",
     });
+    expect(resolveOwnerView("mem_other", null, true)).toEqual({
+      mode: "owner",
+      owner: "mem_other",
+    });
+  });
+});
+
+describe("renderOwnerSwitch", () => {
+  const url = (o: string) => `/x?owner=${encodeURIComponent(o)}`;
+
+  it("links Mine by id and labels a specific owner by email, never the id", () => {
+    const html = renderOwnerSwitch(
+      { mode: "owner", owner: "mem_other" },
+      "mem_me",
+      url,
+      "other@example.com",
+    );
+    expect(html).toContain("/x?owner=mem_me");
+    expect(html).toContain("Owner: other@example.com");
+    expect(html).not.toContain("Owner: mem_other");
+  });
+
+  it("labels an unresolved owner 'unknown owner' and hides Mine without an id", () => {
+    const html = renderOwnerSwitch(
+      { mode: "owner", owner: "mem_gone" },
+      null,
+      url,
+    );
+    expect(html).toContain("Owner: unknown owner");
+    expect(html).not.toContain(">Mine<");
   });
 });

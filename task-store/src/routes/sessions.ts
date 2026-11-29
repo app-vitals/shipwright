@@ -22,7 +22,7 @@
  * or DEFAULT_ACCOUNT_ID when omitted.
  *
  * Routes:
- *   GET   /sessions        list (?state, ?sort, ?agentId, ?repo, ?org, ?q, ?owner, ?limit, ?cursor, ?accountId)
+ *   GET   /sessions        list (?state, ?sort, ?agentId, ?repo, ?org, ?q, ?owner, ?ownerId, ?limit, ?cursor, ?accountId)
  *                          returns { sessions, total, limit, nextCursor }
  *   GET   /sessions/:slug  fetch one (404 when missing or out of agent scope)
  *   POST   /sessions/:slug/lock    acquire the planning lock (PLU-2.4; 409 when held)
@@ -451,6 +451,7 @@ export function createSessionsRoutes(
       org: c.req.queries("org"),
       q: c.req.query("q"),
       owner: c.req.query("owner"),
+      ownerId: c.req.query("ownerId"),
       accountId: resolveAccountScope(c),
       repoScope: adminReposNarrowing(c),
       cursor,

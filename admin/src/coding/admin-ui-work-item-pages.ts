@@ -27,6 +27,7 @@ import {
   type CursorState,
   renderCursorPager,
 } from "./cursor-paging.ts";
+import { ownerCellText, UNKNOWN_OWNER } from "./owner-display.ts";
 import {
   type OwnerView,
   ownerViewParam,
@@ -129,8 +130,10 @@ export interface TaskItem {
   type?: string | null;
   layer?: string | null;
   source?: string | null;
-  /** Requester email (PLU-2.5); null when unknown. */
+  /** Requester email (PLU-2.5); null when unknown. Display uses `ownerId`. */
   owner?: string | null;
+  /** ACM-3.3: owning principal id (AccountMember.id / Agent.id). */
+  ownerId?: string | null;
   /** Linked plan / spec documents (PLU-5.2); links resolve via the session. */
   planDocumentId?: string | null;
   specDocumentId?: string | null;
@@ -373,6 +376,10 @@ export function renderTasksPage(
     error?: string;
     success?: string;
     agentFilterActive?: boolean;
+    /** ACM-3.3: the signed-in user's principal id (enables Mine). */
+    userId?: string | null;
+    /** ACM-3.3: ownerId -> email from the page's one batch lookup. */
+    ownerEmails?: Record<string, string>;
   },
   suggestions?: {
     sessions?: string[];
@@ -473,6 +480,8 @@ export function renderTasksPage(
       renderKindBadge,
       now,
       boardColumns,
+      userId: opts?.userId ?? null,
+      ownerEmails: opts?.ownerEmails ?? {},
     });
   }
 
@@ -577,7 +586,7 @@ export function renderTasksPage(
     <td class="col-repo mono" style="font-size:11px">${t.repo ? escapeHtml(t.repo) : '<span style="color:var(--vos-text-faint, #9ca3af)">—</span>'}</td>
     <td class="col-source mono" style="font-size:11px">${renderSourceCell(t, readOnly)}</td>
     <td class="col-origin" style="font-size:11px">${renderOriginText(t) ?? DASH_HTML}</td>
-    <td class="col-owner" style="font-size:12px">${t.owner ? escapeHtml(t.owner) : DASH_HTML}</td>
+    <td class="col-owner" style="font-size:12px">${renderOwnerText(t, opts?.ownerEmails)}</td>
     <td class="mono" style="font-size:11px">${prCell}</td>
     <td class="col-created" style="font-size:12px">${createdCell}</td>
     ${
@@ -681,7 +690,7 @@ export function renderTasksPage(
     ${errorHtml}
     ${degradedHtml}
     ${agentFilterHtml}
-    ${readOnly ? "" : renderTasksOwnerSwitch(filters, userName, (owner) => makeOwnerUrl(owner))}
+    ${readOnly ? "" : renderTasksOwnerSwitch(filters, opts?.userId ?? null, opts?.ownerEmails ?? {}, (owner) => makeOwnerUrl(owner))}
     ${readOnly ? "" : renderQuickAddForm(currentListUrl, suggestions?.repos, userName)}
     ${
       readOnly
@@ -826,6 +835,8 @@ function renderTasksBoard(args: {
   // `new Date()` itself (t2_clock_injection).
   now: Date;
   boardColumns?: Partial<Record<string, BoardColumnPage>>;
+  userId: string | null;
+  ownerEmails: Record<string, string>;
 }): string {
   const {
     tasks,
@@ -842,6 +853,8 @@ function renderTasksBoard(args: {
     renderKindBadge,
     now,
     boardColumns,
+    userId,
+    ownerEmails,
   } = args;
 
   // The board's Status dropdown deliberately omits the closed statuses
@@ -1114,7 +1127,7 @@ function renderTasksBoard(args: {
     ${
       readOnly
         ? ""
-        : renderTasksOwnerSwitch(filters, userName, (owner) => {
+        : renderTasksOwnerSwitch(filters, userId, ownerEmails, (owner) => {
             const u = new URL(currentBoardUrl, "http://x");
             u.searchParams.set("owner", owner);
             u.searchParams.delete("cursor");
@@ -1172,6 +1185,8 @@ export function renderTaskDetailPage(
   backHref = "/admin/tasks",
   verificationChecks: VerificationCheckItem[] = [],
   notice?: { kind: "success" | "error"; message: string },
+  /** ACM-3.3: ownerId -> email from the page's one batch lookup. */
+  ownerEmails: Record<string, string> = {},
 ): string {
   const statusClass =
     task.status === "in_progress"
@@ -1364,7 +1379,7 @@ export function renderTaskDetailPage(
     field("Layer", task.layer),
     field("Kind", task.kind),
     field("Source", task.source),
-    field("Owner", task.owner),
+    field("Owner", ownerCellText(task.ownerId, task.owner, ownerEmails)),
     field("Origin", renderOriginRaw(task)),
     agentField("Assignee", task.assignee),
     agentField("Agent Hint", task.agentHint),
@@ -1871,12 +1886,26 @@ function renderOriginText(t: TaskItem): string | null {
 
 function renderTasksOwnerSwitch(
   filters: { ownerView?: OwnerView },
-  userEmail: string,
+  userId: string | null,
+  ownerEmails: Record<string, string>,
   makeUrl: (owner: string) => string,
 ): string {
-  return filters.ownerView
-    ? renderOwnerSwitch(filters.ownerView, userEmail, makeUrl)
-    : "";
+  const view = filters.ownerView;
+  if (!view) return "";
+  const label =
+    view.mode === "owner"
+      ? (ownerEmails[view.owner] ?? UNKNOWN_OWNER)
+      : undefined;
+  return renderOwnerSwitch(view, userId, makeUrl, label);
+}
+
+/** Owner cell/field HTML: resolved email, 'unknown owner', or a dash. */
+function renderOwnerText(
+  t: Pick<TaskItem, "owner" | "ownerId">,
+  ownerEmails: Record<string, string> | undefined,
+): string {
+  const text = ownerCellText(t.ownerId, t.owner, ownerEmails ?? {});
+  return text ? escapeHtml(text) : DASH_HTML;
 }
 
 /** Quick-add form (initiative / idea) shown above the board and table. */
