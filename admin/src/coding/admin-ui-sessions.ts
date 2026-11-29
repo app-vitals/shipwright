@@ -80,16 +80,29 @@ function renderFollowRow(follow: SessionFollowRow): string {
   </tr>`;
 }
 
+/** Shown by the page (and returned with a 400 on save) for a user with no member record. */
+export const NO_MEMBER_RECORD_MESSAGE =
+  "Your account has no member record, so notification preferences cannot be saved. Ask an account admin to add you as a member.";
+
+/** Matches the UserNotificationPrefs schema defaults; display only, never saved. */
+const DEFAULT_DISPLAY_PREFS = {
+  autoFollowSessions: true,
+  reminderHourLocal: 9,
+};
+
 function renderNotificationSettingsPage(opts: {
   userEmail: string;
   nav: SettingsNav;
-  prefs: UserNotificationPrefsRow;
+  prefs: UserNotificationPrefsRow | null;
   follows: SessionFollowRow[];
   pushEnabled: boolean;
   vapidPublicKey: string;
   timezone: string;
   error?: string;
 }): string {
+  // No account member record: show defaults, read-only in effect (the POST
+  // saves nothing) and say why.
+  const prefs = opts.prefs ?? DEFAULT_DISPLAY_PREFS;
   const errorHtml = opts.error
     ? `<div class="alert alert-error">${escapeHtml(opts.error)}</div>`
     : "";
@@ -139,7 +152,7 @@ function renderNotificationSettingsPage(opts: {
             name="autoFollowSessions"
             type="checkbox"
             value="on"
-            ${opts.prefs.autoFollowSessions ? "checked" : ""}
+            ${prefs.autoFollowSessions ? "checked" : ""}
           />
           <label class="form-label" for="autoFollowSessions" style="margin-bottom:0">Automatically follow new sessions I can see</label>
         </div>
@@ -155,9 +168,9 @@ function renderNotificationSettingsPage(opts: {
             step="1"
             class="form-input"
             style="max-width:120px"
-            value="${opts.prefs.reminderHourLocal}"
+            value="${prefs.reminderHourLocal}"
           />
-          <p style="font-size:12px;color:var(--vos-text-muted, #6b7280);margin:4px 0 0">Currently ${formatHour12(opts.prefs.reminderHourLocal)} ${escapeHtml(opts.timezone)}.</p>
+          <p style="font-size:12px;color:var(--vos-text-muted, #6b7280);margin:4px 0 0">Currently ${formatHour12(prefs.reminderHourLocal)} ${escapeHtml(opts.timezone)}.</p>
         </div>
         <button type="submit" class="btn btn-primary">Save</button>
       </form>
@@ -219,6 +232,7 @@ export function registerSessionSettingsRoutes(
         pushEnabled: deps.pushEnabled,
         vapidPublicKey: deps.vapidPublicKey,
         timezone: deps.timezone,
+        ...(prefs ? {} : { error: NO_MEMBER_RECORD_MESSAGE }),
       }),
     );
   });
@@ -247,10 +261,11 @@ export function registerSessionSettingsRoutes(
 
     let error: string | undefined;
     try {
-      await deps.sessionFollowService.updatePrefs(userEmail, {
+      const saved = await deps.sessionFollowService.updatePrefs(userEmail, {
         autoFollowSessions,
         reminderHourLocal,
       });
+      if (!saved) error = NO_MEMBER_RECORD_MESSAGE;
     } catch (err) {
       if (err instanceof BadRequestError) {
         error = err.message;

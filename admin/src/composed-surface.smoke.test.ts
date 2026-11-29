@@ -191,9 +191,12 @@ describe("settings sidebar parity between platform and coding pages (SNC-1.1)", 
   const githubEnterpriseApi = async () => new Response("[]");
   // Backs the notifications page's prefs read.
   const prisma = {
+    accountMember: {
+      findUnique: async () => ({ id: "mem_admin", email: "admin@example.com" }),
+    },
     userNotificationPrefs: {
-      upsert: async () => ({
-        userEmail: "admin@example.com",
+      findFirst: async () => ({
+        memberId: "mem_admin",
         autoFollowSessions: true,
         reminderHourLocal: 9,
         autoFollowSince: new Date("2024-01-01"),

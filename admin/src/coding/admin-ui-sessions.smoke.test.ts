@@ -19,15 +19,18 @@ import { BadRequestError } from "@app-vitals/agent-admin/errors";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import {
+  NO_MEMBER_RECORD_MESSAGE,
   NOTIFICATION_SETTINGS_PATH,
   registerSessionSettingsRoutes,
   type SessionSettingsDeps,
   type SessionSettingsFollowService,
 } from "./admin-ui-sessions.ts";
 import { CODING_SETTINGS_NAV_ITEMS } from "./coding-settings-nav.ts";
-import type {
-  SessionFollowRow,
-  UserNotificationPrefsRow,
+import {
+  type SessionFollowPrismaLike,
+  type SessionFollowRow,
+  SessionFollowService,
+  type UserNotificationPrefsRow,
 } from "./session-follow-service.ts";
 
 // ─── Test doubles ─────────────────────────────────────────────────────────────
@@ -59,7 +62,7 @@ function makeFakeSessionFollowService(
 ): SessionSettingsFollowService {
   let follows = [...seedFollows];
   let prefs: UserNotificationPrefsRow = {
-    userEmail: DEFAULT_EMAIL,
+    memberId: "mem_default",
     autoFollowSessions: true,
     reminderHourLocal: 9,
     autoFollowSince: null,
@@ -415,5 +418,100 @@ describe("POST /admin/settings/notifications/unfollow", () => {
     const getRes = await app.request(NOTIFICATION_SETTINGS_PATH);
     const getText = await getRes.text();
     expect(getText).toContain("sess-1");
+  });
+});
+
+// ─── Member record (ACM-9.4) ────────────────────────────────────────────────
+
+/**
+ * The real SessionFollowService over in-memory ports, so the no-member rule is
+ * exercised end to end: `members` is the email -> memberId directory, `rows`
+ * the member-keyed prefs table (what upsertByMemberId would write).
+ */
+function buildMemberKeyedApp(members: Record<string, string>) {
+  const rows = new Map<string, UserNotificationPrefsRow>();
+  const upserts: string[] = [];
+  const now = new Date("2024-01-01");
+  const service = new SessionFollowService(
+    {
+      sessionFollow: { findMany: async () => [] },
+    } as unknown as SessionFollowPrismaLike,
+    undefined,
+    {
+      memberLookup: {
+        findIdByEmail: async (email) =>
+          members[email] ? { id: members[email] } : null,
+      },
+      prefs: {
+        getByMemberId: async (id) => rows.get(id) ?? null,
+        upsertByMemberId: async (id, patch) => {
+          upserts.push(id);
+          const row: UserNotificationPrefsRow = {
+            memberId: id,
+            autoFollowSessions: true,
+            reminderHourLocal: 9,
+            autoFollowSince: null,
+            createdAt: now,
+            updatedAt: now,
+            ...rows.get(id),
+            ...patch,
+          };
+          rows.set(id, row);
+          return row;
+        },
+      },
+    },
+  );
+  return {
+    app: buildApp({ sessionFollowService: service }),
+    rows,
+    upserts,
+  };
+}
+
+describe("Notifications page — with an account member record", () => {
+  it("creates the member-keyed row on GET and saves on POST", async () => {
+    const { app, rows } = buildMemberKeyedApp({ [DEFAULT_EMAIL]: "mem_1" });
+
+    const get = await app.request(NOTIFICATION_SETTINGS_PATH);
+    expect(get.status).toBe(200);
+    expect(rows.get("mem_1")?.memberId).toBe("mem_1");
+
+    const { body, headers } = formBody({ reminderHourLocal: "7" });
+    const post = await app.request(NOTIFICATION_SETTINGS_PATH, {
+      method: "POST",
+      body,
+      headers,
+    });
+    expect(post.status).toBe(200);
+    expect(rows.get("mem_1")?.reminderHourLocal).toBe(7);
+  });
+});
+
+describe("Notifications page — without an account member record", () => {
+  it("GET shows a clear message and creates no row", async () => {
+    const { app, rows, upserts } = buildMemberKeyedApp({});
+    const res = await app.request(NOTIFICATION_SETTINGS_PATH);
+    expect(res.status).toBe(200);
+    expect(await res.text()).toContain(NO_MEMBER_RECORD_MESSAGE);
+    expect(rows.size).toBe(0);
+    expect(upserts).toEqual([]);
+  });
+
+  it("POST returns 400 with the message and saves nothing", async () => {
+    const { app, rows, upserts } = buildMemberKeyedApp({});
+    const { body, headers } = formBody({
+      reminderHourLocal: "7",
+      autoFollowSessions: "on",
+    });
+    const res = await app.request(NOTIFICATION_SETTINGS_PATH, {
+      method: "POST",
+      body,
+      headers,
+    });
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain(NO_MEMBER_RECORD_MESSAGE);
+    expect(rows.size).toBe(0);
+    expect(upserts).toEqual([]);
   });
 });

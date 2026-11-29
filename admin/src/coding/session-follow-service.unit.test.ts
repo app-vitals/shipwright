@@ -15,18 +15,23 @@ import {
   type SessionFollowPrismaLike,
   type SessionFollowRow,
   SessionFollowService,
+  type UserNotificationPrefsPatch,
   type UserNotificationPrefsRow,
 } from "./session-follow-service.ts";
 
 const NOW = new Date("2026-03-02T17:00:00.000Z");
 const EPOCH = new Date("2020-01-01T00:00:00.000Z");
 
+const MEMBER_IDS: Record<string, string> = {
+  "dave@example.com": "mem_dave",
+};
+
 function defaultRow(
-  userEmail: string,
+  memberId: string,
   overrides: Partial<UserNotificationPrefsRow> = {},
 ): UserNotificationPrefsRow {
   return {
-    userEmail,
+    memberId,
     autoFollowSessions: true,
     reminderHourLocal: 9,
     autoFollowSince: null,
@@ -36,101 +41,164 @@ function defaultRow(
   };
 }
 
-/** Prefs-only Prisma double — the other models aren't reached by updatePrefs. */
-function fakePrisma(seed?: UserNotificationPrefsRow) {
+/**
+ * Doubles for the two platform ports the service delegates to: the
+ * member-keyed prefs service and the email -> member lookup. Records every
+ * upsert so tests can assert on what was written.
+ */
+function fakePorts(seed?: UserNotificationPrefsRow) {
   let row = seed ? { ...seed } : undefined;
-  const prisma = {
-    userNotificationPrefs: {
-      upsert: async ({ where }: { where: { userEmail: string } }) => {
-        row ??= defaultRow(where.userEmail);
-        return row;
-      },
-      update: async ({
-        where,
-        data,
-      }: {
-        where: { userEmail: string };
-        data: Partial<UserNotificationPrefsRow>;
-      }) => {
-        row = { ...(row ?? defaultRow(where.userEmail)), ...data };
-        return row;
-      },
+  const upserts: Array<{
+    memberId: string;
+    patch: UserNotificationPrefsPatch;
+  }> = [];
+  const prefs = {
+    getByMemberId: async (memberId: string) =>
+      row && row.memberId === memberId ? row : null,
+    upsertByMemberId: async (
+      memberId: string,
+      patch: UserNotificationPrefsPatch,
+    ) => {
+      upserts.push({ memberId, patch });
+      row = { ...(row ?? defaultRow(memberId)), ...patch };
+      return row;
     },
-  } as unknown as SessionFollowPrismaLike;
+  };
+  const memberLookup = {
+    findIdByEmail: async (email: string) => {
+      const id = MEMBER_IDS[email];
+      return id ? { id } : null;
+    },
+  };
+  return { prefs, memberLookup, upserts, current: () => row };
+}
 
-  return { prisma, current: () => row };
+function makeService(seed?: UserNotificationPrefsRow) {
+  const ports = fakePorts(seed);
+  const service = new SessionFollowService(
+    {} as SessionFollowPrismaLike,
+    FixedClock(NOW),
+    {
+      prefs: ports.prefs,
+      memberLookup: ports.memberLookup,
+    },
+  );
+  return { service, ...ports };
 }
 
 describe("SessionFollowService.updatePrefs — autoFollowSince", () => {
   it("stamps the opt-in moment when a user turns auto-follow on", async () => {
-    const { prisma } = fakePrisma(
-      defaultRow("dave@example.com", { autoFollowSessions: false }),
+    const { service } = makeService(
+      defaultRow("mem_dave", { autoFollowSessions: false }),
     );
-    const service = new SessionFollowService(prisma, FixedClock(NOW));
 
     const prefs = await service.updatePrefs("dave@example.com", {
       autoFollowSessions: true,
     });
 
-    expect(prefs.autoFollowSessions).toBe(true);
-    expect(prefs.autoFollowSince).toEqual(NOW);
+    expect(prefs?.autoFollowSessions).toBe(true);
+    expect(prefs?.autoFollowSince).toEqual(NOW);
   });
 
   it("stamps on first explicit opt-in even when the row already defaulted to on", async () => {
     // A never-touched row is `autoFollowSessions: true, autoFollowSince: null`
     // — the "always on" cohort. Ticking the box explicitly gives the sweeper a
     // boundary so the pre-existing backlog isn't back-followed.
-    const { prisma } = fakePrisma(defaultRow("dave@example.com"));
-    const service = new SessionFollowService(prisma, FixedClock(NOW));
+    const { service } = makeService(defaultRow("mem_dave"));
 
     const prefs = await service.updatePrefs("dave@example.com", {
       autoFollowSessions: true,
     });
 
-    expect(prefs.autoFollowSince).toEqual(NOW);
+    expect(prefs?.autoFollowSince).toEqual(NOW);
   });
 
   it("does not move an existing boundary when re-saving with auto-follow already on", async () => {
     const earlier = new Date("2026-01-01T00:00:00.000Z");
-    const { prisma } = fakePrisma(
-      defaultRow("dave@example.com", { autoFollowSince: earlier }),
+    const { service } = makeService(
+      defaultRow("mem_dave", { autoFollowSince: earlier }),
     );
-    const service = new SessionFollowService(prisma, FixedClock(NOW));
 
     const prefs = await service.updatePrefs("dave@example.com", {
       autoFollowSessions: true,
       reminderHourLocal: 14,
     });
 
-    expect(prefs.autoFollowSince).toEqual(earlier);
-    expect(prefs.reminderHourLocal).toBe(14);
+    expect(prefs?.autoFollowSince).toEqual(earlier);
+    expect(prefs?.reminderHourLocal).toBe(14);
   });
 
   it("leaves autoFollowSince untouched when turning auto-follow off", async () => {
     const earlier = new Date("2026-01-01T00:00:00.000Z");
-    const { prisma } = fakePrisma(
-      defaultRow("dave@example.com", { autoFollowSince: earlier }),
+    const { service } = makeService(
+      defaultRow("mem_dave", { autoFollowSince: earlier }),
     );
-    const service = new SessionFollowService(prisma, FixedClock(NOW));
 
     const prefs = await service.updatePrefs("dave@example.com", {
       autoFollowSessions: false,
     });
 
-    expect(prefs.autoFollowSessions).toBe(false);
-    expect(prefs.autoFollowSince).toEqual(earlier);
+    expect(prefs?.autoFollowSessions).toBe(false);
+    expect(prefs?.autoFollowSince).toEqual(earlier);
   });
 
   it("does not stamp when only reminderHourLocal changes", async () => {
-    const { prisma } = fakePrisma(defaultRow("dave@example.com"));
-    const service = new SessionFollowService(prisma, FixedClock(NOW));
+    const { service } = makeService(defaultRow("mem_dave"));
 
     const prefs = await service.updatePrefs("dave@example.com", {
       reminderHourLocal: 7,
     });
 
-    expect(prefs.autoFollowSince).toBeNull();
-    expect(prefs.reminderHourLocal).toBe(7);
+    expect(prefs?.autoFollowSince).toBeNull();
+    expect(prefs?.reminderHourLocal).toBe(7);
+  });
+});
+
+describe("SessionFollowService prefs — keyed by memberId", () => {
+  it("writes through upsertByMemberId with the resolved memberId", async () => {
+    const { service, upserts } = makeService();
+
+    await service.updatePrefs("dave@example.com", { reminderHourLocal: 7 });
+
+    expect(upserts.length).toBeGreaterThan(0);
+    expect(upserts.every((u) => u.memberId === "mem_dave")).toBe(true);
+    expect(upserts.at(-1)?.patch).toEqual({ reminderHourLocal: 7 });
+  });
+
+  it("getOrCreatePrefs creates a default row carrying the memberId", async () => {
+    const { service, upserts, current } = makeService();
+
+    const prefs = await service.getOrCreatePrefs("dave@example.com");
+
+    expect(prefs?.memberId).toBe("mem_dave");
+    expect(upserts).toEqual([{ memberId: "mem_dave", patch: {} }]);
+    expect(current()?.memberId).toBe("mem_dave");
+  });
+
+  it("getOrCreatePrefs returns null and writes nothing for a user with no member record", async () => {
+    const { service, upserts } = makeService();
+
+    expect(await service.getOrCreatePrefs("stranger@example.com")).toBeNull();
+    expect(upserts).toEqual([]);
+  });
+
+  it("updatePrefs returns null and writes nothing for a user with no member record", async () => {
+    const { service, upserts } = makeService();
+
+    const result = await service.updatePrefs("stranger@example.com", {
+      autoFollowSessions: true,
+    });
+
+    expect(result).toBeNull();
+    expect(upserts).toEqual([]);
+  });
+
+  it("updatePrefs still rejects an out-of-range hour before resolving the member", async () => {
+    const { service } = makeService();
+
+    await expect(
+      service.updatePrefs("stranger@example.com", { reminderHourLocal: 25 }),
+    ).rejects.toThrow();
   });
 });
 
