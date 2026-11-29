@@ -30,11 +30,6 @@ tests:
           path: spec.template.spec.containers[0].env
           any: true
           content:
-            name: SHIPWRIGHT_TRANSCRIPT_API_ENABLED
-      - notContains:
-          path: spec.template.spec.containers[0].env
-          any: true
-          content:
             name: SHIPWRIGHT_CRON_RUN_NOW_ENABLED
       - notContains:
           path: spec.template.spec.containers[0].env

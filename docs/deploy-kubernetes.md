@@ -149,7 +149,6 @@ The admin service supports several optional feature flags that gate functionalit
 - **`admin.doc.enabled`** — Admin documentation feature (`SHIPWRIGHT_ADMIN_DOC_ENABLED`). Defaults to `false`.
 - **`admin.podServiceAccount.enabled`** — Pod ServiceAccount flag (`SHIPWRIGHT_K8S_AGENT_POD_SERVICE_ACCOUNT_ENABLED`). Defaults to `false`.
 - **`admin.cronRunNow.enabled`** — Cron run-now route (`SHIPWRIGHT_CRON_RUN_NOW_ENABLED`). Defaults to `false`.
-- **`admin.transcriptApi.enabled`** — Cron-run transcript API routes (`SHIPWRIGHT_TRANSCRIPT_API_ENABLED`). Defaults to `false`.
 - **`admin.templateSeed`** — Default marketplaces (`{name, source, ref?}`) and plugins (`plugin@marketplace`) seeded into the admin on each boot, rendered as `SHIPWRIGHT_TEMPLATE_SEED` JSON. An explicit empty list clears seeded items. Defaults to `{}` (nothing rendered).
 - **`admin.repoAccessCheck.enabled`** — Agent repo-access check (`SHIPWRIGHT_AGENT_REPO_ACCESS_CHECK_ENABLED`). Defaults to `false`.
 
