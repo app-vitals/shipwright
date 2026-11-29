@@ -676,3 +676,29 @@ describe("SKILL.md — step 9b emits the publish-coverage-artifact task", () => 
     expect(step()).toContain("references/coverage-output.md");
   });
 });
+
+describe("SKILL.md — all-layer coverage in M1 naming and CI-split tasks", () => {
+  const m1 = () =>
+    content.slice(
+      content.indexOf("**Mandatory M1 task — naming convention"),
+      content.indexOf("**Mandatory M1 task — carried-forward"),
+    );
+
+  it("requires runner exclusions not to change what the artifact measures", () => {
+    expect(m1()).toContain("never what the `shipwright-coverage` artifact measures");
+    expect(m1()).toContain("emits its own lcov report");
+    expect(m1()).toContain("contains every layer");
+  });
+
+  it("requires a before/after measured files/lines comparison", () => {
+    expect(m1()).toContain("before/after coverage comparison");
+  });
+
+  it("applies the same requirement to the CI-pipeline-split task", () => {
+    expect(m1()).toContain("**CI-pipeline-split task:**");
+  });
+
+  it("cites coverage-output.md rather than restating it", () => {
+    expect(m1()).toContain("references/coverage-output.md");
+  });
+});

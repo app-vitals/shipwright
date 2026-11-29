@@ -127,6 +127,8 @@ Enforce a **single coverage floor** (≥80% line and branch) enforced by standar
 | smoke | every public route 200/4xx covered | Route coverage, not code coverage |
 | E2E | every top-5 journey covered | Journey coverage |
 
+**The floor is measured across all layers.** The single floor applies to the coverage figure computed over every layer the repo runs (unit, integration, smoke), not to any one layer's report. The CI shape from Step 6 must therefore publish all-layer coverage: when layers run in separate jobs, each layer job emits its own lcov report and the `shipwright-coverage` artifact contains every layer. Runner exclusions (Step 5) only decide which tests a job runs; they must never narrow what the artifact measures. The contract lives in `${CLAUDE_PLUGIN_ROOT}/references/coverage-output.md` ("All-layer coverage") — cite it, do not restate it.
+
 **Why a single floor:** per-tier thresholds require a maintained criticality mapping in CI. As files are added, moved, or grow in importance, the mapping decays silently. A single floor enforced by the language's built-in coverage reporter avoids this maintenance burden while still directing attention to critical paths during planning.
 
 ### Step 8 — speed budgets

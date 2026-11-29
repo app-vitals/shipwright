@@ -223,3 +223,25 @@ describe("test-system.md.tmpl — coverage fields", () => {
     expect(template).toContain("**Coverage report path:**");
   });
 });
+
+describe("SKILL.md — Step 7 all-layer coverage", () => {
+  const step7 = () =>
+    content.slice(
+      content.indexOf("### Step 7"),
+      content.indexOf("### Step 8"),
+    );
+
+  it("measures the single floor across all layers and publishes all-layer coverage", () => {
+    expect(step7()).toContain("measured across all layers");
+    expect(step7()).toContain("publish all-layer coverage");
+    expect(step7()).toContain("`shipwright-coverage` artifact contains every layer");
+  });
+
+  it("says runner exclusions never narrow what the artifact measures", () => {
+    expect(step7()).toContain("never narrow what the artifact measures");
+  });
+
+  it("cites coverage-output.md rather than restating it", () => {
+    expect(step7()).toContain("references/coverage-output.md");
+  });
+});
