@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { isoWeek } from "./entropy-baseline.ts";
 import {
   type ActiveTask,
   buildLearnDreamTasks,
@@ -186,15 +187,26 @@ describe("dedup", () => {
 });
 
 describe("ISO week boundaries", () => {
-  it("uses the week passed in, including year boundaries", () => {
-    // 2026-12-31 (Thu) is W53; 2027-01-03 (Sun) is still W53; 2027-01-04 is 2027-W01
-    for (const w of ["2026-W53", "2027-W01"]) {
-      expect(
-        buildLearnDreamTasks([cand()], covered, [], w).tasks[0].id.endsWith(
-          `-${w}`,
-        ),
-      ).toBe(true);
+  it("derives the id week from isoWeek across the year boundary", () => {
+    const cases: [string, string][] = [
+      ["2026-12-31T12:00:00Z", "2026-W53"],
+      ["2027-01-03T23:59:59Z", "2026-W53"],
+      ["2027-01-04T00:00:00Z", "2027-W01"],
+    ];
+    for (const [iso, want] of cases) {
+      const w = isoWeek(new Date(iso));
+      expect(w).toBe(want);
+      expect(buildLearnDreamTasks([cand()], covered, [], w).tasks[0].id).toBe(
+        `learn-dream-acme-widgets-${learningHash(cand())}-${want}`,
+      );
     }
+  });
+
+  it("same candidate within one week yields the same id", () => {
+    const a = isoWeek(new Date("2027-01-04T00:00:00Z"));
+    const b = isoWeek(new Date("2027-01-10T23:59:59Z"));
+    expect(a).toBe(b);
+    expect(build([cand()]).tasks[0].id).toBe(build([cand()]).tasks[0].id);
   });
 });
 
