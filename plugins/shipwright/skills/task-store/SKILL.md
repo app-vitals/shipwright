@@ -212,6 +212,14 @@ scheduler passes nothing. `research-docs --auto` stamps `originRef: "docs-freshn
 to `test-fix`, which then stamps `originRef: "test-readiness"`. Standalone `test-fix` keeps
 `originKind: "skill"` / `originRef: "test-fix"`.
 
+**Cron sessions:** a task created with `originKind: "cron"`, an `originRef` and a `repo` and
+no `session` gets the session `{originRef}-{repo-slug}` from the task store (the repo slug is
+the last segment of `repo`, lowercased; e.g. `error-patrol-shipwright`). An explicit `session`
+always wins and is never overwritten. If the derived slug is not a valid session slug, the
+rule is skipped with a warning and the task is created with no session. A `PATCH` that sets a
+`session` also creates the `Session` row. These sessions show up in `GET /sessions` and in
+"what is waiting" answers, in the unowned group.
+
 ### Finding routing (auto / review / plan)
 
 Fix skills create follow-on tasks one of three ways. Full contract: [docs/task-store.md](../../../../docs/task-store.md) ("Finding routing" and "System-cron contract").
