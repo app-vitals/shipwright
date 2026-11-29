@@ -14,6 +14,7 @@
 
 import { type BlockedByEntry, computeBlockedBy } from "./blocked-by.ts";
 import { type Clock, SystemClock } from "./clock.ts";
+import { deriveCronSession } from "./cron-session.ts";
 import {
   BadRequestError,
   ConflictError,
@@ -1170,7 +1171,7 @@ export class TaskService implements TaskServiceLike {
    * table, so this is functionally unchanged for callers not using session.
    */
   async create(input: Prisma.TaskCreateInput): Promise<Task> {
-    const data = this.withBlockedAtOnCreate(input);
+    const data = this.withCronSession(this.withBlockedAtOnCreate(input));
     const created = await this.prisma.$transaction(async (tx) => {
       let task: Task;
       await this.assertNoCaseOnlyIdCollision(tx, data.id);
@@ -1196,6 +1197,18 @@ export class TaskService implements TaskServiceLike {
     }, WEBHOOK_TX_OPTIONS);
     await this.warnOnPrCollision(created);
     return created;
+  }
+
+  /**
+   * Cron-origin tasks with no explicit session get a derived one (see
+   * deriveCronSession); the caller's subsequent SessionService.upsert()
+   * creates the Session row in the same transaction.
+   */
+  private withCronSession(
+    data: Prisma.TaskCreateInput,
+  ): Prisma.TaskCreateInput {
+    const session = deriveCronSession(data);
+    return session ? { ...data, session } : data;
   }
 
   /**
@@ -1343,7 +1356,7 @@ export class TaskService implements TaskServiceLike {
       await this.assertNoCaseOnlyIdCollision(tx, task.id);
       try {
         created = await tx.task.create({
-          data: this.withBlockedAtOnCreate(task),
+          data: this.withCronSession(this.withBlockedAtOnCreate(task)),
         });
       } catch (err: unknown) {
         // P2002 = unique constraint violation (id already exists) —
@@ -1501,6 +1514,15 @@ export class TaskService implements TaskServiceLike {
           where: { id },
           data,
         });
+        // A session set by PATCH needs its Session row too, or the sessions
+        // list (which starts from Session rows) would never show it.
+        if (typeof patch.session === "string") {
+          await this.sessionService.upsert(
+            tx,
+            record.session,
+            record.accountId,
+          );
+        }
         // update() has no single owning actor the way claim/release/recordSkip
         // do (a generic PATCH may be issued by any caller) — attribute to the
         // task's current claimant if one holds it, else "system". Mirrors

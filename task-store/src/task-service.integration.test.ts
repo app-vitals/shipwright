@@ -17,8 +17,8 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { type PrismaClient, createPrismaClient } from "./prisma-client.ts";
 import { ConflictError, WebhookDeliveryError } from "./errors.ts";
+import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { TaskService } from "./task-service.ts";
 import type { WebhookDispatcher } from "./webhook-dispatcher.ts";
 
@@ -470,5 +470,101 @@ describeOrSkip("TaskService colliding pr link warning (integration)", () => {
     await seedHolder();
     await service.update("HOLDER-1", { pr: 42 });
     expect(collisionWarnings()).toHaveLength(0);
+  });
+});
+
+// Cron-origin session derivation + PATCH session upsert (SCS-1.1).
+describeOrSkip("TaskService cron session derivation (integration)", () => {
+  let prisma: PrismaClient;
+  let service: TaskService;
+  const realWarn = console.warn;
+
+  const cron = {
+    status: "pending" as const,
+    originKind: "cron",
+    originRef: "error-patrol",
+    repo: "app-vitals/shipwright",
+  };
+  const sessionRow = (slug: string) =>
+    prisma.session.findFirst({ where: { slug } });
+
+  beforeEach(async () => {
+    prisma = makePrisma();
+    service = new TaskService(prisma);
+    await prisma.taskEvent.deleteMany();
+    await prisma.task.deleteMany();
+    await prisma.session.deleteMany();
+    console.warn = () => {};
+  });
+
+  afterEach(async () => {
+    console.warn = realWarn;
+    await prisma.$disconnect();
+  });
+
+  it("create() derives the session and creates the Session row", async () => {
+    const t = await service.create({ id: "CS-1", title: "t", ...cron });
+    expect(t.session).toBe("error-patrol-shipwright");
+    expect(await sessionRow("error-patrol-shipwright")).not.toBeNull();
+  });
+
+  it("create() keeps an explicit session", async () => {
+    const t = await service.create({
+      id: "CS-2",
+      title: "t",
+      session: "mine",
+      ...cron,
+    });
+    expect(t.session).toBe("mine");
+    expect(await sessionRow("error-patrol-shipwright")).toBeNull();
+  });
+
+  it("create() derives nothing for non-cron origin or blank repo", async () => {
+    const a = await service.create({
+      id: "CS-3",
+      title: "t",
+      ...cron,
+      originKind: "document",
+    });
+    const b = await service.create({
+      id: "CS-4",
+      title: "t",
+      ...cron,
+      repo: "",
+    });
+    expect(a.session).toBeNull();
+    expect(b.session).toBeNull();
+  });
+
+  it("create() with an invalid-slug originRef succeeds with no session", async () => {
+    const t = await service.create({
+      id: "CS-5",
+      title: "t",
+      ...cron,
+      originRef: "9 bad",
+    });
+    expect(t.session).toBeNull();
+  });
+
+  it("bulk() derives sessions and keeps explicit ones", async () => {
+    await service.bulk([
+      { id: "CS-6", title: "t", ...cron },
+      { id: "CS-7", title: "t", session: "explicit", ...cron },
+    ]);
+    expect(
+      (await prisma.task.findUnique({ where: { id: "CS-6" } }))?.session,
+    ).toBe("error-patrol-shipwright");
+    expect(
+      (await prisma.task.findUnique({ where: { id: "CS-7" } }))?.session,
+    ).toBe("explicit");
+    expect(await sessionRow("error-patrol-shipwright")).not.toBeNull();
+    expect(await sessionRow("explicit")).not.toBeNull();
+  });
+
+  it("update() with a non-blank session creates the Session row", async () => {
+    await service.create({ id: "CS-8", title: "t", status: "pending" });
+    expect(await sessionRow("patched-session")).toBeNull();
+    await service.update("CS-8", { session: "patched-session" });
+    expect(await sessionRow("patched-session")).not.toBeNull();
   });
 });
