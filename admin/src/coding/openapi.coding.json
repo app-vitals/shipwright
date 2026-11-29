@@ -148,7 +148,11 @@
           {
             "schema": {
               "type": "string",
-              "enum": ["dev-task", "patch", "review"],
+              "enum": [
+                "dev-task",
+                "patch",
+                "review"
+              ],
               "example": "patch",
               "description": "Command to score by phase: `dev-task` (default; output unchanged), `patch` or `review`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion)."
             },
@@ -240,7 +244,11 @@
           {
             "schema": {
               "type": "string",
-              "enum": ["dev-task", "patch", "review"],
+              "enum": [
+                "dev-task",
+                "patch",
+                "review"
+              ],
               "example": "patch",
               "description": "Command to score by phase: `dev-task` (default; output unchanged), `patch` or `review`. Patch is scored lane-agnostically against its required-steps table; review is scored against review.json (Step 7 dispatch, Step 11b PR-record completion)."
             },
@@ -441,7 +449,9 @@
             }
           }
         },
-        "required": ["phaseMethodology"]
+        "required": [
+          "phaseMethodology"
+        ]
       },
       "AgentPhaseMethodology": {
         "type": "object",
@@ -467,7 +477,10 @@
             "example": "review"
           },
           "subagentType": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "example": "shipwright:code-reviewer"
           },
           "updatedAt": {
@@ -476,7 +489,13 @@
             "example": "2026-01-01T00:00:00.000Z"
           }
         },
-        "required": ["id", "agentId", "phase", "subagentType", "updatedAt"]
+        "required": [
+          "id",
+          "agentId",
+          "phase",
+          "subagentType",
+          "updatedAt"
+        ]
       },
       "Error": {
         "type": "object",
@@ -486,7 +505,9 @@
             "example": "not found"
           }
         },
-        "required": ["error"]
+        "required": [
+          "error"
+        ]
       },
       "PhaseMethodologyWrapper": {
         "type": "object",
@@ -495,19 +516,26 @@
             "$ref": "#/components/schemas/AgentPhaseMethodology"
           }
         },
-        "required": ["phaseMethodology"]
+        "required": [
+          "phaseMethodology"
+        ]
       },
       "PutAgentPhaseMethodologyBody": {
         "type": "object",
         "properties": {
           "subagentType": {
-            "type": ["string", "null"],
+            "type": [
+              "string",
+              "null"
+            ],
             "minLength": 1,
             "example": "shipwright:code-reviewer",
             "description": "Subagent type for the phase, or null to clear. For the `review` phase only, a comma-separated list of up to 5 types (trimmed, de-duplicated, no empty entries); other phases accept a single value."
           }
         },
-        "required": ["subagentType"]
+        "required": [
+          "subagentType"
+        ]
       },
       "WorkQueueSnapshotWrapper": {
         "type": "object",
@@ -516,7 +544,9 @@
             "$ref": "#/components/schemas/AgentWorkQueueSnapshot"
           }
         },
-        "required": ["snapshot"]
+        "required": [
+          "snapshot"
+        ]
       },
       "AgentWorkQueueSnapshot": {
         "type": "object",
@@ -546,14 +576,23 @@
             "example": "2026-01-01T00:00:00.000Z"
           }
         },
-        "required": ["id", "agentId", "computedAt", "items", "createdAt"]
+        "required": [
+          "id",
+          "agentId",
+          "computedAt",
+          "items",
+          "createdAt"
+        ]
       },
       "RankedWorkItem": {
         "type": "object",
         "properties": {
           "type": {
             "type": "string",
-            "enum": ["task", "pr"],
+            "enum": [
+              "task",
+              "pr"
+            ],
             "example": "task"
           },
           "id": {
@@ -566,7 +605,13 @@
           },
           "phase": {
             "type": "string",
-            "enum": ["dev-task", "plan", "review", "patch", "merge"],
+            "enum": [
+              "dev-task",
+              "plan",
+              "review",
+              "patch",
+              "merge"
+            ],
             "example": "dev-task"
           },
           "age": {
@@ -575,7 +620,12 @@
             "description": "ISO timestamp"
           }
         },
-        "required": ["type", "id", "phase", "age"]
+        "required": [
+          "type",
+          "id",
+          "phase",
+          "age"
+        ]
       },
       "PushWorkQueueSnapshotBody": {
         "type": "object",
@@ -592,7 +642,10 @@
             }
           }
         },
-        "required": ["computedAt", "items"]
+        "required": [
+          "computedAt",
+          "items"
+        ]
       },
       "SessionFollowsResponse": {
         "type": "object",
@@ -605,7 +658,9 @@
             "description": "Slugs of the sessions the caller follows and has not muted"
           }
         },
-        "required": ["sessionSlugs"]
+        "required": [
+          "sessionSlugs"
+        ]
       }
     }
   }
