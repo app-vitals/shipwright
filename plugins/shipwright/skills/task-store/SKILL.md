@@ -315,6 +315,46 @@ Use it only for planning passes; every other skill that queues tasks
 
 ---
 
+## `GET /sessions` — session rollups and "waiting on a human"
+
+Use this endpoint to answer "what is waiting on a human?". Each session is returned with its tasks rolled up.
+
+```bash
+curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
+  "$SHIPWRIGHT_TASK_STORE_URL/sessions?state=waiting&sort=waitingSince" | jq '.sessions'
+```
+
+**Filters** (all optional; verified against `task-store/src/session-service.ts` and `routes/sessions.ts`):
+
+| Param | Meaning |
+|---|---|
+| `state` | `waiting` \| `active` \| `closed` \| `empty` \| `archived` \| `all`. Omitted → non-archived, non-closed sessions. `all` disables state/archive filtering |
+| `org` | Org segment of any of the session's repos (repeatable) |
+| `repo` | Session spans this `org/repo` (repeatable) |
+| `owner` | Exact owner email |
+| `ownerId` | Exact owner principal id |
+| `q` | Case-insensitive substring of slug or title |
+| `agentId` | Only sessions an agent has worked on |
+| `sort` | `waitingSince` (oldest-waiting first, non-waiting after), `lastActivityAt` (default, newest first), `createdAt` (newest first) |
+| `limit` | Page size (default 50) |
+| `cursor` | Opaque `nextCursor` from the previous page; malformed → 400 |
+
+Admin tokens may also pass `?accountId=`.
+
+**Response:** `{ sessions, total, limit, nextCursor }`. Each session has `slug`, `state`, `waitingSince`, `owner`, `ownerId`, `homeRepo`, `repos`, `counts`, and `waitingTasks` (`{id, kind, title}`), plus other fields.
+
+### What "waiting on a human" means
+
+A session is `waiting` when at least one of its **open** tasks is waiting. Each entry in `waitingTasks` has a `kind` (precedence `blocked` > `pr_blocked` > `hitl`):
+
+- `blocked` — the task's `status` is `blocked`.
+- `pr_blocked` — the task's linked PR record is blocked.
+- `hitl` — `hitl: true` with **no unmet dependency** (the human gate is the only thing holding it back).
+
+A task that is only waiting on an unmet dependency is not waiting. `waitingSince` is the earliest `updatedAt` among the waiting tasks.
+
+> **Do not use `GET /tasks?hitl=true` to answer "what is waiting".** It is a different, broader set: it includes `hitl` tasks still gated by dependencies and misses `blocked` and `pr_blocked` tasks. Use `GET /sessions?state=waiting`.
+
 ## Full API reference
 
 | Method | Path | Description |
@@ -322,6 +362,7 @@ Use it only for planning passes; every other skill that queues tasks
 | `GET` | `/tasks` | List tasks (`?status`, `?session`, `?assignee`, `?ready=true`) |
 | `POST` | `/tasks` | Create a task (409 if `id` exists) |
 | `POST` | `/tasks/bulk` | Create many tasks atomically (409 if any `id` exists); used by the fix skills |
+| `GET` | `/sessions` | List session rollups (`?state`, `?org`, `?repo`, `?owner`, `?ownerId`, `?q`, `?agentId`, `?sort`, `?limit`, `?cursor`); see [`GET /sessions`](#get-sessions--session-rollups-and-waiting-on-a-human) |
 | `POST` | `/sessions/:slug/plan` | Write a plan document, its tasks and planned specs in one transaction (planning sessions) |
 | `GET` | `/tasks/:id` | Fetch one task (404 if missing) |
 | `PATCH` | `/tasks/:id` | Update fields (partial update, returns updated task) |

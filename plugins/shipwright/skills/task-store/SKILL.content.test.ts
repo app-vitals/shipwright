@@ -194,3 +194,34 @@ describe("SKILL.md — session owners (ACM-8.3)", () => {
     expect(s).toContain("never write an owner email to a committed file".replace("never", "Never"));
   });
 });
+
+describe("SKILL.md — GET /sessions and waiting semantics (SWOH-2.1)", () => {
+  it("has a GET /sessions section", () => {
+    expect(skillContent).toContain("## `GET /sessions`");
+  });
+
+  it("lists every filter and sort value", () => {
+    const section = skillContent.match(
+      /## `GET \/sessions`[\s\S]*?(?=\n## )/,
+    )?.[0];
+    expect(section).toBeDefined();
+    for (const name of [
+      "state", "org", "repo", "owner", "ownerId", "q", "agentId",
+      "sort", "limit", "cursor", "waitingSince", "lastActivityAt",
+      "createdAt", "waiting", "active", "closed", "empty", "archived", "all",
+      "waitingTasks",
+    ]) {
+      expect(section).toContain(`\`${name}\``);
+    }
+  });
+
+  it("defines the three waiting kinds", () => {
+    for (const kind of ["blocked", "pr_blocked", "hitl"]) {
+      expect(skillContent).toContain(`\`${kind}\` —`);
+    }
+  });
+
+  it("says not to use ?hitl=true for waiting questions", () => {
+    expect(skillContent).toMatch(/Do not use `GET \/tasks\?hitl=true`/);
+  });
+});
