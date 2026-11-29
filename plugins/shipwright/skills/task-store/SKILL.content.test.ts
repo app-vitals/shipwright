@@ -225,3 +225,53 @@ describe("SKILL.md — GET /sessions and waiting semantics (SWOH-2.1)", () => {
     expect(skillContent).toMatch(/Do not use `GET \/tasks\?hitl=true`/);
   });
 });
+
+describe("SKILL.md — Slack recipes and unblock actions (SWOH-2.2)", () => {
+  let section = "";
+  beforeAll(() => {
+    section = skillContent.slice(
+      skillContent.indexOf("### Slack recipes"),
+      skillContent.indexOf("## Full API reference"),
+    );
+  });
+
+  it("has level 1, level 2 and level 3 recipes and the org variant", () => {
+    expect(section).toContain("**Level 1");
+    expect(section).toContain("GET /sessions?state=waiting&sort=waitingSince");
+    expect(section).toContain("**Level 2");
+    expect(section).toContain("**without**");
+    expect(section).toContain("`id — title (kind)`");
+    expect(section).toContain("**Level 3");
+    expect(section).toContain("**Org variant:**");
+    expect(section).toContain("org={org}");
+  });
+
+  it("puts mine first, then unowned", () => {
+    expect(section).toContain("**mine first**");
+    expect(section).toContain("**unowned**");
+    expect(section).toContain("[Name <email>]:");
+  });
+
+  it("has the kind-to-action table with PR record id semantics", () => {
+    expect(section).toContain("/shipwright:hitl");
+    expect(section).toContain("POST /tasks/{id}/unblock");
+    expect(section).toContain("`blockedReason`");
+    expect(section).toContain("POST /prs/{id}/unblock");
+    expect(section).toContain("PR record id");
+    expect(section).toContain("not** the PR number");
+  });
+
+  it("enforces one task at a time with confirmation and no batch", () => {
+    expect(section).toContain("one task at a time");
+    expect(section).toContain("only after the owner confirms");
+    expect(section).toContain("never batch");
+  });
+
+  it("lists at least four example phrases", () => {
+    const phrases = section
+      .split("Example phrases")[1]
+      .split("\n")
+      .filter((l) => l.startsWith('- "'));
+    expect(phrases.length).toBeGreaterThanOrEqual(4);
+  });
+});

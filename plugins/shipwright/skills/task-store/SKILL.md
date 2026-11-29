@@ -355,6 +355,32 @@ A task that is only waiting on an unmet dependency is not waiting. `waitingSince
 
 > **Do not use `GET /tasks?hitl=true` to answer "what is waiting".** It is a different, broader set: it includes `hitl` tasks still gated by dependencies and misses `blocked` and `pr_blocked` tasks. Use `GET /sessions?state=waiting`.
 
+### Slack recipes — list, then drill
+
+Answer "what is waiting on me?" in three levels. Replies follow Slack style: headline first, ask last, short; detail goes behind a drill-in.
+
+**Level 1 — the list.** `GET /sessions?state=waiting&sort=waitingSince`. One line per session: slug, waiting count (`waitingTasks.length`), waiting since. Show **mine first** — sessions whose `owner` equals the requester's email from the `[Name <email>]:` prefix — then a separate **unowned** group (`owner` null). Skip other people's sessions unless asked. **Org variant:** add `org={org}` ("what is waiting in app-vitals?"). Matching on `ownerId` is deferred; use `owner`.
+
+**Level 2 — one session.** A named session ("what is blocking X", "unblock X") starts here **without** the level 1 list: fetch `GET /sessions?state=waiting&q={slug}` and show **all** its waiting tasks as `id — title (kind)` before any is worked.
+
+**Level 3 — work one task at a time.** Pick one, propose the action from the table below, and run it only after the owner confirms. Drill-in on request: `GET /tasks/{id}` for the description. Then return to level 2 for the next one.
+
+| `kind` | Action | Notes |
+|---|---|---|
+| `hitl` | `/shipwright:hitl` | Human-in-the-loop task; hands off to the hitl command |
+| `blocked` | `POST /tasks/{id}/unblock` | Show `blockedReason` first; optional body `{to}` |
+| `pr_blocked` | `POST /prs/{id}/unblock` | `{id}` is the **PR record id** (verified: `unblock` in `task-store/src/pull-request-service.ts` looks up the row by primary key), **not** the PR number. Resolve it with `GET /prs?repo={org/repo}&prNumber={n}` → `.prs[].id` |
+
+**One task at a time:** propose, then run only on the owner's confirmation. Confirm before each task; never batch or "unblock all".
+
+Example phrases that trigger these recipes:
+
+- "what is waiting on me?"
+- "what's waiting in app-vitals?" (org variant)
+- "what is blocking sessions-waiting-on-human?"
+- "unblock task-store-pagination"
+- "show me the details of the second one" (drill-in)
+
 ## Full API reference
 
 | Method | Path | Description |
