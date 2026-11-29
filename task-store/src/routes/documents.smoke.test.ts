@@ -108,6 +108,17 @@ describe("/documents routes (smoke)", () => {
     expect((calls.register[0]?.[0] as { prUrl: string })?.prUrl).toBe("u");
   });
 
+  it("POST forwards originTaskId to the service", async () => {
+    const { app, calls } = build();
+    const res = await app.request("/documents", {
+      method: "POST",
+      headers: auth(ADMIN),
+      body: JSON.stringify({ ...BODY, originTaskId: "INI-1" }),
+    });
+    expect(res.status).toBe(200);
+    expect(calls.register[0]?.[0]).toMatchObject({ originTaskId: "INI-1" });
+  });
+
   it("POST rejects an invalid kind with 400", async () => {
     const { app } = build();
     const res = await app.request("/documents", {

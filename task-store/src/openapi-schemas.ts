@@ -1180,7 +1180,7 @@ export const SessionPlanBodySchema = z
     plan: SessionPlanDocumentSchema,
     tasks: z.array(BulkInsertItemSchema).openapi({
       maxItems: MAX_BULK_TASKS,
-      description: `Tasks to create, same shape and validation as POST /tasks/bulk (at most ${MAX_BULK_TASKS}). Each is stamped with the session, \`planDocumentId\` and \`originRef\` (both the plan document id) and \`originKind: document\`; a task's own \`session\` must be absent or equal the slug.`,
+      description: `Tasks to create, same shape and validation as POST /tasks/bulk (at most ${MAX_BULK_TASKS}). Each is stamped with the session, \`planDocumentId\` and \`originRef\` (both the plan document id) and \`originKind: document\`; a task's own \`session\` must be absent or equal the slug. A task that omits \`owner\` gets the session's owner. A task may carry \`specNumber\` (the number of a spec in \`specs\`; resolved to \`specDocumentId\` and not stored) instead of \`specDocumentId\`.`,
     }),
     specs: z
       .array(z.number().int().positive())
@@ -1188,13 +1188,23 @@ export const SessionPlanBodySchema = z
       .openapi({
         example: [1, 2],
         description:
-          "Spec numbers in this session to mark planned (`plannedAt`). An unregistered number is a 400 and rolls back the whole write; an already-planned spec keeps its `plannedAt`.",
+          "Spec numbers in this session to mark planned (`plannedAt`). An unregistered number, or a number no task references (via `specNumber` or `specDocumentId`), is a 400 and rolls back the whole write; an already-planned spec keeps its `plannedAt`.",
       }),
     holder: z.string().min(1).optional().openapi({
       example: "agent-1",
       description:
-        "Planning-lock identity. Defaults to the calling token's agent id (or 'admin'). A live lock held by anyone else is a 409.",
+        "Planning-lock identity. Defaults to the calling token's agent id (or 'admin'). A live lock held by anyone else is a 409. When sent explicitly, the lock is released on success (no-op if free or expired) and left held on failure.",
     }),
+    closes: z
+      .object({
+        taskId: z.string().min(1).openapi({ example: "ini-1" }),
+      })
+      .nullable()
+      .optional()
+      .openapi({
+        description:
+          "Close the initiative/idea/prd task this plan answers, in the same transaction: an open one becomes `done` with `source` = the plan path and `planDocumentId` set; an already-closed one only gets `planDocumentId` linked. A missing task, a `dev` task or a task outside an agent token's repo scope is left alone (never an error).",
+      }),
   })
   .openapi("SessionPlanBody");
 
@@ -2731,7 +2741,11 @@ export const RegisterPlanDocumentBodySchema = z
       description: "Defaults to draft on first registration.",
     }),
     commitSha: z.string().nullable().optional().openapi({ example: null }),
-    originTaskId: z.string().nullable().optional().openapi({ example: null }),
+    originTaskId: z.string().nullable().optional().openapi({
+      example: null,
+      description:
+        "Specs only: the initiative/idea/prd task this spec answers. When set, an open task is closed (`done`, `source` = the spec path) and gets `specDocumentId` linked; an already-closed one is only linked; a `dev` task or missing task is left alone.",
+    }),
   })
   .openapi("RegisterPlanDocumentBody");
 

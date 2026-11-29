@@ -17,10 +17,15 @@
  *      the session's owner (first one wins) and homeRepo (when empty), the
  *      same way POST /documents does;
  *   5. set plannedAt on the listed specs (left untouched when already set);
+ *      a listed spec no task references (specNumber / specDocumentId) is a 400;
+ *      `closes` closes/links an initiative/idea/prd task (task-close-out.ts);
  *   6. create the tasks stamped with planDocumentId, originKind=document and
  *      originRef=<plan document id> via TaskService.bulk() on the same
  *      transaction client. This runs last, so the single task.write webhook
  *      fires only after every other write has landed.
+ *
+ *   7. when the caller passed `holder`, release the planning lock — last, so
+ *      a failure keeps it. Tasks that omit `owner` inherit the session's.
  *
  * Any throw — a task id collision (409), an unknown spec (400), a scope
  * failure (403) or a webhook delivery failure (502) — rolls back everything,
@@ -37,6 +42,7 @@ import { SystemClock } from "./clock.ts";
 import type { DocumentServiceLike } from "./document-service.ts";
 import { BadRequestError, ConflictError, ForbiddenError } from "./errors.ts";
 import type { Prisma, PrismaClient } from "./index.ts";
+import { closeOutTask } from "./task-close-out.ts";
 import {
   isBlankSession,
   planningLockFreeTo,
@@ -72,8 +78,12 @@ export interface SessionPlanInput {
   plan: SessionPlanDocumentInput;
   /** Already validated and accountId-stamped (see routes/tasks.ts). */
   tasks: Prisma.TaskCreateInput[];
-  /** Spec numbers to mark planned. */
+  /** Spec numbers to mark planned; each must be referenced by a task. */
   specs: number[];
+  /** Release the planning lock on success (the caller passed `holder`). */
+  releaseLock?: boolean;
+  /** Close (or link) an initiative/idea/prd task with this plan. */
+  closes?: { taskId: string } | null;
 }
 
 export interface SessionPlanResult {
@@ -200,7 +210,9 @@ export class SessionPlanService implements SessionPlanServiceLike {
           tx,
         );
 
-        // 5. Specs planned.
+        // 5. Specs planned. Every listed spec must be referenced by a task
+        // (specDocumentId, or specNumber resolved to the spec's id).
+        const specIds = new Map<number, string>();
         for (const number of specs) {
           const spec = await tx.planDocument.findUnique({
             where: {
@@ -218,26 +230,89 @@ export class SessionPlanService implements SessionPlanServiceLike {
               `spec ${number} is not registered in session '${slug}'`,
             );
           }
+          specIds.set(number, spec.id);
+        }
+        const referenced = new Set<string>();
+        const taskRows = input.tasks.map((t) => {
+          const { specNumber, ...rest } = t as Record<string, unknown>;
+          if (specNumber !== undefined && specNumber !== null) {
+            if (!Number.isInteger(specNumber)) {
+              throw new BadRequestError("'specNumber' must be an integer");
+            }
+            const id = specIds.get(specNumber as number);
+            if (id === undefined) {
+              throw new BadRequestError(
+                `task '${String(t.id)}' has specNumber ${String(specNumber)}, which is not in specs`,
+              );
+            }
+            if (rest.specDocumentId == null) rest.specDocumentId = id;
+          }
+          if (typeof rest.specDocumentId === "string") {
+            referenced.add(rest.specDocumentId);
+          }
+          return rest;
+        });
+        const unreferenced = specs.filter(
+          (n) => !referenced.has(specIds.get(n) as string),
+        );
+        if (unreferenced.length > 0) {
+          throw new BadRequestError(
+            `spec ${unreferenced.join(", ")} is listed in specs but no task references it (set specNumber or specDocumentId on a task)`,
+          );
+        }
+        for (const id of specIds.values()) {
           await tx.planDocument.updateMany({
-            where: { id: spec.id, plannedAt: null },
+            where: { id, plannedAt: null },
             data: { plannedAt: now },
           });
         }
 
-        // 6. Tasks, stamped with the plan document, last.
+        // 5b. Close (or link) the initiative/prd task this plan answers.
+        // A missing or non-closable task is left alone, never an error.
+        if (input.closes?.taskId) {
+          await closeOutTask(tx, {
+            accountId,
+            taskId: input.closes.taskId,
+            link: "planDocumentId",
+            documentId: doc.id,
+            documentPath: input.plan.path,
+            scopeRepos: scope.repos,
+            now,
+          });
+        }
+
+        // 6. Tasks, stamped with the plan document, last. Tasks that omit
+        // `owner` inherit the session's owner.
+        const owner =
+          (
+            await tx.session.findUnique({
+              where: { accountId_slug: { accountId, slug } },
+              select: { owner: true },
+            })
+          )?.owner ?? null;
         let inserted = 0;
-        if (input.tasks.length > 0) {
-          const stamped = input.tasks.map((t) => ({
+        if (taskRows.length > 0) {
+          const stamped = taskRows.map((t) => ({
             ...t,
+            ...(t.owner == null && owner !== null ? { owner } : {}),
             session: slug,
             planDocumentId: doc.id,
             originKind: "document",
             originRef: doc.id,
-          }));
+          })) as Prisma.TaskCreateInput[];
           ({ inserted } = await this.taskService.bulk(
             stamped,
             tx as BulkTxClient,
           ));
+        }
+
+        // 7. Release the planning lock last, so any failure above rolls the
+        // release back and the lock stays held. No-op when free or expired.
+        if (input.releaseLock) {
+          await tx.session.updateMany({
+            where: { accountId, slug, planningLockHolder: input.holder },
+            data: { planningLockHolder: null, planningLockExpiresAt: null },
+          });
         }
         return { planDocumentId: doc.id, inserted };
       },
