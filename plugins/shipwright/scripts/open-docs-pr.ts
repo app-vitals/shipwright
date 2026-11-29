@@ -383,18 +383,7 @@ async function stageAndOpen(
   }
   if (!wt) {
     const target = await conventionPath();
-    const onRemote = reuseUrl
-      ? true
-      : (
-          await exec("git", [
-            "-C",
-            repoRoot,
-            "branch",
-            "-r",
-            "--list",
-            `origin/${branch}`,
-          ])
-        ).stdout.trim() !== "";
+    const onRemote = reuseUrl ? true : await remoteHas(exec, repoRoot, branch);
     let failure = "";
     if (!target) {
       failure = "no SHIPWRIGHT_WORKTREE_DIR or HOME to place a worktree";
