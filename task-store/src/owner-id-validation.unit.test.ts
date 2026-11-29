@@ -4,20 +4,13 @@ import { optOwnerType } from "./owner-types.ts";
 import { assertTaskFieldTypes } from "./routes/tasks.ts";
 
 describe("ownerId/ownerType request validation (ACM-3.1)", () => {
-  it("accepts a valid principal on a task body", () => {
+  it("ignores owner fields on a task body instead of validating them (ACM-8.6)", () => {
     expect(() =>
       assertTaskFieldTypes({ ownerId: "mem_1", ownerType: "user" }),
     ).not.toThrow();
     expect(() =>
-      assertTaskFieldTypes({ ownerId: null, ownerType: null }),
+      assertTaskFieldTypes({ ownerType: "team", ownerId: 5 }),
     ).not.toThrow();
-  });
-
-  it("rejects an unknown ownerType and a non-string ownerId", () => {
-    expect(() => assertTaskFieldTypes({ ownerType: "team" })).toThrow(
-      BadRequestError,
-    );
-    expect(() => assertTaskFieldTypes({ ownerId: 5 })).toThrow(BadRequestError);
   });
 
   it("optOwnerType distinguishes absent, null and valid", () => {

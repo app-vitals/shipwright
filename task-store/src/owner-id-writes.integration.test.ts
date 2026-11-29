@@ -35,9 +35,9 @@ describeOrSkip("ownerId/ownerType write paths (integration)", () => {
     await prisma.$disconnect();
   });
 
-  it("TaskService.create persists ownerId/ownerType; omitted stays null", async () => {
+  it("TaskService.create ignores owner fields and stores none on the row", async () => {
     const svc = new TaskService(prisma);
-    const owned = await svc.create({
+    await svc.create({
       id: "t-own",
       title: "owned",
       status: "pending",
@@ -46,16 +46,8 @@ describeOrSkip("ownerId/ownerType write paths (integration)", () => {
       ownerId: "mem_1",
       ownerType: "user",
     });
-    expect(owned.ownerId).toBe("mem_1");
-    expect(owned.ownerType).toBe("user");
-    const plain = await svc.create({
-      id: "t-plain",
-      title: "plain",
-      status: "pending",
-      repo: "a/b",
-    });
-    expect(plain.ownerId).toBeNull();
-    expect(plain.ownerType).toBeNull();
+    const row = await prisma.task.findUniqueOrThrow({ where: { id: "t-own" } });
+    expect([row.owner, row.ownerId, row.ownerType]).toEqual([null, null, null]);
   });
 
   it("DocumentService.register persists the principal and stamps the session once (first wins)", async () => {
@@ -76,6 +68,7 @@ describeOrSkip("ownerId/ownerType write paths (integration)", () => {
       "default",
       ADMIN,
     );
+    // The document's owner is read from its session.
     expect(doc.ownerId).toBe("mem_1");
     expect(doc.ownerType).toBe("user");
     await svc.register(
@@ -98,34 +91,6 @@ describeOrSkip("ownerId/ownerType write paths (integration)", () => {
     expect(session.owner).toBe("dev@example.com");
     expect(session.ownerId).toBe("mem_1");
     expect(session.ownerType).toBe("user");
-  });
-
-  it("DocumentService.patch sets and clears the principal", async () => {
-    const svc = new DocumentService(prisma);
-    const doc = await svc.register(
-      {
-        session: "s2",
-        kind: "plan",
-        repo: "a/b",
-        path: "planning/s2/PLAN.md",
-      },
-      "default",
-      ADMIN,
-    );
-    const set = await svc.patch(
-      doc.id,
-      { ownerId: "agt_1", ownerType: "agent" },
-      ADMIN,
-    );
-    expect(set.ownerId).toBe("agt_1");
-    expect(set.ownerType).toBe("agent");
-    const cleared = await svc.patch(
-      doc.id,
-      { ownerId: null, ownerType: null },
-      ADMIN,
-    );
-    expect(cleared.ownerId).toBeNull();
-    expect(cleared.ownerType).toBeNull();
   });
 
   it("SessionService.update sets ownerId/ownerType and returns them", async () => {

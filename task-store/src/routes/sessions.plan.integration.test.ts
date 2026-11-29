@@ -692,8 +692,8 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
       data: { id, title: id, status: status as never, kind, repo },
     });
 
-  describe("owner stamping", () => {
-    it("tasks without owner get the session owner; an explicit owner wins", async () => {
+  describe("owner (ACM-8.6)", () => {
+    it("stores no owner on tasks; task-level owner fields are ignored", async () => {
       const res = await post(
         admin(),
         "s",
@@ -704,19 +704,18 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
       );
       expect(res.status).toBe(200);
       const rows = await prisma.task.findMany({ orderBy: { id: "asc" } });
-      expect(rows.map((t) => t.owner)).toEqual([
-        "owner@example.com",
-        "x@y.com",
-      ]);
+      expect(rows.map((t) => t.owner)).toEqual([null, null]);
     });
 
-    it("uses the owner the session already has (first one wins)", async () => {
+    it("an existing session owner is never replaced by the plan owner", async () => {
       await prisma.session.create({
         data: { slug: "s", accountId: "default", owner: "first@example.com" },
       });
       await post(admin(), "s", planBody({ specs: [] }));
-      const rows = await prisma.task.findMany();
-      expect(rows.every((t) => t.owner === "first@example.com")).toBe(true);
+      const row = await prisma.session.findFirstOrThrow({
+        where: { slug: "s" },
+      });
+      expect(row.owner).toBe("first@example.com");
     });
   });
 

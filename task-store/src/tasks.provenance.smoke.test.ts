@@ -93,7 +93,6 @@ function send(
 
 const base = { title: "T", status: "pending", repo: null };
 const provenance = {
-  owner: "a@example.com",
   planDocumentId: "doc-1",
   specDocumentId: "doc-2",
   originKind: "skill",
@@ -121,12 +120,16 @@ describe("task provenance fields (smoke)", () => {
     expect(JSON.stringify(await res.json())).toContain("originKind");
   });
 
-  it("POST /tasks rejects non-string owner with 400", async () => {
-    const res = await send(makeApp(fresh()), "/tasks", "POST", {
+  it("POST /tasks accepts and ignores any owner shape (ACM-8.6)", async () => {
+    const cap = fresh();
+    const res = await send(makeApp(cap), "/tasks", "POST", {
       ...base,
       owner: 5,
+      ownerType: "team",
     });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(201);
+    expect(cap.created[0]).not.toHaveProperty("owner");
+    expect(cap.created[0]).not.toHaveProperty("ownerType");
   });
 
   it("POST /tasks/bulk validates every item", async () => {
@@ -149,7 +152,6 @@ describe("task provenance fields (smoke)", () => {
     expect(ok.status).toBe(200);
     expect(cap.updated[0]).toMatchObject(provenance);
     const nulls = await send(makeApp(fresh()), "/tasks/task-1", "PATCH", {
-      owner: null,
       originKind: null,
       originRef: null,
     });
@@ -184,5 +186,34 @@ describe("task provenance fields (smoke)", () => {
   it("GET /tasks?originKind=bogus is a 400", async () => {
     const res = await send(makeApp(fresh()), "/tasks?originKind=bogus", "GET");
     expect(res.status).toBe(400);
+  });
+
+  it("old-shape owner fields on create, bulk and patch succeed and are not forwarded (ACM-8.6)", async () => {
+    const cap = fresh();
+    const app = makeApp(cap);
+    const owner = {
+      owner: "old@example.com",
+      ownerId: "mem_1",
+      ownerType: "user",
+    };
+    expect(
+      (await send(app, "/tasks", "POST", { ...base, ...owner })).status,
+    ).toBe(201);
+    expect(
+      (await send(app, "/tasks/bulk", "POST", [{ ...base, ...owner }])).status,
+    ).toBe(200);
+    expect(
+      (
+        await send(app, "/tasks/task-1", "PATCH", {
+          ...owner,
+          priority: "high",
+        })
+      ).status,
+    ).toBe(200);
+    for (const written of [cap.created[0], cap.bulk[0], cap.updated[0]]) {
+      for (const k of ["owner", "ownerId", "ownerType"]) {
+        expect(written).not.toHaveProperty(k);
+      }
+    }
   });
 });

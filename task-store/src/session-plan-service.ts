@@ -26,7 +26,7 @@
  *      fires only after every other write has landed.
  *
  *   7. when the caller passed `holder`, release the planning lock — last, so
- *      a failure keeps it. Tasks that omit `owner` inherit the session's.
+ *      a failure keeps it.
  *
  * Any throw — a task id collision (409), an unknown spec (400), a scope
  * failure (403) or a webhook delivery failure (502) — rolls back everything,
@@ -291,20 +291,12 @@ export class SessionPlanService implements SessionPlanServiceLike {
           });
         }
 
-        // 6. Tasks, stamped with the plan document, last. Tasks that omit
-        // `owner` inherit the session's owner.
-        const owner =
-          (
-            await tx.session.findUnique({
-              where: { accountId_slug: { accountId, slug } },
-              select: { owner: true },
-            })
-          )?.owner ?? null;
+        // 6. Tasks, stamped with the plan document, last. A task carries no
+        // owner of its own (ACM-8.6): its owner is the session's.
         let inserted = 0;
         if (taskRows.length > 0) {
           const stamped = taskRows.map((t) => ({
             ...t,
-            ...(t.owner == null && owner !== null ? { owner } : {}),
             session: slug,
             planDocumentId: doc.id,
             originKind: "document",

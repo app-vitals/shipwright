@@ -609,7 +609,7 @@ export const PlanDocumentSchema = z
     ownerId: z.string().nullable().optional().openapi({
       example: "cm0member0001",
       description:
-        "ACM-3.1: principal id — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until set. The session's `owner` is the document's owner.",
+        "ACM-3.1: principal id — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until set. Filled from the document's session; null when the session has no owner.",
     }),
     ownerType: z.enum(["user", "agent"]).nullable().optional().openapi({
       example: "user",
@@ -990,12 +990,12 @@ export const TaskListQuerySchema = z.object({
   owner: z.string().optional().openapi({
     example: "dev@example.com",
     description:
-      "Only tasks whose owner (requester email) equals this exactly.",
+      "Only tasks whose session's owner (email) equals this exactly (same account).",
   }),
   ownerId: z.string().optional().openapi({
     example: "cmember123",
     description:
-      "ACM-3.3: only tasks whose ownerId (AccountMember.id or Agent.id) equals this exactly.",
+      "Only tasks whose session's ownerId (AccountMember.id or Agent.id) equals this exactly (same account).",
   }),
   originKind: OriginKindSchema.optional().openapi({
     example: "cron",
@@ -1114,17 +1114,15 @@ export const CreateTaskBodySchema = z
     priority: z.string().optional().openapi({ example: "high" }),
     type: z.string().optional().openapi({ example: "feature" }),
     source: z.string().optional().openapi({ example: "manual" }),
-    owner: z.string().nullable().optional().openapi({
-      example: "dev@example.com",
-    }),
-    ownerId: z.string().nullable().optional().openapi({
-      example: "cm0member0001",
+    owner: z.unknown().optional().openapi({
       description:
-        "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set.",
+        "ACM-8.6: accepted and ignored — a task's owner is its session's. Older plugins still send it.",
     }),
-    ownerType: z.enum(["user", "agent"]).nullable().optional().openapi({
-      example: "user",
-      description: "ACM-3.1: kind of principal `ownerId` names.",
+    ownerId: z.unknown().optional().openapi({
+      description: "ACM-8.6: accepted and ignored (see `owner`).",
+    }),
+    ownerType: z.unknown().optional().openapi({
+      description: "ACM-8.6: accepted and ignored (see `owner`).",
     }),
     planDocumentId: z.string().nullable().optional().openapi({
       example: "doc-plan-1",
@@ -1243,7 +1241,7 @@ export const SessionPlanBodySchema = z
     plan: SessionPlanDocumentSchema,
     tasks: z.array(BulkInsertItemSchema).openapi({
       maxItems: MAX_BULK_TASKS,
-      description: `Tasks to create, same shape and validation as POST /tasks/bulk (at most ${MAX_BULK_TASKS}). Each is stamped with the session, \`planDocumentId\` and \`originRef\` (both the plan document id) and \`originKind: document\`; a task's own \`session\` must be absent or equal the slug. A task that omits \`owner\` gets the session's owner. A task may carry \`specNumber\` (the number of a spec in \`specs\`; resolved to \`specDocumentId\` and not stored) instead of \`specDocumentId\`.`,
+      description: `Tasks to create, same shape and validation as POST /tasks/bulk (at most ${MAX_BULK_TASKS}). Each is stamped with the session, \`planDocumentId\` and \`originRef\` (both the plan document id) and \`originKind: document\`; a task's own \`session\` must be absent or equal the slug. A task's \`owner\`, \`ownerId\` and \`ownerType\` are accepted and ignored: a task's owner is its session's. A task may carry \`specNumber\` (the number of a spec in \`specs\`; resolved to \`specDocumentId\` and not stored) instead of \`specDocumentId\`.`,
     }),
     specs: z
       .array(z.number().int().positive())
@@ -2830,14 +2828,12 @@ export const RegisterPlanDocumentBodySchema = z
 export const PatchPlanDocumentBodySchema = z
   .object({
     prUrl: z.string().nullable().optional().openapi({ example: null }),
-    ownerId: z.string().nullable().optional().openapi({
-      example: "cm0member0001",
+    ownerId: z.unknown().optional().openapi({
       description:
-        "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set.",
+        "ACM-8.6: accepted and ignored — a document's owner is its session's.",
     }),
-    ownerType: z.enum(["user", "agent"]).nullable().optional().openapi({
-      example: "user",
-      description: "ACM-3.1: kind of principal `ownerId` names.",
+    ownerType: z.unknown().optional().openapi({
+      description: "ACM-8.6: accepted and ignored (see `ownerId`).",
     }),
   })
   .openapi("PatchPlanDocumentBody");

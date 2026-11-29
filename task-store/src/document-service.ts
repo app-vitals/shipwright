@@ -42,6 +42,7 @@ import {
   type SessionPrincipal,
 } from "./owner-sync.ts";
 import type { OwnerType } from "./owner-types.ts";
+import { withSessionPrincipal } from "./session-owner.ts";
 import { isBlankSession } from "./session-service.ts";
 import { closeOutTask } from "./task-close-out.ts";
 
@@ -73,8 +74,6 @@ export interface RegisterDocumentInput {
 
 export interface PatchDocumentInput {
   prUrl?: string | null;
-  ownerId?: string | null;
-  ownerType?: OwnerType | null;
 }
 
 export interface DocumentListFilters {
@@ -184,8 +183,6 @@ export class DocumentService implements DocumentServiceLike {
     const mutable = definedOnly({
       repo: input.repo,
       path: input.path,
-      ownerId: input.ownerId,
-      ownerType: input.ownerType,
       repos: input.repos,
       prUrl: input.prUrl,
       originTaskId: input.originTaskId,
@@ -277,7 +274,7 @@ export class DocumentService implements DocumentServiceLike {
           now: new Date(),
         });
       }
-      return doc;
+      return withSessionPrincipal(tx, doc);
     };
     return tx ? write(tx) : this.prisma.$transaction(write);
   }
@@ -336,13 +333,10 @@ export class DocumentService implements DocumentServiceLike {
     ) {
       throw new NotFoundError("document not found");
     }
-    return this.prisma.planDocument.update({
+    const updated = await this.prisma.planDocument.update({
       where: { id },
-      data: definedOnly({
-        prUrl: patch.prUrl,
-        ownerId: patch.ownerId,
-        ownerType: patch.ownerType,
-      }),
+      data: definedOnly({ prUrl: patch.prUrl }),
     });
+    return withSessionPrincipal(this.prisma, updated);
   }
 }

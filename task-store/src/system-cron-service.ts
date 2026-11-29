@@ -511,11 +511,8 @@ export class SystemCronService implements SystemCronServiceLike {
         assignee: null,
         repo,
         source: SYSTEM_CRON_TASK_SOURCE,
-        // PLU-2.5: typed provenance. ACM-3.4: no owner is stamped here. fire() is
-        // admin-token only (the platform scheduler), so there is no filing agent
-        // principal to attribute; inventing one would be a default-owner
-        // fallback. Agent-token cron/skill creates are agent-owned in
-        // routes/tasks.ts (stampAgentOwner).
+        // PLU-2.5: typed provenance. No owner is stamped: the owner of a task
+        // is its session's (ACM-8.6).
         originKind: "cron" satisfies OriginKind,
         originRef: def.id,
       };

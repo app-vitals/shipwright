@@ -18,6 +18,7 @@
  */
 
 import type { PlanDocument, PrismaClient } from "./index.ts";
+import { withSessionPrincipals } from "./session-owner.ts";
 
 export type DocumentPrState = "open" | "merged" | "closed";
 
@@ -60,7 +61,7 @@ export function toDocumentPrState(
   return state ?? null;
 }
 
-type DerivePrisma = Pick<PrismaClient, "pullRequest" | "task">;
+type DerivePrisma = Pick<PrismaClient, "pullRequest" | "task" | "session">;
 
 /**
  * Derive prState/planned for a batch of documents with two queries total.
@@ -132,7 +133,9 @@ export async function withDerivedFields(
   docs: PlanDocument[],
 ): Promise<PlanDocumentView[]> {
   const derived = await deriveDocumentFields(prisma, docs);
-  return docs.map((d) => ({
+  // ACM-8.6: ownerId/ownerType come from the document's session.
+  const withPrincipals = await withSessionPrincipals(prisma, docs);
+  return withPrincipals.map((d) => ({
     ...d,
     ...(derived.get(d.id) as DerivedDocumentFields),
   }));
