@@ -286,6 +286,17 @@
             "schema": {
               "type": "string",
               "example": "org/a,org/b",
+              "description": "Admin tokens only: comma-separated repos (`org/repo`) restricting the list (and its total) to tasks in those repos. An empty value returns no tasks; absent is unrestricted. Ignored for agent tokens (their own repo scope wins)."
+            },
+            "required": false,
+            "description": "Admin tokens only: comma-separated repos (`org/repo`) restricting the list (and its total) to tasks in those repos. An empty value returns no tasks; absent is unrestricted. Ignored for agent tokens (their own repo scope wins).",
+            "name": "repos",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "org/a,org/b",
               "description": "Admin tokens only: comma-separated repos (`org/repo`). See `scopeAgentIds`."
             },
             "required": false,
@@ -1722,6 +1733,17 @@
           },
           {
             "schema": {
+              "type": "string",
+              "example": "org/a,org/b",
+              "description": "Admin tokens only: comma-separated repos restricting the list (and its total) to PRs in those repos. An empty value returns no PRs; absent is unrestricted. Ignored for agent tokens (their own repo scope wins)."
+            },
+            "required": false,
+            "description": "Admin tokens only: comma-separated repos restricting the list (and its total) to PRs in those repos. An empty value returns no PRs; absent is unrestricted. Ignored for agent tokens (their own repo scope wins).",
+            "name": "repos",
+            "in": "query"
+          },
+          {
+            "schema": {
               "anyOf": [
                 {
                   "type": "string"
@@ -2743,6 +2765,17 @@
             "required": false,
             "description": "Only sessions with a repo whose `org/repo` string starts with `<org>/`. Repeatable — pass `?org=` multiple times to match any of several orgs (e.g. `?org=a&org=b`).",
             "name": "org",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "org/a,org/b",
+              "description": "Admin tokens only: comma-separated repos. A session is returned only when it has at least one task and every task repo is in this set; an empty value returns no sessions; absent is unrestricted. Ignored for agent tokens (their own scope wins)."
+            },
+            "required": false,
+            "description": "Admin tokens only: comma-separated repos. A session is returned only when it has at least one task and every task repo is in this set; an empty value returns no sessions; absent is unrestricted. Ignored for agent tokens (their own scope wins).",
+            "name": "repos",
             "in": "query"
           },
           {

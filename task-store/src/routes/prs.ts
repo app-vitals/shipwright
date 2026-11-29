@@ -42,7 +42,7 @@ import {
   resolveAccountScope,
   resolveWriteAccountId,
 } from "../account-scope.ts";
-import type { TaskStoreAuthEnv } from "../auth.ts";
+import { adminReposNarrowing, type TaskStoreAuthEnv } from "../auth.ts";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../errors.ts";
 import type {
   PrFindingDisposition,
@@ -617,7 +617,7 @@ export function createPrsRoutes(
       : undefined;
 
     const result = await prService.list({
-      repoScope: c.get("repos"),
+      repoScope: adminReposNarrowing(c) ?? c.get("repos"),
       accountScope: resolveAccountScope(c),
       repo: c.req.queries("repo"),
       org: c.req.queries("org"),

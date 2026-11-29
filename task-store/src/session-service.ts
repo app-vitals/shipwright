@@ -107,6 +107,11 @@ export interface SessionListFilters {
    */
   agentScope?: { agentId: string; repos: string[] };
   /**
+   * ACM-7.6 admin narrowing: a session is returned only when it has at least
+   * one task and EVERY task repo is in this set. Empty set matches nothing.
+   */
+  repoScope?: string[];
+  /**
    * Account scope (SSP-6.7). A string restricts to that account's sessions;
    * null/undefined (admin token without ?accountId) lists every account's
    * sessions, each labeled by its `accountId`. Either way a session's rollup
@@ -502,6 +507,14 @@ export class SessionService implements SessionServiceLike {
             tasksBySession.get(sessionKey(item.accountId, item.slug)) ?? [],
             agentScope,
           ),
+      );
+    }
+
+    if (filters.repoScope !== undefined) {
+      const allowed = new Set(filters.repoScope);
+      items = items.filter(
+        (item) =>
+          item.repos.length > 0 && item.repos.every((r) => allowed.has(r)),
       );
     }
 

@@ -1387,6 +1387,47 @@ describe("/prs routes (smoke)", () => {
     }
   });
 
+  it("GET /prs?repos= with an admin token narrows list and total; empty returns none (ACM-7.6)", async () => {
+    const store = new Map<string, PullRequest>();
+    store.set("pr-1", makePr({ id: "pr-1", repo: ADMIN_REPO }));
+    store.set("pr-2", makePr({ id: "pr-2", repo: "other-org/secret" }));
+    const app = makeApp({ prService: fakePrService({ store }) });
+
+    const narrowed = (await (
+      await app.request(`/prs?repos=${encodeURIComponent(ADMIN_REPO)}`, {
+        headers: adminAuth(),
+      })
+    ).json()) as PullRequestListResult;
+    expect(narrowed.prs.map((p) => p.id)).toEqual(["pr-1"]);
+
+    const empty = (await (
+      await app.request("/prs?repos=", { headers: adminAuth() })
+    ).json()) as PullRequestListResult;
+    expect(empty.prs).toEqual([]);
+
+    const absent = (await (
+      await app.request("/prs", { headers: adminAuth() })
+    ).json()) as PullRequestListResult;
+    expect(absent.prs.map((p) => p.id)).toEqual(["pr-1", "pr-2"]);
+  });
+
+  it("GET /prs?repos= cannot widen an agent token's scope (ACM-7.6)", async () => {
+    const store = new Map<string, PullRequest>();
+    store.set("pr-1", makePr({ id: "pr-1", repo: ADMIN_REPO }));
+    store.set("pr-2", makePr({ id: "pr-2", repo: "other-org/secret" }));
+    const app = makeApp({
+      prService: fakePrService({ store }),
+      tokenService: fakeAgentTokenService(),
+      scopeResolver: makeScopeResolver([ADMIN_REPO]),
+    });
+    const res = await app.request(
+      `/prs?repos=${encodeURIComponent(`${ADMIN_REPO},other-org/secret`)}`,
+      { headers: agentAuth() },
+    );
+    const body = (await res.json()) as PullRequestListResult;
+    expect(body.prs.map((p) => p.id)).toEqual(["pr-1"]);
+  });
+
   it("GET /prs with an agent token whose scope is [] returns nothing; admin sees all", async () => {
     const store = new Map<string, PullRequest>();
     store.set("pr-1", makePr({ id: "pr-1", repo: ADMIN_REPO }));

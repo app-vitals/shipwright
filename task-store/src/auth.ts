@@ -239,3 +239,23 @@ export function createScopeResolver(
     throw new Error("scope resolver received malformed response shape");
   };
 }
+
+/**
+ * ACM-7.6: admin-token repo narrowing. An admin token (agentId null) may pass
+ * `?repos=org/a,org/b` to restrict a list route to that repo set — the same
+ * scope an agent token carries. Returns `undefined` when the param is absent
+ * or the caller is an agent token (its own scope always wins and cannot be
+ * widened); an empty value returns `[]`, which matches nothing.
+ */
+export function adminReposNarrowing(c: {
+  get(key: "agentId"): string | null;
+  req: { query(name: string): string | undefined };
+}): string[] | undefined {
+  if (c.get("agentId") !== null) return undefined;
+  const raw = c.req.query("repos");
+  if (raw === undefined) return undefined;
+  return raw
+    .split(",")
+    .map((r) => r.trim())
+    .filter(Boolean);
+}

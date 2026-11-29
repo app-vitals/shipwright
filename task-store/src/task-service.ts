@@ -554,6 +554,8 @@ export interface TaskListFilters {
    * other filter; combines with agentScope/repo-org ORs under `where.AND`.
    */
   scope?: { agentIds: string[]; repos: string[] };
+  /** ACM-7.6 admin narrowing: only tasks whose repo is in this set (empty = none). ANDed with every other filter. */
+  repoIn?: string[];
   /**
    * Account (tenant) scope (SSP-6.5). A string restricts the result to rows
    * with that accountId; null/undefined is unrestricted (admin token without
@@ -738,6 +740,14 @@ export class TaskService implements TaskServiceLike {
     }
     if (filters.assignee) where.assignee = filters.assignee;
     if (isAccountScoped(filters.accountId)) where.accountId = filters.accountId;
+    if (filters.repoIn) {
+      const existingAnd = where.AND
+        ? Array.isArray(where.AND)
+          ? where.AND
+          : [where.AND]
+        : [];
+      where.AND = [...existingAnd, { repo: { in: filters.repoIn } }];
+    }
     if (filters.scope) {
       const branches: Prisma.TaskWhereInput[] = [];
       if (filters.scope.agentIds.length > 0) {
