@@ -89,6 +89,13 @@ import type { AgentWorkQueueService } from "./agent-work-queue.ts";
 import { type CursorState, parseCursorState } from "./cursor-paging.ts";
 import { parseOutcomeParams } from "./outcome-filter.ts";
 import {
+  normalizeOwnerParam,
+  ownerCellText,
+  type PrincipalLookup,
+  resolveOwnerEmails,
+  resolveUserId,
+} from "./owner-display.ts";
+import {
   resolveOwnerView,
   type SessionOwnership,
 } from "./session-documents.ts";
@@ -97,13 +104,6 @@ import {
   SessionFollowService,
 } from "./session-follow-service.ts";
 import {
-  normalizeOwnerParam,
-  ownerCellText,
-  type PrincipalLookup,
-  resolveOwnerEmails,
-  resolveUserId,
-} from "./owner-display.ts";
-import {
   deriveSessionVisibilityFromTasks,
   isPrVisible,
   isSessionVisible,
@@ -111,13 +111,13 @@ import {
   type SessionForVisibility,
 } from "./session-scope.ts";
 import type { ShipwrightLoopJobService } from "./shipwright-loop-jobs.ts";
+import { fetchRecentVerificationChecks } from "./verification-checks.ts";
 import {
   type RoleViewScope,
   resolveRoleViewScope,
   viewScopeQuery,
   withRepos,
 } from "./view-scope.ts";
-import { fetchRecentVerificationChecks } from "./verification-checks.ts";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -252,7 +252,7 @@ export interface CodingTaskStoreFetchers extends SystemCronsFetchers {
    */
   patchTaskStoreSession?: (
     slug: string,
-    patch: { title?: string | null; archived?: boolean },
+    patch: { title?: string | null; archived?: boolean; owner?: string },
     accountId?: string,
   ) => Promise<unknown>;
 }
@@ -1302,32 +1302,31 @@ export function createCodingAdminUIApp(
     html,
   });
 
-  // ─── Session detail ───────────────────────────────────────────────────────
-
-  app.get("/admin/sessions/:id", requireAuth, async (c) => {
-    const sessionId = c.req.param("id");
-    const backHref = resolveSessionDetailBackHref(c.req.query("from"));
-
-    // SSP-6.8: an account user is pinned to their own account (a supplied
-    // ?accountId= is ignored); a platform admin may address another
-    // account's same-slug session via ?accountId= (the list links carry it).
-    const view = await resolveTaskReadView(c.var.isAdmin, c.var.userEmail);
-    const accountId =
-      view.kind === "account" || view.kind === "member"
-        ? viewScopeQuery(view).accountId
-        : c.req.query("accountId") || undefined;
-    const ts = scopedTaskStore(accountId);
-    const fetchTasks = ts.fetchTasks;
-
+  /**
+   * Loads a session's tasks and applies the detail page's visibility rules
+   * (SESH-4.2 / ACM-7.8): an admin sees the page; an owner sees their
+   * account's sessions (the fetch is account-pinned); a member sees only the
+   * session's tasks in their agents' repos, and a session with none is not
+   * visible (the same as a missing one, so its existence isn't leaked).
+   * Visibility is skipped in degraded mode: `tasks` is empty because the task
+   * store is unreachable, and the degraded page carries no session data.
+   * Shared by the detail page and the Assign-to-me route (ACM-8.4).
+   */
+  async function loadSessionAccess(
+    sessionId: string,
+    view: TaskReadViewScope,
+    accountId: string | undefined,
+  ): Promise<{ visible: boolean; tasks: TaskItem[]; degraded: boolean }> {
+    const fetchTasks = scopedTaskStore(accountId).fetchTasks;
     let tasks: TaskItem[] = [];
     let degraded = false;
 
     if (!fetchTasks) {
       degraded = true;
     } else if (view.kind === "none") {
-      // ACM-7.8: no agents (or a failed scope lookup) sees nothing — 404, so
-      // a session's existence isn't leaked. Never reads the task store.
-      return new Response("Not Found", { status: 404 });
+      // ACM-7.8: no agents (or a failed scope lookup) sees nothing. Never
+      // reads the task store.
+      return { visible: false, tasks, degraded };
     } else {
       const params = new URLSearchParams();
       params.set("session", sessionId);
@@ -1350,17 +1349,6 @@ export function createCodingAdminUIApp(
       }
     }
 
-    // SESH-5.1: resolve each waiting-candidate task's linked PR so
-    // renderSessionDetailPage can classify "pr_blocked" rows — a failed join
-    // never breaks the page, it just means no task classifies that way.
-    const prsByTaskId = await joinPrsByTaskId(tasks, ts.fetchPrs);
-
-    // SESH-4.2 / ACM-7.8: an admin sees the page; an owner sees their
-    // account's sessions (the fetch is account-pinned); a member sees only
-    // the session's tasks that sit in their agents' repos, and a session with
-    // none is a 404 (the same as a missing one, so its existence isn't
-    // leaked). Skipped in degraded mode: `tasks` is empty because the task
-    // store is unreachable, and the degraded page carries no session data.
     if (!degraded && view.kind === "member") {
       const derived = deriveSessionVisibilityFromTasks(tasks);
       if (
@@ -1370,7 +1358,7 @@ export function createCodingAdminUIApp(
           repoOnly: true,
         })
       ) {
-        return new Response("Not Found", { status: 404 });
+        return { visible: false, tasks, degraded };
       }
     } else if (!degraded && view.kind === "account") {
       const derived: SessionForVisibility =
@@ -1382,9 +1370,60 @@ export function createCodingAdminUIApp(
           accountId: view.accountId,
         })
       ) {
-        return new Response("Not Found", { status: 404 });
+        return { visible: false, tasks, degraded };
       }
     }
+    return { visible: true, tasks, degraded };
+  }
+
+  /**
+   * ACM-8.4: whether the caller may view a session — the detail page's exact
+   * check — and the account its row lives in. Fails closed when the
+   * task store is unreachable (an unverifiable session is not assignable).
+   */
+  async function resolveSessionViewAccess(
+    isAdmin: boolean,
+    userEmail: string,
+    slug: string,
+    accountQuery: string | undefined,
+  ): Promise<{ allowed: boolean; accountId?: string; pinned?: boolean }> {
+    const view = await resolveTaskReadView(isAdmin, userEmail);
+    const accountId =
+      view.kind === "account" || view.kind === "member"
+        ? viewScopeQuery(view).accountId
+        : accountQuery || undefined;
+    const access = await loadSessionAccess(slug, view, accountId);
+    if (!access.visible || access.degraded) return { allowed: false };
+    return {
+      allowed: true,
+      accountId,
+      pinned: view.kind === "account" || view.kind === "member",
+    };
+  }
+
+  // ─── Session detail ───────────────────────────────────────────────────────
+
+  app.get("/admin/sessions/:id", requireAuth, async (c) => {
+    const sessionId = c.req.param("id");
+    const backHref = resolveSessionDetailBackHref(c.req.query("from"));
+
+    // SSP-6.8: an account user is pinned to their own account (a supplied
+    // ?accountId= is ignored); a platform admin may address another
+    // account's same-slug session via ?accountId= (the list links carry it).
+    const view = await resolveTaskReadView(c.var.isAdmin, c.var.userEmail);
+    const accountId =
+      view.kind === "account" || view.kind === "member"
+        ? viewScopeQuery(view).accountId
+        : c.req.query("accountId") || undefined;
+    const ts = scopedTaskStore(accountId);
+    const access = await loadSessionAccess(sessionId, view, accountId);
+    if (!access.visible) return new Response("Not Found", { status: 404 });
+    const { tasks, degraded } = access;
+
+    // SESH-5.1: resolve each waiting-candidate task's linked PR so
+    // renderSessionDetailPage can classify "pr_blocked" rows — a failed join
+    // never breaks the page, it just means no task classifies that way.
+    const prsByTaskId = await joinPrsByTaskId(tasks, ts.fetchPrs);
 
     // PLU-5.1: owner, repos and documents come from the session record in the
     // task store (never GitHub). Best-effort — a failure just omits them.
@@ -1436,7 +1475,15 @@ export function createCodingAdminUIApp(
     }
 
     // ACM-3.3: show the session owner as a resolved email (one lookup).
+    // ACM-8.4: offer "Assign to me" unless the caller already owns it.
+    let canAssignToMe = false;
     if (sessionInfo) {
+      const callerId = await resolveUserId(principalLookup, c.var.userEmail);
+      const alreadyMine = sessionInfo.ownerId
+        ? callerId !== null && sessionInfo.ownerId === callerId
+        : sessionInfo.owner?.trim().toLowerCase() ===
+          c.var.userEmail.trim().toLowerCase();
+      canAssignToMe = !degraded && !alreadyMine;
       const emails = await resolveOwnerEmails(principalLookup, [
         sessionInfo.ownerId,
       ]);
@@ -1462,6 +1509,7 @@ export function createCodingAdminUIApp(
           ? `?accountId=${encodeURIComponent(accountId)}`
           : "",
         sessionInfo,
+        canAssignToMe,
       ),
     );
   });
@@ -1483,6 +1531,7 @@ export function createCodingAdminUIApp(
     requireAuth,
     patchTaskStoreSession,
     callerScopeResolver,
+    resolveSessionViewAccess,
   });
 
   // ─── Notification settings (SESH-6.3) ─────────────────────────────────────

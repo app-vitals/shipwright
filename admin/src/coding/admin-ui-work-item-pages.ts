@@ -2260,6 +2260,8 @@ export function renderSessionDetailPage(
   actionsQuery = "",
   /** Owner/home repo/repos/documents from the session record (PLU-5.1). */
   sessionInfo?: SessionOwnership & { repos?: string[] },
+  /** ACM-8.4: show "Assign to me" (any viewer who doesn't already own it). */
+  canAssignToMe = false,
 ): string {
   const degradedHtml = degraded
     ? `<div class="alert alert-warning">Task store unavailable — data shown may be stale or empty.</div>`
@@ -2294,6 +2296,12 @@ export function renderSessionDetailPage(
         </form>
       </div>
     </div>`
+    : "";
+
+  const assignToMeHtml = canAssignToMe
+    ? `<form method="POST" action="/admin/sessions/${encodeURIComponent(sessionId)}/assign-to-me${escapeHtml(actionsQuery)}" style="margin:0 0 16px">
+      <button type="submit" class="btn btn-secondary" id="session-assign-to-me-btn">Assign to me</button>
+    </form>`
     : "";
 
   const waitingTasks = computeSessionWaitingTasks(tasks, prsByTaskId);
@@ -2391,6 +2399,7 @@ export function renderSessionDetailPage(
     ${degradedHtml}
     ${noticeHtml}
     ${renderOwnershipHeader(sessionInfo, sessionInfo?.repos)}
+    ${assignToMeHtml}
     ${adminActionsHtml}
     ${renderDocumentsBlock(sessionInfo?.documents)}
     <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px">

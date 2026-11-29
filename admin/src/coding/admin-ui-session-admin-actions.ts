@@ -27,6 +27,13 @@ import {
 } from "@app-vitals/agent-admin/caller-scope";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 
+/** The fields the form-post actions may patch (owner is an email; ACM-8.1 derives the id). */
+type SessionActionPatch = {
+  title?: string | null;
+  archived?: boolean;
+  owner?: string;
+};
+
 export interface SessionAdminActionsDeps {
   requireAuth: MiddlewareHandler<AdminUIEnv>;
   /**
@@ -38,7 +45,7 @@ export interface SessionAdminActionsDeps {
    */
   patchTaskStoreSession?: (
     slug: string,
-    patch: { title?: string | null; archived?: boolean },
+    patch: SessionActionPatch,
     accountId?: string,
   ) => Promise<unknown>;
   /**
@@ -46,6 +53,17 @@ export interface SessionAdminActionsDeps {
    * admins may act (the pre-SSP-6.8 behavior).
    */
   callerScopeResolver?: CallerScopeResolver;
+  /**
+   * ACM-8.4: whether the caller may view the session (the detail page's own
+   * check) and which account its row lives in. Absent → Assign to me is
+   * refused (fail-closed).
+   */
+  resolveSessionViewAccess?: (
+    isAdmin: boolean,
+    userEmail: string,
+    slug: string,
+    accountQuery: string | undefined,
+  ) => Promise<{ allowed: boolean; accountId?: string; pinned?: boolean }>;
 }
 
 /** Whose session a request may act on: an account, every account, or none. */
@@ -66,6 +84,8 @@ export const SESSION_ADMIN_ACTION_MESSAGES: Record<string, string> = {
   archive_failed: "Failed to archive the session. Please try again.",
   unarchive_failed: "Failed to unarchive the session. Please try again.",
   rename_failed: "Failed to rename the session. Please try again.",
+  assigned: "Session assigned to you.",
+  assign_failed: "Failed to assign the session to you. Please try again.",
 };
 
 function sessionDetailPath(slug: string, accountId?: string): string {
@@ -95,7 +115,7 @@ export function registerSessionAdminActionsRoutes(
    * or the fetcher itself throwing (task-store unreachable). */
   async function applyPatch(
     slug: string,
-    patch: { title?: string | null; archived?: boolean },
+    patch: SessionActionPatch,
     accountId: string | undefined,
   ): Promise<"ok" | "not_found" | "failed"> {
     if (!deps.patchTaskStoreSession) return "failed";
@@ -136,7 +156,7 @@ export function registerSessionAdminActionsRoutes(
   /** Shared body of all three routes: gate, patch, redirect with a flash. */
   async function act(
     c: Context<AdminUIEnv>,
-    patch: { title?: string | null; archived?: boolean },
+    patch: SessionActionPatch,
     success: string,
     failure: string,
   ): Promise<Response> {
@@ -161,6 +181,53 @@ export function registerSessionAdminActionsRoutes(
       302,
     );
   }
+
+  // ACM-8.4: anyone who can view the session (the detail page's check, incl.
+  // members) may assign it to themselves. Sends the email only; the
+  // task-store derives ownerId (ACM-8.1). Refused callers get a 404.
+  app.post(
+    "/admin/sessions/:slug/assign-to-me",
+    deps.requireAuth,
+    async (c) => {
+      const slug = c.req.param("slug") ?? "";
+      let access: Awaited<
+        ReturnType<
+          NonNullable<SessionAdminActionsDeps["resolveSessionViewAccess"]>
+        >
+      > = { allowed: false };
+      try {
+        access = deps.resolveSessionViewAccess
+          ? await deps.resolveSessionViewAccess(
+              c.var.isAdmin,
+              c.var.userEmail,
+              slug,
+              c.req.query("accountId") || undefined,
+            )
+          : { allowed: false };
+      } catch (err) {
+        console.error("[session-admin-actions] view check failed:", err);
+      }
+      if (!access.allowed) return new Response("Not Found", { status: 404 });
+      const outcome = await applyPatch(
+        slug,
+        { owner: c.var.userEmail },
+        access.accountId,
+      );
+      if (outcome === "not_found")
+        return new Response("Not Found", { status: 404 });
+      const path = sessionDetailPath(
+        slug,
+        access.pinned ? undefined : access.accountId,
+      );
+      return c.redirect(
+        withFlash(
+          path,
+          outcome === "ok" ? "success=assigned" : "error=assign_failed",
+        ),
+        302,
+      );
+    },
+  );
 
   app.post("/admin/sessions/:slug/archive", deps.requireAuth, (c) =>
     act(c, { archived: true }, "archived", "archive_failed"),
