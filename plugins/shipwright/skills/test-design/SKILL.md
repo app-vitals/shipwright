@@ -78,6 +78,7 @@ Decide and document:
 Document:
 - **Layer order**: unit → integration → smoke. E2E and canary run post-merge / post-deploy.
 - **Fail-fast**: unit failures skip integration. Integration failures skip smoke.
+- **Job shape**: default to ONE test job running unit, integration and smoke together (in-process test workers are still fine). E2E and canary placement are unchanged. Gate it with the single required `CI` check and the safe-skip rules in `${CLAUDE_PLUGIN_ROOT}/skills/repo-config/SKILL.md`.
 - **Parallelism**: per-layer worker count.
 - **Budget**: <15min total per PR (agent-readiness checklist Condition 4).
 - **Coverage toolchain**: detect and record the repo's actual coverage tool alongside the
@@ -90,15 +91,11 @@ Document:
   default branch. Take the reporter command and path from the per-language recipe table in
   `${CLAUDE_PLUGIN_ROOT}/references/coverage-output.md` rather than restating it here.
 
-**Per-workspace matrix sharding — explicit override, not the default.** The default CI shape is **one job per layer** — `unit-all`, `integration-all`, `smoke-all` — each running its layer's full suite across every workspace in a single combined job. Splitting a layer into a per-workspace matrix (one job per workspace, per layer) is an **explicit override** that must be justified against the conditions below, not a default granularity choice. Per-job overhead — checkout, dependency install, environment setup, and (for integration jobs) container init for dependencies like Postgres — is fixed cost paid by every job in the matrix regardless of how little work that job actually does; at low per-workspace test volume this overhead routinely dwarfs the real test execution time, and job-level CI queuing delays are multiplied by every extra job added to a PR.
+**One test job by default; splitting is an explicit override.** The default CI shape is **one test job** that runs unit, integration and smoke, replacing a one-job-per-layer default. Per-job overhead (checkout, dependency install, environment setup, and container init for dependencies like Postgres) is fixed cost paid by every job regardless of how little work it does, and job-level queuing delays multiply with every extra job. Keep the speed measurement: the 15-minute budget, and per-layer measurement when a layer's aggregate is over 50% of the budget twice in a row (see `speed-budgets/SKILL.md`). That trigger prompts investigation; it does not by itself justify a split.
 
-Shard a layer into a per-workspace matrix only when at least one of these holds:
+Split into several jobs (per layer or per workspace) only when CI takes too long against the 15-minute budget **and** measurements show the split saves meaningful time. The projected wall-clock savings must exceed roughly **2x** the added fixed per-job overhead (checkout+setup+install, plus container init where applicable), so the split pays for itself at least twice over. Flaky or slow tests are not a reason to split on their own; fix those tests first.
 
-1. **(a) Budget miss:** the combined layer's suite wall time can't hit its speed budget (see `speed-budgets/SKILL.md`) running as a single job.
-2. **(b) Documented flake/slowness history:** a specific workspace has a documented history of flakiness or slowness that's worth isolating from the rest of the layer (e.g., to unblock the layer without quarantining unrelated workspaces).
-3. **(c) Overhead-justified parallel savings:** the projected wall-clock savings from running workspaces in parallel exceed roughly **2x** the added fixed per-job overhead (checkout+setup+install, plus container init where applicable) — i.e., the matrix must pay for itself at least twice over, not just break even.
-
-If none of these conditions hold, keep the layer as a single combined job. Default to the cheaper shape.
+Split jobs follow the safe-skip rules in `repo-config/SKILL.md` (all of them join the single `CI` check via `needs`) and the all-layer coverage contract in `${CLAUDE_PLUGIN_ROOT}/references/coverage-output.md`. Repos that already have separate jobs need not merge them.
 
 **Naming convention and runner-exclusion config (required):** The artifact must specify both a file-naming convention and the runner-exclusion config that enforces it. These two items are inseparable — a naming convention without matching exclusion config is not enforced, and exclusion config without a naming convention is unauditable. Document:
 
@@ -127,7 +124,7 @@ Enforce a **single coverage floor** (≥80% line and branch) enforced by standar
 | smoke | every public route 200/4xx covered | Route coverage, not code coverage |
 | E2E | every top-5 journey covered | Journey coverage |
 
-**The floor is measured across all layers.** The single floor applies to the coverage figure computed over every layer the repo runs (unit, integration, smoke), not to any one layer's report. The CI shape from Step 6 must therefore publish all-layer coverage: when layers run in separate jobs, each layer job emits its own lcov report and the `shipwright-coverage` artifact contains every layer. Runner exclusions (Step 5) only decide which tests a job runs; they must never narrow what the artifact measures. The contract lives in `${CLAUDE_PLUGIN_ROOT}/references/coverage-output.md` ("All-layer coverage") — cite it, do not restate it.
+**The floor is measured across all layers.** The single floor applies to the coverage figure computed over every layer the repo runs (unit, integration, smoke), not to any one layer's report. The CI shape from Step 6 must therefore publish all-layer coverage: when layers are split into separate jobs, each job emits its own lcov report and the `shipwright-coverage` artifact contains every layer. Runner exclusions (Step 5) only decide which tests a job runs; they must never narrow what the artifact measures. The contract lives in `${CLAUDE_PLUGIN_ROOT}/references/coverage-output.md` ("All-layer coverage") — cite it, do not restate it.
 
 **Why a single floor:** per-tier thresholds require a maintained criticality mapping in CI. As files are added, moved, or grow in importance, the mapping decays silently. A single floor enforced by the language's built-in coverage reporter avoids this maintenance burden while still directing attention to critical paths during planning.
 
@@ -150,7 +147,7 @@ List the test-support code the implementation will need:
 
 Reference `${CLAUDE_PLUGIN_ROOT}/skills/repo-config/SKILL.md` and include a **Repo configuration** section in the artifact covering:
 
-- **Branch protection** rule definition for `main` — required status checks (every layer-relevant CI job from the pipeline shape above), required reviews, conversation resolution, admin enforcement decision
+- **Branch protection** rule definition for `main` — required status checks (the single `CI` check, per `repo-config/SKILL.md`), required reviews, admin enforcement decision
 - **Required secrets** — `TEST_CANARY_API_KEY`, per-external service auth tokens (for recorded-fixture recording), staging/prod deploy credentials
 - **Required GitHub Environments** — `staging`, `production` with reviewer gates
 - **PR template recommendation** — `.github/pull_request_template.md` with a Closing Checklist that requires the verification-command output

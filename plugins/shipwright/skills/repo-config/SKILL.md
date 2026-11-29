@@ -31,12 +31,74 @@ account configured as a ruleset `bypass_actor`) across the board, so recommend t
 below regardless of where a given repo currently is in that rollout.
 
 - **Required PR** — no direct pushes.
-- **Required status checks** — every layer-relevant CI job from `test.yml` (lint, per-service unit, per-service integration, smoke, E2E). This is the real gate: CI must be green on the branch that lands. `merge.md` now defers to this natively rather than bypassing it outright, so it's a live merge-gate for the merge phase too, not just a signal for merges that skip `merge.md` (e.g. a human merging via the GitHub UI) — though a `bypass_actor` merging account can still push past it if a status check regresses after the pre-flight check ran.
+- **Required status checks** — a single check named `CI`, the aggregate job of `test.yml` (see "One required check: `CI`" below). This is the real gate: CI must be green on the branch that lands. `merge.md` now defers to this natively rather than bypassing it outright, so it's a live merge-gate for the merge phase too, not just a signal for merges that skip `merge.md` (e.g. a human merging via the GitHub UI) — though a `bypass_actor` merging account can still push past it if a status check regresses after the pre-flight check ran.
 - **Require conversation resolution before merging** — **no.** Not worth recommending: `check-patch.ts`'s `hasUnaddressedFindings()` only checks for unresolved threads when a qualifying review exists at the *current* HEAD commit — if a later commit lands without a fresh qualifying review at that commit (e.g. a CI-only fix), stale unresolved threads from an earlier review are never revisited, and nothing in the pipeline resolves them. The merging account is configured as a ruleset `bypass_actor`, which bypasses this setting regardless of whether `merge.md` force-merges or defers natively, so the theoretical "free safety net for manual merges" benefit doesn't hold up against the risk of a PR getting stuck with orphaned unresolved threads no automated process will ever clean up. Not worth the effort to fix the gap for a benefit this narrow.
 - **Require branches to be up to date before merging** — **no.** The merging account's `bypass_actor` status on the ruleset bypasses this regardless of whether `merge.md`'s merge step goes through natively or hits the branch-protection-block backstop. It also has a concrete, independent cost: GitHub's strict status checks go stale whenever the base branch moves, and with multiple agents merging PRs in parallel, every merge into main invalidates the "up to date" status of every other open PR — forcing a rebase and a full CI re-run on each sibling PR just to become mergeable again. Real Action-minutes burned for no benefit, on top of being redundant with the required-status-check gate above.
 - **Required approving reviews** — **0.** GitHub rejects self-APPROVE via the API, so `review.md` Step 10 force-downgrades an agent's review of its own PR to `COMMENT` with a `Verdict: APPROVE` marker — a required-review count can never be satisfied by the pipeline itself. `merge.md` now defers to this setting natively for identities that are not a ruleset `bypass_actor`, treating a missing required review as a branch-protection-block: the PR is marked `blocked` rather than force-merged, and a human must add a real approval or configure the identity as a `bypass_actor`.
 - **Enforce on admins** — **no.** The merging account still relies on being a ruleset `bypass_actor` to merge self-reviewed PRs — `merge.md` no longer force-bypasses branch protection outright, but the merge model still depends on that bypass existing for the common case. `enforce_admins: true` would either block every automated merge for accounts without a real second approval, or require the merging account to be a permanent `bypass_actor` anyway, which is enforcement in name only.
 - **Canary status check is NOT included** — canary runs post-merge; gates promotion staging → prod, not merge to main
+
+#### One required check: `CI`
+
+Recommend exactly one required check, named `CI`. Other checks (e.g. secret scanning) may stay separate only if they report on every PR. Later test jobs join `CI` by being added to its `needs`, so adding a job never needs a branch-protection settings change.
+
+**Safe skips.** The workflow starts on every PR and on every default-branch push, with no workflow-level path filter. A change-detection job decides which tests are affected; optional jobs use a job-level `if:`. The `CI` job uses `if: always()`, `needs` change detection and every test and coverage job, and fails when change detection does not succeed or does not give valid choices, or when any needed job fails or is cancelled. Only intentional skips pass. Require `CI`, not the optional jobs: a job skipped because an earlier job failed reports as skipped (which counts as passing), so requiring the optional job itself would let a PR through.
+
+```yaml
+on:
+  push:
+    branches: [main]   # the default branch
+  pull_request:        # no workflow-level paths filter
+
+jobs:
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      run_tests: ${{ steps.detect.outputs.run_tests }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: detect
+        run: echo "run_tests=true" >> "$GITHUB_OUTPUT"   # replace with real change detection; emit true or false
+
+  test:
+    needs: changes
+    if: needs.changes.outputs.run_tests == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      # ... unit, integration and smoke tests ...
+
+  coverage:
+    needs: [changes, test]
+    if: always() && needs.changes.outputs.run_tests == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo "publish shipwright-coverage"
+
+  CI:
+    needs: [changes, test, coverage]
+    if: always()
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail unless every needed job passed or was intentionally skipped
+        env:
+          CHANGES: ${{ needs.changes.result }}
+          RUN_TESTS: ${{ needs.changes.outputs.run_tests }}
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          [ "$CHANGES" = success ] || { echo "change detection did not succeed"; exit 1; }
+          case "$RUN_TESTS" in true|false) ;; *) echo "invalid change-detection output"; exit 1;; esac
+          case " $RESULTS " in *" failure "*|*" cancelled "*) echo "a needed job failed or was cancelled"; exit 1;; esac
+          if [ "$RUN_TESTS" = true ]; then
+            case " $RESULTS " in *" skipped "*) echo "a job that should have run was skipped"; exit 1;; esac
+          fi
+```
+
+Rules that follow from this:
+
+- **Never require a workflow that may not start.** If a workflow can be filtered out entirely (workflow-level `paths:` / `branches:` filters), its required check stays pending forever and blocks the PR. This is why `CI` lives in a workflow that starts on every PR.
+- **Prefer running all tests.** Path rules can skip tests that a change still affects (shared code, dependencies, build settings). Run the tests when unsure.
+- **`CI` reports after the jobs it needs.** Custom automation that watches checks and merges with `--admin` must wait for the whole workflow run to finish first, not act on the first green check (`scripts/platform-bump-gate.sh` is an example).
 
 ### 2. Required secrets and environments
 
@@ -87,7 +149,7 @@ Pattern:
 
 | Workflow task | Paired branch-protection task |
 |---|---|
-| Create / update `test.yml` with required jobs | Enable branch protection on `main` requiring those jobs |
+| Create / update `test.yml` with test jobs | Enable branch protection on `main` requiring the single `CI` check (later test jobs join `CI` via `needs`, no settings change) |
 | Add canary workflow | Wire as deploy-gate (NOT as merge-gate) |
 | Add deploy workflow | Add `staging` / `production` GitHub Environments with required reviewers |
 
