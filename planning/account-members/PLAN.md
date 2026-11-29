@@ -125,3 +125,49 @@ ACM-5.2: 3.3, 3.4, 8.1-8.7
 - Owners only on sessions: chosen over keeping task and document owners.
 - ACM-3.3 left running rather than blocked.
 - Shared no-reply owners stay unmapped; they can be reassigned from the session page or API.
+
+## Pass 4 - 2026-11-28 - every principal has an account member record
+
+**Problem.** Since ACM-4.1, per-user rows are read by `memberId`, but nothing ensures a person has an `AccountMember`.
+- Adding an agent member without one saves a row with no `memberId`: it is hidden from the member list, grants no access, and a re-add is ignored.
+- Chat watches and push subscriptions can be saved without a `memberId`, and notifications skip them.
+- Removing an account member leaves related rows pointing at the old id.
+- The shipwright admin extension writes notification prefs by email with no `memberId` and reads that table itself. ACM-5.1 drops the email columns without depending on a change there.
+
+Live check: some chat watch rows written between the ACM-1.3 backfill and the ACM-4.1 release have no `memberId`, although their user has a record (likely written by the older code). The other three tables had none missing or dangling.
+
+### Design
+- **One ensure rule:** reuse the email's record unchanged. Otherwise create it with role `member` in the agent's account, or in the only account when the agent has none and exactly one account exists. Otherwise fail with a clear message.
+- **Where it applies:** adding an agent member (including during agent creation) and platform admin sign-in. Creating a record while adding someone requires a platform admin or the target account's owner. Sign-in is never refused when no record can be created.
+- **Fill missing ids:** every path that creates an account member also sets `memberId` on that email's rows in all four per-user tables. Re-adding an existing agent member repairs its row.
+- **Removal:** removing an account member also deletes their agent memberships, chat watches, push subscriptions and notification prefs in the same transaction. Re-adding starts fresh.
+- **Consumer:** shipwright notification prefs move to `memberId`. Writes go through the package's prefs service, which handles the email column; the sweeper still reads all rows but keys them by `memberId`. The needed services are importable from the already pinned `@app-vitals/agent-admin`, so no release gate.
+- **Prod cleanup:** a person reruns the memberId backfill and verification after deploy. ACM-5.1 waits for it.
+
+### Tasks
+| Task | Repo | Title | Depends on | HITL |
+|---|---|---|---|---|
+| ACM-9.1 | agent | fix: ensure an account member exists when adding an agent member | 7.1 | |
+| ACM-9.2 | agent | fix: create the account member record when a platform admin signs in | 9.1 | |
+| ACM-9.3 | agent | fix: removing an account member removes their access and notification data | 9.1 | |
+| ACM-9.4 | shipwright | refactor: notification prefs read and write by memberId | 9.1, 9.2 | |
+| ACM-9.5 | agent | chore: rerun the memberId backfill on prod and verify | 9.1-9.4 | HITL |
+
+Existing task: ACM-5.1 also depends on ACM-9.5.
+
+### Dependency Map
+```
+ACM-7.1 ─ ACM-9.1 ─┬─ ACM-9.2 ─ ACM-9.4 ─┐
+                   ├─ ACM-9.3 ───────────┴─ ACM-9.5 (HITL) ─ ACM-5.1
+ACM-3.3 ───────────────────────────────────────────────────── ACM-5.1
+```
+
+### Breaking Change Safety
+- 9.1 to 9.4 change behavior without removing exports, columns or response fields. Exported types and dependency objects only gain optional members. Safe to deploy standalone.
+- 9.3 deletes data on removal. This is intentional: removal now revokes everything.
+- ACM-5.1 stays after 9.5, which confirms the deployed versions, because a dependency is satisfied at merge and the column drops cannot be undone.
+
+### Decision Log
+- Auto-create on agent member add, chosen over rejecting the add.
+- Platform admins get a record at sign-in, chosen over an error at notification setup.
+- Removal deletes related rows, chosen over keeping and reconnecting them.
