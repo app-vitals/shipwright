@@ -631,6 +631,77 @@ describe("admin UI — session detail page", () => {
       expect(html).toContain("Build auth module");
     });
 
+    it("a member does not see out-of-scope tasks on a session with mixed-repo tasks", async () => {
+      const memberCookie = await makeSessionCookie(
+        SESSION_SECRET,
+        "google-sub-member",
+        MEMBER_EMAIL,
+        false,
+      );
+      const mockTasks = [
+        {
+          id: "task-in",
+          title: "In scope task",
+          status: "pending",
+          session: "session-mixed",
+          repo: "example-org/example-repo",
+          assignee: AGENT_ID,
+          claimedBy: null,
+        },
+        {
+          id: "task-out",
+          title: "Secret out of scope task",
+          status: "pending",
+          session: "session-mixed",
+          repo: "other-org/other-repo",
+          assignee: null,
+          claimedBy: null,
+        },
+      ];
+      const seen: string[] = [];
+      const app = createCodingTestApp(
+        makeCodingMockDeps({
+          agentMemberService: {
+            listByEmail: async (email: string) =>
+              email === MEMBER_EMAIL
+                ? [
+                    {
+                      id: "m1",
+                      agentId: AGENT_ID,
+                      email: MEMBER_EMAIL,
+                      memberId: null,
+                      createdAt: new Date("2024-01-01"),
+                    },
+                  ]
+                : [],
+            exists: async () => false,
+            add: async () => ({
+              id: "m1",
+              agentId: AGENT_ID,
+              email: MEMBER_EMAIL,
+              memberId: null,
+              createdAt: new Date(),
+            }),
+            remove: async () => {},
+            listByAgentId: async () => [],
+          },
+          agentService: repoAgentService(),
+          fetchTaskStoreTasks: async (params: URLSearchParams) => {
+            seen.push(params.get("repos") ?? "");
+            return { tasks: mockTasks, total: mockTasks.length, limit: 500 };
+          },
+        }),
+      );
+      const res = await app.request("/admin/sessions/session-mixed", {
+        headers: { Cookie: `admin_session=${memberCookie}` },
+      });
+      expect(res.status).toBe(200);
+      const html = await res.text();
+      expect(html).toContain("In scope task");
+      expect(html).not.toContain("Secret out of scope task");
+      expect(seen[0]).toContain("example-org/example-repo");
+    });
+
     it("a member gets 404 (not 403) on a session none of whose tasks belong to their agent or repos", async () => {
       const memberCookie = await makeSessionCookie(
         SESSION_SECRET,
