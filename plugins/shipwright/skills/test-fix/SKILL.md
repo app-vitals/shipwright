@@ -31,7 +31,8 @@ Before starting, check for flags:
 
 - `--origin-cron <id>` — internal arg, passed by `/shipwright:test-readiness` phase 5 (e.g.
   `--origin-cron test-readiness`). When present, Step 5 stamps `originKind: "cron"` and
-  `originRef: <id>` on every task instead of the standalone skill origin. Not for manual use.
+  `originRef: <id>` on every task instead of the standalone skill origin, and turns on the
+  new-approach hold (Step 4.6). Not for manual use. Standalone runs (no `--origin-cron`) never hold.
 - `--dry-run` — print what would be queued (including each row's route) without querying
   the task store for dedup and without writing anything.
 
@@ -258,7 +259,7 @@ This mirrors `consolidation-fix/SKILL.md`'s Step 3 ("Cross-Check consolidation-d
 `references/decisions-registry.md` for the shared decisions-registry pattern this mirrors.
 
 This check runs against **every** row surviving Step 4 — not just rows headed toward a
-rule-(d) review routing in Step 5.2. A registry decision can resolve a row that would
+review routing in Step 5.2. A registry decision can resolve a row that would
 otherwise be filed as a perfectly ordinary autonomous task just as easily as it can resolve an
 ambiguous one; the check is unconditional, upstream of the routing in Step 5.2.
 
@@ -295,6 +296,46 @@ ambiguous one; the check is unconditional, upstream of the routing in Step 5.2.
 6. Every row skipped in this step is excluded from Step 5's build list and from the Step 7.1
    bulk POST — same effect as a Step 4 dedup skip, different reason (resolved, not
    already-active).
+
+---
+
+## Step 4.6: Hold Rows That Need a New Test Approach (scheduled runs only)
+
+Runs only when `--origin-cron` was passed; a standalone run skips this step and files every row
+as before. It runs against the rows surviving Steps 4 and 4.5, before Step 5.
+
+A plan approves its own proposals by merging. A row is **held** — not filed, no task written —
+until the layer or approach it needs is on the default branch.
+
+1. **Existing means on the default branch.** A test layer or approach (a layer, a test-file
+   suffix or directory convention, a fixture or local-substitute strategy, a framework) is
+   *existing* when either holds, judged against `origin/main` (or the repo's default branch), never
+   the working branch:
+   - code on the default branch already uses it (`git grep` / `git ls-tree` on `origin/main` finds
+     a test of that layer or convention), or
+   - the blueprint on the default branch includes it
+     (`git show origin/main:docs/test-readiness/test-system.md`).
+
+   An unmerged proposal does not count — including one in an earlier, still-open refresh PR whose
+   artifacts are present in this worktree. Adding the CI job that runs an existing layer is not a
+   new approach.
+2. **Hold new-approach rows.** A row whose layer or approach is not existing is held.
+3. **Hold dependents.** A row that depends on a held row (transitively, via `depends_on`) is held
+   too, even if its own approach exists.
+4. **File everything else** through Step 5 as usual: rows that follow existing patterns are queued
+   right away, on the first run and on every later run.
+5. **Release on a later run.** Held rows are re-evaluated on every run. Once the proposal is on
+   the default branch (in the normal flow, when the PR's task reaches merged, deployed or
+   released) the row is no longer held and is filed by Step 5. Step 4's existing duplicate checks
+   apply, so a row filed earlier is never filed twice.
+
+Approval is the repo's normal review and merge process. Add no human hold, label or extra task,
+even where agents may approve and merge.
+
+Record each held row as `{T-NNN} — {outcome} — waiting on: {layer or approach, or the held T-NNN}`.
+These are printed in Step 7.2, counted in `held` (see "Run metrics"), and returned to
+`/shipwright:test-readiness` for the PR body. With `--dry-run` the held list is part of the Step 6
+preview.
 
 ---
 
@@ -406,10 +447,9 @@ of these hold. Put the question in `blockedReason`:
   decision-row table flags the canonical owner (the test that supersedes the one being
   deleted) as untested or not yet landed. Question = "is the replacement in place and
   adequate?". This mirrors `test-roadmap`'s Open Risks guidance.
-- **(d) No precedent to mirror** — the row requires a genuinely novel test-fixture strategy
-  (the first integration test against a new external dependency, or a layer/suffix that does
-  not yet exist anywhere in the repo for this component) and reasonable engineers could
-  disagree on how to structure it. Question = "which fixture strategy should this use?".
+- **(d) Reserved** — the former no-precedent rule is retired. A row needing a new layer or
+  approach is held by Step 4.6 until the plan that proposes it merges; that approval replaces a
+  per-task review.
 - **Carry-forward from Step 2's pre-filing check:** an unconfirmable indirect-reference row
   (Checklist Item 3 — the T-130 false-negative pattern) routes to review with the question
   "is `{file}` still referenced indirectly?". Treat it as already-decided input.
@@ -427,7 +467,7 @@ of these hold. Put the question in `blockedReason`:
 `files` column names a target adjacent to or extending an existing suite with the same
 layer/suffix convention, the fixture/mocking strategy already has precedent, no ambiguity).
 
-Rules (a)–(d) and the plan triggers are evaluated per row; if both a review and a plan trigger
+Rules (a)–(c) and the plan triggers are evaluated per row; if both a review and a plan trigger
 fire, plan wins. Credential rotation is not relevant here, so the only `hitl: true` writes this skill
 makes are the plan route's `kind: "prd"` task and the human-only branch-protection settings
 task — never any other dev task.
@@ -442,15 +482,13 @@ T-071 | M4 | src/lib/formatCurrency.ts | unit | high-tier | add unit coverage fo
 same `describe`/`it` structure and no external fixtures. Clear precedent, no boundary crossing,
 no audit ambiguity → **auto** (`kind: "dev"`, `status: "pending"`, `hitl: false`).
 
-Row 2 — review under rule (d):
+Row 2 — held, not routed:
 ```
 T-088 | M2 | src/clients/paymentsGatewayClient.ts | integration | critical-path | add integration coverage for the new paymentsGatewayClient | bun test src/clients/paymentsGatewayClient.integration.test.ts
 ```
-This is the first integration test against a brand-new external payments gateway — no existing
-`*.integration.test.ts` fixture/recording convention transfers to an external payment API's
-auth/retry semantics. → **review**: `status: "blocked"`, `blockedReason: "needs-review: which
-fixture strategy (recorded vs sandbox) should the payments gateway integration test use?"`,
-`hitl: false`.
+No `*.integration.test.ts` exists on the default branch and the merged blueprint has no
+integration layer → held by Step 4.6 on a scheduled run (not filed, listed as waiting). Once the
+proposal merges, it routes as an ordinary row.
 
 ### 5.3 Build the `description` Field
 
@@ -576,6 +614,7 @@ TEST FIX — QUEUED
   SKIPPED    {K} tasks (already active)
   FLAGGED    {F} tasks (possible near-duplicate, not skipped)
   SUPPRESSED {S} - resolved per test-readiness-decisions.md
+  HELD       {H} tasks (waiting on a new test approach to merge)
 
 Tasks queued:
   test-{t-nnn}-{repo-slug} — {outcome}  [layer: {test-layer}, priority: {priority}, route: {auto|review|plan}]
@@ -588,6 +627,10 @@ Skipped (already active):
 {If any flagged:}
 Flagged for review (possible near-duplicate, not skipped):
   {T-NNN} — {similarity}% title-similar to active task {other-id}: "{other-title}"
+
+{If any held:}
+Waiting (held until the proposal is on the default branch):
+  {T-NNN} — {outcome} — waiting on: {layer, approach or held T-NNN}
 
 {If any suppressed:}
 Suppressed (resolved per test-readiness-decisions.md):
@@ -611,10 +654,10 @@ through the shared recorder (see "System-cron contract" in
 [docs/task-store.md](../../../../docs/task-store.md)):
 
 ```json
-{ "queued": 0, "auto": 0, "review": 0, "plan": 0, "skipped": 0, "flagged": 0, "suppressed": 0 }
+{ "queued": 0, "auto": 0, "review": 0, "plan": 0, "skipped": 0, "flagged": 0, "suppressed": 0, "held": 0 }
 ```
 
-`auto`, `review` and `plan` are counted separately; a `--dry-run` reports the would-queue counts
+`auto`, `review` and `plan` are counted separately; `held` counts rows Step 4.6 withheld (always 0 on a standalone run); a `--dry-run` reports the would-queue counts
 and writes nothing.
 
 ---
@@ -650,14 +693,14 @@ and writes nothing.
 - **Cross-check test-readiness-decisions.md live, every run, for every row** — never trust
   that a row's classification is still unresolved by the registry; a human may have added a
   new decision entry since `test-readiness-plan.md` was generated (Step 4.5). This check is
-  unconditional across all rows, not scoped to rule-(d)/review rows only.
+  unconditional across all rows, not scoped to review-routed rows only.
 - **Fuzzy near-duplicate check (Step 4.1) never skips** — it only ever flags for human review
   (printed in Step 4's output and again in Step 7.2's summary). Only the exact-ID check can
   remove a row from the Step 5 build list; a fuzzy title match is never, on its own, a reason
   to withhold a task from the bulk POST.
 - **No numeric/count backstop on routing** — the only paths to review are the explicit rules
-  in Step 5.2 (CI workflow secrets, untested M5 deletion owner, no
-  precedent to mirror, and the Step 2 pre-filing carry-forward); the only paths to plan are
+  in Step 5.2 (CI workflow secrets, untested M5 deletion owner,
+  and the Step 2 pre-filing carry-forward); the only paths to plan are
   the cross-boundary and audit-judgment triggers. No file-count, line-count, or
   milestone-number threshold ever forces a route on its own.
 - **Never `hitl: true` on a dev task** other than the branch-protection settings task — review

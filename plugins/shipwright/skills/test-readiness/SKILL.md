@@ -5,7 +5,7 @@ description: >
   in its own worktree + branch. Runs test-inventory → test-design →
   test-migration → test-roadmap → test-fix in sequence, starting from the
   first stale artifact. Queued per repo by the admin system-cron scheduler;
-  exits early when all of the repo's phase artifacts are fresh. Records
+  when all of the repo's phase artifacts are fresh it skips phases 1-4 but still files rows that were waiting on an approval. Records
   every run through the shared cron-run recorder. Requires `--repo org/repo`.
 argument-hint: "--repo org/repo [--full] [--publish] [--dry-run]"
 ---
@@ -37,9 +37,9 @@ run is staleness-gated with phase 5 in dry-run.
 
 | Flag | Effect |
 |------|--------|
-| `--full` | Skip the staleness check entirely and run all phases 1→5 regardless of artifact freshness. Without it, the staleness gate decides the starting phase and exits early when everything is fresh. |
+| `--full` | Skip the staleness check entirely and run all phases 1→5 regardless of artifact freshness. Without it, the staleness gate decides the starting phase; when everything is fresh, phases 1-4 are skipped and only phase 5 runs. |
 | `--publish` | The queue-for-real switch. Run phase 5 as a **real publish** — forward real-queue mode to `/shipwright:test-fix` so it writes task-store tasks unattended (no confirmation gate — test-fix never has one, matching entropy-fix/error-fix). Without it, phase 5 runs `--dry-run` (preview only, no task-store writes). |
-| `--repo org/repo` | **Required.** The one repo to process. Naming a repo explicitly is the opt-in, so the `docs/test-readiness/` opt-in check does not apply. Finds the clone under `repos/` or clones it. The staleness gate still applies (unless `--full`), so a fresh repo is a no-op. A missing `--repo` is a usage error (see Step 1). |
+| `--repo org/repo` | **Required.** The one repo to process. Naming a repo explicitly is the opt-in, so the `docs/test-readiness/` opt-in check does not apply. Finds the clone under `repos/` or clones it. The staleness gate still applies (unless `--full`), so a fresh repo skips phases 1-4 (phase 5 still checks for waiting rows). A missing `--repo` is a usage error (see Step 1). |
 | `--dry-run` | Explicit preview: phase 5 runs `--dry-run`. This is the default when `--publish` is absent. |
 
 ## Staleness check
@@ -60,8 +60,9 @@ artifacts and their canonical paths (relative to the repo root):
 
 Threshold: 24 hours (default). If the file is missing or older than 24 hours,
 it is stale. All phases from the first stale one through phase 4 run; phase 5
-(publish) always runs when phase 4 ran, because the roadmap needs to be
-re-published after any update.
+(publish) always runs — after phase 4 because the roadmap needs re-publishing, and
+when every artifact is fresh because rows held for an unmerged test approach
+(see Step 3) may now be approved.
 
 ## Process
 
@@ -84,7 +85,7 @@ against `org/repo`; if none matches, clone it
 directory is `repos/{dirname}`, which need not equal the `org/repo` string.
 Naming the repo explicitly is the opt-in, so a repo without a
 `docs/test-readiness/` directory is still processed. Step 2's staleness gate
-still decides whether anything runs, so a fresh repo is a no-op.
+still decides whether anything runs, so a fresh repo skips phases 1-4 (phase 5 still checks for waiting rows).
 
 **For the repo, set up (or reuse) a worktree + branch and run Steps 2-4 there** — never edit `repos/{dirname}` directly (see this
 repo's own root `CLAUDE.md` for the worktree convention).
@@ -178,7 +179,9 @@ failure is logged and the run continues to Step 2. The artifact contract is in
 If `--full` is set, start at phase 1. Otherwise check mtime of each phase
 artifact in order (1 → 4), scoped to the current repo's worktree; the first
 artifact that is missing or older than 24 hours marks the starting phase, and
-if all are fresh for this repo, skip straight to Step 4 (no phases run).
+if all are fresh for this repo, skip phases 1-4 and run only phase 5 (Step 3), so rows
+held for an unmerged new test approach are filed once the proposal is on the default branch.
+Do not exit early here. Without `--publish` that phase 5 is still a dry run.
 
 ### Step 3: Run phases sequentially
 
@@ -193,6 +196,16 @@ From the starting phase through phase 5, in the current repo's worktree:
   system-cron definition id, hard-coded here (the scheduler passes nothing), so
   follow-on tasks are stamped `originKind: "cron"` / `originRef: "test-readiness"`
   and can be counted per cron. Manual runs of this skill are stamped the same way.
+
+**Held rows (new test approaches).** Phase 5 holds rows that need a new test layer or
+approach, and rows that depend on them, until the proposal is on the default branch
+(`test-fix` Step 4.6). Approval is judged against the default branch — never the working branch
+— including when an earlier refresh PR is still open and its unmerged artifacts are in this
+worktree. Rows following existing patterns are queued right away. In the normal flow the
+proposal is approved when the PR's task reaches merged, deployed or released, through the repo's
+normal review and merge process; add no human hold to the PR. Keep test-fix's held list
+(`{T-NNN} — {outcome} — waiting on: ...`) for Step 3.5 and Step 4. Existing duplicate checks
+apply, so a later run never files a row twice.
 
 Each phase reports its `metrics` object (see its "Run metrics" section); keep them, they
 become the run record's metrics in Step 5 — nothing from them is written into the artifacts.
@@ -332,6 +345,13 @@ Error: {error}" \
   --label shipwright
 ```
 
+**Waiting rows in the PR body.** When test-fix held any rows, add a `## Waiting on approval`
+section to the PR body (on create, and on `gh pr edit` for the reused branch) listing each as
+`{T-NNN} — {outcome} — waiting on: {layer or approach}`, with a line saying they are filed on a
+later run once this proposal is merged. Omit the section when nothing is held. It is
+information only: add no label, required review, hold or checklist item — approval is the repo's
+normal review and merge.
+
 After the PR is open (or updated in the reused-branch case), proceed to Step 4. The PR body
 carries no counts or refresh log; those are in the run record.
 
@@ -345,7 +365,8 @@ created or updated (from phase 5 output) for that repo. The reuse-merge
 conflict status is reported distinctly from "skipped — all artifacts
 fresh" — the two mean different things (blocked vs. nothing to do) and must
 not be folded together, so a human scanning the summary can immediately spot
-the repo that needs manual conflict resolution on its open PR. Likewise a
+the repo that needs manual conflict resolution on its open PR. Also list the waiting rows (held for a new test approach, as returned by phase 5) under a
+"Waiting" heading, with what each is waiting on. Likewise a
 repo with a failed phase is reported with its failed phase and error, never
 folded into a clean run.
 
@@ -366,7 +387,7 @@ If a phase fails:
 
 - This skill handles its own staleness check (step 2) **unless `--full` is
   passed**. With `--full` (the scheduled default) every phase runs; without it, a
-  fresh set of artifacts makes the skill exit early.
+  fresh set of artifacts skips phases 1-4 but phase 5 still runs.
 - Phase 5 (`test-fix`) has no confirmation gate — the scheduled prompt passes `--publish`,
   which forwards real-queue mode so it writes task-store tasks unattended.
   The publish step is idempotent (it dedupes on already-active T-NNN
@@ -388,12 +409,12 @@ bun ${CLAUDE_PLUGIN_ROOT}/scripts/cron-run-recorder.ts record \
 
 The result file is `{ "outcome": "ok" | "no_op" | "failed", "metrics": {...} }`:
 
-- `outcome`: `no_op` when every artifact was fresh (nothing ran) or nothing changed and nothing
-  was queued; `failed` when a phase failed or the reuse-merge conflict blocked the repo; else
+- `outcome`: `no_op` when every artifact was fresh and phase 5 filed nothing, or nothing changed
+  and nothing was queued; `failed` when a phase failed or the reuse-merge conflict blocked the repo; else
   `ok`.
 - `metrics`: numbers only — `phases_run`, `phases_failed`, the phases' own counts
   (`rows_added`, `rows_removed`, `rows_reverified`, bucket counts, roadmap task counts), test-fix's
-  `queued`, `auto`, `review`, `plan`, `skipped`, `flagged`, `suppressed`, and `docs_pr` (1 if a
+  `queued`, `auto`, `review`, `plan`, `skipped`, `flagged`, `suppressed`, `held`, and `docs_pr` (1 if a
   docs PR was opened or updated). Without `--publish`, phase 5 is a dry run and the queue counts
   are 0.
 
