@@ -4,8 +4,11 @@
  *
  * Pre-check for the learn-dream cron.
  *
- * Reads state/learn-dream-last-run.json to get the last-run timestamp.
- * - If absent → exit 0 (first run, always worth running)
+ * The anchor is the `startedAt` of the agent's newest successful `learn-dream`
+ * cron run, read from the agent cron log via the admin API
+ * (`GET /agents/{id}/crons`, then `GET /agents/{id}/crons/{cronId}/runs`).
+ * - If no anchor can be found (cron missing, no successful run, API error,
+ *   missing env) → exit 0 (permissive, always worth running)
  * - If no session transcript is newer than the anchor → exit 1 (nothing new to learn from)
  * - If at least one transcript is newer → exit 0 with a short summary as stdout
  *
@@ -20,7 +23,7 @@
  *   bun plugins/shipwright/scripts/check-learn-dream.ts
  */
 
-import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { resolveWorkspacePath } from "./check-helpers.ts";
@@ -28,7 +31,7 @@ import { resolveWorkspacePath } from "./check-helpers.ts";
 // ─── Types ────────────────────────────────────────────────────────────────────
 
 interface Deps {
-  readLastRunAnchor: () => string | null;
+  readLastRunAnchor: () => Promise<string | null>;
   listTranscriptMtimes: () => number[] | null;
 }
 
@@ -40,7 +43,7 @@ interface RunResult {
 // ─── Core logic ───────────────────────────────────────────────────────────────
 
 export async function run(deps: Deps): Promise<RunResult> {
-  const lastRun = deps.readLastRunAnchor();
+  const lastRun = await deps.readLastRunAnchor();
 
   // First run — no anchor, always worth checking
   if (lastRun === null) {
@@ -98,22 +101,77 @@ export function sanitizeWorkspacePathForClaudeProjects(
   return workspacePath.replace(/[/.]/g, "-");
 }
 
-function buildProductionDeps(): Deps {
-  const cwd = process.cwd();
+const LEARN_DREAM_CRON_NAME = "learn-dream";
+const RUNS_LIMIT = 20;
 
-  return {
-    readLastRunAnchor: (): string | null => {
-      const anchorPath = join(cwd, "state", "learn-dream-last-run.json");
-      if (!existsSync(anchorPath)) return null;
-      try {
-        const data = JSON.parse(readFileSync(anchorPath, "utf-8")) as {
-          lastRun?: string;
-        };
-        return data.lastRun ?? null;
-      } catch {
-        return null;
+/**
+ * Return the `startedAt` of the agent's newest successful learn-dream cron run,
+ * or null when it cannot be determined (missing env, cron absent, no completed
+ * run, non-2xx, network/JSON error). Never throws.
+ *
+ * Runs come back newest-first (`startedAt desc`); a run is successful when
+ * `outcome === "completed"` and it was not skipped.
+ */
+export async function fetchLastRunAnchor(
+  deps: {
+    fetchFn?: typeof fetch;
+    env?: Record<string, string | undefined>;
+  } = {},
+): Promise<string | null> {
+  const fetchFn = deps.fetchFn ?? fetch;
+  const env = deps.env ?? process.env;
+  const apiUrl = (env.SHIPWRIGHT_API_URL ?? "").trim().replace(/\/$/, "");
+  const agentId = (env.SHIPWRIGHT_AGENT_ID ?? "").trim();
+  const apiKey = (env.SHIPWRIGHT_AGENT_API_KEY ?? "").trim();
+  if (!apiUrl || !agentId || !apiKey) return null;
+
+  const init = { headers: { Authorization: `Bearer ${apiKey}` } };
+  const base = `${apiUrl}/agents/${encodeURIComponent(agentId)}/crons`;
+  try {
+    const cronsRes = await fetchFn(base, init);
+    if (!cronsRes.ok) return null;
+    const cronsBody = (await cronsRes.json()) as unknown;
+    const crons = Array.isArray(cronsBody)
+      ? cronsBody
+      : ((cronsBody as { crons?: unknown } | null)?.crons ?? []);
+    if (!Array.isArray(crons)) return null;
+    const cron = crons.find(
+      (c: { name?: unknown; id?: unknown }) =>
+        c?.name === LEARN_DREAM_CRON_NAME && typeof c.id === "string",
+    ) as { id: string } | undefined;
+    if (!cron) return null;
+
+    const runsRes = await fetchFn(
+      `${base}/${encodeURIComponent(cron.id)}/runs?limit=${RUNS_LIMIT}`,
+      init,
+    );
+    if (!runsRes.ok) return null;
+    const runsBody = (await runsRes.json()) as { items?: unknown } | null;
+    const items = Array.isArray(runsBody?.items) ? runsBody.items : [];
+    const runs = items.filter(
+      (r: { outcome?: unknown; skipped?: unknown; startedAt?: unknown }) =>
+        r?.outcome === "completed" &&
+        r.skipped !== true &&
+        typeof r.startedAt === "string",
+    ) as { startedAt: string }[];
+    if (runs.length === 0) return null;
+    // Don't rely on server ordering: pick the newest parsable startedAt.
+    let best: { startedAt: string; ms: number } | null = null;
+    for (const r of runs) {
+      const ms = Date.parse(r.startedAt);
+      if (!Number.isNaN(ms) && (best === null || ms > best.ms)) {
+        best = { startedAt: r.startedAt, ms };
       }
-    },
+    }
+    return best?.startedAt ?? runs[0]?.startedAt ?? null;
+  } catch {
+    return null;
+  }
+}
+
+function buildProductionDeps(): Deps {
+  return {
+    readLastRunAnchor: () => fetchLastRunAnchor(),
 
     listTranscriptMtimes: (): number[] | null => {
       try {
