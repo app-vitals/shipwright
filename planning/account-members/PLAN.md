@@ -278,3 +278,35 @@ Every task is safe to deploy standalone: yes.
   claimed-by or assignment.
 - Role checks do not depend on the self-serve flag; account-wide scope for
   owners still does.
+
+## Pass 6 - 2026-11-29 - consolidate the ready HITL tasks into ACM-10.1
+
+Requested by Dan: three HITL tasks were each ready for a human to act on and tended to duplicate setup work, so they are merged into one task. No new spec and no code change; this pass only restructures the task queue.
+
+### Design
+
+- **ACM-10.1** (HITL, `app-vitals/shipwright`) replaces **ACM-7.9** (role verification), **ACM-8.5** (session owner backfill on prod) and **ACM-9.5** (memberId backfill on prod). Each original task's steps, prerequisites and acceptance criteria are kept as Parts A, B and C.
+- **ACM-7.9, ACM-8.5 and ACM-9.5 are cancelled**, after their dependents were re-pointed.
+- **ACM-8.7** is not merged: it depends on ACM-8.6, which depends on the session owner backfill, so it cannot be done in the same sitting. It stays the final gate before ACM-5.2.
+
+### Dependency changes
+
+| Task | Before | After |
+|------|--------|-------|
+| ACM-5.1 | ACM-9.5 | ACM-10.1 |
+| ACM-5.2 | ACM-8.5 | ACM-10.1 |
+| ACM-8.6 | ACM-8.5 | ACM-10.1 |
+| ACM-10.1 | n/a | ACM-7.2, 7.3, 7.4, 7.8, 8.1, 9.1, 9.2, 9.3, 9.4 (all satisfied) |
+
+### Decision Log
+
+- Which tasks to merge: defaulted to the three with all dependencies satisfied (ACM-7.9, 8.5, 9.5); ACM-8.7 excluded because ACM-8.6 is still pending.
+- Side effect accepted: ACM-8.6 now also waits on Parts A and C (role verification, memberId backfill), not only the session owner backfill. Split Part B back out if 8.6 needs to move sooner.
+
+### Tasks
+
+| Task | Repo | HITL | Depends on |
+|------|------|------|------------|
+| ACM-10.1 | app-vitals/shipwright | yes | satisfied |
+
+Safe to deploy standalone: yes (no code changes).
