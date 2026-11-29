@@ -74,6 +74,14 @@
  * has no direct CI-green flag) and meanPatchCycles. Mixed PRs (run under both
  * arms) are excluded and reported as counts.mixedPrs.
  *
+ * Effort (PAE-3.1): each series also carries `effort` — mean turns, mean
+ * duration (completedAt - startedAt, ms) and mean first-turn context tokens
+ * (baselineContextTokens), each as {n, missing, mean}. Runs lacking a value
+ * (null turns, unfinished run, resumed run with no baseline) are excluded
+ * from that mean and counted in `missing`. A merged stalled/resumed run sums
+ * turns and duration and keeps the first row's baseline. Arm series use the
+ * same single-arm filter as cost; overall keeps every run.
+ *
  * Review guardrails (DTA-10.3): for `command: "review"` each series carries
  * `reviewGuardrails` over its single-arm PRs that have been reviewed at least
  * once (reviewCycles >= 1): repeatReviewRate (reviewCycles > 1),
@@ -179,6 +187,12 @@ interface RunAdherence {
   taskBearing: boolean;
   /** Summed modelBreakdown (DTA-9.3); null when the run has none. */
   usage: ModelBreakdownRow | null;
+  /** Assistant turns (summed over merged rows); null when never recorded. */
+  turns: number | null;
+  /** completedAt - startedAt in ms (summed over merged rows); null when unknown. */
+  durationMs: number | null;
+  /** First-turn context tokens; null for resumed runs / older agent builds. */
+  contextTokens: number | null;
   steps: RunStepResult[];
   /** True when every mandatory, dispatch-measurable step ran. */
   adherent: boolean;
@@ -232,6 +246,23 @@ interface CostMetrics {
   cacheCreationTokens: number;
 }
 
+/** Mean of one per-run value; runs lacking it are excluded and counted. */
+interface MeanMetric {
+  /** Runs that contributed a value. */
+  n: number;
+  /** Runs excluded because they lack the value. */
+  missing: number;
+  /** null when no run has the value. */
+  mean: number | null;
+}
+
+/** Per-arm effort metrics: turns, wall-clock duration, first-turn context. */
+interface EffortMetrics {
+  turns: MeanMetric;
+  durationMs: MeanMetric;
+  contextTokens: MeanMetric;
+}
+
 /** Patch guardrails (DTA-9.3) over single-arm PRs with a PR record. */
 interface PatchGuardrails {
   prs: number;
@@ -263,6 +294,8 @@ interface AdherenceSeries {
   steps: StepAdherenceRate[];
   outcomes: OutcomeMetrics;
   cost: CostMetrics;
+  /** Mean turns, duration and first-turn context per run. */
+  effort: EffortMetrics;
   /** Patch command only. */
   patchGuardrails?: PatchGuardrails;
   /** Review command only. */
@@ -521,7 +554,11 @@ function evaluateReviewRun(
       enrichment?.pr
     ) {
       const { reviewState, reviewedCommitSha, agentId } = enrichment.pr;
-      ran = !!reviewState && reviewState !== "pending" && !!reviewedCommitSha && !!agentId;
+      ran =
+        !!reviewState &&
+        reviewState !== "pending" &&
+        !!reviewedCommitSha &&
+        !!agentId;
     }
     return {
       stepNumber: step.stepNumber,
@@ -537,6 +574,27 @@ export interface CronRunRow {
   commandVariant?: string | null;
   skillUsage: SkillUsageRow[];
   modelBreakdown?: ModelBreakdownRow[];
+  startedAt?: Date | null;
+  completedAt?: Date | null;
+  /** Assistant turns; null for runs reported by older agent builds. */
+  turns?: number | null;
+  /** First-turn context tokens; null for resumed sessions. */
+  baselineContextTokens?: number | null;
+  /** Wall-clock ms; derived from startedAt/completedAt, summed on merge. */
+  durationMs?: number | null;
+}
+
+function rowDurationMs(row: CronRunRow): number | null {
+  if (row.durationMs !== undefined) return row.durationMs;
+  if (!row.startedAt || !row.completedAt) return null;
+  return row.completedAt.getTime() - row.startedAt.getTime();
+}
+
+/** Sum of the non-null values; null when every value is null. */
+function sumKnown(a: number | null | undefined, b: number | null | undefined) {
+  if (a == null) return b ?? null;
+  if (b == null) return a;
+  return a + b;
 }
 
 /**
@@ -558,6 +616,7 @@ export function mergeRunRows(rows: CronRunRow[]): CronRunRow[] {
         ...row,
         skillUsage: [...row.skillUsage],
         modelBreakdown: [...(row.modelBreakdown ?? [])],
+        durationMs: rowDurationMs(row),
       });
       continue;
     }
@@ -581,6 +640,11 @@ export function mergeRunRows(rows: CronRunRow[]): CronRunRow[] {
         ...(prev.modelBreakdown ?? []),
         ...(row.modelBreakdown ?? []),
       ],
+      turns: sumKnown(prev.turns, row.turns),
+      durationMs: sumKnown(prev.durationMs, rowDurationMs(row)),
+      // The first row holds the true first turn; resumed rows report null.
+      baselineContextTokens:
+        prev.baselineContextTokens ?? row.baselineContextTokens ?? null,
     };
   }
   return out;
@@ -613,6 +677,9 @@ export function buildRunAdherence(
     contextFingerprint: string | null;
     commandVariant?: string | null;
     modelBreakdown?: ModelBreakdownRow[];
+    turns?: number | null;
+    durationMs?: number | null;
+    baselineContextTokens?: number | null;
   },
   usage: SkillUsageRow[],
   enrichment?: RunEnrichment,
@@ -638,6 +705,9 @@ export function buildRunAdherence(
     commandVariant: run.commandVariant ?? null,
     taskBearing: run.itemId !== null,
     usage: sumUsage(run.modelBreakdown),
+    turns: run.turns ?? null,
+    durationMs: run.durationMs ?? null,
+    contextTokens: run.baselineContextTokens ?? null,
     steps: results,
     adherent: missingSteps.length === 0,
     missingSteps,
@@ -705,6 +775,23 @@ function computeOutcomes(
   };
 }
 
+function meanMetric(values: (number | null)[]): MeanMetric {
+  const known = values.filter((v): v is number => v !== null);
+  return {
+    n: known.length,
+    missing: values.length - known.length,
+    mean: mean(known),
+  };
+}
+
+function computeEffort(runs: RunAdherence[]): EffortMetrics {
+  return {
+    turns: meanMetric(runs.map((r) => r.turns)),
+    durationMs: meanMetric(runs.map((r) => r.durationMs)),
+    contextTokens: meanMetric(runs.map((r) => r.contextTokens)),
+  };
+}
+
 function computeCost(runs: RunAdherence[]): CostMetrics {
   const used = runs.flatMap((r) => (r.usage ? [r.usage] : []));
   const sum = (f: (u: ModelBreakdownRow) => number) =>
@@ -759,7 +846,8 @@ function computeReviewGuardrails(
     const pr = enrichments?.get(id)?.pr;
     if (!pr || pr.reviewCycles == null || pr.reviewCycles < 1) continue;
     cycles.push(pr.reviewCycles);
-    if (pr.reviewCycles === 1 && pr.reviewState === "approved") cleanFirstPass++;
+    if (pr.reviewCycles === 1 && pr.reviewState === "approved")
+      cleanFirstPass++;
   }
   return {
     prs: cycles.length,
@@ -779,6 +867,7 @@ function summarize(
   variant: string | null,
   outcomes: OutcomeMetrics,
   cost: CostMetrics,
+  effort: EffortMetrics,
   guardrails: PatchGuardrails | undefined,
   reviewGuardrails: ReviewGuardrails | undefined,
   command: AdherenceCommand = "dev-task",
@@ -791,6 +880,7 @@ function summarize(
     adherenceRate: runs.length === 0 ? null : adherentRuns / runs.length,
     outcomes,
     cost,
+    effort,
     ...(guardrails ? { patchGuardrails: guardrails } : {}),
     ...(reviewGuardrails ? { reviewGuardrails } : {}),
     steps: steps.map((step) => {
@@ -875,10 +965,16 @@ export function buildReport(
     isReview ? computeReviewGuardrails(ids, enrichments) : undefined;
   // Cost counts a run only when its task stayed in one arm (silent ticks have
   // no task and no cost worth attributing).
+  const singleArmRuns = (
+    rs: RunAdherence[],
+    keys: Map<string, Set<string | null>>,
+  ) => rs.filter((r) => r.itemId !== null && keys.get(r.itemId)?.size === 1);
   const costFor = (rs: RunAdherence[], keys: Map<string, Set<string | null>>) =>
-    computeCost(
-      rs.filter((r) => r.itemId !== null && keys.get(r.itemId)?.size === 1),
-    );
+    computeCost(singleArmRuns(rs, keys));
+  const effortFor = (
+    rs: RunAdherence[],
+    keys: Map<string, Set<string | null>>,
+  ) => computeEffort(singleArmRuns(rs, keys));
 
   return {
     ...(command === "dev-task" ? {} : { command }),
@@ -898,6 +994,7 @@ export function buildReport(
       null,
       computeOutcomes(allIds, enrichments),
       computeCost(taskBearing),
+      computeEffort(taskBearing),
       guardrailsFor(allIds),
       reviewGuardrailsFor(allIds),
       command,
@@ -910,6 +1007,7 @@ export function buildReport(
           variant,
           outcomesFor(fpKeys, variant),
           costFor(rs, fpKeys),
+          effortFor(rs, fpKeys),
           guardrailsFor(singleArmIds(fpKeys, variant)),
           reviewGuardrailsFor(singleArmIds(fpKeys, variant)),
           command,
@@ -924,6 +1022,7 @@ export function buildReport(
           commandVariant,
           outcomesFor(cvKeys, commandVariant),
           costFor(rs, cvKeys),
+          effortFor(rs, cvKeys),
           guardrailsFor(singleArmIds(cvKeys, commandVariant)),
           reviewGuardrailsFor(singleArmIds(cvKeys, commandVariant)),
           command,
@@ -1040,6 +1139,10 @@ export class DevTaskAdherenceService {
         itemId: true,
         contextFingerprint: true,
         commandVariant: true,
+        startedAt: true,
+        completedAt: true,
+        turns: true,
+        baselineContextTokens: true,
         skillUsage: { select: { kind: true, name: true, invocations: true } },
         modelBreakdown: {
           select: {

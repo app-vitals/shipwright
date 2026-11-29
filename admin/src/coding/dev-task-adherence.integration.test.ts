@@ -54,6 +54,9 @@ describeOrSkip("DevTaskAdherenceService (integration)", () => {
       startedAt: string;
       skipped?: boolean;
       usage: { name: string; invocations: number }[];
+      completedAt?: string;
+      turns?: number;
+      baselineContextTokens?: number;
     },
   ): Promise<void> {
     const run = await runService.create(cronId, agentId, {
@@ -63,6 +66,16 @@ describeOrSkip("DevTaskAdherenceService (integration)", () => {
       itemId: opts.itemId,
       commandVariant: opts.commandVariant,
     });
+    if (opts.completedAt || opts.turns || opts.baselineContextTokens) {
+      await prisma.agentCronRun.update({
+        where: { id: run.id },
+        data: {
+          completedAt: opts.completedAt ? new Date(opts.completedAt) : null,
+          turns: opts.turns ?? null,
+          baselineContextTokens: opts.baselineContextTokens ?? null,
+        },
+      });
+    }
     for (const u of opts.usage) {
       await prisma.agentCronRunSkillUsage.create({
         data: {
@@ -316,5 +329,76 @@ describeOrSkip("DevTaskAdherenceService (integration)", () => {
       "alternate",
       "default",
     ]);
+  });
+
+  it("reports mean turns, duration and context per arm across the three commands (PAE-3.1)", async () => {
+    const agent = await prisma.agent.create({ data: { name: "A" } });
+    const mk = (name: string) =>
+      cronJobService.create(agent.id, {
+        schedule: "0 9 * * *",
+        prompt: "p",
+        silent: true,
+        name,
+      });
+    const loop = await mk("shipwright-loop");
+    const phases = {
+      "dev-task": await mk("shipwright-dev-task"),
+      patch: await mk("shipwright-patch"),
+      review: await mk("shipwright-review"),
+    };
+    for (const [command, phase] of Object.entries(phases)) {
+      await seedRun(agent.id, loop.id, phase.id, {
+        itemId: `${command}-1`,
+        commandVariant: "default",
+        startedAt: "2026-01-10T00:00:00Z",
+        completedAt: "2026-01-10T00:10:00Z",
+        turns: 10,
+        baselineContextTokens: 1000,
+        usage: [],
+      });
+      // Stalled then resumed: turns/duration sum, baseline stays the first row's.
+      await seedRun(agent.id, loop.id, phase.id, {
+        itemId: `${command}-2`,
+        commandVariant: "alternate",
+        startedAt: "2026-01-10T01:00:00Z",
+        completedAt: "2026-01-10T01:05:00Z",
+        turns: 4,
+        baselineContextTokens: 800,
+        usage: [],
+      });
+      await seedRun(agent.id, loop.id, phase.id, {
+        itemId: `${command}-2`,
+        commandVariant: "alternate",
+        startedAt: "2026-01-10T02:00:00Z",
+        completedAt: "2026-01-10T02:15:00Z",
+        turns: 6,
+        usage: [],
+      });
+    }
+    for (const command of ["dev-task", "patch", "review"] as const) {
+      const report = await service.report(
+        "2026-01-01T00:00:00Z",
+        "2026-02-01T00:00:00Z",
+        undefined,
+        command,
+      );
+      const arm = (v: string) =>
+        report.byCommandVariant.find((c) => c.commandVariant === v)?.effort;
+      expect(arm("default")).toEqual({
+        turns: { n: 1, missing: 0, mean: 10 },
+        durationMs: { n: 1, missing: 0, mean: 600_000 },
+        contextTokens: { n: 1, missing: 0, mean: 1000 },
+      });
+      expect(arm("alternate")).toEqual({
+        turns: { n: 1, missing: 0, mean: 10 },
+        durationMs: { n: 1, missing: 0, mean: 1_200_000 },
+        contextTokens: { n: 1, missing: 0, mean: 800 },
+      });
+      expect(report.overall.effort.turns).toEqual({
+        n: 2,
+        missing: 0,
+        mean: 10,
+      });
+    }
   });
 });

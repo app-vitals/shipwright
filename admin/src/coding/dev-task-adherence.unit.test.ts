@@ -1063,6 +1063,134 @@ describe("cost and patch guardrail metrics (DTA-9.3)", () => {
   });
 });
 
+describe("effort metrics: turns, duration, context (PAE-3.1)", () => {
+  const T0 = new Date("2026-01-10T00:00:00Z");
+  const at = (min: number) => new Date(T0.getTime() + min * 60_000);
+  const row = (
+    id: string,
+    arm: string | null,
+    o: {
+      itemId?: string | null;
+      turns?: number | null;
+      mins?: number | null;
+      ctx?: number | null;
+      start?: number;
+    } = {},
+  ): CronRunRow => ({
+    id: `${id}-run`,
+    itemId: o.itemId === undefined ? id : o.itemId,
+    contextFingerprint: null,
+    commandVariant: arm,
+    skillUsage: [],
+    startedAt: at(o.start ?? 0),
+    completedAt:
+      o.mins == null || o.mins === undefined
+        ? null
+        : at((o.start ?? 0) + o.mins),
+    turns: o.turns ?? null,
+    baselineContextTokens: o.ctx ?? null,
+  });
+  const report = (
+    rawRows: CronRunRow[],
+    command: "dev-task" | "patch" | "review" = "dev-task",
+  ) => {
+    const steps = {
+      "dev-task": REQUIRED_STEPS,
+      patch: PATCH_REQUIRED_STEPS,
+      review: REVIEW_REQUIRED_STEPS,
+    }[command];
+    const runs = mergeRunRows(rawRows).map((r) =>
+      buildRunAdherence(steps, r, [], undefined, command),
+    );
+    return buildReport(steps, runs, undefined, command, rawRows);
+  };
+  const arm = (rep: ReturnType<typeof buildReport>, v: string | null) =>
+    rep.byCommandVariant.find((s) => s.commandVariant === v)?.effort;
+
+  it("reports means with sample counts per arm", () => {
+    const rep = report([
+      row("a", "default", { turns: 10, mins: 10, ctx: 1000 }),
+      row("b", "default", { turns: 20, mins: 30, ctx: 3000 }),
+      row("c", "alternate", { turns: 6, mins: 6, ctx: 500 }),
+    ]);
+    expect(arm(rep, "default")).toEqual({
+      turns: { n: 2, missing: 0, mean: 15 },
+      durationMs: { n: 2, missing: 0, mean: 20 * 60_000 },
+      contextTokens: { n: 2, missing: 0, mean: 2000 },
+    });
+    expect(arm(rep, "alternate")?.turns.mean).toBe(6);
+    expect(rep.overall.effort.turns).toEqual({ n: 3, missing: 0, mean: 12 });
+  });
+
+  it("excludes runs lacking a value from that mean and counts them", () => {
+    const rep = report([
+      row("a", "default", { turns: 10, mins: 10, ctx: 1000 }),
+      row("b", "default", { turns: null, mins: null, ctx: null }),
+    ]);
+    expect(arm(rep, "default")).toEqual({
+      turns: { n: 1, missing: 1, mean: 10 },
+      durationMs: { n: 1, missing: 1, mean: 10 * 60_000 },
+      contextTokens: { n: 1, missing: 1, mean: 1000 },
+    });
+  });
+
+  it("returns null means when no run has the value", () => {
+    const rep = report([row("a", "default")]);
+    expect(arm(rep, "default")?.contextTokens).toEqual({
+      n: 0,
+      missing: 1,
+      mean: null,
+    });
+  });
+
+  it("sums a stalled+resumed run's turns and duration; keeps the first baseline", () => {
+    const rep = report([
+      row("a", "default", { turns: 10, mins: 10, ctx: 1000, start: 0 }),
+      {
+        ...row("a2", "default", { turns: 5, mins: 4, ctx: null, start: 60 }),
+        itemId: "a",
+      },
+    ]);
+    const e = arm(rep, "default");
+    expect(e?.turns).toEqual({ n: 1, missing: 0, mean: 15 });
+    expect(e?.durationMs.mean).toBe(14 * 60_000);
+    expect(e?.contextTokens).toEqual({ n: 1, missing: 0, mean: 1000 });
+  });
+
+  it("keeps the known side when only one merged row has a value", () => {
+    const rep = report([
+      row("a", "default", { turns: null, mins: null }),
+      {
+        ...row("a2", "default", { turns: 5, mins: 4, start: 60 }),
+        itemId: "a",
+      },
+    ]);
+    expect(arm(rep, "default")?.turns.mean).toBe(5);
+    expect(arm(rep, "default")?.durationMs.mean).toBe(4 * 60_000);
+  });
+
+  it("drops mixed-arm tasks from arm series but keeps them in overall", () => {
+    const rep = report([
+      row("a", "default", { turns: 10 }),
+      row("m1", "default", { turns: 100, itemId: "m" }),
+      row("m2", "alternate", { turns: 200, itemId: "m", start: 5 }),
+    ]);
+    expect(arm(rep, "default")?.turns).toEqual({ n: 1, missing: 0, mean: 10 });
+    expect(arm(rep, "alternate")?.turns.n).toBe(0);
+    // m1+m2 merge into one run (100 + 200 turns): (10 + 300) / 2.
+    expect(rep.overall.effort.turns.mean).toBe(155);
+  });
+
+  it.each(["patch", "review"] as const)("applies to %s", (command) => {
+    const rep = report(
+      [row("a", "default", { turns: 8, mins: 2, ctx: 700 })],
+      command,
+    );
+    expect(arm(rep, "default")?.turns.mean).toBe(8);
+    expect(rep.overall.effort.contextTokens.mean).toBe(700);
+  });
+});
+
 describe("review adherence (DTA-10.2)", () => {
   const review = (usage: SkillUsageRow[], e?: RunEnrichment) =>
     buildRunAdherence(
@@ -1077,8 +1205,10 @@ describe("review adherence (DTA-10.2)", () => {
       e,
       "review",
     );
-  const status = (r: { steps: { stepNumber: string; status: string }[] }, n: string) =>
-    r.steps.find((s) => s.stepNumber === n)?.status;
+  const status = (
+    r: { steps: { stepNumber: string; status: string }[] },
+    n: string,
+  ) => r.steps.find((s) => s.stepNumber === n)?.status;
   const base = {
     task: { startedAt: null, pr: null, prCreatedAt: null },
     checks: [],
@@ -1103,14 +1233,30 @@ describe("review adherence (DTA-10.2)", () => {
       agentId: "a1",
     };
     expect(status(review([agent("a")]), "11b")).toBe("unmeasured");
-    expect(status(review([agent("a")], { ...base, pr: done }), "11b")).toBe("ran");
+    expect(status(review([agent("a")], { ...base, pr: done }), "11b")).toBe(
+      "ran",
+    );
     expect(
-      status(review([agent("a")], { ...base, pr: { ...done, reviewedCommitSha: null } }), "11b"),
+      status(
+        review([agent("a")], {
+          ...base,
+          pr: { ...done, reviewedCommitSha: null },
+        }),
+        "11b",
+      ),
     ).toBe("skipped");
     expect(
-      status(review([agent("a")], { ...base, pr: { ...done, reviewState: "pending" } }), "11b"),
+      status(
+        review([agent("a")], {
+          ...base,
+          pr: { ...done, reviewState: "pending" },
+        }),
+        "11b",
+      ),
     ).toBe("skipped");
-    expect(status(review([agent("a")], { ...base, pr: null }), "11b")).toBe("unmeasured");
+    expect(status(review([agent("a")], { ...base, pr: null }), "11b")).toBe(
+      "unmeasured",
+    );
   });
 
   it("leaves marker-only steps unmeasured", () => {
@@ -1140,7 +1286,13 @@ describe("review guardrail metrics (DTA-10.3)", () => {
     buildReport(
       REVIEW_REQUIRED_STEPS,
       mergeRunRows(rows).map((r) =>
-        buildRunAdherence(REVIEW_REQUIRED_STEPS, r, r.skillUsage, e?.get(r.itemId ?? ""), "review"),
+        buildRunAdherence(
+          REVIEW_REQUIRED_STEPS,
+          r,
+          r.skillUsage,
+          e?.get(r.itemId ?? ""),
+          "review",
+        ),
       ),
       e,
       "review",
