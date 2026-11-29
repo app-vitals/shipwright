@@ -16,10 +16,10 @@ Two systems both answer "how does an agent get better between sessions?" but the
 | Who writes | Interactive: the model edits the file in-turn after the [generalization gate](../plugins/shipwright/skills/learning-capture/references/generalization-gate.md). Batch: the `learning-dreamer` agent ([agent](../plugins/shipwright/agents/learning-dreamer.md)), whose routed candidates `/learn-dream` turns into task-store tasks (each then goes through the normal PR flow) | Agent via `memory_write`; hooks ingest transcripts at Stop; nightly `/memory:dream` where the agent returns add/merge/supersede operations and the service validates and applies them ([dream.md](https://github.com/app-vitals/specialists/blob/main/plugins/memory/commands/dream.md), [docs/memory.md](https://github.com/app-vitals/specialists/blob/main/docs/memory.md)) |
 | Who reads | Every session in that repo/user scope, because Claude Code loads the files into the prompt. No query step | Only the owning agent: SessionStart injects `MEMORY.md` (about 2,000 tokens) plus today's and yesterday's notes; everything else via `memory_search` / `memory_get` |
 | Recall | Always-on, whole file | Hybrid vector + keyword search, reciprocal-rank fusion, recency decay, importance weighting, MMR |
-| Audit trail | Git history and PR review | `DREAMS.md` diary, `DreamRun` counts, `MemoryEntry.supersededBy` chain |
+| Audit trail | Git history and PR review; for batch, the task and its PR, plus the agent cron log for the run | `DREAMS.md` diary, `DreamRun` counts, `MemoryEntry.supersededBy` chain |
 | Quality gate | Generalization test; dream additionally requires recurrence across sessions | Promotion needs score >= 0.35, >= 2 recalls, >= 2 unique queries; service rejects sourceless ops, >25% entry loss, or over-budget sets |
 | Isolation | Scope = file location (package, project, user, plugin) | Per agent, enforced by `agent_id` filters plus Postgres row-level security |
-| Scheduling | `learn-dream` cron, default 03:00, disabled by default ([coding-specialty-defaults.ts](../admin/src/coding/coding-specialty-defaults.ts)), gated by [check-learn-dream.ts](../plugins/shipwright/scripts/check-learn-dream.ts) | Nightly dream per specialist agent |
+| Scheduling | `learn-dream` agent cron, weekly (Sunday 03:00), disabled by default ([coding-specialty-defaults.ts](../admin/src/coding/coding-specialty-defaults.ts)), gated by [check-learn-dream.ts](../plugins/shipwright/scripts/check-learn-dream.ts) | Nightly dream per specialist agent |
 
 ## Overlap
 
@@ -62,7 +62,7 @@ Note the two are disjoint on the key axis: learn captures *durable, general, rep
 
 - learn owns **rules and procedures**: things a teammate should also follow. Lives in git, reviewed in PRs.
 - memory owns **experience**: who, what happened, what was decided. Lives in the service, private per agent.
-- Bridge (later, optional): the memory dream may *propose* a candidate to learn when an entry is general, recurring and not agent-specific, emitted as a candidate for `/learn-dream`'s task builder. Never an automatic `CLAUDE.md` write. This reuses learn-dream's routing and its gate.
+- Bridge (later, optional): the memory dream may *propose* a candidate to learn when an entry is general, recurring and not agent-specific, emitted as a candidate for `/learn-dream`'s task builder (`learn-dream-tasks.ts`). Never an automatic `CLAUDE.md` write. This reuses learn-dream's routing and its gate.
 - Pros: no migration; keeps shipwright self-hostable without the memory stack; each system keeps the property it is good at; the bridge gives one-way promotion from episodic to durable.
 - Cons: two dream jobs and two vocabularies to explain; the Person/agent routing row overlaps with memory entries and needs a rule ("about a person the agent works with and agent-private -> memory; standing rule -> learn"); duplicate capture is possible until the bridge exists.
 
