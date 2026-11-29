@@ -401,4 +401,66 @@ describeOrSkip("DevTaskAdherenceService (integration)", () => {
       });
     }
   });
+  it("reports an A/B verdict over a seeded two-arm trial for every command", async () => {
+    const agent = await prisma.agent.create({ data: { name: "A" } });
+    const mk = (name: string) =>
+      cronJobService.create(agent.id, {
+        schedule: "0 9 * * *",
+        prompt: "p",
+        silent: true,
+        name,
+      });
+    const loop = await mk("shipwright-loop");
+    const phases = {
+      "dev-task": await mk("shipwright-dev-task"),
+      patch: await mk("shipwright-patch"),
+      review: await mk("shipwright-review"),
+    };
+    // default: 20 runs; alternate: 19 (one short of the gate) then 20.
+    const seed = async (
+      command: keyof typeof phases,
+      arm: "default" | "alternate",
+      count: number,
+      from = 0,
+    ) => {
+      for (let i = from; i < from + count; i++) {
+        await seedRun(agent.id, loop.id, phases[command].id, {
+          itemId: `${command}-${arm}-${i}`,
+          commandVariant: arm,
+          startedAt: "2026-01-10T00:00:00Z",
+          completedAt: "2026-01-10T00:10:00Z",
+          turns: 10 + (i % 3),
+          baselineContextTokens: 1000 + i,
+          usage: [],
+        });
+      }
+    };
+    for (const command of ["dev-task", "patch", "review"] as const) {
+      await seed(command, "default", 20);
+      await seed(command, "alternate", 19);
+    }
+    const run = (command: "dev-task" | "patch" | "review") =>
+      service.report(
+        "2026-01-01T00:00:00Z",
+        "2026-02-01T00:00:00Z",
+        undefined,
+        command,
+      );
+    for (const command of ["dev-task", "patch", "review"] as const) {
+      const v = (await run(command)).abVerdict;
+      expect(v.defaultRuns).toBe(20);
+      expect(v.alternateRuns).toBe(19);
+      for (const m of Object.values(v.metrics)) {
+        expect(m.verdict).toBe("insufficient-data");
+      }
+    }
+    for (const command of ["dev-task", "patch", "review"] as const) {
+      await seed(command, "alternate", 1, 19);
+      const v = (await run(command)).abVerdict;
+      expect(v.alternateRuns).toBe(20);
+      expect(v.metrics.turns.verdict).toBe("no-regression-detected-within-MDE");
+      expect(v.metrics.turns.mde).not.toBeNull();
+      expect(v.metrics.turns.summary).not.toContain("unchanged");
+    }
+  });
 });

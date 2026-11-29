@@ -98,6 +98,11 @@
  */
 
 import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.ts";
+import {
+  type AbArmSample,
+  type AbVerdictReport,
+  computeAbVerdict,
+} from "./ab-verdict.ts";
 import requiredStepsFile from "../../../plugins/shipwright/references/required-steps/dev-task.json" with {
   type: "json",
 };
@@ -330,6 +335,11 @@ interface DevTaskAdherenceReport {
   overall: AdherenceSeries;
   byVariant: AdherenceSeries[];
   byCommandVariant: CommandVariantSeries[];
+  /**
+   * Default-vs-alternate verdict (minimum sample + MDE) over single-arm tasks;
+   * see ab-verdict.ts for the method and constants.
+   */
+  abVerdict: AbVerdictReport;
   /** Set only for non-default commands (patch); absent for dev-task. */
   command?: AdherenceCommand;
 }
@@ -976,6 +986,29 @@ export function buildReport(
     keys: Map<string, Set<string | null>>,
   ) => computeEffort(singleArmRuns(rs, keys));
 
+  // Per-arm samples for the verdict: single-arm tasks only, like arm cost.
+  const armSample = (arm: "default" | "alternate"): AbArmSample => {
+    const rs = singleArmRuns(
+      taskBearing.filter((r) => r.commandVariant === arm),
+      cvKeys,
+    );
+    const patchCycles: number[] = [];
+    for (const id of singleArmIds(cvKeys, arm)) {
+      const c = enrichments?.get(id)?.pr?.patchCycles;
+      if (c != null) patchCycles.push(c);
+    }
+    const known = (vs: (number | null | undefined)[]) =>
+      vs.filter((v): v is number => v != null);
+    return {
+      runs: rs.length,
+      adherentRuns: rs.filter((r) => r.adherent).length,
+      patchCycles,
+      turns: known(rs.map((r) => r.turns)),
+      contextTokens: known(rs.map((r) => r.contextTokens)),
+      costUsd: known(rs.map((r) => r.usage?.costUsd)),
+    };
+  };
+
   return {
     ...(command === "dev-task" ? {} : { command }),
     disclaimer: ADHERENCE_DISCLAIMER,
@@ -1029,6 +1062,7 @@ export function buildReport(
         );
         return { commandVariant, ...series };
       }),
+    abVerdict: computeAbVerdict(armSample("default"), armSample("alternate")),
   };
 }
 
