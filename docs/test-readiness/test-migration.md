@@ -11,24 +11,26 @@
 
 | Bucket | Test count | Infra count | Effort |
 |---|---|---|---|
-| Reuse as-is | 519 (of 520 test files) | 8 | — |
-| Promote / deepen | 1 (`admin/src/coding/admin-ui-session-detail.smoke.test.ts`, `globalThis.fetch` wrapper) | 1 (`speed-baseline.md`) | small |
+| Reuse as-is | 513 (of 513 test files) | 8 | — |
+| Promote / deepen | 0 | 0 | — |
 | Rebuild | 0 | 0 | — |
 | Delete (redundant) | 0 | 0 | — |
-| Net-new | 3 (`coverage-snapshot-service` integration, `bump-chart.sh` shell harness, `cutover-validate.ts`) | 2 (both deferred / optional) | small each |
+| Net-new | 1 (`coverage-snapshot-service` integration) | 2 (both deferred / optional) | small each |
 
 **Test files discovered (ground truth from `git ls-files`, cross-checked against the live CI run's
-own "478 files" scan report):** 227 unit + 88 integration + 71 smoke + 91 content + 1
-`*.behavior.test.ts` = **478 `bun test`-scanned files**, plus 6 `*.canary.test.ts` (preview suite,
+own "471 files" scan report):** 212 unit + 93 integration + 76 smoke + 89 content + 1
+`*.behavior.test.ts` = **471 `bun test`-scanned files**, plus 6 `*.canary.test.ts` (preview suite,
 excluded from the default walk), 30 `site/tests/*.spec.ts` and 6 Playwright `*.e2e.ts`
-= **520 test files**, plus 4 bash assertion suites (`.github/workflows/test-*.sh`) and 1 Python
-suite (`whisper/test_ci_run.py`) outside the Bun runner.
+(plus one hidden-directory content test run via `find-hidden-dir-tests.ts`) = **513 test files**,
+plus 4 bash assertion suites (`.github/workflows/test-*.sh`) and 1 Python suite
+(`whisper/test_ci_run.py`) outside the Bun runner.
 
-**Headline finding:** the suite is healthy and correctly layered. Rebuild and Delete are empty.
-The one test-level finding is a new `globalThis.fetch` wrapper in an admin smoke test (save and
-restore scoped, so it does not leak), which breaks the repo's "no `global.*` overrides" rule and
-is a small Promote item. The previously reported `createTaskStoreClient` fetch-seam item is
-resolved: `plugins/shipwright/scripts/check-helpers.ts` now takes an injected `fetchFn`.
+**Headline finding:** the suite is healthy and correctly layered. Rebuild, Delete and Promote are
+empty. Both items carried by the previous audit are resolved: `admin-ui-session-detail.smoke.test.ts`
+no longer overrides `globalThis.fetch`, and the `bump-chart.sh` and `cutover-validate.ts` gaps now
+have tests (`scripts/bump-chart.unit.test.ts`, `agent/scripts/cutover-validate.integration.test.ts`).
+The one remaining Net-new item is a real-Postgres integration suite for
+`task-store/src/coverage-snapshot-service.ts`.
 
 ## Isolation contract audit
 
@@ -39,7 +41,7 @@ section and `references/principles.md`'s `t1_no_global_mocking`:
 |---|---|---|
 | `mock.module(` | 35 | **0** — every hit is comment-only compliance documentation, except `agent/src/import-boundary.unit.test.ts:109`, which is a string literal inside a fixture the test feeds to its own import scanner (not a call). |
 | `global.fetch =` / `global.console =` (assignment) | 0 | **0** |
-| `globalThis.fetch =` (assignment) | 1 file: `admin/src/coding/admin-ui-session-detail.smoke.test.ts` (an `afterEach` restore plus a per-test wrapper that records requested URLs and delegates to the real fetch) | **1 (non-leaking)** — the restore runs after every test, so no sibling-suite leak, but it overrides a global rather than injecting a fetch seam. See Promote / deepen. |
+| `globalThis.fetch =` (assignment) | 1 file: `agent/scripts/cutover-validate.integration.test.ts` — the assignment sits inside a string-literal preload written to a temp file and loaded only by the spawned CLI subprocess | **0** — it never executes in the test process, so nothing can leak into sibling suites. |
 | `spyOn(global / globalThis, ...)` | 0 | **0** |
 | `DATABASE_URL` inside `*.unit.test.ts` | 3 files (`hitl.bootstrap`, `dev-tmux`, `pull-request-service`) | **0** — env-var-name strings and comments in command-builder assertions; none opens a connection. |
 
@@ -67,6 +69,11 @@ structural sibling for overlap:
   repo-file scans, no shared assertion.
 - `check-patrol-docs.unit.test.ts` vs `entropy-baseline.integration.test.ts`: doc validity vs.
   baseline tooling checks.
+- `readiness-summary-service.integration.test.ts` vs `routes/readiness-summary.smoke.test.ts`: the
+  service test owns roll-up rules (staleness, level distribution, trend); the route test owns the
+  wire contract and token scoping.
+- `view-scope.unit.test.ts` vs `owner-display.unit.test.ts`: role-scope resolution vs. owner-id to
+  email display, no shared assertion.
 
 ## Tests — bucketed
 
@@ -77,17 +84,17 @@ in full where unchanged.
 
 | Cluster | Test files | Layer(s) | Functional unit | Notes |
 |---|---|---|---|---|
-| `metrics/` | 39 | unit / integration / smoke / e2e | Formatters, provider selection, HTTP clients, `/metrics/*` routes (incl. coverage and system-crons endpoints), coalescing cache, auth gate, dashboard pages | `lib/session-middleware.ts` is covered indirectly through `api.auth-gate.integration.test.ts` (JWT cookie paths). |
-| `agent/` | 30 (src + scripts + `contract/`) | unit / integration / smoke | Work selection, `check-*` candidate providers, loop orchestrator, reconcilers, PR census/backfill, claim heartbeat, import-boundary and boot-order guards, CLI scripts, base-image contract smoke | `agent/src/coding/extension.ts` is exercised through `index.boot-order.unit.test.ts` and the real-boot smoke test. |
-| `admin/` | 58 | unit / integration / smoke / e2e | Coding extension composition, `agents-api-coding`, work-queue snapshots and merge, phase-methodology overrides, sessions (follow, alert sweeper, admin actions, documents), system-cron scheduler/pages, task-store fetchers, reconcile-open-work, composed-surface and platform-pin guards, Playwright page journeys | `admin-ui-coding.ts` and `openapi-schemas-coding.ts` are covered via the `admin-ui-*.smoke.test.ts` files and `admin-spec.smoke.test.ts`. |
-| `task-store/` | 111 | unit / integration / smoke | Task/PR/token/session/document/system-cron/coverage/cron-run/patrol-finding/readiness-snapshot services and routes, ready/blocked-by rules, claim reaper, diffs, cursor codec, webhook dispatcher, OpenAPI smoke | Real-Postgres integration suites skip without `DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST`; CI sets it. |
+| `metrics/` | 40 | unit / integration / smoke / e2e | Formatters, provider selection, HTTP clients, `/metrics/*` routes (incl. coverage and system-crons endpoints), coalescing cache, auth gate, dashboard pages | `lib/session-middleware.ts` is covered indirectly through `api.auth-gate.integration.test.ts` (JWT cookie paths). |
+| `agent/` | 31 (src + scripts + `contract/`) | unit / integration / smoke | Work selection, `check-*` candidate providers, loop orchestrator, reconcilers, PR census/backfill, claim heartbeat, import-boundary and boot-order guards, CLI scripts, base-image contract smoke | `agent/src/coding/extension.ts` is exercised through `index.boot-order.unit.test.ts` and the real-boot smoke test. |
+| `admin/` | 60 | unit / integration / smoke / e2e | Coding extension composition, `agents-api-coding`, work-queue snapshots and merge, phase-methodology overrides, sessions (follow, alert sweeper, admin actions, documents), system-cron scheduler/pages, task-store fetchers, reconcile-open-work, composed-surface and platform-pin guards, Playwright page journeys | `admin-ui-coding.ts` and `openapi-schemas-coding.ts` are covered via the `admin-ui-*.smoke.test.ts` files and `admin-spec.smoke.test.ts`. |
+| `task-store/` | 122 | unit / integration / smoke | Task/PR/token/session/document/system-cron/coverage/cron-run/patrol-finding/readiness-snapshot/readiness-summary services and routes, ready/blocked-by rules, claim reaper, diffs, cursor codec, webhook dispatcher, OpenAPI smoke | Real-Postgres integration suites skip without `DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST`; CI sets it. |
 | `mcp-server/` | 10 | unit / integration / smoke | Tool allowlist, tool-caller proxy, MCP wire protocol, bearer auth, Streamable HTTP transport, entrypoints | `serve.ts` is covered through `main.smoke.test.ts` / `http-transport.smoke.test.ts`. |
-| `scripts/` (root) | 50 | unit / integration / smoke | Coverage gate and tool dispatch, config-docs checker, dev supervisors, HITL bootstrap, minikube, preview env/gate/hold, platform bump/guard/retry/pin, version sync, seed scripts, hidden-dir finder, doctor, quickstart, local-store, downstream-compat | `generate-task-store-spec.ts` / `generate-mcp-tools.ts` are guarded by the CI generated-artifact drift step rather than a dedicated test. |
-| `plugins/shipwright/scripts/` | 66 | unit / integration | Cron prechecks, review/merge decision helpers, readiness model/detectors/scorer, environments and entropy baseline, cron-run recorder, error-patrol, suppressions, coverage parsers and summary | `coverage/exclusions.ts` is covered through `coverage-summary.unit.test.ts`. |
-| `plugins/shipwright/{commands,agents,skills,references,assets,test}/` + plugin root | 87 | content / unit / integration | Prompt-content assertions for 35 commands, 30 skills, 5 agents, references and methodology contracts; rubric wiring; CLAUDE.md guards | Layer is correct (no I/O boundary). |
+| `scripts/` (root) | 51 | unit / integration / smoke | Coverage gate and tool dispatch, config-docs checker, dev supervisors, HITL bootstrap, minikube, preview env/gate/hold, platform bump/guard/retry/pin, version sync, seed scripts, hidden-dir finder, doctor, quickstart, local-store, downstream-compat | `generate-task-store-spec.ts` / `generate-mcp-tools.ts` are guarded by the CI generated-artifact drift step rather than a dedicated test. |
+| `plugins/shipwright/scripts/` | 43 | unit / integration | Cron prechecks, review/merge decision helpers, readiness model/detectors/scorer, environments and entropy baseline, cron-run recorder, error-patrol, suppressions, coverage parsers and summary | `coverage/exclusions.ts` is covered through `coverage-summary.unit.test.ts`. |
+| `plugins/shipwright/{commands,agents,skills,references,assets,test}/` + plugin root | 84 | content / unit / integration | Prompt-content assertions for 32 commands, 27 skills, 5 agents, references and methodology contracts; rubric wiring; CLAUDE.md guards | Layer is correct (no I/O boundary). |
 | Root `*.content.test.ts` | 21 | content | Release, preview, platform-release, chart, renovate, README, lib-pin and plugin-import guards | Pins workflow and config shape that has no runtime test. |
 | `site/tests/*.spec.ts` | 30 | e2e | Marketing pages, docs pages, compare pages, CTA flows | Excluded from `bun test` by `bunfig.toml`. |
-| `site/brand/`, `brand/` | 3 | unit | Hex-color lint, CSS token generation | |
+| `site/brand/`, `brand/` | 5 | unit | Hex-color lint, CSS token generation, brand-token parity | |
 | `admin/e2e/`, `metrics/e2e/` | 3 | e2e | Admin login and agents pages, metrics dashboard | Run in the `e2e` / `admin-e2e` CI jobs. |
 | `preview/canary/*.canary.test.ts`, `preview/e2e/*.e2e.ts` | 12 (6 canary, 3 e2e, 3 support/unit) | smoke (canary suffix) / e2e | Deployed preview stack checks | Opt-in via `task preview:canary` / `task preview:e2e`; not a deploy gate under `deploy_model: direct`. |
 | Shell and Python suites | 5 (`test-chart-release.sh`, `test-check-chart-drift.sh`, `test-library-pin.sh`, `test-helm-repos.sh`, `whisper/test_ci_run.py`) | shell / unit | Chart-tag logic, library pin, helm-repos retry, Whisper CI-run picker | Unofficial shell layer; first three run in the `ci` job. |
@@ -95,12 +102,9 @@ in full where unchanged.
 
 ### Promote / deepen
 
-| Test | Gap | Why Promote, not Rebuild | Effort |
-|---|---|---|---|
-| `admin/src/coding/admin-ui-session-detail.smoke.test.ts` — the "renders owner, repos and a working link per merged and unmerged document, without calling GitHub" group | Replaces `globalThis.fetch` with a URL-recording wrapper (restored in `afterEach`) to prove the page never calls GitHub. Violates root CLAUDE.md's "no `global.fetch`/`global.*` overrides" rule. | Right layer (smoke), right framework, fast, and the override is restored per test, so nothing leaks today. The fix is mechanical: inject a fetch seam into the page's document-link path (or assert on the injected deps) and assert on that fake. Confirm the seam exists before scoping. | small |
+None. The previous cycle's only Promote item (a `globalThis.fetch` wrapper in `admin-ui-session-detail.smoke.test.ts`) no longer exists in the file.
 
-Also widen the isolation sweep's assignment pattern to `global(This)?\.(fetch|console)\s*=` so
-this class is caught automatically. Not a risk-callout case (nothing is deleted or rebuilt).
+Still worth doing: widen the isolation sweep's assignment pattern to `global(This)?\.(fetch|console)\s*=` so this class is caught automatically (it must skip string-literal preloads such as the one in `cutover-validate.integration.test.ts`).
 
 ### Rebuild
 
@@ -114,9 +118,7 @@ None. See Delete (redundant assertion) analysis above.
 
 | Item | Inventory tier | Why | Effort |
 |---|---|---|---|
-| `task-store/src/coverage-snapshot-service.integration.test.ts` for `coverage-snapshot-service.ts` | medium (Coverage tracking, auxiliary) | Real-Postgres write/read/ordering/retention behavior is proven only against a Prisma double in `routes/coverage-snapshots.smoke.test.ts`. Its three newer siblings (`repo-cron-run`, `patrol-finding`, `readiness-snapshot`) all have integration suites. Skips without `DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST`, like them. | small |
-| `scripts/bump-chart.sh` shell harness (fake `git` / tool binaries on `PATH`, like `local-store.unit.test.ts`) | medium (Operator CLI & chart tooling, auxiliary) | No test of any kind; version-bump arithmetic and `--dry-run` handling are unguarded. | small |
-| `agent/scripts/cutover-validate.ts` recorded-fixture test | medium (same feature) | CLI asserts an agent's config and crons; no test exists. | small |
+| `task-store/src/coverage-snapshot-service.integration.test.ts` for `coverage-snapshot-service.ts` | medium (Coverage tracking, auxiliary) | Real-Postgres write/read/ordering/retention behavior is proven only against a Prisma double in `routes/coverage-snapshots.smoke.test.ts`. Its newer siblings (`repo-cron-run`, `patrol-finding`, `readiness-snapshot`, `readiness-summary`) all have integration suites. Skips without `DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST`, like them. | small |
 
 The `blocked-by-type-parity.check.ts` compile-time guard is intentionally test-less (enforced by
 `task typecheck`) and is not a Net-new item. No new user journeys.
@@ -148,9 +150,7 @@ The `blocked-by-type-parity.check.ts` compile-time guard is intentionally test-l
 
 ### Promote / deepen
 
-- **`docs/test-readiness/speed-baseline.md`** — its numbers (258 files, 5,763 tests) predate the
-  platform extraction and are an order of magnitude behind today's suite; the conclusion (aggregate
-  well inside budget) still holds. Refresh with the aggregate below when next touched. Effort: small.
+None. `docs/test-readiness/speed-baseline.md`'s Tier 1 aggregate was re-pulled from the run cited below.
 
 ### Rebuild
 
@@ -189,15 +189,15 @@ platform packages' own behavior is no longer exercised in this repo's CI.
 
 ### Tier 1 - aggregate (CI)
 
-- **Run:** [46117225381](https://github.com/app-vitals/shipwright/actions/runs/46117225381) (CI on `main`, commit `61a1584e5`). All 8 jobs `success` (`gh run view --json jobs` + `--log`).
-- **Job wall-clock:** about 2m11s (`lint / typecheck / test`); full workflow about 3m36s including both e2e jobs; `bun test` step 56.36s.
-- **Tests:** 9,675 tests across 478 files (9,668 pass, 7 skip, 0 fail).
-- **Coverage (`Test` step log):** Lines 91.54% (38117/41640) vs 90% threshold; Functions 89.54% (3038/3393) vs 89% threshold. Margin on functions is 0.54 points; new code should land with tests to keep the gate green.
-- **vs. budget:** about 2m11s of the <15 min Full-PR-pipeline budget, roughly 15%. Tier 2 trigger (aggregate above 7.5 min sustained across 2 measurements) not approached; no per-layer numbers fabricated.
+- **Run:** [46243032028](https://github.com/app-vitals/shipwright/actions/runs/46243032028) (CI on `main`, commit `dfd2bc8fa`). All 8 jobs `success` (`gh run view --json jobs` + `--log`).
+- **Job wall-clock:** about 2m04s (`lint / typecheck / test`); full workflow about 3m50s including both e2e jobs; `bun test` step 43.75s.
+- **Tests:** 9,560 tests across 471 files (9,553 pass, 7 skip, 0 fail).
+- **Coverage:** the coverage-summary reader returned `not_reporting` (`no_new_artifact`) because that run's artifact was already recorded; the repo is reporting. Read from the latest recorded task-store coverage snapshot for the same run and commit instead: `line_coverage_pct` 91.51% (36408/39787, [run 46243032028](https://github.com/app-vitals/shipwright/actions/runs/46243032028) @ `dfd2bc8fa`), `function_coverage_pct` 89.20% (2760/3094), `branch_coverage_pct` `null` (lcov carries no branch data). Both CI floors passed (90% lines, 89% functions); the function margin is 0.20 points. `feature_coverage_pct` is carried forward from `docs/test-readiness/test-inventory.md`.
+- **vs. budget:** about 2m04s of the <15 min Full-PR-pipeline budget, roughly 14%. Tier 2 trigger (aggregate above 7.5 min sustained across 2 measurements) not approached; no per-layer numbers fabricated.
 
 ### Tier 2 - per-layer breakdown (conditional)
 
-- **Tier 2 triggered:** no (about 15% of budget, far below the 50% trigger). No per-layer numbers fabricated.
+- **Tier 2 triggered:** no (about 14% of budget, far below the 50% trigger). No per-layer numbers fabricated.
 
 ## Next step
 
@@ -206,12 +206,9 @@ Phase 2 blueprint into the executable roadmap.
 
 **Candidate Phase 4 inputs from this document:**
 
-1. **Promote:** remove the `globalThis.fetch` wrapper from `admin-ui-session-detail.smoke.test.ts`
-   by asserting on injected deps. Mechanical, no coverage loss. Effort: small.
+1. **Net-new (small):** `coverage-snapshot-service.integration.test.ts`.
 2. **Widen the isolation sweep** to `global(This)?\.(fetch|console)\s*=`, and (still open) to
    unpaired singleton-ref mutation. Effort: small.
-3. **Net-new (small each):** `coverage-snapshot-service.integration.test.ts`, a `bump-chart.sh`
-   shell harness, a `cutover-validate.ts` recorded-fixture test.
-4. **Optional infra:** refresh `speed-baseline.md`; create `scripts/verify-layer-naming.ts`;
-   testcontainers local Postgres stays deferred.
-5. **Speed in budget** — see Speed measurement above. No escalation.
+3. **Optional infra:** create `scripts/verify-layer-naming.ts`; testcontainers local Postgres stays
+   deferred.
+4. **Speed in budget** - see Speed measurement above. No escalation.
