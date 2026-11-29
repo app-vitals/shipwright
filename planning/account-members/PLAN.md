@@ -72,3 +72,55 @@ Breaking Change Safety: safe to deploy standalone (test fixtures only).
 ### Decision Log
 - Milestone number: defaulted to 6 (highest existing is 5) per the append rule, even though it gates milestone 1.
 - Single task, haiku tier: five fixture files, no logic.
+
+## Pass 3 - 2026-11-28 - owners live on sessions
+
+**Problem.** After the ACM-3.2 backfill:
+- Writes store `ownerId` only when the caller sends it. Changing only `owner` leaves the old `ownerId` in place, and tasks that inherit a session's owner get no id.
+- `/prd` and `/plan-session` defaulted the owner to the git commit email, which is a personal or bot address, not necessarily the requester's account email.
+- ACM-5.2 drops the email owner columns without a fresh backfill and check.
+
+A live check found every task and document that has an owner matches its session's owner. No unowned task sits under an owned session.
+
+### Design
+- **Session is the only owner.** Tasks and documents read their session's owner. A plan or PRD write that carries an owner still sets the session's owner when it has none. A task with no session has no owner. A session cannot record separate task or spec authors.
+- **Callers send an email, optionally an id.** An explicit `ownerId` wins. Otherwise the task store resolves the email through the admin principal lookup (it already holds the agents-service URL and key). When the email changes, the id is re-derived, or cleared if there is no match. An unchanged email keeps its id, so hand-matched backfill rows survive. A lookup outage never fails a write.
+- **Choosing an owner:** `--owner`, then an email the user asked the agent to remember, then the Slack sender's email. In a local interactive run with none of these, ask and offer to remember it. Otherwise leave it blank. The git commit email is not used. Owners are never written to committed files.
+- **Slack prefix:** the runtime prefixes messages with `[Name <email>]: ` when it knows the email, else `[Name]: `. Web chat is out of scope.
+- **Updating an owner:** the existing `PATCH /sessions/{slug}` with an email, plus an "Assign to me" action on the session page.
+- **Existing work:** ACM-3.3 finishes as planned; ACM-8.6 then moves its task and document reads to the session. ACM-8.6 also removes the task-level agent ownership added by ACM-3.4, so the filing agent is no longer recorded through owner fields.
+- **Column drops are parked.** ACM-5.2 is blocked. Its later scope includes the task and document id columns, requires a fresh backfill and check first, and must keep accepting an owner email as API input.
+
+### Tasks
+| Task | Repo | Title | Depends on | HITL |
+|---|---|---|---|---|
+| ACM-8.1 | shipwright | feat: keep session ownerId in sync with the owner email and verify the backfill | 3.4 | |
+| ACM-8.2 | agent | feat: include the Slack sender email in the message prefix | - | |
+| ACM-8.3 | shipwright | feat: plugin commands pick the session owner from the requester, not git config | session-documents-simplify-1.4 | |
+| ACM-8.4 | shipwright | feat: Assign to me on the admin session page | 8.1 | |
+| ACM-8.5 | shipwright | chore: rerun the session owner backfill on prod and verify | 8.1 | HITL |
+| ACM-8.6 | shipwright | refactor: read task and document owners from the session | 3.3, 8.5 | |
+
+Changes to existing tasks: ACM-5.2 also depends on ACM-8.1 to 8.6 and is blocked as parked. `session-documents-simplify-2.3` also depends on ACM-8.1, which stops the backfill reading the document owner column it removes.
+
+### Dependency Map
+```
+ACM-3.4 (merged) ─ ACM-8.1 ─┬─ ACM-8.4
+                            └─ ACM-8.5 (HITL) ─┐
+ACM-3.3 (in progress) ─────────────────────────┴─ ACM-8.6
+ACM-8.2 (no deps)
+session-documents-simplify-1.4 (merged) ─ ACM-8.3
+ACM-5.2 (parked): 3.3, 3.4, 8.1-8.6
+```
+
+### Breaking Change Safety
+- 8.1 to 8.4 are additive or change defaults only. Safe to deploy standalone.
+- 8.6 stops using task and document owner fields but keeps them in request and response shapes. Older callers that send them are accepted and ignored; response values come from the session. No column is dropped.
+- Until 8.1, 8.5 and 8.6 are deployed, ACM-3.3's id-based task filters can miss rows without a correct `ownerId`. Accepted so ACM-3.3 can finish.
+- The Slack prefix change puts sender emails into agent transcripts. No code in either repo parses the prefix.
+
+### Decision Log
+- Callers are not required to send `ownerId`: they know at most an email, and the lookup is admin-only.
+- Owners only on sessions: chosen over keeping task and document owners.
+- ACM-3.3 left running rather than blocked.
+- Shared no-reply owners stay unmapped; they can be reassigned from the session page or API.
