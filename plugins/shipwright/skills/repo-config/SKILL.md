@@ -13,7 +13,7 @@ Capture the repository-level configuration that turns CI into an actual gate. Th
 ## When invoked
 
 - By `test-design` (Phase 2) — emits the **Repo Configuration** section of the blueprint
-- By `test-roadmap` (Phase 4) — applies the **pairing rule** (every CI-workflow task gets a paired branch-protection task)
+- By `test-roadmap` (Phase 4) — applies the **pairing rule** (a human-only settings task when a repo first sets up, or switches to, the required `CI` check)
 - By `test-fix` (Phase 5) — the task's `acceptanceCriteria` array is the task-store equivalent of a Closing Checklist
 
 ## The repo-config plan
@@ -143,17 +143,20 @@ See the [full recorded-fixture maintenance loop pattern](#recorded-fixture-maint
 
 ## The pairing rule (Phase 4 — test-roadmap)
 
-When generating the task list, every task that creates or modifies a CI workflow file (e.g., `.github/workflows/test.yml`) MUST be paired with a task that enables the corresponding branch-protection requirement.
+When generating the task list, a repo-settings task is emitted only when a repo first sets up, or switches to, the required `CI` check. Adding later jobs to `CI` (via `needs`) emits no settings task, because the required check does not change.
 
 Pattern:
 
 | Workflow task | Paired branch-protection task |
 |---|---|
-| Create / update `test.yml` with test jobs | Enable branch protection on `main` requiring the single `CI` check (later test jobs join `CI` via `needs`, no settings change) |
+| Create / update `test.yml` that first sets up, or switches to, the required `CI` check | Enable branch protection on `main` requiring the single `CI` check (see below) |
+| Add later test jobs to `CI` | None — no settings change |
 | Add canary workflow | Wire as deploy-gate (NOT as merge-gate) |
 | Add deploy workflow | Add `staging` / `production` GitHub Environments with required reviewers |
 
-The branch-protection task `depends_on` the workflow task. Land workflow first; verify green on main for a few days; then enable protection. Sequencing is in this order to avoid the chicken-and-egg block.
+**Branch-protection settings task shape.** It is a human-only dev task: `hitl: true`, `status: pending`, no coding. Its description has a `## Human steps` section: (1) confirm `CI` passed on `main`, then (2) change the required checks in the repo's branch protection or ruleset to require `CI`. It `depends_on` the task that adds `CI`. Only work that needs the new rule depends on it; unrelated tasks do not.
+
+Why `hitl: true` and not blocked: a blocked review task is unblocked into the agent queue, where an agent that may lack permission to read or change branch protection would pick it up. A human-only task is never handed to an agent. Land the workflow first, confirm green on main, then the human enables protection, which avoids the chicken-and-egg block.
 
 ## Coverage-check pairing (3-stage lifecycle)
 

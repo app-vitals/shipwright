@@ -133,8 +133,44 @@ describe("SCM-8.2 cron origin override", () => {
 describe("SKILL.md — layer-split coverage comparison criterion", () => {
   it("adds a before/after measured files/lines criterion to naming and CI-split tasks", () => {
     const text = readSkill();
-    expect(text).toContain("Layer-split / naming tasks carry a coverage comparison criterion");
-    expect(text).toContain("before and after the change are compared; neither drops");
+    expect(text).toContain(
+      "Layer-split / naming tasks carry a coverage comparison criterion",
+    );
+    expect(text).toContain(
+      "before and after the change are compared; neither drops",
+    );
     expect(text).toContain("references/coverage-output.md");
+  });
+});
+
+describe("SKILL.md — branch-protection settings task is a human-only hitl task", () => {
+  const text = readSkill();
+
+  it("no longer routes branch protection to review", () => {
+    expect(text).not.toContain("**(b) Branch protection changes**");
+    expect(text).not.toContain(
+      "confirm the required checks, then apply the branch protection change",
+    );
+  });
+
+  it("files the settings task hitl: true, pending, with Human steps and no coding", () => {
+    expect(text).toContain("Human-only branch-protection settings task");
+    expect(text).toMatch(
+      /`hitl: true`[^\n]*`status: "pending"`|`status: "pending"`[^\n]*`hitl: true`/,
+    );
+    expect(text).toContain("## Human steps");
+    expect(text).toMatch(/no coding/i);
+  });
+
+  it("emits it only when first setting up or switching to the required CI check", () => {
+    expect(text).toMatch(/first sets up, or switches to/i);
+    expect(text).toMatch(
+      /adding (later )?jobs to `CI`[^\n]*(none|no settings)/i,
+    );
+  });
+
+  it("keeps never hitl: true for other dev tasks", () => {
+    expect(text).toContain("Never `hitl: true` on a dev task");
+    expect(text).toMatch(/other than the branch-protection settings task/i);
   });
 });

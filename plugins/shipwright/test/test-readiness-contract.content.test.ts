@@ -149,6 +149,13 @@ describe("test-fix — routes findings auto / review / plan", () => {
     expect(body).toMatch(/never[^\n]*`?hitl: true`?/i);
   });
 
+  it("allows one human-only dev task: the branch-protection settings task", () => {
+    expect(body).toMatch(/human-only/i);
+    expect(body).toMatch(/branch[- ]protection[^\n]*`?hitl: true`?/i);
+    expect(body).toContain("## Human steps");
+    expect(body).not.toContain("**(b) Branch protection changes**");
+  });
+
   it("stamps routed dev tasks hitl false", () => {
     expect(body).toContain("`hitl: false`");
   });
