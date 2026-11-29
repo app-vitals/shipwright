@@ -8,7 +8,7 @@ arguments:
     description: Optional `--repos a,b` — extra org/repo targets, unioned with the repos of the session's unplanned specs
     required: false
   - name: owner
-    description: Optional `--owner email` — the requester recorded as the owner of the plan's tasks
+    description: Optional `--owner email` — the requester recorded as the session owner when the session is new
     required: false
   - name: initiative
     description: Optional `--initiative id` — the initiative or idea task this session fulfils

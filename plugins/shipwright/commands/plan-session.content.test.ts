@@ -17,7 +17,7 @@ function extractStep5_5Section(md: string): string {
 }
 
 function extractStep6bSection(md: string): string {
-  const match = md.match(/\*\*Step 6b — Write tasks to the store:\*\*[\s\S]*$/);
+  const match = md.match(/\*\*Step 6b — Write the plan, tasks and close-out in one call:\*\*[\s\S]*$/);
   expect(match).not.toBeNull();
   return match?.[0] ?? "";
 }
@@ -442,142 +442,6 @@ describe("plan-session.md — Step 1 `--autonomous` spec materialization from th
     const sub = extractAutonomousSubsection(content);
     expect(sub).toContain("{task-id}");
     expect(sub).toContain("select(.id != $t)");
-  });
-});
-
-describe("plan-session.md — Step 6c autonomous close-out (PDR-3.1)", () => {
-  it("Step 6b section includes a Step 6c gated on --autonomous that PATCHes status:done and source to PLAN.md", () => {
-    const section = extractStep6bSection(content);
-    expect(section).toContain("Step 6c");
-    expect(section).toContain("--autonomous");
-    expect(section).toContain('\\"status\\": \\"done\\"');
-    expect(section).toContain('\\"source\\"');
-    expect(section.toLowerCase()).toContain("plan.md");
-  });
-
-  it("only runs Step 6c after the bulk write succeeds", () => {
-    const section = extractStep6bSection(content);
-    const idx = section.indexOf("Step 6c");
-    expect(idx).toBeGreaterThan(-1);
-    const step6cSection = section.slice(idx);
-    expect(step6cSection.toLowerCase()).toMatch(/only run this after|once step 6b.*succeeds/);
-    expect(step6cSection.toLowerCase()).toContain("must not mark the originating task done");
-  });
-});
-
-describe("plan-session.md — Step 6d persists the plan to the repo", () => {
-  function step6d(): string {
-    const section = extractStep6bSection(content);
-    const idx = section.indexOf("Step 6d");
-    expect(idx).toBeGreaterThan(-1);
-    return section.slice(idx, section.indexOf("\n---", idx));
-  }
-
-  it("force-adds only the session's planning files, since planning/ is commonly gitignored", () => {
-    const section = step6d();
-    expect(section).toContain('git -C "$WT" add -f "$f"');
-    expect(section).toContain("PLAN.md");
-    expect(section).toContain("never -A");
-  });
-
-  it("commits from a throwaway worktree on a docs/plan-{session} branch and opens a PR", () => {
-    const section = step6d();
-    expect(section).toContain('BRANCH="docs/plan-$SESSION"');
-    expect(section).toContain("worktree add");
-    expect(section).toContain("worktree remove");
-    expect(section).toContain("gh pr create --head");
-  });
-
-  it("does not skip when a PR for the branch exists — it commits the updated plan on a second pass (PLU-4.3)", () => {
-    const section = step6d();
-    expect(section).toContain("--state all");
-    expect(section).not.toContain("Plan PR already exists");
-    expect(section).not.toContain("counts as done");
-    expect(section.toLowerCase()).toContain("commits the updated `plan.md` instead of skipping");
-    expect(section).toContain("docs/plan-$SESSION-$N");
-  });
-
-  it("never blocks the plan and surfaces the PR in the confirmation", () => {
-    const section = step6d();
-    expect(section.toLowerCase()).toContain("never blocks the plan");
-    expect(section.toLowerCase()).toContain("must never fail on this step");
-    expect(content).toContain("Plan PR: {url}");
-  });
-
-  it("guards the jq existing-PR lookup against an empty array printing the literal string 'null'", () => {
-    const section = step6d();
-    // `.[0]` on `[]` raw-outputs the literal text "null" (a non-empty string) —
-    // the lookup must `select(.)` so an empty list prints nothing.
-    const jqLookups = section.match(/-q '\.\[0\][^']*'/g) ?? [];
-    expect(jqLookups.length).toBeGreaterThan(0);
-    for (const lookup of jqLookups) {
-      expect(lookup).toContain("select(.)");
-    }
-  });
-
-  it("resets (not errors on) a pre-existing local branch ref before adding the worktree", () => {
-    const section = step6d();
-    // A prior run can push the branch and then fail before `gh pr create` — the
-    // branch ref survives `worktree remove --force`. `-B` resets/creates instead
-    // of `-b`, which would fail outright with "branch already exists" on retry.
-    expect(section).toContain('worktree add -q -B "$BRANCH"');
-    expect(section).not.toMatch(/worktree add -q -b "\$BRANCH"/);
-  });
-
-  it("runs a mechanical secret-pattern scan on the staged diff before committing", () => {
-    const section = step6d();
-    expect(section).toContain("SECRET_PATTERN");
-    expect(section).toContain("PRIVATE KEY");
-    // The scan must gate the commit itself, not just live as prose.
-    const scanIdx = section.indexOf("SECRET_PATTERN");
-    const commitIdx = section.indexOf("git -C \"$WT\" commit");
-    expect(scanIdx).toBeGreaterThan(-1);
-    expect(commitIdx).toBeGreaterThan(scanIdx);
-    // SECRET_PATTERN begins with a literal '-', so without the `--` argument
-    // separator grep parses it as option flags and errors out on every
-    // invocation, making the gate a permanent no-op. The `--` forces grep to
-    // treat the rest of the args as the pattern.
-    expect(section).toContain('grep -qE -- "$SECRET_PATTERN"');
-  });
-});
-
-describe("plan-session.md — Step 6d opens the plan PR with the shipwright label (POF-2.3)", () => {
-  function step6d(): string {
-    const section = extractStep6bSection(content);
-    const idx = section.indexOf("Step 6d");
-    expect(idx).toBeGreaterThan(-1);
-    return section.slice(idx, section.indexOf("\n---", idx));
-  }
-
-  it("includes a gh label create shipwright line with --force flag before the gh pr create invocation", () => {
-    const section = step6d();
-    expect(section).toContain("gh label create shipwright");
-    expect(section).toContain("--force");
-    const labelCreateIdx = section.indexOf("gh label create shipwright");
-    // "gh pr create" (without --head) is a false landmark here: an earlier
-    // comment in this same section ("...failed after push but before `gh pr
-    // create`...") mentions the phrase before the real invocation.
-    const prCreateIdx = section.indexOf("gh pr create --head");
-    expect(labelCreateIdx).toBeGreaterThan(-1);
-    expect(prCreateIdx).toBeGreaterThan(-1);
-    expect(labelCreateIdx).toBeLessThan(prCreateIdx);
-  });
-
-  it("includes --label shipwright in the gh pr create invocation", () => {
-    const section = step6d();
-    expect(section).toContain("--label shipwright");
-  });
-
-  it("includes the shipwright label description and color in the label-create command", () => {
-    const section = step6d();
-    expect(section).toContain("Opened autonomously by Shipwright");
-    expect(section).toContain("1D76DB");
-  });
-
-  it("documents that --force makes the label-create step idempotent", () => {
-    const section = step6d();
-    expect(section.toLowerCase()).toContain("idempotent");
-    expect(section.toLowerCase()).toContain("--force");
   });
 });
 
@@ -1195,7 +1059,7 @@ describe("plan-session.md — Step 6 is path-agnostic (PSM-1.2)", () => {
 
   function extractStep6aSection(md: string): string {
     const idx = md.indexOf("**Step 6a — Save the plan to disk:**");
-    const bIdx = md.indexOf("**Step 6b — Write tasks to the store:**");
+    const bIdx = md.indexOf("**Step 6b — Write the plan, tasks and close-out in one call:**");
     expect(idx).toBeGreaterThan(-1);
     expect(bIdx).toBeGreaterThan(idx);
     return md.slice(idx, bIdx);
@@ -1530,71 +1394,6 @@ describe("plan-session.md — Step 5 carries spec-level statements into the task
   });
 });
 
-describe("plan-session.md — --initiative close-out (ICO-1.1)", () => {
-  const closeoutHeadingIdx = () => content.indexOf("**Step 6c.2");
-  const extractCloseout = () => {
-    const start = closeoutHeadingIdx();
-    expect(start).toBeGreaterThan(-1);
-    const end = content.indexOf("**Step 6d", start);
-    expect(end).toBeGreaterThan(start);
-    return content.slice(start, end);
-  };
-
-  it("documents --initiative {task-id} in the argument-parsing list, independent of --autonomous", () => {
-    const argsSection = content.slice(0, content.indexOf("## Step 1: Load Context"));
-    expect(argsSection).toContain("`--initiative {task-id}`");
-    expect(argsSection).toMatch(/Independent of `--autonomous`/);
-  });
-
-  it("places the close-out after the Step 6b bulk POST and before Step 6d", () => {
-    const bulkIdx = content.indexOf("**Step 6b — Write tasks to the store:**");
-    const bulkPostIdx = content.indexOf("/tasks/bulk", bulkIdx);
-    const step6dIdx = content.indexOf("**Step 6d");
-    expect(bulkPostIdx).toBeGreaterThan(bulkIdx);
-    expect(closeoutHeadingIdx()).toBeGreaterThan(bulkPostIdx);
-    expect(closeoutHeadingIdx()).toBeLessThan(step6dIdx);
-  });
-
-  it("checks kind is initiative or idea", () => {
-    const s = extractCloseout();
-    expect(s).toContain("GET");
-    expect(s).toMatch(/`initiative`/);
-    expect(s).toMatch(/`idea`/);
-  });
-
-  it("skips tasks that are already closed", () => {
-    const s = extractCloseout();
-    for (const st of ["done", "merged", "deployed", "released", "cancelled"]) {
-      expect(s).toContain(st);
-    }
-  });
-
-  it("PATCHes to done with source pointing at PLAN.md", () => {
-    const s = extractCloseout();
-    expect(s).toContain("PATCH");
-    expect(s).toContain("planning/{session}/PLAN.md");
-    expect(s).toMatch(/\\"status\\": \\"done\\"/);
-  });
-
-  it("warns and continues on wrong kind, already closed, 404, or failed PATCH — never fails the session", () => {
-    const s = extractCloseout();
-    expect(s).toMatch(/warning/i);
-    expect(s).toContain("404");
-    expect(s).toMatch(/never fail/i);
-  });
-
-  it("only runs when the plan write succeeded", () => {
-    expect(extractCloseout()).toMatch(/(plan|bulk) (write|POST) (fails|failed)|write fails|failed or partial/);
-  });
-
-  it("states that both the built-in and Configured Methodology Dispatch paths converge on it", () => {
-    const s = extractCloseout();
-    expect(s).toContain("Configured Methodology Dispatch");
-    expect(s).toMatch(/built-in/);
-    expect(s).toContain("Step 6b");
-  });
-});
-
 describe("plan-session.md — sessions and repos (PLU-4.2)", () => {
   function extractStep0Section(md: string): string {
     const match = md.match(/## Step 0: Resolve Session, Specs and Repos[\s\S]*?(?=\n## Step 1: Load Context)/);
@@ -1625,7 +1424,7 @@ describe("plan-session.md — sessions and repos (PLU-4.2)", () => {
 
   it("plans the session's unplanned specs and asks what to add when there are none and a human is present", () => {
     const step0 = prose(extractStep0Section(content));
-    expect(step0).toContain("kind=spec&planned=false");
+    expect(step0).toContain("planned: false");
     expect(step0).toMatch(/no unplanned specs[^.]*human is present[^.]*ask/);
   });
 
@@ -1635,36 +1434,6 @@ describe("plan-session.md — sessions and repos (PLU-4.2)", () => {
     // biome-ignore lint/suspicious/noTemplateCurlyInString: literal shell path placeholder in asserted plan-session doc text, not JS interpolation
     expect(step0).toContain("${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo-slug}");
     expect(prose(step0)).toMatch(/missing checkout[^.]*stop[^.]*naming the repo/);
-  });
-
-  it("runs the scope preflight in Step 0, before Step 6a writes anything, and stops naming uncovered repos (AC2)", () => {
-    const step0 = extractStep0Section(content);
-    expect(step0).toContain("/sessions/preflight/scope");
-    expect(prose(step0)).toMatch(/uncovered[^.]*stop[^.]*naming/);
-    expect(prose(step0)).toContain("before step 6a writes anything");
-    expect(content.indexOf("/sessions/preflight/scope")).toBeLessThan(
-      content.indexOf("**Step 6a — Save the plan to disk:**"),
-    );
-    expect(prose(step0)).toContain("credential check, not a permission model");
-  });
-
-  it("makes an uncovered repo a hard contradiction under --autonomous", () => {
-    const step0 = extractStep0Section(content);
-    expect(step0).toContain("plan_session_autonomous_hard_contradiction");
-  });
-
-  it("warns, best-effort and never blocking, when no agent has a target repo in scope", () => {
-    const step0 = prose(extractStep0Section(content));
-    expect(step0).toMatch(/no agent has[^.]*target repo[^.]*in scope/);
-    expect(step0).toMatch(/best-effort/);
-    expect(step0).toMatch(/never blocks/);
-  });
-
-  it("warns once and keeps today's behaviour when the store lacks the document endpoints", () => {
-    const step0 = prose(extractStep0Section(content));
-    expect(step0).toContain("docs_api=off");
-    expect(step0).toMatch(/warn once/);
-    expect(step0).toMatch(/today's behaviour/);
   });
 
   it("builds ids from the session slug, keeping the existing id stem (legacy prefix for old sessions) and continuing the milestone number", () => {
@@ -1679,75 +1448,16 @@ describe("plan-session.md — sessions and repos (PLU-4.2)", () => {
     expect(lower).not.toMatch(/2-3 letters/);
   });
 
-  it("validates a new session slug before the Step 0.7 planning lock and asks for a different name", () => {
+  it("validates a new session slug before the Step 0.5 planning lock and asks for a different name", () => {
     const step0 = extractStep0Section(content);
     const slugIdx = step0.indexOf("**0.2a Session slug.**");
     expect(slugIdx).toBeGreaterThan(-1);
-    expect(slugIdx).toBeLessThan(step0.indexOf("**0.7 Planning lock.**"));
+    expect(slugIdx).toBeLessThan(step0.indexOf("**0.5 Planning lock.**"));
     const para = prose(step0.slice(slugIdx, step0.indexOf("**0.3 ")));
     expect(para).toContain("^[a-z][a-z0-9-]{0,63}$");
     expect(para).toMatch(/never truncated/);
     expect(para).toMatch(/different name/);
     expect(para).toMatch(/grandfathered/);
-  });
-
-  it("resolves owner by --owner, initiative, spec/plan inheritance and never writes it to a file", () => {
-    const step0 = prose(extractStep0Section(content));
-    expect(step0).toMatch(/`?--owner`?[^.]*overrides/);
-    expect(step0).toContain("initiative");
-    expect(step0).toMatch(/inherit/);
-    expect(step0).toMatch(/never written (in)?to (a|any) committed file/);
-    expect(step0).toMatch(/decision log/);
-  });
-
-  it("Step 6b tasks carry specDocumentId and owner; the store stamps planDocumentId, originKind and originRef (PWE-3.2)", () => {
-    const section = extractStep6bSection(content);
-    const block = section.match(/```json[\s\S]*?```/)?.[0] ?? "";
-    expect(block).toContain('"source": "planning/{session}/PLAN.md"');
-    expect(block).toContain('"specDocumentId": "{SPEC_DOC_ID}"');
-    expect(block).toContain('"owner": "{owner}"');
-    expect(block).not.toContain("planDocumentId");
-    expect(block).not.toContain("originKind");
-    expect(block).not.toContain("originRef");
-    const lower = prose(section);
-    expect(lower).toMatch(/store stamps/);
-    expect(lower).toMatch(/spec's owner|owner of the spec/);
-    expect(lower).toMatch(/omit `?owner`? when (empty|none|unset)/);
-  });
-
-  it("writes plan, tasks and planned specs with one POST /sessions/{session}/plan and keeps the plan response id (PWE-3.2)", () => {
-    const section = extractStep6bSection(content);
-    expect(section).toContain('"$SHIPWRIGHT_TASK_STORE_URL/sessions/{session}/plan"');
-    expect(section).toContain("planDocumentId");
-    expect(section).toMatch(/PLAN_DOC_ID/);
-    expect(prose(section)).toMatch(/all-or-nothing/);
-    expect(prose(section)).toMatch(/release the planning lock/);
-  });
-
-  it("Step 6 no longer registers the plan document, PATCHes plannedAt, or PATCHes session repos (PWE-3.2)", () => {
-    const step6 = content.slice(content.indexOf("## Step 6: Write to Queue"), content.indexOf("**Step 6c — Autonomous mode"));
-    expect(step6).not.toContain("POST $SHIPWRIGHT_TASK_STORE_URL/documents");
-    expect(step6).not.toContain("PATCH $SHIPWRIGHT_TASK_STORE_URL/documents/");
-    expect(step6).not.toContain("PATCH $SHIPWRIGHT_TASK_STORE_URL/sessions/");
-    expect(step6).not.toContain("Register the plan document");
-    expect(prose(step6)).toMatch(/no separate .*sessions\/\{session\}`? to widen|no separate `patch/);
-  });
-
-  it("keeps POST /tasks/bulk only on the DOCS_API=off path (PWE-3.2)", () => {
-    const section = extractStep6bSection(content);
-    const offIdx = section.indexOf("`DOCS_API=off` path");
-    expect(offIdx).toBeGreaterThan(-1);
-    const bulkIdx = section.indexOf('"$SHIPWRIGHT_TASK_STORE_URL/tasks/bulk"');
-    expect(bulkIdx).toBeGreaterThan(offIdx);
-    expect(section.indexOf("/sessions/{session}/plan")).toBeLessThan(offIdx);
-  });
-
-  it("Step 6b.2 says specs are marked planned and the session repos derived inside the Step 6b write (PWE-3.2)", () => {
-    const idx = content.indexOf("**Step 6b.2");
-    expect(idx).toBeGreaterThan(-1);
-    const sec = prose(content.slice(idx, content.indexOf("**Step 6c — Autonomous mode")));
-    expect(sec).toContain("plannedat");
-    expect(sec).toMatch(/inside the step 6b transaction/);
   });
 
   it("no longer ties the input to a single PRODUCT-SPEC.md: Step 1 reads specs[] with the legacy file as spec 1", () => {
@@ -1766,24 +1476,6 @@ describe("plan-session.md — planning lock, append-only passes and docs PR (PLU
     return m?.[0] ?? "";
   }
 
-  it("takes the session planning lock before reading the plan and reports the holder and time when held", () => {
-    const sec = step0();
-    expect(sec).toContain("**0.7 Planning lock.**");
-    expect(sec).toContain("/sessions/$SESSION/lock");
-    expect(sec).toMatch(/409\)/);
-    expect(sec).toContain("is already being planned by");
-    expect(sec).toContain("acquiredAt");
-    expect(sec.toLowerCase()).toContain("write nothing");
-    expect(content.indexOf("**0.7 Planning lock.**")).toBeLessThan(content.indexOf("## Step 1: Load Context"));
-  });
-
-  it("releases the lock after the plan is pushed and on every failure or stop path", () => {
-    expect(content).toContain("**Step 6e — Release the planning lock**");
-    expect(content.indexOf("**Step 6e")).toBeGreaterThan(content.indexOf("**Step 6d"));
-    expect(lower()).toContain("every exit from this pass releases the lock");
-    expect(lower()).toContain("every failure or stop path");
-  });
-
   it("makes passes append-only and forbids rewriting earlier sections", () => {
     expect(content).toContain("**Append-only passes.**");
     expect(content).toContain("## Pass {PASS_NUMBER} — {YYYY-MM-DD} — specs {spec numbers planned}");
@@ -1800,26 +1492,117 @@ describe("plan-session.md — planning lock, append-only passes and docs PR (PLU
     expect(item.indexOf("default branch")).toBeLessThan(item.indexOf("local checkout"));
   });
 
-  it("writes an autonomous prd-task spec as the session's next spec, registered with the origin task id", () => {
-    expect(content).toContain("the session's next spec file");
+});
+
+describe("plan-session.md — short call set (session-documents-simplify-1.4)", () => {
+  const step0 = () => {
+    const m = content.match(/## Step 0: Resolve Session, Specs and Repos[\s\S]*?(?=\n## Step 1: Load Context)/);
+    expect(m).not.toBeNull();
+    return m?.[0] ?? "";
+  };
+  const step6 = () => content.slice(content.indexOf("## Step 6: Write to Queue"));
+
+  it("reads the session once with GET /sessions/{session} and derives the specs to plan from it", () => {
+    const sec = step0();
+    expect(sec).toContain("**0.1 Session read.**");
+    expect(sec).toContain("`GET /sessions/{session}`");
+    expect(prose(sec)).toMatch(/kind: "spec"[^.]*planned: false/);
+    expect(prose(sec)).toMatch(/no separate documents, session or `planned=false` list call/);
+  });
+
+  it("acquires the planning lock once (409 reports holder and time) and has no release step or function", () => {
+    const sec = step0();
+    expect(sec).toContain("**0.5 Planning lock.**");
+    expect(sec).toContain("/sessions/$SESSION/lock");
+    expect(sec).toContain("is already being planned by");
+    expect(sec).toContain("acquiredAt");
+    expect(content).not.toContain("plan_lock_release");
+    expect(content).not.toContain("Step 6e");
+    expect(content).not.toContain("-X DELETE");
+    expect(prose(sec)).toMatch(/no release step/);
+  });
+
+  it("sends the acquired holder with the plan POST so the store releases the lock", () => {
+    const sec = step0();
+    expect(sec).toContain("PLAN_LOCK_HOLDER");
+    const six = step6();
+    expect(six).toContain("PLAN_LOCK_HOLDER");
+    expect(six).toContain("holder");
+    expect(prose(six)).toMatch(/releases the planning lock/);
+  });
+
+  it("sends the owner once, only for a new session, from --owner or git config user.email", () => {
+    const sec = prose(step0());
+    expect(sec).toContain("**0.4 owner.**");
+    expect(sec).toMatch(/only a \*\*new\*\* session needs one/);
+    expect(sec).toContain("git config user.email");
+    expect(sec).toContain("plan.owner");
+    expect(sec).toMatch(/never written to a committed file/);
+    expect(step0()).not.toContain("0.6");
+  });
+
+  it("closes the originating task with closes: {taskId} in the plan POST instead of separate PATCH calls", () => {
+    const six = step6();
+    expect(six).toContain('closes: {taskId: $closes}');
+    expect(prose(six)).toMatch(/there is no separate close-out call/);
+    expect(prose(six)).toMatch(/`--autonomous` task id, else the `--initiative` id/);
+    expect(six).not.toContain("PATCH -H");
+    expect(six).not.toMatch(/-X PATCH[^\n]*\n[^\n]*tasks\/\{task-id\}/);
+  });
+
+  it("tasks name their spec with specNumber and carry neither owner nor specDocumentId", () => {
+    const block = extractStep6bSection(content).match(/```json[\s\S]*?```/)?.[0] ?? "";
+    expect(block).toContain('"specNumber": {N}');
+    expect(block).not.toContain("specDocumentId");
+    expect(block).not.toContain('"owner"');
+    expect(block).not.toContain("planDocumentId");
+  });
+
+  it("the plan POST is the single store write, atomic, with 409/400/403 stop semantics", () => {
+    const sec = extractStep6bSection(content);
+    expect(sec).toContain('"$SHIPWRIGHT_TASK_STORE_URL/sessions/{session}/plan"');
+    expect(sec).toMatch(/PLAN_DOC_ID/);
+    expect(prose(sec)).toMatch(/all-or-nothing/);
+    expect(sec).not.toContain("tasks/bulk");
+  });
+
+  it("opens the docs PR with the shared script and records prUrl on the plan and spec documents", () => {
+    const sec = step6();
+    expect(sec).toContain("**Step 6c — Persist the docs to the repo");
+    expect(sec).toContain("scripts/open-docs-pr.ts");
+    expect(sec).toContain('--doc "plan:1:$PLAN_DOC_ID"');
+    expect(sec).toContain("--doc");
+    expect(prose(sec)).toMatch(/also when it reused an open pr/);
+    expect(prose(sec)).toMatch(/never fails the command/);
+    expect(sec).toContain("Plan PR: {url}");
+  });
+
+  it("no longer carries the copied docs-PR bash block or its pieces", () => {
+    expect(content).not.toContain("# plan-docs-pr");
+    expect(content).not.toContain("SECRET_PATTERN=");
+    expect(content).not.toContain("git worktree add");
+    expect(content).not.toContain("gh pr create");
+  });
+
+  it("removed the scope preflight, the admin agent-scope warning, DOCS_API, owner resolution and the documents probe", () => {
+    expect(content).not.toContain("preflight");
+    expect(content).not.toContain("DOCS_API");
+    expect(content).not.toContain("No agent has");
+    expect(content).not.toContain("Step 0.6");
+    expect(content).not.toContain("Step 6d");
+    expect(content).not.toContain("Step 6c.2");
+    expect(content).not.toContain("documents?session=");
+  });
+
+  it("keeps the agent-config read and the two task reads", () => {
+    expect(content).toContain("/agents/$SHIPWRIGHT_AGENT_ID/config");
+    expect(content).toContain('"$SHIPWRIGHT_TASK_STORE_URL/tasks?session=$SESSION"');
+    expect(content).toContain('"$SHIPWRIGHT_TASK_STORE_URL/tasks?state=open"');
+  });
+
+  it("only the autonomous spec materialization registers a document, with no owner or originTaskId", () => {
     expect(content).toContain("SPEC-{NNNN}.md");
-    expect(content).toContain('"originTaskId": "{task-id}"');
-  });
-
-  it("notes a missing owner in the Decision Log without blocking", () => {
-    expect(content).toContain("owner: left empty");
-    expect(lower()).toContain("a missing owner never blocks");
-  });
-
-  it("blocks the task with a named reason when a target repo is uncovered", () => {
-    expect(content).toContain("plan_session_autonomous_hard_contradiction: uncovered repos");
-  });
-
-  it("--initiative also sets planDocumentId, even when the initiative is already closed", () => {
-    const start = content.indexOf("**Step 6c.2");
-    const sec = content.slice(start, content.indexOf("**Step 6d", start));
-    expect(sec).toContain("planDocumentId");
-    expect(sec).toMatch(/already closed[\s\S]*still link the plan/);
+    expect(content).toContain('{"session": "{session}", "kind": "spec", "number": {N}, "repo": "{home}", "path": "{spec path}"}');
   });
 });
 
