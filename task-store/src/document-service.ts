@@ -34,6 +34,11 @@ import type {
   Prisma,
   PrismaClient,
 } from "./index.ts";
+import {
+  lookupPrincipalSafe,
+  type PrincipalLookup,
+  type SessionPrincipal,
+} from "./owner-sync.ts";
 import type { OwnerType } from "./owner-types.ts";
 import { isBlankSession } from "./session-service.ts";
 import { closeOutTask } from "./task-close-out.ts";
@@ -97,6 +102,7 @@ export interface DocumentServiceLike {
     accountId: string,
     scope: DocumentScope,
     tx?: DocumentTxClient,
+    sessionPrincipal?: SessionPrincipal | null,
   ): Promise<PlanDocument>;
   list(
     filters: DocumentListFilters,
@@ -117,7 +123,24 @@ function definedOnly<T extends Record<string, unknown>>(obj: T): Partial<T> {
 }
 
 export class DocumentService implements DocumentServiceLike {
-  constructor(private prisma: PrismaClient) {}
+  constructor(
+    private prisma: PrismaClient,
+    /** ACM-8.1: resolves an owner email to a principal; absent means no lookup. */
+    private lookupPrincipal?: PrincipalLookup,
+  ) {}
+
+  /**
+   * ACM-8.1: the principal to stamp on the session when this write sets its
+   * owner (first one wins). Looked up here, before any transaction opens.
+   * Callers that pass their own `tx` (the plan service) resolve it first and
+   * hand it in; without it a caller-owned transaction gets a null principal.
+   */
+  async resolveSessionPrincipal(
+    input: Pick<RegisterDocumentInput, "owner" | "ownerId">,
+  ): Promise<SessionPrincipal | null> {
+    if (!input.owner || input.ownerId) return null;
+    return lookupPrincipalSafe(input.owner, this.lookupPrincipal);
+  }
 
   /**
    * Pass `tx` to run inside a caller-owned transaction (PWE-3.1): no
@@ -129,6 +152,7 @@ export class DocumentService implements DocumentServiceLike {
     accountId: string = DEFAULT_ACCOUNT_ID,
     scope: DocumentScope = { repos: null, accountId: null },
     tx?: DocumentTxClient,
+    sessionPrincipal?: SessionPrincipal | null,
   ): Promise<PlanDocument> {
     if (isBlankSession(input.session)) {
       throw new BadRequestError("session is required");
@@ -155,6 +179,10 @@ export class DocumentService implements DocumentServiceLike {
     }
 
     const slug = input.session;
+    const principal =
+      sessionPrincipal !== undefined || tx
+        ? (sessionPrincipal ?? null)
+        : await this.resolveSessionPrincipal(input);
     const mutable = definedOnly({
       repo: input.repo,
       path: input.path,
@@ -204,10 +232,8 @@ export class DocumentService implements DocumentServiceLike {
           where: { accountId, slug, owner: null },
           data: {
             owner: input.owner,
-            ...definedOnly({
-              ownerId: input.ownerId,
-              ownerType: input.ownerType,
-            }),
+            ownerId: input.ownerId ?? principal?.id ?? null,
+            ownerType: input.ownerType ?? principal?.type ?? null,
           },
         });
       } else if (input.ownerId) {

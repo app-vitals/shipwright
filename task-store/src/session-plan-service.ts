@@ -42,8 +42,8 @@ import { SystemClock } from "./clock.ts";
 import type { DocumentServiceLike } from "./document-service.ts";
 import { BadRequestError, ConflictError, ForbiddenError } from "./errors.ts";
 import type { Prisma, PrismaClient } from "./index.ts";
+import type { SessionPrincipal } from "./owner-sync.ts";
 import type { OwnerType } from "./owner-types.ts";
-import { closeOutTask } from "./task-close-out.ts";
 import {
   isBlankSession,
   planningLockFreeTo,
@@ -54,6 +54,7 @@ import {
   isValidSessionSlug,
   sessionSlugCaseConflictMessage,
 } from "./session-slug.ts";
+import { closeOutTask } from "./task-close-out.ts";
 import {
   type BulkTxClient,
   bulkTxTimeoutMs,
@@ -123,7 +124,12 @@ export class SessionPlanService implements SessionPlanServiceLike {
   constructor(
     private prisma: PrismaClient,
     private taskService: Pick<TaskServiceLike, "bulk">,
-    private documentService: Pick<DocumentServiceLike, "register">,
+    private documentService: Pick<DocumentServiceLike, "register"> & {
+      /** ACM-8.1: owner principal lookup, run before the transaction. */
+      resolveSessionPrincipal?: (
+        input: Pick<SessionPlanDocumentInput, "owner" | "ownerId">,
+      ) => Promise<SessionPrincipal | null>;
+    },
     private clock: Clock = SystemClock(),
   ) {}
 
@@ -151,6 +157,10 @@ export class SessionPlanService implements SessionPlanServiceLike {
     }
     const specs = [...new Set(input.specs)];
     const { accountId } = input;
+
+    // ACM-8.1: resolve the owner principal before the transaction opens.
+    const sessionPrincipal =
+      await this.documentService.resolveSessionPrincipal?.(input.plan);
 
     return this.prisma.$transaction(
       async (tx) => {
@@ -214,6 +224,7 @@ export class SessionPlanService implements SessionPlanServiceLike {
           accountId,
           { repos: scope.repos, accountId },
           tx,
+          sessionPrincipal ?? null,
         );
 
         // 5. Specs planned. Every listed spec must be referenced by a task

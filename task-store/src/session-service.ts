@@ -32,8 +32,8 @@
 import type { Clock } from "./clock.ts";
 import { SystemClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
-import { withDerivedFields } from "./document-derived.ts";
 import type { PlanDocumentView } from "./document-derived.ts";
+import { withDerivedFields } from "./document-derived.ts";
 import { ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
 import type {
   PlanDocument,
@@ -42,8 +42,12 @@ import type {
   Session,
   Task,
 } from "./index.ts";
-import type { OwnerType } from "./owner-types.ts";
 import { decodeOffsetCursor, encodeOffsetCursor } from "./lib/cursor.ts";
+import {
+  type PrincipalLookup,
+  resolveSessionOwnerFields,
+} from "./owner-sync.ts";
+import type { OwnerType } from "./owner-types.ts";
 import {
   computeSessionRollup,
   type SessionRollupCounts,
@@ -398,6 +402,8 @@ export class SessionService implements SessionServiceLike {
     private clock: Clock = SystemClock(),
     private lookupBlockedPrNumbers: LookupBlockedPrNumbers = async () =>
       new Set<number>(),
+    /** ACM-8.1: resolves an owner email to a principal; absent means no lookup. */
+    private lookupPrincipal?: PrincipalLookup,
   ) {}
 
   // ─── Reads (SESH-2.2) ────────────────────────────────────────────────────────
@@ -764,9 +770,20 @@ export class SessionService implements SessionServiceLike {
     if ("title" in patch) {
       data.title = patch.title ?? null;
     }
-    if ("owner" in patch) data.owner = patch.owner ?? null;
-    if ("ownerId" in patch) data.ownerId = patch.ownerId ?? null;
-    if ("ownerType" in patch) data.ownerType = patch.ownerType ?? null;
+    if ("owner" in patch || "ownerId" in patch || "ownerType" in patch) {
+      // ACM-8.1: keep ownerId/ownerType in step with the email. The current
+      // row and the principal lookup both happen before the write, outside
+      // any transaction.
+      const current = await this.prisma.session.findUnique({
+        where: { accountId_slug: { accountId, slug } },
+        select: { owner: true },
+      });
+      if (!current) throw new NotFoundError("session not found");
+      Object.assign(
+        data,
+        await resolveSessionOwnerFields(current, patch, this.lookupPrincipal),
+      );
+    }
     if ("homeRepo" in patch) data.homeRepo = patch.homeRepo ?? null;
     if (patch.archived === true) {
       data.archivedAt = this.clock.now();
