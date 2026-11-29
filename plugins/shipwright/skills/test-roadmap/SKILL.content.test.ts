@@ -706,8 +706,11 @@ describe("SKILL.md — all-layer coverage in M1 naming and CI-split tasks", () =
 });
 
 describe("SKILL.md — step 6 emits the settings task as hitl only on CI setup/switch", () => {
-  const idx = content.indexOf("6. **Apply the pairing rule**");
-  const section = content.slice(idx, content.indexOf("7. **Apply the E2E"));
+  let section: string;
+  beforeAll(() => {
+    const idx = content.indexOf("6. **Apply the pairing rule**");
+    section = content.slice(idx, content.indexOf("7. **Apply the E2E"));
+  });
 
   it("emits it only when first setting up or switching to CI", () => {
     expect(section).toMatch(/first sets up, or switches to/i);

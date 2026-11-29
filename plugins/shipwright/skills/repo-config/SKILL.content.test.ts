@@ -263,9 +263,14 @@ describe("repo-config — one required check named CI", () => {
 });
 
 describe("SKILL.md — pairing rule files the settings task as hitl", () => {
-  const idx = content.indexOf("## The pairing rule (Phase 4 — test-roadmap)");
-  const end = content.indexOf("## Coverage-check pairing (3-stage lifecycle)");
-  const section = content.slice(idx, end);
+  let section: string;
+  beforeAll(() => {
+    const idx = content.indexOf("## The pairing rule (Phase 4 — test-roadmap)");
+    const end = content.indexOf(
+      "## Coverage-check pairing (3-stage lifecycle)",
+    );
+    section = content.slice(idx, end);
+  });
 
   it("emits a settings task only when first setting up or switching to CI", () => {
     expect(section).toMatch(/first sets up, or switches to/i);
