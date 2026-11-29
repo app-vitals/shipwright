@@ -190,11 +190,9 @@ function activeMatches(
 ) {
   if (a.id === id) return true;
   if (a.repo?.toLowerCase() !== c.repo.toLowerCase()) return false;
+  const idPrefix = `learn-dream-${repoSlug(c.repo)}-${hash}-`;
   return (
-    (a.id.startsWith(`learn-dream-${repoSlug(c.repo)}-${hash}-`) &&
-      WEEK_RE.test(
-        a.id.slice(`learn-dream-${repoSlug(c.repo)}-${hash}-`.length),
-      )) ||
+    (a.id.startsWith(idPrefix) && WEEK_RE.test(a.id.slice(idPrefix.length))) ||
     (typeof a.branch === "string" &&
       a.branch.startsWith(BRANCH_PREFIX) &&
       a.branch.endsWith(`-${hash}`))
