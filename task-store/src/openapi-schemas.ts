@@ -592,13 +592,6 @@ export type PullRequest = z.infer<typeof PullRequestSchema>;
 // PlanDocument is declared here (ahead of its own section below) because
 // SessionSchema embeds it.
 const PLAN_DOCUMENT_KIND_VALUES = ["spec", "plan"] as const;
-const PLAN_DOCUMENT_STATE_VALUES = [
-  "draft",
-  "pr_open",
-  "merged",
-  "abandoned",
-] as const;
-
 export const PlanDocumentSchema = z
   .object({
     id: z.string().openapi({ example: "clxdoc1234567890" }),
@@ -613,12 +606,10 @@ export const PlanDocumentSchema = z
     path: z
       .string()
       .openapi({ example: "planning/shipwright-may-launch/SPEC-0002.md" }),
-    title: z.string().nullable().openapi({ example: "Planning documents" }),
-    owner: z.string().nullable().openapi({ example: "dev@example.com" }),
     ownerId: z.string().nullable().optional().openapi({
       example: "cm0member0001",
       description:
-        "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set.",
+        "ACM-3.1: principal id — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until set. The session's `owner` is the document's owner.",
     }),
     ownerType: z.enum(["user", "agent"]).nullable().optional().openapi({
       example: "user",
@@ -629,13 +620,6 @@ export const PlanDocumentSchema = z
       .string()
       .nullable()
       .openapi({ example: "https://github.com/org/repo/pull/12" }),
-    state: z.enum(PLAN_DOCUMENT_STATE_VALUES).openapi({ example: "draft" }),
-    commitSha: z.string().nullable().openapi({ example: null }),
-    plannedAt: z
-      .string()
-      .datetime()
-      .nullable()
-      .openapi({ example: null, description: "Specs only." }),
     originTaskId: z.string().nullable().openapi({ example: null }),
     createdAt: z
       .string()
@@ -649,8 +633,8 @@ export const PlanDocumentSchema = z
   .openapi("PlanDocument");
 
 /**
- * A PlanDocument plus its read-time derived fields (additive; the stored
- * `state`/`plannedAt` columns are untouched). Returned by GET /documents and
+ * A PlanDocument plus its read-time derived fields (nothing about PR status
+ * or planned-ness is stored). Returned by GET /documents and
  * the `documents[]` of GET /sessions and GET /sessions/{slug}.
  */
 export const PlanDocumentViewSchema = PlanDocumentSchema.extend({
@@ -1229,11 +1213,10 @@ const SessionPlanDocumentSchema = z
       .string()
       .min(1)
       .openapi({ example: "planning/shipwright-may-launch/PLAN.md" }),
-    title: z.string().nullable().optional().openapi({ example: null }),
     owner: z.string().nullable().optional().openapi({
       example: "dev@example.com",
       description:
-        "Sets the session's owner when it has none (first one wins, as POST /documents).",
+        "Sets the session's owner when it has none (first one wins, as POST /documents). Not stored on the document. A `title` sent by older plugins is ignored.",
     }),
     ownerId: z.string().nullable().optional().openapi({
       example: "cm0member0001",
@@ -1265,7 +1248,7 @@ export const SessionPlanBodySchema = z
       .openapi({
         example: [1, 2],
         description:
-          "Spec numbers in this session to mark planned (`plannedAt`). An unregistered number, or a number no task references (via `specNumber` or `specDocumentId`), is a 400 and rolls back the whole write; an already-planned spec keeps its `plannedAt`.",
+          "Spec numbers in this session this plan covers. Each must be registered and referenced by a task (via `specNumber` or `specDocumentId`) — that reference is what makes a spec `planned` (derived, nothing is stamped on the spec). An unregistered number, or a number no task references, is a 400 and rolls back the whole write.",
       }),
     holder: z.string().min(1).optional().openapi({
       example: "agent-1",
@@ -2785,7 +2768,10 @@ export const SystemCronTriggersResponseSchema = z
 
 // ─── Planning documents (PLU-2.2) ──────────────────────────────────────────────
 
-/** Request body for POST /documents. */
+/**
+ * Request body for POST /documents. `state`, `plannedAt`, `commitSha` and
+ * `title` from older plugins are accepted and ignored (unknown keys pass).
+ */
 export const RegisterPlanDocumentBodySchema = z
   .object({
     session: z.string().openapi({ example: "shipwright-may-launch" }),
@@ -2803,12 +2789,11 @@ export const RegisterPlanDocumentBodySchema = z
     path: z
       .string()
       .openapi({ example: "planning/shipwright-may-launch/SPEC-0002.md" }),
-    title: z.string().nullable().optional().openapi({ example: "Spec title" }),
-    owner: z
-      .string()
-      .nullable()
-      .optional()
-      .openapi({ example: "dev@example.com" }),
+    owner: z.string().nullable().optional().openapi({
+      example: "dev@example.com",
+      description:
+        "Sets the session's owner when it has none (first one wins). Not stored on the document.",
+    }),
     ownerId: z.string().nullable().optional().openapi({
       example: "cm0member0001",
       description:
@@ -2827,11 +2812,6 @@ export const RegisterPlanDocumentBodySchema = z
       .nullable()
       .optional()
       .openapi({ example: "https://github.com/org/repo/pull/12" }),
-    state: z.enum(PLAN_DOCUMENT_STATE_VALUES).optional().openapi({
-      example: "pr_open",
-      description: "Defaults to draft on first registration.",
-    }),
-    commitSha: z.string().nullable().optional().openapi({ example: null }),
     originTaskId: z.string().nullable().optional().openapi({
       example: null,
       description:
@@ -2840,16 +2820,13 @@ export const RegisterPlanDocumentBodySchema = z
   })
   .openapi("RegisterPlanDocumentBody");
 
-/** Request body for PATCH /documents/:id. */
+/**
+ * Request body for PATCH /documents/:id. `owner`, `state`, `plannedAt`,
+ * `commitSha` and `title` from older plugins are accepted and ignored.
+ */
 export const PatchPlanDocumentBodySchema = z
   .object({
-    plannedAt: z.string().datetime().nullable().optional().openapi({
-      example: "2026-11-17T12:00:00.000Z",
-      description:
-        "ISO timestamp a planning pass consumed this spec; null clears it. Specs only.",
-    }),
     prUrl: z.string().nullable().optional().openapi({ example: null }),
-    owner: z.string().nullable().optional().openapi({ example: null }),
     ownerId: z.string().nullable().optional().openapi({
       example: "cm0member0001",
       description:
@@ -2858,9 +2835,6 @@ export const PatchPlanDocumentBodySchema = z
     ownerType: z.enum(["user", "agent"]).nullable().optional().openapi({
       example: "user",
       description: "ACM-3.1: kind of principal `ownerId` names.",
-    }),
-    state: z.enum(PLAN_DOCUMENT_STATE_VALUES).optional().openapi({
-      example: "merged",
     }),
   })
   .openapi("PatchPlanDocumentBody");
@@ -2875,11 +2849,10 @@ export const PlanDocumentListQuerySchema = z
     kind: z.enum(PLAN_DOCUMENT_KIND_VALUES).optional().openapi({
       example: "spec",
     }),
-    owner: z.string().optional().openapi({ example: "dev@example.com" }),
     planned: z.enum(["true", "false"]).optional().openapi({
       example: "false",
       description:
-        "Derived from tasks, not `plannedAt`: `false` returns specs no task references (via `specDocumentId`) whose PR is not `closed`; `true` returns specs a task references.",
+        "Derived from tasks: `false` returns specs no task references (via `specDocumentId`) whose PR is not `closed`; `true` returns specs a task references.",
     }),
     accountId: z.string().optional().openapi({
       example: "default",

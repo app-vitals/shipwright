@@ -5,7 +5,10 @@
  * A PlanDocument is one numbered spec (or the session's single plan) living as
  * a file in the session's home repo, keyed by [accountId, session, kind,
  * number]. register() is idempotent on that key: re-registering updates the
- * mutable fields (prUrl, title, owner, repos, state, ...) on the one row.
+ * mutable fields (repo, path, prUrl, repos, originTaskId, ...) on the one row.
+ * PR status and planned-ness are derived at read time (document-derived.ts),
+ * never stored. The document carries no owner of its own: an `owner` on the
+ * input only seeds the session's owner.
  *
  * register() also ensures the [accountId, session] Session row exists (until
  * now sessions were created only as a side effect of task writes), sets the
@@ -30,7 +33,6 @@ import { BadRequestError, ForbiddenError, NotFoundError } from "./errors.ts";
 import type {
   PlanDocument,
   PlanDocumentKind,
-  PlanDocumentState,
   Prisma,
   PrismaClient,
 } from "./index.ts";
@@ -56,32 +58,28 @@ export interface RegisterDocumentInput {
   number?: number;
   repo: string;
   path: string;
-  title?: string | null;
+  /**
+   * Not stored on the document: sets the session's owner when the session
+   * has none (first one wins).
+   */
   owner?: string | null;
   /** ACM-3.1: principal id behind `owner` (AccountMember.id or Agent.id). */
   ownerId?: string | null;
   ownerType?: OwnerType | null;
   repos?: string[];
   prUrl?: string | null;
-  state?: PlanDocumentState;
-  commitSha?: string | null;
   originTaskId?: string | null;
 }
 
 export interface PatchDocumentInput {
-  /** ISO timestamp, or null to clear. */
-  plannedAt?: string | null;
   prUrl?: string | null;
-  owner?: string | null;
   ownerId?: string | null;
   ownerType?: OwnerType | null;
-  state?: PlanDocumentState;
 }
 
 export interface DocumentListFilters {
   session?: string;
   kind?: PlanDocumentKind;
-  owner?: string;
   planned?: boolean;
 }
 
@@ -186,14 +184,10 @@ export class DocumentService implements DocumentServiceLike {
     const mutable = definedOnly({
       repo: input.repo,
       path: input.path,
-      title: input.title,
-      owner: input.owner,
       ownerId: input.ownerId,
       ownerType: input.ownerType,
       repos: input.repos,
       prUrl: input.prUrl,
-      state: input.state,
-      commitSha: input.commitSha,
       originTaskId: input.originTaskId,
     });
 
@@ -306,9 +300,8 @@ export class DocumentService implements DocumentServiceLike {
     if (filters.session !== undefined)
       and.push({ session: { equals: filters.session, mode: "insensitive" } });
     if (filters.kind !== undefined) and.push({ kind: filters.kind });
-    if (filters.owner !== undefined) and.push({ owner: filters.owner });
-    // planned is derived from tasks (specDocumentId), never plannedAt — it
-    // is filtered in memory below, once the derived fields are known.
+    // planned is derived from tasks (specDocumentId) — it is filtered in
+    // memory below, once the derived fields are known.
     if (filters.planned !== undefined) and.push({ kind: "spec" });
     const where = and.length ? { AND: and } : {};
     const rows = await this.prisma.planDocument.findMany({
@@ -343,27 +336,12 @@ export class DocumentService implements DocumentServiceLike {
     ) {
       throw new NotFoundError("document not found");
     }
-    if (
-      patch.plannedAt !== undefined &&
-      patch.plannedAt !== null &&
-      existing.kind !== "spec"
-    ) {
-      throw new BadRequestError("plannedAt applies to specs only");
-    }
     return this.prisma.planDocument.update({
       where: { id },
       data: definedOnly({
-        plannedAt:
-          patch.plannedAt === undefined
-            ? undefined
-            : patch.plannedAt === null
-              ? null
-              : new Date(patch.plannedAt),
         prUrl: patch.prUrl,
-        owner: patch.owner,
         ownerId: patch.ownerId,
         ownerType: patch.ownerType,
-        state: patch.state,
       }),
     });
   }

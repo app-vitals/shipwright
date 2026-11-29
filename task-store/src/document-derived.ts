@@ -2,9 +2,9 @@
  * task-store/src/document-derived.ts
  * Read-time derivation of a PlanDocument's PR status and planned-ness.
  *
- * The stored `state` / `plannedAt` columns go stale (nothing reconciles them
- * against GitHub any more), so responses carry two derived
- * fields instead — additive, no column dropped:
+ * Nothing about a document's lifecycle is stored (the old `state` /
+ * `plannedAt` columns were dropped in session-documents-simplify-2.3), so
+ * responses carry two derived fields:
  *
  *   - `prState`: the document's `prUrl` parsed to (repo, prNumber) and joined
  *     to the task store's own PullRequest row (same account). null when there

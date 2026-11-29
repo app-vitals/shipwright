@@ -90,8 +90,8 @@ describeOrSkip("add ownerId/ownerType migration (integration)", () => {
       `INSERT INTO "Session" ("slug","owner","updatedAt") VALUES ('s-own','dev@example.com', now());`,
     );
     await prisma.$executeRawUnsafe(
-      `INSERT INTO "PlanDocument" ("id","session","kind","number","repo","path","owner","updatedAt")
-       VALUES ('d-own','s-own','plan',1,'a/b','planning/s-own/PLAN.md','dev@example.com', now());`,
+      `INSERT INTO "PlanDocument" ("id","session","kind","number","repo","path","updatedAt")
+       VALUES ('d-own','s-own','plan',1,'a/b','planning/s-own/PLAN.md', now());`,
     );
   }
 

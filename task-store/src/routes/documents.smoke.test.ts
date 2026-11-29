@@ -142,16 +142,24 @@ describe("/documents routes (smoke)", () => {
   it("GET passes filters to the service", async () => {
     const { app, calls } = build();
     const res = await app.request(
-      "/documents?session=x&kind=spec&planned=false&owner=a@x.com",
+      "/documents?session=x&kind=spec&planned=false",
       { headers: auth(ADMIN) },
     );
     expect(res.status).toBe(200);
     expect(calls.list[0]?.[0]).toEqual({
       session: "x",
       kind: "spec",
-      owner: "a@x.com",
       planned: false,
     });
+  });
+
+  it("GET with ?owner= is 400 (the owner filter was removed)", async () => {
+    const { app, calls } = build();
+    const res = await app.request("/documents?owner=a@x.com", {
+      headers: auth(ADMIN),
+    });
+    expect(res.status).toBe(400);
+    expect(calls.list).toHaveLength(0);
   });
 
   it("GET returns documents with derived prState and planned", async () => {
@@ -193,26 +201,50 @@ describe("/documents routes (smoke)", () => {
     const res = await app.request("/documents/d1", {
       method: "PATCH",
       headers: auth(ADMIN),
-      body: JSON.stringify({
-        plannedAt: "2026-11-17T12:00:00.000Z",
-        state: "merged",
-      }),
+      body: JSON.stringify({ prUrl: "u" }),
     });
     expect(res.status).toBe(200);
     expect(calls.patch[0]?.[0]).toBe("d1");
-    expect(calls.patch[0]?.[1]).toEqual({
-      plannedAt: "2026-11-17T12:00:00.000Z",
-      state: "merged",
-    });
+    expect(calls.patch[0]?.[1]).toEqual({ prUrl: "u" });
   });
 
-  it("PATCH with an invalid plannedAt is 400", async () => {
-    const { app } = build();
+  it("PATCH ignores the removed fields from older plugins", async () => {
+    const { app, calls } = build();
     const res = await app.request("/documents/d1", {
       method: "PATCH",
       headers: auth(ADMIN),
-      body: JSON.stringify({ plannedAt: "yesterday" }),
+      body: JSON.stringify({
+        prUrl: "u",
+        plannedAt: "yesterday",
+        state: "bogus",
+        owner: "o@x.com",
+        commitSha: "abc",
+        title: "T",
+      }),
     });
-    expect(res.status).toBe(400);
+    expect(res.status).toBe(200);
+    expect(calls.patch[0]?.[1]).toEqual({ prUrl: "u" });
+  });
+
+  it("POST ignores the removed fields from older plugins but forwards owner", async () => {
+    const { app, calls } = build();
+    const res = await app.request("/documents", {
+      method: "POST",
+      headers: auth(ADMIN),
+      body: JSON.stringify({
+        ...BODY,
+        owner: "o@x.com",
+        state: "bogus",
+        plannedAt: "x",
+        commitSha: "abc",
+        title: "T",
+      }),
+    });
+    expect(res.status).toBe(200);
+    const input = calls.register[0]?.[0] as Record<string, unknown>;
+    expect(input.owner).toBe("o@x.com");
+    for (const f of ["state", "plannedAt", "commitSha", "title"]) {
+      expect(input[f]).toBeUndefined();
+    }
   });
 });

@@ -781,19 +781,14 @@ model Session {
 // originTaskId is likewise a plain string (the prd/initiative task the
 // document came from).
 //
-// state lifecycle: draft (registered, no PR) → pr_open (a docs PR carries it)
-// → merged (on the home repo's default branch) | abandoned (PR closed unmerged).
+// Nothing about the document's lifecycle is stored: PR status (prState) is
+// derived from the PullRequest row for prUrl and, for specs, planned-ness from
+// tasks carrying specDocumentId (session-documents-simplify). The owner lives
+// on the Session only.
 
 enum PlanDocumentKind {
   spec
   plan
-}
-
-enum PlanDocumentState {
-  draft
-  pr_open
-  merged
-  abandoned
 }
 
 model PlanDocument {
@@ -805,16 +800,11 @@ model PlanDocument {
   number    Int // specs: 1, 2, 3… within the session; plans: always 1
   repo      String // home repo (org/repo) the file lives in
   path      String // repo-relative path, e.g. planning/{session}/SPEC-0002.md
-  title     String? // first heading of the file, when known
-  owner     String? // email; optional by design
   ownerId   String? // ACM-3.1: principal id (see Task.ownerId)
   ownerType String? // "user" | "agent"
   repos     String[]         @default([]) // target repos (org/repo) this document covers
 
-  prUrl        String? // docs PR carrying the file
-  state        PlanDocumentState @default(draft)
-  commitSha    String? // commit the file was last read or written at
-  plannedAt    DateTime? // specs only: set when a planning pass consumed it
+  prUrl        String? // docs PR carrying the file; its PR status is derived (document-derived.ts)
   originTaskId String? // the prd/initiative task this document came from
 
   createdAt DateTime @default(now())

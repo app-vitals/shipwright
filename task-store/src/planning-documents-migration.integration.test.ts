@@ -36,6 +36,16 @@ const MIGRATION_SQL_PATH = join(
   "migration.sql",
 );
 
+/** session-documents-simplify-2.3: the later migration that drops columns this one adds. */
+const DROP_COLUMNS_SQL_PATH = join(
+  import.meta.dir,
+  "..",
+  "prisma",
+  "migrations",
+  "20261129010000_drop_plan_document_legacy_columns",
+  "migration.sql",
+);
+
 /** Columns this migration adds to existing tables — all must be nullable. */
 const NEW_SESSION_COLUMNS = [
   "owner",
@@ -58,8 +68,8 @@ function makePrisma(): PrismaClient {
   return createPrismaClient(TEST_DB as string);
 }
 
-function migrationStatements(): string[] {
-  return readFileSync(MIGRATION_SQL_PATH, "utf8")
+function migrationStatements(path: string = MIGRATION_SQL_PATH): string[] {
+  return readFileSync(path, "utf8")
     .split(";")
     .map((statement) =>
       statement
@@ -90,6 +100,21 @@ async function revert(prisma: PrismaClient): Promise<void> {
 
 async function runMigration(prisma: PrismaClient): Promise<void> {
   for (const statement of migrationStatements()) {
+    await prisma.$executeRawUnsafe(statement);
+  }
+}
+
+/**
+ * Bring the re-created PlanDocument table up to the current schema: the
+ * ACM-3.1 ownerId/ownerType columns, then the 2.3 drop of the legacy columns.
+ */
+async function runLaterPlanDocumentMigrations(
+  prisma: PrismaClient,
+): Promise<void> {
+  await prisma.$executeRawUnsafe(
+    'ALTER TABLE "PlanDocument" ADD COLUMN IF NOT EXISTS "ownerId" TEXT, ADD COLUMN IF NOT EXISTS "ownerType" TEXT;',
+  );
+  for (const statement of migrationStatements(DROP_COLUMNS_SQL_PATH)) {
     await prisma.$executeRawUnsafe(statement);
   }
 }
@@ -164,11 +189,9 @@ describeOrSkip("add planning documents migration (integration)", () => {
     await prisma.$executeRawUnsafe(
       'ALTER TABLE "Session" DROP COLUMN IF EXISTS "declaredRepos";',
     );
-    // ACM-3.1: the later migration adds ownerId/ownerType to the table this
-    // one re-creates (Task and Session keep theirs, only PlanDocument was dropped).
-    await prisma.$executeRawUnsafe(
-      'ALTER TABLE "PlanDocument" ADD COLUMN IF NOT EXISTS "ownerId" TEXT, ADD COLUMN IF NOT EXISTS "ownerType" TEXT;',
-    );
+    // Later migrations reshape the table this one re-creates (Task and
+    // Session keep theirs, only PlanDocument was dropped).
+    await runLaterPlanDocumentMigrations(prisma);
     await prisma.$disconnect();
   });
 
@@ -300,10 +323,8 @@ describeOrSkip("add planning documents migration (integration)", () => {
 
   it("exposes PlanDocument and the new columns through the Prisma client", async () => {
     await runMigration(prisma);
-    // ACM-3.1 columns on the re-created table (the client selects them).
-    await prisma.$executeRawUnsafe(
-      'ALTER TABLE "PlanDocument" ADD COLUMN IF NOT EXISTS "ownerId" TEXT, ADD COLUMN IF NOT EXISTS "ownerType" TEXT;',
-    );
+    // The client reads the current (reduced) shape.
+    await runLaterPlanDocumentMigrations(prisma);
 
     const doc = await prisma.planDocument.create({
       data: {
@@ -315,13 +336,8 @@ describeOrSkip("add planning documents migration (integration)", () => {
       },
     });
     expect(doc.accountId).toBe(DEFAULT_ACCOUNT_ID);
-    expect(doc.state).toBe("draft");
     expect(doc.repos).toEqual([]);
-    expect(doc.title).toBeNull();
-    expect(doc.owner).toBeNull();
     expect(doc.prUrl).toBeNull();
-    expect(doc.commitSha).toBeNull();
-    expect(doc.plannedAt).toBeNull();
     expect(doc.originTaskId).toBeNull();
 
     const task = await prisma.task.create({

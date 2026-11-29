@@ -25,7 +25,6 @@ export type {
 } from "../prisma/client/client.ts";
 export {
   PlanDocumentKind,
-  PlanDocumentState,
   PrFindingDisposition,
   PrFindingSource,
   Prisma,
