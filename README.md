@@ -1,4 +1,4 @@
-# Shipwright Harness -- autonomous delivery agent for Claude Code
+# Shipwright Harness -- autonomous software factory for Claude Code
 
 By [App Vitals](https://app-vitals.com) · [shipwrightharness.com](https://shipwrightharness.com) · not affiliated with other projects named "Shipwright".
 
@@ -7,7 +7,7 @@ By [App Vitals](https://app-vitals.com) · [shipwrightharness.com](https://shipw
 [![built on Claude Code](https://img.shields.io/badge/built%20on-Claude%20Code-34C77B)](https://www.anthropic.com/claude-code)
 [![live proof dashboard](https://img.shields.io/badge/proof-live%20dashboard-34C77B)](https://proof.shipwrightharness.com/public/dashboard)
 
-**The open-source autonomous delivery agent for Claude Code.** A deployable cloud agent and the autonomous coding system that powers it — built on the Shipwright plugin, running on your own codebase.
+**The open-source autonomous software factory for Claude Code.** A deployable cloud agent and the autonomous coding system that powers it — built on the Shipwright plugin, running on your own codebase.
 
 <p align="center">
   <img src="assets/demo.gif" alt="Shipwright Harness in a Claude Code terminal: install, then plan → build → review → ship a task end to end." width="900" />

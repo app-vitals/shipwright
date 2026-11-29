@@ -1,6 +1,6 @@
 # shipwright Helm chart
 
-Deploys **Shipwright Harness** — the open-source autonomous delivery agent for
+Deploys **Shipwright Harness** — the open-source autonomous software factory for
 Claude Code — onto Kubernetes. The chart packages the Shipwright services
 (admin, metrics, task-store, chat), runtime agent provisioning, and an optional
 bundled PostgreSQL, with Minikube-friendly defaults.

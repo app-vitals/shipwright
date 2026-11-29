@@ -8,7 +8,7 @@
   "plugins": [
     {
       "name": "shipwright",
-      "description": "The autonomous delivery agent for Claude Code — conversational planning, queue-driven execution, policy-controlled code review, a five-phase test-readiness pipeline, and autonomous deploy (merge → canary → promote) for any software project.",
+      "description": "The autonomous software factory for Claude Code — conversational planning, queue-driven execution, policy-controlled code review, a five-phase test-readiness pipeline, and autonomous deploy (merge → canary → promote) for any software project.",
       "source": "./plugins/shipwright"
     }
   ]
