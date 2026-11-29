@@ -288,19 +288,25 @@ describe("GET /admin/sessions — admin view", () => {
 // ─── AC2: member scoping ─────────────────────────────────────────────────────
 
 describe("GET /admin/sessions — member scoping", () => {
-  it("a member of agent A only sees sessions with a task assigned to A or in A's repos", async () => {
+  it("a member of agent A only sees sessions whose repos are all in A's repos (ACM-7.8)", async () => {
     const sessions = [
       makeSession({
         slug: "s-mine",
         title: "My session",
         agentIds: ["agent-a"],
-        repos: [],
+        repos: ["org/repo-a"],
       }),
       makeSession({
         slug: "s-repo-mine",
         title: "My repo session",
         agentIds: [],
         repos: ["org/repo-a"],
+      }),
+      makeSession({
+        slug: "s-assigned-only",
+        title: "Assigned without repo",
+        agentIds: ["agent-a"],
+        repos: [],
       }),
       makeSession({
         slug: "s-not-mine",
@@ -331,6 +337,7 @@ describe("GET /admin/sessions — member scoping", () => {
     expect(html).toContain("My session");
     expect(html).toContain("My repo session");
     expect(html).not.toContain("Not my session");
+    expect(html).not.toContain("Assigned without repo");
   });
 
   // total/limit/offset come back from the task store BEFORE the client-side
@@ -342,18 +349,20 @@ describe("GET /admin/sessions — member scoping", () => {
         slug: "s-mine",
         title: "My session",
         agentIds: ["agent-a"],
-        repos: [],
+        repos: ["org/repo-a"],
       }),
       makeSession({
         slug: "s-not-mine",
         title: "Not my session",
         agentIds: ["agent-b"],
-        repos: [],
+        repos: ["org/repo-b"],
       }),
     ];
     const app = buildApp({
       agentMemberService: makeMemberService([{ agentId: "agent-a" }]),
-      agentService: makeAgentService([{ id: "agent-a", repos: [] }]),
+      agentService: makeAgentService([
+        { id: "agent-a", repos: ["org/repo-a"] },
+      ]),
       fetchTaskStoreSessions: async () => ({
         sessions,
         total: 120,

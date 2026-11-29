@@ -93,6 +93,12 @@ export interface VisibilityScope {
    * null/undefined keeps the AgentMember agent/repo rule (flag off).
    */
   accountId?: string | null;
+  /**
+   * ACM-7.8: a member's visibility is repo-only — a session is visible iff it
+   * has repos and every one is in `repos` (the task store's `?repos=` rule),
+   * regardless of which agents touched it.
+   */
+  repoOnly?: boolean;
 }
 
 // ─── Scope resolution ───────────────────────────────────────────────────────
@@ -195,6 +201,12 @@ export function isSessionVisible(
   if (scope.agentIds === "all") return true;
   if (typeof scope.accountId === "string") {
     return session.accountId === scope.accountId;
+  }
+  if (scope.repoOnly) {
+    return (
+      session.repos.length > 0 &&
+      session.repos.every((r) => scope.repos.includes(r))
+    );
   }
 
   return (

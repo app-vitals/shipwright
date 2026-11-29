@@ -122,9 +122,12 @@ export function registerSessionAdminActionsRoutes(
       };
     }
     if (!deps.callerScopeResolver) return { allowed: false };
-    const view = taskStoreViewScope(
-      await deps.callerScopeResolver(c.var.userEmail, false),
-    );
+    const callerScope = await deps.callerScopeResolver(c.var.userEmail, false);
+    // ACM-7.8: members are read-only; only owners manage their sessions.
+    if (callerScope.kind === "scoped" && callerScope.role === "member") {
+      return { allowed: false };
+    }
+    const view = taskStoreViewScope(callerScope);
     return view.kind === "account"
       ? { allowed: true, accountId: view.accountId, pinned: true }
       : { allowed: false };

@@ -208,7 +208,6 @@ export function registerSessionSettingsRoutes(
   }
 
   app.get(NOTIFICATION_SETTINGS_PATH, deps.requireAuth, async (c) => {
-    if (!c.var.isAdmin) return new Response("Forbidden", { status: 403 });
     const userEmail = c.var.userEmail;
     const { prefs, follows } = await loadPageData(userEmail);
     return deps.html(
@@ -225,7 +224,6 @@ export function registerSessionSettingsRoutes(
   });
 
   app.post(NOTIFICATION_SETTINGS_PATH, deps.requireAuth, async (c) => {
-    if (!c.var.isAdmin) return new Response("Forbidden", { status: 403 });
     const userEmail = c.var.userEmail;
 
     let autoFollowSessions = false;
@@ -281,7 +279,6 @@ export function registerSessionSettingsRoutes(
     `${NOTIFICATION_SETTINGS_PATH}/unfollow`,
     deps.requireAuth,
     async (c) => {
-      if (!c.var.isAdmin) return new Response("Forbidden", { status: 403 });
       const userEmail = c.var.userEmail;
 
       let sessionSlug: string | undefined;

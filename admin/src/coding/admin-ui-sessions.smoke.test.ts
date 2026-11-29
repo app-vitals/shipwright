@@ -155,12 +155,12 @@ function formBody(fields: Record<string, string>): {
 // ─── GET — auth ─────────────────────────────────────────────────────────────
 
 describe("GET /admin/settings/notifications — auth", () => {
-  it("returns 403 for a non-admin user", async () => {
+  it("allows a non-admin member to read their own prefs (ACM-7.8)", async () => {
     const app = buildApp();
     const res = await app.request(NOTIFICATION_SETTINGS_PATH, {
       headers: { "x-test-is-admin": "false" },
     });
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(200);
   });
 });
 
@@ -362,7 +362,7 @@ describe("POST /admin/settings/notifications — reminderHourLocal validation", 
     expect(res.status).toBe(400);
   });
 
-  it("returns 403 for a non-admin POST", async () => {
+  it("allows a non-admin member to save their own prefs (ACM-7.8)", async () => {
     const app = buildApp();
     const { body, headers } = formBody({ reminderHourLocal: "7" });
     const res = await app.request(NOTIFICATION_SETTINGS_PATH, {
@@ -370,7 +370,7 @@ describe("POST /admin/settings/notifications — reminderHourLocal validation", 
       body,
       headers: { ...headers, "x-test-is-admin": "false" },
     });
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(200);
   });
 });
 

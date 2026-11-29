@@ -201,7 +201,9 @@ export async function resolveVisibilityScope(
   // sessions — account membership, not agent/repo overlap, decides — so
   // they keep access even before their account has any agents.
   const accountId = accountIdFromCallerScope(callerScope);
-  if (accountId !== null) {
+  const isMember =
+    callerScope.kind === "scoped" && callerScope.role === "member";
+  if (accountId !== null && !isMember) {
     return {
       agentIds: agentIdScope === "all" ? [] : agentIdScope,
       repos: [],
@@ -212,9 +214,11 @@ export async function resolveVisibilityScope(
     return { agentIds: [], repos: [] };
   }
 
-  const agents = await agentService.listByIds(agentIdScope);
+  // Fails closed: a failed repo lookup is an empty repo set (no sessions).
+  const agents = await agentService.listByIds(agentIdScope).catch(() => []);
   const repos = [...new Set(agents.flatMap((a) => a.repos ?? []))];
-  return { agentIds: agentIdScope, repos };
+  // ACM-7.8: a member sees sessions by repo only.
+  return { agentIds: agentIdScope, repos, repoOnly: true };
 }
 
 // ─── Rendering ────────────────────────────────────────────────────────────────
@@ -625,6 +629,7 @@ export function registerSessionsListRoutes(
           ownerId: userId,
           limit: "1",
         });
+        if (scope.repoOnly) probe.set("repos", scope.repos.join(","));
         ownsAny =
           (await deps.fetchTaskStoreSessions(probe, accountId)).total > 0;
       } catch {
@@ -702,6 +707,7 @@ export function registerSessionsListRoutes(
               for (const r of repo) params.append("repo", r);
               for (const o of org) params.append("org", o);
               if (q) params.set("q", q);
+              if (scope.repoOnly) params.set("repos", scope.repos.join(","));
               if (ownerView.mode !== "all")
                 params.set("ownerId", ownerView.owner);
               params.set("limit", String(fetchLimit));

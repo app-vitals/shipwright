@@ -259,7 +259,11 @@ function makeMockDeps(overrides?: Partial<CodingMockDeps>): CodingMockDeps {
     },
     agentService: {
       listAll: async () => [],
-      listByIds: async () => [],
+      // ACM-7.8: a member's scope is their agents' repos.
+      listByIds: async (ids: string[]) =>
+        (ids.includes("agt-a")
+          ? [{ id: "agt-a", name: "Agent A", repos: ["org/shared"] }]
+          : []) as never,
       searchByName: async () => [],
       listOptions: async () => [],
       create: async () => ({
@@ -659,12 +663,12 @@ describe("SSP-6.8 — /admin/prs scoped by account", () => {
     expect((await get(app, "/admin/prs/pr-b", A_USER)).status).toBe(404);
   });
 
-  it("a caller with no account is a member: PRs outside their agents' repos are empty/404 (MPV-1.3)", async () => {
+  it("a caller with no account is a member: PRs are scoped by their agents' repos (ACM-7.8)", async () => {
     const { app } = makeApp();
     const list = await get(app, "/admin/prs", NO_ACCOUNT);
     expect(list.status).toBe(200);
-    expect(await list.text()).not.toContain("/admin/prs/pr-a");
-    expect((await get(app, "/admin/prs/pr-a", NO_ACCOUNT)).status).toBe(404);
+    expect(await list.text()).toContain("/admin/prs/pr-a");
+    expect((await get(app, "/admin/prs/pr-a", NO_ACCOUNT)).status).toBe(200);
   });
 });
 
