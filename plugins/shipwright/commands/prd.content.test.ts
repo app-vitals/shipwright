@@ -344,10 +344,16 @@ describe("prd.md — numbered specs, repos, owner (PLU-3.2)", () => {
     expect(content).not.toContain("/documents?session=");
   });
 
-  it("owner is --owner else git config user.email, sent only for a new session, never written to a file", () => {
+  it("owner follows --owner, remembered email, sender email, interactive ask, blank; never git config", () => {
     const s = step2c();
-    expect(s).toContain("git config user.email");
-    expect(s).toContain("`--owner`");
+    const owner = s.slice(s.indexOf("**Owner.**"));
+    const order = ["`--owner`", "remember", "`[Name <email>]:`", "local interactive run", "otherwise blank"].map((k) => owner.indexOf(k));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(owner).toContain("Never use `git config user.email`");
+    expect(owner).toContain("A missing owner never blocks");
+    expect(owner).toContain("PATCH /sessions/{slug}");
+    expect(content).not.toMatch(/else `git config user\.email`/);
     expect(s).toMatch(/Only a \*\*new\*\* session needs one/);
     expect(s).toMatch(/Never write the owner/);
     expect(s).not.toContain("GET /tasks/{task-id}");

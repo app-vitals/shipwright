@@ -183,3 +183,14 @@ describe("SKILL.md — finding routing contract (PCR-2.3)", () => {
     expect(skillContent).toContain("System-cron contract");
   });
 });
+
+describe("SKILL.md — session owners (ACM-8.3)", () => {
+  it("documents session-only ownership, PATCH /sessions/{slug} and remember-my-email", () => {
+    const s = skillContent.slice(skillContent.indexOf("### Session owners"));
+    expect(s).toContain("Owners live on **sessions**, not tasks");
+    expect(s).toContain("PATCH /sessions/{slug}");
+    expect(s).toContain("remember my email");
+    expect(s).toContain("`git config user.email` is never used");
+    expect(s).toContain("never write an owner email to a committed file".replace("never", "Never"));
+  });
+});

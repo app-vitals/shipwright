@@ -1531,11 +1531,18 @@ describe("plan-session.md — short call set (session-documents-simplify-1.4)", 
     expect(prose(six)).toMatch(/releases the planning lock/);
   });
 
-  it("sends the owner once, only for a new session, from --owner or git config user.email", () => {
+  it("sends the owner once, only for a new session, in the documented order and never from git config", () => {
     const sec = prose(step0());
     expect(sec).toContain("**0.4 owner.**");
     expect(sec).toMatch(/only a \*\*new\*\* session needs one/);
-    expect(sec).toContain("git config user.email");
+    const order = ["`--owner`", "remember", "`[name <email>]:`", "local interactive run", "otherwise blank"].map((k) => sec.indexOf(k));
+    expect(order.every((i) => i >= 0)).toBe(true);
+    expect([...order].sort((a, b) => a - b)).toEqual(order);
+    expect(sec).toContain("never use `git config user.email`");
+    expect(sec).toContain("--autonomous");
+    expect(sec).toContain("patch /sessions/{slug}");
+    expect(content).not.toMatch(/else `git config user\.email`|falling back to `git config user\.email`/);
+    expect(content).not.toContain("use the originating task's `owner`");
     expect(sec).toContain("plan.owner");
     expect(sec).toMatch(/never written to a committed file/);
     expect(step0()).not.toContain("0.6");
