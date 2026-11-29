@@ -1,68 +1,56 @@
 import { describe, expect, it } from "bun:test";
 import {
   type BackfillStore,
+  formatReport,
+  formatVerifyReport,
+  type OwnerPairRow,
   type OwnerResolver,
   type Principal,
   parseArgs,
   parseOverrides,
   runBackfill,
-  formatReport,
-  TABLES,
-  type Table,
+  runVerify,
 } from "./backfill-owner-ids.ts";
 import {
   KNOWN_PRINCIPALS,
   MEMBER_ID,
   NOREPLY_EMAIL,
-  TASK_ROWS,
   SESSION_ROWS,
-  DOCUMENT_ROWS,
 } from "./fixtures/owner-backfill-fixtures.ts";
 
 const resolver: OwnerResolver = async (email) =>
   KNOWN_PRINCIPALS[email] ?? null;
 
-/** In-memory store over the fixture rows: models `owner`-grouped reads and `ownerId IS NULL` updates. */
-function memStore() {
-  const rows: Record<
-    Table,
-    Array<{
-      owner: string | null;
-      ownerId: string | null;
-      ownerType: string | null;
-    }>
-  > = {
-    Task: TASK_ROWS.map((r) => ({
+interface MemRow {
+  owner: string | null;
+  ownerId: string | null;
+  ownerType: string | null;
+}
+
+/** In-memory Session store: `owner`-grouped reads and `ownerId IS NULL` updates. */
+function memStore(initial?: MemRow[]) {
+  const rows: MemRow[] =
+    initial ??
+    SESSION_ROWS.map((r) => ({
       owner: r.owner,
       ownerId: null,
       ownerType: null,
-    })),
-    Session: SESSION_ROWS.map((r) => ({
-      owner: r.owner,
-      ownerId: null,
-      ownerType: null,
-    })),
-    PlanDocument: DOCUMENT_ROWS.map((r) => ({
-      owner: r.owner,
-      ownerId: null,
-      ownerType: null,
-    })),
-  };
+    }));
   const store: BackfillStore = {
-    async pendingOwners(table) {
+    async pendingOwners() {
       const counts = new Map<string, number>();
-      for (const r of rows[table]) {
+      for (const r of rows) {
         if (r.owner !== null && r.ownerId === null)
           counts.set(r.owner, (counts.get(r.owner) ?? 0) + 1);
       }
       return [...counts].map(([owner, count]) => ({ owner, count }));
     },
-    async nullOwnerCount(table) {
-      return rows[table].filter((r) => r.owner === null).length;
+    async nullOwnerCount() {
+      return rows.filter((r) => r.owner === null).length;
     },
-    async apply(table, owner, p: Principal) {
+    async apply(owner, p: Principal) {
       let n = 0;
-      for (const r of rows[table]) {
+      for (const r of rows) {
         if (r.owner === owner && r.ownerId === null) {
           r.ownerId = p.id;
           r.ownerType = p.type;
@@ -71,21 +59,39 @@ function memStore() {
       }
       return n;
     },
+    async ownerPairs() {
+      const m = new Map<string, OwnerPairRow>();
+      for (const r of rows) {
+        if (r.ownerId === null && r.ownerType === null) continue;
+        const k = JSON.stringify([r.owner, r.ownerId, r.ownerType]);
+        const e = m.get(k);
+        if (e) e.count++;
+        else m.set(k, { ...r, count: 1 });
+      }
+      return [...m.values()];
+    },
   };
   return { store, rows };
 }
 
 describe("parseArgs", () => {
-  it("parses --dry-run and --overrides", () => {
-    expect(parseArgs([])).toEqual({ dryRun: false, overrides: null });
+  it("parses --dry-run, --verify and --overrides", () => {
+    expect(parseArgs([])).toEqual({
+      dryRun: false,
+      verify: false,
+      overrides: null,
+    });
     expect(parseArgs(["--dry-run", "--overrides", "o.json"])).toEqual({
       dryRun: true,
+      verify: false,
       overrides: "o.json",
     });
+    expect(parseArgs(["--verify"]).verify).toBe(true);
   });
-  it("rejects unknown flags and a missing overrides value", () => {
+  it("rejects unknown flags, a missing overrides value and verify with dry-run", () => {
     expect(() => parseArgs(["--nope"])).toThrow(/unknown argument/);
     expect(() => parseArgs(["--overrides"])).toThrow(/requires a path/);
+    expect(() => parseArgs(["--verify", "--dry-run"])).toThrow(/exclusive/);
   });
 });
 
@@ -115,23 +121,18 @@ describe("runBackfill mapping", () => {
       resolve: resolver,
       dryRun: false,
     });
-
-    const task = rows.Task;
-    expect(task[0]?.ownerId).toBe(MEMBER_ID); // Dev.User@Example.com
-    expect(task[1]?.ownerId).toBe(MEMBER_ID); // dev.user@example.com
-    expect(task[0]?.ownerType).toBe("user");
-    expect(task[3]?.ownerId).toBeNull(); // noreply, unmapped
-    expect(task[5]?.ownerId).toBeNull(); // ghost
-    expect(task[6]?.ownerId).toBeNull(); // null owner untouched
-
-    expect(report.tables.Task.updated).toBe(3);
-    expect(report.tables.Task.nullOwnerRows).toBe(3);
-    expect(report.tables.Task.unmapped).toEqual([
+    expect(rows[0]?.ownerId).toBe(MEMBER_ID); // Dev.User@Example.com
+    expect(rows[1]?.ownerId).toBe(MEMBER_ID);
+    expect(rows[0]?.ownerType).toBe("user");
+    expect(rows[3]?.ownerId).toBeNull(); // noreply, unmapped
+    expect(rows[5]?.ownerId).toBeNull(); // ghost
+    expect(rows[6]?.ownerId).toBeNull(); // null owner untouched
+    expect(report.updated).toBe(3);
+    expect(report.nullOwnerRows).toBe(2);
+    expect(report.unmapped).toEqual([
       { owner: NOREPLY_EMAIL, count: 2 },
       { owner: "ghost@elsewhere.test", count: 1 },
     ]);
-    expect(report.tables.Session.updated).toBe(1);
-    expect(report.tables.PlanDocument.updated).toBe(1);
   });
 
   it("dry-run reports unmapped values with row counts and writes nothing", async () => {
@@ -141,15 +142,11 @@ describe("runBackfill mapping", () => {
       resolve: resolver,
       dryRun: true,
     });
-    for (const t of TABLES) {
-      expect(rows[t].every((r) => r.ownerId === null)).toBe(true);
-    }
-    expect(report.dryRun).toBe(true);
-    expect(report.tables.Task.updated).toBe(0);
-    expect(report.tables.Task.wouldUpdate).toBe(3);
-    expect(report.tables.Task.unmapped.map((u) => u.count)).toEqual([2, 1]);
+    expect(rows.every((r) => r.ownerId === null)).toBe(true);
+    expect(report.updated).toBe(0);
+    expect(report.wouldUpdate).toBe(3);
+    expect(report.unmapped.map((u) => u.count)).toEqual([2, 1]);
     const text = formatReport(report);
-    expect(text).toContain("Task");
     expect(text).toContain(NOREPLY_EMAIL);
     expect(text).toContain("2 rows");
     expect(text).toContain("DRY RUN");
@@ -163,7 +160,7 @@ describe("runBackfill mapping", () => {
       resolve: resolver,
       dryRun: false,
     });
-    for (const t of TABLES) expect(again.tables[t].updated).toBe(0);
+    expect(again.updated).toBe(0);
   });
 
   it("overrides win over lookup and can map a noreply email", async () => {
@@ -180,10 +177,10 @@ describe("runBackfill mapping", () => {
       overrides,
       dryRun: false,
     });
-    expect(rows.Task[3]?.ownerId).toBe("agent-9");
-    expect(rows.Task[3]?.ownerType).toBe("agent");
-    expect(rows.Task[0]?.ownerId).toBe("forced");
-    expect(report.tables.Task.unmapped).toEqual([
+    expect(rows[3]?.ownerId).toBe("agent-9");
+    expect(rows[3]?.ownerType).toBe("agent");
+    expect(rows[0]?.ownerId).toBe("forced");
+    expect(report.unmapped).toEqual([
       { owner: "ghost@elsewhere.test", count: 1 },
     ]);
   });
@@ -201,5 +198,85 @@ describe("runBackfill mapping", () => {
     });
     expect(new Set(calls).size).toBe(calls.length);
     expect(calls).toContain("dev.user@example.com");
+  });
+});
+
+describe("runVerify", () => {
+  const row = (
+    owner: string | null,
+    ownerId: string | null,
+    ownerType: string | null,
+  ): MemRow => ({ owner, ownerId, ownerType });
+
+  it("is ok and writes nothing when everything agrees", async () => {
+    const { store, rows } = memStore([
+      row("Dev.User@example.com", MEMBER_ID, "user"),
+      row(null, null, null),
+    ]);
+    const before = JSON.stringify(rows);
+    const r = await runVerify({ store, resolve: resolver });
+    expect(r.ok).toBe(true);
+    expect(JSON.stringify(rows)).toBe(before);
+  });
+
+  it("lists email-without-id grouped by email", async () => {
+    const { store } = memStore([
+      row("ghost@elsewhere.test", null, null),
+      row("ghost@elsewhere.test", null, null),
+    ]);
+    const r = await runVerify({ store, resolve: resolver });
+    expect(r.ok).toBe(false);
+    expect(r.missingId).toEqual([{ owner: "ghost@elsewhere.test", count: 2 }]);
+    expect(formatVerifyReport(r)).toContain("ghost@elsewhere.test  (2 rows)");
+  });
+
+  it("lists ids that differ from the principal, except override entries", async () => {
+    const rows = [
+      row("dev.user@example.com", "stale", "user"),
+      row("ghost@elsewhere.test", "orphan", "user"),
+      row(NOREPLY_EMAIL, "hand", "user"),
+    ];
+    const overrides = parseOverrides(
+      JSON.stringify({ [NOREPLY_EMAIL]: { id: "hand", type: "user" } }),
+    );
+    const r = await runVerify({
+      store: memStore(rows).store,
+      resolve: resolver,
+      overrides,
+    });
+    expect(r.principalMismatches).toEqual([
+      {
+        owner: "dev.user@example.com",
+        ownerId: "stale",
+        expectedId: MEMBER_ID,
+        count: 1,
+      },
+      {
+        owner: "ghost@elsewhere.test",
+        ownerId: "orphan",
+        expectedId: null,
+        count: 1,
+      },
+    ]);
+    expect(r.ok).toBe(false);
+  });
+
+  it("lists id/type mismatches", async () => {
+    const r = await runVerify({
+      store: memStore([
+        row("dev.user@example.com", MEMBER_ID, null),
+        row("second@example.com", null, "user"),
+        row("dev.user@example.com", MEMBER_ID, "agent"),
+        row("dev.user@example.com", MEMBER_ID, "team"),
+      ]).store,
+      resolve: resolver,
+    });
+    expect(r.typeMismatches.map((m) => m.reason)).toEqual([
+      "ownerId set without ownerType",
+      "ownerType set without ownerId",
+      "ownerType differs from the principal's type (user)",
+      "ownerType is not user or agent",
+    ]);
+    expect(r.ok).toBe(false);
   });
 });

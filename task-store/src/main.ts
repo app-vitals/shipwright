@@ -20,6 +20,7 @@ import { createScopeResolver } from "./auth.ts";
 import { checkClaimTtlBuffer } from "./claim-ttl-buffer-check.ts";
 import { CoverageSnapshotService } from "./coverage-snapshot-service.ts";
 import { DocumentService } from "./document-service.ts";
+import { createPrincipalLookup } from "./owner-sync.ts";
 import { PatrolFindingService } from "./patrol-finding-service.ts";
 import {
   createPrismaClientWithPool,
@@ -217,14 +218,25 @@ async function startServer(): Promise<void> {
     );
   }
 
+  // ACM-8.1: owner email -> principal lookup (same admin URL/key as the scope resolver).
+  const principalLookupUrl = process.env.SHIPWRIGHT_TASK_STORE_AGENTS_URL;
+  const principalLookupKey = process.env.SHIPWRIGHT_TASK_STORE_AGENTS_API_KEY;
+  const principalLookup =
+    principalLookupUrl && principalLookupKey
+      ? createPrincipalLookup(principalLookupUrl, principalLookupKey)
+      : undefined;
+
   const taskService = new TaskService(prisma, undefined, webhookDispatcher);
   const tokenService = new TaskTokenService(prisma);
   const pullRequestService = new PullRequestService(prisma);
-  const sessionService = new SessionService(prisma, undefined, (pairs) =>
-    pullRequestService.lookupBlockedPrNumbers(pairs),
+  const sessionService = new SessionService(
+    prisma,
+    undefined,
+    (pairs) => pullRequestService.lookupBlockedPrNumbers(pairs),
+    principalLookup,
   );
   const verificationCheckService = new VerificationCheckService(prisma);
-  const documentService = new DocumentService(prisma);
+  const documentService = new DocumentService(prisma, principalLookup);
   const sessionPlanService = new SessionPlanService(
     prisma,
     taskService,
