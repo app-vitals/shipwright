@@ -3,7 +3,7 @@
  *
  * Verifies plugins/shipwright/skills/test-fix/SKILL.md documents a
  * registry cross-check step before filing any task-store task (not just
- * rule-(d) HITL ones): checking .claude/shipwright/test-readiness-decisions.md
+ * review-routed ones): checking .claude/shipwright/test-readiness-decisions.md
  * for a matching entry, skipping and logging a match as suppressed, and
  * surfacing suppressed rows in the run-summary output. Mirrors
  * consolidation-fix.content.test.ts's "cross-checks consolidation-decisions.md"
@@ -49,7 +49,7 @@ describe("test-fix — cross-checks test-readiness-decisions.md", () => {
     expect(lower).toContain("cross-check");
   });
 
-  it("documents the check applies to every task, not just rule-(d)/HITL ones", () => {
+  it("documents the check applies to every task, not just review-routed ones", () => {
     const lower = readSkill().toLowerCase();
     expect(lower.includes("any task") || lower.includes("not just")).toBe(true);
   });
