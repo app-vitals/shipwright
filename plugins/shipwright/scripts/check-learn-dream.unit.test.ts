@@ -153,9 +153,9 @@ function stubFetch(
   const calls: string[] = [];
   const fn = (async (url: string, init?: RequestInit) => {
     calls.push(url);
-    expect((init?.headers as Record<string, string>).Authorization).toBe(
-      "Bearer key",
-    );
+    expect(
+      (init?.headers as Record<string, string> | undefined)?.Authorization,
+    ).toBe("Bearer key");
     const pick = url.includes("/runs") ? runs : crons;
     if (!pick) throw new Error("unexpected call");
     return typeof pick === "function" ? pick() : pick.clone();
