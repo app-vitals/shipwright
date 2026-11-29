@@ -13,7 +13,7 @@ Three models, all in the `@app-vitals/agent-admin` Prisma schema (`prisma/schema
 | Model | Purpose | Key fields |
 |---|---|---|
 | `SessionFollow` | A user following a session | `userEmail`, `sessionSlug`, `muted` (boolean). Unique on `[userEmail, sessionSlug]`. |
-| `UserNotificationPrefs` | Per-user notification settings | `userEmail` (primary key — one row per user, not per session), `autoFollowSessions` (default `true`), `reminderHourLocal` (default `9`, validated to an integer in `[0, 23]`), `autoFollowSince`. |
+| `UserNotificationPrefs` | Per-user notification settings | `memberId` (the `AccountMember.id`; one row per member, not per session — shipwright keys it by member and never reads or writes the email column), `autoFollowSessions` (default `true`), `reminderHourLocal` (default `9`, validated to an integer in `[0, 23]`), `autoFollowSince`. |
 | `SessionAlertState` | Per-user/per-session alert cooldown | `userEmail`, `sessionSlug`, `lastAlertedAt`. Unique on `[userEmail, sessionSlug]`. |
 
 `SessionAlertState.lastAlertedAt` is written by `session-alert-sweeper.ts`'s `stampAlertState()` (an upsert, keyed per user/session) after every immediate/reminder push `sweepWaitingSession()` sends — the cooldown state the model was built to hold. A completed push instead goes through `sweepClosedSession()`, which deletes the `SessionAlertState` row (along with the `SessionFollow` row) as terminal cleanup rather than stamping it. `SessionFollowService.unfollow()` additionally deletes the caller's `SessionAlertState` row for the slug as cleanup, so a stale cooldown timestamp doesn't linger past unfollowing.
@@ -23,7 +23,7 @@ Three models, all in the `@app-vitals/agent-admin` Prisma schema (`prisma/schema
 - `follow(userEmail, sessionSlug)` — idempotent upsert. Re-following an already-followed (possibly muted) session un-mutes it rather than erroring.
 - `unfollow(userEmail, sessionSlug)` — idempotent delete of both the `SessionFollow` row and the matching `SessionAlertState` row.
 - `listByUser(userEmail)` — all sessions a user follows, muted or not.
-- `getOrCreatePrefs(userEmail)` / `updatePrefs(userEmail, input)` — read/write `UserNotificationPrefs`, upserting a default row on first access. `updatePrefs` throws `BadRequestError` (mapped to HTTP 400 by callers) if `reminderHourLocal` is outside `[0, 23]`.
+- `getOrCreatePrefs(userEmail)` / `updatePrefs(userEmail, input)` — resolve the email to its `AccountMember.id` (`PrincipalLookupService.findIdByEmail`) and read/write `UserNotificationPrefs` through the platform's `UserNotificationPrefsService`, upserting a default row on first access. A user with no member record gets `null` back and nothing is saved; the Notifications page shows a message instead. `updatePrefs` throws `BadRequestError` (mapped to HTTP 400 by callers) if `reminderHourLocal` is outside `[0, 23]`.
 
 ## Notification detail-level policy
 

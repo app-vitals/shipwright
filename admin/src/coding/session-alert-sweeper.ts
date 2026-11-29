@@ -57,6 +57,11 @@ import {
   type PushDetailLevel,
   resolveDetailLevel,
 } from "@app-vitals/agent-admin/push-content";
+import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.ts";
+import {
+  type PrincipalLookupResult,
+  PrincipalLookupService,
+} from "@app-vitals/agent-admin/principal-lookup";
 import type { PushService } from "@app-vitals/agent-admin/push-service";
 import type {
   SessionFollowRow,
@@ -122,9 +127,19 @@ export interface SessionAlertPrismaLike {
       where: { userEmail: string; sessionSlug: string };
     }): Promise<{ count: number }>;
   };
+  /**
+   * Read directly (not via UserNotificationPrefsService) because the sweeper
+   * needs every row, including opted-out ones, for their reminder hour.
+   * Rows are keyed by `memberId`; the table's email column is never read.
+   */
   userNotificationPrefs: {
     findMany(): Promise<UserNotificationPrefsRow[]>;
   };
+}
+
+/** The one PrincipalLookupService method the sweeper calls. */
+interface PrincipalResolver {
+  resolveMany(ids: string[]): Promise<PrincipalLookupResult>;
 }
 
 /**
@@ -176,6 +191,11 @@ interface AgentReposLookup {
 interface SessionAlertSweeperDeps {
   prisma: SessionAlertPrismaLike;
   pushService: Pick<PushService, "notifySession">;
+  /**
+   * Resolves prefs memberIds to emails in one batch per sweep. Defaults to a
+   * PrincipalLookupService over `prisma` (the real client in production).
+   */
+  principalLookup?: PrincipalResolver;
   agentMemberService: MembershipLookup;
   agentService: AgentReposLookup;
   /**
@@ -330,6 +350,7 @@ export class SessionAlertSweeper {
   private sweeping = false;
 
   private readonly adminEmails: ReadonlySet<string>;
+  private readonly principalLookup: PrincipalResolver;
   private readonly log: (line: string) => void;
 
   constructor(private readonly deps: SessionAlertSweeperDeps) {
@@ -338,6 +359,9 @@ export class SessionAlertSweeper {
     this.adminEmails = new Set(
       (deps.adminAllowedEmails ?? []).map((email) => email.toLowerCase()),
     );
+    this.principalLookup =
+      deps.principalLookup ??
+      new PrincipalLookupService(deps.prisma as unknown as PrismaClient);
     this.log = deps.log ?? ((line) => console.log(line));
     // `detailLevel` may be an unvalidated env string. resolveDetailLevel with
     // the most permissive opt-in returns the ceiling itself when it's a valid
@@ -382,26 +406,27 @@ export class SessionAlertSweeper {
 
     let waiting: SessionForAlert[];
     let closed: SessionForAlert[];
-    let prefs: UserNotificationPrefsRow[];
+    let prefsByEmail: Map<string, UserNotificationPrefsRow>;
     try {
       // Gathered together because none of them is optional: without the
       // session lists there is nothing to sweep, and without prefs we cannot
       // honor auto-follow or per-user reminder hours. Any failure here means
       // the tick does nothing at all rather than acting on partial inputs.
+      let prefs: UserNotificationPrefsRow[];
       [waiting, closed, prefs] = await Promise.all([
         this.deps.fetchSessions("waiting"),
         this.deps.fetchSessions("closed"),
         this.deps.prisma.userNotificationPrefs.findMany(),
       ]);
+      prefsByEmail = await this.keyPrefsByEmail(prefs);
     } catch (err) {
       console.error("[session-alert-sweeper] input fetch failed:", err);
       return result;
     }
 
-    const prefsByEmail = new Map(prefs.map((row) => [row.userEmail, row]));
-    const autoFollowEmails = prefs
-      .filter((row) => row.autoFollowSessions)
-      .map((row) => row.userEmail);
+    const autoFollowEmails = [...prefsByEmail]
+      .filter(([, row]) => row.autoFollowSessions)
+      .map(([email]) => email);
     // One membership/repo resolution per email per tick, not per session.
     const scopeCache = new Map<string, VisibilityScope>();
     const now = this.clock.now();
@@ -442,6 +467,35 @@ export class SessionAlertSweeper {
     }
 
     return result;
+  }
+
+  /**
+   * Keys the member-keyed prefs rows by their member's email — the follow and
+   * alert-state rows (and push delivery) still speak email. One batch
+   * `resolveMany` call covers every row; rows without a memberId, or whose
+   * member no longer resolves to a user, are skipped.
+   */
+  private async keyPrefsByEmail(
+    prefs: UserNotificationPrefsRow[],
+  ): Promise<Map<string, UserNotificationPrefsRow>> {
+    const memberIds = prefs.flatMap((row) =>
+      row.memberId ? [row.memberId] : [],
+    );
+    const { principals } = await this.principalLookup.resolveMany(memberIds);
+    const emailByMemberId = new Map<string, string>();
+    for (const principal of principals) {
+      if (principal.type === "user" && principal.email) {
+        emailByMemberId.set(principal.id, principal.email);
+      }
+    }
+    const byEmail = new Map<string, UserNotificationPrefsRow>();
+    for (const row of prefs) {
+      const email = row.memberId
+        ? emailByMemberId.get(row.memberId)
+        : undefined;
+      if (email) byEmail.set(email, row);
+    }
+    return byEmail;
   }
 
   // ─── Waiting sessions ─────────────────────────────────────────────────────

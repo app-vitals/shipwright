@@ -45,10 +45,25 @@ interface SeedRows {
     sessionSlug: string;
     lastAlertedAt: Date | null;
   }>;
-  prefs?: Array<Partial<UserNotificationPrefsRow> & { userEmail: string }>;
+  /**
+   * Prefs rows are member-keyed. `userEmail` is test-only shorthand for the
+   * member's email: it becomes `memberId: mem_<email>` plus an AccountMember
+   * the fake principal lookup resolves — unless `memberId` is given
+   * explicitly (null = legacy row without one) or `unresolvable` is set
+   * (memberId points at no member).
+   */
+  prefs?: Array<
+    Partial<UserNotificationPrefsRow> & {
+      userEmail: string;
+      unresolvable?: boolean;
+    }
+  >;
 }
 
 interface FakeStore {
+  members: Array<{ id: string; email: string }>;
+  /** Number of AccountMember batch reads (one per sweep is the contract). */
+  memberLookups: string[][];
   follows: SessionFollowRow[];
   alertStates: SessionAlertStateRow[];
   prefs: UserNotificationPrefsRow[];
@@ -61,7 +76,10 @@ function fakePrisma(seed: SeedRows = {}): {
   store: FakeStore;
 } {
   let nextId = 1;
+  const members: FakeStore["members"] = [];
   const store: FakeStore = {
+    members,
+    memberLookups: [],
     follows: (seed.follows ?? []).map((f) => ({
       id: `flw_${nextId++}`,
       muted: false,
@@ -75,14 +93,24 @@ function fakePrisma(seed: SeedRows = {}): {
       updatedAt: EPOCH,
       ...s,
     })),
-    prefs: (seed.prefs ?? []).map((p) => ({
-      autoFollowSessions: true,
-      reminderHourLocal: 9,
-      autoFollowSince: null,
-      createdAt: EPOCH,
-      updatedAt: EPOCH,
-      ...p,
-    })),
+    prefs: (seed.prefs ?? []).map(
+      ({ userEmail, unresolvable, ...p }): UserNotificationPrefsRow => {
+        const memberId =
+          p.memberId === undefined ? `mem_${userEmail}` : p.memberId;
+        if (memberId && !unresolvable) {
+          members.push({ id: memberId, email: userEmail });
+        }
+        return {
+          memberId,
+          autoFollowSessions: true,
+          reminderHourLocal: 9,
+          autoFollowSince: null,
+          createdAt: EPOCH,
+          updatedAt: EPOCH,
+          ...p,
+        };
+      },
+    ),
   };
 
   const prisma: SessionAlertPrismaLike = {
@@ -158,7 +186,16 @@ function fakePrisma(seed: SeedRows = {}): {
     userNotificationPrefs: {
       findMany: async () => store.prefs,
     },
-  };
+    // Backs the default PrincipalLookupService.resolveMany the sweeper builds
+    // from this client — one findMany per batch.
+    accountMember: {
+      findMany: async ({ where }: { where: { id: { in: string[] } } }) => {
+        store.memberLookups.push(where.id.in);
+        return store.members.filter((m) => where.id.in.includes(m.id));
+      },
+    },
+    agent: { findMany: async () => [] },
+  } as SessionAlertPrismaLike;
 
   return { prisma, store };
 }
@@ -923,7 +960,15 @@ describe("SessionAlertSweeper.tick — per-row resilience", () => {
     const countingMembers = {
       listByEmail: async (email: string) => {
         calls++;
-        return [{ id: "mem_1", agentId: "agt_1", email, memberId: null, createdAt: EPOCH }];
+        return [
+          {
+            id: "mem_1",
+            agentId: "agt_1",
+            email,
+            memberId: null,
+            createdAt: EPOCH,
+          },
+        ];
       },
     };
     const scope = fakeScopeServices({ "dave@example.com": ["agt_1"] });
@@ -1416,5 +1461,151 @@ describe("SessionAlertSweeper — account-scoped followers (SSP-6.8)", () => {
       timezone: TZ,
     }).tick();
     expect(sent).toHaveLength(1);
+  });
+});
+
+// ─── Prefs keyed by memberId (ACM-9.4) ──────────────────────────────────────
+
+describe("SessionAlertSweeper — prefs keyed by memberId", () => {
+  function makeSweeper(
+    seed: SeedRows,
+    memberships: Record<string, string[]>,
+    sessions: { waiting?: SessionForAlert[] } = { waiting: [WAITING_SESSION] },
+    now = "2026-03-02T17:00:00Z",
+  ) {
+    const { prisma, store } = fakePrisma(seed);
+    const { pushService, sent } = fakePushService();
+    const sweeper = new SessionAlertSweeper({
+      prisma,
+      pushService,
+      ...fakeScopeServices(memberships),
+      fetchSessions: fetchSessionsDouble(sessions),
+      clock: FixedClock(new Date(now)),
+      timezone: TZ,
+      log: () => {},
+    });
+    return { sweeper, store, sent };
+  }
+
+  it("resolves every member's email in ONE batch lookup per sweep", async () => {
+    const { sweeper, store } = makeSweeper(
+      {
+        prefs: [
+          { userEmail: "dave@example.com", autoFollowSessions: true },
+          { userEmail: "dan@example.com", autoFollowSessions: false },
+        ],
+      },
+      { "dave@example.com": ["agt_1"], "dan@example.com": ["agt_1"] },
+      { waiting: [WAITING_SESSION, { ...WAITING_SESSION, slug: "sess-2" }] },
+    );
+
+    await sweeper.tick();
+
+    expect(store.memberLookups).toHaveLength(1);
+    expect([...(store.memberLookups[0] ?? [])].sort()).toEqual([
+      "mem_dan@example.com",
+      "mem_dave@example.com",
+    ]);
+  });
+
+  it("auto-follows a member whose prefs row is keyed by memberId", async () => {
+    const { sweeper, store, sent } = makeSweeper(
+      { prefs: [{ userEmail: "dave@example.com", autoFollowSessions: true }] },
+      { "dave@example.com": ["agt_1"] },
+    );
+
+    const result = await sweeper.tick();
+
+    expect(result.immediate).toBe(1);
+    expect(store.follows.map((f) => f.userEmail)).toEqual(["dave@example.com"]);
+    expect(sent.flatMap((s) => s.emails)).toEqual(["dave@example.com"]);
+  });
+
+  it("keeps the reminder hour for an opted-out member who follows manually", async () => {
+    // 2026-03-03T17:00Z is 09:00 PT; the member's reminder hour is 10 so no
+    // reminder yet, while a 9 would fire. Opted-out rows must still be read.
+    const base = {
+      follows: [{ userEmail: "dan@example.com", sessionSlug: "sess-waiting" }],
+      alertStates: [
+        {
+          userEmail: "dan@example.com",
+          sessionSlug: "sess-waiting",
+          lastAlertedAt: new Date("2026-03-02T17:00:00Z"),
+        },
+      ],
+    };
+    const late = makeSweeper(
+      {
+        ...base,
+        prefs: [
+          {
+            userEmail: "dan@example.com",
+            autoFollowSessions: false,
+            reminderHourLocal: 10,
+          },
+        ],
+      },
+      { "dan@example.com": ["agt_1"] },
+      { waiting: [WAITING_SESSION] },
+      "2026-03-03T17:00:00Z",
+    );
+    expect((await late.sweeper.tick()).reminders).toBe(0);
+
+    const onTime = makeSweeper(
+      {
+        ...base,
+        prefs: [
+          {
+            userEmail: "dan@example.com",
+            autoFollowSessions: false,
+            reminderHourLocal: 9,
+          },
+        ],
+      },
+      { "dan@example.com": ["agt_1"] },
+      { waiting: [WAITING_SESSION] },
+      "2026-03-03T17:00:00Z",
+    );
+    const result = await onTime.sweeper.tick();
+    expect(result.reminders).toBe(1);
+    expect(onTime.store.follows).toHaveLength(1); // not auto-followed again
+  });
+
+  it("skips rows without a memberId and rows whose member no longer resolves", async () => {
+    const { sweeper, store, sent } = makeSweeper(
+      {
+        prefs: [
+          {
+            userEmail: "legacy@example.com",
+            memberId: null,
+            autoFollowSessions: true,
+          },
+          {
+            userEmail: "gone@example.com",
+            unresolvable: true,
+            autoFollowSessions: true,
+          },
+        ],
+      },
+      { "legacy@example.com": ["agt_1"], "gone@example.com": ["agt_1"] },
+    );
+
+    const result = await sweeper.tick();
+
+    expect(result.immediate).toBe(0);
+    expect(store.follows).toEqual([]);
+    expect(sent).toEqual([]);
+  });
+
+  it("does not read the prefs table's email column", async () => {
+    const { sweeper, store } = makeSweeper(
+      { prefs: [{ userEmail: "dave@example.com", autoFollowSessions: true }] },
+      { "dave@example.com": ["agt_1"] },
+    );
+    // A row shaped like the post-ACM-5.1 table: no userEmail at all.
+    for (const row of store.prefs)
+      delete (row as { userEmail?: string }).userEmail;
+
+    expect((await sweeper.tick()).immediate).toBe(1);
   });
 });

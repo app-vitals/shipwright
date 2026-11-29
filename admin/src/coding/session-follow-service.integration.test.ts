@@ -23,12 +23,24 @@ function makePrisma(): PrismaClient {
 describeOrSkip("SessionFollowService (integration)", () => {
   let prisma: PrismaClient;
   let service: SessionFollowService;
+  let daveMemberId: string;
 
   beforeEach(async () => {
     prisma = makePrisma();
     await prisma.sessionFollow.deleteMany();
     await prisma.sessionAlertState.deleteMany();
     await prisma.userNotificationPrefs.deleteMany();
+    await prisma.accountMember.deleteMany();
+    await prisma.account.deleteMany();
+    const account = await prisma.account.create({ data: { name: "Acme" } });
+    const dave = await prisma.accountMember.create({
+      data: {
+        accountId: account.id,
+        email: "dave@example.com",
+        role: "member",
+      },
+    });
+    daveMemberId = dave.id;
     service = new SessionFollowService(prisma);
   });
 
@@ -144,45 +156,74 @@ describeOrSkip("SessionFollowService (integration)", () => {
     expect(await service.listByUser("nobody@example.com")).toEqual([]);
   });
 
-  // ─── getOrCreatePrefs ───────────────────────────────────────────────────────
+  // ─── getOrCreatePrefs (member-keyed) ────────────────────────────────────────
 
-  it("getOrCreatePrefs() creates a default-valued row on first call", async () => {
+  it("getOrCreatePrefs() creates a default-valued row carrying the memberId", async () => {
     const prefs = await service.getOrCreatePrefs("dave@example.com");
-    expect(prefs.userEmail).toBe("dave@example.com");
-    expect(prefs.autoFollowSessions).toBe(true);
-    expect(prefs.reminderHourLocal).toBe(9);
-    expect(prefs.autoFollowSince).toBeNull();
+    expect(prefs?.memberId).toBe(daveMemberId);
+    expect(prefs?.autoFollowSessions).toBe(true);
+    expect(prefs?.reminderHourLocal).toBe(9);
+    expect(prefs?.autoFollowSince).toBeNull();
+  });
+
+  it("getOrCreatePrefs() resolves the email case-insensitively", async () => {
+    const prefs = await service.getOrCreatePrefs("Dave@Example.com");
+    expect(prefs?.memberId).toBe(daveMemberId);
   });
 
   it("getOrCreatePrefs() returns the existing row on subsequent calls, not a fresh default", async () => {
     await service.updatePrefs("dave@example.com", { reminderHourLocal: 14 });
     const prefs = await service.getOrCreatePrefs("dave@example.com");
-    expect(prefs.reminderHourLocal).toBe(14);
+    expect(prefs?.reminderHourLocal).toBe(14);
 
     const rows = await prisma.userNotificationPrefs.findMany({
-      where: { userEmail: "dave@example.com" },
+      where: { memberId: daveMemberId },
     });
     expect(rows).toHaveLength(1);
   });
 
+  it("getOrCreatePrefs() adopts an email-only legacy row instead of duplicating it", async () => {
+    await prisma.userNotificationPrefs.create({
+      data: { userEmail: "dave@example.com", reminderHourLocal: 6 },
+    });
+    const prefs = await service.getOrCreatePrefs("dave@example.com");
+    expect(prefs?.memberId).toBe(daveMemberId);
+    expect(prefs?.reminderHourLocal).toBe(6);
+    expect(await prisma.userNotificationPrefs.count()).toBe(1);
+  });
+
+  it("getOrCreatePrefs() returns null and creates no row for a user with no member record", async () => {
+    expect(await service.getOrCreatePrefs("stranger@example.com")).toBeNull();
+    expect(await prisma.userNotificationPrefs.count()).toBe(0);
+  });
+
   // ─── updatePrefs ────────────────────────────────────────────────────────────
 
-  it("updatePrefs() upserts prefs for a user with no existing row", async () => {
+  it("updatePrefs() upserts prefs for a member with no existing row", async () => {
     const prefs = await service.updatePrefs("dave@example.com", {
       autoFollowSessions: false,
     });
-    expect(prefs.autoFollowSessions).toBe(false);
-    expect(prefs.reminderHourLocal).toBe(9); // default, untouched
+    expect(prefs?.memberId).toBe(daveMemberId);
+    expect(prefs?.autoFollowSessions).toBe(false);
+    expect(prefs?.reminderHourLocal).toBe(9); // default, untouched
+  });
+
+  it("updatePrefs() returns null and saves nothing for a user with no member record", async () => {
+    const prefs = await service.updatePrefs("stranger@example.com", {
+      autoFollowSessions: false,
+    });
+    expect(prefs).toBeNull();
+    expect(await prisma.userNotificationPrefs.count()).toBe(0);
   });
 
   it("updatePrefs() persists reminderHourLocal = 7", async () => {
     const prefs = await service.updatePrefs("dave@example.com", {
       reminderHourLocal: 7,
     });
-    expect(prefs.reminderHourLocal).toBe(7);
+    expect(prefs?.reminderHourLocal).toBe(7);
 
     const reloaded = await service.getOrCreatePrefs("dave@example.com");
-    expect(reloaded.reminderHourLocal).toBe(7);
+    expect(reloaded?.reminderHourLocal).toBe(7);
   });
 
   it("updatePrefs() rejects reminderHourLocal = 25 with BadRequestError and does not persist it", async () => {
@@ -192,7 +233,7 @@ describeOrSkip("SessionFollowService (integration)", () => {
     ).rejects.toBeInstanceOf(BadRequestError);
 
     const reloaded = await service.getOrCreatePrefs("dave@example.com");
-    expect(reloaded.reminderHourLocal).toBe(9);
+    expect(reloaded?.reminderHourLocal).toBe(9);
   });
 
   it("updatePrefs() rejects a negative reminderHourLocal", async () => {
