@@ -46,7 +46,7 @@ The task store can notify a downstream service of task writes via a generic `{ t
 
 ### Sessions
 
-A `Session` row is upserted automatically whenever a task write sets a non-blank `session` field — only `/shipwright:plan-session` does this; the `*-fix` patrol skills and externally-opened PRs never carry one. See `GET /sessions` / `GET /sessions/:slug` in the OpenAPI spec for the rollup shape and query params, and [`docs/agent-web-ui.md`](./agent-web-ui.md) for the admin UI's Sessions tab.
+A `Session` row is upserted automatically whenever a task write sets a non-blank `session` field — on `POST /tasks`, `POST /tasks/bulk` and `PATCH /tasks/:id`. `/shipwright:plan-session` sets an explicit session. Cron-origin tasks (`originKind: "cron"`) created through `POST /tasks` or `POST /tasks/bulk` without a session get one derived as `{originRef}-{repo-slug}` (e.g. `error-patrol-shipwright` for `originRef` `error-patrol` and repo `org/shipwright`), and the Session row is upserted for it in the same write. The derivation needs a non-blank `originRef` and `repo`; if the derived slug is not a valid session slug, the task is created without a session and a warning is logged. Externally-opened PRs and tasks from other origins carry no session unless they set one. See `GET /sessions` / `GET /sessions/:slug` in the OpenAPI spec for the rollup shape and query params, and [`docs/agent-web-ui.md`](./agent-web-ui.md) for the admin UI's Sessions tab.
 
 ### Planning documents
 
