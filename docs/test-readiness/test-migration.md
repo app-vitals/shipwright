@@ -138,7 +138,7 @@ The `blocked-by-type-parity.check.ts` compile-time guard is intentionally test-l
 - **`Clock` injection helpers** — `task-store`, `mcp-server`, `metrics` and plugin-script clocks with
   fixed-clock test doubles; still the most consistently applied convention. No consumer deviates.
 - **Recorded-fixture doubles** — `metrics/src/fixtures/`, `admin/src/coding/fixtures/task-store-provisioning-cassette.json`,
-  `mcp-server/src/fixtures/tool-caller-cassette.json`, `task-store/src/fixtures/plan-reconciler-github.json`.
+  `mcp-server/src/fixtures/tool-caller-cassette.json`.
 - **`scripts/check-coverage.ts`** and the hidden-dir finder — the 90/89 lines/functions gate, confirmed
   passing on the live CI run (see Speed measurement).
 - **`.github/PULL_REQUEST_TEMPLATE.md`** — present with the Closing Checklist, matching
