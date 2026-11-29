@@ -235,3 +235,16 @@ describe("SKILL.md — Step 7 all-layer coverage", () => {
     expect(step7()).toContain("references/coverage-output.md");
   });
 });
+
+describe("test-system.md.tmpl — branch protection", () => {
+  const tmpl = readFileSync(
+    join(import.meta.dir, "..", "..", "assets", "templates", "test-system.md.tmpl"),
+    "utf8",
+  );
+  it("requires the single CI check", () => {
+    expect(tmpl).toContain("the single `CI` check");
+  });
+  it("does not ask for conversation resolution", () => {
+    expect(tmpl).not.toContain("Require conversation resolution");
+  });
+});

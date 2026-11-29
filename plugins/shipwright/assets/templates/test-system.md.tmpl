@@ -106,10 +106,9 @@ See `${CLAUDE_PLUGIN_ROOT}/skills/canary-execution/SKILL.md` for the full contra
 
 ### Branch protection (`main`)
 
-- Required status checks: every job from `test.yml` (lint, per-service unit, per-service integration, smoke, E2E)
+- Required status checks: the single `CI` check only (later test jobs join `CI` via `needs`; see `repo-config/SKILL.md`)
 - Required PRs (no direct pushes)
 - Require branches up-to-date before merging
-- Require conversation resolution
 - Required approving reviews: {{REQUIRED_REVIEWS}}
 - Enforce on admins: {{ADMIN_ENFORCEMENT}}
 - Canary status check is NOT required-to-merge (canary is a deploy gate, not a merge gate)
