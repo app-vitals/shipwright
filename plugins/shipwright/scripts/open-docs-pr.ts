@@ -450,7 +450,17 @@ async function stageAndOpen(
   }
 
   let needCommit = true;
-  const nothing = await exec("git", ["-C", wt, "diff", "--cached", "--quiet"]);
+  // Scope every index check and the commit to these paths: a reused worktree
+  // may hold unrelated content the caller staged, which must not ride along.
+  const nothing = await exec("git", [
+    "-C",
+    wt,
+    "diff",
+    "--cached",
+    "--quiet",
+    "--",
+    ...staged,
+  ]);
   if (nothing.code === 0) {
     // Nothing new staged. If the caller already committed locally and the
     // branch is ahead of its base, still push; otherwise just record the URL.
@@ -469,10 +479,13 @@ async function stageAndOpen(
     if (!(Number(ahead.stdout.trim()) > 0)) return reuseUrl;
   }
 
-  const diff = needCommit
-    ? await exec("git", ["-C", wt, "diff", "--cached"])
-    : await exec("git", ["-C", wt, "diff", `${defaultRef}..HEAD`]);
-  if (SECRET_PATTERN.test(diff.stdout)) {
+  // Scan everything the push would carry: local commits not yet on the base
+  // (a reused worktree can hold unpushed ones) plus the staged docs.
+  const committed = await exec("git", ["-C", wt, "diff", `${defaultRef}..HEAD`]);
+  const cached = needCommit
+    ? await exec("git", ["-C", wt, "diff", "--cached", "--", ...staged])
+    : { stdout: "" };
+  if (SECRET_PATTERN.test(`${committed.stdout}\n${cached.stdout}`)) {
     warn(
       `Docs PR not opened — staged content matched a secret-pattern scan; scrub planning/${opts.session} and retry.`,
     );
@@ -487,6 +500,8 @@ async function stageAndOpen(
       "-q",
       "-m",
       opts.title,
+      "--",
+      ...staged,
     ]);
     if (commit.code !== 0) {
       warn(`Docs PR not opened — commit failed: ${commit.stderr.trim()}`);

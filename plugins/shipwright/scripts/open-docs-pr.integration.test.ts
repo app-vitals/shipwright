@@ -274,6 +274,37 @@ describe("open-docs-pr (real git, shimmed gh)", () => {
     expect(remoteTree("docs/plan-w4")).toContain("planning/w4/PLAN.md");
   });
 
+  it("a reused worktree's pre-staged unrelated file is not committed or pushed", async () => {
+    const wt = callerWorktree("w7");
+    writeFileSync(join(wt, "unrelated.txt"), "not docs\n");
+    sh("git add unrelated.txt", wt);
+    const r = await run("w7", {}, { worktree: wt });
+    expect(r.warnings).toEqual([]);
+    const tree = remoteTree("docs/plan-w7");
+    expect(tree).toContain("planning/w7/PLAN.md");
+    expect(tree).not.toContain("unrelated.txt");
+    // Left staged for the caller, untouched.
+    expect(sh("git diff --cached --name-only", wt).out).toContain(
+      "unrelated.txt",
+    );
+  });
+
+  it("a secret in an unpushed local commit blocks the push even when new docs are staged", async () => {
+    const wt = callerWorktree("w8");
+    writeFileSync(
+      join(wt, "leak.txt"),
+      `key ${["AKIA", "ABCDEFGHIJKLMNOP"].join("")}\n`,
+    );
+    sh("git add leak.txt && git commit -q -m leak", wt);
+    const r = await run("w8", {}, { worktree: wt });
+    expect(r.url).toBeNull();
+    expect(r.warnings.join(" ")).toContain("secret-pattern");
+    expect(sh(`git ls-remote --heads ${origin}`, dir).out).not.toContain(
+      "docs/plan-w8",
+    );
+    expect(patches).toEqual([]);
+  });
+
   it("unresolvable: warns specifically, pushes nothing, no PR", async () => {
     // wrong branch checked out in the given worktree, and the convention path is blocked
     const wt = join(dir, "other");
