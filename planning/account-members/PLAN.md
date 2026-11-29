@@ -89,7 +89,7 @@ A live check found every task and document that has an owner matches its session
 - **Slack prefix:** the runtime prefixes messages with `[Name <email>]: ` when it knows the email, else `[Name]: `. Web chat is out of scope.
 - **Updating an owner:** the existing `PATCH /sessions/{slug}` with an email, plus an "Assign to me" action on the session page.
 - **Existing work:** ACM-3.3 finishes as planned; ACM-8.6 then moves its task and document reads to the session. ACM-8.6 also removes the task-level agent ownership added by ACM-3.4, so the filing agent is no longer recorded through owner fields.
-- **Column drops are parked.** ACM-5.2 is blocked. Its later scope includes the task and document id columns, requires a fresh backfill and check first, and must keep accepting an owner email as API input.
+- **Column drops come last, ordered by dependencies.** ACM-5.2 also drops the task and document id columns and keeps accepting an owner email as API input. A dependency is satisfied at merge and the drops cannot be undone, so ACM-8.7 (HITL) first confirms ACM-8.6 is deployed, runs a fresh backfill check on prod and records the decision on unmapped owners.
 
 ### Tasks
 | Task | Repo | Title | Depends on | HITL |
@@ -100,17 +100,18 @@ A live check found every task and document that has an owner matches its session
 | ACM-8.4 | shipwright | feat: Assign to me on the admin session page | 8.1 | |
 | ACM-8.5 | shipwright | chore: rerun the session owner backfill on prod and verify | 8.1 | HITL |
 | ACM-8.6 | shipwright | refactor: read task and document owners from the session | 3.3, 8.5 | |
+| ACM-8.7 | shipwright | chore: confirm prod is ready for the owner column drops | 8.6 | HITL |
 
-Changes to existing tasks: ACM-5.2 also depends on ACM-8.1 to 8.6 and is blocked as parked. `session-documents-simplify-2.3` also depends on ACM-8.1, which stops the backfill reading the document owner column it removes.
+Changes to existing tasks: ACM-5.2 also depends on ACM-8.1 to 8.7. `session-documents-simplify-2.3` also depends on ACM-8.1, which stops the backfill reading the document owner column it removes.
 
 ### Dependency Map
 ```
 ACM-3.4 (merged) ─ ACM-8.1 ─┬─ ACM-8.4
                             └─ ACM-8.5 (HITL) ─┐
-ACM-3.3 (in progress) ─────────────────────────┴─ ACM-8.6
+ACM-3.3 (in progress) ─────────────────────────┴─ ACM-8.6 ─ ACM-8.7 (HITL) ─ ACM-5.2
 ACM-8.2 (no deps)
 session-documents-simplify-1.4 (merged) ─ ACM-8.3
-ACM-5.2 (parked): 3.3, 3.4, 8.1-8.6
+ACM-5.2: 3.3, 3.4, 8.1-8.7
 ```
 
 ### Breaking Change Safety
