@@ -119,6 +119,11 @@ model Task {
   // validated in code, kept a string so the list can grow without a migration;
   // originRef names the thing (a document id, skill or cron name, ...).
   owner          String?
+  // ACM-3.1: principal behind `owner` — AccountMember.id (ownerType "user") or
+  // Agent.id ("agent"), resolved via the platform's principal lookup. Nullable,
+  // no constraint, no cross-DB FK; the email `owner` column stays until contract.
+  ownerId        String?
+  ownerType      String? // "user" | "agent", validated in code
   planDocumentId String?
   specDocumentId String?
   originKind     String?
@@ -749,6 +754,8 @@ model Session {
   // planning files live in. The `repos` field in session responses is derived
   // from task repos and document repos.
   owner                 String?
+  ownerId               String? // ACM-3.1: principal id (see Task.ownerId)
+  ownerType             String? // "user" | "agent"
   homeRepo              String?
   // Short-lived, self-expiring planning lock: a planning pass holds it while it
   // reads and appends to the session's PLAN.md. Free when the holder is null
@@ -793,14 +800,16 @@ model PlanDocument {
   id        String @id @default(cuid())
   accountId String @default("default") // SSP-6.1: tenant scope; DEFAULT_ACCOUNT_ID in lib/default-account.ts
 
-  session String // session slug
-  kind    PlanDocumentKind
-  number  Int // specs: 1, 2, 3… within the session; plans: always 1
-  repo    String // home repo (org/repo) the file lives in
-  path    String // repo-relative path, e.g. planning/{session}/SPEC-0002.md
-  title   String? // first heading of the file, when known
-  owner   String? // email; optional by design
-  repos   String[]         @default([]) // target repos (org/repo) this document covers
+  session   String // session slug
+  kind      PlanDocumentKind
+  number    Int // specs: 1, 2, 3… within the session; plans: always 1
+  repo      String // home repo (org/repo) the file lives in
+  path      String // repo-relative path, e.g. planning/{session}/SPEC-0002.md
+  title     String? // first heading of the file, when known
+  owner     String? // email; optional by design
+  ownerId   String? // ACM-3.1: principal id (see Task.ownerId)
+  ownerType String? // "user" | "agent"
+  repos     String[]         @default([]) // target repos (org/repo) this document covers
 
   prUrl        String? // docs PR carrying the file
   state        PlanDocumentState @default(draft)

@@ -42,6 +42,7 @@ import { SystemClock } from "./clock.ts";
 import type { DocumentServiceLike } from "./document-service.ts";
 import { BadRequestError, ConflictError, ForbiddenError } from "./errors.ts";
 import type { Prisma, PrismaClient } from "./index.ts";
+import type { OwnerType } from "./owner-types.ts";
 import { closeOutTask } from "./task-close-out.ts";
 import {
   isBlankSession,
@@ -66,6 +67,9 @@ export interface SessionPlanDocumentInput {
   path: string;
   title?: string | null;
   owner?: string | null;
+  /** ACM-3.1: principal behind `owner`. */
+  ownerId?: string | null;
+  ownerType?: OwnerType | null;
   /** Target repos. */
   repos?: string[];
 }
@@ -203,6 +207,8 @@ export class SessionPlanService implements SessionPlanServiceLike {
             path: input.plan.path,
             title: input.plan.title,
             owner: input.plan.owner,
+            ownerId: input.plan.ownerId,
+            ownerType: input.plan.ownerType,
             repos: input.plan.repos,
           },
           accountId,

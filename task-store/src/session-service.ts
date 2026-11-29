@@ -42,6 +42,7 @@ import type {
   Session,
   Task,
 } from "./index.ts";
+import type { OwnerType } from "./owner-types.ts";
 import { decodeOffsetCursor, encodeOffsetCursor } from "./lib/cursor.ts";
 import {
   computeSessionRollup,
@@ -132,6 +133,9 @@ export interface SessionListItem {
   archivedBy: string | null;
   /** PLU-2.3: owner email, null until set. */
   owner: string | null;
+  /** ACM-3.1: principal behind `owner`, null until backfilled or set. */
+  ownerId: string | null;
+  ownerType: string | null;
   /** PLU-2.3: org/repo the planning files live in, null until set. */
   homeRepo: string | null;
   /** PLU-2.3: the session's planning documents (scope-filtered for agent tokens). */
@@ -167,6 +171,9 @@ export interface SessionUpdatePatch {
   archived?: boolean;
   /** PLU-2.3: owner email; null clears. */
   owner?: string | null;
+  /** ACM-3.1: principal id behind `owner`; null clears. */
+  ownerId?: string | null;
+  ownerType?: OwnerType | null;
   /** PLU-2.3: home repo (org/repo); null clears. */
   homeRepo?: string | null;
 }
@@ -745,6 +752,8 @@ export class SessionService implements SessionServiceLike {
       data.title = patch.title ?? null;
     }
     if ("owner" in patch) data.owner = patch.owner ?? null;
+    if ("ownerId" in patch) data.ownerId = patch.ownerId ?? null;
+    if ("ownerType" in patch) data.ownerType = patch.ownerType ?? null;
     if ("homeRepo" in patch) data.homeRepo = patch.homeRepo ?? null;
     if (patch.archived === true) {
       data.archivedAt = this.clock.now();

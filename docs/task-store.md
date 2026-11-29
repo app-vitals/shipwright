@@ -299,6 +299,20 @@ The same migration adds nullable, default-free columns to existing tables, so ro
 
 `originKind` comes from one registered list, `ORIGIN_KINDS` in `task-store/src/origin-kinds.ts` (`document`, `skill`, `cron`, `human`). The write validator and the `?originKind=` filter schema both read it, so any value a row can hold is a value the filter accepts, and anything else is a `400` on both. Adding a kind means adding it to that one list (the column is a plain string, so no migration). Tasks filed by a system cron write `originKind: "cron"` with `originRef` set to the cron's id (stable, unlike the display name) and no `owner`. Migration `20261118000000_backfill_system_cron_origin` backfills older `source='system-cron'` rows (`originKind='cron'`, `originRef` = the `SystemCronDefinition.id` matched on the `SC-<cronId>-` task-id prefix); other pre-PLU-2.5 rows still read `null`.
 
+### Owner principal (`ownerId` / `ownerType`)
+
+`Task`, `Session` and `PlanDocument` carry nullable `ownerId` and `ownerType` (`user` | `agent`) next to the email `owner` (ACM-3.1; additive, no constraints, the email columns stay). A `user` principal is `AccountMember.id`, an `agent` principal is `Agent.id`; the allowed types live in `task-store/src/owner-types.ts`. Write paths do not resolve emails: `POST /tasks`, `POST /tasks/bulk`, `PATCH /tasks/:id`, `POST /documents`, `PATCH /documents/:id`, `PATCH /sessions/:slug` and the `plan` object of `POST /sessions/:slug/plan` accept optional `ownerId` and `ownerType` and persist them (an unknown `ownerType` is a `400`). A session takes its principal from the first document that carries one, as with `owner`. Scanner and cron-filed tasks stay unowned until ACM-3.4.
+
+Existing rows are filled by `task backfill-owner-ids` (`scripts/backfill-owner-ids.ts`). It resolves each distinct `owner` email (case-insensitive) through the admin API's principal lookup (`GET /principals/by-email`), and writes only rows whose `ownerId` is still null, so re-runs are idempotent and never overwrite a principal set by a write path.
+
+```bash
+export DATABASE_URL_SHIPWRIGHT_TASK_STORE=... SHIPWRIGHT_API_URL=... SHIPWRIGHT_ADMIN_API_KEY=...
+task backfill-owner-ids -- --dry-run                         # per table: rows that would map, plus unmapped owners with row counts
+task backfill-owner-ids -- --overrides owners.json           # apply; unmapped rows stay null
+```
+
+The overrides file maps hand-matched emails and wins over the lookup: `{"12345+octocat@users.noreply.github.com": {"id": "<AccountMember.id>", "type": "user"}}`.
+
 ### Token management
 
 All `/tokens` endpoints are admin-only — create, list, update (relabel/rescope), and revoke (soft-delete via `revokedAt`) scoped tokens. See the OpenAPI spec for request/response shapes.

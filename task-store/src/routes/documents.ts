@@ -31,6 +31,7 @@ import type {
   RegisterDocumentInput,
 } from "../document-service.ts";
 import { BadRequestError } from "../errors.ts";
+import { optOwnerType } from "../owner-types.ts";
 import { rejectUnknownQuery } from "../lib/reject-unknown-query.ts";
 import {
   ErrorSchema,
@@ -172,6 +173,8 @@ export function createDocumentsRoutes(
       path: typeof body.path === "string" ? body.path : "",
       title: optString(body, "title"),
       owner: optString(body, "owner"),
+      ownerId: optString(body, "ownerId"),
+      ownerType: optOwnerType(body),
       prUrl: optString(body, "prUrl"),
       commitSha: optString(body, "commitSha"),
       originTaskId: optString(body, "originTaskId"),
@@ -238,6 +241,10 @@ export function createDocumentsRoutes(
     if (prUrl !== undefined) patch.prUrl = prUrl;
     const owner = optString(body, "owner");
     if (owner !== undefined) patch.owner = owner;
+    const ownerId = optString(body, "ownerId");
+    if (ownerId !== undefined) patch.ownerId = ownerId;
+    const ownerType = optOwnerType(body);
+    if (ownerType !== undefined) patch.ownerType = ownerType;
     if ("state" in body) {
       patch.state = body.state as PatchDocumentInput["state"];
     }

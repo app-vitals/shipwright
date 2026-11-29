@@ -103,6 +103,11 @@ tasks:
     cmds:
       - bun scripts/register-planning-sessions.ts {{.CLI_ARGS}}
 
+  backfill-owner-ids:
+    desc: "Backfill ownerId/ownerType on Task, Session and PlanDocument from the email owner (task backfill-owner-ids -- [--dry-run] [--overrides <file.json>]) — --dry-run writes nothing and lists unmapped owners per table with row counts; apply is idempotent and leaves unmapped rows NULL. Requires DATABASE_URL_SHIPWRIGHT_TASK_STORE + SHIPWRIGHT_API_URL + SHIPWRIGHT_ADMIN_API_KEY."
+    cmds:
+      - bun scripts/backfill-owner-ids.ts {{.CLI_ARGS}}
+
   demo:serve:
     desc: Serve demo/slides/*.html for local sizzle-reel recording → http://localhost:4321/slides/
     cmds:

@@ -73,6 +73,7 @@ import {
   SessionSchema,
   SessionSlugParamSchema,
 } from "../openapi-schemas.ts";
+import { optOwnerType } from "../owner-types.ts";
 import type {
   SessionPlanDocumentInput,
   SessionPlanServiceLike,
@@ -505,7 +506,7 @@ export function createSessionsRoutes(
       }
       patch.archived = body.archived;
     }
-    for (const field of ["owner", "homeRepo"] as const) {
+    for (const field of ["owner", "ownerId", "homeRepo"] as const) {
       if (field in body) {
         if (body[field] !== null && typeof body[field] !== "string") {
           throw new BadRequestError(`${field} must be a string or null`);
@@ -513,6 +514,8 @@ export function createSessionsRoutes(
         patch[field] = body[field] as string | null;
       }
     }
+    const ownerType = optOwnerType(body);
+    if (ownerType !== undefined) patch.ownerType = ownerType;
     const updated = await sessionService.update(
       c.req.param("slug"),
       patch,
@@ -584,6 +587,7 @@ export function createSessionsRoutes(
     const agentId = c.get("agentId");
     const body = await readJson(c);
     const plan = body.plan as SessionPlanDocumentInput;
+    optOwnerType(plan as unknown as Record<string, unknown>); // 400 on a bad ownerType
     const tasks = body.tasks as Record<string, unknown>[];
     const specs = (body.specs ?? []) as number[];
     for (const task of tasks) {
