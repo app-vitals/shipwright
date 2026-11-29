@@ -493,13 +493,13 @@ async function stageAndOpen(
       return null;
     }
   }
-  // An open PR's branch is fast-forwarded, never force-pushed.
+  // An existing remote branch (open PR or explicit --branch) is fast-forwarded, never force-pushed.
   const pushArgs = [
     "-C",
     wt,
     "push",
     "-q",
-    ...(reuseUrl ? [] : ["-f"]),
+    ...(reuseUrl || (await remoteHas(exec, wt, branch)) ? [] : ["-f"]),
     "-u",
     "origin",
     branch,
