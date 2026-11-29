@@ -524,11 +524,12 @@ const callerScopeResolver: CallerScopeResolver = async (email, isAdmin) => {
   return { kind: "scoped", accountId: null, agentIds: ["agt-a"] };
 };
 
-function makeApp(calls: Calls = {}) {
+function makeApp(calls: Calls = {}, overrides: Partial<CodingMockDeps> = {}) {
   const followed: string[] = [];
   const deps = makeMockDeps({
     callerScopeResolver,
     ...twoAccountFetchers(calls),
+    ...overrides,
   });
   // Minimal sessionFollow double so POST .../follow can succeed.
   (deps.prisma as unknown as Record<string, unknown>).sessionFollow = {
@@ -841,5 +842,95 @@ describe("SSP-6.8 — agent detail verification rollup scoped by account", () =>
     expect(calls.fetchVerificationChecks?.every((a) => a === "acct-a")).toBe(
       true,
     );
+  });
+
+  // ─── ACM-8.4: Assign to me ────────────────────────────────────────────────
+
+  it("assign to me: sets the signed-in email in the caller's account and shows the new owner", async () => {
+    const patches: { slug: string; patch: unknown; accountId?: string }[] = [];
+    let owner: string | null = null;
+    const base = twoAccountFetchers({});
+    const { app } = makeApp(
+      {},
+      {
+        fetchTaskStoreSession: async (slug, accountId) => {
+          const row = await base.fetchTaskStoreSession?.(slug, accountId);
+          return row ? { ...row, owner } : null;
+        },
+        patchTaskStoreSession: async (slug, patch, accountId) => {
+          patches.push({ slug, patch, accountId });
+          owner = patch.owner ?? null;
+          return { slug };
+        },
+      },
+    );
+    const before = await (
+      await get(app, "/admin/sessions/sess-a", A_USER)
+    ).text();
+    expect(before).toContain("/admin/sessions/sess-a/assign-to-me");
+    const res = await post(app, "/admin/sessions/sess-a/assign-to-me", A_USER);
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(
+      "/admin/sessions/sess-a?success=assigned",
+    );
+    // Email only (ACM-8.1 derives the id), pinned to the caller's account.
+    expect(patches).toEqual([
+      { slug: "sess-a", patch: { owner: A_USER }, accountId: "acct-a" },
+    ]);
+    const after = await (
+      await get(app, "/admin/sessions/sess-a", A_USER)
+    ).text();
+    expect(after).toContain(A_USER);
+  });
+
+  it("assign to me: hidden when the caller already owns the session", async () => {
+    const base = twoAccountFetchers({});
+    const { app } = makeApp(
+      {},
+      {
+        fetchTaskStoreSession: async (slug, accountId) => {
+          const row = await base.fetchTaskStoreSession?.(slug, accountId);
+          return row ? { ...row, owner: A_USER } : null;
+        },
+      },
+    );
+    const body = await (
+      await get(app, "/admin/sessions/sess-a", A_USER)
+    ).text();
+    expect(body).not.toContain("assign-to-me");
+  });
+
+  it("assign to me: a caller who cannot view the session is refused and nothing is patched", async () => {
+    const calls: Calls = {};
+    const { app } = makeApp(calls);
+    const res = await post(app, "/admin/sessions/sess-b/assign-to-me", A_USER);
+    expect(res.status).toBe(404);
+    const widened = await post(
+      app,
+      "/admin/sessions/sess-b/assign-to-me?accountId=acct-b",
+      A_USER,
+    );
+    expect(widened.status).toBe(404);
+    expect(calls["patchTaskStoreSession:sess-b"]).toBeUndefined();
+  });
+
+  it("assign to me: a task-store failure shows an error and changes nothing", async () => {
+    const { app } = makeApp(
+      {},
+      {
+        patchTaskStoreSession: async () => {
+          throw new Error("task-store down");
+        },
+      },
+    );
+    const res = await post(app, "/admin/sessions/sess-a/assign-to-me", A_USER);
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(
+      "/admin/sessions/sess-a?error=assign_failed",
+    );
+    const page = await (
+      await get(app, "/admin/sessions/sess-a?error=assign_failed", A_USER)
+    ).text();
+    expect(page).toContain("Failed to assign the session to you");
   });
 });
