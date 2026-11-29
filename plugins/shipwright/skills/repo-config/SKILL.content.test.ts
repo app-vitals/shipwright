@@ -65,7 +65,7 @@ describe("SKILL.md — existing 2-stage pairing table stays intact", () => {
     expect(content).toContain(
       "| Workflow task | Paired branch-protection task |",
     );
-    expect(content).toContain("Create / update `test.yml` with required jobs");
+    expect(content).toContain("Create / update `test.yml` with test jobs");
     expect(content).toContain("Add canary workflow");
     expect(content).toContain("Add deploy workflow");
   });
@@ -201,5 +201,53 @@ describe("repo-config — CI publishes shipwright-coverage lifecycle step", () =
 
   it("references coverage-output.md for the contract", () => {
     expect(getSection()).toContain("references/coverage-output.md");
+  });
+});
+
+describe("repo-config — one required check named CI", () => {
+  it("recommends a single required check named `CI`", () => {
+    expect(content).toMatch(/Required status checks\*\* — a single check named `CI`/);
+    expect(content).toContain("One required check: `CI`");
+    expect(content).toMatch(/Later test jobs join `CI`/);
+  });
+
+  it("lets other checks stay separate only if they report on every PR", () => {
+    expect(content).toMatch(/secret scanning/);
+    expect(content).toMatch(/report on every PR/);
+  });
+
+  it("states the safe-skip rules", () => {
+    expect(content).toMatch(/no workflow-level path filter/);
+    expect(content).toMatch(/change-detection job/);
+    expect(content).toMatch(/job-level `if:`/);
+    expect(content).toMatch(/`CI` job uses `if: always\(\)`/);
+    expect(content).toMatch(/failed or was cancelled/);
+    expect(content).toMatch(/Only intentional skips pass/);
+    expect(content).toMatch(/Require `CI`, not the optional jobs/);
+  });
+
+  it("includes a YAML example with a CI job that always runs and needs the other jobs", () => {
+    expect(content).toMatch(/\n {2}CI:\n {4}needs: \[changes, test, coverage\]\n {4}if: always\(\)/);
+  });
+
+  it("warns never to require a workflow that may not start", () => {
+    expect(content).toMatch(/Never require a workflow that may not start/);
+    expect(content).toMatch(/stays pending/);
+  });
+
+  it("prefers running all tests and warns about path rules skipping affected tests", () => {
+    expect(content).toMatch(/Prefer running all tests/);
+    expect(content).toMatch(/shared code, dependencies, build settings/);
+  });
+
+  it("warns admin-merge automation to wait for the whole workflow run", () => {
+    expect(content).toMatch(/--admin/);
+    expect(content).toMatch(/wait for the whole workflow run/);
+    expect(content).toContain("scripts/platform-bump-gate.sh");
+  });
+
+  it("keeps advice against conversation resolution and up-to-date branches", () => {
+    expect(content).toMatch(/Require conversation resolution before merging\*\* — \*\*no/);
+    expect(content).toMatch(/Require branches to be up to date before merging\*\* — \*\*no/);
   });
 });

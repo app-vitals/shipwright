@@ -101,8 +101,9 @@ integration and smoke. A figure that covers only the unit layer understates
 what the tests exercise, and one that silently drops a layer is not
 comparable across commits.
 
-- **Splitting CI must not shrink the measured set.** Moving layers into
-  separate jobs is fine, but each layer's report still has to reach the
+- **Splitting CI must not shrink the measured set.** The default is one
+  test job, but moving layers into
+  separate jobs is fine (those jobs join the single `CI` check), but each layer's report still has to reach the
   artifact. A job split that uploads only one layer's report is a coverage
   regression.
 - **One artifact, many files.** Per-layer lcov files (for example
@@ -114,9 +115,9 @@ comparable across commits.
   several layers counts once. Summing would double-count lines exercised by
   more than one layer and inflate the total.
 
-### Example: per-layer jobs, one aggregate upload
+### Example: split jobs, one aggregate upload
 
-Each layer writes lcov into its own directory and uploads it as an
+When CI is split into several jobs, each layer writes lcov into its own directory and uploads it as an
 intermediate artifact (any name other than `shipwright-coverage`). A single
 aggregate job downloads them all and uploads the one `shipwright-coverage`
 artifact.

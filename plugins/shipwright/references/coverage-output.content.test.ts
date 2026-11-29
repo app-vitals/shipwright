@@ -139,7 +139,7 @@ describe("coverage-output.md — all-layer coverage", () => {
   });
 
   it("includes a per-layer example with one aggregate upload", () => {
-    expect(content).toContain("per-layer jobs, one aggregate upload");
+    expect(content).toContain("split jobs, one aggregate upload");
     expect(content).toContain("coverage/unit/lcov.info");
     expect(content).toContain("needs: [unit, integration, smoke]");
     const uploads = content.match(/name: shipwright-coverage/g) ?? [];

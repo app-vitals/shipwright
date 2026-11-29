@@ -42,80 +42,70 @@ describe("SKILL.md — frontmatter", () => {
   });
 });
 
-describe("SKILL.md — Step 6: default CI shape is one job per layer", () => {
-  it("states the default shape is one job per layer, not per workspace", () => {
-    const hasOneJobPerLayer =
-      content.includes("one job per layer") ||
-      content.includes("one job per layer, not one job per workspace") ||
-      (content.includes("job per layer") && content.includes("job per workspace"));
-    expect(hasOneJobPerLayer).toBe(true);
+describe("SKILL.md — Step 6: default CI shape is one test job", () => {
+  let step6: string;
+  beforeAll(() => {
+    const a = content.indexOf("### Step 6");
+    const b = content.indexOf("### Step 7");
+    expect(a).toBeGreaterThan(-1);
+    expect(b).toBeGreaterThan(a);
+    step6 = content.slice(a, b);
   });
 
-  it("names the default layer jobs (unit-all, integration-all, smoke-all)", () => {
-    const hasLayerJobNames =
-      content.includes("unit-all") &&
-      content.includes("integration-all") &&
-      content.includes("smoke-all");
-    expect(hasLayerJobNames).toBe(true);
+  it("defaults to one test job for unit, integration and smoke", () => {
+    expect(step6).toMatch(/ONE test job/);
+    expect(step6).toMatch(/unit, integration and smoke/);
   });
 
-  it("frames per-workspace matrix sharding as an explicit override, not the default", () => {
-    const hasOverrideLanguage =
-      /override/i.test(content) &&
-      (content.includes("per-workspace") || content.includes("per workspace"));
-    expect(hasOverrideLanguage).toBe(true);
-  });
-});
-
-describe("SKILL.md — Step 6: threshold conditions for per-workspace sharding", () => {
-  it("condition (a): combined layer suite can't hit its speed budget in one job", () => {
-    const hasBudgetCondition =
-      /speed budget/i.test(content) &&
-      (content.includes("can't hit") ||
-        content.includes("cannot hit") ||
-        content.includes("can't meet") ||
-        content.includes("cannot meet") ||
-        content.includes("in one job"));
-    expect(hasBudgetCondition).toBe(true);
+  it("no longer defaults to one job per layer", () => {
+    expect(step6).not.toContain("unit-all");
+    expect(step6).not.toContain("integration-all");
+    expect(step6).not.toContain("smoke-all");
+    expect(step6).not.toMatch(/default CI shape is \*\*one job per layer/);
   });
 
-  it("condition (b): a specific workspace has documented flake/slowness history worth isolating", () => {
-    const hasFlakeCondition =
-      /flak(e|y|iness)/i.test(content) &&
-      /slow(ness)?/i.test(content) &&
-      (content.includes("isolat") || content.includes("history"));
-    expect(hasFlakeCondition).toBe(true);
+  it("keeps the 15-minute budget and the over-50%-twice per-layer measurement, as investigation only", () => {
+    expect(step6).toContain("15-minute budget");
+    expect(step6).toMatch(/over 50%[^.]*twice/);
+    expect(step6).toMatch(/does not by itself justify a split/);
   });
 
-  it("condition (c): projected wall-clock savings exceed roughly 2x the added fixed per-job overhead", () => {
-    const hasOverheadCondition =
-      (content.includes("2x") || content.includes("2×") || content.includes("twice")) &&
-      /overhead/i.test(content) &&
-      (content.includes("wall-clock") || content.includes("wall clock") || content.includes("wall time"));
-    expect(hasOverheadCondition).toBe(true);
+  it("splits only when over budget and measurements show meaningful savings, keeping the 2x overhead test", () => {
+    expect(step6).toMatch(/too long against the 15-minute budget/);
+    expect(step6).toMatch(/measurements show the split saves/);
+    expect(step6).toMatch(/2x/);
+    expect(step6).toMatch(/overhead/i);
+    expect(step6).toMatch(/checkout\+setup\+install/);
+    expect(step6).toMatch(/container init/i);
   });
 
-  it("mentions checkout+setup+install and container init as sources of fixed per-job overhead", () => {
-    const hasOverheadSources =
-      content.includes("checkout") &&
-      content.includes("setup") &&
-      content.includes("install") &&
-      /container init/i.test(content);
-    expect(hasOverheadSources).toBe(true);
+  it("does not treat flake/slowness history as a reason to split on its own", () => {
+    expect(step6).toMatch(/not a reason to split on their own/);
+    expect(step6).toMatch(/fix those tests first/);
+    expect(step6).not.toMatch(/Documented flake\/slowness history/);
+  });
+
+  it("split jobs follow safe-skip rules and the all-layer coverage contract; existing splits need not merge", () => {
+    expect(step6).toMatch(/safe-skip rules/);
+    expect(step6).toContain("references/coverage-output.md");
+    expect(step6).toMatch(/already have separate jobs need not merge/);
   });
 });
 
-describe("SKILL.md — Step 6 subsection placement", () => {
-  it("has a subsection heading for per-workspace matrix sharding near Step 6", () => {
-    const step6Idx = content.indexOf("### Step 6");
-    const step7Idx = content.indexOf("### Step 7");
-    expect(step6Idx).toBeGreaterThan(-1);
-    expect(step7Idx).toBeGreaterThan(step6Idx);
-    const step6Section = content.slice(step6Idx, step7Idx);
-    const hasSubsection =
-      /per-workspace matrix sharding/i.test(step6Section) &&
-      /override/i.test(step6Section);
-    expect(hasSubsection).toBe(true);
+describe("SKILL.md — Step 10: branch protection", () => {
+  let step10: string;
+  beforeAll(() => {
+    const a = content.indexOf("### Step 10");
+    const b = content.indexOf("### Step 11");
+    step10 = content.slice(a, b);
+  });
+
+  it("points required status checks at the single `CI` check", () => {
+    expect(step10).toContain("the single `CI` check");
+  });
+
+  it("does not list conversation resolution", () => {
+    expect(step10).not.toMatch(/conversation resolution/i);
   });
 });
 
