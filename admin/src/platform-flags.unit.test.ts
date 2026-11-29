@@ -19,7 +19,6 @@ import {
 } from "@app-vitals/agent-admin/platform-doc-route";
 import { parsePodServiceAccountConfig } from "@app-vitals/agent-admin/pod-service-account-config";
 import { parseRepoAccessConfig } from "@app-vitals/agent-admin/repo-access-config";
-import { parseTranscriptConfig } from "@app-vitals/agent-admin/transcript-config";
 
 const FLAGS: ReadonlyArray<{
   feature: string;
@@ -40,11 +39,6 @@ const FLAGS: ReadonlyArray<{
     feature: "platform doc",
     env: DOC_ENABLED_ENV,
     enabled: (env) => isPlatformDocEnabled(env),
-  },
-  {
-    feature: "cron-run transcripts",
-    env: "SHIPWRIGHT_TRANSCRIPT_API_ENABLED",
-    enabled: (env) => parseTranscriptConfig(env).enabled,
   },
   {
     feature: "cron run-now",

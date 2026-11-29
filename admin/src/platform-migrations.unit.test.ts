@@ -139,11 +139,15 @@ function hashOf(name: string): string {
  * primary key from role to a surrogate id, allowing rows per-account (DROP
  * pkey, id backfill 'ghe_' || role, SET NOT NULL, FK on accountId); existing
  * rows keep deterministic ids, no data loss.
+ * 20261129000000 (app-vitals/agent#342) drops AgentCronRunTranscript and the
+ * AgentTranscriptRead audit table with the cron-run transcript API; deleting
+ * the stored transcripts was approved, and agents keep their local transcripts.
  */
 const REVIEWED_REMOVALS = new Set([
   "20261030000000_drop_agent_type_name",
   "20261030100000_set_agent_specialty_default_specialist",
   "20261116000000_github_enterprise_app_account_id",
+  "20261129000000_drop_cron_run_transcripts",
 ]);
 
 const shipped = readdirSync(MIGRATIONS_DIR)
