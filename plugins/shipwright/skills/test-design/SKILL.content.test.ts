@@ -236,6 +236,34 @@ describe("SKILL.md — Step 7 all-layer coverage", () => {
   });
 });
 
+describe("SKILL.md — Step 7 rising coverage minimum", () => {
+  const step7 = () =>
+    content.slice(content.indexOf("### Step 7"), content.indexOf("### Step 8"));
+
+  it("sets the line floor at 90%, not 80%", () => {
+    expect(step7()).toContain("≥90% line");
+    expect(step7()).not.toMatch(/≥80% line/);
+  });
+
+  it("describes a rising minimum checked inside CI on complete results", () => {
+    expect(step7()).toContain("rising minimum, checked inside `CI`");
+    expect(step7()).toContain("`coverage-check` job");
+    expect(step7()).toContain("Never compare partial coverage");
+    expect(step7()).toContain("missing or failed report fails the check");
+  });
+});
+
+describe("test-system.md.tmpl — line target", () => {
+  it("uses the 90% line target", () => {
+    const tmpl = readFileSync(
+      join(import.meta.dir, "..", "..", "assets", "templates", "test-system.md.tmpl"),
+      "utf8",
+    );
+    expect(tmpl).toContain("≥90% line");
+    expect(tmpl).not.toContain("≥80% line");
+  });
+});
+
 describe("test-system.md.tmpl — branch protection", () => {
   const tmpl = readFileSync(
     join(import.meta.dir, "..", "..", "assets", "templates", "test-system.md.tmpl"),

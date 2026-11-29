@@ -1,26 +1,9 @@
 /**
- * repo-config content tests — coverage-check 3-stage branch-protection
- * pairing lifecycle (RAT-1.1).
+ * repo-config content tests — rising coverage minimum checked inside `CI`.
  *
- * The existing "pairing rule" section documents a 2-stage pattern (CI job
- * lands -> dependent task enables it as required) for general workflow
- * tasks (test.yml, canary, deploy). The coverage-required-check needs a
- * third stage because raising the floor straight to a hard 90% gate would
- * instantly break every repo currently below it:
- *
- *   1. coverage CI job lands
- *   2. "coverage must not decrease" required check enabled immediately
- *      (paired task, same mechanism as the existing 2-stage pattern)
- *   3. hard >=90% required check, auto-emitted by test-roadmap once it
- *      confirms coverage_gate.line_coverage_pct >= 90 on a re-run
- *
- * A repo already >=90% at onboarding time skips stage 2 entirely and goes
- * straight to stage 3 — no wasted never-decrease-only intermediate stage.
- *
- * These tests assert the new section exists alongside (not replacing) the
- * original 2-stage table, and that its prose covers the 3-stage sequence,
- * the never-decrease-immediately concept, test-roadmap's auto-promotion
- * role, and the >=90%-skip-straight-to-hard-gate onboarding rule.
+ * The coverage check is not a branch-protection settings task: it runs in the
+ * single test job (or a `coverage-check` job that `CI` needs) on complete
+ * all-layer results, starts at current coverage and rises to 90%.
  */
 import { beforeAll, describe, expect, it } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";
@@ -78,18 +61,26 @@ describe("SKILL.md — existing 2-stage pairing table stays intact", () => {
   });
 });
 
-describe("SKILL.md — coverage-check 3-stage lifecycle section", () => {
-  it("has a new section header for the coverage-check pairing lifecycle", () => {
-    expect(content).toMatch(/## Coverage-check pairing \(3-stage lifecycle\)/);
+const COVERAGE_HEADING = "## Coverage minimum (rising, checked inside `CI`)";
+
+describe("SKILL.md — rising coverage minimum section", () => {
+  const getSection = () => {
+    const idx = content.indexOf(COVERAGE_HEADING);
+    const end = content.indexOf("## The closing checklist (Phase 5", idx);
+    return content.slice(idx, end);
+  };
+
+  it("replaces the three-stage lifecycle", () => {
+    expect(content).not.toMatch(/3-stage lifecycle/);
+    expect(content).not.toMatch(/never-decrease (stage|check|required)/i);
+    expect(content).not.toMatch(/stage-3|stage 3/i);
   });
 
-  it("places the new section after the existing pairing rule and before the closing checklist", () => {
+  it("places the section after the pairing rule and before the closing checklist", () => {
     const pairingIdx = content.indexOf(
       "## The pairing rule (Phase 4 — test-roadmap)",
     );
-    const coverageIdx = content.indexOf(
-      "## Coverage-check pairing (3-stage lifecycle)",
-    );
+    const coverageIdx = content.indexOf(COVERAGE_HEADING);
     const closingIdx = content.indexOf(
       "## The closing checklist (Phase 5 — test-fix)",
     );
@@ -98,111 +89,46 @@ describe("SKILL.md — coverage-check 3-stage lifecycle section", () => {
     expect(closingIdx).toBeGreaterThan(coverageIdx);
   });
 
-  it("frames the section as an extension of, not a replacement for, the general 2-stage pattern", () => {
-    const idx = content.indexOf(
-      "## Coverage-check pairing (3-stage lifecycle)",
-    );
-    const section = content.slice(idx, idx + 2500);
-    expect(section).toMatch(/extends?/i);
-    expect(section).toMatch(/2-stage/);
-  });
-
-  it("documents all three stages: job lands, never-decrease required, hard-90%-required", () => {
-    const idx = content.indexOf(
-      "## Coverage-check pairing (3-stage lifecycle)",
-    );
-    const section = content.slice(idx, idx + 2500);
-    expect(section).toMatch(/coverage CI job lands/i);
-    expect(section).toMatch(/never-decrease/i);
-    expect(section).toMatch(
-      /hard-90%-required|hard.*90%.*required|hard ≥?>=?\s*90%/i,
-    );
-  });
-
-  it("states the never-decrease check is required immediately, mirroring the existing pairing pattern", () => {
-    const idx = content.indexOf(
-      "## Coverage-check pairing (3-stage lifecycle)",
-    );
-    const section = content.slice(idx, idx + 2500);
-    expect(section).toMatch(/immediately/i);
-  });
-
-  it("names test-roadmap as the component that auto-emits the promotion task on gap closure", () => {
-    const idx = content.indexOf(
-      "## Coverage-check pairing (3-stage lifecycle)",
-    );
-    const section = content.slice(idx, idx + 2500);
-    expect(section).toContain("test-roadmap");
-    expect(section).toMatch(/auto(?:matic(?:ally)?|-emit|matically emits?)/i);
-  });
-
-  it("references the coverage_gate.line_coverage_pct >= 90 detection condition", () => {
-    const idx = content.indexOf(
-      "## Coverage-check pairing (3-stage lifecycle)",
-    );
-    const section = content.slice(idx, idx + 2500);
-    expect(section).toContain("line_coverage_pct");
-    expect(section).toMatch(/>=\s*90|≥\s*90/);
-  });
-
-  it("documents that a null (not reporting) line_coverage_pct never promotes", () => {
-    const idx = content.indexOf(
-      "## Coverage-check pairing (3-stage lifecycle)",
-    );
-    const section = content.slice(idx, idx + 2500);
-    expect(section).toMatch(/`null`[^|]*not reporting[^|]*never counts/);
-  });
-
-  it("states promotion happens without manual intervention", () => {
-    const idx = content.indexOf(
-      "## Coverage-check pairing (3-stage lifecycle)",
-    );
-    const section = content.slice(idx, idx + 2500);
-    expect(section).toMatch(
-      /no manual (step|intervention)|without manual intervention/i,
-    );
-  });
-
-  it("documents the >=90%-at-onboarding skip rule directly to the hard gate", () => {
-    const idx = content.indexOf(
-      "## Coverage-check pairing (3-stage lifecycle)",
-    );
-    const section = content.slice(idx, idx + 2500);
-    const mentionsSkip = /skip/i.test(section);
-    const mentionsOnboarding = /onboard/i.test(section);
-    const mentionsDirectlyToHardGate =
-      /directly|straight/i.test(section) &&
-      /hard gate|hard.*90%/i.test(section);
-    expect(mentionsSkip).toBe(true);
-    expect(mentionsOnboarding).toBe(true);
-    expect(mentionsDirectlyToHardGate).toBe(true);
-  });
-
-  it("clarifies the never-decrease stage is unnecessary when already at or above 90%", () => {
-    const idx = content.indexOf(
-      "## Coverage-check pairing (3-stage lifecycle)",
-    );
-    const section = content.slice(idx, idx + 2500);
-    expect(section).toMatch(/unnecessar(?:y|ily)/i);
-  });
-});
-
-describe("repo-config — CI publishes shipwright-coverage lifecycle step", () => {
-  const getSection = () =>
-    content.slice(
-      content.indexOf("## Coverage-check pairing (3-stage lifecycle)"),
-    );
-
-  it("lists publishing the artifact as the first lifecycle step, before stage 1", () => {
+  it("orders publishing coverage before adding tests up to 90%", () => {
     const section = getSection();
-    const publish = section.indexOf("| 0. CI publishes `shipwright-coverage`");
-    const neverDecrease = section.indexOf("| 1. Coverage CI job lands");
-    expect(publish).toBeGreaterThan(-1);
-    expect(publish).toBeLessThan(neverDecrease);
+    expect(section).toMatch(/Publish coverage first/);
+    expect(section).toContain("shipwright-coverage");
+    expect(section).toContain("references/coverage-output.md");
+    expect(section).toContain("**90%**");
   });
 
-  it("references coverage-output.md for the contract", () => {
-    expect(getSection()).toContain("references/coverage-output.md");
+  it("defines the rising minimum: start at current, fail below, raise until 90%", () => {
+    const section = getSection();
+    expect(section).toMatch(/starts at the repo's current line coverage/);
+    expect(section).toMatch(/fails below it/);
+    expect(section).toMatch(/raises the minimum/);
+  });
+
+  it("checks it in the single test job or a coverage-check job that CI needs", () => {
+    const section = getSection();
+    expect(section).toMatch(/One test job/i);
+    expect(section).toContain("`coverage-check` job");
+    expect(section).toMatch(/`CI` lists it in `needs`/);
+  });
+
+  it("measures all layers, lcov combined by (file, line), with coverage.json exclusions", () => {
+    const section = getSection();
+    expect(section).toMatch(/every layer/);
+    expect(section).toMatch(/`\(file, line\)` rather than summed/);
+    expect(section).toContain(".shipwright/coverage.json");
+  });
+
+  it("never compares partial coverage and fails on a missing or failed report", () => {
+    const section = getSection();
+    expect(section).toMatch(/default branch, always run every coverage layer/);
+    expect(section).toMatch(/publish a complete report/);
+    expect(section).toMatch(/skip all layers and the check together/);
+    expect(section).toMatch(/Never compare partial coverage/);
+    expect(section).toMatch(/missing or failed report fails the check/);
+  });
+
+  it("emits no settings, never-decrease or promotion task", () => {
+    expect(getSection()).toMatch(/no settings task/);
   });
 });
 
@@ -266,9 +192,7 @@ describe("SKILL.md — pairing rule files the settings task as hitl", () => {
   let section: string;
   beforeAll(() => {
     const idx = content.indexOf("## The pairing rule (Phase 4 — test-roadmap)");
-    const end = content.indexOf(
-      "## Coverage-check pairing (3-stage lifecycle)",
-    );
+    const end = content.indexOf(COVERAGE_HEADING);
     section = content.slice(idx, end);
   });
 

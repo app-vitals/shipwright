@@ -12,11 +12,13 @@ consumes what CI uploads. Skills reference this file instead of restating it.
    (below). The format is detected from file content, not file name, so any
    file name works, except the `shipwright-coverage.json` escape hatch.
 3. **Runs on the default branch:** the CI workflow that uploads the artifact
-   must run on pushes to the default branch. The reader only considers
+   must run on pushes to the default branch, and every default-branch run must
+   run every coverage layer and publish a complete report. The reader only considers
    artifacts produced on the default branch, so a workflow that runs only on
    pull requests reports nothing and the repo shows as not reporting.
-4. **Always upload:** upload even when tests fail (`if: always()`), and warn
-   rather than fail when no report exists.
+4. **Always upload:** upload even when tests fail (`if: always()`). The upload
+   step itself only warns when no report exists, but the rising-minimum check
+   (below) fails when the report is missing or a layer's job failed.
 
 ## Accepted formats
 
@@ -70,6 +72,7 @@ jobs:
           name: shipwright-coverage
           path: coverage/lcov.info
           if-no-files-found: warn
+      # then check the rising minimum on the report; fail if it is missing
 ```
 
 Replace `path` with the report path from the recipe table.
@@ -165,7 +168,7 @@ jobs:
           path: coverage/smoke
           if-no-files-found: warn
 
-  coverage:
+  coverage-check:   # `CI` lists this job in `needs`
     needs: [unit, integration, smoke]
     if: always()
     runs-on: ubuntu-latest
@@ -179,7 +182,25 @@ jobs:
           name: shipwright-coverage
           path: coverage/**/lcov.info
           if-no-files-found: warn
+      # then merge the lcov files by (file, line), apply .shipwright/coverage.json
+      # exclusions, and fail if a report is missing or the line figure is below
+      # the rising minimum
 ```
+
+## Rising minimum check
+
+CI enforces a rising line-coverage minimum (start at current coverage, fail
+below it, raised by tasks that add coverage until it reaches 90%) inside the
+required `CI` check: in the single test job, or in a `coverage-check` job that
+`CI` needs when jobs are split. The check reads the combined all-layer report
+(lcov merged by `(file, line)`, same `.shipwright/coverage.json` exclusions as
+the published figure).
+
+- Default-branch runs always run every coverage layer and publish a complete report.
+- A PR runs every coverage layer, or skips all layers and the check together
+  for a change that clearly cannot affect them. Partial coverage is never
+  compared with the full minimum.
+- A missing or failed report fails the check.
 
 ## Path exclusions (`.shipwright/coverage.json`)
 

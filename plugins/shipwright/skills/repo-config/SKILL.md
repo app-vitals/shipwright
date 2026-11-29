@@ -73,7 +73,7 @@ jobs:
     if: always() && needs.changes.outputs.run_tests == 'true'
     runs-on: ubuntu-latest
     steps:
-      - run: echo "publish shipwright-coverage"
+      - run: echo "publish shipwright-coverage, then check the rising minimum on the combined all-layer report; a missing or failed report fails this job"
 
   CI:
     needs: [changes, test, coverage]
@@ -158,31 +158,27 @@ Pattern:
 
 Why `hitl: true` and not blocked: a blocked review task is unblocked into the agent queue, where an agent that may lack permission to read or change branch protection would pick it up. A human-only task is never handed to an agent. Land the workflow first, confirm green on main, then the human enables protection, which avoids the chicken-and-egg block.
 
-## Coverage-check pairing (3-stage lifecycle)
+## Coverage minimum (rising, checked inside `CI`)
 
-The coverage-required-check is a specific instance of the pairing rule above, extending the
-general 2-stage pattern (job lands → dependent task enables it as required) to a 3-stage
-lifecycle. The general 2-stage table still governs `test.yml`/canary/deploy workflow tasks
-unchanged — this section adds a third stage for the coverage gate only, because jumping
-straight from "no coverage check" to "hard ≥90% required check" would instantly break every
-repo currently below that floor. `test-roadmap` (Phase 4) is the component that detects gap
-closure and auto-emits the stage-3 promotion task, mirroring the same role it plays applying
-the pairing rule above.
+The coverage check is not a separate branch-protection setting. It runs as a job that `CI` already needs, so it is enforced by the one required `CI` check and emits no settings task, no never-decrease task and no promotion task.
 
-Stages:
+**Order.** Publish coverage first (the `shipwright-coverage` artifact, per `plugins/shipwright/references/coverage-output.md`), then add tests until line coverage reaches the **90%** target. The check below is added once a complete report exists.
 
-| Stage | Trigger | What happens |
-|---|---|---|
-| 0. CI publishes `shipwright-coverage` | The coverage CI job is written | The job uploads the coverage artifact per `plugins/shipwright/references/coverage-output.md`, so Shipwright can read it. This precedes "coverage must not decrease" — the check has nothing to compare without it |
-| 1. Coverage CI job lands | `test.yml` gains a coverage-computing job | No required check yet — signal only |
-| 2. Never-decrease required (immediately) | Paired task, same mechanism as the pairing rule above | Branch protection requires a "coverage must not decrease" status check as soon as the coverage CI job lands — `depends_on` the job-lands task, enabled immediately, not deferred |
-| 3. Hard ≥90% required (auto-emitted) | `test-roadmap` re-run detects `coverage_gate.line_coverage_pct >= 90` (a `null` — not reporting — never counts) | `test-roadmap` automatically emits a repo-config task promoting the required check from never-decrease to a hard ≥90% gate — no manual step |
+**Rising minimum.** The minimum starts at the repo's current line coverage and the check fails below it. Any task that adds coverage raises the minimum to the new figure in the same PR, until it reaches 90%. The minimum then stays at 90%. Store it in a file in the repo (for example `.shipwright/coverage-minimum`) so raising it is a normal reviewed change.
 
-**Onboarding skip rule:** a repo already at ≥90% line coverage at onboarding time skips
-stage 2 entirely and goes straight to stage 3 — the hard ≥90% gate. Passing through the
-never-decrease stage first would be unnecessary when the repo already clears the target
-floor; only repos onboarding below 90% need the never-decrease stage as an interim gate
-while their roadmap closes the gap.
+**Where it is checked.** Check it where all layer reports come together:
+
+- **One test job (the default):** in that job, after the layers have run.
+- **Split jobs:** in a `coverage-check` job that downloads every layer's report. It runs on PRs and on the default branch, and `CI` lists it in `needs`.
+
+**What it measures.** Follow `plugins/shipwright/references/coverage-output.md`: every layer, lcov reports combined by `(file, line)` rather than summed, and the same `.shipwright/coverage.json` exclusions as the published figure.
+
+**Never compare partial coverage.**
+
+- On the default branch, always run every coverage layer and publish a complete report.
+- On a PR, either run every coverage layer, or skip all layers and the check together for a change that clearly cannot affect them (the change-detection job decides, and `CI` treats that skip as intentional).
+- Never compare partial coverage with the full minimum.
+- A missing or failed report fails the check.
 
 ## The closing checklist (Phase 5 — test-fix)
 
