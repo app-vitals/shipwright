@@ -2,66 +2,109 @@ import { beforeAll, describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-const AGENT_DIR = import.meta.dir;
-const LEARNING_DREAMER_PATH = join(AGENT_DIR, "learning-dreamer.md");
+const LEARNING_DREAMER_PATH = join(import.meta.dir, "learning-dreamer.md");
 
-let dreamerContent: string;
-let miningTableSection: string;
-let reviewModeSection: string;
+let content: string;
+let normalized: string;
+let miningTable: string;
+let routingSection: string;
+let outputSection: string;
 
-// Helper: extract a section of the file between two headings
-function extractSection(content: string, startHeading: string, endHeading: string): string {
-  const startIdx = content.indexOf(startHeading);
-  const endIdx = content.indexOf(endHeading, startIdx + startHeading.length);
+function extractSection(text: string, startHeading: string, endHeading: string): string {
+  const startIdx = text.indexOf(startHeading);
+  const endIdx = text.indexOf(endHeading, startIdx + startHeading.length);
   if (startIdx === -1 || endIdx === -1 || startIdx >= endIdx) return "";
-  return content.slice(startIdx, endIdx);
-}
-
-// Helper: extract lines mentioning person/agent from the mining table
-function personAgentRowText(section: string): string {
-  return section
-    .split("\n")
-    .filter((line) => /person|agent/i.test(line))
-    .join("\n");
+  return text.slice(startIdx, endIdx);
 }
 
 beforeAll(() => {
-  dreamerContent = readFileSync(LEARNING_DREAMER_PATH, "utf-8");
-  miningTableSection = extractSection(dreamerContent, "## What to mine for", "## The gate");
-  reviewModeSection = extractSection(dreamerContent, "### Review mode", "### Apply mode");
+  content = readFileSync(LEARNING_DREAMER_PATH, "utf-8");
+  normalized = content.replace(/\s+/g, " ");
+  miningTable = extractSection(content, "## What to mine for", "## The gate");
+  routingSection = extractSection(content, "## Routing", "## Output");
+  outputSection = extractSection(content, "## Output", "## Flushing the Harness TODO queue");
 });
 
-describe("learning-dreamer.md — mining table", () => {
-  it("has a mining table with a person/agent row", () => {
-    expect(miningTableSection).not.toBe("");
-    expect(personAgentRowText(miningTableSection)).not.toBe("");
+describe("learning-dreamer.md — model and retired surfaces", () => {
+  it("uses model: opus", () => {
+    expect(content).toMatch(/^model: opus$/m);
+    expect(content).not.toMatch(/^model: haiku$/m);
   });
 
-  it("person/agent mining row does not mention CLAUDE.md", () => {
-    expect(personAgentRowText(miningTableSection).toLowerCase()).not.toContain("claude.md");
+  it("no longer mentions the review file, apply/review flags, or memory routing", () => {
+    expect(content).not.toContain("LEARNINGS-REVIEW.md");
+    expect(content).not.toContain("LEARNINGS-APPLIED.md");
+    expect(content).not.toContain("LEARNINGS.md");
+    expect(content).not.toContain("--review");
+    expect(content).not.toContain("--apply");
+    expect(content).not.toContain("## Memory");
+    expect(content).not.toContain("type: user");
   });
 
-  it("person/agent mining row references the memory system or workspace/LEARNINGS.md", () => {
-    const rowText = personAgentRowText(miningTableSection);
-    const hasMemoryReference = rowText.includes("memory") || rowText.includes("LEARNINGS.md");
-    expect(hasMemoryReference).toBe(true);
+  it("mining table has no person/agent row", () => {
+    expect(miningTable).not.toBe("");
+    expect(miningTable).not.toMatch(/specific person/i);
   });
 });
 
-describe("learning-dreamer.md — LEARNINGS-REVIEW.md example template", () => {
-  it("contains a Memory section in the example LEARNINGS-REVIEW.md template", () => {
-    expect(reviewModeSection).toContain("## Memory");
+describe("learning-dreamer.md — routing contract", () => {
+  it("states the destination order: skill/plugin, repo CLAUDE.md, repo docs, local last", () => {
+    const iSkill = routingSection.indexOf("skill or plugin");
+    const iClaude = routingSection.indexOf("repo `CLAUDE.md`");
+    const iDocs = routingSection.indexOf("repo `docs/*.md`");
+    const iLocal = routingSection.indexOf("Truly local");
+    expect(iSkill).toBeGreaterThan(-1);
+    expect(iClaude).toBeGreaterThan(iSkill);
+    expect(iDocs).toBeGreaterThan(iClaude);
+    expect(iLocal).toBeGreaterThan(iDocs);
   });
 
-  it("Memory section example includes citation format 'Seen in'", () => {
-    const memorySection = extractSection(reviewModeSection, "## Memory", "## Harness");
-    expect(memorySection).toContain("Seen in");
+  it("requires justifying rejection of a/b/c before choosing local", () => {
+    expect(normalize(routingSection)).toContain("why each of a, b and c was rejected");
+    expect(outputSection).toContain("local_justification");
   });
 
-  it("Memory section appears alongside Add, Edit, Remove sections", () => {
-    expect(reviewModeSection).toContain("## Add");
-    expect(reviewModeSection).toContain("## Edit");
-    expect(reviewModeSection).toContain("## Remove");
-    expect(reviewModeSection).toContain("## Memory");
+  it("sets a higher evidence bar for plugin/skill than repo CLAUDE.md/docs", () => {
+    expect(routingSection).toContain("≥4 sessions across ≥2 distinct days");
+    expect(routingSection).toContain("≥2–3 sessions");
+  });
+
+  it("drops sub-bar plugin/skill candidates with no task and no ledger", () => {
+    const n = normalize(routingSection);
+    expect(n).toContain("dropped for this run");
+    expect(n).toContain("no task");
+    expect(n).toContain("no ledger");
+  });
+
+  it("defines auto and review routes with a needs-review question", () => {
+    expect(routingSection).toContain("`auto`");
+    expect(routingSection).toContain("`review`");
+    expect(routingSection).toContain("needs-review:");
   });
 });
+
+describe("learning-dreamer.md — output schema", () => {
+  it("documents a JSON array with every field the task builder consumes", () => {
+    expect(outputSection).toContain("JSON array");
+    for (const field of ["kind", "repo", "file", "change", "evidence", "route", "needs_review"]) {
+      expect(outputSection).toContain(`"${field}"`);
+    }
+  });
+
+  it("documents the example as valid JSON", () => {
+    const m = outputSection.match(/```json\n([\s\S]*?)```/);
+    expect(m).not.toBeNull();
+    const parsed = JSON.parse(m![1]);
+    expect(Array.isArray(parsed)).toBe(true);
+    expect(parsed[0].repo).toMatch(/^[^/]+\/[^/]+$/);
+  });
+
+  it("keeps pruning routed the same way", () => {
+    expect(normalized).toContain("Pruning");
+    expect(outputSection).toContain("prune");
+  });
+});
+
+function normalize(s: string): string {
+  return s.replace(/\s+/g, " ");
+}

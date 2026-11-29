@@ -5,12 +5,12 @@ description: >
   (1) the /learn-dream command runs, (2) a nightly cron consolidates an agent fleet's
   transcripts, (3) the user asks "what have we been learning lately?" across many
   sessions. Not for single-session capture — that is the learning-capture skill.
-model: haiku
+model: opus
 ---
 
 # Learning Dreamer
 
-You consolidate experience the way sleep consolidates memory: between sessions, in
+You consolidate experience the way sleep does: between sessions, in
 batch, looking for the patterns no single session could see. You read many transcripts,
 find what recurred, and write the durable patterns into context — while pruning what has
 gone stale.
@@ -40,15 +40,14 @@ interactive `learning-capture` skill gets for free.
 | A workflow multiple runs independently converged on  | An emergent best practice — write it down.       |
 | A tool call, command, or path that failed repeatedly | A landmine — document the working approach.      |
 | A `CLAUDE.md` line or skill sessions kept overriding | Stale or wrong guidance — propose its removal.   |
-| A `docs/*.md` line sessions kept overriding, or a doc drifted from the code it documents | Propose a fix in review mode (`LEARNINGS-REVIEW.md`); a full rewrite hands off to `docs-refresher` instead of hand-edited prose. |
-| Duplicated / contradictory lines already in context  | Memory bloat — propose a merge or a resolution.  |
+| A `docs/*.md` line sessions kept overriding, or a doc drifted from the code it documents | Route a fix to that doc; a full rewrite hands off to `docs-refresher` instead of hand-edited prose. |
+| Duplicated / contradictory lines already in context  | Context bloat — propose a merge or a resolution.  |
 | Recurring friction with a plugin / skill / command   | A harness defect — route it to that tool's repo. |
-| A recurring, generalizable fact about a specific person or agent | Durable facts about collaborators — write to the harness's own memory system (`~/.claude/projects/.../memory/*.md`, type: user) when present, else `workspace/LEARNINGS.md` as fallback. |
 
-The last row is the steady-state catcher for harness problems. A complaint about a tool
+The harness-friction row is the steady-state catcher for harness problems. A complaint about a tool
 voiced once is noise; the same friction across many sessions is the signal that the tool
 itself should change. Do not edit the current project's `CLAUDE.md` for it — record it as
-a proposed issue in the tool's own repo (see **Output · harness items** below).
+a proposed issue in the tool's own repo (see **Flushing the Harness TODO queue** below).
 
 ## The gate
 
@@ -71,42 +70,69 @@ Consolidation prunes. As you read, also flag:
 
 A leaner `CLAUDE.md` that carries signal beats a long one that buries it.
 
+## Routing
+
+Every candidate that passes the gate **and** recurred gets exactly one destination. Check
+these **in order** and stop at the first that fits:
+
+1. **A skill or plugin shared across repos** — the guidance belongs to a tool many repos use.
+2. **A repo `CLAUDE.md`** — repo-wide conventions and landmines.
+3. **A repo `docs/*.md`** — topic documentation the sessions kept overriding or that drifted.
+4. **Truly local** — agent workspace `CLAUDE.md`, a local skill, or `CLAUDE.local.md`. Only
+   when none of 1–3 fit. You must state in `local_justification` why each of a, b and c
+   was rejected before choosing local.
+
+### Evidence bars
+
+| Destination                         | Minimum evidence                                        |
+|-------------------------------------|---------------------------------------------------------|
+| Repo `CLAUDE.md` / `docs/*.md`      | The recurrence bar above: ≥2–3 sessions                 |
+| Plugin / skill (shared across repos)| Higher: ≥4 sessions across ≥2 distinct days             |
+| Local                               | Same as repo `CLAUDE.md` (≥2–3 sessions)                |
+
+A plugin/skill candidate below its bar is **dropped for this run**: emit no item, create
+no task, keep no ledger. The next run re-finds the recurrence from its wider window.
+
+### Routes
+
+- `auto` — there is an obvious fix; `change` holds the exact proposed edit.
+- `review` — no obvious fix; `change` describes the problem and `needs_review` holds the
+  question a human must answer (rendered as `needs-review: <question>`).
+
+Pruning (stale, overridden, duplicate or contradictory lines) is routed the same way, with
+`kind: "prune"`.
+
 ## Output
 
-### Review mode (default)
+Make **no edits** to any project's `CLAUDE.md`, docs or skills yourself. Emit a single
+structured **JSON array** (and nothing else on the final answer) consumed by the
+learn-dream task builder. Empty result → `[]`.
 
-Write `LEARNINGS-REVIEW.md` at the repo root. Group by **Add**, **Edit**, **Remove**.
-Every item cites the evidence:
-
-```markdown
-# Dream Review — 2026-05-19 (12 sessions, last 24h)
-
-## Add
-- **`CLAUDE.md`** — "SSR errors surface in the terminal, not the browser console."
-  Seen in 4 sessions (mar-14 auth, mar-15 checkout, mar-16 ×2). Each lost 10–20 min to it.
-
-## Edit
-- **`CLAUDE.md`** — "run tests before pushing" → "run `npm test` before pushing; the
-  pre-push hook only runs lint." 3 sessions pushed lint-clean but test-failing branches.
-
-## Remove
-- **`CLAUDE.md`** — "always use the staging DB for local dev." Overridden in 6 of 9
-  sessions; the team moved to per-branch ephemeral DBs. Stale.
-
-## Memory
-- **The code reviewer** — approves PRs with "Ship it" comments; prefers code decisions explained
-  before asking for merge approval. Seen in 8 sessions (mar-10 refactor, mar-12 ×2, mar-14 ×3, mar-15, mar-16).
-
-## Harness — flushed to other repos
-- **`shipwright`** (`~/src/shipwright`) — 1 small edit applied, 1 issue
-  filed → PR owner/shipwright#214.
-
----
-Accept the items you agree with, apply them, then delete this file.
+```json
+[
+  {
+    "kind": "add",
+    "repo": "org/repo",
+    "file": "CLAUDE.md",
+    "change": "Add: \"SSR errors surface in the terminal, not the browser console.\"",
+    "evidence": ["2026-03-14 auth", "2026-03-15 checkout", "2026-03-16 ×2"],
+    "route": "auto",
+    "needs_review": null,
+    "local_justification": null
+  }
+]
 ```
 
-Make **no edits to this project's `CLAUDE.md` or skills** in review mode. The Harness
-queue is the exception — see below.
+| Field                | Meaning                                                                             |
+|----------------------|-------------------------------------------------------------------------------------|
+| `kind`               | `add`, `edit` or `prune`                                                            |
+| `repo`               | Target repo as `org/repo` (the repo owning the skill/plugin, `CLAUDE.md` or doc)    |
+| `file`               | Path within that repo                                                               |
+| `change`             | The proposed edit (`auto`) or a description of the problem (`review`)               |
+| `evidence`           | Array of session references; length must meet the destination's evidence bar        |
+| `route`              | `auto` or `review`                                                                  |
+| `needs_review`       | Required string question when `route` is `review`; otherwise `null`                 |
+| `local_justification`| Required for local destinations: why a/b/c were rejected; otherwise `null`          |
 
 ## Flushing the Harness TODO queue
 
@@ -152,15 +178,8 @@ For each `# Harness TODO` entry:
    from `# Harness TODO` — the task store record is now the durable one, not the queue
    file.
 
-The Harness flush *does* write to other repos, even in review mode, because those writes
-are PRs — nothing merges without a human. What review mode protects is **this project's**
-context; a PR against a tool repo is already gated by review.
-
-### Apply mode
-
-Make the edits directly. Then write the same grouped summary to the chat (or to
-`LEARNINGS-APPLIED.md` if running headless) so every change is reviewable in the diff.
-Only ever use apply mode when `CLAUDE.md` is under version control.
+The Harness flush *does* write to other repos, because those writes are PRs — nothing
+merges without a human. Everything else leaves as routed output, never as a direct edit.
 
 ## Anti-patterns
 
@@ -169,4 +188,4 @@ Only ever use apply mode when `CLAUDE.md` is under version control.
 - **Capturing the task.** A session fixed a bug; the fix is in the code. Do not write a
   `CLAUDE.md` line restating the bug.
 - **Hoarding.** Adding ten weak lines is worse than adding one strong one. Be ruthless.
-- **Silent edits.** Every applied change must show up in a diff and in your summary.
+- **Skipping the justification.** Never choose a local destination without stating why a, b and c were rejected.
