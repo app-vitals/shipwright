@@ -9,87 +9,6 @@ This is the public tool surface exposed by the MCP server (`@shipwright/mcp-serv
 after allowlist filtering. See [architecture.md](./architecture.md#mcp-server) for
 how the server is generated, wired, and executed.
 
-## `coverage-snapshots_create`
-
-Record (upsert) a coverage snapshot for a commit
-
-- **Method:** POST
-- **Path:** `/coverage-snapshots`
-- **Has body:** Yes
-- **Parameters:** None
-
-## `coverage-snapshots_latest`
-
-Latest coverage snapshot per repo
-
-- **Method:** GET
-- **Path:** `/coverage-snapshots/latest`
-- **Has body:** No
-- **Parameters:** `accountId` (query)
-
-## `coverage-snapshots_list`
-
-List coverage snapshots, newest first
-
-- **Method:** GET
-- **Path:** `/coverage-snapshots`
-- **Has body:** No
-- **Parameters:** `repo` (query), `since` (query), `limit` (query), `accountId` (query), `cursor` (query)
-
-## `cron-runs_create`
-
-Append a per-repo cron run record
-
-- **Method:** POST
-- **Path:** `/cron-runs`
-- **Has body:** Yes
-- **Parameters:** None
-
-## `cron-runs_latest`
-
-Latest successful run for a cron + repo
-
-- **Method:** GET
-- **Path:** `/cron-runs/latest`
-- **Has body:** No
-- **Parameters:** `cronId` (query), `repo` (query), `accountId` (query)
-
-## `cron-runs_list`
-
-List cron runs, newest first
-
-- **Method:** GET
-- **Path:** `/cron-runs`
-- **Has body:** No
-- **Parameters:** `cronId` (query), `repo` (query), `includeDetail` (query), `limit` (query), `accountId` (query), `cursor` (query)
-
-## `documents_list`
-
-List planning documents
-
-- **Method:** GET
-- **Path:** `/documents`
-- **Has body:** No
-- **Parameters:** `session` (query), `kind` (query), `owner` (query), `planned` (query), `accountId` (query)
-
-## `patrol-findings_batch`
-
-Batch-upsert patrol findings for one cron + repo
-
-- **Method:** POST
-- **Path:** `/patrol-findings/batch`
-- **Has body:** Yes
-- **Parameters:** None
-
-## `patrol-findings_list`
-
-List patrol findings, most recently seen first
-
-- **Method:** GET
-- **Path:** `/patrol-findings`
-- **Has body:** No
-- **Parameters:** `cronId` (query), `repo` (query), `status` (query), `limit` (query), `accountId` (query), `cursor` (query)
-
 ## `prs_cursor`
 
 Get the census incremental-search-window cursor for a repo
@@ -115,16 +34,7 @@ List pull requests
 - **Method:** GET
 - **Path:** `/prs`
 - **Has body:** No
-- **Parameters:** `repo` (query), `repos` (query), `org` (query), `prNumber` (query), `state` (query), `reviewState` (query), `staged` (query), `limit` (query), `ready` (query), `blocked` (query), `sort` (query), `updatedSince` (query), `origin` (query), `cursor` (query)
-
-## `prs_unblock`
-
-Unblock a blocked PR — atomically resets blocked, blockedReason, blockedHeadSha, skip tracking and the CI-failure streak
-
-- **Method:** POST
-- **Path:** `/prs/{id}/unblock`
-- **Has body:** No
-- **Parameters:** `id` (path)
+- **Parameters:** `repo` (query), `org` (query), `prNumber` (query), `state` (query), `reviewState` (query), `staged` (query), `limit` (query), `ready` (query), `blocked` (query), `sort` (query), `updatedSince` (query), `origin` (query)
 
 ## `prs_update`
 
@@ -135,42 +45,6 @@ Update pull request fields
 - **Has body:** Yes
 - **Parameters:** `id` (path)
 
-## `readiness_summary`
-
-Fleet agent-readiness summary
-
-- **Method:** GET
-- **Path:** `/readiness/summary`
-- **Has body:** No
-- **Parameters:** `accountId` (query)
-
-## `readiness-snapshots_create`
-
-Record (upsert) a readiness snapshot for a commit
-
-- **Method:** POST
-- **Path:** `/readiness-snapshots`
-- **Has body:** Yes
-- **Parameters:** None
-
-## `readiness-snapshots_latest`
-
-Latest readiness snapshot per repo
-
-- **Method:** GET
-- **Path:** `/readiness-snapshots/latest`
-- **Has body:** No
-- **Parameters:** `repo` (query), `accountId` (query)
-
-## `readiness-snapshots_list`
-
-List readiness snapshots, newest first
-
-- **Method:** GET
-- **Path:** `/readiness-snapshots`
-- **Has body:** No
-- **Parameters:** `repo` (query), `since` (query), `limit` (query), `accountId` (query), `cursor` (query)
-
 ## `sessions_get`
 
 Get a session by slug
@@ -178,7 +52,7 @@ Get a session by slug
 - **Method:** GET
 - **Path:** `/sessions/{slug}`
 - **Has body:** No
-- **Parameters:** `slug` (path), `accountId` (query)
+- **Parameters:** `slug` (path)
 
 ## `sessions_list`
 
@@ -187,106 +61,7 @@ List sessions
 - **Method:** GET
 - **Path:** `/sessions`
 - **Has body:** No
-- **Parameters:** `state` (query), `sort` (query), `agentId` (query), `repo` (query), `org` (query), `repos` (query), `q` (query), `owner` (query), `accountId` (query), `limit` (query), `cursor` (query)
-
-## `sessions_lock`
-
-Acquire the session planning lock
-
-- **Method:** POST
-- **Path:** `/sessions/{slug}/lock`
-- **Has body:** Yes
-- **Parameters:** `slug` (path), `accountId` (query)
-
-## `sessions_lock`
-
-Release the session planning lock
-
-- **Method:** DELETE
-- **Path:** `/sessions/{slug}/lock`
-- **Has body:** Yes
-- **Parameters:** `slug` (path), `accountId` (query)
-
-## `sessions_scope`
-
-Scope preflight for a list of repos
-
-- **Method:** GET
-- **Path:** `/sessions/preflight/scope`
-- **Has body:** No
-- **Parameters:** `repo` (query)
-
-## `system-crons_create`
-
-Create a system-cron definition — admin-only
-
-- **Method:** POST
-- **Path:** `/system-crons`
-- **Has body:** Yes
-- **Parameters:** `accountId` (query)
-
-## `system-crons_disable`
-
-Disable a system-cron definition — admin-only
-
-- **Method:** POST
-- **Path:** `/system-crons/{id}/disable`
-- **Has body:** No
-- **Parameters:** `id` (path), `accountId` (query)
-
-## `system-crons_enable`
-
-Enable a system-cron definition — admin-only
-
-- **Method:** POST
-- **Path:** `/system-crons/{id}/enable`
-- **Has body:** No
-- **Parameters:** `id` (path), `accountId` (query)
-
-## `system-crons_fire`
-
-Fire one slot of a system cron, exactly once — admin-only
-
-- **Method:** POST
-- **Path:** `/system-crons/{id}/fire`
-- **Has body:** Yes
-- **Parameters:** `id` (path), `accountId` (query)
-
-## `system-crons_last_trigger`
-
-Most recent claimed slot of a system cron — admin-only
-
-- **Method:** GET
-- **Path:** `/system-crons/{id}/last-trigger`
-- **Has body:** No
-- **Parameters:** `id` (path), `accountId` (query)
-
-## `system-crons_list`
-
-List system-cron definitions — admin-only
-
-- **Method:** GET
-- **Path:** `/system-crons`
-- **Has body:** No
-- **Parameters:** `enabled` (query), `accountId` (query)
-
-## `system-crons_triggers`
-
-Recent claimed slots of a system cron — admin-only
-
-- **Method:** GET
-- **Path:** `/system-crons/{id}/triggers`
-- **Has body:** No
-- **Parameters:** `id` (path), `accountId` (query), `limit` (query), `cursor` (query)
-
-## `system-crons_update`
-
-Update a system-cron definition — admin-only
-
-- **Method:** PATCH
-- **Path:** `/system-crons/{id}`
-- **Has body:** Yes
-- **Parameters:** `id` (path), `accountId` (query)
+- **Parameters:** `state` (query), `sort` (query), `agentId` (query), `repo` (query), `org` (query), `q` (query), `limit` (query)
 
 ## `tasks_bulk`
 
@@ -295,15 +70,6 @@ Bulk insert tasks
 - **Method:** POST
 - **Path:** `/tasks/bulk`
 - **Has body:** Yes (JSON array body via `items`)
-- **Parameters:** None
-
-## `tasks_by_pr`
-
-Mark merged tasks deployed or released by PR number
-
-- **Method:** PATCH
-- **Path:** `/tasks/by-pr`
-- **Has body:** Yes
 - **Parameters:** None
 
 ## `tasks_create`
@@ -340,7 +106,7 @@ List tasks
 - **Method:** GET
 - **Path:** `/tasks`
 - **Has body:** No
-- **Parameters:** `status` (query), `state` (query), `source` (query), `session` (query), `repo` (query), `org` (query), `assignee` (query), `owner` (query), `originKind` (query), `originRef` (query), `claimedBy` (query), `branch` (query), `pr` (query), `limit` (query), `column` (query), `cursor` (query), `ready` (query), `accountId` (query), `hitl` (query), `kind` (query), `scopeAgentIds` (query), `repos` (query), `scopeRepos` (query), `sort` (query), `updatedSince` (query), `createdFrom` (query), `createdTo` (query)
+- **Parameters:** `status` (query), `state` (query), `source` (query), `session` (query), `repo` (query), `org` (query), `assignee` (query), `claimedBy` (query), `branch` (query), `pr` (query), `limit` (query), `ready` (query), `hitl` (query), `kind` (query), `sort` (query), `updatedSince` (query)
 
 ## `tasks_update`
 
@@ -350,21 +116,3 @@ Update a task
 - **Path:** `/tasks/{id}`
 - **Has body:** Yes
 - **Parameters:** `id` (path)
-
-## `verification-checks_create`
-
-Record a single per-check verification outcome
-
-- **Method:** POST
-- **Path:** `/verification-checks`
-- **Has body:** Yes
-- **Parameters:** None
-
-## `verification-checks_list`
-
-List verification checks for a task, a PR, or a repo+checkName pair
-
-- **Method:** GET
-- **Path:** `/verification-checks`
-- **Has body:** No
-- **Parameters:** `taskId` (query), `prId` (query), `repo` (query), `checkName` (query), `limit` (query), `cursor` (query)
