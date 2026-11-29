@@ -45,6 +45,7 @@ import type {
   AdminExtension,
   AdminExtensionContext,
 } from "@app-vitals/agent-admin/admin-extension";
+import { PrincipalLookupService } from "@app-vitals/agent-admin/principal-lookup";
 import type { OpenWorkPort } from "@app-vitals/agent-admin/reconcile-open-work";
 import type { ServiceIntegration } from "@app-vitals/agent-admin/service-integration";
 import { codingAgentDetailCards } from "./admin-ui-agent-cards.ts";
@@ -294,6 +295,9 @@ export const codingAdminExtension: AdminExtension = {
         agentPhaseMethodologyService: phaseMethodologyService(ctx),
         agentMemberService: ctx.services.agentMemberService,
         callerScopeResolver: ctx.services.callerScopeResolver,
+        // ACM-3.3: owner emails are resolved from ownerId in one batch call
+        // per page; the signed-in user's member id backs Mine.
+        principalLookup: new PrincipalLookupService(ctx.prisma),
         // Repo slug for the public read-only task board (GET /public/tasks).
         // When set, the board renders unauthenticated, scoped to this repo;
         // when absent the route stays in degraded mode (no tasks).

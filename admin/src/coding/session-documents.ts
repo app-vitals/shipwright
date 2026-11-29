@@ -7,6 +7,7 @@
  */
 
 import { escapeHtml } from "@app-vitals/agent-admin/admin-ui-styles";
+import { UNKNOWN_OWNER } from "./owner-display.ts";
 import type { components } from "./task-store-types.ts";
 
 /** The slice of the task-store PlanDocumentView this UI reads. */
@@ -18,6 +19,8 @@ export type SessionDocument = Pick<
 /** Owner/home repo/documents fields carried by a session from GET /sessions. */
 export interface SessionOwnership {
   owner?: string | null;
+  /** ACM-3.3: owning principal id; `owner` is only a legacy fallback. */
+  ownerId?: string | null;
   homeRepo?: string | null;
   documents?: SessionDocument[];
 }
@@ -41,51 +44,52 @@ export type OwnerView =
   | { mode: "owner"; owner: string };
 
 /**
- * Resolves the sessions list's owner view from the `?owner=` param. Absent
- * param: Mine when the signed-in user owns anything, else All. An empty value
- * or `all` is an explicit All; the user's own email is Mine; any other value
- * filters to that owner.
+ * Resolves the owner view from the `?owner=` param (ACM-3.3: an ownerId, the
+ * principal id; `owner` in the result is always an id). Absent param: Mine
+ * when the signed-in user's id is known and they own anything, else All. An
+ * empty value or `all` is an explicit All; the user's own id is Mine; any
+ * other value filters to that principal.
  */
 export function resolveOwnerView(
   ownerParam: string | undefined,
-  userEmail: string,
+  userId: string | null,
   ownsAny: boolean,
 ): OwnerView {
-  const me = userEmail.trim();
+  const me = userId?.trim() ?? "";
   if (ownerParam === undefined) {
     return me && ownsAny ? { mode: "mine", owner: me } : { mode: "all" };
   }
   const owner = ownerParam.trim();
   if (owner === "" || owner.toLowerCase() === "all") return { mode: "all" };
-  if (me && owner.toLowerCase() === me.toLowerCase()) {
-    return { mode: "mine", owner: me };
-  }
+  if (me && owner === me) return { mode: "mine", owner: me };
   return { mode: "owner", owner };
 }
 
-/** The `?owner=` value that reproduces a view (`all` or the owner's email). */
+/** The `?owner=` value that reproduces a view (`all` or the owner's id). */
 export function ownerViewParam(view: OwnerView): string {
   return view.mode === "all" ? "all" : view.owner;
 }
 
 /**
  * The Mine / All switch shared by the sessions and tasks lists. `makeUrl`
- * builds the list URL for a given `?owner=` value; Mine is only offered when
- * the signed-in identity is known.
+ * builds the list URL for a given `?owner=` value (an ownerId); Mine is only
+ * offered when the signed-in user's id is known. `ownerLabel` is the display
+ * email for a specific-owner badge (the badge never shows a raw id).
  */
 export function renderOwnerSwitch(
   view: OwnerView,
-  userEmail: string,
+  userId: string | null,
   makeUrl: (owner: string) => string,
+  ownerLabel: string = UNKNOWN_OWNER,
 ): string {
   const tab = (label: string, active: boolean, href: string) =>
     `<a href="${escapeHtml(href)}" class="btn ${active ? "btn-primary" : "btn-secondary"}" style="font-size:12px"${active ? ' aria-current="true"' : ""}>${label}</a>`;
   const other =
     view.mode === "owner"
-      ? `<span class="badge badge-gray">Owner: ${escapeHtml(view.owner)}</span>`
+      ? `<span class="badge badge-gray">Owner: ${escapeHtml(ownerLabel)}</span>`
       : "";
   return `<div id="owner-switch" style="display:flex;gap:6px;align-items:center;margin-bottom:16px">
-      ${userEmail ? tab("Mine", view.mode === "mine", makeUrl(userEmail)) : ""}
+      ${userId ? tab("Mine", view.mode === "mine", makeUrl(userId)) : ""}
       ${tab("All", view.mode === "all", makeUrl("all"))}
       ${other}
     </div>`;

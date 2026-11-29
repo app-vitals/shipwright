@@ -1876,10 +1876,12 @@ describe("admin UI — quick-add and promote (INI-1.3)", () => {
   });
 });
 
-// ─── PLU-5.2: owner, origin, linked-document source, Mine / All ──────────────
+// ─── PLU-5.2 / ACM-3.3: owner, origin, linked-document source, Mine / All ────
 
-describe("admin UI — tasks owner, origin and Mine view (PLU-5.2)", () => {
+describe("admin UI — tasks owner, origin and Mine view (ownerId)", () => {
   const ME = "admin@example.com";
+  const ME_ID = "mem_admin";
+  const OTHER_ID = "mem_other";
   let cookie: string;
 
   beforeAll(async () => {
@@ -1900,6 +1902,7 @@ describe("admin UI — tasks owner, origin and Mine view (PLU-5.2)", () => {
     id: "T-MINE",
     title: "Mine task",
     owner: ME,
+    ownerId: ME_ID,
     source: "plan-session",
     session: "sess-a",
     planDocumentId: "doc-plan-1",
@@ -1909,17 +1912,50 @@ describe("admin UI — tasks owner, origin and Mine view (PLU-5.2)", () => {
   const other = mk({
     id: "T-OTHER",
     title: "Other task",
-    owner: "other@example.com",
+    owner: "stale-legacy@example.com",
+    ownerId: OTHER_ID,
     source: "manual",
     originKind: "human",
   });
+  const ghost = mk({
+    id: "T-GHOST",
+    title: "Ghost task",
+    ownerId: "mem_ghost",
+  });
   const all = [mine, other];
 
-  function ownerAwareFetch(calls: URLSearchParams[] = []) {
+  const directory: Record<string, string> = {
+    [ME_ID]: ME,
+    [OTHER_ID]: "other@example.com",
+  };
+  function makeLookup() {
+    const resolveCalls: string[][] = [];
+    const principalLookup = {
+      async resolveMany(ids: string[]) {
+        resolveCalls.push(ids);
+        return {
+          principals: ids
+            .filter((id) => directory[id])
+            .map((id) => ({ id, type: "user", email: directory[id] })),
+          notFound: ids.filter((id) => !directory[id]),
+        };
+      },
+      async findIdByEmail(email: string) {
+        const hit = Object.entries(directory).find(([, e]) => e === email);
+        return hit ? { id: hit[0] } : null;
+      },
+    };
+    return { principalLookup, resolveCalls };
+  }
+
+  /** Honours ?ownerId= like the real GET /tasks. */
+  function ownerAwareFetch(calls: URLSearchParams[] = [], rowsIn = all) {
     return async (params: URLSearchParams) => {
       calls.push(params);
-      const owner = params.get("owner");
-      const rows = owner ? all.filter((t) => t.owner === owner) : all;
+      const ownerId = params.get("ownerId");
+      const rows = ownerId
+        ? rowsIn.filter((t) => t.ownerId === ownerId)
+        : rowsIn;
       return { tasks: rows, total: rows.length, limit: 50 };
     };
   }
@@ -1928,7 +1964,10 @@ describe("admin UI — tasks owner, origin and Mine view (PLU-5.2)", () => {
 
   it("renders source as an anchor when the task has a linked document, plain text otherwise", async () => {
     const app = createCodingTestApp(
-      makeCodingMockDeps({ fetchTaskStoreTasks: ownerAwareFetch() }),
+      makeCodingMockDeps({
+        fetchTaskStoreTasks: ownerAwareFetch(),
+        ...makeLookup(),
+      }),
     );
     const html = await (
       await get(app, "/admin/tasks?view=table&owner=all")
@@ -1943,22 +1982,42 @@ describe("admin UI — tasks owner, origin and Mine view (PLU-5.2)", () => {
     expect(html).toContain("other@example.com");
   });
 
-  it("?owner= filters the task-store query and the list", async () => {
+  it("?owner=<ownerId> filters the task-store query by ownerId and the list", async () => {
     const calls: URLSearchParams[] = [];
     const app = createCodingTestApp(
-      makeCodingMockDeps({ fetchTaskStoreTasks: ownerAwareFetch(calls) }),
+      makeCodingMockDeps({
+        fetchTaskStoreTasks: ownerAwareFetch(calls),
+        ...makeLookup(),
+      }),
     );
     const html = await (
-      await get(app, "/admin/tasks?view=table&owner=other@example.com")
+      await get(app, `/admin/tasks?view=table&owner=${OTHER_ID}`)
     ).text();
-    expect(calls.at(-1)?.get("owner")).toBe("other@example.com");
+    expect(calls.at(-1)?.get("ownerId")).toBe(OTHER_ID);
+    expect(calls.at(-1)?.has("owner")).toBe(false);
     expect(html).toContain("Other task");
     expect(html).not.toContain("Mine task");
+    expect(html).toContain("Owner: other@example.com");
   });
 
-  it("defaults to Mine when the signed-in user owns tasks", async () => {
+  it("maps a legacy ?owner=<email> bookmark to the member id", async () => {
+    const calls: URLSearchParams[] = [];
     const app = createCodingTestApp(
-      makeCodingMockDeps({ fetchTaskStoreTasks: ownerAwareFetch() }),
+      makeCodingMockDeps({
+        fetchTaskStoreTasks: ownerAwareFetch(calls),
+        ...makeLookup(),
+      }),
+    );
+    await get(app, "/admin/tasks?view=table&owner=other@example.com");
+    expect(calls.at(-1)?.get("ownerId")).toBe(OTHER_ID);
+  });
+
+  it("defaults to Mine (by member id) when the signed-in user owns tasks", async () => {
+    const app = createCodingTestApp(
+      makeCodingMockDeps({
+        fetchTaskStoreTasks: ownerAwareFetch(),
+        ...makeLookup(),
+      }),
     );
     const html = await (await get(app, "/admin/tasks?view=table")).text();
     expect(html).toContain("Mine task");
@@ -1966,7 +2025,7 @@ describe("admin UI — tasks owner, origin and Mine view (PLU-5.2)", () => {
     expect(html).toMatch(
       /class="btn btn-primary"[^>]*aria-current="true">Mine</,
     );
-    expect(html).toContain("owner=admin%40example.com");
+    expect(html).toContain(`owner=${ME_ID}`);
   });
 
   it("defaults to All when the user owns nothing, and ?owner=all skips the probe", async () => {
@@ -1976,7 +2035,10 @@ describe("admin UI — tasks owner, origin and Mine view (PLU-5.2)", () => {
       "nobody@example.com",
     );
     const app = createCodingTestApp(
-      makeCodingMockDeps({ fetchTaskStoreTasks: ownerAwareFetch() }),
+      makeCodingMockDeps({
+        fetchTaskStoreTasks: ownerAwareFetch(),
+        ...makeLookup(),
+      }),
     );
     const html = await (
       await app.request("/admin/tasks?view=table", {
@@ -1991,16 +2053,22 @@ describe("admin UI — tasks owner, origin and Mine view (PLU-5.2)", () => {
 
     const calls: URLSearchParams[] = [];
     const app2 = createCodingTestApp(
-      makeCodingMockDeps({ fetchTaskStoreTasks: ownerAwareFetch(calls) }),
+      makeCodingMockDeps({
+        fetchTaskStoreTasks: ownerAwareFetch(calls),
+        ...makeLookup(),
+      }),
     );
     await get(app2, "/admin/tasks?view=table&owner=all");
     expect(calls).toHaveLength(1);
-    expect(calls[0].get("owner")).toBeNull();
+    expect(calls[0].get("ownerId")).toBeNull();
   });
 
   it("the board view shows the same Mine / All switch", async () => {
     const app = createCodingTestApp(
-      makeCodingMockDeps({ fetchTaskStoreTasks: ownerAwareFetch() }),
+      makeCodingMockDeps({
+        fetchTaskStoreTasks: ownerAwareFetch(),
+        ...makeLookup(),
+      }),
     );
     const html = await (await get(app, "/admin/tasks")).text();
     expect(html).toMatch(
@@ -2008,6 +2076,57 @@ describe("admin UI — tasks owner, origin and Mine view (PLU-5.2)", () => {
     );
     expect(html).toContain("Mine task");
     expect(html).not.toContain("Other task");
+  });
+
+  it("resolves every owner on the page with ONE batch lookup, rendering emails", async () => {
+    const { principalLookup, resolveCalls } = makeLookup();
+    const app = createCodingTestApp(
+      makeCodingMockDeps({
+        fetchTaskStoreTasks: ownerAwareFetch(
+          [],
+          [mine, other, { ...mine, id: "T-MINE-2" }, ghost],
+        ),
+        principalLookup,
+      }),
+    );
+    const html = await (
+      await get(app, "/admin/tasks?view=table&owner=all")
+    ).text();
+    expect(resolveCalls).toHaveLength(1);
+    expect([...resolveCalls[0]].sort()).toEqual(
+      [ME_ID, OTHER_ID, "mem_ghost"].sort(),
+    );
+    expect(html).toContain("other@example.com");
+    expect(html).not.toContain("stale-legacy@example.com");
+  });
+
+  it("renders 'unknown owner' for unresolved ids, never the raw id", async () => {
+    const app = createCodingTestApp(
+      makeCodingMockDeps({
+        fetchTaskStoreTasks: ownerAwareFetch([], [ghost]),
+        ...makeLookup(),
+      }),
+    );
+    const html = await (
+      await get(app, "/admin/tasks?view=table&owner=all")
+    ).text();
+    expect(html).toContain("Ghost task");
+    expect(html).toContain("unknown owner");
+    expect(html).not.toContain("mem_ghost");
+  });
+
+  it("task detail resolves the owner email with one lookup", async () => {
+    const { principalLookup, resolveCalls } = makeLookup();
+    const app = createCodingTestApp(
+      makeCodingMockDeps({
+        fetchTaskStoreTask: async () => other,
+        principalLookup,
+      }),
+    );
+    const html = await (await get(app, "/admin/tasks/T-OTHER")).text();
+    expect(resolveCalls).toEqual([[OTHER_ID]]);
+    expect(html).toContain("other@example.com");
+    expect(html).not.toContain("stale-legacy@example.com");
   });
 
   it("quick-add form defaults owner to the signed-in email and posts it", async () => {

@@ -92,6 +92,8 @@ export interface SessionListFilters {
   q?: string;
   /** Exact match on the session's owner (email). */
   owner?: string;
+  /** ACM-3.3: exact match on the session's ownerId. */
+  ownerId?: string;
   limit?: number;
   /**
    * Opaque cursor from a previous page's `nextCursor`. Session order is
@@ -421,6 +423,7 @@ export class SessionService implements SessionServiceLike {
     const where: Prisma.SessionWhereInput = {};
     if (filters.accountId != null) where.accountId = filters.accountId;
     if (filters.owner !== undefined) where.owner = filters.owner;
+    if (filters.ownerId !== undefined) where.ownerId = filters.ownerId;
     if (filters.q) {
       where.OR = [
         { slug: { contains: filters.q, mode: "insensitive" } },

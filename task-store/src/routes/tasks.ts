@@ -26,7 +26,7 @@
  *     identical whether the id is taken in its own account or another.
  *
  * Routes:
- *   GET    /tasks               list (?status, ?state=open|closed, ?session, ?assignee, ?owner, ?originKind=document|skill|cron|human, ?originRef, ?createdFrom, ?createdTo, ?pr, ?branch, ?hitl=true|false, ?kind=dev|prd|initiative|idea, ?column=planning|ideas|queued|in_progress|blocked, ?limit, ?cursor, ?sort, ?ready=true)
+ *   GET    /tasks               list (?status, ?state=open|closed, ?session, ?assignee, ?owner, ?ownerId, ?originKind=document|skill|cron|human, ?originRef, ?createdFrom, ?createdTo, ?pr, ?branch, ?hitl=true|false, ?kind=dev|prd|initiative|idea, ?column=planning|ideas|queued|in_progress|blocked, ?limit, ?cursor, ?sort, ?ready=true)
  *                              returns { tasks, total, limit, nextCursor, scopeDegraded } — scopeDegraded
  *                              nextCursor is an opaque keyset cursor (createdAt,id) for the next
  *                              page, null on the last page (and always null for ?ready/?state=blocked);
@@ -1108,6 +1108,7 @@ export function createTasksRoutes(
     const column = c.req.query("column") as TaskColumn | undefined;
     // PLU-2.5: same registered-list guarantee for originKind.
     const owner = c.req.query("owner");
+    const ownerId = c.req.query("ownerId");
     const originKind = c.req.query("originKind") as OriginKind | undefined;
     const originRef = c.req.query("originRef");
 
@@ -1135,6 +1136,7 @@ export function createTasksRoutes(
           branch: c.req.query("branch"),
           assignee: c.req.query("assignee"),
           owner,
+          ownerId,
           originKind,
           originRef,
           hitl,
@@ -1165,6 +1167,7 @@ export function createTasksRoutes(
           branch: c.req.query("branch"),
           assignee: c.req.query("assignee"),
           owner,
+          ownerId,
           originKind,
           originRef,
           hitl,
@@ -1236,6 +1239,7 @@ export function createTasksRoutes(
       pr: prRaw !== undefined ? Number.parseInt(prRaw, 10) : undefined,
       branch: c.req.query("branch"),
       owner,
+      ownerId,
       originKind,
       originRef,
       hitl,

@@ -43,6 +43,14 @@ import {
   renderCursorPager,
 } from "./cursor-paging.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
+import {
+  ownerCellText,
+  UNKNOWN_OWNER,
+  type PrincipalLookup,
+  resolveOwnerEmails,
+  resolveUserId,
+  normalizeOwnerParam,
+} from "./owner-display.ts";
 import { type OwnerView, resolveOwnerView } from "./session-documents.ts";
 import type { SessionFollowService } from "./session-follow-service.ts";
 import {
@@ -81,6 +89,8 @@ export interface Session {
   archived: boolean;
   /** Owner email, set from the session's first document (PLU-5.1). */
   owner?: string | null;
+  /** ACM-3.3: owning principal id; rendered as its resolved email. */
+  ownerId?: string | null;
   /** The org/repo the session's planning files live in. */
   homeRepo?: string | null;
   /** The session's account (SSP-6.7); every task-store row carries one. */
@@ -113,6 +123,8 @@ export interface SessionsListDeps {
    * call already made for agentNames.
    */
   sessionFollowService: Pick<SessionFollowService, "listByUser">;
+  /** ACM-3.3: batch principal lookup (see CodingAdminUIDeps.principalLookup). */
+  principalLookup?: PrincipalLookup;
   /**
    * Fetch sessions from the task-store service. If absent, the page renders
    * in degraded mode (empty sections + a warning banner) rather than 500ing.
@@ -241,6 +253,7 @@ function sessionRow(
   followedSlugs: Set<string>,
   timezone?: string,
   showAccount = false,
+  ownerEmails: Record<string, string> = {},
 ): string {
   const title = session.title?.trim() || session.slug;
   // The Slug row renders only when it actually differs from the title —
@@ -268,7 +281,12 @@ function sessionRow(
     : "";
   return `<tr>
     <td><a href="/admin/sessions/${encodeURIComponent(session.slug)}${accountQuery}" style="color:var(--vos-brand, #6366f1);text-decoration:none;font-weight:500">${escapeHtml(title)}</a>${slugHtml}</td>${accountCell}
-    <td style="font-size:12px">${session.owner ? escapeHtml(session.owner) : '<span style="color:var(--vos-text-faint, #9ca3af)">—</span>'}</td>
+    <td style="font-size:12px">${(() => {
+      const owner = ownerCellText(session.ownerId, session.owner, ownerEmails);
+      return owner
+        ? escapeHtml(owner)
+        : '<span style="color:var(--vos-text-faint, #9ca3af)">—</span>';
+    })()}</td>
     <td style="font-size:12px">${badgeList(agentLabels, "badge-gray")}</td>
     <td style="font-size:12px">${badgeList(session.repos, "badge-purple")}</td>
     <td style="font-size:12px">${session.counts.open}/${session.counts.total}</td>
@@ -287,6 +305,7 @@ function renderSection(
   followedSlugs: Set<string>,
   timezone?: string,
   showAccount = false,
+  ownerEmails: Record<string, string> = {},
 ): string {
   return `<div class="card" style="margin-bottom:16px">
     <div class="card-title" style="font-size:12px;font-weight:600;color:var(--vos-text-body, #374151);text-transform:uppercase;letter-spacing:.05em;margin-bottom:12px">${escapeHtml(label)} (${sessions.length})</div>
@@ -316,6 +335,7 @@ function renderSection(
                       followedSlugs,
                       timezone,
                       showAccount,
+                      ownerEmails,
                     ),
                   )
                   .join("\n")
@@ -351,6 +371,10 @@ function renderSessionsListPage(
   timezone?: string,
   /** Platform admins get an Account column (SSP-6.8). */
   showAccount = false,
+  /** ACM-3.3: the signed-in user's principal id (enables Mine). */
+  userId: string | null = null,
+  /** ACM-3.3: ownerId -> email from the page's one batch lookup. */
+  ownerEmails: Record<string, string> = {},
 ): string {
   const degradedHtml = degraded
     ? `<div class="alert alert-warning">Task store unavailable — data shown may be stale or empty.</div>`
@@ -394,10 +418,10 @@ function renderSessionsListPage(
     const mine = view.mode === "mine";
     const other =
       view.mode === "owner"
-        ? `<span class="badge badge-gray">Owner: ${escapeHtml(view.owner)}</span>`
+        ? `<span class="badge badge-gray">Owner: ${escapeHtml(ownerEmails[view.owner] ?? UNKNOWN_OWNER)}</span>`
         : "";
     return `<div id="owner-switch" style="display:flex;gap:6px;align-items:center;margin-bottom:16px">
-      ${userName ? tab("Mine", mine, makeUrl({ owner: userName })) : ""}
+      ${userId ? tab("Mine", mine, makeUrl({ owner: userId })) : ""}
       ${tab("All", view.mode === "all", makeUrl({ owner: "all" }))}
       ${other}
     </div>`;
@@ -439,6 +463,7 @@ function renderSessionsListPage(
       followedSlugs,
       timezone,
       showAccount,
+      ownerEmails,
     );
   } else {
     const bySection = new Map<string, Session[]>();
@@ -460,6 +485,7 @@ function renderSessionsListPage(
         followedSlugs,
         timezone,
         showAccount,
+        ownerEmails,
       ),
     ).join("\n");
   }
@@ -556,7 +582,12 @@ export function registerSessionsListRoutes(
       c.req.query("prev"),
     );
 
-    const ownerParam = c.req.query("owner");
+    // ACM-3.3: `?owner=` is an ownerId (or `all`); a legacy email is mapped.
+    const ownerParam = await normalizeOwnerParam(
+      deps.principalLookup,
+      c.req.query("owner"),
+    );
+    const userId = await resolveUserId(deps.principalLookup, userEmail);
 
     const scope = await resolveVisibilityScope(
       isAdmin,
@@ -576,7 +607,7 @@ export function registerSessionsListRoutes(
     let ownsAny = false;
     if (
       ownerParam === undefined &&
-      userEmail &&
+      userId &&
       deps.fetchTaskStoreSessions &&
       !(
         accountId === undefined &&
@@ -587,7 +618,7 @@ export function registerSessionsListRoutes(
       try {
         const probe = new URLSearchParams({
           state: "all",
-          owner: userEmail,
+          ownerId: userId,
           limit: "1",
         });
         ownsAny =
@@ -596,7 +627,7 @@ export function registerSessionsListRoutes(
         ownsAny = false;
       }
     }
-    const ownerView = resolveOwnerView(ownerParam, userEmail, ownsAny);
+    const ownerView = resolveOwnerView(ownerParam, userId, ownsAny);
     const filters: SessionsListFilters = {
       repo,
       org,
@@ -668,7 +699,7 @@ export function registerSessionsListRoutes(
               for (const o of org) params.append("org", o);
               if (q) params.set("q", q);
               if (ownerView.mode !== "all")
-                params.set("owner", ownerView.owner);
+                params.set("ownerId", ownerView.owner);
               params.set("limit", String(fetchLimit));
               if (fetchCursor) params.set("cursor", fetchCursor);
               const fetched = await fetchTaskStoreSessions(params, accountId);
@@ -718,6 +749,13 @@ export function registerSessionsListRoutes(
       const agents = await deps.agentService.listByIds(agentIds);
       for (const a of agents) agentNames[a.id] = a.name;
     }
+
+    // ACM-3.3: ONE principal lookup for every owner on the page (plus the
+    // specific-owner filter badge) — never one per row.
+    const ownerEmails = await resolveOwnerEmails(deps.principalLookup, [
+      ...sessions.map((s) => s.ownerId),
+      ownerView.mode === "owner" ? ownerView.owner : null,
+    ]);
 
     // Batch-resolve which of the fetched rows the current user already
     // follows via a single listByUser() call — mirrors the agentNames
@@ -779,6 +817,8 @@ export function registerSessionsListRoutes(
         suggestions,
         deps.timezone,
         isAdmin,
+        userId,
+        ownerEmails,
       ),
     );
   });

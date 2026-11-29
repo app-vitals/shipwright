@@ -819,6 +819,11 @@ export const SessionListQuerySchema = z
       example: "a@example.com",
       description: "Only sessions whose owner equals this email exactly.",
     }),
+    ownerId: z.string().optional().openapi({
+      example: "cmember123",
+      description:
+        "ACM-3.3: only sessions whose ownerId (AccountMember.id or Agent.id) equals this exactly.",
+    }),
     accountId: z.string().optional().openapi({
       example: "default",
       description:
@@ -996,6 +1001,11 @@ export const TaskListQuerySchema = z.object({
     example: "dev@example.com",
     description:
       "Only tasks whose owner (requester email) equals this exactly.",
+  }),
+  ownerId: z.string().optional().openapi({
+    example: "cmember123",
+    description:
+      "ACM-3.3: only tasks whose ownerId (AccountMember.id or Agent.id) equals this exactly.",
   }),
   originKind: OriginKindSchema.optional().openapi({
     example: "cron",

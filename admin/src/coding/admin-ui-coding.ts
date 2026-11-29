@@ -98,6 +98,13 @@ import {
   SessionFollowService,
 } from "./session-follow-service.ts";
 import {
+  normalizeOwnerParam,
+  ownerCellText,
+  type PrincipalLookup,
+  resolveOwnerEmails,
+  resolveUserId,
+} from "./owner-display.ts";
+import {
   deriveSessionVisibilityFromTasks,
   isPrVisible,
   isSessionVisible,
@@ -316,6 +323,13 @@ export interface CodingAdminUIDeps extends CodingTaskStoreFetchers {
   ) => Response | Promise<Response>;
   /** The platform's lookup-App repo lister; feeds the system-crons repo checklist (CRS-1.3). */
   githubLookup?: RepositoryLookup;
+  /**
+   * ACM-3.3: principal lookup (the platform PrincipalLookupService). Owner
+   * emails are resolved from ownerId via one `resolveMany` per rendered page,
+   * and the signed-in user's id via `findIdByEmail`. Absent → owners render
+   * as "unknown owner" and Mine is unavailable.
+   */
+  principalLookup?: PrincipalLookup;
 }
 
 /**
@@ -433,6 +447,7 @@ export function createCodingAdminUIApp(
     agentPhaseMethodologyService,
     agentMemberService,
     callerScopeResolver = memberOnlyCallerScopeResolver(agentMemberService),
+    principalLookup,
     fetchTaskStoreTasks,
     fetchTaskStoreTask,
     releaseTask,
@@ -798,7 +813,13 @@ export function createCodingAdminUIApp(
       (k) => k === kindRaw,
     );
     const ideas = c.req.query("ideas") === "1";
-    const ownerParam = c.req.query("owner");
+    // ACM-3.3: `?owner=` carries an ownerId (or `all`); a legacy bookmarked
+    // email is mapped to its id. Mine = the signed-in user's member id.
+    const ownerParam = await normalizeOwnerParam(
+      principalLookup,
+      c.req.query("owner"),
+    );
+    const userId = await resolveUserId(principalLookup, c.var.userEmail);
     const error = c.req.query("error") ?? undefined;
     const success = c.req.query("success") ?? undefined;
     // TPG-2.2: Prev/Next cursor paging (?cursor= + ?prev= stack). The board
@@ -827,10 +848,10 @@ export function createCodingAdminUIApp(
     // `?owner=`, default to Mine only when the signed-in user owns a task
     // (one best-effort limit=1 probe; any failure falls back to All).
     let ownsAny = false;
-    if (ownerParam === undefined && c.var.userEmail && fetchTasks) {
+    if (ownerParam === undefined && userId && fetchTasks) {
       try {
         const probe = new URLSearchParams({
-          owner: c.var.userEmail,
+          ownerId: userId,
           limit: "1",
         });
         ownsAny = (await fetchTasks(probe)).total > 0;
@@ -838,7 +859,7 @@ export function createCodingAdminUIApp(
         ownsAny = false;
       }
     }
-    const ownerView = resolveOwnerView(ownerParam, c.var.userEmail, ownsAny);
+    const ownerView = resolveOwnerView(ownerParam, userId, ownsAny);
     if (!fetchTasks) {
       degraded = true;
     } else {
@@ -860,7 +881,8 @@ export function createCodingAdminUIApp(
             if (source) params.set("source", source);
             if (hitl) params.set("hitl", hitl);
             if (kind) params.set("kind", kind);
-            if (ownerView.mode !== "all") params.set("owner", ownerView.owner);
+            if (ownerView.mode !== "all")
+              params.set("ownerId", ownerView.owner);
             params.set("limit", String(fetchLimit));
             if (fetchCursor) params.set("cursor", fetchCursor);
             params.set("sort", "desc");
@@ -951,6 +973,13 @@ export function createCodingAdminUIApp(
       for (const a of agents) agentNames[a.id] = a.name;
     }
 
+    // ACM-3.3: one batch lookup per page for every owner shown (plus the
+    // specific-owner filter badge).
+    const ownerEmails = await resolveOwnerEmails(principalLookup, [
+      ...tasks.map((t) => t.ownerId),
+      ownerView.mode === "owner" ? ownerView.owner : null,
+    ]);
+
     // Resolve each task's linked PR (AXR-1.2) — same pattern as GET
     // /admin/prs's linkedTasksByPr join, and the single-task version at GET
     // /admin/tasks/:id, just batched.
@@ -1003,6 +1032,8 @@ export function createCodingAdminUIApp(
           ...(error ? { error } : {}),
           ...(success ? { success } : {}),
           agentFilterActive,
+          userId,
+          ownerEmails,
         },
         suggestions,
         false,
@@ -1094,6 +1125,7 @@ export function createCodingAdminUIApp(
         backHref,
         verificationChecks,
         detailNotice(c.req.query("success"), c.req.query("error")),
+        await resolveOwnerEmails(principalLookup, [task.ownerId]),
       ),
     );
   });
@@ -1269,6 +1301,7 @@ export function createCodingAdminUIApp(
     callerScopeResolver,
     agentService,
     sessionFollowService,
+    principalLookup,
     fetchTaskStoreSessions,
     fetchDistinctTaskValues,
     timezone,
@@ -1393,6 +1426,17 @@ export function createCodingAdminUIApp(
       isFollowing = await resolveIsFollowingSession(c.var.userEmail, sessionId);
     } catch {
       isFollowing = false;
+    }
+
+    // ACM-3.3: show the session owner as a resolved email (one lookup).
+    if (sessionInfo) {
+      const emails = await resolveOwnerEmails(principalLookup, [
+        sessionInfo.ownerId,
+      ]);
+      sessionInfo = {
+        ...sessionInfo,
+        owner: ownerCellText(sessionInfo.ownerId, sessionInfo.owner, emails),
+      };
     }
 
     return html(

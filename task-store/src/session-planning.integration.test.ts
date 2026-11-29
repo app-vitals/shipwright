@@ -161,6 +161,18 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
     expect(res.sessions[0].homeRepo).toBe("org/home");
   });
 
+  it("ownerId filter returns only that principal's sessions (ACM-3.3)", async () => {
+    await registerSpec("mine", "org/home", [], OWNER);
+    await registerSpec("theirs", "org/home", [], "b@example.com");
+    await sessions.update("mine", { ownerId: "mem_1" }, "admin");
+    await sessions.update("theirs", { ownerId: "mem_2" }, "admin");
+
+    const res = await sessions.list({ ownerId: "mem_1", state: "all" });
+    expect(res.sessions.map((s) => s.slug)).toEqual(["mine"]);
+    expect(res.sessions[0].ownerId).toBe("mem_1");
+    expect((await sessions.list({ ownerId: "x", state: "all" })).total).toBe(0);
+  });
+
   it("update persists owner and homeRepo and can clear owner/homeRepo", async () => {
     await tasks.create({
       title: "t",
