@@ -53,27 +53,30 @@ Dan and Dave, who use the admin sessions page (filtered by organization, soon by
 
 ---
 
-### Feature 2: Backfill existing open cron tasks
+### Feature 2: Backfill existing open cron tasks (API)
 
 **Priority**: High
-**Description**: A one-time backfill assigns the derived session to existing open tasks that have none, so today's waiting work appears.
+**Description**: A task-store API endpoint assigns the derived session to existing open tasks that have none, so today's waiting work appears. It is an endpoint rather than a script, so it can be run against production without shell access.
 
 **Requirements**:
 - Covers open (not done, deployed, merged, cancelled or released) tasks with no session that have `originKind: "cron"`, or legacy tasks with no `originKind` whose `source` is `error-fix` (mapped to `originRef` `error-patrol`).
 - Uses the same helper as Feature 1; idempotent (re-running changes nothing); creates the Session rows.
 - Does not touch closed tasks, and logs counts per resulting session.
-- Run once against production by a human after deploy.
+- Exposed as an admin-only task-store route (like the system-cron routes), for example `POST /sessions/backfill-cron`, with a `dryRun` flag. The exact path and auth scope are settled when planning.
+- Run once against production after deploy; the response reports counts per resulting session.
 
 **Acceptance Criteria**:
-- [ ] A dry-run mode prints the sessions and counts it would create without writing.
+- [ ] With `dryRun: true` the endpoint returns the sessions and counts it would create and writes nothing.
+- [ ] A non-admin token gets a `403`.
 - [ ] Re-running after a real run changes nothing.
 - [ ] Integration test seeds cron, legacy `error-fix` and closed tasks and asserts only the open ones are assigned.
 
 **Source Map**:
-- `app-vitals/shipwright`: `scripts/backfill-owner-ids.ts` — pattern to follow for a one-off backfill script
+- `app-vitals/shipwright`: `task-store/src/routes/` — new admin-only backfill route (follow the system-cron routes' auth)
+- `app-vitals/shipwright`: `task-store/src/openapi-schemas.ts`, `generate-spec.ts` — route schema
 - `app-vitals/shipwright`: `task-store/src/task-service.ts` — shared helper
 
-**Testing Strategy**: Layer: integration — real database, seeded rows.
+**Testing Strategy**: Layer: integration — real database, seeded rows; smoke for the route's auth and response shape.
 
 ---
 
@@ -102,7 +105,7 @@ Dan and Dave, who use the admin sessions page (filtered by organization, soon by
 ## Scope
 
 **In Scope**:
-- Server-side session derivation for cron-origin tasks, the open-task backfill, and the skill note.
+- Server-side session derivation for cron-origin tasks, the open-task backfill API, and the skill note.
 
 **Out of Scope**:
 - Owners for cron sessions (they appear in the unowned group for now).
@@ -120,7 +123,7 @@ Feature 1 first. Feature 2 uses Feature 1's helper. Feature 3 documents the ship
 | Feature | Layer | Rationale |
 |---------|-------|-----------|
 | 1 Derive session on create | unit + integration | slug rule is pure; both write paths need a real database |
-| 2 Backfill | integration | real database, seeded rows |
+| 2 Backfill API | integration + smoke | real database, seeded rows; route auth and response shape |
 | 3 Skill docs | unit | static markdown content test |
 
 ## Resolved Decisions
@@ -128,6 +131,7 @@ Feature 1 first. Feature 2 uses Feature 1's helper. Feature 3 documents the ship
 - **Session granularity**: one session per cron type per repo. — Rationale: owner's choice, made after seeing that it can create up to about 35 sessions (11 repos × several cron types).
 - **Server-side derivation**: the task store sets the session at create/bulk; cron skills do not change. — Rationale: owner's choice; one place, and a new cron is covered automatically. Current skills already stamp the origin fields consistently.
 - **Slug**: `{originRef}-{repo-slug}`, lowercased; an invalid result skips the rule with a warning instead of failing the create. — Rationale: proposed default _(can be revisited)_.
+- **Backfill is an API endpoint**: an admin-only task-store route with `dryRun`, not a script. — Rationale: owner's direction.
 - **Backfill scope**: open tasks only, including legacy `source: "error-fix"` tasks mapped to `error-patrol`. — Rationale: proposed default; the legacy 8 are a quarter of today's open error work _(can be revisited)_.
 - **Cron session owners**: none for now; they show in the unowned group. — Rationale: proposed default; owner assignment is a separate decision _(can be revisited)_.
 
