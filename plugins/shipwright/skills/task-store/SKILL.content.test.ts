@@ -96,6 +96,23 @@ describe("SKILL.md — cron origin convention (SCM-8.2)", () => {
   });
 });
 
+describe("SKILL.md — cron sessions (system-cron-sessions-3.1)", () => {
+  it("documents the derived session rule, explicit-session-wins and invalid-slug behavior", () => {
+    expect(skillContent).toContain("{originRef}-{repo-slug}");
+    expect(skillContent).toContain("lowercased");
+    expect(skillContent).toContain("explicit `session`");
+    expect(skillContent).toContain("always wins");
+    expect(skillContent).toContain("not a valid session slug");
+    expect(skillContent).toContain("skipped with a warning");
+  });
+
+  it("documents the PATCH Session row and GET /sessions visibility", () => {
+    expect(skillContent).toContain("also creates the `Session` row");
+    expect(skillContent).toContain("`GET /sessions`");
+    expect(skillContent).toContain("unowned group");
+  });
+});
+
 describe("SKILL.md — cursor paging contract (TPG-1.2)", () => {
   it("documents cursor/nextCursor and the follow-until-null snippet", () => {
     expect(skillContent).toContain("nextCursor");
