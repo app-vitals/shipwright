@@ -37,6 +37,15 @@ describe("resolveSessionOwnerFields", () => {
     });
   });
 
+  it("explicit ownerId without ownerType clears the previous type", async () => {
+    const r = await resolveSessionOwnerFields(
+      { owner: "old@x.com" },
+      { owner: "a@x.com", ownerId: "mem_1" },
+      found,
+    );
+    expect(r).toEqual({ owner: "a@x.com", ownerId: "mem_1", ownerType: null });
+  });
+
   it("changed email resolves the match", async () => {
     const r = await resolveSessionOwnerFields(
       { owner: "old@x.com" },

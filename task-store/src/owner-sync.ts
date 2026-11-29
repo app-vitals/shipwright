@@ -101,7 +101,8 @@ export async function resolveSessionOwnerFields(
   if ("owner" in patch) out.owner = patch.owner;
   if ("ownerId" in patch) {
     out.ownerId = patch.ownerId ?? null;
-    if ("ownerType" in patch) out.ownerType = patch.ownerType ?? null;
+    // An explicit id never inherits the previous principal's type.
+    out.ownerType = patch.ownerType ?? null;
     return out;
   }
   if ("ownerType" in patch) out.ownerType = patch.ownerType ?? null;
