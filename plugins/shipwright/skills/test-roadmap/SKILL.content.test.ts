@@ -164,7 +164,7 @@ describe("SKILL.md — coverage_gate Process step invokes the CLI script", () =>
   function coverageGateStepSection(): string {
     const idx = content.indexOf("Compute the coverage_gate block by invoking");
     const nextStepIdx = content.indexOf(
-      "9. **Auto-emit the stage-3 coverage-promotion task",
+      "9b. **Auto-emit the publish-coverage-artifact task",
     );
     expect(idx).toBeGreaterThan(-1);
     expect(nextStepIdx).toBeGreaterThan(idx);
@@ -251,7 +251,7 @@ describe("SKILL.md — refuses to write test-readiness-plan.md on script failure
   function coverageGateStepSection(): string {
     const idx = content.indexOf("Compute the coverage_gate block by invoking");
     const nextStepIdx = content.indexOf(
-      "9. **Auto-emit the stage-3 coverage-promotion task",
+      "9b. **Auto-emit the publish-coverage-artifact task",
     );
     expect(idx).toBeGreaterThan(-1);
     expect(nextStepIdx).toBeGreaterThan(idx);
@@ -359,142 +359,42 @@ describe("SKILL.md — step 6 cross-references the 3rd auto-emitted coverage-pai
     return content.slice(idx, nextStepIdx);
   }
 
-  it("mentions the coverage-check pairing has a 3rd, auto-emitted stage", () => {
-    const section = step6Section();
-    expect(section).toMatch(/3(?:rd|-stage)/i);
-    expect(section).toMatch(/auto-emit/i);
-  });
-
-  it("references repo-config/SKILL.md's Coverage-check pairing (3-stage lifecycle) section", () => {
+  it("says the coverage minimum is checked inside CI, with no settings, never-decrease or promotion task", () => {
     const section = step6Section();
     expect(section).toContain("repo-config/SKILL.md");
-    expect(section).toContain("Coverage-check pairing (3-stage lifecycle)");
+    expect(section).toContain("Coverage minimum (rising, checked inside `CI`)");
+    expect(section).toMatch(/not a settings task/);
+    expect(section).toMatch(/no never-decrease task and no promotion task/);
+  });
+
+  it("orders coverage work: publish, then check at current figure, then tests that raise it to 90%", () => {
+    const section = step6Section();
+    expect(section).toMatch(/publish coverage \(step 9b\)/);
+    expect(section).toMatch(/raise[sd]? the minimum|raises it/);
+    expect(section).toContain("90%");
   });
 });
 
-describe("SKILL.md — Process step 9 auto-emits the stage-3 coverage-promotion task", () => {
-  function step9Section(): string {
-    const idx = content.indexOf(
-      "9. **Auto-emit the stage-3 coverage-promotion task",
+describe("SKILL.md — step 9 promotion task and its failure modes are retired", () => {
+  it("has no stage-3 / promotion / never-decrease text", () => {
+    expect(content).not.toMatch(/stage-3|stage 3/i);
+    expect(content).not.toMatch(/coverage-promotion/i);
+    expect(content).not.toMatch(/never-decrease (stage|check|required)/i);
+    expect(content).not.toContain("3-stage");
+    expect(content).not.toContain("9. **Auto-emit");
+  });
+
+  it("keeps step 9b (publish the coverage artifact) after the coverage_gate step", () => {
+    const gateIdx = content.indexOf("Compute the coverage_gate block by invoking");
+    const step9bIdx = content.indexOf(
+      "9b. **Auto-emit the publish-coverage-artifact task",
     );
-    const nextStepIdx = content.indexOf(
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal ${CLAUDE_PLUGIN_ROOT} placeholder in asserted skill text, not JS interpolation
-      "10. Load `${CLAUDE_PLUGIN_ROOT}/assets/templates/test-readiness-plan.md.tmpl`",
-    );
-    expect(idx).toBeGreaterThan(-1);
-    expect(nextStepIdx).toBeGreaterThan(idx);
-    return content.slice(idx, nextStepIdx);
-  }
-
-  it("exists as a numbered Process step between the coverage_gate step and the template-render step", () => {
-    const coverageGateIdx = content.indexOf(
-      "Compute the coverage_gate block by invoking",
-    );
-    const step9Idx = content.indexOf(
-      "9. **Auto-emit the stage-3 coverage-promotion task",
-    );
-    const step10Idx = content.indexOf(
-      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal ${CLAUDE_PLUGIN_ROOT} placeholder in asserted skill text, not JS interpolation
-      "10. Load `${CLAUDE_PLUGIN_ROOT}/assets/templates/test-readiness-plan.md.tmpl`",
-    );
-    expect(coverageGateIdx).toBeGreaterThan(-1);
-    expect(step9Idx).toBeGreaterThan(coverageGateIdx);
-    expect(step10Idx).toBeGreaterThan(step9Idx);
+    expect(step9bIdx).toBeGreaterThan(gateIdx);
   });
 
-  it("gates emission on coverage_gate.line_coverage_pct >= 90 (only emitted when the gate closes)", () => {
-    const section = step9Section();
-    expect(section).toContain("line_coverage_pct");
-    expect(section).toMatch(/>=\s*90|≥\s*90/);
-  });
-
-  it("does not promote when line_coverage_pct is null (not reporting)", () => {
-    const section = step9Section();
-    expect(section).toMatch(/`null`.{0,40}not reporting/s);
-    expect(section).toMatch(/no promotion task/i);
-  });
-
-  it("does not emit a promotion task when line_coverage_pct < 90", () => {
-    const section = step9Section();
-    expect(section).toMatch(/<\s*90/);
-    expect(section).toMatch(/no promotion task|nothing to do/i);
-  });
-
-  it("states the never-decrease check (stage 2) remains the active gate below 90%", () => {
-    const section = step9Section();
-    expect(section).toMatch(/never-decrease/i);
-    expect(section).toMatch(/still the active gate|remains the active gate/i);
-  });
-
-  it("follows the existing auto-pairing emission mechanism with no manual trigger step", () => {
-    const section = step9Section();
-    expect(section).toMatch(/auto-pairing/i);
-    expect(section).toMatch(/no manual (step|trigger)/i);
-  });
-
-  it("requires a dedup/already-filed check before emitting, to stay idempotent across re-runs", () => {
-    const section = step9Section();
-    expect(section).toMatch(/already been filed|already filed|already exists/i);
-    expect(section).toMatch(/idempoten/i);
-  });
-
-  it("reuses step 4's existing paginated task-store query result set for the dedup scan", () => {
-    const section = step9Section();
-    expect(section).toMatch(/step 4/i);
-    expect(section).toMatch(/scan/i);
-  });
-
-  it("skips emission (no duplicate row) when a matching stage-3 promotion task is found", () => {
-    const section = step9Section();
-    expect(section).toMatch(/skip/i);
-    expect(section).toMatch(/duplicate/i);
-  });
-
-  it("emits exactly one new T-NNN row into Milestone 1 with bucket: infra when the gate closes", () => {
-    const section = step9Section();
-    expect(section).toMatch(/exactly one/i);
-    expect(section).toContain("T-NNN");
-    expect(section).toMatch(/Milestone 1/);
-    expect(section).toContain("bucket: infra");
-  });
-
-  it("wires depends_on the stage-2 never-decrease task, mirroring step 6's pairing depends_on mechanism", () => {
-    const section = step9Section();
-    expect(section).toContain("depends_on");
-    expect(section).toMatch(/never-decrease/i);
-    expect(section).toMatch(/step 6/i);
-  });
-
-  it("emits the stage-3 row with no depends_on when the scan finds no stage-2 task (onboarding-skip rule applied)", () => {
-    const section = step9Section();
-    expect(section).toMatch(/onboarding-skip/i);
-    expect(section).toMatch(/no stage-2 task is found|no depends_on/i);
-  });
-});
-
-describe("SKILL.md — Failure modes to avoid covers the stage-3 promotion task", () => {
-  function failureModesSection(): string {
-    const idx = content.indexOf("## Failure modes to avoid");
-    expect(idx).toBeGreaterThan(-1);
-    return content.slice(idx);
-  }
-
-  it("warns against refiling the stage-3 promotion task on every re-run once already emitted", () => {
-    const section = failureModesSection();
-    const hasBullet =
-      /refile/i.test(section) &&
-      /stage-3|promotion task/i.test(section) &&
-      /already/i.test(section);
-    expect(hasBullet).toBe(true);
-  });
-
-  it("warns against emitting the stage-3 promotion task before the gate has actually closed", () => {
-    const section = failureModesSection();
-    const hasBullet =
-      /before the gate/i.test(section) &&
-      /(closed|closes)/i.test(section) &&
-      /90/.test(section);
-    expect(hasBullet).toBe(true);
+  it("keeps the line-coverage filler sequencing rule", () => {
+    expect(content).toMatch(/line-coverage filler/);
+    expect(content).toMatch(/Don't sequence a line-coverage filler task ahead/);
   });
 });
 

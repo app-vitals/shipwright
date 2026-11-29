@@ -115,16 +115,18 @@ Split jobs follow the safe-skip rules in `repo-config/SKILL.md` (all of them joi
 
 ### Step 7 — coverage targets
 
-Enforce a **single coverage floor** (≥80% line and branch) enforced by standard coverage tooling — no per-tier thresholds in CI. Criticality drives *prioritization* (write critical tests first), not enforcement: the CI gate does not need to know which files are critical.
+Enforce a **single coverage floor** (≥90% line, ≥80% branch) enforced by standard coverage tooling — no per-tier thresholds in CI. Criticality drives *prioritization* (write critical tests first), not enforcement: the CI gate does not need to know which files are critical.
 
 | Layer | Minimum CI floor | Notes |
 |---|---|---|
-| unit | ≥80% line, ≥80% branch | Critical-path files should reach ≥90%, but enforced via team practice, not separate CI gates |
+| unit | ≥90% line, ≥80% branch | Critical-path files should aim higher, but enforced via team practice, not separate CI gates |
 | integration | every named boundary covered | Measured by code path, not line count |
 | smoke | every public route 200/4xx covered | Route coverage, not code coverage |
 | E2E | every top-5 journey covered | Journey coverage |
 
 **The floor is measured across all layers.** The single floor applies to the coverage figure computed over every layer the repo runs (unit, integration, smoke), not to any one layer's report. The CI shape from Step 6 must therefore publish all-layer coverage: when layers are split into separate jobs, each job emits its own lcov report and the `shipwright-coverage` artifact contains every layer. Runner exclusions (Step 5) only decide which tests a job runs; they must never narrow what the artifact measures. The contract lives in `${CLAUDE_PLUGIN_ROOT}/references/coverage-output.md` ("All-layer coverage") — cite it, do not restate it.
+
+**The line floor is a rising minimum, checked inside `CI`.** Publish coverage first, then add tests until line coverage reaches 90%. The enforced minimum starts at current line coverage, fails below it, and is raised by tasks that add coverage until it reaches 90%. Check it where all layer reports come together: in the single test job, or with split jobs in a `coverage-check` job on PRs and the default branch that `CI` needs. Default-branch runs always run every coverage layer and publish a complete report; a PR either runs every layer or skips all layers and the check together. Never compare partial coverage with the full minimum; a missing or failed report fails the check. See `repo-config/SKILL.md` ("Coverage minimum") and `coverage-output.md`.
 
 **Why a single floor:** per-tier thresholds require a maintained criticality mapping in CI. As files are added, moved, or grow in importance, the mapping decays silently. A single floor enforced by the language's built-in coverage reporter avoids this maintenance burden while still directing attention to critical paths during planning.
 
