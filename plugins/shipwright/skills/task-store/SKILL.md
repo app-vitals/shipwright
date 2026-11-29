@@ -275,7 +275,7 @@ then writes the plan document, its tasks, the planned-spec marks and the close-o
 specs?: [numbers], holder?, closes?: {taskId}}`; response: `{planDocumentId, inserted}`. Each task
 is stamped with the session, `planDocumentId`, `originKind: "document"`, `originRef` (the plan
 document id) and the session's owner server-side; a task names its spec with `specNumber`. Send
-`plan.owner` only for a new session. `holder` (the holder returned by the lock acquire) releases
+`plan.owner` only for a new session (see Session owners below). `holder` (the holder returned by the lock acquire) releases
 the planning lock on success. `closes` marks an open `initiative`/`idea`/`prd` task `done` (and
 links the plan), or only links an already-closed one. The session's repos follow from its tasks
 and documents (no `PATCH /sessions` needed). A `403` also covers a token whose scope misses a
@@ -287,6 +287,25 @@ writes nothing.
 `/shipwright:prd` writes a spec with one `POST /documents` (`{session, kind: "spec", number, repo,
 path, repos?, originTaskId?}`; `owner` only for a new session): `originTaskId` closes the
 initiative/idea/prd task and links `specDocumentId`.
+
+### Session owners
+
+Owners live on **sessions**, not tasks: `POST /sessions/{slug}/plan` and `POST /documents` set a
+new session's owner once (first one wins), and every task in the session is stamped with it
+server-side. Never send a task `owner`, and never inherit one from a spec or another task.
+Plugin commands pick the owner in this order: `--owner`; an email the user asked the agent to
+remember (keyed to the Slack sender when there is one); the sender email in the
+`[Name <email>]:` prefix of the requesting message; then, only in a local interactive run, ask and
+offer to remember the answer; otherwise blank. `git config user.email` is never used, and a missing
+owner never blocks. Under `--autonomous` use the session's existing owner, else blank.
+
+To change an existing session's owner: `PATCH /sessions/{slug}` with `{"owner": "{email}"}`
+(`null` clears it).
+
+When the user asks you to remember their owner email ("remember my email is …"), store it in the
+agent's memory keyed to the requester (the Slack sender when there is one) and use it in the order
+above on later runs. Never write an owner email to a committed file (plan, spec, branch, PR title or
+body).
 
 Both commands open the docs PR through `scripts/open-docs-pr.ts`, which also PATCHes `prUrl` on
 each document it is given (`--doc kind:number:id`), so a command never issues that PATCH itself.

@@ -8,7 +8,7 @@ arguments:
     description: "Optional `--repos a,b` — comma-separated org/repo list this spec covers (the home repo is always included)"
     required: false
   - name: --owner
-    description: "Optional `--owner email` — the requester recorded as the session owner when the session is new (never written to a file)"
+    description: "Optional `--owner email` — the requester recorded as the session owner when the session is new (never written to a file; see step 2c for the full order)"
     required: false
   - name: --initiative
     description: "Optional `--initiative {task-id}` — id of an `initiative` or `idea` task to close out (and link via specDocumentId) once the spec is finalized"
@@ -104,7 +104,7 @@ rest of step 2, step 3, step 4, and Phases 1 through 4 entirely, and jump straig
 
    **Repos.** `{repos}` = the `--repos` list (trimmed, de-duplicated) plus `{repo}` if absent, home repo first.
 
-   **Owner.** `--owner` if given, else `git config user.email` (if unset, no owner is recorded). Only a **new** session needs one: it is sent once, on the step 4a document write, and sets the session's owner. For an existing session send nothing. **Never write the owner (or any email) into the spec file, its header line, the PR title or the PR body.**
+   **Owner.** Resolve in this order, first hit wins: `--owner`; then an email the user asked the agent to remember (keyed to the Slack sender when there is one); then the sender email in the `[Name <email>]:` prefix of the requesting message; then, only in a local interactive run, ask and offer to remember the answer; otherwise blank. Never use `git config user.email`. A missing owner never blocks the run. Only a **new** session needs one: it is sent once, on the step 4a document write, and sets the session's owner (owners live on sessions, never on tasks). For an existing session send nothing; to change an existing owner use `PATCH /sessions/{slug}` (see the task-store skill). **Never write the owner (or any email) into the spec file, its header line, the PR title or the PR body.**
 
    **Phase 0 summary (chat).** Condense to a headline plus at most 3 bullets plus the spec path as the link, ask last, per the Chat Message Rules: bullet 1 `Detected repo: {repo}` and `Spec: {SPEC_PATH}`, bullet 2 `Repos: {repos}`, bullet 3 (optional) one line on what the docs/research already made clear. Then end with the ask, e.g. `Look right? 1 yes / 2 correct something`, so the user can fix any of them before investing time in the session. Do not paste doc excerpts or research output.
 

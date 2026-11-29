@@ -11,7 +11,7 @@ arguments:
     description: Optional `--repos a,b` — extra org/repo targets for this pass, unioned with the repos of the session's unplanned specs
     required: false
   - name: owner
-    description: Optional `--owner email` — the requester recorded as the owner of the plan's tasks (never written to a file)
+    description: Optional `--owner email` — the requester recorded as the session owner when the session is new (never written to a file; see Step 0.4 for the full order)
     required: false
 ---
 
@@ -25,7 +25,7 @@ Parse `$ARGUMENTS` to extract:
 - **repo** (two-argument form only): the first positional argument when two are given
 - **session**: the last positional argument (the only one in the new form)
 - **`--repos a,b`** (optional): extra `org/repo` targets for this pass; see Step 0.2
-- **`--owner {email}`** (optional): sent once as `plan.owner` when the session is new (default: `git config user.email`); see Step 0.4
+- **`--owner {email}`** (optional): sent once as `plan.owner` when the session is new; when absent the owner is resolved per Step 0.4 (never from `git config user.email`)
 - **`--autonomous {task-id}`** (optional): the id of the originating PRD task in the task store — the one recorded as `kind: "prd"`. `{task-id}` is used by Step 4 and Step 5 for the hard-contradiction PATCH-to-blocked escape hatch, and by Step 6b as `closes` (the plan POST marks it done on success). **When `--autonomous` is present, `repo` and `session` are always passed explicitly by the machine dispatcher invoking this mode** — the single-argument auto-detect-and-confirm flow below does not apply and must not run in this mode.
 - **`--initiative {task-id}`** (optional): the id of an `initiative` or `idea` task in the task store that this planning session fulfils. Sent as `closes: {taskId}` in the Step 6b plan POST, which closes that task and links the plan. `--autonomous {task-id}` takes precedence when both are passed (`closes` names one task). Without either, nothing is closed.
 - _(no arguments)_: respond `[silent]` and stop immediately — no repo auto-detect, no
@@ -84,7 +84,7 @@ Runs before any file is written. Use `$SHIPWRIGHT_TASK_STORE_URL` and `Authoriza
 
 **0.3 Checkouts.** Each target repo is explored from its checkout under `${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo-slug}` (the current checkout counts for the repo it is). A missing checkout stops the run naming the repo — nothing is written.
 
-**0.4 Owner.** Only a **new** session needs one: send `--owner` if given, else `git config user.email`, once, as `plan.owner` in the Step 6b plan POST (omit it when both are empty). An existing session already has its owner, which the plan's tasks inherit server-side — send nothing. The owner is held for task-store calls only and is never written to a committed file (plan, spec, branch, PR title or body). Show `Home repo`, `Repos` and `Specs` in the orientation below so the human can correct them.
+**0.4 Owner.** Only a **new** session needs one: resolve it in this order, first hit wins: `--owner`; then an email the user asked the agent to remember (keyed to the Slack sender when there is one); then the sender email in the `[Name <email>]:` prefix of the requesting message; then, only in a local interactive run, ask and offer to remember the answer; otherwise blank. Never use `git config user.email`. A missing owner never blocks the run. Send it once as `plan.owner` in the Step 6b plan POST (omit it when blank). Under `--autonomous` skip the order: use the session's existing owner, else leave it blank — no human is there to ask, and the originating task's owner is not consulted. An existing session already has its owner — send nothing; to change it use `PATCH /sessions/{slug}`. Owners live on the session only: never send a task `owner`. The owner is held for task-store calls only and is never written to a committed file (plan, spec, branch, PR title or body). Show `Home repo`, `Repos` and `Specs` in the orientation below so the human can correct them.
 
 **0.5 Planning lock.** Before reading the plan (Step 1) take the session's planning lock so two passes never interleave. The lock is self-expiring (15 minutes) and the current holder re-acquiring just extends it. There is no release step: the Step 6b plan POST releases the lock for `holder` on success, and an abandoned pass simply lets it expire.
 
@@ -148,7 +148,7 @@ When `--autonomous {task-id}` was passed, the spec arrives through the originati
    ```
    Submitters (e.g. an external `submit-prd` gateway) prefix the spec with the instruction line `Commit as PRODUCT-SPEC.md and run /shipwright:plan-session.` — strip that line and any blank lines that follow it. Write what remains as **the session's next spec file**: `planning/{session}/PRODUCT-SPEC.md` when the session has no spec yet (spec 1), otherwise `planning/{session}/SPEC-{NNNN}.md` where `NNNN` is the highest existing spec number plus one, zero-padded (create the directory if needed; never overwrite an existing spec). Register it with `POST $SHIPWRIGHT_TASK_STORE_URL/documents` and `{"session": "{session}", "kind": "spec", "number": {N}, "repo": "{home}", "path": "{spec path}"}`; it is spec number `{N}` of this pass's `specs`. The originating task is closed later by the Step 6b `closes`, not here. From here on it is the primary input for Steps 2–5, exactly as if `/prd` had written it.
 
-   **Owner.** For a new session without `--owner`, use the originating task's `owner` (fetched above) before falling back to `git config user.email`; a missing owner never blocks the run.
+   **Owner.** Per Step 0.4 under `--autonomous`: the session's existing owner, else blank. Do not inherit from the originating task; a missing owner never blocks the run.
 3. If the description is missing, or blank after stripping, there is nothing to plan and no human to ask. Block the task and stop:
    ```bash
    curl -sf -X PATCH -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \

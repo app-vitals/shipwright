@@ -26,7 +26,7 @@ plan-session do. Instead, it is a continuous interactive multi-turn session:
   (a legacy `PRODUCT-SPEC.md` is spec 1 and keeps its name; the next spec is `SPEC-0002.md`).
 - **`specNumber`** — the spec's number within the session (1 for the legacy file).
 - **`repos`** — the `org/repo` list the spec covers; the home repo is always first.
-- **`owner`** — the requester's email, supplied for the caller's task-store registration only.
+- **`owner`** — the requester's email, supplied for the caller's task-store registration only. The caller resolves it (`--owner`, a remembered email, the sender email, an interactive ask, else blank; never `git config user.email`); the contract never reads or writes it.
   The subagent must never write it into the file.
 - **Human answers** — supplied one question at a time throughout the session. There is no
   pre-assembled input JSON; discovery is live and conversational. The subagent asks

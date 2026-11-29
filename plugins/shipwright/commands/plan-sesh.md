@@ -8,7 +8,7 @@ arguments:
     description: Optional `--repos a,b` — extra org/repo targets, unioned with the repos of the session's unplanned specs
     required: false
   - name: owner
-    description: Optional `--owner email` — the requester recorded as the session owner when the session is new
+    description: Optional `--owner email` — the requester recorded as the session owner when the session is new (resolution order lives in `/plan-session` Step 0.4; never `git config user.email`)
     required: false
   - name: initiative
     description: Optional `--initiative id` — the initiative or idea task this session fulfils
