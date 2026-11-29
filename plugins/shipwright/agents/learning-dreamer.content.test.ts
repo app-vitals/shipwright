@@ -9,6 +9,7 @@ let normalized: string;
 let miningTable: string;
 let routingSection: string;
 let outputSection: string;
+let flushSection: string;
 
 function extractSection(text: string, startHeading: string, endHeading: string): string {
   const startIdx = text.indexOf(startHeading);
@@ -23,6 +24,7 @@ beforeAll(() => {
   miningTable = extractSection(content, "## What to mine for", "## The gate");
   routingSection = extractSection(content, "## Routing", "## Output");
   outputSection = extractSection(content, "## Output", "## Flushing the Harness TODO queue");
+  flushSection = extractSection(content, "## Flushing the Harness TODO queue", "## Anti-patterns");
 });
 
 describe("learning-dreamer.md — model and retired surfaces", () => {
@@ -102,6 +104,22 @@ describe("learning-dreamer.md — output schema", () => {
   it("keeps pruning routed the same way", () => {
     expect(normalized).toContain("Pruning");
     expect(outputSection).toContain("prune");
+  });
+});
+
+describe("learning-dreamer.md — Harness flush respects the JSON-only output contract", () => {
+  it("does not ask for a free-text flush report in the output summary", () => {
+    expect(flushSection).not.toBe("");
+    const n = normalize(flushSection);
+    expect(n).not.toContain("output summary");
+    expect(n).not.toMatch(/Report and clear/);
+  });
+
+  it("keeps the final answer the JSON array on flush runs", () => {
+    const n = normalize(flushSection);
+    expect(n).toContain("Do **not** add a prose summary");
+    expect(n).toContain("stays the JSON array defined in [Output](#output)");
+    expect(normalize(outputSection)).toContain("flush results are never reported in the final answer");
   });
 });
 

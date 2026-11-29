@@ -106,7 +106,9 @@ Pruning (stale, overridden, duplicate or contradictory lines) is routed the same
 
 Make **no edits** to any project's `CLAUDE.md`, docs or skills yourself. Emit a single
 structured **JSON array** (and nothing else on the final answer) consumed by the
-learn-dream task builder. Empty result → `[]`.
+learn-dream task builder. Empty result → `[]`. This holds on runs that flush the
+Harness TODO queue too: flush results are never reported in the final answer (see
+below).
 
 ```json
 [
@@ -152,8 +154,10 @@ For each `# Harness TODO` entry:
 3. **Batch per repo.** Collect every entry targeting the same repo. Make all the small
    edits on **one branch**, then open **one PR** per repo. A day of harness corrections
    becomes one reviewable PR per tool, not a scatter of commits.
-4. **Report and clear.** List what you applied, what you filed, and the PR link in the
-   output summary. Remove flushed entries from `# Harness TODO`.
+4. **Clear.** Remove flushed entries from `# Harness TODO`. Do **not** add a prose
+   summary of applied edits, filed issues or PR links to the final answer — it stays the
+   JSON array defined in [Output](#output). The PR, the GitHub issue and the task-store
+   record are the durable report of each flushed entry.
 5. **Repo not available / not owned.** This trigger is broad — any target repo/plugin
    outside our accessible repos (no local `directory`-source clone we can branch and push
    to), not narrowly scoped to "other plugins." Do not leave the entry in the queue —
