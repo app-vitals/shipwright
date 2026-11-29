@@ -320,14 +320,11 @@ describe("prd.md — numbered specs, repos, owner (PLU-3.2)", () => {
     expect(s).toContain("Specs 2 and up use `SPEC-{NNNN}.md`");
   });
 
-  it("specifies the read order for existing content: open docs branch, default branch, local", () => {
+  it("reads existing content from the docs worktree (replaces the git read order)", () => {
     const s = step2c();
-    const a = s.indexOf("open docs branch");
-    const b = s.indexOf("default branch", a);
-    const c = s.indexOf("local checkout", b);
-    expect(a).toBeGreaterThan(-1);
-    expect(b).toBeGreaterThan(a);
-    expect(c).toBeGreaterThan(b);
+    expect(s).toContain("docs worktree from step 2b2");
+    expect(s).toContain("$DOCS_WT/planning/$ARGUMENTS/");
+    expect(s).not.toContain("default branch");
   });
 
   it("stops and says where the documents live when the home repo differs", () => {
@@ -468,5 +465,38 @@ describe("prd.md — concise one-section-at-a-time chat interaction (CSM-2.2)", 
     expect(content).not.toContain("Here's the complete Product Specification");
     expect(content).not.toContain("Business impact:");
     expect(content).not.toContain("{N} requirements, {N} acceptance criteria");
+  });
+});
+
+describe("prd.md — explicit docs worktree (explicit-docs-worktree-2.2)", () => {
+  it("sets up the docs worktree (2b2) before the session documents step (2c)", () => {
+    const a = content.indexOf("2b2. **Docs worktree.**");
+    const c = content.indexOf("2c. **Resolve session documents");
+    expect(a).toBeGreaterThan(-1);
+    expect(a).toBeLessThan(c);
+    const sec = content.slice(a, c);
+    expect(sec).toContain(
+      "${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo-slug}-docs-plan-$ARGUMENTS",
+    );
+    expect(sec).toContain("docs/plan-$ARGUMENTS");
+    expect(sec).toContain("fast-forwarded only when clean");
+    expect(sec).toContain("--track");
+    expect(sec).toContain("origin/main");
+    expect(sec).toMatch(/\*\*Never force-remove it\*\*/);
+    expect(sec).toContain("a worktree on a different branch stops the command");
+  });
+
+  it("reads existing content from the docs worktree, not git branches", () => {
+    const c = content.indexOf("2c. **Resolve session documents");
+    const sec = content.slice(c, content.indexOf("**Home repo.**", c));
+    expect(sec).toContain("$DOCS_WT/planning/$ARGUMENTS/");
+    expect(sec).not.toContain("default branch (`origin/HEAD`)");
+  });
+
+  it("writes the spec into the docs worktree and passes --worktree to open-docs-pr.ts", () => {
+    expect(content).toContain("Write the approved spec to `$DOCS_WT/{SPEC_PATH}`");
+    expect(content).toContain('--worktree "$DOCS_WT"');
+    const i = content.indexOf("open-docs-pr.ts");
+    expect(content.slice(i, i + 200)).toContain('--worktree "$DOCS_WT"');
   });
 });

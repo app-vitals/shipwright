@@ -23,7 +23,7 @@ Run an interactive requirements session for `planning/$ARGUMENTS/`. Ask qualifyi
 
 **Argument parsing:** `$ARGUMENTS` is the session token, optionally followed by `--repos a,b`, `--owner email` and `--initiative {task-id}`. The first token is the session (`{session}`); every `$ARGUMENTS` reference below that names the folder (e.g. `planning/$ARGUMENTS/`) means that token only, never a flag. **`--repos a,b`** (optional) lists the `org/repo` values the spec covers; the home repo is always included. **`--owner email`** (optional) overrides the owner (see step 2c). **`--initiative {task-id}`** (optional) is the id of an `initiative` or `idea` task in the task store that this PRD fulfils; it is sent as `originTaskId` in step 4a, which closes it and links the spec.
 
-Throughout this command, `{SPEC_FILE}` is the spec file chosen in step 2c (`SPEC-{NNNN}.md` or the legacy `PRODUCT-SPEC.md`) and `{SPEC_PATH}` is `planning/$ARGUMENTS/{SPEC_FILE}`.
+Throughout this command, `{SPEC_FILE}` is the spec file chosen in step 2c (`SPEC-{NNNN}.md` or the legacy `PRODUCT-SPEC.md`) and `{SPEC_PATH}` is `planning/$ARGUMENTS/{SPEC_FILE}`, a repo-relative path. Every read and write of it is at `$DOCS_WT/{SPEC_PATH}`, inside the docs worktree from step 2b2 — never the current checkout.
 
 Follow all phases in order. Proceed automatically between phases. The only pauses are to receive user answers to questions.
 
@@ -90,15 +90,37 @@ rest of step 2, step 3, step 4, and Phases 1 through 4 entirely, and jump straig
 
    Include `Detected repo: {repo}` (full `owner/repo` value) in the Phase 0 summary so the user can catch a misdetection before investing time in the session.
 
+2b2. **Docs worktree.** Before step 2c reads anything, create or resume the session's docs worktree. Every planning read (spec files, `PLAN.md`) and the Phase 4 spec write go through it — never the current checkout — and it is the `--worktree` the step 4b script receives. Same conventions as `review` / `dev-task` ([worktree-recovery.md](../references/dev-task/worktree-recovery.md)); `{home-repo}` is this checkout's root (`git rev-parse --show-toplevel`) and `{repo-slug}` the last segment of `{repo}`, lowercased:
+
+```bash
+DOCS_WT="${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo-slug}-docs-plan-$ARGUMENTS"
+DOCS_BRANCH="docs/plan-$ARGUMENTS"
+git -C "{home-repo}" fetch origin
+if [ -d "$DOCS_WT" ]; then
+  CUR=$(git -C "$DOCS_WT" rev-parse --abbrev-ref HEAD 2>/dev/null)
+  if [ "$CUR" != "$DOCS_BRANCH" ]; then
+    echo "⚠ $DOCS_WT is on '$CUR', not $DOCS_BRANCH. Stopping — move or remove it yourself and re-run."; exit 1
+  fi
+  # resume: keep its files; fast-forward only when clean
+  [ -z "$(git -C "$DOCS_WT" status --porcelain)" ] && git -C "$DOCS_WT" merge --ff-only "origin/$DOCS_BRANCH" 2>/dev/null
+elif git -C "{home-repo}" ls-remote --exit-code --heads origin "$DOCS_BRANCH" >/dev/null 2>&1; then
+  git -C "{home-repo}" worktree add "$DOCS_WT" "origin/$DOCS_BRANCH" --track -b "$DOCS_BRANCH"
+else
+  git -C "{home-repo}" worktree add "$DOCS_WT" origin/main -b "$DOCS_BRANCH"
+fi
+```
+
+   An existing worktree for the branch is reused with its files (fast-forwarded only when clean); a branch already on the remote is checked out tracking `origin/docs/plan-$ARGUMENTS`; otherwise the worktree is created from `origin/main` with `-b`. **Never force-remove it** — no `worktree remove --force`, no deleting the branch; a worktree on a different branch stops the command with the message above and nothing is written. Spec files live at `$DOCS_WT/{SPEC_PATH}`. Shell variables do not persist between Bash calls — re-derive `DOCS_WT` (the same path expression) in any later call that uses it.
+
 2c. **Resolve session documents, spec number, repos and owner (PLU-3.2).** Runs on both paths.
 
    **Session read.** One call: `GET $SHIPWRIGHT_TASK_STORE_URL/sessions/$ARGUMENTS` (header `Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN`). A `404` means a new session. Otherwise the response carries `homeRepo`, `owner` and `documents[]` (`kind`, `number`, `path`, `repos`, `prUrl`) — that one response is everything the store has to say before the document write.
 
-   **Existing content.** The document rows decide which specs exist; file *content* is read from git. Read order for existing content (spec files, `PLAN.md`, any prior spec you reference): (1) the open docs branch — `origin/docs/plan-$ARGUMENTS` (or the suffixed `docs/plan-$ARGUMENTS-{n}` branch that has an open PR), (2) the default branch (`origin/HEAD`), (3) the local checkout, because a pass may run on another machine. First match wins.
+   **Existing content.** The document rows decide which specs exist; file *content* is read from the docs worktree from step 2b2 (spec files, `PLAN.md`, any prior spec you reference) at `$DOCS_WT/planning/$ARGUMENTS/…` — it is on the open docs branch and already holds the latest passes, wherever the previous pass ran.
 
    **Home repo.** The home repo is the repo this command runs in (`{repo}` from step 2b). If the session exists and its `homeRepo` (or a document's `repo`) differs from `{repo}`, **stop** and print `Session $ARGUMENTS already lives in {home repo} — its documents are at planning/$ARGUMENTS/ in that repo. Run /shipwright:prd $ARGUMENTS there.` Write nothing.
 
-   **Next spec number.** Take the highest spec number across the session's document rows and the spec files found in git/local (`PRODUCT-SPEC.md` counts as spec 1 — the legacy file is spec 1 and keeps its name; `SPEC-{NNNN}.md` counts as `NNNN`). The new spec is that number plus one, zero-padded to four digits: `SPEC-{NNNN}.md`. A session with no specs gets spec 1; a session whose only spec is a legacy `PRODUCT-SPEC.md` gets `SPEC-0002.md` — never rename or overwrite the legacy file. `{SPEC_FILE}` is the new file name.
+   **Next spec number.** Take the highest spec number across the session's document rows and the spec files found in `$DOCS_WT/planning/$ARGUMENTS/` (`PRODUCT-SPEC.md` counts as spec 1 — the legacy file is spec 1 and keeps its name; `SPEC-{NNNN}.md` counts as `NNNN`). The new spec is that number plus one, zero-padded to four digits: `SPEC-{NNNN}.md`. A session with no specs gets spec 1; a session whose only spec is a legacy `PRODUCT-SPEC.md` gets `SPEC-0002.md` — never rename or overwrite the legacy file. `{SPEC_FILE}` is the new file name.
 
    **Interim spec-1 filename (until PLU-4.2).** `plan-session` today reads only `planning/{session}/PRODUCT-SPEC.md`, so spec 1 of a session that has no specs yet is written as `PRODUCT-SPEC.md` (header `spec=0001`, registered as number 1) rather than `SPEC-0001.md`. Specs 2 and up use `SPEC-{NNNN}.md`. Once `plan-session` reads numbered specs (PLU-4.2), spec 1 becomes `SPEC-0001.md` too.
 
@@ -274,7 +296,7 @@ At least one criterion per feature must map to automated verification (a test, t
 
 **Resolved Decisions vs. requirements:** If something was uncertain, it must have been driven to a decision in Q8 and recorded in Resolved Decisions. Do not write "TBD" or leave decisions deferred — plan-session cannot generate tasks from unresolved questions. The only acceptable entry in Resolved Decisions that is not yet resolved is a named external blocker with an explicit owner.
 
-Write the full draft to the spec file in your working copy; it keeps all the detail. In chat, do **not** paste section text. Walk the draft one section at a time, presenting for each section a bullet summary (3-5 bullets, each a short phrase, not the section's prose) with the ask **last**:
+Write the full draft to `$DOCS_WT/{SPEC_PATH}` (the step 2b2 docs worktree); it keeps all the detail. In chat, do **not** paste section text. Walk the draft one section at a time, presenting for each section a bullet summary (3-5 bullets, each a short phrase, not the section's prose) with the ask **last**:
 
 ```
 Goals: {X}, {Y}, {Z}.
@@ -291,12 +313,13 @@ Wait for the answer before the next section. `2 adjust` means ask what to change
    Full spec is at {SPEC_PATH}. Save it as-is? 1 yes / 2 adjust
    ```
 3. Iterate on feedback until the user approves
-4. Write the approved spec to `{SPEC_PATH}` (new files start with the header line from Phase 3; the file never contains the owner).
+4. Write the approved spec to `$DOCS_WT/{SPEC_PATH}` (the step 2b2 docs worktree; new files start with the header line from Phase 3; the file never contains the owner).
 4a. **Register the document and close the initiative (one call).** `POST $SHIPWRIGHT_TASK_STORE_URL/documents` with `{"session": "$ARGUMENTS", "kind": "spec", "number": {N}, "repo": "{repo}", "path": "{SPEC_PATH}", "repos": [{repos}]}`. Add `"originTaskId": "{task-id}"` when `--initiative {task-id}` was passed: the store then closes that open `initiative`/`idea`/`prd` task (`done`, `source` = the spec path, `specDocumentId` linked), only links an already-closed one, and leaves anything else alone — there is no separate close-out call. Add `"owner": "{owner}"` only for a new session (it sets the session owner; first one wins). Do not send `state`, `title` or a document `owner` on an existing session. The write is idempotent on `(session, kind, number)`. Keep the returned `id` as `SPEC_DOC_ID`. A failure prints a warning and continues.
-4b. **Open the docs PR and record it.** One script call does the whole step — throwaway worktree, staging of the spec file, the mechanical secret-pattern scrub, reuse of the open `docs/plan-{session}` PR or a new `docs/plan-{session}` / `docs/plan-{session}-{n}` PR, the `shipwright` label — and then PATCHes `prUrl` on the document. It prints the PR URL (empty when none) and never fails the command:
+4b. **Open the docs PR and record it.** One script call does the whole step — staging of the spec file in the docs worktree passed as `--worktree`, the mechanical secret-pattern scrub, reuse of the open `docs/plan-{session}` PR or a new `docs/plan-{session}` / `docs/plan-{session}-{n}` PR, the `shipwright` label — and then PATCHes `prUrl` on the document. It prints the PR URL (empty when none) and never fails the command:
 
 ```bash
 bun "${CLAUDE_PLUGIN_ROOT}/scripts/open-docs-pr.ts" --session "$ARGUMENTS" \
+  --worktree "$DOCS_WT" \
   --file "{SPEC_FILE}" \
   --title "docs(planning): add $ARGUMENTS {SPEC_FILE%.md}" \
   --body "Spec \`{SPEC_FILE}\` for session \`$ARGUMENTS\`." \
@@ -362,7 +385,7 @@ Pass a single prompt block that:
    contract it must satisfy, and at
    `plugins/shipwright/references/product-spec-template.md` as the required output template.
 2. Supplies the session folder name (`$ARGUMENTS`), the target output path
-   (`{SPEC_PATH}`), the spec number and the repos, and tells it to start the file with the
+   (`$DOCS_WT/{SPEC_PATH}`), the spec number and the repos, and tells it to start the file with the
    template's header line and fill the required `Repos` line — and never to write the owner.
 3. States that it must conduct its own interactive discovery, research, and complexity-review
    process directly with the human (one question at a time, driving every uncertainty to a
@@ -380,7 +403,7 @@ structural sanity check, not a re-grading of content quality (probing depth, dec
 rationale, acceptance-criterion wording, etc. stay the configured subagent's responsibility
 per the contract's Scope section):
 
-1. `{SPEC_PATH}` exists and is non-empty.
+1. `$DOCS_WT/{SPEC_PATH}` exists and is non-empty.
 2. It contains every required top-level section heading from the contract's Required Sections
    list: `Overview`, `Problem Statement`, `Users & Context`, `Features`,
    `Repos` (the required `**Repos**` line), `Technical Constraints`, `Scope`,
