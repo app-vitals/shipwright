@@ -608,7 +608,7 @@ test("default page title is the brand + category SEO string", async ({
 }) => {
   await page.goto("/");
   expect(await page.title()).toBe(
-    "Shipwright — Open Source Autonomous Delivery Agent",
+    "Shipwright by App Vitals — Open Source Delivery Agent for Claude Code",
   );
 });
 
@@ -618,7 +618,7 @@ test("og:title meta content matches the default title", async ({ page }) => {
     page.locator('head meta[property="og:title"]'),
   ).toHaveAttribute(
     "content",
-    "Shipwright — Open Source Autonomous Delivery Agent",
+    "Shipwright by App Vitals — Open Source Delivery Agent for Claude Code",
   );
 });
 
