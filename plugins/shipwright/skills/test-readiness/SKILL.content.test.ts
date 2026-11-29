@@ -317,3 +317,32 @@ describe("test-readiness — SCM-8.1 partial-refresh PR on early stop", () => {
     expect(failure).toMatch(/failed phase/i);
   });
 });
+
+describe("test-readiness — hold new approaches until the plan merges", () => {
+  const readSkillMd = (): string => readFileSync(join(import.meta.dir, "SKILL.md"), "utf8");
+
+  it("runs phase 5 even when every artifact is fresh, instead of exiting early", () => {
+    const s = readSkillMd();
+    expect(s).toMatch(/skip phases 1-4 and run only phase 5/);
+    expect(s).toMatch(/Do not exit early here/);
+    expect(s).not.toMatch(/skip straight to Step 4 \(no phases run\)/);
+  });
+
+  it("keeps a fresh run without --publish a dry run", () => {
+    expect(readSkillMd()).toMatch(/Without `--publish` that phase 5 is still a dry run/);
+  });
+
+  it("judges approval against the default branch, even with an earlier refresh PR open", () => {
+    const s = readSkillMd();
+    expect(s).toMatch(/judged against the default branch/);
+    expect(s).toMatch(/earlier refresh PR is still open/);
+  });
+
+  it("lists waiting rows in the PR body and the run report without adding a human hold", () => {
+    const s = readSkillMd();
+    expect(s).toContain("## Waiting on approval");
+    expect(s).toMatch(/under a\s+"Waiting" heading/);
+    expect(s).toMatch(/add no label, required review, hold/);
+    expect(s).toContain("`held`");
+  });
+});

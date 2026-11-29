@@ -174,3 +174,63 @@ describe("SKILL.md — branch-protection settings task is a human-only hitl task
     expect(text).toMatch(/other than the branch-protection settings task/i);
   });
 });
+
+describe("test-fix — hold rows that need a new test approach (scheduled runs)", () => {
+  const section = (): string => {
+    const s = readSkill();
+    const start = s.indexOf("## Step 4.6");
+    expect(start).toBeGreaterThan(-1);
+    return s.slice(start, s.indexOf("## Step 5: Build Task JSON"));
+  };
+
+  it("applies only with --origin-cron; standalone runs never hold", () => {
+    expect(section()).toMatch(/only when `--origin-cron` was passed/);
+    expect(readSkill()).toMatch(/Standalone runs[^\n]*never hold/);
+  });
+
+  it("judges 'existing' against the default branch, not an unmerged proposal", () => {
+    const s = section();
+    expect(s).toContain("origin/main");
+    expect(s).toMatch(/blueprint on the default branch/);
+    expect(s).toMatch(/unmerged proposal does not count/);
+  });
+
+  it("holds new-layer rows and their dependents, files existing-pattern rows", () => {
+    const s = section();
+    expect(s).toMatch(/Hold new-approach rows/);
+    expect(s).toMatch(/Hold dependents/);
+    expect(s).toMatch(/queued\s+right away/);
+  });
+
+  it("files held rows on a later run without duplicates and adds no human hold", () => {
+    const s = section();
+    expect(s).toMatch(/Release on a later run/);
+    expect(s).toMatch(/never filed twice/);
+    expect(s).toMatch(/Add no human hold/);
+    expect(s).toMatch(/is not a\s+new approach/);
+  });
+
+  it("reports held rows in the summary and as a held metric", () => {
+    const s = readSkill();
+    expect(s).toContain("HELD ");
+    expect(s).toContain("Waiting (held until the proposal is on the default branch)");
+    expect(s).toContain('"held": 0');
+  });
+});
+
+describe("test-fix — review rule (d) retired", () => {
+  it("no longer routes 'no precedent to mirror' rows to review", () => {
+    const s = readSkill();
+    expect(s).not.toContain("No precedent to mirror");
+    expect(s).not.toContain("which fixture strategy should this use");
+    expect(s).toMatch(/Rules \(a\)–\(c\)/);
+    expect(s).not.toMatch(/Rules \(a\)–\(d\)/);
+  });
+
+  it("keeps the other review rules and the plan route", () => {
+    const s = readSkill();
+    expect(s).toContain("(a) CI workflow secret scan");
+    expect(s).toContain("(c) M5");
+    expect(s).toContain("**Route to plan**");
+  });
+});
