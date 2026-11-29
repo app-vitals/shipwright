@@ -17,7 +17,7 @@
  *  - Sample gate: fewer than MIN_RUNS_PER_ARM runs in either arm, or fewer than
  *    MIN_RUNS_PER_ARM contributing values for a metric, is insufficient-data.
  *
- * Verdicts:
+ * Verdicts (a change smaller than the MDE is never called):
  *  - regression: the change is in the worse direction, at least the regression
  *    bar, and statistically significant.
  *  - improvement: the change is in the better direction and significant.
@@ -150,11 +150,16 @@ function render(c: Core, label: string): AbMetricVerdict {
     };
   }
 
-  const significant = c.z !== null && c.z >= Z_ALPHA_HALF;
-  const worse = c.worseWhenHigher ? c.change > 0 : c.change < 0;
   const magnitude = Math.abs(c.change);
+  // A difference smaller than the MDE is never called: it is within what this
+  // sample could not reliably distinguish from noise.
+  const significant =
+    c.z !== null &&
+    c.z >= Z_ALPHA_HALF &&
+    (c.mde === null || magnitude >= c.mde);
+  const worse = c.worseWhenHigher ? c.change > 0 : c.change < 0;
 
-  if (significant && worse && magnitude >= c.regressionBar) {
+  if (significant && worse && magnitude >= c.regressionBar - 1e-9) {
     return {
       ...base,
       verdict: "regression",
@@ -216,17 +221,19 @@ function relativeCore(def: number[], alt: number[]): Core {
   const a = moments(alt);
   const gateOpen = d.n >= MIN_RUNS_PER_ARM && a.n >= MIN_RUNS_PER_ARM;
   // A zero (or missing) default mean makes a relative change undefined.
-  const defined = d.mean !== null && a.mean !== null && d.mean !== 0;
-  const change = defined ? (a.mean! - d.mean!) / d.mean! : null;
+  const dm = d.mean;
+  const am = a.mean;
+  const defined = dm !== null && am !== null && dm !== 0;
+  const change = defined ? (am - dm) / dm : null;
   let mde: number | null = null;
   let z: number | null = null;
   if (defined && d.variance !== null && a.variance !== null) {
     const se = Math.sqrt(d.variance / d.n + a.variance / a.n);
-    mde = ((Z_ALPHA_HALF + Z_POWER) * se) / Math.abs(d.mean!);
-    z = change !== null && se > 0 ? Math.abs(a.mean! - d.mean!) / se : null;
+    mde = ((Z_ALPHA_HALF + Z_POWER) * se) / Math.abs(dm);
+    z = change !== null && se > 0 ? Math.abs(am - dm) / se : null;
     // Zero variance and equal means: no difference; unequal means with zero
     // variance is a deterministic difference.
-    if (se === 0) z = a.mean === d.mean ? 0 : Number.POSITIVE_INFINITY;
+    if (se === 0) z = am === dm ? 0 : Number.POSITIVE_INFINITY;
   }
   return {
     unit: "relative",

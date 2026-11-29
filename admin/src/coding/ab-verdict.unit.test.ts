@@ -203,3 +203,19 @@ describe("computeAbVerdict MDE and wording", () => {
     expect(r.metrics.adherenceRate.mde).toBeGreaterThan(0);
   });
 });
+
+describe("computeAbVerdict MDE gating of verdicts", () => {
+  it("never calls a change smaller than the MDE, even when significant", () => {
+    const r = computeAbVerdict(arm(2000, 1900, 5), arm(2000, 1700, 5));
+    const m = r.metrics.adherenceRate;
+    expect(Math.abs(m.change as number)).toBeGreaterThanOrEqual(
+      m.mde as number,
+    );
+    expect(m.verdict).toBe("regression");
+    // Just over the significance line but under the MDE: not called.
+    const close = computeAbVerdict(arm(100, 90, 5), arm(100, 78, 5));
+    const c = close.metrics.adherenceRate;
+    expect(Math.abs(c.change as number)).toBeLessThan(c.mde as number);
+    expect(c.verdict).toBe("no-regression-detected-within-MDE");
+  });
+});
