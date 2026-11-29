@@ -5,9 +5,9 @@
     "": {
       "name": "shipwright-monorepo",
       "dependencies": {
-        "@app-vitals/agent-admin": "1.101.2",
-        "@app-vitals/agent-lib": "1.101.2",
-        "@app-vitals/agent-runtime": "1.101.2",
+        "@app-vitals/agent-admin": "1.101.3",
+        "@app-vitals/agent-lib": "1.101.3",
+        "@app-vitals/agent-runtime": "1.101.3",
         "@prisma/client": "^7.0.0",
         "@shipwright/admin": "workspace:*",
       },
@@ -24,8 +24,8 @@
       "name": "@shipwright/admin",
       "version": "0.1.0",
       "dependencies": {
-        "@app-vitals/agent-admin": "1.101.2",
-        "@app-vitals/agent-lib": "1.101.2",
+        "@app-vitals/agent-admin": "1.101.3",
+        "@app-vitals/agent-lib": "1.101.3",
         "@hono/zod-openapi": "^1.0.0",
         "hono": "^4.13.1",
       },
@@ -40,9 +40,9 @@
       "name": "@shipwright/agent",
       "version": "1.504.0",
       "dependencies": {
-        "@app-vitals/agent-admin": "1.101.2",
-        "@app-vitals/agent-lib": "1.101.2",
-        "@app-vitals/agent-runtime": "1.101.2",
+        "@app-vitals/agent-admin": "1.101.3",
+        "@app-vitals/agent-lib": "1.101.3",
+        "@app-vitals/agent-runtime": "1.101.3",
         "@octokit/auth-app": "^8.2.0",
         "@sentry/bun": "^10.63.0",
         "@slack/bolt": "^5.0.0",
@@ -79,7 +79,7 @@
       "name": "@shipwright/metrics",
       "version": "1.504.0",
       "dependencies": {
-        "@app-vitals/agent-lib": "1.101.2",
+        "@app-vitals/agent-lib": "1.101.3",
         "@hono/zod-openapi": "^1.0.0",
         "@sentry/bun": "^10.63.0",
         "@sentry/hono": "^10.63.0",
@@ -97,7 +97,7 @@
       "name": "@shipwright/plugin",
       "version": "1.504.0",
       "dependencies": {
-        "@app-vitals/agent-runtime": "1.101.2",
+        "@app-vitals/agent-runtime": "1.101.3",
         "js-yaml": "^5.0.0",
       },
       "devDependencies": {
@@ -110,7 +110,7 @@
       "name": "@shipwright/task-store",
       "version": "0.1.0",
       "dependencies": {
-        "@app-vitals/agent-lib": "1.101.2",
+        "@app-vitals/agent-lib": "1.101.3",
         "@hono/zod-openapi": "^1.0.0",
         "@prisma/adapter-pg": "^7.10.0",
         "@prisma/client": "^7.10.0",
@@ -157,11 +157,11 @@
 
     "@apm-js-collab/code-transformer-bundler-plugins": ["@apm-js-collab/code-transformer-bundler-plugins@0.7.4", "", { "dependencies": { "@apm-js-collab/code-transformer": "^0.18.1", "es-module-lexer": "^2.1.0", "magic-string": "^0.30.21", "module-details-from-path": "^1.0.4" } }, "sha512-nAfOeZPSUAQvJa1iFT/5oCrTm5YQhMMrfCNthNnaXHZiOQhu1KGuLoIx7HtbAi3wfwaBYLaICPIeenIaEwcXIg=="],
 
-    "@app-vitals/agent-admin": ["@app-vitals/agent-admin@1.101.2", "", { "dependencies": { "@anthropic-ai/sdk": "0.137.0", "@app-vitals/agent-lib": "1.101.2", "@hono/zod-openapi": "^1.0.0", "@prisma/adapter-pg": "^7.10.0", "@prisma/client": "^7.10.0", "@sentry/bun": "^10.63.0", "@sentry/hono": "^10.63.0", "@slack/web-api": "^8.1.0", "hono": "^4.13.1", "pg": "^8.16.3", "zod": "^4" }, "hasInstallScript": true }, "sha512-K2BNMA91W1d7jbZzOyhYgAMKM6jPVfjwiFJSJB5goUkafXZ1zj30XXZ4+N3rdejQvxoQ17y3WGr5cBR3BEGyHg=="],
+    "@app-vitals/agent-admin": ["@app-vitals/agent-admin@1.101.3", "", { "dependencies": { "@anthropic-ai/sdk": "0.137.0", "@app-vitals/agent-lib": "1.101.3", "@hono/zod-openapi": "^1.0.0", "@prisma/adapter-pg": "^7.10.0", "@prisma/client": "^7.10.0", "@sentry/bun": "^10.63.0", "@sentry/hono": "^10.63.0", "@slack/web-api": "^8.1.0", "hono": "^4.13.1", "pg": "^8.16.3", "zod": "^4" }, "hasInstallScript": true }, "sha512-G+ts9Sc6id1GDBNH0AqHwALKYQ+NBuiEXgqk3j/WNs824ewQ7pbHvYrlpoBml2/FcVyieYVyqN+Ifp+mq2sHUA=="],
 
-    "@app-vitals/agent-lib": ["@app-vitals/agent-lib@1.101.2", "", { "dependencies": { "@sentry/bun": "^10.63.0" } }, "sha512-w88og3rASlYz7qMz/wSrlVZCQ/g5PwMFc8OU81PTm7bAeY9FmPUd0Gi4/Kybt5QzWwvGZsiS0GkqGiN5OgHp7g=="],
+    "@app-vitals/agent-lib": ["@app-vitals/agent-lib@1.101.3", "", { "dependencies": { "@sentry/bun": "^10.63.0" } }, "sha512-UQkUh5Xbcasl/JypgpGp/Z3Jm2Cpm+RRUMag8ZmBL+xkAa788ckNDeJBbGqImkvZvNYRSFJAc1wixh3SDJgY+w=="],
 
-    "@app-vitals/agent-runtime": ["@app-vitals/agent-runtime@1.101.2", "", { "dependencies": { "@app-vitals/agent-admin": "1.101.2", "@app-vitals/agent-lib": "1.101.2", "@octokit/auth-app": "^8.2.0", "@sentry/bun": "^10.63.0", "@slack/bolt": "^5.0.0", "@slack/web-api": "^8.1.0", "hono": "^4.13.1", "node-cron": "^4.6.0", "openapi-fetch": "^0.17.0", "playwright": "1.65.1" } }, "sha512-yQs9+sp8qN6dfK3lEHNh0KFE6tGKXZpL53tkAgqw2SgrS7P6i5rYzKxxj7ClcMkFg0ej9ZHi/Ee+XY+8xGk0KQ=="],
+    "@app-vitals/agent-runtime": ["@app-vitals/agent-runtime@1.101.3", "", { "dependencies": { "@app-vitals/agent-admin": "1.101.3", "@app-vitals/agent-lib": "1.101.3", "@octokit/auth-app": "^8.2.0", "@sentry/bun": "^10.63.0", "@slack/bolt": "^5.0.0", "@slack/web-api": "^8.1.0", "hono": "^4.13.1", "node-cron": "^4.6.0", "openapi-fetch": "^0.17.0", "playwright": "1.65.1" } }, "sha512-QmGcsi3hkcA0tvozPP0bh0KFcrVwrmRHdFhTh9ZWm+wmctO2I2v7iMr2syLmGhMHkJeZFULYTggBaOriLlC0/A=="],
 
     "@asteasolutions/zod-to-openapi": ["@asteasolutions/zod-to-openapi@9.1.0", "", { "dependencies": { "openapi3-ts": "^4.6.0" }, "peerDependencies": { "zod": "^4.0.0" } }, "sha512-pLMeRgRYS7/vZIgAAkOe2P6+XGTifR1MT9pqDoxZ11EmcJJ+DPmdPqLN8ZZF4U8R9KHCCQCS9c2wtuE8wSrfkw=="],
 
