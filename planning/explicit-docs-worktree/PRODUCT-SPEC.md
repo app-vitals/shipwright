@@ -31,15 +31,16 @@ Agents (Doc and others) and humans running `/prd` and `/plan-session`, mostly in
 - As an agent, I want planning files written in a worktree I set up on purpose, not in whatever directory I happen to be in.
 
 **Requirements**:
-- Path: `${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo-slug}-docs-plan-{session}` (branch `docs/plan-{session}`, `/` becomes `-`), the same variable and naming `review` and `dev-task` use.
-- Branch on the remote (open docs PR, earlier pass): `git -C repos/{repo} worktree add {path} origin/docs/plan-{session}` with tracking branch; otherwise from `origin/main` with `-b docs/plan-{session}`.
-- A worktree for that branch already exists (crashed or earlier run): reuse it and keep its planning files; fast-forward it from `origin` when it is clean and behind. Never force-remove it.
+- Branch: `docs/plan-{session}`, or the `-{n}` suffixed branch (`docs/plan-{session}-{n}`) when the existing merged-PR rule resolves one (an earlier docs PR for the session already merged). The command resolves the branch with that same rule before any setup, so setup, the Step 1.6 read and the script all agree on it.
+- Path: `${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo-slug}-{branch with / replaced by -}`, i.e. `{repo-slug}-docs-plan-{session}` or `{repo-slug}-docs-plan-{session}-{n}`, the same variable and naming `review` and `dev-task` use. The suffix is part of the path, so a `-{n}` pass never collides with the worktree of the already-merged branch.
+- Branch on the remote (open docs PR, earlier pass): `git -C repos/{repo} worktree add {path} origin/{branch}` with tracking branch; otherwise from `origin/main` with `-b {branch}`.
+- A worktree for that branch already exists (crashed or earlier run): reuse it and keep its planning files; fast-forward it from `origin` when it is clean and behind. The command never removes it.
 - The existing-plan read in `plan-session` (Step 1.6) and all spec/plan writes use this worktree, not git refs or the current directory.
 - A worktree that exists but is on a different branch than expected stops the command with a clear message.
 
 **Acceptance Criteria**:
 - [ ] `prd.md` and `plan-session.md` each have an early setup step that creates or resumes the docs worktree per the rules above, and all later file reads and writes name that path.
-- [ ] Content tests assert the setup step, the path convention with `SHIPWRIGHT_WORKTREE_DIR`, the resume rule and the "never force-remove" rule in both commands.
+- [ ] Content tests assert the setup step, the path convention with `SHIPWRIGHT_WORKTREE_DIR`, the `-{n}` branch/path rule, the resume rule and the "never removes" rule in both commands.
 - [ ] `plan-session` Step 1.6 reads `PLAN.md` from the docs worktree.
 
 **Source Map**:
@@ -48,7 +49,7 @@ Agents (Doc and others) and humans running `/prd` and `/plan-session`, mostly in
 - `app-vitals/shipwright`: `plugins/shipwright/commands/plan-session.content.test.ts` — content assertions
 - `app-vitals/shipwright`: `plugins/shipwright/references/dev-task/worktree-recovery.md` — convention being matched
 
-**Testing Strategy**: Layer: unit — content tests over static markdown (`plan-session.content.test.ts`; a new `prd.content.test.ts`).
+**Testing Strategy**: Layer: unit — content tests over static markdown (`plan-session.content.test.ts`; the existing `prd.content.test.ts`, extended).
 
 ---
 
@@ -60,8 +61,8 @@ Agents (Doc and others) and humans running `/prd` and `/plan-session`, mostly in
 **Requirements**:
 - Inputs, all optional beyond `--session`: `--worktree <path>` and `--branch <name>`. The command normally passes `--worktree` (the one it set up in Feature 1); passing only `--branch`, or nothing, must also work.
 - Resolution order: (1) `--worktree` when it is a git worktree on the expected docs branch; (2) otherwise the worktree that already holds the expected branch, found with `git worktree list --porcelain` (a path that is wrong, stale or on another branch is corrected this way, with a one-line note saying what was used); (3) otherwise create one at `${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo-slug}-docs-plan-{session}` using the Feature 1 rules (resume from `origin/{branch}`, else from `origin/main` with `-b`).
-- The expected branch is `docs/plan-{session}` (or the `-{n}` suffixed branch the existing merged-PR rule resolves), or `--branch` when given.
-- The script never force-removes a worktree. Staging stays plain `git add` of the specific planning files only, followed by the existing secret-pattern scan, commit, push, label, PR create or reuse, and `prUrl` PATCH.
+- The expected branch is `docs/plan-{session}` (or the `-{n}` suffixed branch the existing merged-PR rule resolves, which the command has already resolved and passes as `--branch`/`--worktree`), or `--branch` when given. Step 3 uses the branch-suffixed path from Feature 1, so a `-{n}` branch never targets the path of the merged branch's worktree.
+- The script removes only a worktree it created itself (step 3), as cleanup of its own temporary worktree. It never removes one passed via `--worktree` or found via `git worktree list`, so the caller's worktree and its unpushed files survive. The existing unconditional `worktree remove --force` in the `finally` block must become conditional on the script having created the worktree. Staging stays plain `git add` of the specific planning files only, followed by the existing secret-pattern scan, commit, push, label, PR create or reuse, and `prUrl` PATCH.
 - Planning files are staged from `{worktree}/planning/{session}/`. Only when the script had to create the worktree itself (step 3) does it copy them in from the invoking checkout's `planning/{session}/`, as it does today.
 - It never fails the command: a case it still cannot resolve prints a specific warning (what it was given, what it found) and exits 0.
 
@@ -70,7 +71,7 @@ Agents (Doc and others) and humans running `/prd` and `/plan-session`, mostly in
 - [ ] Given only `--branch`, only `--session`, or a wrong `--worktree` path, the script finds the existing worktree for the branch and still succeeds, noting what it used.
 - [ ] With no worktree for the branch anywhere, it creates one at the convention path and succeeds.
 - [ ] A case it cannot resolve produces a specific warning, no push, and exit 0.
-- [ ] Unit tests cover argument parsing and branch verification; the integration test runs the script against a real git repo with a caller-created worktree, including the case that failed on 2026-11-29 (worktree already on the docs branch).
+- [ ] Unit tests cover argument parsing and branch verification; the integration test runs the script against a real git repo with a caller-created worktree, including the case that failed on 2026-11-29 (worktree already on the docs branch), and asserts the caller's worktree (and an uncommitted file in it) still exists after the script runs.
 - [ ] Existing secret-scan and label behavior tests still pass.
 
 **Source Map**:
@@ -96,7 +97,7 @@ Agents (Doc and others) and humans running `/prd` and `/plan-session`, mostly in
 **Acceptance Criteria**:
 - [ ] `prd.md` contains no remaining `$ARGUMENTS` used as a slug, and defines `{session}` from the first token.
 - [ ] The slug validation rule and message match `plan-session`.
-- [ ] A new `prd.content.test.ts` asserts both.
+- [ ] The existing `plugins/shipwright/commands/prd.content.test.ts` is extended to assert both.
 
 **Source Map**:
 - `app-vitals/shipwright`: `plugins/shipwright/commands/prd.md` — 17 `$ARGUMENTS` uses
