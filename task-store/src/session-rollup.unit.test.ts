@@ -19,6 +19,7 @@ function makeTask(
 ): SessionRollupTaskLike {
   return {
     id: "task-1",
+    title: "Task one",
     status: "pending",
     branch: null,
     dependencies: [],
@@ -49,7 +50,9 @@ describe("computeSessionRollup", () => {
     });
     const result = computeSessionRollup([task, dep], new Set(), clock);
     expect(result.state).toBe("waiting");
-    expect(result.waitingTasks).toEqual([{ id: "t1", kind: "hitl" }]);
+    expect(result.waitingTasks).toEqual([
+      { id: "t1", kind: "hitl", title: "Task one" },
+    ]);
   });
 
   it("returns state 'active' (no waitingTasks) when hitl=true but has an unmet dependency", () => {
@@ -64,7 +67,9 @@ describe("computeSessionRollup", () => {
     const task = makeTask({ id: "t1", pr: 42 });
     const result = computeSessionRollup([task], new Set([42]), clock);
     expect(result.state).toBe("waiting");
-    expect(result.waitingTasks).toEqual([{ id: "t1", kind: "pr_blocked" }]);
+    expect(result.waitingTasks).toEqual([
+      { id: "t1", kind: "pr_blocked", title: "Task one" },
+    ]);
   });
 
   it("does not report pr_blocked when task.pr is set but not present in prBlockedSet", () => {
@@ -133,7 +138,23 @@ describe("computeSessionRollup", () => {
     });
     const result = computeSessionRollup([task], new Set(), clock);
     expect(result.state).toBe("waiting");
-    expect(result.waitingTasks).toEqual([{ id: "t1", kind: "blocked" }]);
+    expect(result.waitingTasks).toEqual([
+      { id: "t1", kind: "blocked", title: "Task one" },
+    ]);
+  });
+
+  it("carries each waiting task's title for hitl, blocked and pr_blocked kinds", () => {
+    const tasks = [
+      makeTask({ id: "h", title: "Rotate key", hitl: true }),
+      makeTask({ id: "b", title: "Parked", status: "blocked" }),
+      makeTask({ id: "p", title: "PR stuck", pr: 7 }),
+    ];
+    const result = computeSessionRollup(tasks, new Set([7]), clock);
+    expect(result.waitingTasks).toEqual([
+      { id: "h", kind: "hitl", title: "Rotate key" },
+      { id: "b", kind: "blocked", title: "Parked" },
+      { id: "p", kind: "pr_blocked", title: "PR stuck" },
+    ]);
   });
 
   it("returns state 'active' for a mix of open non-waiting tasks", () => {
@@ -233,19 +254,25 @@ describe("computeSessionRollup", () => {
         blockedReason: "manual gate",
       });
       const result = computeSessionRollup([task], new Set(), clock);
-      expect(result.waitingTasks).toEqual([{ id: "t1", kind: "blocked" }]);
+      expect(result.waitingTasks).toEqual([
+        { id: "t1", kind: "blocked", title: "Task one" },
+      ]);
     });
 
     it("reports 'blocked' rather than 'pr_blocked' when both apply", () => {
       const task = makeTask({ id: "t1", status: "blocked", pr: 7 });
       const result = computeSessionRollup([task], new Set([7]), clock);
-      expect(result.waitingTasks).toEqual([{ id: "t1", kind: "blocked" }]);
+      expect(result.waitingTasks).toEqual([
+        { id: "t1", kind: "blocked", title: "Task one" },
+      ]);
     });
 
     it("reports 'pr_blocked' rather than 'hitl' when both apply and dependencies are satisfied", () => {
       const task = makeTask({ id: "t1", hitl: true, pr: 7 });
       const result = computeSessionRollup([task], new Set([7]), clock);
-      expect(result.waitingTasks).toEqual([{ id: "t1", kind: "pr_blocked" }]);
+      expect(result.waitingTasks).toEqual([
+        { id: "t1", kind: "pr_blocked", title: "Task one" },
+      ]);
     });
   });
 
@@ -272,7 +299,9 @@ describe("computeSessionRollup", () => {
         [ext],
       );
       expect(result.state).toBe("waiting");
-      expect(result.waitingTasks).toEqual([{ id: "t1", kind: "hitl" }]);
+      expect(result.waitingTasks).toEqual([
+        { id: "t1", kind: "hitl", title: "Task one" },
+      ]);
     });
 
     it("treats an open external dependency as unmet, so the hitl task is not waiting", () => {

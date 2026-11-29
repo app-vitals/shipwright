@@ -278,7 +278,7 @@ const FIXTURES: FakeSessionRecord[] = [
     lastActivityAt: "2026-01-01T00:00:00.000Z",
     agentIds: ["agent-1"],
     repos: ["org/a"],
-    waitingTasks: [{ id: "t-1", kind: "hitl" }],
+    waitingTasks: [{ id: "t-1", kind: "hitl", title: "Task one" }],
     scopeTasks: [{ assignee: "agent-1", repo: "org/a" }],
   }),
   makeRecord({
@@ -288,7 +288,7 @@ const FIXTURES: FakeSessionRecord[] = [
     lastActivityAt: "2026-01-05T00:00:00.000Z",
     agentIds: ["agent-2"],
     repos: ["org/b"],
-    waitingTasks: [{ id: "t-2", kind: "blocked" }],
+    waitingTasks: [{ id: "t-2", kind: "blocked", title: "Task two" }],
     scopeTasks: [{ assignee: "agent-2", repo: "org/b" }],
   }),
   makeRecord({
@@ -648,7 +648,9 @@ describe("GET /sessions/:slug (smoke)", () => {
     expect(body.waitingSince).toBe("2026-01-01T00:00:00.000Z");
     expect(body.agentIds).toEqual(["agent-1"]);
     expect(body.repos).toEqual(["org/a"]);
-    expect(body.waitingTasks).toEqual([{ id: "t-1", kind: "hitl" }]);
+    expect(body.waitingTasks).toEqual([
+      { id: "t-1", kind: "hitl", title: "Task one" },
+    ]);
     expect(body.archived).toBe(false);
     // Flattened — no nested "rollup" key.
     expect((body as unknown as { rollup?: unknown }).rollup).toBeUndefined();
