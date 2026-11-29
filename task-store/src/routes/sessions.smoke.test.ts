@@ -1096,3 +1096,35 @@ describe("POST /sessions/:slug/plan new-slug validation (smoke)", () => {
     expect(res.status).not.toBe(409);
   });
 });
+
+describe("session documents derived fields (smoke)", () => {
+  const documents = [
+    { id: "d1", kind: "spec", number: 1, prState: "merged", planned: true },
+    { id: "d2", kind: "plan", number: 1, prState: null, planned: null },
+  ] as unknown as SessionListItem["documents"];
+  const records = () => [makeRecord({ slug: "with-docs", documents })];
+
+  it("GET / embeds documents with prState and planned", async () => {
+    const parent = makeAdminParent(makeApp(records()));
+    const res = await parent.request("/?state=all");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as SessionListResult;
+    expect(
+      body.sessions[0].documents.map((d) => [d.id, d.prState, d.planned]),
+    ).toEqual([
+      ["d1", "merged", true],
+      ["d2", null, null],
+    ]);
+  });
+
+  it("GET /:slug embeds documents with prState and planned", async () => {
+    const parent = makeAdminParent(makeApp(records()));
+    const res = await parent.request("/with-docs");
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as SessionListItem;
+    expect(body.documents.map((d) => [d.id, d.prState, d.planned])).toEqual([
+      ["d1", "merged", true],
+      ["d2", null, null],
+    ]);
+  });
+});

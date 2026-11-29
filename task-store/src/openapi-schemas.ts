@@ -631,6 +631,24 @@ export const PlanDocumentSchema = z
   .openapi("PlanDocument");
 
 /**
+ * A PlanDocument plus its read-time derived fields (additive; the stored
+ * `state`/`plannedAt` columns are untouched). Returned by GET /documents and
+ * the `documents[]` of GET /sessions and GET /sessions/{slug}.
+ */
+export const PlanDocumentViewSchema = PlanDocumentSchema.extend({
+  prState: z.enum(["open", "merged", "closed"]).nullable().openapi({
+    example: "merged",
+    description:
+      "Derived from the task store's PullRequest record for the document's `prUrl` (same account): `open`, `merged` or `closed`. `null` when there is no `prUrl`, it is not a GitHub PR URL, or no PullRequest record exists. Never calls GitHub.",
+  }),
+  planned: z.boolean().nullable().openapi({
+    example: true,
+    description:
+      "Specs only (`null` for plans): `true` when a task references this spec through `specDocumentId`. Sessions whose tasks predate `specDocumentId` show unplanned specs.",
+  }),
+}).openapi("PlanDocumentView");
+
+/**
  * A Session row's own fields flattened together with its computed
  * session-rollup (SESH-2.1's computeSessionRollup) fields — never nested
  * under a `rollup` key. Mirrors SessionListItem in session-service.ts.
@@ -666,7 +684,7 @@ export const SessionSchema = z
       example: "org/repo",
       description: "The org/repo the session's planning files live in.",
     }),
-    documents: z.array(PlanDocumentSchema).openapi({
+    documents: z.array(PlanDocumentViewSchema).openapi({
       description:
         "The session's planning documents. Agent tokens only see documents whose home repo or a target repo is in their scope.",
     }),
@@ -2747,7 +2765,7 @@ export const PlanDocumentListQuerySchema = z
     planned: z.enum(["true", "false"]).optional().openapi({
       example: "false",
       description:
-        "`false` returns specs with no plannedAt, excluding abandoned ones; `true` returns documents with plannedAt set.",
+        "Derived from tasks, not `plannedAt`: `false` returns specs no task references (via `specDocumentId`) whose PR is not `closed`; `true` returns specs a task references.",
     }),
     accountId: z.string().optional().openapi({
       example: "default",
@@ -2760,7 +2778,7 @@ export const PlanDocumentListQuerySchema = z
 /** Response for GET /documents. */
 export const PlanDocumentListResponseSchema = z
   .object({
-    documents: z.array(PlanDocumentSchema),
+    documents: z.array(PlanDocumentViewSchema),
     total: z.number().int().openapi({ example: 1 }),
   })
   .openapi("PlanDocumentListResponse");

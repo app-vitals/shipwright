@@ -32,6 +32,8 @@
 import type { Clock } from "./clock.ts";
 import { SystemClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
+import { withDerivedFields } from "./document-derived.ts";
+import type { PlanDocumentView } from "./document-derived.ts";
 import { ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
 import type {
   PlanDocument,
@@ -133,7 +135,7 @@ export interface SessionListItem {
   /** PLU-2.3: org/repo the planning files live in, null until set. */
   homeRepo: string | null;
   /** PLU-2.3: the session's planning documents (scope-filtered for agent tokens). */
-  documents: PlanDocument[];
+  documents: PlanDocumentView[];
   state: SessionRollupState;
   waitingSince: string | null;
   lastActivityAt: string | null;
@@ -447,8 +449,16 @@ export class SessionService implements SessionServiceLike {
           orderBy: [{ kind: "asc" }, { number: "asc" }],
         })
       : [];
-    const documentsBySession = new Map<string, PlanDocument[]>();
-    for (const doc of documentRows) {
+    const derivedDocuments = await withDerivedFields(
+      this.prisma,
+      documentRows.filter(
+        (doc) =>
+          sessionKeys.has(sessionKey(doc.accountId, doc.session)) &&
+          (!filters.agentScope || documentVisible(doc, filters.agentScope)),
+      ),
+    );
+    const documentsBySession = new Map<string, PlanDocumentView[]>();
+    for (const doc of derivedDocuments) {
       const key = sessionKey(doc.accountId, doc.session);
       if (!sessionKeys.has(key)) continue;
       if (filters.agentScope && !documentVisible(doc, filters.agentScope)) {
@@ -602,6 +612,7 @@ export class SessionService implements SessionServiceLike {
     const documents = agentScope
       ? allDocuments.filter((d) => documentVisible(d, agentScope))
       : allDocuments;
+    const documentViews = await withDerivedFields(this.prisma, documents);
 
     if (
       agentScope &&
@@ -631,7 +642,7 @@ export class SessionService implements SessionServiceLike {
     return {
       ...session,
       ...rollup,
-      documents,
+      documents: documentViews,
     };
   }
 

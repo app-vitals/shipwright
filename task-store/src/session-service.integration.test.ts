@@ -1127,3 +1127,93 @@ describeOrSkip(
     });
   },
 );
+
+// ─── Derived document fields (prState / planned) ───────────────────────────────
+
+describeOrSkip(
+  "SessionService documents carry derived fields (integration)",
+  () => {
+    let prisma: PrismaClient;
+    let sessionService: SessionService;
+
+    beforeEach(async () => {
+      prisma = makePrisma();
+      sessionService = new SessionService(prisma);
+      await prisma.task.deleteMany();
+      await prisma.pullRequest.deleteMany();
+      await prisma.planDocument.deleteMany();
+      await prisma.session.deleteMany();
+    });
+
+    afterEach(async () => {
+      await prisma.$disconnect();
+    });
+
+    async function seed() {
+      await prisma.session.create({
+        data: { slug: "derived", accountId: DEFAULT_ACCOUNT_ID },
+      });
+      const merged = await prisma.planDocument.create({
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          session: "derived",
+          kind: "spec",
+          number: 1,
+          repo: "org/home",
+          path: "planning/derived/SPEC-0001.md",
+          prUrl: "https://github.com/org/home/pull/7",
+          state: "pr_open", // stale stored state; the derived prState wins
+        },
+      });
+      await prisma.planDocument.create({
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          session: "derived",
+          kind: "spec",
+          number: 2,
+          repo: "org/home",
+          path: "planning/derived/SPEC-0002.md",
+        },
+      });
+      await prisma.pullRequest.create({
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          repo: "org/home",
+          prNumber: 7,
+          state: "merged",
+        },
+      });
+      await prisma.task.create({
+        data: {
+          id: "derived-t1",
+          accountId: DEFAULT_ACCOUNT_ID,
+          title: "t",
+          status: "pending",
+          session: "derived",
+          specDocumentId: merged.id,
+        },
+      });
+    }
+
+    it("list() derives prState and planned for each embedded document", async () => {
+      await seed();
+      const { sessions } = await sessionService.list({ state: "all" });
+      const docs = sessions.find((s) => s.slug === "derived")?.documents ?? [];
+      expect(docs.map((d) => [d.number, d.prState, d.planned])).toEqual([
+        [1, "merged", true],
+        [2, null, false],
+      ]);
+    });
+
+    it("get() derives prState and planned for each embedded document", async () => {
+      await seed();
+      const session = await sessionService.get("derived");
+      expect(
+        session?.documents.map((d) => [d.number, d.prState, d.planned]),
+      ).toEqual([
+        [1, "merged", true],
+        [2, null, false],
+      ]);
+    });
+  },
+);

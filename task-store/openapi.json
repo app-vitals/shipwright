@@ -3361,7 +3361,7 @@
           "documents"
         ],
         "summary": "List planning documents",
-        "description": "Returns `{ documents, total }`. `?planned=false` returns specs with no `plannedAt` and excludes `abandoned` ones; `?planned=true` returns documents with `plannedAt` set. Any query parameter not documented here is rejected with `400`. Agent tokens only see documents in their account whose home repo is in the token's repo scope.",
+        "description": "Returns `{ documents, total }`. `?planned=false` returns specs no task references (`specDocumentId`) whose PR is not `closed`; `?planned=true` returns specs a task references (derived from tasks, not `plannedAt`). Each document carries derived `prState` and `planned`. Any query parameter not documented here is rejected with `400`. Agent tokens only see documents in their account whose home repo is in the token's repo scope.",
         "parameters": [
           {
             "schema": {
@@ -3402,10 +3402,10 @@
                 "false"
               ],
               "example": "false",
-              "description": "`false` returns specs with no plannedAt, excluding abandoned ones; `true` returns documents with plannedAt set."
+              "description": "Derived from tasks, not `plannedAt`: `false` returns specs no task references (via `specDocumentId`) whose PR is not `closed`; `true` returns specs a task references."
             },
             "required": false,
-            "description": "`false` returns specs with no plannedAt, excluding abandoned ones; `true` returns documents with plannedAt set.",
+            "description": "Derived from tasks, not `plannedAt`: `false` returns specs no task references (via `specDocumentId`) whose PR is not `closed`; `true` returns specs a task references.",
             "name": "planned",
             "in": "query"
           },
@@ -7105,7 +7105,7 @@
           "documents": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/PlanDocument"
+              "$ref": "#/components/schemas/PlanDocumentView"
             },
             "description": "The session's planning documents. Agent tokens only see documents whose home repo or a target repo is in their scope."
           },
@@ -7226,6 +7226,44 @@
           "repos",
           "waitingTasks",
           "archived"
+        ]
+      },
+      "PlanDocumentView": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/PlanDocument"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "prState": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "enum": [
+                  "open",
+                  "merged",
+                  "closed",
+                  null
+                ],
+                "example": "merged",
+                "description": "Derived from the task store's PullRequest record for the document's `prUrl` (same account): `open`, `merged` or `closed`. `null` when there is no `prUrl`, it is not a GitHub PR URL, or no PullRequest record exists. Never calls GitHub."
+              },
+              "planned": {
+                "type": [
+                  "boolean",
+                  "null"
+                ],
+                "example": true,
+                "description": "Specs only (`null` for plans): `true` when a task references this spec through `specDocumentId`. Sessions whose tasks predate `specDocumentId` show unplanned specs."
+              }
+            },
+            "required": [
+              "prState",
+              "planned"
+            ]
+          }
         ]
       },
       "PlanDocument": {
@@ -7718,7 +7756,7 @@
           "documents": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/PlanDocument"
+              "$ref": "#/components/schemas/PlanDocumentView"
             }
           },
           "total": {
