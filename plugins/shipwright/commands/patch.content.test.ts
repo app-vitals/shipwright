@@ -363,6 +363,19 @@ describe("patch.md — kept guards (DTA-9.6 'keep in spine')", () => {
     expect(guard).toContain("poll exactly like 6b.8");
   });
 
+  it("6b.9 ACM-11.2: retry lookup fails closed and rerun/poll target the failed run", () => {
+    const guard = norm(refs["guards-ci.md"]);
+    expect(guard).toContain('FAILED_RUN_ID="$RUN_ID"');
+    expect(guard).toContain('gh run rerun "$FAILED_RUN_ID" --failed');
+    expect(guard).toContain(
+      'gh run view "$FAILED_RUN_ID" --repo {org}/{repo} --json status,conclusion',
+    );
+    expect(guard).toContain('|| PR_RECORD_JSON=""');
+    expect(guard).toContain(
+      '[ "$ALREADY_RETRIED" = "false" ] || ALREADY_RETRIED=true',
+    );
+  });
+
   it("6b.9 MRB-1.1: main-red path blocks via escalation-pattern, no ledger write", () => {
     expect(norm(stepBlock("6b.9"))).toContain("`main_red:` block");
     const guard = norm(refs["guards-ci.md"]);

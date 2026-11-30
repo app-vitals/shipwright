@@ -148,10 +148,14 @@ does not start with `ci:` so no reader treats it as a settled failure:
 ```bash
 HEAD_SHA=$(gh pr view {pr} --repo {org}/{repo} --json headRefOid --jq .headRefOid)
 RETRY_REF="ci-retry:$HEAD_SHA:$CI_FAILURE_SIGNATURE"
-ALREADY_RETRIED=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID" | \
-  jq -r --arg r "$RETRY_REF" '[.findings[]? | select(.ref == $r)] | length > 0') \
-  || ALREADY_RETRIED=true  # fail closed: if the lookup fails, never rerun unrecorded
+FAILED_RUN_ID="$RUN_ID"  # the latest failed run lane-ci.md 6b resolved and read logs from
+# Fail closed: a failed curl, a jq error, or any output other than "false" counts as retried.
+PR_RECORD_JSON=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
+  "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID") || PR_RECORD_JSON=""
+ALREADY_RETRIED=$(printf '%s' "$PR_RECORD_JSON" | \
+  jq -r --arg r "$RETRY_REF" '[.findings[]? | select(.ref == $r)] | length > 0' 2>/dev/null) \
+  || ALREADY_RETRIED=true
+[ "$ALREADY_RETRIED" = "false" ] || ALREADY_RETRIED=true
 ```
 
 - **`ALREADY_RETRIED` is true** (an earlier run retried this exact failure at this head, then an unblock
@@ -161,7 +165,9 @@ ALREADY_RETRIED=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKE
   "patch"`, `"evidence": "retrying possibly intermittent failure of {failing check}"`, same curl shape as
   other findings posts; if the POST fails, block instead of rerunning), then
   `gh run rerun "$FAILED_RUN_ID" --failed --repo {org}/{repo}` and poll exactly like 6b.8 (every 15
-  seconds up to 8 times, heartbeat each iteration, `gh run view --json status,conclusion`).
+  seconds up to 8 times, heartbeat each iteration), except the poll reads
+  `gh run view "$FAILED_RUN_ID" --repo {org}/{repo} --json status,conclusion` (`CANCELLED_RUN_ID` is
+  empty on this path).
   - Terminal `success`/`neutral`/`skipped` → release, print
     `✓ PR #{pr} — rerun of {failing check} passed (intermittent), no fix needed — skipping CI-fix dispatch.`,
     skip 6c, end the CI lane.
