@@ -1511,6 +1511,17 @@ describe("plan-session.md — planning lock, append-only passes and docs PR (PLU
     expect(content).toContain("`$DOCS_WT/planning/{session}/PLAN.md` (the Step 0.4a docs worktree)");
   });
 
+  it("writes the --autonomous spec into the docs worktree and registers a repo-relative path", () => {
+    const start = content.indexOf("### `--autonomous` Mode");
+    expect(start).toBeGreaterThan(-1);
+    const sub = content.slice(start, content.indexOf("\n## Step 2", start));
+    expect(sub).toContain("`$DOCS_WT/planning/{session}/PRODUCT-SPEC.md` already exists in the Step 0.4a docs worktree");
+    expect(sub).toContain("`$DOCS_WT/planning/{session}/PRODUCT-SPEC.md` when the session has no spec yet");
+    expect(sub).toContain("`$DOCS_WT/planning/{session}/SPEC-{NNNN}.md`");
+    expect(sub).not.toMatch(/: `planning\/\{session\}\/PRODUCT-SPEC\.md` when the session has no spec yet/);
+    expect(sub).toContain("repo-relative `planning/{session}/…` path");
+  });
+
 });
 
 describe("plan-session.md — short call set (session-documents-simplify-1.4)", () => {
