@@ -4,185 +4,108 @@
 **Date**: 2026-11-30
 **Session**: cron-pr-labels
 **Repos**: app-vitals/shipwright
-**Status**: Draft
+**Status**: Draft (revised: code-based, replaces the earlier prompt-based design)
 
 ## Overview
 
-Every PR whose work originated from a Shipwright cron should carry two GitHub labels, `shipwright` and `cron:<cron-name>`, so a reviewer can see at a glance that no human planned the task. The change is prompt-only, under `plugins/shipwright/`, with no schema, API or platform change.
+Every PR whose work originated from a Shipwright cron carries a `cron:<cron-name>` GitHub label, applied automatically by the agent in code. No prompt, skill or command changes: agents do nothing, so they cannot forget or word it differently.
 
 ## Problem Statement
 
-A reviewer opening a Shipwright PR can't tell whether a human planned the work or a cron job generated it. Today only PRs a cron opens directly (docs refresh, test-readiness) get a `shipwright` label. PRs that `dev-task` builds from cron-filed tasks get no label, and nothing names the cron.
+A reviewer opening a Shipwright PR cannot tell whether a human planned the work or a cron generated it. There are many system crons and more will be added, so per-prompt labelling does not scale: every call site would need the same step and its own pinned content test.
 
 ## Users & Context
 
-PR reviewers (humans and review agents) triaging Shipwright PRs. `Task.originKind` / `Task.originRef` already exist in the task store, and `dev-task` loads the full task record in Step 1.
+PR reviewers (humans and review agents). `Task.originKind` / `Task.originRef` already exist in the task store and are stamped on cron-filed tasks (e.g. `learn-dream-tasks.ts` stamps `originKind: "cron"`, `originRef: "learn-dream"`). The agent already runs background reconciler passes (`PeriodicPass` in `agent/src/coding/extension.ts`) with `ghJson` and scoped-repo plumbing.
 
 ---
 
 ## Features
 
-### Feature 1: Shared cron-PR-label reference
+### Feature 1: Cron-label reconciler pass
 
 **Priority**: High
-**Description**: A single reference, `plugins/shipwright/references/cron-pr-labels.md`, defines the label mechanics so every call site follows the same contract.
+**Description**: A new periodic pass, a sibling of `pr-census.ts` / `pr-state-reconciler.ts`, adds `cron:<originRef>` to open PRs whose linked task has `originKind == "cron"` and a non-empty `originRef`. Selection is a pure function; I/O is injected.
 
 **Requirements**:
-- `shipwright` label keeps its existing description ("Opened autonomously by Shipwright") and colour `1D76DB`.
-- `cron:<name>` label has description "Opened by the Shipwright <name> cron job".
-- `cron:<name>` is truncated to GitHub's 50-character label limit (system cron ids can be 63 characters).
-- Order: open the PR first, then `gh label create ... --force || true` for each label, then `gh pr edit --add-label`.
-- A label failure prints a warning and never blocks the PR (covers non-GitHub repos and tokens that cannot create labels).
-- Idempotent, so safe on a reused branch or an already-open PR.
+- Per scoped repo: list open PRs (with labels), list tasks with a PR, join on `(repo, pr)`.
+- A PR is labelled when its linked task has `originKind == "cron"` and non-empty `originRef`, and the PR does not already carry the label.
+- Label name is `cron:<originRef>` truncated to GitHub's 50-character limit; description "Opened by the Shipwright <name> cron job".
+- Labels are created with `gh label create ... --force` and applied with `gh pr edit --add-label`.
+- Idempotent: already-labelled PRs are skipped, so reruns make no calls.
+- Failure (no permission, non-GitHub repo, rate limit) logs a warning and continues; it never throws out of the pass or blocks anything.
+- Human-planned tasks (any other `originKind`, or none) get no label.
+- Existing `--label shipwright` in prompts is left unchanged.
+- Covers all system-cron follow-on tasks, including the patrol fix skills (entropy, environments, consolidation, error, security), which already stamp `originKind: "cron"` with their cron id as `originRef`. Standalone `test-fix` runs (`originKind: "skill"`) stay unlabelled.
 
 **Acceptance Criteria**:
-- [ ] `references/cron-pr-labels.md` exists and states the two label names, descriptions and colour.
-- [ ] It states the 50-character truncation rule for `cron:<name>`.
-- [ ] It states PR-before-label order and that label failure is non-blocking (`|| true` / warning).
-- [ ] A new `cron-pr-labels.content.test.ts` asserts each of the above and passes.
+- [ ] A pure function returns the `(prNumber, label)` list to apply given open PRs and task records, covering: cron task labelled, non-cron task not, empty `originRef` not, already-labelled skipped, 50-char truncation, PR with no linked task skipped.
+- [ ] The runner applies labels via injected `gh` deps, isolates per-repo and per-PR failures, and logs a warning on failure.
+- [ ] Unit tests for the above pass.
 
 **Source Map**:
-- `app-vitals/shipwright`: `plugins/shipwright/references/cron-pr-labels.md` — new
+- `app-vitals/shipwright`: `agent/src/coding/pr-cron-labels.ts` — new (sibling of `pr-census.ts`)
+- `app-vitals/shipwright`: `agent/src/coding/pr-cron-labels.unit.test.ts` — new
 
-**Testing Strategy**: Layer: unit — content test over a markdown prompt file, no I/O beyond reading the file.
+**Testing Strategy**: Layer: unit — pure selection function plus runner with injected deps; no real GitHub or task-store.
 
 ---
 
-### Feature 2: dev-task labels PRs from cron-originated tasks
+### Feature 2: Wire the pass and document it
 
 **Priority**: High
-**Description**: After `dev-task` creates the PR, or finds one already open, Step 9 applies both labels when the task's `originKind == "cron"` and `originRef` is non-empty, with the cron name = `originRef`. Any other `originKind` gets no labels. This covers follow-on tasks from `research-docs --auto`, `test-fix --origin-cron test-readiness`, the `SC-*` tasks, and `learn-dream` tasks (`learn-dream-tasks.ts` already stamps `originKind: "cron"`, `originRef: "learn-dream"`).
+**Description**: Register the pass as a `PeriodicPass` with production deps, and add a one-line note to `docs/agent-ops.md`.
 
 **Requirements**:
-- `references/dev-task/push-and-ci.md` and `commands/dev-task.md` Step 9 reference `cron-pr-labels.md` and gate on `originKind == "cron"` and a non-empty `originRef`.
-- Human-planned tasks (any other `originKind`, including `skill`, `document`, `human`, or none) get no labels.
-- Applies on both the create path and the found-already-open path.
+- Production deps build on `ghJson`, `getScopedRepos` and the task-store client, mirroring `buildPrCensusDeps`.
+- Registered in the `periodicPasses` list in `agent/src/coding/extension.ts` with its own log prefix.
+- One line in `docs/agent-ops.md` describing the `cron:<name>` label and the `originKind == "cron"` rule.
 
 **Acceptance Criteria**:
-- [ ] `dev-task.md` Step 9 and `push-and-ci.md` contain the `originKind == "cron"` / non-empty `originRef` gate and link `cron-pr-labels.md`.
-- [ ] They state that non-cron tasks get no labels.
-- [ ] `dev-task.content.test.ts` asserts the gate and the no-labels-for-non-cron rule and passes.
+- [ ] The pass runs on the shared reconciler tick and is covered by an extension wiring test (follow the existing pass-registration tests).
+- [ ] `docs/agent-ops.md` mentions the label and rule; docs checks pass.
 
 **Source Map**:
-- `app-vitals/shipwright`: `plugins/shipwright/commands/dev-task.md` — Step 9
-- `app-vitals/shipwright`: `plugins/shipwright/references/dev-task/push-and-ci.md` — PR creation
-- `app-vitals/shipwright`: `plugins/shipwright/commands/dev-task.content.test.ts` — extend (path to confirm in plan-session)
+- `app-vitals/shipwright`: `agent/src/coding/pr-cron-labels.ts` — production deps builder
+- `app-vitals/shipwright`: `agent/src/coding/extension.ts` — `periodicPasses`
+- `app-vitals/shipwright`: `docs/agent-ops.md`
 
-**Testing Strategy**: Layer: unit — content assertions over prompt files.
-
----
-
-### Feature 3: Direct cron PRs use open-then-label
-
-**Priority**: High
-**Description**: PRs opened directly by `research-docs --auto` (`cron:docs-freshness`) and `test-readiness` (`cron:test-readiness`) switch from `gh pr create --label shipwright` to the open-then-label order, adding the second label.
-
-**Requirements**:
-- `commands/research-docs.md` (Step A7.5): open PR, then apply `shipwright` + `cron:docs-freshness` per the reference.
-- `skills/test-readiness/SKILL.md`: both `gh pr create` variants (normal and partial/failed-phase) and the reused-branch path apply `shipwright` + `cron:test-readiness` after the PR exists.
-- Pinned label assertions in `research-docs.unit.test.ts` and `skills/test-readiness/SKILL.content.test.ts` are updated to the new order and labels.
-
-**Acceptance Criteria**:
-- [ ] Neither file uses `gh pr create --label shipwright` any more; both reference `cron-pr-labels.md`.
-- [ ] test-readiness covers both create variants and the reused-branch path.
-- [ ] Updated `research-docs.unit.test.ts` and `test-readiness/SKILL.content.test.ts` pass.
-
-**Source Map**:
-- `app-vitals/shipwright`: `plugins/shipwright/commands/research-docs.md` — Step A7.5 (lines ~203-215)
-- `app-vitals/shipwright`: `plugins/shipwright/skills/test-readiness/SKILL.md` — lines ~305-350
-- `app-vitals/shipwright`: `research-docs.unit.test.ts`, `skills/test-readiness/SKILL.content.test.ts` — update
-
-**Testing Strategy**: Layer: unit — content assertions over prompt files.
-
----
-
-### Feature 4: learn-dream coverage assertion
-
-**Priority**: Medium
-**Description**: `learn-dream` never opens a PR itself (`agents/learning-dreamer.md` emits JSON candidates; `learn-dream-tasks.ts` files tasks with `originKind: "cron"`, `originRef: "learn-dream"`). Its PRs are labelled through Feature 2. This feature pins that contract.
-
-**Requirements**:
-- No change to `agents/learning-dreamer.md` (it has no PR step to edit).
-- A test asserts `learn-dream-tasks.ts` output carries `originKind: "cron"` and `originRef: "learn-dream"` (add only if no existing test already does).
-
-**Acceptance Criteria**:
-- [ ] An automated test fails if `learn-dream-tasks.ts` stops stamping `originKind: "cron"` / `originRef: "learn-dream"`.
-
-**Source Map**:
-- `app-vitals/shipwright`: `plugins/shipwright/scripts/learn-dream-tasks.ts` — read only
-- `app-vitals/shipwright`: `plugins/shipwright/scripts/learn-dream-tasks.test.ts` — extend if needed (path to confirm)
-
-**Testing Strategy**: Layer: unit — pure function output.
-
----
-
-### Feature 5: Docs and manual check
-
-**Priority**: Medium
-**Description**: Short notes and a manual verification step.
-
-**Requirements**:
-- Short notes in `docs/task-store-pr-tracking.md` and `docs/agent-ops.md`.
-- A manual check in `plugins/shipwright/TESTING.md`: a cron follow-on `dev-task` PR carries both labels; a human-planned one carries none; a repo where label creation fails still gets its PR.
-
-**Acceptance Criteria**:
-- [ ] Both docs mention the `shipwright` + `cron:<name>` labels and the `originKind == "cron"` rule.
-- [ ] `TESTING.md` contains the manual check.
-- [ ] Repo docs checks (lint / docs tests) still pass.
-
-**Source Map**:
-- `app-vitals/shipwright`: `docs/task-store-pr-tracking.md`, `docs/agent-ops.md`, `plugins/shipwright/TESTING.md`
-
-**Testing Strategy**: Layer: unit — existing docs lint and content checks.
+**Testing Strategy**: Layer: unit — wiring test; existing docs lint.
 
 ---
 
 ## Technical Constraints
 
-- Prompt-only; changes live under `plugins/shipwright/` plus the docs files above.
-- No schema, API or platform change; `PullRequest.origin` and the metrics dashboard stay unchanged.
-- Label creation must never block PR delivery.
-- Tests ship in the same PR.
-
-## Scope
-
-**In Scope**:
-- Crons `docs-freshness`, `test-readiness`, `learn-dream`.
-- Shared reference, `dev-task` Step 9, `research-docs`, `test-readiness`, tests and docs listed above.
+- Code only under `agent/` plus one docs line; no schema, API or platform change.
+- Must not exhaust the shared GitHub rate limit: only open PRs, skip labelled ones, no per-PR calls for unlinked PRs.
 
 **Out of Scope**:
-- The five patrol crons (entropy, error, security, consolidation, prompt-audit). Their tasks record `originKind: skill` and the cron name cannot reach the fix skill because the precheck output replaces the cron prompt. Follow-up: first confirm at runtime what prompt the precheck-gated crons receive.
-- `plan-session.md` and `prd.md` (their PRs are not cron-originated).
-- Back-labelling already-open PRs.
-- Stale label docs (`CONTRIBUTING.md`, `CLAUDE.md`, `task-schema.md`, a comment in `pr-census.ts`) and about 85 dead issue labels on the GitHub repo.
+- Prompt, skill or command edits (including `dev-task`, `research-docs`, `test-readiness`).
+- PRs with no linked task row (e.g. direct cron PRs); they already carry `shipwright`. Branch-name matching is a possible follow-up.
+- Back-labelling merged PRs.
 
 ## Priorities & Sequence
 
-Feature 1 first (the other features reference it). Features 2, 3 and 4 can then proceed in parallel. Feature 5 last.
+Feature 1 first; Feature 2 depends on it.
 
 ## Testing Strategy
 
 | Feature | Layer | Rationale |
 |---------|-------|-----------|
-| 1. Shared reference | unit | content test over a markdown file |
-| 2. dev-task gate | unit | content assertions over prompt files |
-| 3. Direct cron PRs | unit | content assertions over prompt files |
-| 4. learn-dream coverage | unit | pure function output |
-| 5. Docs and manual check | unit | existing docs lint |
+| 1. Reconciler pass | unit | pure function + injected deps |
+| 2. Wiring and docs | unit | wiring test, docs lint |
 
 ## Resolved Decisions
 
-- **Label name format**: `cron:<name>` prefix (`cron:docs-freshness`, `cron:test-readiness`, `cron:learn-dream`). — Rationale: groups cron labels and avoids collisions with existing labels.
-- **Which PRs are labelled**: only cron-originated PRs; human-planned `dev-task` PRs stay unlabelled. — Rationale: the label's value is the contrast.
-- **Cron name source for dev-task**: `Task.originRef` when `originKind == "cron"`. — Rationale: fields already exist; no platform change.
-- **Label failure handling**: warn and continue (`|| true`). — Rationale: labels are cosmetic; the PR must still land on non-GitHub repos or limited tokens.
-- **learn-dream coverage path**: labelled via `dev-task` and the existing `originKind: "cron"` stamp, not via `learning-dreamer.md`. — Rationale: the agent never opens PRs (the plan's Step 3 edit to it has nothing to attach to). Drops the planned `learning-dreamer.md` change and its test, replaced by Feature 4's assertion.
-- **Patrol crons**: deferred. — Rationale: cron name does not reach the fix skill today.
-- **Known limitations accepted**: a manual run of `research-docs --auto`, `test-readiness --publish` or `learn-dream` gets the same `cron:` label (the prompt cannot tell cron from manual); already-open PRs are not back-labelled.
+- **Automatic, in code**: a reconciler pass, not prompt edits. — Rationale: one place, no agent action, scales to every system cron.
+- **Source of truth**: linked task's `originKind == "cron"` and `originRef`. — Rationale: fields exist and are already stamped.
+- **Single label**: `cron:<name>` only. — Rationale: `shipwright` is already applied where it matters.
+- **Failure handling**: warn and continue. — Rationale: labels are cosmetic.
+- **Latency accepted**: the label lands on the next tick, not at PR creation.
 
 ## Success Criteria
 
-- The next docs-freshness and test-readiness PRs carry both labels.
-- A `dev-task` PR built from a cron follow-on task (including learn-dream) carries both labels; a human-planned `dev-task` PR carries none.
-- A repo where label creation fails still gets its PR.
-- All new and updated tests pass in CI.
+- An open PR built from a cron-originated task gets `cron:<name>` within a reconciler tick; a human-planned PR gets none.
+- Reruns make no extra calls for already-labelled PRs.
+- A label failure never blocks or crashes the pass.
+- All new tests pass in CI.
