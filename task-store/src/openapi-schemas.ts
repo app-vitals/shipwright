@@ -310,7 +310,11 @@ export const TaskSchema = z
       .record(z.string(), z.unknown())
       .nullable()
       .optional()
-      .openapi({ example: { customKey: "customValue" } }),
+      .openapi({
+        description:
+          "Free-form JSON object. On PATCH /tasks/:id it is an RFC 7396 JSON Merge Patch: objects merge recursively, null deletes a key, arrays and scalars replace; a non-object body is a 400. Convention: each writer owns one top-level key.",
+        example: { customKey: "customValue" },
+      }),
     createdAt: z
       .string()
       .datetime()

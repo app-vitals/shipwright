@@ -175,6 +175,19 @@ curl -sf -X PATCH \
   -d "{\"status\": \"merged\", \"mergedAt\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" | jq .
 ```
 
+### Patch task metadata
+
+`metadata` in a PATCH body is merged (RFC 7396 JSON Merge Patch), not replaced: objects merge
+recursively, `null` deletes a key, arrays replace. A non-object `metadata` is a `400`. The row is
+locked during the merge, so concurrent writers don't clobber each other — each writer should own
+one top-level key and send only that key.
+
+```bash
+curl -sf -X PATCH -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
+  -H "Content-Type: application/json" "$SHIPWRIGHT_TASK_STORE_URL/tasks/{id}" \
+  -d '{"metadata": {"myWriter": {"seen": true}}}' | jq .
+```
+
 ### Append new tasks
 
 Post each task individually. The service returns 409 if the `id` already exists — skip silently:

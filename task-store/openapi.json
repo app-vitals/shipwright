@@ -5631,6 +5631,7 @@
               "null"
             ],
             "additionalProperties": {},
+            "description": "Free-form JSON object. On PATCH /tasks/:id it is an RFC 7396 JSON Merge Patch: objects merge recursively, null deletes a key, arrays and scalars replace; a non-object body is a 400. Convention: each writer owns one top-level key.",
             "example": {
               "customKey": "customValue"
             }
