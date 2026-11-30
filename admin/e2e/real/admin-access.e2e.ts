@@ -12,7 +12,6 @@ import { expect, test } from "@playwright/test";
 import {
   ADMIN_URL,
   QUEUE_TITLES,
-  REPOS,
   selfServeFromEnv,
   TITLES,
   USERS,
@@ -89,12 +88,11 @@ test("direct URLs for items in every repo and account load", async ({
     });
     expect(res.status(), url).toBe(200);
   }
-  // Every repo shows up somewhere in the admin's view.
+  // The other account's agent queue is reachable.
   const agentQueue = await context.request.get(
     `${ADMIN_URL}/admin/agents/e2e-agent-b1/queue-activity`,
   );
   expect(await agentQueue.text()).toContain(QUEUE_TITLES.otherAccount);
-  expect(Object.values(REPOS)).toHaveLength(3);
 });
 
 test("every shipwright Settings item loads", async ({ page }) => {
