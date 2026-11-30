@@ -160,3 +160,84 @@ export async function runPrCronLabels(deps: PrCronLabelsDeps): Promise<void> {
     }
   }
 }
+
+// ─── Production deps ──────────────────────────────────────────────────────────
+
+const TASK_PAGE_LIMIT = 50;
+
+interface TaskListResponseJson {
+  tasks: CronLabelTaskRecord[];
+  nextCursor?: string | null;
+}
+
+/**
+ * Production deps, mirroring pr-census.ts's `buildProductionDeps`: task-store
+ * over HTTP (env-var URL/token, paginated, filtered client-side to tasks with
+ * a PR) plus injected `gh` helpers.
+ */
+export function buildProductionDeps(opts: {
+  ghJson: <T>(args: string[], owner: string) => Promise<T>;
+  ghRun: (args: string[], owner: string) => Promise<void>;
+  getScopedRepos: () => string[];
+  fetchFn?: (url: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
+}): PrCronLabelsDeps {
+  const baseUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "")
+    .trim()
+    .replace(/\/$/, "");
+  const token = (process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();
+  const headers = {
+    Authorization: `Bearer ${token}`,
+    "Content-Type": "application/json",
+  };
+  const doFetch = opts.fetchFn ?? fetch;
+
+  return {
+    getScopedRepos: opts.getScopedRepos,
+    ghJson: opts.ghJson,
+    listTasksWithPr: async (repo) => {
+      const tasks: CronLabelTaskRecord[] = [];
+      let cursor: string | null = null;
+      do {
+        const params = new URLSearchParams({
+          repo,
+          limit: String(TASK_PAGE_LIMIT),
+          ...(cursor !== null ? { cursor } : {}),
+        });
+        const res = await doFetch(`${baseUrl}/tasks?${params}`, { headers });
+        if (!res.ok) {
+          throw new Error(`task-store GET /tasks?${params} → ${res.status}`);
+        }
+        const data = (await res.json()) as
+          | CronLabelTaskRecord[]
+          | TaskListResponseJson;
+        if (Array.isArray(data)) {
+          tasks.push(...data);
+          cursor = null;
+        } else {
+          tasks.push(...data.tasks);
+          cursor = data.nextCursor ?? null;
+        }
+      } while (cursor !== null);
+      return tasks.filter((t) => t.pr !== null && t.pr !== undefined);
+    },
+    createLabel: (repo, name, description) =>
+      opts.ghRun(
+        [
+          "label",
+          "create",
+          name,
+          "--description",
+          description,
+          "--force",
+          "--repo",
+          repo,
+        ],
+        ownerOfRepo(repo),
+      ),
+    addLabel: (repo, prNumber, name) =>
+      opts.ghRun(
+        ["pr", "edit", String(prNumber), "--add-label", name, "--repo", repo],
+        ownerOfRepo(repo),
+      ),
+  };
+}

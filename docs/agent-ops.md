@@ -61,6 +61,10 @@ Otherwise, the sweep issues exactly **one `gh pr list --state merged --search "m
 
 Configured via `SHIPWRIGHT_AGENT_PR_CENSUS_ENABLED` (kill switch) and `SHIPWRIGHT_AGENT_PR_CENSUS_INTERVAL_MS` (optional additional throttle beyond the shared reconciler tick cadence) — see [configuration-agent.md](./configuration-agent.md#metrics--admin--chat--task-store-services) for the full reference; not duplicated here.
 
+## Cron PR labels
+
+`agent/src/coding/pr-cron-labels.ts` (`runPrCronLabels`) is another pass on the shared reconciler tick: for each open PR whose linked task has `originKind == "cron"` and a non-empty `originRef`, it adds a `cron:<originRef>` label (truncated to GitHub's 50-char limit; the label is created idempotently) so humans can see which cron job opened the PR.
+
 ## Environment
 
 | Variable | Required | Purpose |
