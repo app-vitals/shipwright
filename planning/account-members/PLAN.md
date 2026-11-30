@@ -310,3 +310,43 @@ Requested by Dan: three HITL tasks were each ready for a human to act on and ten
 | ACM-10.1 | app-vitals/shipwright | yes | satisfied |
 
 Safe to deploy standalone: yes (no code changes).
+
+## Pass 7 - 2026-11-30 - consumer compat for ACM-5.1 and the patch blocking gap
+
+**Problem.** app-vitals/agent PR #369 (ACM-5.1) is approved but cannot merge: the required `shipwright consumer compat` check fails. Earlier passes said ACM-5.1 needed no shipwright change. Shipwright production code does not query the dropped columns, but its migration guard, 7 test files and (outside the check's coverage) the real browser test seed need to change first.
+
+A second gap: `patch` judged the failure as not fixable from that PR, saved a rejected `ci:` finding and stopped. Neither the task nor the PR record showed blocked, although the PR could not move.
+
+### Design
+
+- **Compatibility (ACM-11.1).** Allow the one migration in `REVIEWED_REMOVALS`; make fixtures and the e2e seed work with both the pinned package and the PR #369 build; retire the one sweeper test whose row the new schema forbids. Verify against the PR build, including integration and browser tests, which the compat check does not run.
+- **Patch blocking (ACM-11.2).** A failure on the base branch keeps the `main_red` block. A cause outside the PR's repo blocks right away. A possibly intermittent failure gets one rerun, then blocks if it fails again. These blocks replace the saved `ci:` rejection.
+- **Resuming PR #369.** ACM-5.1 is blocked by hand. After ACM-11.1 merges, a person reruns the compat check on PR #369 and then unblocks ACM-5.1. Neither the merge nor the dependency does this.
+
+### Tasks
+
+| Task | Repo | Title | Depends on | HITL |
+|------|------|-------|------------|------|
+| ACM-11.1 | app-vitals/shipwright | test: make shipwright compatible with dropping per-user email columns | none | no |
+| ACM-11.2 | app-vitals/shipwright | fix: block PRs that patch cannot fix and retry possible intermittent CI failures once | none | no |
+
+Existing task: ACM-5.1 also depends on ACM-11.1.
+
+```
+[START]
+  ├─ ACM-11.1 consumer compat (no deps)
+  │     └─ ACM-5.1 drop email keys (agent, PR #369, blocked until the check is rerun)
+  └─ ACM-11.2 patch blocking (no deps)
+```
+
+### Breaking-change safety
+
+- ACM-11.1: safe to deploy standalone: yes (tests and test seed only; works with the current package).
+- ACM-11.2: safe to deploy standalone: yes. Existing saved `ci:` findings keep working.
+
+### Decision Log
+
+- Patch behaviour: block on base-branch or out-of-repo failures; retry possibly intermittent ones once before blocking.
+- Resume path: block ACM-5.1 now rather than add a human task.
+- ACM-5.1 dependency on ACM-11.1: added to record the order.
+- Both tasks stay in this session; the patch fix was found while shipping ACM-5.1.
