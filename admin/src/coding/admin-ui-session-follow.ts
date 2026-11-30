@@ -66,7 +66,13 @@ async function memberCanSeeSession(
   const callerScope = await resolver(userEmail, false);
   // SSP-6.8: an account user addresses the slug within their own account
   // only — another account's same-slug session is simply not found.
+  const isMember =
+    callerScope.kind === "scoped" && callerScope.role === "member";
   const accountId = accountIdFromCallerScope(callerScope);
+  // A member (ACM-7.8) sees sessions by repo only, exactly as the sessions
+  // list does, even with the self-serve flag on; only non-member account
+  // users are scoped by account.
+  const accountScoped = accountId !== null && !isMember;
 
   let session: SessionForVisibility | null;
   try {
@@ -81,12 +87,17 @@ async function memberCanSeeSession(
 
   const agentIds = agentIdScopeFromCallerScope(callerScope);
   const agents =
-    accountId !== null || agentIds === "all" || agentIds.length === 0
+    accountScoped || agentIds === "all" || agentIds.length === 0
       ? []
       : await deps.agentService.listByIds(agentIds);
   const repos = agents.flatMap((agent) => agent.repos ?? []);
 
-  return isSessionVisible(session, { agentIds, repos, accountId });
+  return isSessionVisible(session, {
+    agentIds,
+    repos,
+    accountId: accountScoped ? accountId : null,
+    ...(isMember ? { repoOnly: true } : {}),
+  });
 }
 
 /**
