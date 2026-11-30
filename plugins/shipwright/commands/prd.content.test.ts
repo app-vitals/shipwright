@@ -486,6 +486,12 @@ describe("prd.md — explicit docs worktree (explicit-docs-worktree-2.2)", () =>
     expect(sec).toContain("a worktree on a different branch stops the command");
   });
 
+  it("runs step 2b2 on the configured PRD_SUBAGENT_TYPE path", () => {
+    const i = content.indexOf("**When `PRD_SUBAGENT_TYPE` is non-empty**");
+    expect(i).toBeGreaterThan(-1);
+    expect(content.slice(i, i + 200)).toContain("step 2b2");
+  });
+
   it("reads existing content from the docs worktree, not git branches", () => {
     const c = content.indexOf("2c. **Resolve session documents");
     const sec = content.slice(c, content.indexOf("**Home repo.**", c));

@@ -66,8 +66,8 @@ built-in process (toolchain detection, discovery questions, research, drafting) 
 not itself a dispatchable subagent — it's the main thread's own inline conversation with the
 human. So the empty value is the built-in path, not a name to dispatch.
 
-**When `PRD_SUBAGENT_TYPE` is non-empty**, still run step 2b below (repo detection) and step 2c (session
-read, spec number, repos and owner — the dispatch needs `{SPEC_PATH}` regardless of which
+**When `PRD_SUBAGENT_TYPE` is non-empty**, still run step 2b below (repo detection), step 2b2 (docs worktree)
+and step 2c (session read, spec number, repos and owner — the dispatch needs `{SPEC_PATH}` regardless of which
 path produces the spec), then skip the
 rest of step 2, step 3, step 4, and Phases 1 through 4 entirely, and jump straight to the
 **Configured Methodology Dispatch (PRM-1.2)** section that follows Phase 4. Continue to Phase
