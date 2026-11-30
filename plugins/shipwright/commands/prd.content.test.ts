@@ -95,7 +95,7 @@ describe("prd.md — no config set behaves identically to today (acceptance crit
     expect(content).toContain("## Phase 3: Draft the spec");
     expect(content).toContain("## Phase 4: User Review and Finalize");
     expect(content).toContain(
-      "### Q1 — Session Name (skip if $ARGUMENTS is already descriptive)",
+      "### Q1 — Session Name (skip if {session} is already descriptive)",
     );
     expect(content).toContain("### Q9 — Success Criteria");
   });
@@ -132,7 +132,7 @@ describe("prd.md — Configured Methodology Dispatch section (PRM-1.2)", () => {
     const section = extractDispatchSection(content);
     expect(section).toContain("references/methodology-contracts/prd.md");
     expect(section).toContain("PRM-1.1");
-    expect(section).toContain("$ARGUMENTS");
+    expect(section).toContain("{session}");
     expect(section.toLowerCase()).toContain("no pre-assembled");
   });
 
@@ -323,7 +323,7 @@ describe("prd.md — numbered specs, repos, owner (PLU-3.2)", () => {
   it("reads existing content from the docs worktree (replaces the git read order)", () => {
     const s = step2c();
     expect(s).toContain("docs worktree from step 2b2");
-    expect(s).toContain("$DOCS_WT/planning/$ARGUMENTS/");
+    expect(s).toContain("$DOCS_WT/planning/{session}/");
     expect(s).not.toContain("default branch");
   });
 
@@ -336,7 +336,7 @@ describe("prd.md — numbered specs, repos, owner (PLU-3.2)", () => {
   it("reads the session once with GET /sessions/{slug} instead of probing documents", () => {
     const s = step2c();
     expect(s).toContain("**Session read.**");
-    expect(s).toContain("/sessions/$ARGUMENTS");
+    expect(s).toContain("/sessions/{session}");
     expect(s).toContain("`documents[]`");
     expect(content).not.toContain("/documents?session=");
   });
@@ -392,8 +392,8 @@ describe("prd.md — numbered specs, repos, owner (PLU-3.2)", () => {
   });
 
   it("hands off with the two-argument form plan-session accepts today", () => {
-    expect(content).toContain("NEXT: /plan-session {repo} $ARGUMENTS");
-    expect(content).not.toMatch(/^NEXT: \/plan-session \$ARGUMENTS$/m);
+    expect(content).toContain("NEXT: /plan-session {repo} {session}");
+    expect(content).not.toMatch(/^NEXT: \/plan-session \{session\}$/m);
     expect(content).toContain("The handoff line must contain two arguments");
   });
 
@@ -476,9 +476,9 @@ describe("prd.md — explicit docs worktree (explicit-docs-worktree-2.2)", () =>
     expect(a).toBeLessThan(c);
     const sec = content.slice(a, c);
     expect(sec).toContain(
-      "${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo-slug}-docs-plan-$ARGUMENTS",
+      "${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo-slug}-docs-plan-{session}",
     );
-    expect(sec).toContain("docs/plan-$ARGUMENTS");
+    expect(sec).toContain("docs/plan-{session}");
     expect(sec).toContain("fast-forwarded only when clean");
     expect(sec).toContain("--track");
     expect(sec).toContain("origin/main");
@@ -495,7 +495,7 @@ describe("prd.md — explicit docs worktree (explicit-docs-worktree-2.2)", () =>
   it("reads existing content from the docs worktree, not git branches", () => {
     const c = content.indexOf("2c. **Resolve session documents");
     const sec = content.slice(c, content.indexOf("**Home repo.**", c));
-    expect(sec).toContain("$DOCS_WT/planning/$ARGUMENTS/");
+    expect(sec).toContain("$DOCS_WT/planning/{session}/");
     expect(sec).not.toContain("default branch (`origin/HEAD`)");
   });
 
@@ -504,5 +504,39 @@ describe("prd.md — explicit docs worktree (explicit-docs-worktree-2.2)", () =>
     expect(content).toContain('--worktree "$DOCS_WT"');
     const i = content.indexOf("open-docs-pr.ts");
     expect(content.slice(i, i + 200)).toContain('--worktree "$DOCS_WT"');
+  });
+});
+
+describe("prd.md — first-token session slug and flag parsing (explicit-docs-worktree-3.1)", () => {
+  it("defines {session} once as the first token of $ARGUMENTS", () => {
+    expect(content).toContain(
+      "`{session}` is defined once, as the first whitespace-separated token of `$ARGUMENTS`",
+    );
+  });
+
+  it("uses $ARGUMENTS nowhere else (no $ARGUMENTS as a slug)", () => {
+    const lines = content.split("\n").filter((l) => l.includes("$ARGUMENTS"));
+    expect(lines.length).toBe(1);
+    expect(lines[0]).toContain("**Argument parsing:**");
+    expect(content).not.toMatch(/planning\/\$ARGUMENTS/);
+    expect(content).not.toMatch(/sessions\/\$ARGUMENTS/);
+    expect(content).not.toMatch(/plan-\$ARGUMENTS/);
+  });
+
+  it("still documents --repos, --owner and --initiative parsing", () => {
+    for (const f of ["--repos a,b", "--owner email", "--initiative {task-id}"]) {
+      expect(content).toContain(f);
+    }
+  });
+
+  it("validates a new session slug with the same rule and message as plan-session Step 0.2a", () => {
+    const rule = "^[a-z][a-z0-9-]{0,63}$";
+    const msg =
+      "⚠ Session slug '{session}' must match ^[a-z][a-z0-9-]{0,63}$ (lowercase, starts with a letter, at most 64 characters). Choose a different name and re-run.";
+    expect(content).toContain(rule);
+    expect(content).toContain(msg);
+    const plan = readFileSync(join(import.meta.dir, "plan-session.md"), "utf-8");
+    expect(plan).toContain(rule);
+    expect(plan).toContain(msg);
   });
 });
