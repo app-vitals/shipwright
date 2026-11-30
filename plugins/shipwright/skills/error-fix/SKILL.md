@@ -91,10 +91,64 @@ check `nextCursor`: if it is a string, re-run the same query with `&cursor=<next
 (opaque; never parse or build one) and merge the `.tasks` arrays until `nextCursor` is `null`.
 Never build the "already active" set from an incomplete page set.
 
-Collect tasks with `source == "error-fix"`. A Sentry issue is already active when a task id is
-`error-{sentry-issue-id}` or starts with `error-{sentry-issue-id}-`. Skip those issues and print
-`Skipping {shortId} — task already active`. Findings that already carry a `taskId` were skipped
+Collect tasks with `source == "error-fix"`. A Sentry issue is already active (`isIssueActive` in
+`scripts/error-patrol/cluster.ts`) when a task id is `error-{sentry-issue-id}` or starts with
+`error-{sentry-issue-id}-`, **or** the issue id is in any active error-fix task's
+`metadata.errorPatrol.memberIssueIds`. Skip those issues and print
+`Skipping {shortId} — task already active`. `metadata.errorPatrol.relatedIssueIds` is a hint
+only and never affects dedup. Findings that already carry a `taskId` were skipped
 in Step 1.
+
+---
+
+## Step 3b: Hint Related Issues
+
+After dedup, look for suspected clusters between the issues you are about to file and the
+**open (pending / in_progress / blocked) error-fix tasks** gathered in Step 3. Deployed and done
+tasks are not scanned, so a regression of a closed cluster files normally with no hint.
+
+Use agent judgment with general guidance only — no thresholds. Signals worth weighing: the same
+normalized message across call sites, event-time proximity (different errors from one incident),
+a shared dependency. Sentry's grouping docs are useful background for why one cause can split
+into several issues.
+
+For each suspected pair, write the hint on **both** tasks via the `PATCH /tasks/{id}` metadata
+merge (already-filed task: patch now; new task: patch after Step 7 creates it). The merge-patch
+**replaces arrays**, so first read the task's current `metadata.errorPatrol.relatedIssueIds` and
+PATCH the de-duplicated union of the existing list and the new hint ids — never just the new id
+(`mergeRelatedIssueIds` in `scripts/error-patrol/cluster.ts` computes it):
+
+```json
+{"metadata": {"errorPatrol": {"relatedIssueIds": ["<existing related ids>", "<other sentry issue id>"]}}}
+```
+
+`metadata.errorPatrol` holds `memberIssueIds` (confirmed members, used by dedup) and
+`relatedIssueIds` (suspected, hints). `buildRelatedHints` in `scripts/error-patrol/cluster.ts`
+turns pairs into both-sided lists. Hints are suggestions: **never auto-merge** tasks, never move
+ids into `memberIssueIds` here, and a pending `relatedIssueIds` hint never changes dedup.
+
+### Confirming a cluster (human triage, via the agent in Slack)
+
+When a human confirms a suspected cluster, merge it into one task. No admin UI; Slack triage only.
+
+1. **Survivor:** the member task with the oldest `createdAt` survives. The human checks
+   in-progress / merged state during triage; this skill applies no status logic. The survivor's
+   task id never changes.
+2. **Survivor metadata:** `PATCH /tasks/{survivorId}` with the metadata merge, setting
+   `memberIssueIds` to the union of every member's issue id **including the survivor's own
+   original issue id**, and removing the confirmed ids from `relatedIssueIds`:
+
+   ```json
+   {"metadata": {"errorPatrol": {"memberIssueIds": ["<survivor's own issue id>", "<absorbed ids>"], "relatedIssueIds": ["<only still-unconfirmed ids>"]}}}
+   ```
+
+   `buildConfirmMetadata` in `scripts/error-patrol/cluster.ts` computes both lists.
+3. **Absorbed tasks:** cancel each one (`PATCH` `status: "cancelled"`) with note
+   `Merged into {survivorId}`.
+4. **Later arrivals:** a new issue matching a confirmed cluster files normally with hints on both
+   it and the survivor, and is merged on a later confirm.
+
+After a confirm, dedup (`isIssueActive` over the active tasks) files nothing for any member id.
 
 ---
 

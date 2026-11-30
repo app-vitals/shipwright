@@ -108,3 +108,59 @@ describe("PLU-4.4 origin provenance", () => {
     expect(text).toContain('"source": "error-fix"');
   });
 });
+
+describe("error-fix — cluster hinting (error-clustering-2.1)", () => {
+  it("dedups on memberIssueIds and ignores relatedIssueIds", () => {
+    const skill = readSkill();
+    expect(skill).toContain("metadata.errorPatrol.memberIssueIds");
+    expect(skill).toContain("Skipping {shortId} — task already active");
+    expect(skill).toContain("never affects dedup");
+  });
+
+  it("documents the hinting step, metadata shape and both-sided writes", () => {
+    const skill = readSkill();
+    expect(skill).toContain("Hint Related Issues");
+    expect(skill).toContain('"relatedIssueIds"');
+    expect(skill).toContain("metadata.errorPatrol");
+    expect(skill).toContain("**both** tasks");
+    expect(skill).toContain("agent judgment");
+    expect(skill).toContain("no thresholds");
+  });
+
+  it("unions existing relatedIssueIds instead of overwriting them", () => {
+    const skill = readSkill();
+    expect(skill).toContain("**replaces arrays**");
+    expect(skill).toContain(
+      "read the task's current `metadata.errorPatrol.relatedIssueIds`",
+    );
+    expect(skill).toContain("de-duplicated union");
+    expect(skill).toContain("mergeRelatedIssueIds");
+  });
+
+  it("scans only open tasks and never auto-merges", () => {
+    const skill = readSkill();
+    expect(skill).toContain("Deployed and done");
+    expect(skill).toContain("never auto-merge");
+  });
+});
+
+describe("error-fix — cluster confirm (error-clustering-2.2)", () => {
+  it("oldest createdAt survives and its task id never changes", () => {
+    const skill = readSkill();
+    expect(skill).toContain("oldest `createdAt` survives");
+    expect(skill).toContain("task id never changes");
+  });
+
+  it("memberIssueIds includes the survivor's own original issue id", () => {
+    const skill = readSkill();
+    expect(skill).toContain("including the survivor's own");
+    expect(skill).toContain("original issue id");
+    expect(skill).toContain("removing the confirmed ids from `relatedIssueIds`");
+  });
+
+  it("cancels absorbed tasks with a Merged into pointer", () => {
+    const skill = readSkill();
+    expect(skill).toContain("Merged into {survivorId}");
+    expect(skill).toContain('status: "cancelled"');
+  });
+});
