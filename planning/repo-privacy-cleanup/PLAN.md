@@ -8,6 +8,7 @@ Both repositories are public. Plans, code, tests, docs and change descriptions s
 
 - **Current files.** Remove obsolete plan folders and use made-up example names elsewhere, with no behavior change. Specifics are held in the task store, not here.
 - **Check.** Both repos get a required-CI check against a private term list supplied as a CI secret. It covers tracked files (including plans), commit messages and PR text. It reports locations without printing terms. With no list, including on fork PRs, it says it was skipped. It never exposes the secret to untrusted code.
+- **CI logs.** Logs on public repos are visible to anyone signed in to GitHub. No private term may reach them: the check redacts anything containing a term (including paths and branch names), does not rely on secret masking alone, and cannot print input on errors. Cleanup work verifies its own CI logs. Earlier logs are part of the history review.
 - **Guidance.** Agent and plugin instructions require generic names in all public text.
 - **Setup.** After cleanup merges, a person sets and verifies the private list.
 - **History.** A person reviews history and published content. Nothing public is rewritten or deleted without approval.
