@@ -142,12 +142,19 @@ function hashOf(name: string): string {
  * 20261129000000 (app-vitals/agent#342) drops AgentCronRunTranscript and the
  * AgentTranscriptRead audit table with the cron-run transcript API; deleting
  * the stored transcripts was approved, and agents keep their local transcripts.
+ * 20261130000000 (ACM-5.1, app-vitals/agent#369) drops the per-user email key
+ * columns (AgentMember.email, ChatThreadWatch.userEmail,
+ * PushSubscription.userEmail, UserNotificationPrefs.userEmail) and re-keys
+ * those tables on memberId. Safe: no shipwright production code reads or
+ * writes them (members resolve through the AccountMember id; ACM-9.x); only
+ * test fixtures and the e2e seed did, and those are now version-tolerant.
  */
 const REVIEWED_REMOVALS = new Set([
   "20261030000000_drop_agent_type_name",
   "20261030100000_set_agent_specialty_default_specialist",
   "20261116000000_github_enterprise_app_account_id",
   "20261129000000_drop_cron_run_transcripts",
+  "20261130000000_drop_email_key_columns",
 ]);
 
 const shipped = readdirSync(MIGRATIONS_DIR)

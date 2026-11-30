@@ -15,6 +15,7 @@ import {
   makeSessionCookie,
   SESSION_SECRET,
 } from "@app-vitals/agent-admin/admin-ui.fixtures";
+import { agentMemberRow } from "../platform-row-mocks.fixtures.ts";
 import {
   createCodingTestApp,
   makeCodingMockDeps,
@@ -679,23 +680,22 @@ describe("admin UI — GET /admin/queue-activity (merged fleet-wide view)", () =
         listByEmail: async (email: string) =>
           email === MEMBER_EMAIL
             ? [
-                {
+                agentMemberRow({
                   id: "m1",
                   agentId: AGENT_ID,
                   email: MEMBER_EMAIL,
-                  memberId: null,
                   createdAt: new Date(),
-                },
+                }),
               ]
             : [],
         exists: async () => false,
-        add: async () => ({
-          id: "m1",
-          agentId: AGENT_ID,
-          email: MEMBER_EMAIL,
-          memberId: null,
-          createdAt: new Date(),
-        }),
+        add: async () =>
+          agentMemberRow({
+            id: "m1",
+            agentId: AGENT_ID,
+            email: MEMBER_EMAIL,
+            createdAt: new Date(),
+          }),
         remove: async () => {},
         listByAgentId: async () => [],
       },
@@ -779,13 +779,13 @@ describe("admin UI — GET /admin/queue-activity (merged fleet-wide view)", () =
       agentMemberService: {
         listByEmail: async () => [],
         exists: async () => false,
-        add: async () => ({
-          id: "m1",
-          agentId: AGENT_ID,
-          email: "member@example.com",
-          memberId: null,
-          createdAt: new Date(),
-        }),
+        add: async () =>
+          agentMemberRow({
+            id: "m1",
+            agentId: AGENT_ID,
+            email: "member@example.com",
+            createdAt: new Date(),
+          }),
         remove: async () => {},
         listByAgentId: async () => [],
       },
