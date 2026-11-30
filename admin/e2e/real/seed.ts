@@ -9,6 +9,7 @@
 
 import { createAdminPrismaClient } from "@app-vitals/agent-admin/prisma-client";
 import { createPrismaClient } from "../../../task-store/src/prisma-client.ts";
+import { legacyEmailKey } from "../../src/platform-row-mocks.fixtures.ts";
 import {
   ACCOUNT_A,
   ACCOUNT_B,
@@ -95,12 +96,16 @@ async function seedAdmin(url: string): Promise<void> {
       data: [
         {
           agentId: AGENTS.a1.id,
-          email: USERS.member.email,
+          ...legacyEmailKey(prisma.agentMember, "email", USERS.member.email),
           memberId: member.id,
         },
         {
           agentId: AGENTS.a3.id,
-          email: USERS.memberNoRepos.email,
+          ...legacyEmailKey(
+            prisma.agentMember,
+            "email",
+            USERS.memberNoRepos.email,
+          ),
           memberId: noRepos.id,
         },
       ],

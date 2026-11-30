@@ -9,6 +9,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { BadRequestError } from "@app-vitals/agent-admin/errors";
 import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.ts";
 import { createAdminPrismaClient } from "@app-vitals/agent-admin/prisma-client";
+import { legacyEmailKey } from "../platform-row-mocks.fixtures.ts";
 import { SessionFollowService } from "./session-follow-service.ts";
 
 const TEST_DB = process.env.DATABASE_URL_ADMIN_TEST;
@@ -182,9 +183,17 @@ describeOrSkip("SessionFollowService (integration)", () => {
     expect(rows).toHaveLength(1);
   });
 
-  it("getOrCreatePrefs() adopts an email-only legacy row instead of duplicating it", async () => {
+  it("getOrCreatePrefs() returns a pre-existing member-keyed row instead of duplicating it", async () => {
     await prisma.userNotificationPrefs.create({
-      data: { userEmail: "dave@example.com", reminderHourLocal: 6 },
+      data: {
+        ...legacyEmailKey(
+          prisma.userNotificationPrefs,
+          "userEmail",
+          "dave@example.com",
+        ),
+        memberId: daveMemberId,
+        reminderHourLocal: 6,
+      },
     });
     const prefs = await service.getOrCreatePrefs("dave@example.com");
     expect(prefs?.memberId).toBe(daveMemberId);

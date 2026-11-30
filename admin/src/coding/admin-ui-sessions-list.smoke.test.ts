@@ -14,6 +14,7 @@ import { describe, expect, it } from "bun:test";
 import type { AdminUIEnv } from "@app-vitals/agent-admin/admin-ui";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
+import { agentMemberRow } from "../platform-row-mocks.fixtures.ts";
 import {
   registerSessionsListRoutes,
   type Session,
@@ -67,13 +68,14 @@ function makeMemberService(
 ): SessionsListAgentMemberService {
   return {
     listByEmail: async () =>
-      memberships.map((m, i) => ({
-        id: `member-${i}`,
-        agentId: m.agentId,
-        email: DEFAULT_EMAIL,
-        memberId: null,
-        createdAt: new Date("2024-01-01"),
-      })),
+      memberships.map((m, i) =>
+        agentMemberRow({
+          id: `member-${i}`,
+          agentId: m.agentId,
+          email: DEFAULT_EMAIL,
+          createdAt: new Date("2024-01-01"),
+        }),
+      ),
   };
 }
 
