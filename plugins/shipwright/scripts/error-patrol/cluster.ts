@@ -57,3 +57,27 @@ export function buildRelatedHints(
     [...out].map(([k, v]) => [k, [...v].sort()]),
   );
 }
+
+/**
+ * Metadata patch for the surviving task of a confirmed cluster. `memberIssueIds` is the
+ * union of the survivor's existing members, its own original issue id, and every absorbed
+ * member id; confirmed ids are removed from `relatedIssueIds`. Lists are deduped and sorted.
+ */
+export function buildConfirmMetadata(
+  survivorIssueId: string,
+  survivor: ErrorPatrolMetadata | null | undefined,
+  confirmedIds: string[],
+): { memberIssueIds: string[]; relatedIssueIds: string[] } {
+  const members = new Set([
+    survivorIssueId,
+    ...(survivor?.memberIssueIds ?? []),
+    ...confirmedIds,
+  ]);
+  const related = (survivor?.relatedIssueIds ?? []).filter(
+    (id) => !members.has(id),
+  );
+  return {
+    memberIssueIds: [...members].sort(),
+    relatedIssueIds: [...new Set(related)].sort(),
+  };
+}

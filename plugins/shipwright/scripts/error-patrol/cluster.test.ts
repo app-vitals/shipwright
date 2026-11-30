@@ -1,7 +1,7 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildRelatedHints, isIssueActive } from "./cluster.ts";
+import { buildConfirmMetadata, buildRelatedHints, isIssueActive } from "./cluster.ts";
 
 describe("isIssueActive", () => {
   it("is true for an issue id in an active task's memberIssueIds", () => {
@@ -45,5 +45,25 @@ describe("buildRelatedHints — TLS family fixture", () => {
       a: ["b"],
       b: ["a"],
     });
+  });
+});
+
+describe("buildConfirmMetadata — confirmed TLS family", () => {
+  it("includes the survivor's own id and clears confirmed ids from related", () => {
+    const meta = buildConfirmMetadata(
+      "4N",
+      { relatedIssueIds: ["71", "72", "74", "99"] },
+      ["71", "72", "74"],
+    );
+    expect(meta.memberIssueIds).toEqual(["4N", "71", "72", "74"]);
+    expect(meta.relatedIssueIds).toEqual(["99"]);
+  });
+  it("files nothing for any member issue id after the merge (no refile)", () => {
+    const meta = buildConfirmMetadata("4N", null, ["71", "72", "74"]);
+    const active = [{ id: "task-survivor", metadata: { errorPatrol: meta } }];
+    for (const id of ["4N", "71", "72", "74"]) {
+      expect(isIssueActive(id, active)).toBe(true);
+    }
+    expect(isIssueActive("99", active)).toBe(false);
   });
 });

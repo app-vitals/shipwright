@@ -133,3 +133,24 @@ describe("error-fix — cluster hinting (error-clustering-2.1)", () => {
     expect(skill).toContain("never auto-merge");
   });
 });
+
+describe("error-fix — cluster confirm (error-clustering-2.2)", () => {
+  it("oldest createdAt survives and its task id never changes", () => {
+    const skill = readSkill();
+    expect(skill).toContain("oldest `createdAt` survives");
+    expect(skill).toContain("task id never changes");
+  });
+
+  it("memberIssueIds includes the survivor's own original issue id", () => {
+    const skill = readSkill();
+    expect(skill).toContain("including the survivor's own");
+    expect(skill).toContain("original issue id");
+    expect(skill).toContain("removing the confirmed ids from `relatedIssueIds`");
+  });
+
+  it("cancels absorbed tasks with a Merged into pointer", () => {
+    const skill = readSkill();
+    expect(skill).toContain("Merged into {survivorId}");
+    expect(skill).toContain('status: "cancelled"');
+  });
+});

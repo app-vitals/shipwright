@@ -124,6 +124,29 @@ merge (already-filed task: patch now; new task: patch after Step 7 creates it):
 turns pairs into both-sided lists. Hints are suggestions: **never auto-merge** tasks, never move
 ids into `memberIssueIds` here, and a pending `relatedIssueIds` hint never changes dedup.
 
+### Confirming a cluster (human triage, via the agent in Slack)
+
+When a human confirms a suspected cluster, merge it into one task. No admin UI; Slack triage only.
+
+1. **Survivor:** the member task with the oldest `createdAt` survives. The human checks
+   in-progress / merged state during triage; this skill applies no status logic. The survivor's
+   task id never changes.
+2. **Survivor metadata:** `PATCH /tasks/{survivorId}` with the metadata merge, setting
+   `memberIssueIds` to the union of every member's issue id **including the survivor's own
+   original issue id**, and removing the confirmed ids from `relatedIssueIds`:
+
+   ```json
+   {"metadata": {"errorPatrol": {"memberIssueIds": ["<survivor's own issue id>", "<absorbed ids>"], "relatedIssueIds": ["<only still-unconfirmed ids>"]}}}
+   ```
+
+   `buildConfirmMetadata` in `scripts/error-patrol/cluster.ts` computes both lists.
+3. **Absorbed tasks:** cancel each one (`PATCH` `status: "cancelled"`) with note
+   `Merged into {survivorId}`.
+4. **Later arrivals:** a new issue matching a confirmed cluster files normally with hints on both
+   it and the survivor, and is merged on a later confirm.
+
+After a confirm, dedup (`isIssueActive` over the active tasks) files nothing for any member id.
+
 ---
 
 ## Step 4: Route Each Issue (auto / review / plan)
