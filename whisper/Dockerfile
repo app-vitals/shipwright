@@ -1,5 +1,5 @@
 # Keep the existing application and API contract; refresh its Debian Brotli libraries.
-FROM onerahmet/openai-whisper-asr-webservice:v1.10.0@sha256:0616c3d5fc6924e9d59aa8a7a3a944fbe8f3a5d701e5fc1fa2ce5b933dfecb73
+FROM onerahmet/openai-whisper-asr-webservice:v2.0.1@sha256:fd36d1c44e4509720b0c4c578e62b62d72b76be194a79a680958b2a548d4070b
 
 RUN . /etc/os-release \
     && test "$VERSION_CODENAME" = bookworm \
