@@ -32,4 +32,4 @@ Both safe to deploy standalone: yes.
 
 ### Decision Log
 - Fix direction: skills move to `security-patrol`, not a new registered id.
-- Guard allowlist: `test-fix` (skill-origin) and `<CRON_ID>` placeholder.
+- Guard allowlist: `test-fix` (skill-origin) and `<CRON_ID>` / `<origin-cron id>` placeholders (ids starting with `<` skipped); scan covers all default, `--cron <id>`, and JSON/prose `originRef` forms.
