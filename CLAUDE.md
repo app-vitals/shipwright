@@ -103,6 +103,7 @@ Two surfaces — do not conflate them:
    curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
      "$SHIPWRIGHT_TASK_STORE_URL/tasks?ready=true" | jq '.tasks'
    ```
+   (Ready-queue example only.) For waiting/blocked questions ("what's waiting on me", "what's blocked", "unblock <session>"), use the task-store skill (`GET /sessions?state=waiting`), not raw `GET /tasks`.
 2. **Manual human planning** (historical): GitHub Issues under the **`shipwright-oss`** milestone, each with a machine-readable ```` ```shipwright ```` YAML block and a `status:*` label. A record/planning surface for humans; the automated loop does **not** read it.
    ```bash
    gh issue list --milestone shipwright-oss --state open --label status:pending
