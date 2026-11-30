@@ -50,6 +50,11 @@ export const USERS = {
   owner: { userId: "e2e-sub-owner", email: "owner-a@e2e.test" },
   /** Member of account A, on agent A1 only. */
   member: { userId: "e2e-sub-member", email: "member-a@e2e.test" },
+  /** Member of account A, on agent A3 only (an agent with no repos). */
+  memberNoRepos: {
+    userId: "e2e-sub-member-norepos",
+    email: "member-norepos@e2e.test",
+  },
   /** Owner of account B. */
   otherOwner: { userId: "e2e-sub-owner-b", email: "owner-b@e2e.test" },
 } as const;

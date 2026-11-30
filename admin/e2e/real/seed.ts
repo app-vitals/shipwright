@@ -16,6 +16,8 @@ export const AGENTS = {
   a1: { id: "e2e-agent-a1", name: "E2E Agent A1" },
   /** Account A; the member is NOT on it. Repo: REPOS.accountAOnly. */
   a2: { id: "e2e-agent-a2", name: "E2E Agent A2" },
+  /** Account A; has no repos. The repo-less member is on it. */
+  a3: { id: "e2e-agent-a3", name: "E2E Agent A3" },
   /** Account B. Repo: REPOS.accountB. */
   b1: { id: "e2e-agent-b1", name: "E2E Agent B1" },
 } as const;
@@ -38,6 +40,11 @@ async function seedAdmin(url: string): Promise<void> {
       data: [
         { accountId: ACCOUNT_A, email: USERS.owner.email, role: "owner" },
         { accountId: ACCOUNT_A, email: USERS.member.email, role: "member" },
+        {
+          accountId: ACCOUNT_A,
+          email: USERS.memberNoRepos.email,
+          role: "member",
+        },
         { accountId: ACCOUNT_B, email: USERS.otherOwner.email, role: "owner" },
       ],
     });
@@ -56,6 +63,12 @@ async function seedAdmin(url: string): Promise<void> {
           accountId: ACCOUNT_A,
         },
         {
+          ...AGENTS.a3,
+          specialty: "coding",
+          repos: [],
+          accountId: ACCOUNT_A,
+        },
+        {
           ...AGENTS.b1,
           specialty: "coding",
           repos: [REPOS.accountB],
@@ -67,12 +80,22 @@ async function seedAdmin(url: string): Promise<void> {
     const member = await prisma.accountMember.findUniqueOrThrow({
       where: { email: USERS.member.email },
     });
-    await prisma.agentMember.create({
-      data: {
-        agentId: AGENTS.a1.id,
-        email: USERS.member.email,
-        memberId: member.id,
-      },
+    const noRepos = await prisma.accountMember.findUniqueOrThrow({
+      where: { email: USERS.memberNoRepos.email },
+    });
+    await prisma.agentMember.createMany({
+      data: [
+        {
+          agentId: AGENTS.a1.id,
+          email: USERS.member.email,
+          memberId: member.id,
+        },
+        {
+          agentId: AGENTS.a3.id,
+          email: USERS.memberNoRepos.email,
+          memberId: noRepos.id,
+        },
+      ],
     });
   } finally {
     await prisma.$disconnect();
@@ -131,6 +154,7 @@ async function seedTaskStore(url: string): Promise<void> {
       });
       await prisma.pullRequest.create({
         data: {
+          id: `e2e-pr-${r.key}`,
           accountId: r.accountId,
           repo: r.repo,
           prNumber: r.pr,
