@@ -36,6 +36,7 @@ PR reviewers (humans and review agents). `Task.originKind` / `Task.originRef` al
 - Failure (no permission, non-GitHub repo, rate limit) logs a warning and continues; it never throws out of the pass or blocks anything.
 - Human-planned tasks (any other `originKind`, or none) get no label.
 - Existing `--label shipwright` in prompts is left unchanged.
+- Covers all system-cron follow-on tasks, including the patrol fix skills (entropy, environments, consolidation, error, security), which already stamp `originKind: "cron"` with their cron id as `originRef`. Standalone `test-fix` runs (`originKind: "skill"`) stay unlabelled.
 
 **Acceptance Criteria**:
 - [ ] A pure function returns the `(prNumber, label)` list to apply given open PRs and task records, covering: cron task labelled, non-cron task not, empty `originRef` not, already-labelled skipped, 50-char truncation, PR with no linked task skipped.
@@ -81,7 +82,6 @@ PR reviewers (humans and review agents). `Task.originKind` / `Task.originRef` al
 **Out of Scope**:
 - Prompt, skill or command edits (including `dev-task`, `research-docs`, `test-readiness`).
 - PRs with no linked task row (e.g. direct cron PRs); they already carry `shipwright`. Branch-name matching is a possible follow-up.
-- Patrol crons whose tasks record `originKind: skill`.
 - Back-labelling merged PRs.
 
 ## Priorities & Sequence
