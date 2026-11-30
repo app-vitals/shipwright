@@ -69,7 +69,7 @@ curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
   "$SHIPWRIGHT_TASK_STORE_URL/tasks/{taskId}"
 ```
 
-- **200** — record `status`.
+- **200** — record `status` and `metadata.errorPatrol.memberIssueIds` (if any).
 - **404** — `missing`: not ready. Continue.
 - Other non-2xx — `lookup failed`: not ready, retried next run. Continue.
 - `cancelled` — not ready (the fix was abandoned, not shipped); recorded distinctly.
@@ -82,6 +82,14 @@ An issue resolves only when its gating task is `deployed` or `done`. `deployed` 
 `merged`, `released` and `pr_open` never resolve: `released` means a library was published, and a published library does not change a running service until a consumer deploys it. Every other status is also not ready.
 Every non-ready issue is
 left untouched: no Sentry call and no store write.
+
+**Cluster members.** A ready gating task resolves **every** issue in its
+`metadata.errorPatrol.memberIssueIds` (the confirmed cluster, including the survivor's own
+issue id), not only the finding's issue. When `memberIssueIds` is absent or empty, fall back to
+the finding's own issue id (one issue, as before). Members resolve only at `deployed`/`done`,
+exactly like a single issue; nothing resolves earlier. `issuesToResolve` in
+`scripts/error-patrol/cluster.ts` computes the list. A member that later regresses refiles as
+a new issue; `/error-fix` hints it back to the survivor if the survivor is still open.
 
 ---
 
@@ -100,7 +108,7 @@ Missing/cancelled {N}: <sentry_issue_id> — task {task_id} ({missing|cancelled}
 
 ## Step 6: Resolve in Sentry
 
-For each ready issue:
+For each ready issue (for a cluster survivor, each id in its member list, one call per id):
 
 ```bash
 curl -sS -X PUT -H "Authorization: Bearer $SENTRY_AUTH_TOKEN" -H "Content-Type: application/json" \
@@ -116,7 +124,7 @@ the rest.
 
 ## Step 7: Mark the Finding Resolved (Only After a Successful Resolve)
 
-Only after Step 6 succeeded for an issue, set its finding to `resolved` in the store so the
+Only after Step 6 succeeded for an issue (each cluster member separately), set its finding to `resolved` in the store so the
 next `/error-scan` detects a later reappearance as a regression:
 
 ```bash
@@ -158,6 +166,7 @@ Stop after printing.
 
 - **`--repo` is required** — no fallback to the current directory.
 - **Always a live task-store lookup** for the gating task before any Sentry action.
+- **A cluster resolves all its members** (`memberIssueIds`), and only at `deployed`/`done`.
 - **Only `deployed`/`done` resolves.** `merged`, `released` and `pr_open` — and every other
   status — never do.
 - **Never write the store before the Sentry call succeeds.**
