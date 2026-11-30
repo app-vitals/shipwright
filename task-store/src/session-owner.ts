@@ -12,6 +12,7 @@ import type { Prisma } from "../prisma/client/client.ts";
 import { isOwnerType, type OwnerType } from "./owner-types.ts";
 
 export interface SessionOwner {
+  /** Deprecated (ACM-5.2): the email is not stored, so this is always null. */
   owner: string | null;
   ownerId: string | null;
   ownerType: OwnerType | null;
@@ -30,7 +31,6 @@ export interface SessionOwnerClient {
       {
         accountId: string;
         slug: string;
-        owner?: string | null;
         ownerId?: string | null;
         ownerType?: string | null;
       }[]
@@ -72,14 +72,13 @@ export async function loadSessionOwners(
     select: {
       accountId: true,
       slug: true,
-      owner: true,
       ownerId: true,
       ownerType: true,
     },
   });
   for (const s of found) {
     out.set(sessionOwnerKey(s.accountId, s.slug), {
-      owner: s.owner ?? null,
+      owner: null,
       ownerId: s.ownerId ?? null,
       ownerType: isOwnerType(s.ownerType) ? s.ownerType : null,
     });
@@ -113,18 +112,17 @@ export async function withSessionOwner<T extends SessionRef>(
   return (await withSessionOwners(prisma, [row]))[0] as T & SessionOwner;
 }
 
+/** Owner filter on the principal id (an owner email is resolved first, see resolveOwnerFilter). */
 export interface SessionOwnerFilter {
-  owner?: string;
   ownerId?: string;
 }
 
 export function hasOwnerFilter(f: SessionOwnerFilter): boolean {
-  return f.owner !== undefined || f.ownerId !== undefined;
+  return f.ownerId !== undefined;
 }
 
-/** Whether a session owner satisfies an owner/ownerId filter (exact match). */
+/** Whether a session owner satisfies an ownerId filter (exact match). */
 export function ownerMatches(o: SessionOwner, f: SessionOwnerFilter): boolean {
-  if (f.owner !== undefined && o.owner !== f.owner) return false;
   if (f.ownerId !== undefined && o.ownerId !== f.ownerId) return false;
   return true;
 }
@@ -149,7 +147,6 @@ export async function sessionOwnerWhere(
 > {
   const sessions = await prisma.session.findMany({
     where: {
-      ...(filter.owner !== undefined ? { owner: filter.owner } : {}),
       ...(filter.ownerId !== undefined ? { ownerId: filter.ownerId } : {}),
       ...(accountId ? { accountId } : {}),
     },

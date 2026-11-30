@@ -45,6 +45,7 @@ import type {
 import { decodeOffsetCursor, encodeOffsetCursor } from "./lib/cursor.ts";
 import {
   type PrincipalLookup,
+  resolveOwnerFilter,
   resolveSessionOwnerFields,
 } from "./owner-sync.ts";
 import type { OwnerType } from "./owner-types.ts";
@@ -94,7 +95,7 @@ export interface SessionListFilters {
   org?: string | string[];
   /** Case-insensitive substring match against slug OR title. */
   q?: string;
-  /** Exact match on the session's owner (email). */
+  /** Owner email: resolved to a principal id and matched on ownerId (ACM-5.2). */
   owner?: string;
   /** ACM-3.3: exact match on the session's ownerId. */
   ownerId?: string;
@@ -142,9 +143,9 @@ export interface SessionListItem {
   updatedAt: Date;
   archivedAt: Date | null;
   archivedBy: string | null;
-  /** PLU-2.3: owner email, null until set. */
+  /** Deprecated (ACM-5.2): the email is no longer stored; always null. */
   owner: string | null;
-  /** ACM-3.1: principal behind `owner`, null until backfilled or set. */
+  /** ACM-3.1: the session's owner principal, null until set. */
   ownerId: string | null;
   ownerType: string | null;
   /** PLU-2.3: org/repo the planning files live in, null until set. */
@@ -180,9 +181,9 @@ export interface SessionListResult {
 export interface SessionUpdatePatch {
   title?: string | null;
   archived?: boolean;
-  /** PLU-2.3: owner email; null clears. */
+  /** Owner email: resolved to ownerId/ownerType, never stored; null clears. */
   owner?: string | null;
-  /** ACM-3.1: principal id behind `owner`; null clears. */
+  /** ACM-3.1: principal id for the owner; null clears. */
   ownerId?: string | null;
   ownerType?: OwnerType | null;
   /** PLU-2.3: home repo (org/repo); null clears. */
@@ -425,10 +426,10 @@ export class SessionService implements SessionServiceLike {
    * with zero tasks is never visible under a scoped token. `agentId`/`repo`/
    * `org` are separate, caller-supplied narrowing filters applied afterward.
    */
-  async list(filters: SessionListFilters = {}): Promise<SessionListResult> {
+  async list(rawFilters: SessionListFilters = {}): Promise<SessionListResult> {
+    const filters = await resolveOwnerFilter(rawFilters, this.lookupPrincipal);
     const where: Prisma.SessionWhereInput = {};
     if (filters.accountId != null) where.accountId = filters.accountId;
-    if (filters.owner !== undefined) where.owner = filters.owner;
     if (filters.ownerId !== undefined) where.ownerId = filters.ownerId;
     if (filters.q) {
       where.OR = [
@@ -517,6 +518,7 @@ export class SessionService implements SessionServiceLike {
       );
       return {
         ...session,
+        owner: null,
         ...rollup,
         documents:
           documentsBySession.get(sessionKey(session.accountId, session.slug)) ??
@@ -674,6 +676,7 @@ export class SessionService implements SessionServiceLike {
 
     return {
       ...session,
+      owner: null,
       ...rollup,
       documents: documentViews,
     };
@@ -778,17 +781,11 @@ export class SessionService implements SessionServiceLike {
       data.title = patch.title ?? null;
     }
     if ("owner" in patch || "ownerId" in patch || "ownerType" in patch) {
-      // ACM-8.1: keep ownerId/ownerType in step with the email. The current
-      // row and the principal lookup both happen before the write, outside
-      // any transaction.
-      const current = await this.prisma.session.findUnique({
-        where: { accountId_slug: { accountId, slug } },
-        select: { owner: true },
-      });
-      if (!current) throw new NotFoundError("session not found");
+      // ACM-8.1: resolve the owner email to ownerId/ownerType before the
+      // write, outside any transaction (ACM-5.2: the email is not stored).
       Object.assign(
         data,
-        await resolveSessionOwnerFields(current, patch, this.lookupPrincipal),
+        await resolveSessionOwnerFields(patch, this.lookupPrincipal),
       );
     }
     if ("homeRepo" in patch) data.homeRepo = patch.homeRepo ?? null;

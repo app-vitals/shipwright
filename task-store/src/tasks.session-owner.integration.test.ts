@@ -1,23 +1,38 @@
 /**
  * task-store/src/tasks.session-owner.integration.test.ts
  *
- * ACM-8.6 (real Postgres): Session is the only owner. Task and document
- * owner filters and response owner fields read the owner of the row's
- * session in the same account; a row with no session has a null owner;
- * page lookups are batched; changing the session owner changes what its
- * tasks show; owner fields on writes are accepted and never stored.
+ * ACM-8.6 / ACM-5.2 (real Postgres): Session is the only owner. Task and
+ * document owner filters and response ownerId/ownerType read the owner of
+ * the row's session in the same account; a row with no session has a null
+ * owner; page lookups are batched; changing the session owner changes what
+ * its tasks show; owner fields on writes are accepted and never stored (the
+ * columns are gone). An `owner` email filter resolves to a principal id.
  *
  * Requires DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST; skips otherwise.
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { DocumentService } from "./document-service.ts";
+import type { PrincipalLookup } from "./owner-sync.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
+import type { SessionOwner } from "./session-owner.ts";
 import { TaskService } from "./task-service.ts";
+
+/** Reads fill owner fields from the session; the declared row types lack them. */
+const owned = <T>(row: T | null | undefined) =>
+  row as (T & SessionOwner) | null | undefined;
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
 const ADMIN = { repos: null, accountId: null };
+
+const PRINCIPALS: Record<string, { id: string; type: "user" | "agent" }> = {
+  "a@example.com": { id: "mem_a", type: "user" },
+  "b@example.com": { id: "agt_b", type: "agent" },
+  "new@example.com": { id: "mem_new", type: "user" },
+  "p@example.com": { id: "mem_p", type: "user" },
+};
+const lookup: PrincipalLookup = async (email) => PRINCIPALS[email] ?? null;
 
 describeOrSkip("session-derived task owners (integration)", () => {
   let prisma: PrismaClient;
@@ -46,7 +61,7 @@ describeOrSkip("session-derived task owners (integration)", () => {
         return Reflect.get(target, key, receiver);
       },
     });
-    service = new TaskService(counted);
+    service = new TaskService(counted, undefined, undefined, undefined, lookup);
     await prisma.planDocument.deleteMany();
     await prisma.taskEvent.deleteMany();
     await prisma.task.deleteMany();
@@ -79,14 +94,12 @@ describeOrSkip("session-derived task owners (integration)", () => {
         {
           slug: "shared",
           accountId: "acct-a",
-          owner: "a@example.com",
           ownerId: "mem_a",
           ownerType: "user",
         },
         {
           slug: "shared",
           accountId: "acct-b",
-          owner: "b@example.com",
           ownerId: "agt_b",
           ownerType: "agent",
         },
@@ -121,25 +134,13 @@ describeOrSkip("session-derived task owners (integration)", () => {
     ).toBe(0);
   });
 
-  it("an owner filter does not match a stale owner stored on the task row", async () => {
-    await seed();
-    await prisma.task.update({
-      where: { id: "t-none" },
-      data: { owner: "a@example.com", ownerId: "mem_a" },
-    });
-    expect(ids(await service.list({ owner: "a@example.com" }))).toEqual([
-      "t-a",
-    ]);
-    expect(ids(await service.list({ ownerId: "mem_a" }))).toEqual(["t-a"]);
-  });
-
   it("responses carry the session owner; sessionless and unowned rows are null", async () => {
     await seed();
     const byId = new Map(
       (await service.list({ accountId: "acct-a" })).tasks.map((t) => [t.id, t]),
     );
     expect(byId.get("t-a")).toMatchObject({
-      owner: "a@example.com",
+      owner: null,
       ownerId: "mem_a",
       ownerType: "user",
     });
@@ -151,7 +152,7 @@ describeOrSkip("session-derived task owners (integration)", () => {
       });
     }
     const other = await service.get("t-b", "acct-b");
-    expect(other).toMatchObject({ owner: "b@example.com", ownerType: "agent" });
+    expect(other).toMatchObject({ ownerId: "agt_b", ownerType: "agent" });
     expect(await service.get("t-b", "acct-a")).toBeNull();
   });
 
@@ -159,20 +160,20 @@ describeOrSkip("session-derived task owners (integration)", () => {
     await prisma.session.createMany({
       data: Array.from({ length: 12 }, (_, i) => ({
         slug: `s${i}`,
-        owner: `o${i}@example.com`,
+        ownerId: `mem_o${i}`,
       })),
     });
     for (let i = 0; i < 12; i++) await mk(`bt-${i}`, `s${i}`);
     sessionQueries = 0;
     const page = await service.list({});
     expect(page.tasks).toHaveLength(12);
-    expect(page.tasks.every((t) => t.owner !== null)).toBe(true);
+    expect(page.tasks.every((t) => owned(t)?.ownerId !== null)).toBe(true);
     expect(sessionQueries).toBe(1);
     sessionQueries = 0;
     await service.listReady(undefined, undefined, {});
     expect(sessionQueries).toBe(1);
     sessionQueries = 0;
-    await service.list({ owner: "o3@example.com" });
+    await service.list({ ownerId: "mem_o3" });
     expect(sessionQueries).toBeLessThanOrEqual(2);
   });
 
@@ -180,13 +181,13 @@ describeOrSkip("session-derived task owners (integration)", () => {
     await seed();
     await prisma.session.update({
       where: { accountId_slug: { accountId: "acct-a", slug: "shared" } },
-      data: { owner: "new@example.com", ownerId: "mem_new" },
+      data: { ownerId: "mem_new" },
     });
     expect(ids(await service.list({ owner: "a@example.com" }))).toEqual([]);
     expect(ids(await service.list({ owner: "new@example.com" }))).toEqual([
       "t-a",
     ]);
-    expect((await service.get("t-a"))?.owner).toBe("new@example.com");
+    expect(owned(await service.get("t-a"))?.ownerId).toBe("mem_new");
   });
 
   it("listReady and listBlocked filter and fill owners via the session", async () => {
@@ -195,7 +196,7 @@ describeOrSkip("session-derived task owners (integration)", () => {
       owner: "a@example.com",
     });
     expect(ready.map((t) => t.id)).toEqual(["t-a"]);
-    expect(ready[0]?.ownerId).toBe("mem_a");
+    expect(owned(ready[0])?.ownerId).toBe("mem_a");
     await prisma.task.update({
       where: { id: "t-b" },
       data: { status: "blocked" },
@@ -208,7 +209,7 @@ describeOrSkip("session-derived task owners (integration)", () => {
 
   it("create and update ignore owner fields and respond with the session owner", async () => {
     await prisma.session.create({
-      data: { slug: "w", owner: "w@example.com", ownerId: "mem_w" },
+      data: { slug: "w", ownerId: "mem_w" },
     });
     const created = await service.create({
       id: "w-1",
@@ -219,15 +220,17 @@ describeOrSkip("session-derived task owners (integration)", () => {
       owner: "old-plugin@example.com",
       ownerId: "ignored",
       ownerType: "agent",
-    });
-    expect(created).toMatchObject({ owner: "w@example.com", ownerId: "mem_w" });
+    } as never);
+    expect(created).toMatchObject({ ownerId: "mem_w" });
     const updated = await service.update("w-1", {
       owner: "x@example.com",
       ownerId: "ignored",
-    });
-    expect(updated.owner).toBe("w@example.com");
+    } as never);
+    expect(owned(updated)?.ownerId).toBe("mem_w");
     const row = await prisma.task.findUniqueOrThrow({ where: { id: "w-1" } });
-    expect([row.owner, row.ownerId, row.ownerType]).toEqual([null, null, null]);
+    for (const dropped of ["owner", "ownerId", "ownerType"]) {
+      expect(row).not.toHaveProperty(dropped);
+    }
     await service.bulk([
       {
         id: "w-2",
@@ -236,16 +239,16 @@ describeOrSkip("session-derived task owners (integration)", () => {
         repo: null,
         session: "w",
         owner: "bulk@example.com",
-      },
+      } as never,
     ]);
     const bulkRow = await prisma.task.findUniqueOrThrow({
       where: { id: "w-2" },
     });
-    expect(bulkRow.owner).toBeNull();
+    expect(bulkRow).not.toHaveProperty("owner");
   });
 
-  it("document responses carry the session principal, never one stored on the row", async () => {
-    const docs = new DocumentService(prisma);
+  it("document responses carry the session principal; the row stores none", async () => {
+    const docs = new DocumentService(prisma, lookup);
     const base = {
       kind: "plan" as const,
       repo: "a/b",
@@ -266,14 +269,15 @@ describeOrSkip("session-derived task owners (integration)", () => {
     const row = await prisma.planDocument.findUniqueOrThrow({
       where: { id: first.id },
     });
-    expect([row.ownerId, row.ownerType]).toEqual([null, null]);
+    expect(row).not.toHaveProperty("ownerId");
+    expect(row).not.toHaveProperty("ownerType");
     // A later owner never replaces the session's, and the response follows it.
     const again = await docs.register(
       { ...base, session: "p", owner: "z@example.com", ownerId: "mem_z" },
       "default",
       ADMIN,
     );
-    expect(again.ownerId).toBe("mem_p");
+    expect(owned(again)?.ownerId).toBe("mem_p");
     const { documents } = await docs.list({}, ADMIN);
     expect(documents[0]?.ownerId).toBe("mem_p");
     // A document in a same-slug session of another account is not affected.
@@ -282,12 +286,12 @@ describeOrSkip("session-derived task owners (integration)", () => {
       "acct-other",
       ADMIN,
     );
-    expect(other.ownerId).toBeNull();
+    expect(owned(other)?.ownerId).toBeNull();
     const patched = await docs.patch(
       first.id,
       { ownerId: "zzz", prUrl: null } as never,
       ADMIN,
     );
-    expect(patched.ownerId).toBe("mem_p");
+    expect(owned(patched)?.ownerId).toBe("mem_p");
   });
 });

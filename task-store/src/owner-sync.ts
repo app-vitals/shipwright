@@ -1,5 +1,5 @@
 /**
- * Keeps Session.ownerId/ownerType in step with the owner email (ACM-8.1).
+ * Resolves an owner email to Session.ownerId/ownerType (ACM-8.1, ACM-5.2).
  *
  * The email is resolved through the admin principal lookup
  * (GET /principals/by-email, same base URL and key as the scope resolver). The
@@ -67,7 +67,7 @@ export async function lookupPrincipalSafe(
     ]);
   } catch (err) {
     console.warn(
-      `[owner-sync] principal lookup failed, leaving ownerId null: ${err instanceof Error ? err.message : String(err)}`,
+      `[owner-sync] principal lookup failed, owner not resolved: ${err instanceof Error ? err.message : String(err)}`,
     );
     return null;
   } finally {
@@ -81,24 +81,30 @@ export interface SessionOwnerInput {
   ownerType?: OwnerType | null;
 }
 
+/** What is actually stored on a Session: the principal only (ACM-5.2). */
+export interface SessionPrincipalFields {
+  ownerId?: string | null;
+  ownerType?: OwnerType | null;
+}
+
 /**
- * Fields to write for a session owner change. Rules, in order: owner null
- * clears all three; an explicit ownerId wins as given; a changed email
- * (case-insensitive) takes the looked-up principal or clears id and type; an
- * unchanged email leaves the current id and type untouched. Keys left out of
- * the result are not written.
+ * Fields to write for a session owner change. The email is input only (ACM-5.2:
+ * it is not stored). Rules, in order: owner null clears the principal; an
+ * explicit ownerId wins as given; otherwise an email is resolved through the
+ * lookup and a match sets id and type. An unmatched email (or an outage) leaves
+ * the current principal untouched, since the previous email is no longer there
+ * to tell a changed owner from a repeated one. Keys left out of the result are
+ * not written.
  */
 export async function resolveSessionOwnerFields(
-  current: { owner: string | null },
   patch: SessionOwnerInput,
   lookup: PrincipalLookup | undefined,
   timeoutMs?: number,
-): Promise<SessionOwnerInput> {
+): Promise<SessionPrincipalFields> {
   if ("owner" in patch && patch.owner == null) {
-    return { owner: null, ownerId: null, ownerType: null };
+    return { ownerId: null, ownerType: null };
   }
-  const out: SessionOwnerInput = {};
-  if ("owner" in patch) out.owner = patch.owner;
+  const out: SessionPrincipalFields = {};
   if ("ownerId" in patch) {
     out.ownerId = patch.ownerId ?? null;
     // An explicit id never inherits the previous principal's type.
@@ -107,14 +113,35 @@ export async function resolveSessionOwnerFields(
   }
   if ("ownerType" in patch) out.ownerType = patch.ownerType ?? null;
   if (typeof patch.owner === "string") {
-    const same =
-      current.owner !== null &&
-      normalizeEmail(current.owner) === normalizeEmail(patch.owner);
-    if (!same) {
-      const p = await lookupPrincipalSafe(patch.owner, lookup, timeoutMs);
-      out.ownerId = p?.id ?? null;
-      out.ownerType = p?.type ?? null;
+    const p = await lookupPrincipalSafe(patch.owner, lookup, timeoutMs);
+    if (p) {
+      out.ownerId = p.id;
+      out.ownerType = p.type;
     }
   }
   return out;
+}
+
+/**
+ * ownerId no row ever has: an `?owner=<email>` filter whose email resolves to
+ * no principal (or with no lookup configured) must match nothing.
+ */
+export const NO_MATCH_OWNER_ID = "";
+
+/**
+ * ACM-5.2: the owner email is not stored, so an `owner` filter is resolved to
+ * a principal id and matched on ownerId. An explicit `ownerId` wins. Returns
+ * the filter with `owner` removed.
+ */
+export async function resolveOwnerFilter<
+  F extends { owner?: string; ownerId?: string },
+>(
+  filters: F,
+  lookup: PrincipalLookup | undefined,
+): Promise<Omit<F, "owner"> & { ownerId?: string }> {
+  if (filters.owner === undefined) return filters;
+  const { owner, ...rest } = filters;
+  if (filters.ownerId !== undefined) return rest;
+  const p = await lookupPrincipalSafe(owner, lookup);
+  return { ...rest, ownerId: p?.id ?? NO_MATCH_OWNER_ID };
 }

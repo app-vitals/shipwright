@@ -1,9 +1,10 @@
 /**
  * task-store/src/owner-id-writes.integration.test.ts
  *
- * ACM-3.1: write paths accept and persist ownerId/ownerType (no resolver on
- * the write path, callers pass the principal). Covers Task create, Session
- * update, and PlanDocument register/patch incl. first-owner-wins on Session.
+ * ACM-3.1 / ACM-5.2: the owner lives only on Session.ownerId/ownerType. An
+ * owner email is accepted as input and resolved to the principal, never
+ * stored. Covers Task create (owner fields ignored), Session update, and
+ * PlanDocument register incl. first-owner-wins on Session.
  *
  * Requires DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST to be set; skips otherwise.
  */
@@ -45,9 +46,11 @@ describeOrSkip("ownerId/ownerType write paths (integration)", () => {
       owner: "dev@example.com",
       ownerId: "mem_1",
       ownerType: "user",
-    });
+    } as never);
     const row = await prisma.task.findUniqueOrThrow({ where: { id: "t-own" } });
-    expect([row.owner, row.ownerId, row.ownerType]).toEqual([null, null, null]);
+    for (const dropped of ["owner", "ownerId", "ownerType"]) {
+      expect(row).not.toHaveProperty(dropped);
+    }
   });
 
   it("DocumentService.register persists the principal and stamps the session once (first wins)", async () => {
@@ -69,8 +72,7 @@ describeOrSkip("ownerId/ownerType write paths (integration)", () => {
       ADMIN,
     );
     // The document's owner is read from its session.
-    expect(doc.ownerId).toBe("mem_1");
-    expect(doc.ownerType).toBe("user");
+    expect(doc).toMatchObject({ ownerId: "mem_1", ownerType: "user" });
     await svc.register(
       {
         session: "s1",
@@ -88,7 +90,7 @@ describeOrSkip("ownerId/ownerType write paths (integration)", () => {
     const session = await prisma.session.findFirstOrThrow({
       where: { slug: "s1" },
     });
-    expect(session.owner).toBe("dev@example.com");
+    expect(session).not.toHaveProperty("owner");
     expect(session.ownerId).toBe("mem_1");
     expect(session.ownerType).toBe("user");
   });
@@ -131,6 +133,7 @@ describeOrSkip("ownerId/ownerType write paths (integration)", () => {
       );
       expect((await row("d1")).ownerId).toBe("mem_dev");
       expect((await row("d1")).ownerType).toBe("user");
+      expect(await row("d1")).not.toHaveProperty("owner");
       await svc.register(
         { ...base, session: "d2", path: "p2", owner: "nobody@example.com" },
         "default",
@@ -182,50 +185,25 @@ describeOrSkip("ownerId/ownerType write paths (integration)", () => {
         ADMIN,
       );
       const d4 = await row("d4");
-      expect(d4.owner).toBe("outage@example.com");
       expect(d4.ownerId).toBeNull();
       expect(d4.ownerType).toBeNull();
     });
 
-    it("PATCH path: changed email re-resolves, never keeps the previous principal", async () => {
+    it("PATCH path: a resolvable email sets the principal; an unmatched one changes nothing", async () => {
       await prisma.session.create({
-        data: {
-          slug: "p1",
-          owner: "dev@example.com",
-          ownerId: "mem_dev",
-          ownerType: "user",
-        },
+        data: { slug: "p1", ownerId: "mem_dev", ownerType: "user" },
       });
       const svc = new SessionService(prisma, undefined, undefined, lookup);
       let r = await svc.update("p1", { owner: "bot@example.com" }, "admin");
       expect([r.ownerId, r.ownerType]).toEqual(["agt_bot", "agent"]);
       r = await svc.update("p1", { owner: "stranger@example.com" }, "admin");
-      expect([r.ownerId, r.ownerType]).toEqual([null, null]);
+      expect([r.ownerId, r.ownerType]).toEqual(["agt_bot", "agent"]);
+      expect(r.owner).toBeNull();
     });
 
-    it("PATCH path: unchanged email (case-insensitive) keeps a hand-matched id without a lookup", async () => {
+    it("PATCH path: explicit ownerId wins, owner null clears the principal, outage and no lookup change nothing", async () => {
       await prisma.session.create({
-        data: {
-          slug: "p2",
-          owner: "hand@example.com",
-          ownerId: "mem_hand",
-          ownerType: "user",
-        },
-      });
-      const svc = new SessionService(prisma, undefined, undefined, lookup);
-      const r = await svc.update("p2", { owner: "HAND@example.com" }, "admin");
-      expect([r.ownerId, r.ownerType]).toEqual(["mem_hand", "user"]);
-      expect(calls).toEqual([]);
-    });
-
-    it("PATCH path: explicit ownerId wins, owner null clears all three, outage and no lookup null the id", async () => {
-      await prisma.session.create({
-        data: {
-          slug: "p3",
-          owner: "dev@example.com",
-          ownerId: "mem_dev",
-          ownerType: "user",
-        },
+        data: { slug: "p3", ownerId: "mem_dev", ownerType: "user" },
       });
       const svc = new SessionService(prisma, undefined, undefined, lookup);
       let r = await svc.update(
@@ -235,21 +213,19 @@ describeOrSkip("ownerId/ownerType write paths (integration)", () => {
       );
       expect([r.ownerId, r.ownerType]).toEqual(["mine", "agent"]);
       r = await svc.update("p3", { owner: "outage@example.com" }, "admin");
-      expect([r.owner, r.ownerId, r.ownerType]).toEqual([
-        "outage@example.com",
-        null,
-        null,
-      ]);
-      await svc.update("p3", { owner: "dev@example.com" }, "admin");
-      r = await svc.update("p3", { owner: null }, "admin");
-      expect([r.owner, r.ownerId, r.ownerType]).toEqual([null, null, null]);
+      expect([r.ownerId, r.ownerType]).toEqual(["mine", "agent"]);
       const bare = new SessionService(prisma);
       r = await bare.update("p3", { owner: "dev@example.com" }, "admin");
-      expect([r.owner, r.ownerId, r.ownerType]).toEqual([
-        "dev@example.com",
-        null,
-        null,
-      ]);
+      expect([r.ownerId, r.ownerType]).toEqual(["mine", "agent"]);
+      r = await svc.update("p3", { owner: null }, "admin");
+      expect([r.ownerId, r.ownerType]).toEqual([null, null]);
+    });
+
+    it("PATCH path: an unknown session is a 404", async () => {
+      const svc = new SessionService(prisma, undefined, undefined, lookup);
+      await expect(
+        svc.update("nope", { owner: "dev@example.com" }, "admin"),
+      ).rejects.toThrow("session not found");
     });
 
     it("plan path: owner resolved before the transaction, outage does not fail the plan", async () => {
@@ -292,11 +268,7 @@ describeOrSkip("ownerId/ownerType write paths (integration)", () => {
         { repos: null },
       );
       const down = await row("plan-down");
-      expect([down.owner, down.ownerId, down.ownerType]).toEqual([
-        "outage@example.com",
-        null,
-        null,
-      ]);
+      expect([down.ownerId, down.ownerType]).toEqual([null, null]);
     });
   });
 });

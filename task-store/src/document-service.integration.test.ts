@@ -11,6 +11,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { DocumentService } from "./document-service.ts";
 import { ForbiddenError, NotFoundError } from "./errors.ts";
+import type { PrincipalLookup } from "./owner-sync.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
@@ -18,6 +19,12 @@ const describeOrSkip = TEST_DB ? describe : describe.skip;
 
 const ACCOUNT = "default";
 const ADMIN = { repos: null, accountId: null };
+
+/** Resolves any @x.com / @example.com email to a user principal (mem_<local>). */
+const lookup: PrincipalLookup = async (email) =>
+  email.endsWith("@x.com") || email.endsWith("@example.com")
+    ? { id: `mem_${email.split("@")[0]}`, type: "user" }
+    : null;
 
 function spec(n: number, extra: Record<string, unknown> = {}) {
   return {
@@ -36,7 +43,7 @@ describeOrSkip("DocumentService (integration)", () => {
 
   beforeEach(async () => {
     prisma = createPrismaClient(TEST_DB as string);
-    service = new DocumentService(prisma);
+    service = new DocumentService(prisma, lookup);
     // TaskEvent's FK is ON DELETE RESTRICT: sibling suites on the shared
     // TEST_DB (plan writes) leave events behind.
     await prisma.taskEvent.deleteMany();
@@ -96,17 +103,19 @@ describeOrSkip("DocumentService (integration)", () => {
     expect(plan.number).toBe(1);
   });
 
-  it("creates the session row when absent, setting owner and homeRepo", async () => {
+  it("creates the session row when absent, resolving the owner email to ownerId and setting homeRepo", async () => {
     expect(await prisma.session.count()).toBe(0);
     await service.register(spec(1, { owner: "first@x.com" }), ACCOUNT, ADMIN);
     const session = await prisma.session.findUnique({
       where: { accountId_slug: { accountId: ACCOUNT, slug: "x" } },
     });
-    expect(session?.owner).toBe("first@x.com");
+    expect(session?.ownerId).toBe("mem_first");
+    expect(session?.ownerType).toBe("user");
+    expect(session).not.toHaveProperty("owner");
     expect(session?.homeRepo).toBe("org/home");
   });
 
-  it("a later document with a different owner does not change the session owner or homeRepo", async () => {
+  it("a later document with a different owner does not change the session ownerId or homeRepo", async () => {
     await service.register(spec(1, { owner: "first@x.com" }), ACCOUNT, ADMIN);
     await service.register(
       spec(2, { owner: "second@x.com", repo: "org/other" }),
@@ -114,7 +123,7 @@ describeOrSkip("DocumentService (integration)", () => {
       ADMIN,
     );
     const session = await prisma.session.findFirst({ where: { slug: "x" } });
-    expect(session?.owner).toBe("first@x.com");
+    expect(session?.ownerId).toBe("mem_first");
     expect(session?.homeRepo).toBe("org/home");
   });
 
@@ -122,7 +131,7 @@ describeOrSkip("DocumentService (integration)", () => {
     await service.register(spec(1), ACCOUNT, ADMIN);
     await service.register(spec(2, { owner: "late@x.com" }), ACCOUNT, ADMIN);
     const session = await prisma.session.findFirst({ where: { slug: "x" } });
-    expect(session?.owner).toBe("late@x.com");
+    expect(session?.ownerId).toBe("mem_late");
   });
 
   it("rejects a home repo outside the caller's repo scope and writes nothing", async () => {
@@ -163,7 +172,16 @@ describeOrSkip("DocumentService (integration)", () => {
     const after = await prisma.planDocument.findUnique({
       where: { id: owned.id },
     });
-    expect(after).toEqual(owned);
+    // ownerId/ownerType are not columns: the register result adds them from the session.
+    const {
+      ownerId: _id,
+      ownerType: _type,
+      ...ownedRow
+    } = owned as typeof owned & {
+      ownerId: unknown;
+      ownerType: unknown;
+    };
+    expect(after).toEqual(ownedRow);
     expect(await prisma.planDocument.count()).toBe(1);
     expect(await prisma.session.findFirst({ where: { slug: "x" } })).toEqual(
       sessionBefore,

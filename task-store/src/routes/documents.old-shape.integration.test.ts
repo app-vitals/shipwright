@@ -16,6 +16,7 @@ import { OpenAPIHono } from "@hono/zod-openapi";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import type { Clock } from "../clock.ts";
 import { DocumentService } from "../document-service.ts";
+import type { PrincipalLookup } from "../owner-sync.ts";
 import { ApiError } from "../errors.ts";
 import { createPrismaClient, type PrismaClient } from "../prisma-client.ts";
 import { SessionPlanService } from "../session-plan-service.ts";
@@ -29,6 +30,12 @@ const describeOrSkip = TEST_DB ? describe : describe.skip;
 
 const NOW = new Date("2026-11-29T12:00:00.000Z");
 const clock: Clock = { now: () => NOW };
+
+/** Resolves any @x.com / @example.com email to a user principal (mem_<local>). */
+const lookup: PrincipalLookup = async (email) =>
+  email.endsWith("@x.com") || email.endsWith("@example.com")
+    ? { id: `mem_${email.split("@")[0]}`, type: "user" }
+    : null;
 
 const DROPPED = ["state", "owner", "plannedAt", "commitSha", "title"] as const;
 
@@ -49,7 +56,7 @@ describeOrSkip("old-shape document bodies (integration)", () => {
   });
 
   function app() {
-    const docs = new DocumentService(prisma);
+    const docs = new DocumentService(prisma, lookup);
     const tasks = new TaskService(prisma, clock, async () => {});
     const parent = new OpenAPIHono<TaskStoreAuthEnv>();
     parent.use("*", async (c, next) => {
@@ -110,7 +117,7 @@ describeOrSkip("old-shape document bodies (integration)", () => {
     expect(doc.prUrl).toBe(OLD_SPEC.prUrl);
 
     const session = await prisma.session.findFirst({ where: { slug: "old" } });
-    expect(session?.owner).toBe("dev@example.com");
+    expect(session?.ownerId).toBe("mem_dev");
     expect(session?.homeRepo).toBe("org/home");
   });
 
@@ -125,7 +132,7 @@ describeOrSkip("old-shape document bodies (integration)", () => {
     });
     expect(res.status).toBe(200);
     const session = await prisma.session.findFirst({ where: { slug: "old" } });
-    expect(session?.owner).toBe("dev@example.com");
+    expect(session?.ownerId).toBe("mem_dev");
   });
 
   it("PATCH /documents/:id accepts and ignores the removed fields", async () => {
@@ -207,6 +214,6 @@ describeOrSkip("old-shape document bodies (integration)", () => {
     expect(plan).not.toBeNull();
     for (const f of DROPPED) expect(plan).not.toHaveProperty(f);
     const session = await prisma.session.findFirst({ where: { slug: "old" } });
-    expect(session?.owner).toBe("dev@example.com");
+    expect(session?.ownerId).toBe("mem_dev");
   });
 });

@@ -15,13 +15,24 @@ import { TaskService } from "./task-service.ts";
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
 
+const PRINCIPALS: Record<string, { id: string; type: "user" | "agent" }> = {
+  "a@example.com": { id: "mem_a", type: "user" },
+  "b@example.com": { id: "mem_b", type: "user" },
+};
+
 describeOrSkip("task provenance (integration)", () => {
   let prisma: PrismaClient;
   let service: TaskService;
 
   beforeEach(async () => {
     prisma = createPrismaClient(TEST_DB as string);
-    service = new TaskService(prisma);
+    service = new TaskService(
+      prisma,
+      undefined,
+      undefined,
+      undefined,
+      async (email) => PRINCIPALS[email] ?? null,
+    );
     await prisma.taskEvent.deleteMany();
     await prisma.task.deleteMany();
     await prisma.session.deleteMany();
@@ -37,8 +48,8 @@ describeOrSkip("task provenance (integration)", () => {
   async function seed() {
     await prisma.session.createMany({
       data: [
-        { slug: "sess-a", owner: "a@example.com" },
-        { slug: "sess-b", owner: "b@example.com" },
+        { slug: "sess-a", ownerId: "mem_a", ownerType: "user" },
+        { slug: "sess-b", ownerId: "mem_b", ownerType: "user" },
       ],
     });
     await service.create({

@@ -226,7 +226,13 @@ async function startServer(): Promise<void> {
       ? createPrincipalLookup(principalLookupUrl, principalLookupKey)
       : undefined;
 
-  const taskService = new TaskService(prisma, undefined, webhookDispatcher);
+  const taskService = new TaskService(
+    prisma,
+    undefined,
+    webhookDispatcher,
+    undefined,
+    principalLookup,
+  );
   const tokenService = new TaskTokenService(prisma);
   const pullRequestService = new PullRequestService(prisma);
   const sessionService = new SessionService(
