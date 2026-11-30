@@ -108,3 +108,28 @@ describe("PLU-4.4 origin provenance", () => {
     expect(text).toContain('"source": "error-fix"');
   });
 });
+
+describe("error-fix — cluster hinting (error-clustering-2.1)", () => {
+  it("dedups on memberIssueIds and ignores relatedIssueIds", () => {
+    const skill = readSkill();
+    expect(skill).toContain("metadata.errorPatrol.memberIssueIds");
+    expect(skill).toContain("Skipping {shortId} — task already active");
+    expect(skill).toContain("never affects dedup");
+  });
+
+  it("documents the hinting step, metadata shape and both-sided writes", () => {
+    const skill = readSkill();
+    expect(skill).toContain("Hint Related Issues");
+    expect(skill).toContain('"relatedIssueIds"');
+    expect(skill).toContain("metadata.errorPatrol");
+    expect(skill).toContain("**both** tasks");
+    expect(skill).toContain("agent judgment");
+    expect(skill).toContain("no thresholds");
+  });
+
+  it("scans only open tasks and never auto-merges", () => {
+    const skill = readSkill();
+    expect(skill).toContain("Deployed and done");
+    expect(skill).toContain("never auto-merge");
+  });
+});
