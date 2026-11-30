@@ -9,7 +9,14 @@
 
 import { createAdminPrismaClient } from "@app-vitals/agent-admin/prisma-client";
 import { createPrismaClient } from "../../../task-store/src/prisma-client.ts";
-import { ACCOUNT_A, ACCOUNT_B, REPOS, TITLES, USERS } from "./config.ts";
+import {
+  ACCOUNT_A,
+  ACCOUNT_B,
+  QUEUE_TITLES,
+  REPOS,
+  TITLES,
+  USERS,
+} from "./config.ts";
 
 export const AGENTS = {
   /** Account A; the member is on it. Repo: REPOS.memberA. */
@@ -26,6 +33,7 @@ async function seedAdmin(url: string): Promise<void> {
   const prisma = createAdminPrismaClient(url);
   try {
     // Start clean so a local re-run against the same databases works.
+    await prisma.agentWorkQueueSnapshot.deleteMany();
     await prisma.agentMember.deleteMany();
     await prisma.agent.deleteMany();
     await prisma.accountMember.deleteMany();
@@ -97,6 +105,31 @@ async function seedAdmin(url: string): Promise<void> {
         },
       ],
     });
+    // One work-queue item per repo-bearing agent, so the Queue & Activity
+    // pages have rows to show (or hide) per agent.
+    const computedAt = new Date("2026-01-01T00:00:00.000Z");
+    const queued = [
+      { agent: AGENTS.a1, key: "member", title: QUEUE_TITLES.memberRepo },
+      { agent: AGENTS.a2, key: "outside", title: QUEUE_TITLES.accountAOnly },
+      { agent: AGENTS.b1, key: "other", title: QUEUE_TITLES.otherAccount },
+    ];
+    for (const q of queued) {
+      await prisma.agentWorkQueueSnapshot.create({
+        data: {
+          agentId: q.agent.id,
+          computedAt,
+          items: [
+            {
+              type: "task",
+              id: `e2e-task-${q.key}`,
+              title: q.title,
+              phase: "dev-task",
+              age: computedAt.toISOString(),
+            },
+          ],
+        },
+      });
+    }
   } finally {
     await prisma.$disconnect();
   }

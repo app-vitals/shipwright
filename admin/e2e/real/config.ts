@@ -72,3 +72,10 @@ export const TITLES = {
   taskOutsideMemberRepo: "E2E task outside member repo",
   taskOtherAccount: "E2E task in other account",
 } as const;
+
+/** Titles of the seeded work-queue items (one per repo-bearing agent). */
+export const QUEUE_TITLES = {
+  memberRepo: "E2E queued item in member repo",
+  accountAOnly: "E2E queued item in account A only repo",
+  otherAccount: "E2E queued item in other account",
+} as const;

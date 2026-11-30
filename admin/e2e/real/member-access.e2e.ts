@@ -6,12 +6,14 @@
  * agents; a session is visible through its tasks' repos. Each area checks both
  * what the member sees (default views and filters, including owner=all) and
  * what a direct URL or write request refuses (403/404, nothing changed).
- * Runs with self-serve off (production); a member stays limited with it on.
+ * Runs in both CI passes: self-serve off (production) and on, where a member
+ * stays limited to their agents' repos.
  */
 
 import { expect, type Page, test } from "@playwright/test";
 import {
   ADMIN_URL,
+  QUEUE_TITLES,
   TASK_STORE_ADMIN_TOKEN,
   TASK_STORE_URL,
   TITLES,
@@ -84,6 +86,20 @@ test.describe("member with a repo-scoped agent", () => {
     expect(await bodyText(page, "/admin/sessions")).toContain(
       "E2E session member",
     );
+  });
+
+  test("Queue & Activity shows only the member's agents' queue items", async ({
+    page,
+  }) => {
+    const text = await bodyText(page, "/admin/queue-activity");
+    expect(text).toContain(QUEUE_TITLES.memberRepo);
+    expect(text).not.toContain(QUEUE_TITLES.accountAOnly);
+    expect(text).not.toContain(QUEUE_TITLES.otherAccount);
+    const own = await bodyText(
+      page,
+      "/admin/agents/e2e-agent-a1/queue-activity",
+    );
+    expect(own).toContain(QUEUE_TITLES.memberRepo);
   });
 
   test("direct URLs outside the member's repos are refused", async ({
@@ -160,6 +176,7 @@ test.describe("member with a repo-scoped agent", () => {
       "/admin/settings/templates",
       "/admin/settings/github-enterprise",
       "/admin/settings/slack-config-token",
+      "/admin/accounts",
     ]) {
       const res = await context.request.get(`${ADMIN_URL}${url}`, {
         maxRedirects: 0,
