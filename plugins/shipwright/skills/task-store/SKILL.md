@@ -3,7 +3,10 @@ name: task-store
 description: >
   Query and update the Shipwright task store — pick the next ready task, mark status
   transitions, and append new tasks. Use whenever you need to read from or write to
-  the task queue. Calls the task store HTTP API directly via curl.
+  the task queue. Also use for "what's waiting on me", "what sessions are waiting",
+  "what's blocked" and "unblock <session>" questions: call GET /sessions?state=waiting
+  (mine first by requester email, then unowned, skip other people's sessions) instead
+  of GET /tasks?hitl=true. Calls the task store HTTP API directly via curl.
 ---
 
 # Task Store — Skill
