@@ -150,7 +150,8 @@ HEAD_SHA=$(gh pr view {pr} --repo {org}/{repo} --json headRefOid --jq .headRefOi
 RETRY_REF="ci-retry:$HEAD_SHA:$CI_FAILURE_SIGNATURE"
 ALREADY_RETRIED=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
   "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID" | \
-  jq -r --arg r "$RETRY_REF" '[.findings[]? | select(.ref == $r)] | length > 0')
+  jq -r --arg r "$RETRY_REF" '[.findings[]? | select(.ref == $r)] | length > 0') \
+  || ALREADY_RETRIED=true  # fail closed: if the lookup fails, never rerun unrecorded
 ```
 
 - **`ALREADY_RETRIED` is true** (an earlier run retried this exact failure at this head, then an unblock

@@ -3001,6 +3001,18 @@ describe("PullRequestService.update() clears stale blocks on terminal states", (
     expect(data.blockedReason).toBeNull();
   });
 
+  test.each([
+    "external_ci: deploy-check - expired registry credential",
+    "ci_flaky: build failed again after one rerun (retried once at abc123)",
+  ])("merged clears the new CI block %p", async (reason) => {
+    const data = await run(
+      { blocked: true, blockedReason: reason },
+      { state: "merged" },
+    );
+    expect(data.blocked).toBe(false);
+    expect(data.blockedReason).toBeNull();
+  });
+
   test.each(["Post-merge CI failed — run ID: 1", "Deploy stage canary failed"])(
     "merged keeps merge-phase block %p",
     async (reason) => {
