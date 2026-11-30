@@ -133,6 +133,8 @@ curl -sf -X POST -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" -H "Con
   --data '{"cronId":"'"$CRON_ID"'","repo":"'"$REPO"'","findings":[{"fingerprint":"<issue id>","status":"resolved"}]}'
 ```
 
+A member with no finding in the store (never recorded, or already resolved) needs no write.
+
 Then record one run with `cron-run-recorder.ts record --cron "$CRON_ID" --repo "$REPO" --commit
 "$(git rev-parse HEAD)" --result "$RESULT"` where `$RESULT` (a temp file outside the repo) is
 `{"outcome":"ok"|"no_op","metrics":{"resolved":N,"not_ready":N,"missing":N,"lookup_failed":N,"sentry_failed":N}}`.
