@@ -113,10 +113,13 @@ a shared dependency. Sentry's grouping docs are useful background for why one ca
 into several issues.
 
 For each suspected pair, write the hint on **both** tasks via the `PATCH /tasks/{id}` metadata
-merge (already-filed task: patch now; new task: patch after Step 7 creates it):
+merge (already-filed task: patch now; new task: patch after Step 7 creates it). The merge-patch
+**replaces arrays**, so first read the task's current `metadata.errorPatrol.relatedIssueIds` and
+PATCH the de-duplicated union of the existing list and the new hint ids — never just the new id
+(`mergeRelatedIssueIds` in `scripts/error-patrol/cluster.ts` computes it):
 
 ```json
-{"metadata": {"errorPatrol": {"relatedIssueIds": ["<other sentry issue id>"]}}}
+{"metadata": {"errorPatrol": {"relatedIssueIds": ["<existing related ids>", "<other sentry issue id>"]}}}
 ```
 
 `metadata.errorPatrol` holds `memberIssueIds` (confirmed members, used by dedup) and

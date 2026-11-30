@@ -59,6 +59,27 @@ export function buildRelatedHints(
 }
 
 /**
+ * `relatedIssueIds` to PATCH onto one task: the union of the task's existing
+ * `relatedIssueIds` and the new hint ids (e.g. `buildRelatedHints(pairs)[issueId]`).
+ * The metadata merge-patch replaces arrays, so writing only the new ids would drop
+ * existing hints. The task's own issue id and confirmed `memberIssueIds` are excluded.
+ * Deduped and sorted.
+ */
+export function mergeRelatedIssueIds(
+  issueId: string,
+  existing: ErrorPatrolMetadata | null | undefined,
+  newIds: string[],
+): string[] {
+  const members = new Set([issueId, ...(existing?.memberIssueIds ?? [])]);
+  const related = new Set(
+    [...(existing?.relatedIssueIds ?? []), ...newIds].filter(
+      (id) => !members.has(id),
+    ),
+  );
+  return [...related].sort();
+}
+
+/**
  * Metadata patch for the surviving task of a confirmed cluster. `memberIssueIds` is the
  * union of the survivor's existing members, its own original issue id, and every absorbed
  * member id; confirmed ids are removed from `relatedIssueIds`. Lists are deduped and sorted.

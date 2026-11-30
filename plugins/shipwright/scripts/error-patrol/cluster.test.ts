@@ -1,7 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { buildConfirmMetadata, buildRelatedHints, isIssueActive } from "./cluster.ts";
+import {
+  buildConfirmMetadata,
+  buildRelatedHints,
+  isIssueActive,
+  mergeRelatedIssueIds,
+} from "./cluster.ts";
 
 describe("isIssueActive", () => {
   it("is true for an issue id in an active task's memberIssueIds", () => {
@@ -45,6 +50,26 @@ describe("buildRelatedHints — TLS family fixture", () => {
       a: ["b"],
       b: ["a"],
     });
+  });
+});
+
+describe("mergeRelatedIssueIds — union with existing hints", () => {
+  it("keeps an existing hint when a later pair adds a new one", () => {
+    const existing = { relatedIssueIds: ["71"] };
+    const next = buildRelatedHints([["4N", "74"]])["4N"] ?? [];
+    expect(mergeRelatedIssueIds("4N", existing, next)).toEqual(["71", "74"]);
+  });
+  it("dedups, sorts, and excludes self and confirmed members", () => {
+    expect(
+      mergeRelatedIssueIds(
+        "4N",
+        { memberIssueIds: ["72"], relatedIssueIds: ["99", "71"] },
+        ["71", "4N", "72", "80"],
+      ),
+    ).toEqual(["71", "80", "99"]);
+  });
+  it("handles a task with no metadata yet", () => {
+    expect(mergeRelatedIssueIds("71", null, ["4N"])).toEqual(["4N"]);
   });
 });
 

@@ -127,6 +127,16 @@ describe("error-fix — cluster hinting (error-clustering-2.1)", () => {
     expect(skill).toContain("no thresholds");
   });
 
+  it("unions existing relatedIssueIds instead of overwriting them", () => {
+    const skill = readSkill();
+    expect(skill).toContain("**replaces arrays**");
+    expect(skill).toContain(
+      "read the task's current `metadata.errorPatrol.relatedIssueIds`",
+    );
+    expect(skill).toContain("de-duplicated union");
+    expect(skill).toContain("mergeRelatedIssueIds");
+  });
+
   it("scans only open tasks and never auto-merges", () => {
     const skill = readSkill();
     expect(skill).toContain("Deployed and done");
