@@ -43,6 +43,15 @@ import {
   PullRequestService,
 } from "./pull-request-service.ts";
 import { resolveReadyTasks } from "./ready.ts";
+import {
+  dropOwnerInput,
+  hasOwnerFilter,
+  ownerMatches,
+  type SessionOwner,
+  sessionOwnerWhere,
+  withSessionOwner,
+  withSessionOwners,
+} from "./session-owner.ts";
 import { SessionService } from "./session-service.ts";
 import { CLOSED_STATUSES, OPEN_STATUSES, type TaskColumn } from "./statuses.ts";
 
@@ -368,9 +377,6 @@ function matchesTaskFilters(task: Task, filters: TaskListPostFilters): boolean {
     return false;
   if (filters.assignee !== undefined && task.assignee !== filters.assignee)
     return false;
-  if (filters.owner !== undefined && task.owner !== filters.owner) return false;
-  if (filters.ownerId !== undefined && task.ownerId !== filters.ownerId)
-    return false;
   if (
     filters.originKind !== undefined &&
     task.originKind !== filters.originKind
@@ -475,9 +481,9 @@ interface TaskListPostFilters {
   pr?: number;
   branch?: string;
   assignee?: string;
-  /** PLU-2.5: exact match on Task.owner (requester email). */
+  /** ACM-8.6: exact match on the owner email of the task's session. */
   owner?: string;
-  /** ACM-3.3: exact match on Task.ownerId (AccountMember.id or Agent.id). */
+  /** ACM-8.6: exact match on the ownerId of the task's session. */
   ownerId?: string;
   /** PLU-2.5: exact match on Task.originKind (a registered OriginKind). */
   originKind?: OriginKind;
@@ -689,8 +695,22 @@ export class TaskService implements TaskServiceLike {
     if (filters.branch !== undefined) where.branch = filters.branch;
     if (filters.hitl !== undefined) where.hitl = filters.hitl;
     if (filters.kind !== undefined) where.kind = filters.kind;
-    if (filters.owner !== undefined) where.owner = filters.owner;
-    if (filters.ownerId !== undefined) where.ownerId = filters.ownerId;
+    if (hasOwnerFilter(filters)) {
+      // ACM-8.6: the owner is the session's, matched within the task's account.
+      const ownerWhere = await sessionOwnerWhere(
+        this.prisma,
+        filters,
+        filters.accountId,
+      );
+      where.AND = [
+        ...(Array.isArray(where.AND)
+          ? where.AND
+          : where.AND
+            ? [where.AND]
+            : []),
+        ownerWhere,
+      ];
+    }
     if (filters.originKind !== undefined) where.originKind = filters.originKind;
     if (filters.originRef !== undefined) where.originRef = filters.originRef;
     if (filters.updatedSince) {
@@ -843,7 +863,9 @@ export class TaskService implements TaskServiceLike {
     // Dependencies only ever resolve within the dependent's own account —
     // a same-id row in another account must never satisfy (or even
     // describe) the dependency (SSP-6.5).
-    const tasks: TaskWithBlockedBy[] = pageTasks.map((t: Task) => ({
+    // ACM-8.6: owners come from the sessions, resolved in one batched query.
+    const pageWithOwners = await withSessionOwners(this.prisma, pageTasks);
+    const tasks: TaskWithBlockedBy[] = pageWithOwners.map((t) => ({
       ...t,
       blockedBy: computeBlockedBy(t, sameAccount(allTasks, t.accountId)),
     }));
@@ -1016,9 +1038,10 @@ export class TaskService implements TaskServiceLike {
         )
       : ready;
     const effective = effectiveFilters(agentId, repos, filters);
-    return effective
+    const matched = effective
       ? scoped.filter((t) => matchesTaskFilters(t, effective))
       : scoped;
+    return this.withOwnersFiltered(matched, filters);
   }
 
   /**
@@ -1064,7 +1087,7 @@ export class TaskService implements TaskServiceLike {
       agentId !== undefined && repos !== undefined && repos.length > 0;
     const closedStatuses = new Set<string>(CLOSED_STATUSES);
     const effective = effectiveFilters(agentId, repos, filters);
-    return allTasks
+    const blocked = allTasks
       .map((t: Task) => ({
         ...t,
         blockedBy: computeBlockedBy(t, byAccount.get(t.accountId) ?? []),
@@ -1081,6 +1104,24 @@ export class TaskService implements TaskServiceLike {
         if (closedStatuses.has(t.status)) return false;
         return t.blockedBy.length > 0;
       });
+    return this.withOwnersFiltered(blocked, filters);
+  }
+
+  /**
+   * ACM-8.6: fill owner/ownerId/ownerType on the rows from their sessions (one
+   * batched query), then apply an owner/ownerId filter against those owners.
+   */
+  private async withOwnersFiltered<T extends Task>(
+    rows: T[],
+    filters?: { owner?: string; ownerId?: string },
+  ): Promise<T[]> {
+    const withOwners = await withSessionOwners(this.prisma, rows);
+    const f = filters ?? {};
+    return (
+      hasOwnerFilter(f)
+        ? withOwners.filter((t) => ownerMatches(t as SessionOwner, f))
+        : withOwners
+    ) as T[];
   }
 
   async distinct(
@@ -1158,7 +1199,49 @@ export class TaskService implements TaskServiceLike {
           where: { id: { in: task.dependencies }, accountId: task.accountId },
         })
       : [];
-    return { ...task, blockedBy: computeBlockedBy(task, allTasks) };
+    const withOwner = await withSessionOwner(this.prisma, task);
+    return { ...withOwner, blockedBy: computeBlockedBy(task, allTasks) };
+  }
+
+  // ACM-8.6: single-task responses carry the owner of the task's session.
+  async create(input: Prisma.TaskCreateInput): Promise<Task> {
+    return withSessionOwner(this.prisma, await this.createRow(input));
+  }
+
+  async update(id: string, data: Prisma.TaskUpdateInput): Promise<Task> {
+    return withSessionOwner(this.prisma, await this.updateRow(id, data));
+  }
+
+  async claim(id: string, claimedBy: string): Promise<Task> {
+    return withSessionOwner(this.prisma, await this.claimRow(id, claimedBy));
+  }
+
+  async heartbeat(id: string): Promise<Task> {
+    return withSessionOwner(this.prisma, await this.heartbeatRow(id));
+  }
+
+  async complete(id: string): Promise<Task> {
+    return withSessionOwner(this.prisma, await this.completeRow(id));
+  }
+
+  async fail(id: string, reason?: string): Promise<Task> {
+    return withSessionOwner(this.prisma, await this.failRow(id, reason));
+  }
+
+  async release(id: string): Promise<Task> {
+    return withSessionOwner(this.prisma, await this.releaseRow(id));
+  }
+
+  async recordSkip(id: string, reason?: string): Promise<Task> {
+    return withSessionOwner(this.prisma, await this.recordSkipRow(id, reason));
+  }
+
+  async resetSkip(id: string): Promise<Task> {
+    return withSessionOwner(this.prisma, await this.resetSkipRow(id));
+  }
+
+  async unblock(id: string, opts: { to?: UnblockTarget } = {}): Promise<Task> {
+    return withSessionOwner(this.prisma, await this.unblockRow(id, opts));
   }
 
   // ─── Writes ────────────────────────────────────────────────────────────────
@@ -1170,8 +1253,10 @@ export class TaskService implements TaskServiceLike {
    * session (null/undefined/whitespace-only) is a no-op for the Session
    * table, so this is functionally unchanged for callers not using session.
    */
-  async create(input: Prisma.TaskCreateInput): Promise<Task> {
-    const data = this.withCronSession(this.withBlockedAtOnCreate(input));
+  private async createRow(input: Prisma.TaskCreateInput): Promise<Task> {
+    const data = this.withCronSession(
+      this.withBlockedAtOnCreate(dropOwnerInput(input)),
+    );
     const created = await this.prisma.$transaction(async (tx) => {
       let task: Task;
       await this.assertNoCaseOnlyIdCollision(tx, data.id);
@@ -1356,7 +1441,9 @@ export class TaskService implements TaskServiceLike {
       await this.assertNoCaseOnlyIdCollision(tx, task.id);
       try {
         created = await tx.task.create({
-          data: this.withCronSession(this.withBlockedAtOnCreate(task)),
+          data: this.withCronSession(
+            this.withBlockedAtOnCreate(dropOwnerInput(task)),
+          ),
         });
       } catch (err: unknown) {
         // P2002 = unique constraint violation (id already exists) —
@@ -1475,7 +1562,11 @@ export class TaskService implements TaskServiceLike {
     );
   }
 
-  async update(id: string, data: Prisma.TaskUpdateInput): Promise<Task> {
+  private async updateRow(
+    id: string,
+    input: Prisma.TaskUpdateInput,
+  ): Promise<Task> {
+    const data = dropOwnerInput(input);
     // PATCH bodies are plain JSON (never Prisma's `{ set: value }` operation
     // wrapper form), so reading fields off `data` as a loose record is safe
     // here, mirroring how routes/tasks.ts already treats PATCH bodies.
@@ -1618,7 +1709,7 @@ export class TaskService implements TaskServiceLike {
    * losing writer still observes affected===0 and 404s/409s exactly as
    * before.
    */
-  async claim(id: string, claimedBy: string): Promise<Task> {
+  private async claimRow(id: string, claimedBy: string): Promise<Task> {
     const now = this.clock.now().toISOString();
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -1687,7 +1778,7 @@ export class TaskService implements TaskServiceLike {
    * heartbeatAt-only change is not an audit-worthy event for downstream
    * consumers to react to.
    */
-  async heartbeat(id: string): Promise<Task> {
+  private async heartbeatRow(id: string): Promise<Task> {
     const now = this.clock.now().toISOString();
     try {
       return await this.prisma.task.update({
@@ -1700,7 +1791,7 @@ export class TaskService implements TaskServiceLike {
   }
 
   /** Mark a task done. */
-  async complete(id: string): Promise<Task> {
+  private async completeRow(id: string): Promise<Task> {
     const now = this.clock.now().toISOString();
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -1729,7 +1820,7 @@ export class TaskService implements TaskServiceLike {
   }
 
   /** Mark a task failed (status=blocked + reason). */
-  async fail(id: string, reason?: string): Promise<Task> {
+  private async failRow(id: string, reason?: string): Promise<Task> {
     const now = this.clock.now().toISOString();
     try {
       return await this.prisma.$transaction(async (tx) => {
@@ -1763,7 +1854,7 @@ export class TaskService implements TaskServiceLike {
    * status is reset to 'pending' only if it is 'in_progress'; a terminal status
    * is left untouched.
    */
-  async release(id: string): Promise<Task> {
+  private async releaseRow(id: string): Promise<Task> {
     try {
       return await this.prisma.$transaction(async (tx) => {
         const before = await tx.task.findUnique({ where: { id } });
@@ -1815,7 +1906,7 @@ export class TaskService implements TaskServiceLike {
    * branch — so two concurrent skips on the same task can't lost-update each
    * other under Read Committed. See `SkipStreakResult.skipCountUpdate`.
    */
-  async recordSkip(id: string, reason?: string): Promise<Task> {
+  private async recordSkipRow(id: string, reason?: string): Promise<Task> {
     const effectiveReason = reason ?? "unspecified";
     const now = this.clock.now().toISOString();
     try {
@@ -1861,7 +1952,7 @@ export class TaskService implements TaskServiceLike {
   }
 
   /** Reset skip tracking — sets skipCount back to 0, lastSkippedAt/lastSkipReason back to null. */
-  async resetSkip(id: string): Promise<Task> {
+  private async resetSkipRow(id: string): Promise<Task> {
     try {
       return await this.prisma.$transaction(async (tx) => {
         const before = await tx.task.findUnique({ where: { id } });
@@ -1904,7 +1995,10 @@ export class TaskService implements TaskServiceLike {
    * never violate the DB-level status='pending' => claimedBy IS NULL CHECK
    * (see task-claim-status-invariant.integration.test.ts).
    */
-  async unblock(id: string, opts: { to?: UnblockTarget } = {}): Promise<Task> {
+  private async unblockRow(
+    id: string,
+    opts: { to?: UnblockTarget } = {},
+  ): Promise<Task> {
     const requested = opts.to;
     if (requested !== undefined && !UNBLOCK_TARGETS.includes(requested)) {
       throw new BadRequestError(

@@ -1,8 +1,9 @@
 /**
  * task-store/src/tasks.provenance.integration.test.ts
  *
- * PLU-2.5 (real Postgres): owner / originKind filters on list, listReady and
- * listBlocked, and persistence of the five provenance fields.
+ * PLU-2.5 (real Postgres): originKind filters on list, listReady and
+ * listBlocked, and persistence of the provenance fields. Owner reads live in
+ * tasks.session-owner.integration.test.ts (ACM-8.6).
  *
  * Requires DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST to be set; skips otherwise.
  */
@@ -23,21 +24,29 @@ describeOrSkip("task provenance (integration)", () => {
     service = new TaskService(prisma);
     await prisma.taskEvent.deleteMany();
     await prisma.task.deleteMany();
+    await prisma.session.deleteMany();
   });
 
   afterEach(async () => {
     await prisma.taskEvent.deleteMany();
     await prisma.task.deleteMany();
+    await prisma.session.deleteMany();
     await prisma.$disconnect();
   });
 
   async function seed() {
+    await prisma.session.createMany({
+      data: [
+        { slug: "sess-a", owner: "a@example.com" },
+        { slug: "sess-b", owner: "b@example.com" },
+      ],
+    });
     await service.create({
       id: "p-a",
       title: "A",
       status: "pending",
       repo: null,
-      owner: "a@example.com",
+      session: "sess-a",
       originKind: "skill",
       originRef: "plan-session",
       planDocumentId: "doc-plan",
@@ -48,7 +57,7 @@ describeOrSkip("task provenance (integration)", () => {
       title: "B",
       status: "pending",
       repo: null,
-      owner: "b@example.com",
+      session: "sess-b",
       originKind: "cron",
       originRef: "Docs freshness",
     });
@@ -60,52 +69,23 @@ describeOrSkip("task provenance (integration)", () => {
     });
   }
 
-  it("persists and returns all five fields; legacy rows stay null", async () => {
+  it("persists and returns the provenance fields; legacy rows stay null", async () => {
     await seed();
     const a = await prisma.task.findUniqueOrThrow({ where: { id: "p-a" } });
     expect(a).toMatchObject({
-      owner: "a@example.com",
       originKind: "skill",
       originRef: "plan-session",
       planDocumentId: "doc-plan",
       specDocumentId: "doc-spec",
     });
     const c = await prisma.task.findUniqueOrThrow({ where: { id: "p-c" } });
-    expect(c.owner).toBeNull();
     expect(c.originKind).toBeNull();
   });
 
-  it("list filters on owner", async () => {
+  it("list filters on the session owner", async () => {
     await seed();
     const res = await service.list({ owner: "a@example.com" });
     expect(res.tasks.map((t) => t.id)).toEqual(["p-a"]);
-  });
-
-  it("list filters on ownerId (ACM-3.3), covering agent principals too", async () => {
-    await service.create({
-      id: "oi-u",
-      title: "U",
-      status: "pending",
-      repo: null,
-      owner: "a@example.com",
-      ownerId: "mem_1",
-      ownerType: "user",
-    });
-    await service.create({
-      id: "oi-a",
-      title: "A",
-      status: "pending",
-      repo: null,
-      ownerId: "agent_1",
-      ownerType: "agent",
-    });
-    expect(
-      (await service.list({ ownerId: "mem_1" })).tasks.map((t) => t.id),
-    ).toEqual(["oi-u"]);
-    expect(
-      (await service.list({ ownerId: "agent_1" })).tasks.map((t) => t.id),
-    ).toEqual(["oi-a"]);
-    expect((await service.list({ ownerId: "nobody" })).total).toBe(0);
   });
 
   it("list filters on originKind and combines with owner as AND", async () => {
@@ -199,11 +179,7 @@ describeOrSkip("task provenance (integration)", () => {
 
   it("PATCH-style update writes the fields", async () => {
     await seed();
-    const updated = await service.update("p-c", {
-      owner: "c@example.com",
-      originKind: "human",
-    });
-    expect(updated.owner).toBe("c@example.com");
+    const updated = await service.update("p-c", { originKind: "human" });
     expect(updated.originKind).toBe("human");
   });
 });

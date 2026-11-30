@@ -369,6 +369,7 @@ describe("TaskService.listBlocked() sort (unit)", () => {
     const findManyCalls: Array<{ orderBy?: unknown }> = [];
 
     const prisma = {
+      session: { findMany: async () => [] },
       task: {
         findMany(args: { orderBy?: unknown } = {}) {
           findManyCalls.push(args);
@@ -538,6 +539,7 @@ describe("TaskService.bulk (unit)", () => {
   function makeBulkTimeoutRecordingDouble() {
     const optionsSeen: unknown[] = [];
     const prisma = {
+      session: { findMany: async () => [] },
       task: {
         findFirst: async () => null,
         create: async ({ data }: { data: Record<string, unknown> }) => ({
@@ -716,6 +718,7 @@ describe("TaskService.list() updatedSince/repo where clause", () => {
     const findManyCalls: Array<{ where?: unknown }> = [];
 
     const prisma = {
+      session: { findMany: async () => [] },
       task: {
         findMany(args: { where?: unknown } = {}) {
           findManyCalls.push(args);
@@ -1016,6 +1019,7 @@ describe("TaskService.list() blockedBy dependency lookup scoping", () => {
     const findManyCalls: Array<{ where?: { id?: { in: string[] } } }> = [];
 
     const prisma = {
+      session: { findMany: async () => [] },
       task: {
         findMany(args: { where?: { id?: { in: string[] } } } = {}) {
           findManyCalls.push(args);
@@ -1171,6 +1175,7 @@ describe("TaskService.distinct() orgs field (unit)", () => {
     rows: Array<{ session: string | null; repo: string | null }>,
   ) {
     const prisma = {
+      session: { findMany: async () => [] },
       task: {
         findMany() {
           return Promise.resolve(rows);
@@ -1552,6 +1557,7 @@ describe("TaskService.listReady() filters (unit)", () => {
   /** Prisma double serving a fixed set of tasks to the whole-graph findMany(). */
   function makeReadyPrismaDouble(tasks: Task[]) {
     const prisma = {
+      session: { findMany: async () => [] },
       task: {
         findMany() {
           return Promise.resolve(tasks);
@@ -2088,6 +2094,7 @@ describe("TaskService.listBlocked() filters (unit)", () => {
   /** Prisma double serving a fixed set of tasks to the whole-graph findMany(). */
   function makeBlockedFilterPrismaDouble(tasks: Task[]) {
     const prisma = {
+      session: { findMany: async () => [] },
       task: {
         findMany() {
           return Promise.resolve(tasks);
@@ -3384,6 +3391,7 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
 
 describe("TaskService.resetSkip() (SRB-1.1)", () => {
   interface ResetSkipPrismaDouble {
+    session: { findMany(): Promise<never[]> };
     task: {
       findUnique(args: { where: { id: string } }): Promise<Task | null>;
       update(args: {
@@ -3398,6 +3406,7 @@ describe("TaskService.resetSkip() (SRB-1.1)", () => {
   function makeResetSkipPrismaDouble(initialTask: Task): PrismaClient {
     let row: Task = { ...initialTask };
     const prisma: ResetSkipPrismaDouble = {
+      session: { findMany: async () => [] },
       task: {
         findUnique({ where }) {
           return Promise.resolve(where.id === row.id ? { ...row } : null);
@@ -3527,6 +3536,7 @@ describe("TaskService.recordSkip() atomic skipCount write (SRB-1.1)", () => {
     let row: Task = { ...seed };
 
     const prisma = {
+      session: { findMany: async () => [] },
       task: {
         findUnique({ where }: { where: { id: string } }): Promise<Task | null> {
           return Promise.resolve(where.id === row.id ? { ...row } : null);
@@ -3687,6 +3697,7 @@ describe("TaskService.update() pr_open origin stamp + validation guard (POM-1.1)
   function makeSeededPrismaDouble(existing: Record<string, unknown> | null) {
     const updateData: Record<string, unknown>[] = [];
     const prisma = {
+      session: { findMany: async () => [] },
       task: {
         findUnique: async () => existing,
         update: async ({ data }: { data: Record<string, unknown> }) => {

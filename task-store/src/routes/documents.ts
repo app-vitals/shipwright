@@ -116,7 +116,7 @@ const patchRoute = createRoute({
   tags: ["documents"],
   summary: "Update a planning document",
   description:
-    "Sets `prUrl` (and the ACM-3.1 `ownerId` / `ownerType`). Omitted fields are untouched. `owner`, `state`, `plannedAt`, `commitSha` and `title` sent by older plugins are accepted and ignored. `404` when the document does not exist or is outside the caller's scope.",
+    "Sets `prUrl`. Omitted fields are untouched. `owner`, `ownerId`, `ownerType`, `state`, `plannedAt`, `commitSha` and `title` sent by older plugins are accepted and ignored. `404` when the document does not exist or is outside the caller's scope.",
   request: {
     params: PlanDocumentIdParamSchema,
     body: {
@@ -230,10 +230,7 @@ export function createDocumentsRoutes(
     const patch: PatchDocumentInput = {};
     const prUrl = optString(body, "prUrl");
     if (prUrl !== undefined) patch.prUrl = prUrl;
-    const ownerId = optString(body, "ownerId");
-    if (ownerId !== undefined) patch.ownerId = ownerId;
-    const ownerType = optOwnerType(body);
-    if (ownerType !== undefined) patch.ownerType = ownerType;
+    // ACM-8.6: ownerId/ownerType (and owner) are accepted and ignored.
     const doc = await service.patch(c.req.param("id"), patch, callerScope(c));
     return c.json(doc, 200);
   });

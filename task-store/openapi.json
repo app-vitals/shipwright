@@ -118,10 +118,10 @@
             "schema": {
               "type": "string",
               "example": "dev@example.com",
-              "description": "Only tasks whose owner (requester email) equals this exactly."
+              "description": "Only tasks whose session's owner (email) equals this exactly (same account)."
             },
             "required": false,
-            "description": "Only tasks whose owner (requester email) equals this exactly.",
+            "description": "Only tasks whose session's owner (email) equals this exactly (same account).",
             "name": "owner",
             "in": "query"
           },
@@ -129,10 +129,10 @@
             "schema": {
               "type": "string",
               "example": "cmember123",
-              "description": "ACM-3.3: only tasks whose ownerId (AccountMember.id or Agent.id) equals this exactly."
+              "description": "Only tasks whose session's ownerId (AccountMember.id or Agent.id) equals this exactly (same account)."
             },
             "required": false,
-            "description": "ACM-3.3: only tasks whose ownerId (AccountMember.id or Agent.id) equals this exactly.",
+            "description": "Only tasks whose session's ownerId (AccountMember.id or Agent.id) equals this exactly (same account).",
             "name": "ownerId",
             "in": "query"
           },
@@ -3255,7 +3255,7 @@
           "sessions"
         ],
         "summary": "Write a session's plan document, tasks and planned specs atomically",
-        "description": "One transaction for what a planning pass used to do in three calls (POST /documents, POST /tasks/bulk, PATCH /documents/:id). Ensures the session row (setting `owner` and `homeRepo` as POST /documents does), registers the plan document (number 1, idempotent), creates the tasks (same shape and validation as POST /tasks/bulk) stamped with the session, `planDocumentId`, `originKind: document` and `originRef` (the plan document id); a listed spec is `planned` through those task references (derived, nothing is stamped on the spec). A `plan.title` from older plugins is ignored. Agent tokens: every repo involved — the plan's `repo` and `repos`, every task `repo`, and every repo the session already spans — must be in the token's scope, else `403`. Slug rules (STI-1.2): a NEW session's slug must match `^[a-z][a-z0-9-]{0,63}$` (`400` otherwise, asking for a different name); existing sessions are grandfathered under their legacy slug, and a slug that differs from an existing one only by case is a `409` naming the existing slug. A planning lock held (unexpired) by anyone other than `holder` is a `409` with the lock body; when `holder` is sent explicitly the lock is released on success (and kept on failure). Tasks without `owner` inherit the session's owner. A listed spec that no task references (`specNumber` / `specDocumentId`) is a `400`. Optional `closes: { taskId }` closes an open initiative/idea/prd task (`done`, `source` = plan path, `planDocumentId` linked) or only links an already-closed one; anything else is left alone. A task id collision is a `409` (agent tokens get the generic `task id unavailable` body) and, like a webhook delivery failure (`502`) or an unregistered spec (`400`), rolls back everything — including the session row and the plan document. Re-sending the same plan is idempotent for the document and a `409` for task ids that already exist. Admin tokens may pass `?accountId=` (default: `default`). POST /tasks/bulk is unchanged.",
+        "description": "One transaction for what a planning pass used to do in three calls (POST /documents, POST /tasks/bulk, PATCH /documents/:id). Ensures the session row (setting `owner` and `homeRepo` as POST /documents does), registers the plan document (number 1, idempotent), creates the tasks (same shape and validation as POST /tasks/bulk) stamped with the session, `planDocumentId`, `originKind: document` and `originRef` (the plan document id); a listed spec is `planned` through those task references (derived, nothing is stamped on the spec). A `plan.title` from older plugins is ignored. Agent tokens: every repo involved — the plan's `repo` and `repos`, every task `repo`, and every repo the session already spans — must be in the token's scope, else `403`. Slug rules (STI-1.2): a NEW session's slug must match `^[a-z][a-z0-9-]{0,63}$` (`400` otherwise, asking for a different name); existing sessions are grandfathered under their legacy slug, and a slug that differs from an existing one only by case is a `409` naming the existing slug. A planning lock held (unexpired) by anyone other than `holder` is a `409` with the lock body; when `holder` is sent explicitly the lock is released on success (and kept on failure). Task-level `owner` fields are accepted and ignored (a task's owner is its session's). A listed spec that no task references (`specNumber` / `specDocumentId`) is a `400`. Optional `closes: { taskId }` closes an open initiative/idea/prd task (`done`, `source` = plan path, `planDocumentId` linked) or only links an already-closed one; anything else is left alone. A task id collision is a `409` (agent tokens get the generic `task id unavailable` body) and, like a webhook delivery failure (`502`) or an unregistered spec (`400`), rolls back everything — including the session row and the plan document. Re-sending the same plan is idempotent for the document and a `409` for task ids that already exist. Admin tokens may pass `?accountId=` (default: `default`). POST /tasks/bulk is unchanged.",
         "parameters": [
           {
             "schema": {
@@ -3508,7 +3508,7 @@
           "documents"
         ],
         "summary": "Update a planning document",
-        "description": "Sets `prUrl` (and the ACM-3.1 `ownerId` / `ownerType`). Omitted fields are untouched. `owner`, `state`, `plannedAt`, `commitSha` and `title` sent by older plugins are accepted and ignored. `404` when the document does not exist or is outside the caller's scope.",
+        "description": "Sets `prUrl`. Omitted fields are untouched. `owner`, `ownerId`, `ownerType`, `state`, `plannedAt`, `commitSha` and `title` sent by older plugins are accepted and ignored. `404` when the document does not exist or is outside the caller's scope.",
         "parameters": [
           {
             "schema": {
@@ -5737,32 +5737,13 @@
             "example": "manual"
           },
           "owner": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": "dev@example.com"
+            "description": "ACM-8.6: accepted and ignored — a task's owner is its session's. Older plugins still send it."
           },
           "ownerId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": "cm0member0001",
-            "description": "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set."
+            "description": "ACM-8.6: accepted and ignored (see `owner`)."
           },
           "ownerType": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "user",
-              "agent",
-              null
-            ],
-            "example": "user",
-            "description": "ACM-3.1: kind of principal `ownerId` names."
+            "description": "ACM-8.6: accepted and ignored (see `owner`)."
           },
           "planDocumentId": {
             "type": [
@@ -7423,7 +7404,7 @@
               "null"
             ],
             "example": "cm0member0001",
-            "description": "ACM-3.1: principal id — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until set. The session's `owner` is the document's owner."
+            "description": "ACM-3.1: principal id — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until set. Filled from the document's session; null when the session has no owner."
           },
           "ownerType": {
             "type": [
@@ -7696,7 +7677,7 @@
               "additionalProperties": {}
             },
             "maxItems": 500,
-            "description": "Tasks to create, same shape and validation as POST /tasks/bulk (at most 500). Each is stamped with the session, `planDocumentId` and `originRef` (both the plan document id) and `originKind: document`; a task's own `session` must be absent or equal the slug. A task that omits `owner` gets the session's owner. A task may carry `specNumber` (the number of a spec in `specs`; resolved to `specDocumentId` and not stored) instead of `specDocumentId`."
+            "description": "Tasks to create, same shape and validation as POST /tasks/bulk (at most 500). Each is stamped with the session, `planDocumentId` and `originRef` (both the plan document id) and `originKind: document`; a task's own `session` must be absent or equal the slug. A task's `owner`, `ownerId` and `ownerType` are accepted and ignored: a task's owner is its session's. A task may carry `specNumber` (the number of a spec in `specs`; resolved to `specDocumentId` and not stored) instead of `specDocumentId`."
           },
           "specs": {
             "type": "array",
@@ -7921,25 +7902,10 @@
             "example": null
           },
           "ownerId": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": "cm0member0001",
-            "description": "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set."
+            "description": "ACM-8.6: accepted and ignored — a document's owner is its session's."
           },
           "ownerType": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "enum": [
-              "user",
-              "agent",
-              null
-            ],
-            "example": "user",
-            "description": "ACM-3.1: kind of principal `ownerId` names."
+            "description": "ACM-8.6: accepted and ignored (see `ownerId`)."
           }
         }
       },

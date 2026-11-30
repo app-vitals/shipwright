@@ -15,6 +15,7 @@ import type { PrismaClient } from "./index.ts";
 function makeRecordingClient(label: string, calls: string[]) {
   return {
     session: {
+      findMany: async () => [],
       createMany: async () => {
         calls.push(`${label}:session.createMany`);
         return { count: 1 };

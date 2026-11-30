@@ -35,7 +35,7 @@ describe("learn-dream tasks pass the task-store bulk validator", () => {
     expect(tasks).toHaveLength(3);
     const copy = tasks.map((t) => ({ ...t })) as Record<string, unknown>[];
     expect(() =>
-      validateBulkTasks(copy, ["acme/widgets"], "acct", "agent-1"),
+      validateBulkTasks(copy, ["acme/widgets"], "acct"),
     ).not.toThrow();
     for (const t of copy) {
       expect(t.accountId).toBe("acct");
