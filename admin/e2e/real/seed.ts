@@ -1,0 +1,152 @@
+/**
+ * admin/e2e/real/seed.ts
+ *
+ * Seeds the two real databases: accounts, role users and agents in the admin
+ * database; tasks, PRs and sessions in the task-store database. Rows sit
+ * inside and outside the member's repos and in a second account. Clears
+ * those tables first, so it is re-runnable against the same databases.
+ */
+
+import { createAdminPrismaClient } from "@app-vitals/agent-admin/prisma-client";
+import { createPrismaClient } from "../../../task-store/src/prisma-client.ts";
+import { ACCOUNT_A, ACCOUNT_B, REPOS, TITLES, USERS } from "./config.ts";
+
+export const AGENTS = {
+  /** Account A; the member is on it. Repo: REPOS.memberA. */
+  a1: { id: "e2e-agent-a1", name: "E2E Agent A1" },
+  /** Account A; the member is NOT on it. Repo: REPOS.accountAOnly. */
+  a2: { id: "e2e-agent-a2", name: "E2E Agent A2" },
+  /** Account B. Repo: REPOS.accountB. */
+  b1: { id: "e2e-agent-b1", name: "E2E Agent B1" },
+} as const;
+
+async function seedAdmin(url: string): Promise<void> {
+  const prisma = createAdminPrismaClient(url);
+  try {
+    // Start clean so a local re-run against the same databases works.
+    await prisma.agentMember.deleteMany();
+    await prisma.agent.deleteMany();
+    await prisma.accountMember.deleteMany();
+    await prisma.account.deleteMany();
+    await prisma.account.createMany({
+      data: [
+        { id: ACCOUNT_A, name: "E2E Account A", maxAgents: 5 },
+        { id: ACCOUNT_B, name: "E2E Account B", maxAgents: 5 },
+      ],
+    });
+    await prisma.accountMember.createMany({
+      data: [
+        { accountId: ACCOUNT_A, email: USERS.owner.email, role: "owner" },
+        { accountId: ACCOUNT_A, email: USERS.member.email, role: "member" },
+        { accountId: ACCOUNT_B, email: USERS.otherOwner.email, role: "owner" },
+      ],
+    });
+    await prisma.agent.createMany({
+      data: [
+        {
+          ...AGENTS.a1,
+          specialty: "coding",
+          repos: [REPOS.memberA],
+          accountId: ACCOUNT_A,
+        },
+        {
+          ...AGENTS.a2,
+          specialty: "coding",
+          repos: [REPOS.accountAOnly],
+          accountId: ACCOUNT_A,
+        },
+        {
+          ...AGENTS.b1,
+          specialty: "coding",
+          repos: [REPOS.accountB],
+          accountId: ACCOUNT_B,
+        },
+      ],
+    });
+    // Agent membership is keyed by the AccountMember id, not the email.
+    const member = await prisma.accountMember.findUniqueOrThrow({
+      where: { email: USERS.member.email },
+    });
+    await prisma.agentMember.create({
+      data: {
+        agentId: AGENTS.a1.id,
+        email: USERS.member.email,
+        memberId: member.id,
+      },
+    });
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
+async function seedTaskStore(url: string): Promise<void> {
+  const prisma = createPrismaClient(url);
+  try {
+    await prisma.pullRequest.deleteMany();
+    await prisma.task.deleteMany();
+    await prisma.session.deleteMany();
+    const rows = [
+      {
+        key: "member",
+        title: TITLES.taskInMemberRepo,
+        repo: REPOS.memberA,
+        accountId: ACCOUNT_A,
+        pr: 101,
+      },
+      {
+        key: "outside",
+        title: TITLES.taskOutsideMemberRepo,
+        repo: REPOS.accountAOnly,
+        accountId: ACCOUNT_A,
+        pr: 102,
+      },
+      {
+        key: "other",
+        title: TITLES.taskOtherAccount,
+        repo: REPOS.accountB,
+        accountId: ACCOUNT_B,
+        pr: 103,
+      },
+    ];
+    for (const r of rows) {
+      const session = `e2e-session-${r.key}`;
+      await prisma.session.create({
+        data: {
+          slug: session,
+          title: `E2E session ${r.key}`,
+          accountId: r.accountId,
+          homeRepo: r.repo,
+        },
+      });
+      await prisma.task.create({
+        data: {
+          id: `e2e-task-${r.key}`,
+          accountId: r.accountId,
+          title: r.title,
+          status: "pending",
+          repo: r.repo,
+          session,
+          type: "feature",
+        },
+      });
+      await prisma.pullRequest.create({
+        data: {
+          accountId: r.accountId,
+          repo: r.repo,
+          prNumber: r.pr,
+          title: `E2E PR ${r.key}`,
+        },
+      });
+    }
+  } finally {
+    await prisma.$disconnect();
+  }
+}
+
+export async function seedAll(urls: {
+  admin: string;
+  taskStore: string;
+}): Promise<void> {
+  await seedAdmin(urls.admin);
+  await seedTaskStore(urls.taskStore);
+}
