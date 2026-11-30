@@ -2,7 +2,9 @@ import { describe, expect, it } from "bun:test";
 import {
   createPrincipalLookup,
   lookupPrincipalSafe,
+  NO_MATCH_OWNER_ID,
   type PrincipalLookup,
+  resolveOwnerFilter,
   resolveSessionOwnerFields,
 } from "./owner-sync.ts";
 
@@ -10,19 +12,14 @@ const found: PrincipalLookup = async (email) =>
   email === "a@x.com" ? { id: "mem_a", type: "user" } : null;
 
 describe("resolveSessionOwnerFields", () => {
-  it("owner null clears all three", async () => {
-    const r = await resolveSessionOwnerFields(
-      { owner: "a@x.com" },
-      { owner: null },
-      found,
-    );
-    expect(r).toEqual({ owner: null, ownerId: null, ownerType: null });
+  it("owner null clears the principal", async () => {
+    const r = await resolveSessionOwnerFields({ owner: null }, found);
+    expect(r).toEqual({ ownerId: null, ownerType: null });
   });
 
   it("explicit ownerId wins over the lookup", async () => {
     let called = false;
     const r = await resolveSessionOwnerFields(
-      { owner: null },
       { owner: "a@x.com", ownerId: "agt_1", ownerType: "agent" },
       async () => {
         called = true;
@@ -30,91 +27,81 @@ describe("resolveSessionOwnerFields", () => {
       },
     );
     expect(called).toBe(false);
-    expect(r).toEqual({
-      owner: "a@x.com",
-      ownerId: "agt_1",
-      ownerType: "agent",
-    });
+    expect(r).toEqual({ ownerId: "agt_1", ownerType: "agent" });
   });
 
   it("explicit ownerId without ownerType clears the previous type", async () => {
     const r = await resolveSessionOwnerFields(
-      { owner: "old@x.com" },
       { owner: "a@x.com", ownerId: "mem_1" },
       found,
     );
-    expect(r).toEqual({ owner: "a@x.com", ownerId: "mem_1", ownerType: null });
+    expect(r).toEqual({ ownerId: "mem_1", ownerType: null });
   });
 
-  it("changed email resolves the match", async () => {
+  it("an email resolves to the matching principal, never stored", async () => {
+    const r = await resolveSessionOwnerFields({ owner: "A@x.com" }, found);
+    expect(r).toEqual({ ownerId: "mem_a", ownerType: "user" });
+    expect(r).not.toHaveProperty("owner");
+  });
+
+  it("an email with no match leaves the principal untouched", async () => {
+    const r = await resolveSessionOwnerFields({ owner: "nobody@x.com" }, found);
+    expect(r).toEqual({});
+  });
+
+  it("lookup outage leaves the principal untouched without throwing", async () => {
     const r = await resolveSessionOwnerFields(
-      { owner: "old@x.com" },
-      { owner: "A@x.com" },
-      found,
+      { owner: "a@x.com" },
+      async () => {
+        throw new Error("down");
+      },
     );
-    expect(r).toEqual({
-      owner: "A@x.com",
+    expect(r).toEqual({});
+  });
+
+  it("no lookup configured leaves the principal untouched", async () => {
+    const r = await resolveSessionOwnerFields({ owner: "a@x.com" }, undefined);
+    expect(r).toEqual({});
+  });
+
+  it("patch without owner or ownerId only carries the type", async () => {
+    const r = await resolveSessionOwnerFields({ ownerType: "user" }, found);
+    expect(r).toEqual({ ownerType: "user" });
+  });
+});
+
+describe("resolveOwnerFilter", () => {
+  it("passes filters without an owner through untouched", async () => {
+    const f = { ownerId: "mem_x" };
+    expect(await resolveOwnerFilter(f, found)).toBe(f);
+  });
+
+  it("resolves an owner email to ownerId", async () => {
+    expect(await resolveOwnerFilter({ owner: "a@x.com" }, found)).toEqual({
       ownerId: "mem_a",
-      ownerType: "user",
     });
   });
 
-  it("changed email with no match clears id and type", async () => {
-    const r = await resolveSessionOwnerFields(
-      { owner: "a@x.com" },
-      { owner: "nobody@x.com" },
-      found,
-    );
-    expect(r).toEqual({
-      owner: "nobody@x.com",
-      ownerId: null,
-      ownerType: null,
-    });
-  });
-
-  it("unchanged email (case-insensitive) keeps the id and skips lookup", async () => {
+  it("an explicit ownerId wins and skips the lookup", async () => {
     let called = false;
-    const r = await resolveSessionOwnerFields(
-      { owner: "a@x.com" },
-      { owner: " A@X.com " },
+    const r = await resolveOwnerFilter(
+      { owner: "a@x.com", ownerId: "mem_z" },
       async () => {
         called = true;
         return null;
       },
     );
     expect(called).toBe(false);
-    expect(r.ownerId).toBeUndefined();
-    expect(r.ownerType).toBeUndefined();
+    expect(r).toEqual({ ownerId: "mem_z" });
   });
 
-  it("lookup outage clears id and type without throwing", async () => {
-    const r = await resolveSessionOwnerFields(
-      { owner: "old@x.com" },
-      { owner: "a@x.com" },
-      async () => {
-        throw new Error("down");
-      },
-    );
-    expect(r.ownerId).toBeNull();
-    expect(r.ownerType).toBeNull();
-  });
-
-  it("no lookup configured clears id and type", async () => {
-    const r = await resolveSessionOwnerFields(
-      { owner: "old@x.com" },
-      { owner: "a@x.com" },
-      undefined,
-    );
-    expect(r.ownerId).toBeNull();
-  });
-
-  it("patch without owner or ownerId leaves principal untouched", async () => {
-    const r = await resolveSessionOwnerFields(
-      { owner: "a@x.com" },
-      { ownerType: "user" },
-      found,
-    );
-    expect(r).toEqual({ ownerType: "user" });
+  it("an email with no principal matches nothing", async () => {
+    expect(await resolveOwnerFilter({ owner: "nobody@x.com" }, found)).toEqual({
+      ownerId: NO_MATCH_OWNER_ID,
+    });
+    expect(await resolveOwnerFilter({ owner: "a@x.com" }, undefined)).toEqual({
+      ownerId: NO_MATCH_OWNER_ID,
+    });
   });
 });
 

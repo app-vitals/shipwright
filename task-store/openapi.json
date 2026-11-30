@@ -118,10 +118,10 @@
             "schema": {
               "type": "string",
               "example": "dev@example.com",
-              "description": "Only tasks whose session's owner (email) equals this exactly (same account)."
+              "description": "Only tasks whose session is owned by the principal this email resolves to (matched on ownerId, same account). An email with no matching principal matches nothing."
             },
             "required": false,
-            "description": "Only tasks whose session's owner (email) equals this exactly (same account).",
+            "description": "Only tasks whose session is owned by the principal this email resolves to (matched on ownerId, same account). An email with no matching principal matches nothing.",
             "name": "owner",
             "in": "query"
           },
@@ -2805,10 +2805,10 @@
             "schema": {
               "type": "string",
               "example": "a@example.com",
-              "description": "Only sessions whose owner equals this email exactly."
+              "description": "Only sessions owned by the principal this email resolves to (matched on ownerId). An email with no matching principal matches nothing."
             },
             "required": false,
-            "description": "Only sessions whose owner equals this email exactly.",
+            "description": "Only sessions owned by the principal this email resolves to (matched on ownerId). An email with no matching principal matches nothing.",
             "name": "owner",
             "in": "query"
           },
@@ -5411,7 +5411,7 @@
               "null"
             ],
             "example": "dev@example.com",
-            "description": "Requester's email (PLU-2.5). Null when unknown — never invented for scanner/cron tasks. Distinct from `assignee`/`claimedBy`, which identify agents."
+            "description": "Deprecated (ACM-5.2): the owner email is no longer stored, so this is always null. A task's owner is its session's; read `ownerId`/`ownerType`. Distinct from `assignee`/`claimedBy`, which identify agents."
           },
           "ownerId": {
             "type": [
@@ -5419,7 +5419,7 @@
               "null"
             ],
             "example": "cm0member0001",
-            "description": "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set."
+            "description": "ACM-3.1: the owner principal — AccountMember.id (ownerType user) or Agent.id (ownerType agent), filled from the task's session. Null until the session's owner is set."
           },
           "ownerType": {
             "type": [
@@ -7162,8 +7162,8 @@
               "string",
               "null"
             ],
-            "example": "dev@example.com",
-            "description": "Owner email, set from the session's first document."
+            "example": null,
+            "description": "Deprecated (ACM-5.2): the owner email is no longer stored, so this is always null. Read `ownerId`/`ownerType`."
           },
           "ownerId": {
             "type": [
@@ -7171,7 +7171,7 @@
               "null"
             ],
             "example": "cm0member0001",
-            "description": "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set."
+            "description": "ACM-3.1: the owner principal — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until set."
           },
           "ownerType": {
             "type": [
@@ -7491,7 +7491,7 @@
               "null"
             ],
             "example": "dev@example.com",
-            "description": "Omitted: untouched. A string: set. null: clears."
+            "description": "Owner email, resolved to ownerId/ownerType and not stored. Omitted: untouched. A string: sets the principal when it resolves (an unmatched email changes nothing). null: clears."
           },
           "ownerId": {
             "type": [
@@ -7499,7 +7499,7 @@
               "null"
             ],
             "example": "cm0member0001",
-            "description": "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set."
+            "description": "ACM-3.1: the owner principal — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until set. Wins over an `owner` email when both are sent."
           },
           "ownerType": {
             "type": [
@@ -7520,7 +7520,7 @@
               "null"
             ],
             "example": "org/repo",
-            "description": "Omitted: untouched. A string: set. null: clears."
+            "description": "Owner email, resolved to ownerId/ownerType and not stored. Omitted: untouched. A string: sets the principal when it resolves (an unmatched email changes nothing). null: clears."
           }
         }
       },
@@ -7741,7 +7741,7 @@
               "null"
             ],
             "example": "dev@example.com",
-            "description": "Sets the session's owner when it has none (first one wins, as POST /documents). Not stored on the document. A `title` sent by older plugins is ignored."
+            "description": "Resolved to the session's ownerId when it has none (first one wins, as POST /documents); the email is not stored. A `title` sent by older plugins is ignored."
           },
           "ownerId": {
             "type": [
@@ -7749,7 +7749,7 @@
               "null"
             ],
             "example": "cm0member0001",
-            "description": "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set."
+            "description": "ACM-3.1: the owner principal — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until set. Wins over an `owner` email when both are sent."
           },
           "ownerType": {
             "type": [
@@ -7817,7 +7817,7 @@
               "null"
             ],
             "example": "dev@example.com",
-            "description": "Sets the session's owner when it has none (first one wins). Not stored on the document."
+            "description": "Resolved to the session's ownerId when it has none (first one wins); the email is not stored."
           },
           "ownerId": {
             "type": [
@@ -7825,7 +7825,7 @@
               "null"
             ],
             "example": "cm0member0001",
-            "description": "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set."
+            "description": "ACM-3.1: the owner principal — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until set. Wins over an `owner` email when both are sent."
           },
           "ownerType": {
             "type": [

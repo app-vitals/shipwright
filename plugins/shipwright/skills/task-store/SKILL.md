@@ -289,7 +289,7 @@ Branch statuses: `blocked`, `cancelled`, `deployed`, `released`, `done`
 
 ### Write a whole plan (planning sessions)
 
-`/shipwright:plan-session` reads the session once (`GET /sessions/{slug}`: `homeRepo`, `owner`,
+`/shipwright:plan-session` reads the session once (`GET /sessions/{slug}`: `homeRepo`, `ownerId`,
 `documents[]` with derived `prState` and, for specs, `planned`), acquires the planning lock, and
 then writes the plan document, its tasks, the planned-spec marks and the close-out with one call,
 `POST /sessions/{slug}/plan`. Body: `{plan: {repo, path, owner?, title?, repos?}, tasks: [...],

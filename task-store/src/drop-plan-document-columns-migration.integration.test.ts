@@ -72,6 +72,10 @@ function migrationStatements(): string[] {
 
 /** Re-create the pre-migration shape (idempotent). */
 async function revert(prisma: PrismaClient): Promise<void> {
+  // The pre-migration shape still has the ACM-3.1 principal columns.
+  await prisma.$executeRawUnsafe(
+    'ALTER TABLE "PlanDocument" ADD COLUMN IF NOT EXISTS "ownerId" TEXT, ADD COLUMN IF NOT EXISTS "ownerType" TEXT;',
+  );
   await prisma.$executeRawUnsafe(
     `ALTER TABLE "PlanDocument" ${DROPPED_COLUMNS.map((c) => `DROP COLUMN IF EXISTS "${c}"`).join(", ")};`,
   );
@@ -92,6 +96,15 @@ async function runMigration(prisma: PrismaClient): Promise<void> {
   for (const statement of migrationStatements()) {
     await prisma.$executeRawUnsafe(statement);
   }
+}
+
+/** ACM-5.2 (20261130000000) later drops ownerId/ownerType from PlanDocument. */
+const LATER_DROPPED_COLUMNS = ["ownerId", "ownerType"] as const;
+
+async function runLaterMigrations(prisma: PrismaClient): Promise<void> {
+  await prisma.$executeRawUnsafe(
+    `ALTER TABLE "PlanDocument" ${LATER_DROPPED_COLUMNS.map((c) => `DROP COLUMN IF EXISTS "${c}"`).join(", ")};`,
+  );
 }
 
 async function columnNames(prisma: PrismaClient): Promise<string[]> {
@@ -118,6 +131,7 @@ describeOrSkip(
       await prisma.$executeRawUnsafe('DELETE FROM "PlanDocument";');
       await revert(prisma);
       await runMigration(prisma);
+      await runLaterMigrations(prisma);
       await prisma.$disconnect();
     });
 
@@ -168,6 +182,7 @@ describeOrSkip(
 
     it("leaves the reduced shape the Prisma client reads", async () => {
       await runMigration(prisma);
+      await runLaterMigrations(prisma);
       const doc = await prisma.planDocument.create({
         data: {
           session: "s2",
@@ -177,7 +192,11 @@ describeOrSkip(
           path: "planning/s2/SPEC-0001.md",
         },
       });
-      expect(Object.keys(doc).sort()).toEqual([...KEPT_COLUMNS].sort());
+      expect(Object.keys(doc).sort()).toEqual(
+        KEPT_COLUMNS.filter(
+          (c) => !(LATER_DROPPED_COLUMNS as readonly string[]).includes(c),
+        ).sort(),
+      );
     });
   },
 );

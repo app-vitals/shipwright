@@ -232,10 +232,6 @@ export const TASK_PATCH_FIELDS: ReadonlySet<string> = new Set([
   "complexity",
   "hitl",
   "kind",
-  // ACM-8.6: columns remain, but a body's owner fields are stripped before this check.
-  "owner",
-  "ownerId",
-  "ownerType",
   "planDocumentId",
   "specDocumentId",
   "originKind",

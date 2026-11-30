@@ -8,13 +8,14 @@
  * mutable fields (repo, path, prUrl, repos, originTaskId, ...) on the one row.
  * PR status and planned-ness are derived at read time (document-derived.ts),
  * never stored. The document carries no owner of its own: an `owner` on the
- * input only seeds the session's owner.
+ * input is only resolved to a principal (never stored) that seeds the session's
+ * ownerId.
  *
  * register() also ensures the [accountId, session] Session row exists (until
  * now sessions were created only as a side effect of task writes), sets the
- * session's `owner` from the FIRST document that carries one — never
+ * session's `ownerId` from the FIRST document that carries an owner — never
  * overwritten afterwards — and sets `homeRepo` when empty. Both are
- * conditional UPDATEs (`WHERE owner IS NULL`) so concurrent first
+ * conditional UPDATEs (`WHERE ownerId IS NULL`) so concurrent first
  * registrations cannot overwrite each other.
  *
  * Scope: registering requires the document's home repo to be in the caller's
@@ -218,23 +219,16 @@ export class DocumentService implements DocumentServiceLike {
         data: [{ slug, accountId }],
         skipDuplicates: true,
       });
-      if (input.owner) {
-        await tx.session.updateMany({
-          where: { accountId, slug, owner: null },
-          data: {
-            owner: input.owner,
-            ownerId: input.ownerId ?? principal?.id ?? null,
-            ownerType: input.ownerType ?? principal?.type ?? null,
-          },
-        });
-      } else if (input.ownerId) {
-        // Principal without an email: fill the session's id only when it has none.
+      // ACM-5.2: the email is only resolved to a principal, never stored.
+      // First owner wins: only a session with no principal yet is filled.
+      const ownerId = input.ownerId ?? principal?.id;
+      if (ownerId) {
         await tx.session.updateMany({
           where: { accountId, slug, ownerId: null },
-          data: definedOnly({
-            ownerId: input.ownerId,
-            ownerType: input.ownerType,
-          }),
+          data: {
+            ownerId,
+            ownerType: input.ownerType ?? principal?.type ?? null,
+          },
         });
       }
       await tx.session.updateMany({

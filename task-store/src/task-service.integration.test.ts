@@ -22,7 +22,7 @@ import {
   ConflictError,
   WebhookDeliveryError,
 } from "./errors.ts";
-import type { Prisma } from "./index.ts";
+import type { Prisma, Task } from "./index.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { TaskService } from "./task-service.ts";
 import type { WebhookDispatcher } from "./webhook-dispatcher.ts";
@@ -341,7 +341,15 @@ describeOrSkip("TaskService dispatcher wiring (TSW-1.2, integration)", () => {
 
     expect(calls).toHaveLength(1);
     expect(calls[0]?.type).toBe("task.write");
-    expect(calls[0]?.data).toEqual([result]);
+    // ACM-5.2: the webhook carries the stored row; owner fields are not
+    // columns, so only the read response adds them from the session.
+    const {
+      owner: _o,
+      ownerId: _i,
+      ownerType: _t,
+      ...row
+    } = result as Task & Record<string, unknown>;
+    expect(calls[0]?.data).toEqual([row]);
   });
 });
 
