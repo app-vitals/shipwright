@@ -17,7 +17,12 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { ConflictError, WebhookDeliveryError } from "./errors.ts";
+import {
+  BadRequestError,
+  ConflictError,
+  WebhookDeliveryError,
+} from "./errors.ts";
+import type { Prisma } from "./index.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { TaskService } from "./task-service.ts";
 import type { WebhookDispatcher } from "./webhook-dispatcher.ts";
@@ -568,3 +573,83 @@ describeOrSkip("TaskService cron session derivation (integration)", () => {
     expect(await sessionRow("patched-session")).not.toBeNull();
   });
 });
+
+describeOrSkip(
+  "TaskService.update() metadata merge-patch (integration)",
+  () => {
+    let prisma: PrismaClient;
+    let service: TaskService;
+
+    beforeEach(async () => {
+      prisma = makePrisma();
+      service = new TaskService(prisma);
+      await prisma.taskEvent.deleteMany();
+      await prisma.task.deleteMany();
+    });
+
+    afterEach(async () => {
+      await prisma.$disconnect();
+    });
+
+    it("merges nested objects, null deletes a key, arrays replace", async () => {
+      await service.create({ id: "MP-1", title: "t", status: "pending" });
+      await service.update("MP-1", { metadata: { a: { b: 1 }, list: [1, 2] } });
+      const merged = await service.update("MP-1", {
+        metadata: { a: { c: 2 }, list: [3] },
+      });
+      expect(merged.metadata).toEqual({ a: { b: 1, c: 2 }, list: [3] });
+      const deleted = await service.update("MP-1", { metadata: { a: null } });
+      expect(deleted.metadata).toEqual({ list: [3] });
+    });
+
+    it("creates the object when the stored metadata is null", async () => {
+      await service.create({ id: "MP-2", title: "t", status: "pending" });
+      const updated = await service.update("MP-2", { metadata: { k: "v" } });
+      expect(updated.metadata).toEqual({ k: "v" });
+    });
+
+    it("rejects a non-object metadata body with BadRequestError", async () => {
+      await service.create({ id: "MP-3", title: "t", status: "pending" });
+      for (const bad of [[1], "str", 5, null]) {
+        await expect(
+          (async () =>
+            service.update("MP-3", {
+              metadata: bad as unknown as Prisma.InputJsonValue,
+            }))(),
+        ).rejects.toBeInstanceOf(BadRequestError);
+      }
+    });
+
+    it("leaves metadata untouched when the PATCH omits it", async () => {
+      await service.create({ id: "MP-4", title: "t", status: "pending" });
+      await service.update("MP-4", { metadata: { keep: 1 } });
+      const updated = await service.update("MP-4", { note: "x" });
+      expect(updated.metadata).toEqual({ keep: 1 });
+    });
+
+    it("concurrent writers of different top-level keys both survive", async () => {
+      await service.create({ id: "MP-5", title: "t", status: "pending" });
+      await Promise.all(
+        Array.from({ length: 8 }, (_, i) =>
+          service.update("MP-5", { metadata: { [`writer${i}`]: { n: i } } }),
+        ),
+      );
+      const row = await prisma.task.findUnique({ where: { id: "MP-5" } });
+      expect(Object.keys(row?.metadata as object).sort()).toEqual(
+        Array.from({ length: 8 }, (_, i) => `writer${i}`).sort(),
+      );
+    });
+
+    it("records a metadata change in the task-transition audit event", async () => {
+      await service.create({ id: "MP-6", title: "t", status: "pending" });
+      await service.update("MP-6", { metadata: { a: 1 } });
+      await service.update("MP-6", { metadata: { b: 2 } });
+      const events = await prisma.taskEvent.findMany({
+        where: { taskId: "MP-6", field: "metadata" },
+        orderBy: { createdAt: "asc" },
+      });
+      const last = events[events.length - 1];
+      expect(JSON.parse(last?.newValue as string)).toEqual({ a: 1, b: 2 });
+    });
+  },
+);

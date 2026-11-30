@@ -52,6 +52,7 @@ import {
   withSessionOwner,
   withSessionOwners,
 } from "./session-owner.ts";
+import { isJsonObject, mergePatch } from "./merge-patch.ts";
 import { SessionService } from "./session-service.ts";
 import { CLOSED_STATUSES, OPEN_STATUSES, type TaskColumn } from "./statuses.ts";
 
@@ -1574,7 +1575,27 @@ export class TaskService implements TaskServiceLike {
     let updated: Task;
     try {
       updated = await this.prisma.$transaction(async (tx) => {
+        // Lock the row only when metadata is being merged: the
+        // read-merge-write below must not interleave with another writer's
+        // (each writer owns one top-level key, so merges commute only if
+        // serialized).
+        if (patch.metadata !== undefined) {
+          await tx.$queryRaw`SELECT id FROM "Task" WHERE id = ${id} FOR UPDATE`;
+        }
         const existing = await tx.task.findUnique({ where: { id } });
+        if (patch.metadata !== undefined) {
+          if (!isJsonObject(patch.metadata)) {
+            throw new BadRequestError(
+              "metadata must be a JSON object (merge-patch); null is not allowed",
+            );
+          }
+          if (existing) {
+            data.metadata = mergePatch(
+              existing.metadata,
+              patch.metadata,
+            ) as Prisma.InputJsonObject;
+          }
+        }
 
         // POM-1.1: the resulting (status, pr, repo) after this PATCH is
         // applied — "resulting" merges an explicitly-supplied field with
