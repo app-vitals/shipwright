@@ -10,6 +10,10 @@ rules:
       - chart-release.yml:116 # "Checkout main" — pushed from by "Create chart tag"
       - chart-release.yml:127 # "Checkout gh-pages" — pushed from by "Commit and push to gh-pages"
       - deploy-site.yml:39 # "Checkout" — pushed from by JamesIves/github-pages-deploy-action below
+      - bump-agent.yml:71 # "Checkout main" — later step commits and force-pushes the bump branch with DISPATCH_TOKEN
+      - library-chart-release.yml:68 # "Checkout main" — later step commits and force-pushes the bump branch with DISPATCH_TOKEN
+      - platform-release.yml:104 # "Checkout main" — later step commits and force-pushes the bump branch with DISPATCH_TOKEN
+      - platform-release-retry.yml:59 # `git fetch origin "$BRANCH"` needs the persisted token (no push; fetch-only on a possibly private repo)
 
   # workflow_run always trips this audit (zizmor has no exception for it,
   # unlike its labeler carve-out for pull_request_target — see
@@ -23,3 +27,20 @@ rules:
   dangerous-triggers:
     ignore:
       - release.yml:27
+      - preview.yml:21 # pull_request_target by design: label-gated, PR code checked out to pr/ with persist-credentials false, only trusted/ default-branch code executed; moving off it is a follow-up design change
+
+  # Both writes are values the job itself generates (`date +%s` and a
+  # backgrounded process PID), never attacker-controlled input, so the
+  # GITHUB_ENV injection vector does not apply. Rewriting them as step
+  # outputs threaded through later steps is a follow-up refactor.
+  github-env:
+    ignore:
+      - preview.yml:141 # JOB_START=$(date +%s)
+      - preview.yml:182 # "Start Cloudflare quick tunnel" writes TUNNEL_PID (job-generated PID)
+
+  # The clean-box job deliberately installs the latest published Claude Code
+  # CLI to verify the plugin installs on a fresh machine; pinning would defeat
+  # that purpose.
+  adhoc-packages:
+    ignore:
+      - quickstart-clean-box.yml:43
