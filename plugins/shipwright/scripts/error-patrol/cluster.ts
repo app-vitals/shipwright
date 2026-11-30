@@ -102,3 +102,22 @@ export function buildConfirmMetadata(
     relatedIssueIds: [...new Set(related)].sort(),
   };
 }
+
+/** Task statuses at which a fix is live and its Sentry issues may be resolved. */
+const RESOLVING_STATUSES = new Set(["deployed", "done"]);
+
+/**
+ * Sentry issue ids to resolve for one gating task. Empty unless the task status is
+ * `deployed` or `done` (never `merged`, `released` or `pr_open`). A survivor resolves
+ * every `memberIssueIds` entry; without members it falls back to its own issue id.
+ * Deduped and sorted.
+ */
+export function issuesToResolve(
+  ownIssueId: string,
+  taskStatus: string,
+  metadata: { errorPatrol?: ErrorPatrolMetadata } | null | undefined,
+): string[] {
+  if (!RESOLVING_STATUSES.has(taskStatus)) return [];
+  const members = metadata?.errorPatrol?.memberIssueIds ?? [];
+  return [...new Set(members.length > 0 ? members : [ownIssueId])].sort();
+}

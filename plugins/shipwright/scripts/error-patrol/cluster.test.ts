@@ -5,6 +5,7 @@ import {
   buildConfirmMetadata,
   buildRelatedHints,
   isIssueActive,
+  issuesToResolve,
   mergeRelatedIssueIds,
 } from "./cluster.ts";
 
@@ -90,5 +91,27 @@ describe("buildConfirmMetadata — confirmed TLS family", () => {
       expect(isIssueActive(id, active)).toBe(true);
     }
     expect(isIssueActive("99", active)).toBe(false);
+  });
+});
+
+describe("issuesToResolve — member resolution gate", () => {
+  const survivor = {
+    errorPatrol: { memberIssueIds: ["71", "72", "74"] },
+  };
+  it("resolves all 3 members at deployed", () => {
+    expect(issuesToResolve("71", "deployed", survivor)).toEqual(["71", "72", "74"]);
+  });
+  it("resolves all members at done", () => {
+    expect(issuesToResolve("71", "done", survivor)).toHaveLength(3);
+  });
+  it("resolves none before deployed/done", () => {
+    for (const s of ["merged", "released", "pr_open", "in_progress", "pending", "cancelled"]) {
+      expect(issuesToResolve("71", s, survivor)).toEqual([]);
+    }
+  });
+  it("falls back to the single issue when memberIssueIds is absent or empty", () => {
+    expect(issuesToResolve("5", "deployed", null)).toEqual(["5"]);
+    expect(issuesToResolve("5", "done", { errorPatrol: {} })).toEqual(["5"]);
+    expect(issuesToResolve("5", "done", { errorPatrol: { memberIssueIds: [] } })).toEqual(["5"]);
   });
 });
