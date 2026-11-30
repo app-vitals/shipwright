@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   type CronLabelTaskRecord,
   type GhOpenPr,
+  buildProductionDeps,
   type PrCronLabelsDeps,
   runPrCronLabels,
   selectPrsToLabel,
@@ -156,5 +157,71 @@ describe("runPrCronLabels", () => {
       },
     });
     await expect(runPrCronLabels(deps)).resolves.toBeUndefined();
+  });
+});
+
+describe("buildProductionDeps", () => {
+  const json = (body: unknown) =>
+    Promise.resolve(new Response(JSON.stringify(body), { status: 200 }));
+
+  test("listTasksWithPr paginates and keeps only tasks with a PR", async () => {
+    const urls: string[] = [];
+    const deps = buildProductionDeps({
+      ghJson: async () => [] as never,
+      ghRun: async () => {},
+      getScopedRepos: () => [],
+      fetchFn: (url) => {
+        urls.push(String(url));
+        return urls.length === 1
+          ? json({ tasks: [{ pr: 1 }, { pr: null }], nextCursor: "c1" })
+          : json({ tasks: [{ pr: 2 }] });
+      },
+    });
+    expect(await deps.listTasksWithPr("o/r")).toEqual([{ pr: 1 }, { pr: 2 }]);
+    expect(urls).toHaveLength(2);
+    expect(urls[1]).toContain("cursor=c1");
+    expect(urls[0]).toContain("repo=o%2Fr");
+  });
+
+  test("listTasksWithPr throws on a non-2xx response", async () => {
+    const deps = buildProductionDeps({
+      ghJson: async () => [] as never,
+      ghRun: async () => {},
+      getScopedRepos: () => [],
+      fetchFn: () => Promise.resolve(new Response("", { status: 500 })),
+    });
+    await expect(deps.listTasksWithPr("o/r")).rejects.toThrow("500");
+  });
+
+  test("createLabel and addLabel shell out via ghRun", async () => {
+    const calls: string[][] = [];
+    const deps = buildProductionDeps({
+      ghJson: async () => [] as never,
+      ghRun: async (args) => {
+        calls.push(args);
+      },
+      getScopedRepos: () => [],
+    });
+    await deps.createLabel("o/r", "cron:x", "desc");
+    await deps.addLabel("o/r", 7, "cron:x");
+    expect(calls[0]).toEqual([
+      "label",
+      "create",
+      "cron:x",
+      "--description",
+      "desc",
+      "--force",
+      "--repo",
+      "o/r",
+    ]);
+    expect(calls[1]).toEqual([
+      "pr",
+      "edit",
+      "7",
+      "--add-label",
+      "cron:x",
+      "--repo",
+      "o/r",
+    ]);
   });
 });

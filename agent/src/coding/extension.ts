@@ -20,7 +20,7 @@ import type {
 } from "@app-vitals/agent-runtime/claude";
 import { cleanupMergedWorktreesRef } from "@app-vitals/agent-runtime/cleanup-merged-worktrees-ref";
 import { NoopCronRunReporter } from "@app-vitals/agent-runtime/cron-run-reporter";
-import { ghGraphql, ghJson } from "@app-vitals/agent-runtime/gh-helpers";
+import { ghGraphql, ghJson, ghRun } from "@app-vitals/agent-runtime/gh-helpers";
 import { withGhAuthGuard } from "./gh-auth-guard.ts";
 import { allowSelfReviewRef } from "./allow-self-review-ref.ts";
 import {
@@ -37,6 +37,10 @@ import {
   patchAuthorAllowlistRef,
   resolvePatchAuthorAllowlist,
 } from "./patch-author-allowlist-ref.ts";
+import {
+  buildProductionDeps as buildPrCronLabelsDeps,
+  runPrCronLabels,
+} from "./pr-cron-labels.ts";
 import {
   buildProductionDeps as buildPrCensusDeps,
   runPrCensus,
@@ -75,7 +79,7 @@ export function createCodingExtension(
   // ─── Periodic passes ────────────────────────────────────────────────────────
   // Crash backstops and self-heal sweeps; each builds its deps lazily on first
   // tick so a not-yet-ready workspace/GH auth at boot can't crash startup.
-  // See pr-state-reconciler.ts, claim-invariant-reconciler.ts and pr-census.ts
+  // See pr-state-reconciler.ts, claim-invariant-reconciler.ts pr-census.ts and pr-cron-labels.ts
   // for the per-pass rationale.
   let reconcilerDeps: ReturnType<typeof buildPrStateReconcilerDeps> | undefined;
   let reviewStateReconcilerDeps:
@@ -85,6 +89,7 @@ export function createCodingExtension(
     | ReturnType<typeof buildClaimInvariantReconcilerDeps>
     | undefined;
   let prCensusDeps: ReturnType<typeof buildPrCensusDeps> | undefined;
+  let prCronLabelsDeps: ReturnType<typeof buildPrCronLabelsDeps> | undefined;
 
   const periodicPasses: PeriodicPass[] = [
     {
@@ -128,6 +133,18 @@ export function createCodingExtension(
           getScopedRepos: agentReposRef.get,
         });
         await runPrCensus(prCensusDeps);
+      },
+    },
+    {
+      name: "pr-cron-labels",
+      logPrefix: "[pr-cron-labels]",
+      run: async () => {
+        prCronLabelsDeps ??= buildPrCronLabelsDeps({
+          ghJson,
+          ghRun,
+          getScopedRepos: agentReposRef.get,
+        });
+        await runPrCronLabels(prCronLabelsDeps);
       },
     },
   ];
