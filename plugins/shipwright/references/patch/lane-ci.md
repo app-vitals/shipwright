@@ -25,7 +25,7 @@ CI_FAILURE_SIGNATURE=$(gh run view "$RUN_ID" --repo {org}/{repo} --json jobs \
   --jq '[.jobs[] | select(.conclusion=="failure") | .name] | sort | join(",")')
 ```
 
-`CI_FAILURE_SIGNATURE` is reused by 6b.9's `ci:` ref and 6d.5's upsert body. Only this lane computes
+`CI_FAILURE_SIGNATURE` is reused by 6b.9's `ci-retry:` marker ref and 6d.5's upsert body. Only this lane computes
 it; lanes 4 and 5 have no signature to report.
 
 ## Step 6b.8 fall-through: repeated-timeout context

@@ -83,7 +83,7 @@ step; continue to 6b.9.
 gh run rerun "$CANCELLED_RUN_ID" --repo {org}/{repo}
 ```
 
-Bounded poll (not the full CI gate): every 15 seconds, up to 8 times (~2 minutes). Renew the heartbeat
+Bounded poll (not the full CI gate; 6b.9's single rerun reuses this loop): every 15 seconds, up to 8 times (~2 minutes). Renew the heartbeat
 on each iteration:
 
 ```bash
@@ -104,7 +104,7 @@ Keep polling while `status` is `queued`, `in_progress`, or `waiting`; stop at `s
   must not leave the PR in limbo): a repeated-timeout/hang signal. Collect `{repeated-timeout-context}`
   per [lane-ci.md](lane-ci.md), then continue to 6b.9 and on to 6c with the REPEATED TIMEOUT/HANG note.
 
-## Step 6b.9: out-of-scope CI judgment (SLS-2.2)
+## Step 6b.9: out-of-scope CI judgment (SLS-2.2, ACM-11.2)
 
 Having read the 6b logs, decide whether the failing check is caused by this PR.
 
@@ -118,27 +118,58 @@ green, then `/shipwright:unblock`); release the claim and skip 6c–6e. **Do NOT
 entry on this path** (an unblock at the same SHA would stay settled). This path ends blocked, so it never
 ends `[silent]`. If main is green or its failures differ, continue below.
 
-If it is not — e.g.
-the same check already fails on the base branch, or the failure is in code this PR does not touch and
-no change to the PR can fix it — the run must not end with nothing recorded: without a ledger entry,
-`check-patch.ts` re-selects the PR every tick. **Never exit `[silent]` without it.**
+**Classify the failure** (read the 6b logs; same signature, same head). Exactly one of three outcomes (a failure patch cannot fix on this PR is always the second or third):
 
-Reuse `CI_FAILURE_SIGNATURE` from 6b (no new computation). The ref is
-`ci:{headSha}:{ciFailureSignature}`, the format SLS-2.1's `check-patch.ts` honors: a matching
-`source: "patch"`, `disposition: "rejected"` entry settles that exact failure state at that exact head.
+1. **Caused by this PR, or you cannot tell** → write nothing and continue to 6c.
+2. **Cause outside the PR's repo** (an expired or missing credential or secret, an unavailable
+   third-party service or registry, a runner or infra outage, a required check owned by another repo)
+   → **external-CI block**, below.
+3. **Possibly intermittent** (a network timeout, a runner crash or lost connection, a test that
+   passes on retry, no link to the PR's diff) → **one rerun**, below.
+None of these paths writes the `ci:` rejected finding. Merge needs every run green and `check-patch.ts`
+skips a settled failure, so a `ci:` entry would leave the PR stuck with nothing marked blocked. Without
+it, an unblock while the check still fails makes patch judge the failure again. (Existing saved `ci:`
+findings still settle their exact head and signature; readers are unchanged.) A path that ends here
+blocks, so it never ends `[silent]`.
+
+### External-CI block
+
+Escalate via `commands/references/escalation-pattern.md` (linked task `blocked`, or PR record
+`blocked: true` when no task is linked) with `blockedReason`
+`external_ci: {failing check} — {cause outside this repo}` and temp-file slug `external-ci`. Post one PR
+comment naming the failing check, the cause, and how to resume: fix the cause, rerun the failed check,
+then `/shipwright:unblock`. Release the claim and skip 6c–6e.
+
+### One rerun for a possibly intermittent failure
+
+At most one rerun per head commit. The attempt is recorded durably before rerunning, under a ref that
+does not start with `ci:` so no reader treats it as a settled failure:
 
 ```bash
 HEAD_SHA=$(gh pr view {pr} --repo {org}/{repo} --json headRefOid --jq .headRefOid)
-curl -sf -X POST \
-  -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  -H "Content-Type: application/json" \
-  "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID/findings" \
-  -d "{\"ref\": \"ci:$HEAD_SHA:$CI_FAILURE_SIGNATURE\", \"disposition\": \"rejected\", \"source\": \"patch\", \"evidence\": \"{failing check} is not caused by this PR: {why out of scope}\", \"agentId\": \"$SHIPWRIGHT_AGENT_ID\"}" \
-  > /dev/null 2>&1 || \
-  echo "⚠ POST /prs/$PR_RECORD_ID/findings (ci rejected) failed — continuing"
+RETRY_REF="ci-retry:$HEAD_SHA:$CI_FAILURE_SIGNATURE"
+ALREADY_RETRIED=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
+  "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID" | \
+  jq -r --arg r "$RETRY_REF" '[.findings[]? | select(.ref == $r)] | length > 0')
 ```
 
-Then release the claim, skip 6c–6e, and end the CI lane. The final report states the PR was settled
-as out-of-scope CI, with the ref. A later push changes `$HEAD_SHA`, so the entry stops matching and the
-PR re-qualifies. If the failure *is* caused by this PR, or you cannot tell, write nothing and continue
-to 6c.
+- **`ALREADY_RETRIED` is true** (an earlier run retried this exact failure at this head, then an unblock
+  brought patch back) → do not rerun. Record why by blocking again: `ci_flaky: {failing check} failed
+  again after it was already retried once at {HEAD_SHA}; no new commit since` with the comment below.
+- **Otherwise** POST the marker (`"ref": "$RETRY_REF"`, `"disposition": "rejected"`, `"source":
+  "patch"`, `"evidence": "retrying possibly intermittent failure of {failing check}"`, same curl shape as
+  other findings posts; if the POST fails, block instead of rerunning), then
+  `gh run rerun "$FAILED_RUN_ID" --failed --repo {org}/{repo}` and poll exactly like 6b.8 (every 15
+  seconds up to 8 times, heartbeat each iteration, `gh run view --json status,conclusion`).
+  - Terminal `success`/`neutral`/`skipped` → release, print
+    `✓ PR #{pr} — rerun of {failing check} passed (intermittent), no fix needed — skipping CI-fix dispatch.`,
+    skip 6c, end the CI lane.
+  - Fails again, `cancelled`, or the poll window runs out → block with `blockedReason`
+    `ci_flaky: {failing check} failed again after one rerun (retried once at {HEAD_SHA})`.
+
+The `ci_flaky:` block uses the same escalation pattern (slug `ci-flaky`) and one PR comment naming the
+failing check, that it was retried once and failed again, and how to resume: fix it or rerun the check,
+then `/shipwright:unblock`. Release the claim and skip 6c–6e.
+
+A later push changes `$HEAD_SHA`, so the retry marker stops matching and a new commit gets its own single
+rerun.

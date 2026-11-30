@@ -2946,6 +2946,8 @@ describe("isPatchPhaseBlockReason()", () => {
     "merge-conflict resolution blocked",
     "Unresolvable merge conflict",
     "Superseded by #123",
+    "external_ci: deploy-check - expired registry credential",
+    "ci_flaky: build failed again after one rerun (retried once at abc123)",
   ])("patch-phase reason %p is classified as patch-phase", (reason) => {
     expect(isPatchPhaseBlockReason(reason)).toBe(true);
   });
