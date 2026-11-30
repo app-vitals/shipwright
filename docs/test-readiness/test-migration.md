@@ -11,17 +11,18 @@
 
 | Bucket | Test count | Infra count | Effort |
 |---|---|---|---|
-| Reuse as-is | 513 (of 513 test files) | 8 | — |
+| Reuse as-is | 528 (of 528 test files) | 8 | — |
 | Promote / deepen | 0 | 0 | — |
 | Rebuild | 0 | 0 | — |
 | Delete (redundant) | 0 | 0 | — |
-| Net-new | 1 (`coverage-snapshot-service` integration) | 2 (both deferred / optional) | small each |
+| Net-new | 0 | 2 (both deferred / optional) | small each |
 
 **Test files discovered (ground truth from `git ls-files`, cross-checked against the live CI run's
-own "471 files" scan report):** 212 unit + 93 integration + 76 smoke + 89 content + 1
-`*.behavior.test.ts` = **471 `bun test`-scanned files**, plus 6 `*.canary.test.ts` (preview suite,
-excluded from the default walk), 30 `site/tests/*.spec.ts` and 6 Playwright `*.e2e.ts`
-(plus one hidden-directory content test run via `find-hidden-dir-tests.ts`) = **513 test files**,
+own scan report):** 216 unit + 98 integration + 76 smoke + 90 content + 1
+`*.behavior.test.ts` = **481 `bun test`-scanned files**, plus 6 `*.canary.test.ts` (preview suite,
+excluded from the default walk), 30 `site/tests/*.spec.ts` and 10 Playwright `*.e2e.ts`
+(6 fake-data specs in `admin/e2e/` and `metrics/e2e/`, plus 4 real-stack specs in `admin/e2e/real/`;
+and one hidden-directory content test run via `find-hidden-dir-tests.ts`) = **528 test files**,
 plus 4 bash assertion suites (`.github/workflows/test-*.sh`) and 1 Python suite
 (`whisper/test_ci_run.py`) outside the Bun runner.
 
@@ -29,8 +30,13 @@ plus 4 bash assertion suites (`.github/workflows/test-*.sh`) and 1 Python suite
 empty. Both items carried by the previous audit are resolved: `admin-ui-session-detail.smoke.test.ts`
 no longer overrides `globalThis.fetch`, and the `bump-chart.sh` and `cutover-validate.ts` gaps now
 have tests (`scripts/bump-chart.unit.test.ts`, `agent/scripts/cutover-validate.integration.test.ts`).
-The one remaining Net-new item is a real-Postgres integration suite for
-`task-store/src/coverage-snapshot-service.ts`.
+The previously open Net-new item, a real-Postgres integration suite for
+`task-store/src/coverage-snapshot-service.ts`, now exists
+(`coverage-snapshot-service.integration.test.ts`) and is Reuse. New since the last audit and all
+Reuse: `cron-session.unit`, `merge-patch.unit`, `gh-auth-guard.unit`, `error-patrol/cluster.test`,
+`tasks.session-owner.integration`, `session-alert-sweeper.integration` and the opt-in
+`admin/e2e/real/*.e2e.ts` journeys. The `agent-owned-tasks` unit and integration files were
+deleted together with the code they covered (session is now the only owner).
 
 ## Isolation contract audit
 
@@ -96,6 +102,7 @@ in full where unchanged.
 | `site/tests/*.spec.ts` | 30 | e2e | Marketing pages, docs pages, compare pages, CTA flows | Excluded from `bun test` by `bunfig.toml`. |
 | `site/brand/`, `brand/` | 5 | unit | Hex-color lint, CSS token generation, brand-token parity | |
 | `admin/e2e/`, `metrics/e2e/` | 3 | e2e | Admin login and agents pages, metrics dashboard | Run in the `e2e` / `admin-e2e` CI jobs. |
+| `admin/e2e/real/` | 4 specs + harness | e2e (opt-in) | Owner / admin / member access and member tasks against the real admin + task store on Postgres | `task e2e:admin:real`; outside the default suite, like `preview/e2e/`. |
 | `preview/canary/*.canary.test.ts`, `preview/e2e/*.e2e.ts` | 12 (6 canary, 3 e2e, 3 support/unit) | smoke (canary suffix) / e2e | Deployed preview stack checks | Opt-in via `task preview:canary` / `task preview:e2e`; not a deploy gate under `deploy_model: direct`. |
 | Shell and Python suites | 5 (`test-chart-release.sh`, `test-check-chart-drift.sh`, `test-library-pin.sh`, `test-helm-repos.sh`, `whisper/test_ci_run.py`) | shell / unit | Chart-tag logic, library pin, helm-repos retry, Whisper CI-run picker | Unofficial shell layer; first three run in the `ci` job. |
 | `.claude/` hidden-dir tests | 1 | content | `docs-sync` command | Run via `find-hidden-dir-tests.ts`. |
@@ -116,9 +123,7 @@ None. See Delete (redundant assertion) analysis above.
 
 ### Net-new
 
-| Item | Inventory tier | Why | Effort |
-|---|---|---|---|
-| `task-store/src/coverage-snapshot-service.integration.test.ts` for `coverage-snapshot-service.ts` | medium (Coverage tracking, auxiliary) | Real-Postgres write/read/ordering/retention behavior is proven only against a Prisma double in `routes/coverage-snapshots.smoke.test.ts`. Its newer siblings (`repo-cron-run`, `patrol-finding`, `readiness-snapshot`, `readiness-summary`) all have integration suites. Skips without `DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST`, like them. | small |
+None. The `coverage-snapshot-service` integration suite landed since the last audit.
 
 The `blocked-by-type-parity.check.ts` compile-time guard is intentionally test-less (enforced by
 `task typecheck`) and is not a Net-new item. No new user journeys.
@@ -206,9 +211,8 @@ Phase 2 blueprint into the executable roadmap.
 
 **Candidate Phase 4 inputs from this document:**
 
-1. **Net-new (small):** `coverage-snapshot-service.integration.test.ts`.
-2. **Widen the isolation sweep** to `global(This)?\.(fetch|console)\s*=`, and (still open) to
+1. **Widen the isolation sweep** to `global(This)?\.(fetch|console)\s*=`, and (still open) to
    unpaired singleton-ref mutation. Effort: small.
-3. **Optional infra:** create `scripts/verify-layer-naming.ts`; testcontainers local Postgres stays
+2. **Optional infra:** create `scripts/verify-layer-naming.ts`; testcontainers local Postgres stays
    deferred.
-4. **Speed in budget** - see Speed measurement above. No escalation.
+3. **Speed in budget** - see Speed measurement above. No escalation.
