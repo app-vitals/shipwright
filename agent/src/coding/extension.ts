@@ -21,6 +21,7 @@ import type {
 import { cleanupMergedWorktreesRef } from "@app-vitals/agent-runtime/cleanup-merged-worktrees-ref";
 import { NoopCronRunReporter } from "@app-vitals/agent-runtime/cron-run-reporter";
 import { ghGraphql, ghJson } from "@app-vitals/agent-runtime/gh-helpers";
+import { withGhAuthGuard } from "./gh-auth-guard.ts";
 import { allowSelfReviewRef } from "./allow-self-review-ref.ts";
 import {
   buildProductionDeps as buildClaimInvariantReconcilerDeps,
@@ -142,6 +143,17 @@ export function createCodingExtension(
   // the first loop dispatch so agents without a shipwright-loop cron never pay
   // its dep wiring cost, and construction errors surface at fire time rather
   // than crashing startup.
+  // A gh 401 warns (rate-limited) and skips the tick rather than reaching
+  // reportCronFailure/Sentry; the guard owns the rate-limit state per process.
+  let currentTick: () => Promise<void> = async () => {};
+  const guardedTick = withGhAuthGuard(() => currentTick(), {
+    agentName: config.shipwright.agentId ?? "unknown",
+  });
+  const guardLoopTick = (tick: () => Promise<void>) => {
+    currentTick = tick;
+    return guardedTick();
+  };
+
   const getLoopOrchestrator = createLoopOrchestratorGetter({
     // DTW-1.3/DTR-1.1/CRT-1.3: the orchestrator supplies a stable
     // `dev-task:{taskId}` session key for dev-task dispatches and a
@@ -200,7 +212,7 @@ export function createCodingExtension(
     classifyCronJobs: classifyCronJobsForScheduling,
     async dispatchLoop(loopCronId) {
       const orchestrator = await getLoopOrchestrator(loopCronId);
-      await orchestrator(loopJobsRef.get());
+      await guardLoopTick(() => orchestrator(loopJobsRef.get()));
     },
   };
 }
