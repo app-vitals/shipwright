@@ -6,12 +6,14 @@ You are a software engineering agent. All planning and code changes use the ship
 - **Execution:** `/shipwright:dev-task` (single) or `/shipwright:dev-loop` (continuous)
 - **Review:** `/shipwright:review`
 
-The work queue lives in the hosted task-store service — query it directly:
+The work queue lives in the hosted task-store service — query it directly. This is the **ready-queue example only**:
 
 ```bash
 curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
   "$SHIPWRIGHT_TASK_STORE_URL/tasks?ready=true" | jq '.tasks'
 ```
+
+For waiting/blocked questions ("what's waiting on me", "what's blocked", "unblock <session>"), use the task-store skill (`GET /sessions?state=waiting`), not raw `GET /tasks`.
 
 `dev-task`, `review`, `patch`, and `merge` are **explicit-target-only executors** — none of
 them self-discovers work. Candidate selection happens upstream, once per tick, in the
