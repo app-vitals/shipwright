@@ -86,6 +86,28 @@ Runs before any file is written. Use `$SHIPWRIGHT_TASK_STORE_URL` and `Authoriza
 
 **0.4 Owner.** Only a **new** session needs one: resolve it in this order, first hit wins: `--owner`; then an email the user asked the agent to remember (keyed to the Slack sender when there is one); then the sender email in the `[Name <email>]:` prefix of the requesting message; then, only in a local interactive run, ask and offer to remember the answer; otherwise blank. Never use `git config user.email`. A missing owner never blocks the run. Send it once as `plan.owner` in the Step 6b plan POST (omit it when blank). Under `--autonomous` skip the order: use the session's existing owner, else leave it blank — no human is there to ask, and the originating task's owner is not consulted. An existing session already has its owner — send nothing; to change it use `PATCH /sessions/{slug}`. Owners live on the session only: never send a task `owner`. The owner is held for task-store calls only and is never written to a committed file (plan, spec, branch, PR title or body). Show `Home repo`, `Repos` and `Specs` in the orientation below so the human can correct them.
 
+**0.4a Docs worktree.** Before the lock or any plan/spec read, create or resume the session's docs worktree. Every planning file is read from and written to it — never the current checkout — and it is the `--worktree` the Step 6c script receives. Same conventions as `review` / `dev-task` ([worktree-recovery.md](../references/dev-task/worktree-recovery.md)); `{home-repo}` is the home repo's checkout from 0.3 (`${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo-slug}`):
+
+```bash
+DOCS_WT="${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo-slug}-docs-plan-{session}"
+DOCS_BRANCH="docs/plan-{session}"
+git -C "{home-repo}" fetch origin
+if [ -d "$DOCS_WT" ]; then
+  CUR=$(git -C "$DOCS_WT" rev-parse --abbrev-ref HEAD 2>/dev/null)
+  if [ "$CUR" != "$DOCS_BRANCH" ]; then
+    echo "⚠ $DOCS_WT is on '$CUR', not $DOCS_BRANCH. Stopping — move or remove it yourself and re-run."; exit 1
+  fi
+  # resume: keep its files; fast-forward only when clean
+  [ -z "$(git -C "$DOCS_WT" status --porcelain)" ] && git -C "$DOCS_WT" merge --ff-only "origin/$DOCS_BRANCH" 2>/dev/null
+elif git -C "{home-repo}" ls-remote --exit-code --heads origin "$DOCS_BRANCH" >/dev/null 2>&1; then
+  git -C "{home-repo}" worktree add "$DOCS_WT" "origin/$DOCS_BRANCH" --track -b "$DOCS_BRANCH"
+else
+  git -C "{home-repo}" worktree add "$DOCS_WT" origin/main -b "$DOCS_BRANCH"
+fi
+```
+
+An existing worktree for the branch is reused with its files (fast-forwarded only when clean); a branch already on the remote is checked out tracking `origin/docs/plan-{session}`; otherwise the worktree is created from `origin/main` with `-b`. **Never force-remove it** — no `worktree remove --force`, no deleting the branch; a worktree on a different branch stops the command with the message above and nothing is written. Use `$DOCS_WT` for every `planning/{session}/…` path below.
+
 **0.5 Planning lock.** Before reading the plan (Step 1) take the session's planning lock so two passes never interleave. The lock is self-expiring (15 minutes) and the current holder re-acquiring just extends it. There is no release step: the Step 6b plan POST releases the lock for `holder` on success, and an abandoned pass simply lets it expire.
 
 ```bash
@@ -134,19 +156,19 @@ On `PLAN_LOCK=held` **stop**: print the holder and time it reported and write no
    ```
    If empty, continue silently. These IDs are valid `dependencies` values in Step 5.
 5. Build `specs[]` from Step 0.2 — each `{number, path, content}`, the primary input. A legacy `PRODUCT-SPEC.md` is spec 1
-6. Read the session's existing plan, if any — after the lock from Step 0.5 is held. `planning/{session}/PLAN.md` is read **from git**, first match wins: the open docs branch (`origin/docs/plan-{session}`, or the open `docs/plan-{session}-{n}` branch), then the default branch, then the local checkout. A `PLAN.md` that exists but carries no `## Pass {n}` headings is a legacy plan and counts as **plan 1** (pass 1). Set `PASS_NUMBER` to the highest pass number found plus one (`1` when there is no existing plan). Earlier passes' tasks, design and Decision Log are context — never re-plan them.
+6. Read the session's existing plan, if any — after the lock from Step 0.5 is held — from the docs worktree from Step 0.4a: `$DOCS_WT/planning/{session}/PLAN.md` (the worktree is on the open docs branch, fast-forwarded, so it already holds the latest pass). A `PLAN.md` that exists but carries no `## Pass {n}` headings is a legacy plan and counts as **plan 1** (pass 1). Set `PASS_NUMBER` to the highest pass number found plus one (`1` when there is no existing plan). Earlier passes' tasks, design and Decision Log are context — never re-plan them.
 
 ### `--autonomous` Mode
 
 When `--autonomous {task-id}` was passed, the spec arrives through the originating task record, not through a human. Run this between 1.5 and the orientation header:
 
-1. If `planning/{session}/PRODUCT-SPEC.md` already exists in the worktree, use it as-is and continue to the orientation header.
+1. If `$DOCS_WT/planning/{session}/PRODUCT-SPEC.md` already exists in the Step 0.4a docs worktree, use it as-is and continue to the orientation header.
 2. If the file does not exist, fetch the originating PRD task and materialize the spec from its `description`:
    ```bash
    curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
      "$SHIPWRIGHT_TASK_STORE_URL/tasks/{task-id}" | jq -r '.description // ""'
    ```
-   Submitters (e.g. an external `submit-prd` gateway) prefix the spec with the instruction line `Commit as PRODUCT-SPEC.md and run /shipwright:plan-session.` — strip that line and any blank lines that follow it. Write what remains as **the session's next spec file**: `planning/{session}/PRODUCT-SPEC.md` when the session has no spec yet (spec 1), otherwise `planning/{session}/SPEC-{NNNN}.md` where `NNNN` is the highest existing spec number plus one, zero-padded (create the directory if needed; never overwrite an existing spec). Register it with `POST $SHIPWRIGHT_TASK_STORE_URL/documents` and `{"session": "{session}", "kind": "spec", "number": {N}, "repo": "{home}", "path": "{spec path}"}`; it is spec number `{N}` of this pass's `specs`. The originating task is closed later by the Step 6b `closes`, not here. From here on it is the primary input for Steps 2–5, exactly as if `/prd` had written it.
+   Submitters (e.g. an external `submit-prd` gateway) prefix the spec with the instruction line `Commit as PRODUCT-SPEC.md and run /shipwright:plan-session.` — strip that line and any blank lines that follow it. Write what remains as **the session's next spec file** in the docs worktree (Step 6c stages only what is already in `$DOCS_WT`): `$DOCS_WT/planning/{session}/PRODUCT-SPEC.md` when the session has no spec yet (spec 1), otherwise `$DOCS_WT/planning/{session}/SPEC-{NNNN}.md` where `NNNN` is the highest existing spec number plus one, zero-padded (create the directory if needed; never overwrite an existing spec). Register it with `POST $SHIPWRIGHT_TASK_STORE_URL/documents` and `{"session": "{session}", "kind": "spec", "number": {N}, "repo": "{home}", "path": "{spec path}"}`, where `{spec path}` is the repo-relative `planning/{session}/…` path (no `$DOCS_WT` prefix, like the plan document's `path`); it is spec number `{N}` of this pass's `specs`. The originating task is closed later by the Step 6b `closes`, not here. From here on it is the primary input for Steps 2–5, exactly as if `/prd` had written it.
 
    **Owner.** Per Step 0.4 under `--autonomous`: the session's existing owner, else blank. Do not inherit from the originating task; a missing owner never blocks the run.
 3. If the description is missing, or blank after stripping, there is nothing to plan and no human to ask. Block the task and stop:
@@ -814,9 +836,9 @@ A task on its own branch is unaffected. This ensures a `haiku`-scored task bundl
 
 **Step 6a — Save the plan to disk:**
 
-Write the full plan markdown — session name, technical design, task table, Dependency Map, Breaking Change Safety notes, and (under `--autonomous`) the `## Decision Log` — **verbatim** to `planning/{session}/PLAN.md`. Create the directory if it doesn't exist.
+Write the full plan markdown — session name, technical design, task table, Dependency Map, Breaking Change Safety notes, and (under `--autonomous`) the `## Decision Log` — **verbatim** to `$DOCS_WT/planning/{session}/PLAN.md` (the Step 0.4a docs worktree). Create the directory if it doesn't exist.
 
-**Append-only passes.** A session keeps exactly one `PLAN.md`. The first pass (`PASS_NUMBER` = 1, no existing plan) writes the plan exactly as above. Every later pass starts from the existing `PLAN.md` content read from git in Step 1.6 (open docs branch, default branch, local — first match wins), writes that content to the local `planning/{session}/PLAN.md` **unchanged** (a fresh checkout has no local copy, and Step 6c copies the local file onto the docs branch — seeding it from git is what keeps earlier passes from being overwritten), and appends one new section headed `## Pass {PASS_NUMBER} — {YYYY-MM-DD} — specs {spec numbers planned}` containing this pass's design, task table, Dependency Map, Breaking Change Safety notes and Decision Log. A later pass **never rewrites, reorders, reformats or deletes** an earlier section — not to fix a typo, not to mark tasks done. A legacy `PLAN.md` (no pass headings) is plan 1 and stays as it is above the first appended section.
+**Append-only passes.** A session keeps exactly one `PLAN.md`. The first pass (`PASS_NUMBER` = 1, no existing plan) writes the plan exactly as above. Every later pass starts from the existing `$DOCS_WT/planning/{session}/PLAN.md` read in Step 1.6, keeps that content **unchanged** (the docs worktree is the only copy; Step 6c stages it from there), and appends one new section headed `## Pass {PASS_NUMBER} — {YYYY-MM-DD} — specs {spec numbers planned}` containing this pass's design, task table, Dependency Map, Breaking Change Safety notes and Decision Log. A later pass **never rewrites, reorders, reformats or deletes** an earlier section — not to fix a typo, not to mark tasks done. A legacy `PLAN.md` (no pass headings) is plan 1 and stays as it is above the first appended section.
 
 Source-neutral, and verbatim either way: on the built-in path this markdown is what Steps 4–5 produced; on the Configured Methodology Dispatch path it is the returned `planMarkdown`, which the PSM-1.1 contract requires the caller to write through unchanged. **Do not re-synthesize the plan from the task list** — a re-synthesized plan silently drops the design rationale, the Breaking Change Safety notes, and the embedded Decision Log that the `source` link on every queued task points at.
 
@@ -900,16 +922,17 @@ The response is `{"planDocumentId": "...", "inserted": N}`; keep `planDocumentId
 
 **Step 6c — Persist the docs to the repo (additive — never blocks the plan):**
 
-Every task's `source` points at `planning/{session}/PLAN.md`, but that file only exists in *this* checkout — and a later pass may run on another machine. Open (or update) the docs PR with the shared script and let it record the PR URL on the documents. Run it once Step 6b succeeded; it never fails the command:
+Every task's `source` points at `planning/{session}/PLAN.md`, but that file only exists on the docs branch — and a later pass may run on another machine. Open (or update) the docs PR with the shared script and let it record the PR URL on the documents. Run it once Step 6b succeeded; it never fails the command:
 
 ```bash
 bun "${CLAUDE_PLUGIN_ROOT}/scripts/open-docs-pr.ts" --session "{session}" \
+  --worktree "$DOCS_WT" \
   --title "docs(planning): add {session} plan" \
   --body "Plan for session \`{session}\` — the \`source\` of every task in this session." \
   --doc "plan:1:$PLAN_DOC_ID" --doc "spec:{N}:{spec doc id}"   # one --doc per spec this pass planned
 ```
 
-The script uses a throwaway worktree around the session's `PLAN.md`, `PRODUCT-SPEC.md` and `SPEC-*.md`, stages them with plain `git add` of the specific files (never `-A`), runs the secret-pattern scrub, reuses the open `docs/plan-{session}` PR or opens `docs/plan-{session}` / `docs/plan-{session}-{n}`, labels it `shipwright`, PATCHes `prUrl` on every `--doc` (also when it reused an open PR) and prints the PR URL (empty when none). A repo's own stricter hygiene (banned-string scan, CLAUDE.md rules) still applies before you run it. Warnings go to stderr; on any failure print `⚠ Plan PR not opened — {reason}` and continue. Spec document ids come from the Step 0.1 read (or the id returned when Step 1 registered an autonomous spec).
+The script stages in the docs worktree passed as `--worktree` (see `open-docs-pr.ts`) — the session's `PLAN.md`, `PRODUCT-SPEC.md` and `SPEC-*.md`, stages them with plain `git add` of the specific files (never `-A`), runs the secret-pattern scrub, reuses the open `docs/plan-{session}` PR or opens `docs/plan-{session}` / `docs/plan-{session}-{n}`, labels it `shipwright`, PATCHes `prUrl` on every `--doc` (also when it reused an open PR) and prints the PR URL (empty when none). A repo's own stricter hygiene (banned-string scan, CLAUDE.md rules) still applies before you run it. Warnings go to stderr; on any failure print `⚠ Plan PR not opened — {reason}` and continue. Spec document ids come from the Step 0.1 read (or the id returned when Step 1 registered an autonomous spec).
 
 When a PR URL was printed, surface it in the confirmation as `Plan PR: {url}`; otherwise omit that line.
 

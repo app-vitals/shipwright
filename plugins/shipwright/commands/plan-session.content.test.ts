@@ -1483,13 +1483,43 @@ describe("plan-session.md — planning lock, append-only passes and docs PR (PLU
     expect(lower()).toContain("earlier section");
   });
 
-  it("treats a legacy PLAN.md as plan 1 and reads existing content from git (docs branch, default branch, local)", () => {
+  it("treats a legacy PLAN.md as plan 1 and reads existing content from the docs worktree", () => {
     expect(content).toMatch(/legacy plan and counts as \*\*plan 1\*\*/);
     const idx = content.indexOf("6. Read the session's existing plan");
     expect(idx).toBeGreaterThan(-1);
     const item = content.slice(idx, content.indexOf("\n", idx));
-    expect(item.indexOf("open docs branch")).toBeLessThan(item.indexOf("default branch"));
-    expect(item.indexOf("default branch")).toBeLessThan(item.indexOf("local checkout"));
+    expect(item).toContain("$DOCS_WT/planning/{session}/PLAN.md");
+    expect(item).not.toContain("default branch");
+  });
+
+  it("sets up the docs worktree early (0.4a), before the planning lock", () => {
+    const a = content.indexOf("**0.4a Docs worktree.**");
+    expect(a).toBeGreaterThan(-1);
+    expect(a).toBeLessThan(content.indexOf("**0.5 Planning lock.**"));
+    const sec = content.slice(a, content.indexOf("**0.5 Planning lock.**"));
+    expect(sec).toContain("${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo-slug}-docs-plan-{session}");
+    expect(sec).toContain("docs/plan-{session}");
+    expect(sec).toContain("fast-forwarded only when clean");
+    expect(sec).toContain("--track");
+    expect(sec).toContain("origin/main");
+    expect(sec).toMatch(/\*\*Never force-remove it\*\*/);
+    expect(sec).toContain("a worktree on a different branch stops the command");
+  });
+
+  it("passes the docs worktree to open-docs-pr.ts and writes PLAN.md into it", () => {
+    expect(content).toContain('--worktree "$DOCS_WT"');
+    expect(content).toContain("`$DOCS_WT/planning/{session}/PLAN.md` (the Step 0.4a docs worktree)");
+  });
+
+  it("writes the --autonomous spec into the docs worktree and registers a repo-relative path", () => {
+    const start = content.indexOf("### `--autonomous` Mode");
+    expect(start).toBeGreaterThan(-1);
+    const sub = content.slice(start, content.indexOf("\n## Step 2", start));
+    expect(sub).toContain("`$DOCS_WT/planning/{session}/PRODUCT-SPEC.md` already exists in the Step 0.4a docs worktree");
+    expect(sub).toContain("`$DOCS_WT/planning/{session}/PRODUCT-SPEC.md` when the session has no spec yet");
+    expect(sub).toContain("`$DOCS_WT/planning/{session}/SPEC-{NNNN}.md`");
+    expect(sub).not.toMatch(/: `planning\/\{session\}\/PRODUCT-SPEC\.md` when the session has no spec yet/);
+    expect(sub).toContain("repo-relative `planning/{session}/…` path");
   });
 
 });
