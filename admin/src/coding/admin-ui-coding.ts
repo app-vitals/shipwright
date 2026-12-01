@@ -259,6 +259,9 @@ export interface CodingTaskStoreFetchers extends SystemCronsFetchers {
   ) => Promise<unknown>;
 }
 
+/** Deployment fallback when the platform resolves no per-request timezone. */
+const DEFAULT_CODING_TIMEZONE = "America/Los_Angeles";
+
 export interface CodingAdminUIDeps extends CodingTaskStoreFetchers {
   /**
    * Prisma client for the session-follow service (SessionFollow +
@@ -269,8 +272,9 @@ export interface CodingAdminUIDeps extends CodingTaskStoreFetchers {
   /** Base URL for the PWA head tags (same value as the platform UI's). */
   appBaseUrl: string;
   /**
-   * IANA timezone name for date/time display. Defaults to
-   * "America/Los_Angeles" when absent, matching the platform UI.
+   * Deployment-default IANA timezone for date/time display, used only when
+   * the platform provides no per-request timezone (the requesting user's
+   * saved setting, tz cookie, then this). Defaults to "America/Los_Angeles".
    */
   timezone?: string;
   agentService: Pick<
@@ -448,7 +452,7 @@ export function createCodingAdminUIApp(
     prisma,
     sessionSecret,
     appBaseUrl,
-    timezone = "America/Los_Angeles",
+    timezone = DEFAULT_CODING_TIMEZONE,
     agentService,
     agentCronJobService,
     shipwrightLoopJobService,
@@ -489,6 +493,9 @@ export function createCodingAdminUIApp(
   const pushEnabled = Boolean(pushService && vapidPublicKey);
 
   const app = new Hono<AdminUIEnv>();
+  // Per-request display timezone resolved by the platform; the boot-time
+  // `timezone` is only the fallback when none was provided.
+  const tzOf = (c: Context<AdminUIEnv>): string => c.var.timezone ?? timezone;
 
   const requireAuth = createUIAuthMiddleware(sessionSecret);
   const html = createHtmlResponder(appBaseUrl);
@@ -598,7 +605,7 @@ export function createCodingAdminUIApp(
         runsPagination: { total: runResult.total, limit, page },
         outcomes,
         userName: c.var.userEmail,
-        timezone,
+        timezone: tzOf(c),
       }),
     );
   });
@@ -651,7 +658,7 @@ export function createCodingAdminUIApp(
         filters: { cronId, outcomes },
         pagination: { total: runResult.total, limit, page },
         userName: c.var.userEmail,
-        timezone,
+        timezone: tzOf(c),
       }),
     );
   });
@@ -1061,7 +1068,7 @@ export function createCodingAdminUIApp(
         },
         pageSuggestions,
         false,
-        timezone,
+        tzOf(c),
         prsByTaskId,
         view,
         new Date(),
@@ -1141,7 +1148,7 @@ export function createCodingAdminUIApp(
         task,
         c.var.userEmail,
         agentNames,
-        timezone,
+        tzOf(c),
         pullRequest,
         backHref,
         verificationChecks,
@@ -1802,7 +1809,7 @@ export function createCodingAdminUIApp(
           state: cursorState,
           nextCursor,
         },
-        timezone,
+        tzOf(c),
         suggestions,
         linkedTasksByPr,
       ),
@@ -1876,7 +1883,7 @@ export function createCodingAdminUIApp(
         pr,
         c.var.userEmail,
         agentNames,
-        timezone,
+        tzOf(c),
         linkedTasks,
         verificationChecks,
       ),

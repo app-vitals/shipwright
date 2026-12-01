@@ -1,7 +1,8 @@
 /**
  * admin/src/coding/session-alert-sweeper.integration.test.ts
  * Integration test: SessionAlertSweeper reads member-keyed
- * UserNotificationPrefs rows from a real PostgreSQL DB and resolves emails
+ * UserPrefs rows (via the prisma.userNotificationPrefs delegate, @@map UserPrefs)
+ * from a real PostgreSQL DB and resolves emails
  * through the platform PrincipalLookupService (ACM-9.4).
  *
  * Requires DATABASE_URL_ADMIN_TEST to be set; skips otherwise.
@@ -133,5 +134,37 @@ describeOrSkip("SessionAlertSweeper (integration) — prefs by memberId", () => 
     expect(
       (await sweeper({ "dan@example.com": ["agt_1"] }).tick()).reminders,
     ).toBe(1);
+  });
+
+  it("fires the reminder at reminderHourLocal in the member's own timezone", async () => {
+    const erin = await member("erin@example.com");
+    await prisma.userNotificationPrefs.create({
+      data: {
+        ...legacyEmailKey(
+          prisma.userNotificationPrefs,
+          "userEmail",
+          "erin@example.com",
+        ),
+        memberId: erin.id,
+        autoFollowSessions: false,
+        reminderHourLocal: 12,
+        timezone: "America/New_York", // 17:00Z is 12:00 ET, but 09:00 PT
+      },
+    });
+    await prisma.sessionFollow.create({
+      data: { userEmail: "erin@example.com", sessionSlug: SESSION.slug },
+    });
+    await prisma.sessionAlertState.create({
+      data: {
+        userEmail: "erin@example.com",
+        sessionSlug: SESSION.slug,
+        lastAlertedAt: new Date("2026-03-02T17:00:00Z"),
+      },
+    });
+
+    const result = await sweeper({ "erin@example.com": ["agt_1"] }).tick();
+
+    expect(result.reminders).toBe(1);
+    expect(sent).toEqual([{ emails: ["erin@example.com"], kind: "reminder" }]);
   });
 });

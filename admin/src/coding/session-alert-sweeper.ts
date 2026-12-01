@@ -65,7 +65,7 @@ import {
 import type { PushService } from "@app-vitals/agent-admin/push-service";
 import type {
   SessionFollowRow,
-  UserNotificationPrefsRow,
+  UserPrefsRow,
 } from "./session-follow-service.ts";
 import {
   accountIdFromCallerScope,
@@ -128,12 +128,12 @@ export interface SessionAlertPrismaLike {
     }): Promise<{ count: number }>;
   };
   /**
-   * Read directly (not via UserNotificationPrefsService) because the sweeper
+   * Read directly (not via UserPrefsService) because the sweeper
    * needs every row, including opted-out ones, for their reminder hour.
    * Rows are keyed by `memberId`; the table's email column is never read.
    */
   userNotificationPrefs: {
-    findMany(): Promise<UserNotificationPrefsRow[]>;
+    findMany(): Promise<UserPrefsRow[]>;
   };
 }
 
@@ -211,7 +211,7 @@ interface SessionAlertSweeperDeps {
    */
   fetchSessions: (state: "waiting" | "closed") => Promise<SessionForAlert[]>;
   clock?: Clock;
-  /** IANA timezone the daily reminder boundary is evaluated in. */
+  /** Deployment-default IANA timezone, used for users with no saved timezone. */
   timezone?: string;
   /**
    * Per-call detail ceiling handed to PushService.notifySession. Typed
@@ -332,9 +332,7 @@ export function startedWaitingBefore(
  * their boundary at deploy time rather than at row creation.
  */
 export function autoFollowBoundary(
-  prefs:
-    | Pick<UserNotificationPrefsRow, "autoFollowSince" | "createdAt">
-    | undefined,
+  prefs: Pick<UserPrefsRow, "autoFollowSince" | "createdAt"> | undefined,
 ): Date | null {
   if (!prefs) return null;
   return prefs.autoFollowSince ?? prefs.createdAt;
@@ -406,13 +404,13 @@ export class SessionAlertSweeper {
 
     let waiting: SessionForAlert[];
     let closed: SessionForAlert[];
-    let prefsByEmail: Map<string, UserNotificationPrefsRow>;
+    let prefsByEmail: Map<string, UserPrefsRow>;
     try {
       // Gathered together because none of them is optional: without the
       // session lists there is nothing to sweep, and without prefs we cannot
       // honor auto-follow or per-user reminder hours. Any failure here means
       // the tick does nothing at all rather than acting on partial inputs.
-      let prefs: UserNotificationPrefsRow[];
+      let prefs: UserPrefsRow[];
       [waiting, closed, prefs] = await Promise.all([
         this.deps.fetchSessions("waiting"),
         this.deps.fetchSessions("closed"),
@@ -476,8 +474,8 @@ export class SessionAlertSweeper {
    * member no longer resolves to a user, are skipped.
    */
   private async keyPrefsByEmail(
-    prefs: UserNotificationPrefsRow[],
-  ): Promise<Map<string, UserNotificationPrefsRow>> {
+    prefs: UserPrefsRow[],
+  ): Promise<Map<string, UserPrefsRow>> {
     const memberIds = prefs.flatMap((row) =>
       row.memberId ? [row.memberId] : [],
     );
@@ -488,7 +486,7 @@ export class SessionAlertSweeper {
         emailByMemberId.set(principal.id, principal.email);
       }
     }
-    const byEmail = new Map<string, UserNotificationPrefsRow>();
+    const byEmail = new Map<string, UserPrefsRow>();
     for (const row of prefs) {
       const email = row.memberId
         ? emailByMemberId.get(row.memberId)
@@ -505,7 +503,7 @@ export class SessionAlertSweeper {
     ctx: {
       now: Date;
       result: SessionAlertSweepResult;
-      prefsByEmail: Map<string, UserNotificationPrefsRow>;
+      prefsByEmail: Map<string, UserPrefsRow>;
       autoFollowEmails: string[];
       scopeCache: Map<string, VisibilityScope>;
     },
@@ -577,14 +575,17 @@ export class SessionAlertSweeper {
         // no lastAlertedAt stamp, so un-muting later still yields an immediate.
         if (follower.muted) continue;
 
+        const userPrefs = ctx.prefsByEmail.get(follower.userEmail);
         const reminderHour =
-          ctx.prefsByEmail.get(follower.userEmail)?.reminderHourLocal ??
-          DEFAULT_REMINDER_HOUR_LOCAL;
+          userPrefs?.reminderHourLocal ?? DEFAULT_REMINDER_HOUR_LOCAL;
+        // The reminder hour and the local-day boundary are both evaluated in
+        // the user's own timezone, else the deployment default.
+        const userTimezone = userPrefs?.timezone || this.timezone;
         const kind = resolveWaitingAlertKind(
           alertByEmail.get(follower.userEmail)?.lastAlertedAt ?? null,
           ctx.now,
           reminderHour,
-          this.timezone,
+          userTimezone,
         );
         if (!kind) continue;
 

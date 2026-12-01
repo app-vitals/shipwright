@@ -34,7 +34,7 @@ import type { Hono, MiddlewareHandler } from "hono";
 import type {
   SessionFollowRow,
   SessionFollowService,
-  UserNotificationPrefsRow,
+  UserPrefsRow,
 } from "./session-follow-service.ts";
 
 export const NOTIFICATION_SETTINGS_PATH = "/admin/settings/notifications";
@@ -84,7 +84,7 @@ function renderFollowRow(follow: SessionFollowRow): string {
 export const NO_MEMBER_RECORD_MESSAGE =
   "Your account has no member record, so notification preferences cannot be saved. Ask an account admin to add you as a member.";
 
-/** Matches the UserNotificationPrefs schema defaults; display only, never saved. */
+/** Matches the UserPrefs schema defaults; display only, never saved. */
 const DEFAULT_DISPLAY_PREFS = {
   autoFollowSessions: true,
   reminderHourLocal: 9,
@@ -93,7 +93,7 @@ const DEFAULT_DISPLAY_PREFS = {
 function renderNotificationSettingsPage(opts: {
   userEmail: string;
   nav: SettingsNav;
-  prefs: UserNotificationPrefsRow | null;
+  prefs: UserPrefsRow | null;
   follows: SessionFollowRow[];
   pushEnabled: boolean;
   vapidPublicKey: string;
@@ -231,7 +231,7 @@ export function registerSessionSettingsRoutes(
         follows,
         pushEnabled: deps.pushEnabled,
         vapidPublicKey: deps.vapidPublicKey,
-        timezone: deps.timezone,
+        timezone: c.var.timezone ?? deps.timezone,
         ...(prefs ? {} : { error: NO_MEMBER_RECORD_MESSAGE }),
       }),
     );
@@ -283,7 +283,7 @@ export function registerSessionSettingsRoutes(
         follows,
         pushEnabled: deps.pushEnabled,
         vapidPublicKey: deps.vapidPublicKey,
-        timezone: deps.timezone,
+        timezone: c.var.timezone ?? deps.timezone,
         error,
       }),
       { status: error ? 400 : 200 },

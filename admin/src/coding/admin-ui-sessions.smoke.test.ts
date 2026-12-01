@@ -30,7 +30,7 @@ import {
   type SessionFollowPrismaLike,
   type SessionFollowRow,
   SessionFollowService,
-  type UserNotificationPrefsRow,
+  type UserPrefsRow,
 } from "./session-follow-service.ts";
 
 // ─── Test doubles ─────────────────────────────────────────────────────────────
@@ -61,7 +61,7 @@ function makeFakeSessionFollowService(
   seedFollows: SessionFollowRow[] = [],
 ): SessionSettingsFollowService {
   let follows = [...seedFollows];
-  let prefs: UserNotificationPrefsRow = {
+  let prefs: UserPrefsRow = {
     memberId: "mem_default",
     autoFollowSessions: true,
     reminderHourLocal: 9,
@@ -429,7 +429,7 @@ describe("POST /admin/settings/notifications/unfollow", () => {
  * the member-keyed prefs table (what upsertByMemberId would write).
  */
 function buildMemberKeyedApp(members: Record<string, string>) {
-  const rows = new Map<string, UserNotificationPrefsRow>();
+  const rows = new Map<string, UserPrefsRow>();
   const upserts: string[] = [];
   const now = new Date("2024-01-01");
   const service = new SessionFollowService(
@@ -446,7 +446,7 @@ function buildMemberKeyedApp(members: Record<string, string>) {
         getByMemberId: async (id) => rows.get(id) ?? null,
         upsertByMemberId: async (id, patch) => {
           upserts.push(id);
-          const row: UserNotificationPrefsRow = {
+          const row: UserPrefsRow = {
             memberId: id,
             autoFollowSessions: true,
             reminderHourLocal: 9,

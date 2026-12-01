@@ -13,7 +13,7 @@ Three models, all in the `@app-vitals/agent-admin` Prisma schema (`prisma/schema
 | Model | Purpose | Key fields |
 |---|---|---|
 | `SessionFollow` | A user following a session | `userEmail`, `sessionSlug`, `muted` (boolean). Unique on `[userEmail, sessionSlug]`. |
-| `UserNotificationPrefs` | Per-user notification settings | `memberId` (the `AccountMember.id`; one row per member, not per session — shipwright keys it by member and never reads or writes the email column), `autoFollowSessions` (default `true`), `reminderHourLocal` (default `9`, validated to an integer in `[0, 23]`), `autoFollowSince`. |
+| `UserNotificationPrefs` (table `UserPrefs`; the Prisma model keeps its old name until the platform renames it, so shipwright still uses the `prisma.userNotificationPrefs` delegate) | Per-user settings | `memberId` (the `AccountMember.id`; one row per member, not per session — shipwright keys it by member and never reads or writes the email column), `autoFollowSessions` (default `true`), `reminderHourLocal` (default `9`, validated to an integer in `[0, 23]`), `autoFollowSince`, `timezone` (nullable IANA name; the user's display timezone, owned by the platform's Preferences page). |
 | `SessionAlertState` | Per-user/per-session alert cooldown | `userEmail`, `sessionSlug`, `lastAlertedAt`. Unique on `[userEmail, sessionSlug]`. |
 
 `SessionAlertState.lastAlertedAt` is written by `session-alert-sweeper.ts`'s `stampAlertState()` (an upsert, keyed per user/session) after every immediate/reminder push `sweepWaitingSession()` sends — the cooldown state the model was built to hold. A completed push instead goes through `sweepClosedSession()`, which deletes the `SessionAlertState` row (along with the `SessionFollow` row) as terminal cleanup rather than stamping it. `SessionFollowService.unfollow()` additionally deletes the caller's `SessionAlertState` row for the slug as cleanup, so a stale cooldown timestamp doesn't linger past unfollowing.
@@ -23,7 +23,7 @@ Three models, all in the `@app-vitals/agent-admin` Prisma schema (`prisma/schema
 - `follow(userEmail, sessionSlug)` — idempotent upsert. Re-following an already-followed (possibly muted) session un-mutes it rather than erroring.
 - `unfollow(userEmail, sessionSlug)` — idempotent delete of both the `SessionFollow` row and the matching `SessionAlertState` row.
 - `listByUser(userEmail)` — all sessions a user follows, muted or not.
-- `getOrCreatePrefs(userEmail)` / `updatePrefs(userEmail, input)` — resolve the email to its `AccountMember.id` (`PrincipalLookupService.findIdByEmail`) and read/write `UserNotificationPrefs` through the platform's `UserNotificationPrefsService`, upserting a default row on first access. A user with no member record gets `null` back and nothing is saved; the Notifications page shows a message instead. `updatePrefs` throws `BadRequestError` (mapped to HTTP 400 by callers) if `reminderHourLocal` is outside `[0, 23]`.
+- `getOrCreatePrefs(userEmail)` / `updatePrefs(userEmail, input)` — resolve the email to its `AccountMember.id` (`PrincipalLookupService.findIdByEmail`) and read/write `UserNotificationPrefs` through the platform's `UserPrefsService`, upserting a default row on first access. A user with no member record gets `null` back and nothing is saved; the Notifications page shows a message instead. `updatePrefs` throws `BadRequestError` (mapped to HTTP 400 by callers) if `reminderHourLocal` is outside `[0, 23]`.
 
 ## Notification detail-level policy
 
@@ -55,7 +55,7 @@ effective level = min(operator ceiling, per-subscription opt-in, per-call ceilin
 
 | Method | Path | Description |
 |---|---|---|
-| GET | `/admin/settings/notifications` | Renders the page inside the platform's settings layout (sidebar resolved from the extension's `settingsNavItems`, see `coding-settings-nav.ts`): the shared Web Push subscribe/unsubscribe toggle (reused verbatim from the chat push flow, with placeholder `agentId`/`threadId` values since the page isn't scoped to one thread), a "Send test notification" button (`renderPushTestControl()`, `admin-ui-push-test.ts`) shown under the toggle whenever push is enabled, the `autoFollowSessions` checkbox and `reminderHourLocal` number input (rendered in `SHIPWRIGHT_ADMIN_TZ`), and a table of the caller's non-muted followed sessions with per-row Unfollow buttons. |
+| GET | `/admin/settings/notifications` | Renders the page inside the platform's settings layout (sidebar resolved from the extension's `settingsNavItems`, see `coding-settings-nav.ts`): the shared Web Push subscribe/unsubscribe toggle (reused verbatim from the chat push flow, with placeholder `agentId`/`threadId` values since the page isn't scoped to one thread), a "Send test notification" button (`renderPushTestControl()`, `admin-ui-push-test.ts`) shown under the toggle whenever push is enabled, the `autoFollowSessions` checkbox and `reminderHourLocal` number input (labelled in the requesting user's timezone, falling back to `SHIPWRIGHT_ADMIN_TZ`), and a table of the caller's non-muted followed sessions with per-row Unfollow buttons. |
 | POST | `/admin/settings/notifications` | Saves prefs from a form body (`autoFollowSessions`, `reminderHourLocal`). Calls `updatePrefs()`; a `BadRequestError` (bad `reminderHourLocal`) re-renders the page with a `400` and an inline error instead of throwing. |
 | POST | `/admin/settings/notifications/unfollow` | Form POST with `sessionSlug`; calls `unfollow()` and redirects back to the settings page (`302`). Missing `sessionSlug` is a silent no-op redirect. |
 
@@ -90,3 +90,9 @@ The module deliberately takes already-resolved `isAdmin`/`memberships`/session d
 - `/admin/settings/notifications` (admin-only gate instead; a non-admin member never reaches a place that would need this check)
 
 Wiring the remaining routes to this same visibility model is tracked as follow-up work, not part of this doc's scope.
+
+## Timezones
+
+Coding pages (queue activity, tasks, PRs, sessions, notification settings) render times in the requesting user's timezone: the platform resolves it per request (the user's saved `UserPrefs.timezone`, then the browser `tz` cookie, then `SHIPWRIGHT_ADMIN_TZ`) and exposes it as `c.var.timezone`. `createCodingAdminUIApp`'s `timezone` dep is only the fallback when the platform provides none (default `America/Los_Angeles`); there is no boot-time timezone closure.
+
+The session alert sweeper evaluates each follower's `reminderHourLocal` and the local-day boundary used for "one reminder per day" in that follower's own `timezone`, falling back to the deployment default (`SHIPWRIGHT_ADMIN_TZ`) for users with none saved. Prefs are read and written by `memberId` only.
