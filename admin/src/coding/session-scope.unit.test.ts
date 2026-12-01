@@ -270,7 +270,7 @@ describe("account-scoped visibility (SSP-6.8)", () => {
     ).toBe(true);
   });
 
-  it("a null accountId keeps the membership rule (flag off / no account)", () => {
+  it("a null accountId keeps the membership rule (no account)", () => {
     const scope = makeScope({ agentIds: ["a1"], accountId: null });
     expect(
       isSessionVisible(

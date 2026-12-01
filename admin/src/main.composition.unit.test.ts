@@ -25,21 +25,25 @@ describe("applyShipwrightDefaults (AGR-4.2)", () => {
     expect(env.SHIPWRIGHT_SPECIALTIES_DIR).toBeUndefined();
   });
 
-  it("defaults the default and self-serve agent types to coding", () => {
+  it("defaults the default agent type to coding", () => {
     const env: Record<string, string | undefined> = {};
     applyShipwrightDefaults(env);
     expect(env.SHIPWRIGHT_DEFAULT_AGENT_TYPE).toBe("coding");
-    expect(env.SHIPWRIGHT_SELF_SERVE_AGENT_TYPE).toBe("coding");
   });
 
-  it("keeps operator-set default and self-serve agent types", () => {
+  it("keeps an operator-set default agent type", () => {
     const env: Record<string, string | undefined> = {
       SHIPWRIGHT_DEFAULT_AGENT_TYPE: "specialist",
-      SHIPWRIGHT_SELF_SERVE_AGENT_TYPE: "specialist",
     };
     applyShipwrightDefaults(env);
     expect(env.SHIPWRIGHT_DEFAULT_AGENT_TYPE).toBe("specialist");
-    expect(env.SHIPWRIGHT_SELF_SERVE_AGENT_TYPE).toBe("specialist");
+  });
+
+  it("leaves the self-serve setting alone so a deployment without it keeps signup closed", () => {
+    const env: Record<string, string | undefined> = {};
+    applyShipwrightDefaults(env);
+    expect(env.SHIPWRIGHT_SELF_SERVE_ENABLED).toBeUndefined();
+    expect(env.SHIPWRIGHT_SELF_SERVE_AGENT_TYPE).toBeUndefined();
   });
 
   it("runs before startAdmin() in the entrypoint", () => {

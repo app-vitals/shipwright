@@ -30,7 +30,7 @@ describe("roleViewScope", () => {
     );
   });
 
-  it("maps a member (flag off) to their repos", () => {
+  it("maps a member to their repos", () => {
     expect(roleViewScope(scoped({ agentIds: ["a"] }), ["o/r"])).toEqual({
       kind: "member",
       agentIds: ["a"],

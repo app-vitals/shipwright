@@ -173,7 +173,7 @@ for the full list of MCP server env vars and their defaults.
 
 ### Tenant agent NetworkPolicy (self-serve, opt-in)
 
-Self-serve tenant agents run user-controlled workloads in the shared agent
+Tenant agents (agents with an account while `selfServe.enabled=true`, the setting that opens signup and applies the pod restrictions) run user-controlled workloads in the shared agent
 namespace (`agent.provisioning.namespace`, else the release namespace), so they
 must not be able to reach other pods, the node, the cloud metadata service, or
 the in-cluster API server. Set `selfServe.networkPolicy.enabled=true` to render

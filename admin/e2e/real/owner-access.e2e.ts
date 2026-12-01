@@ -2,17 +2,10 @@
  * admin/e2e/real/owner-access.e2e.ts
  *
  * Account-owner access on the shipwright pages (admin-e2e-tests-2.3), against
- * the real admin app and task store. With self-serve on, an owner sees their
- * account's items across all its agents (repos alpha and beta, including
- * agent A2 the member is not on) and nothing from the other account (gamma).
- * Lists and direct URLs are both checked.
- *
- * TOLERANT(multi-account-3.4): the pinned agent package scopes owners by account
- * only with self-serve on; the next agent version does it always. Cross-account
- * isolation is asserted in both passes (never loosened). What an owner can see
- * or open in their own account is asserted strictly with self-serve on and
- * accepted either way with it off. multi-account-3.4 removes the tolerant
- * branches and asserts it in both passes.
+ * the real admin app and task store. An owner sees their account's items
+ * across all its agents (repos alpha and beta, including agent A2 the member
+ * is not on) and nothing from the other account (gamma), with the self-serve
+ * setting off and on alike. Lists and direct URLs are both checked.
  */
 
 import { expect, test } from "@playwright/test";
@@ -25,12 +18,7 @@ import {
   USERS,
 } from "./config.ts";
 import { signIn } from "./cookies.ts";
-import {
-  expectOwnAccountVisible,
-  OWN_ACCOUNT_STRICT,
-  ownAccountBodyText,
-  REFUSED,
-} from "./helpers.ts";
+import { bodyText, REFUSED } from "./helpers.ts";
 
 const LIST_URLS = [
   "/admin/tasks",
@@ -50,8 +38,7 @@ test("lists show the account's items across all its agents and none from the oth
   page,
 }) => {
   for (const url of LIST_URLS) {
-    // TOLERANT(multi-account-3.4): the page load may be refused with self-serve off; the isolation checks below stay strict.
-    const text = await ownAccountBodyText(page, url);
+    const text = await bodyText(page, url);
     expect(text, url).not.toContain(TITLES.taskOtherAccount);
     expect(text, url).not.toContain("#103");
     expect(text, url).not.toContain("E2E session other");
@@ -59,22 +46,21 @@ test("lists show the account's items across all its agents and none from the oth
     expect(text, url).not.toContain("e2e-org/gamma");
     expect(text, url).not.toContain("E2E Agent B1");
   }
-  // TOLERANT(multi-account-3.4): own-account items are required with self-serve on only.
-  const tasks = await ownAccountBodyText(page, "/admin/tasks?owner=all");
-  expectOwnAccountVisible(tasks, TITLES.taskInMemberRepo);
-  expectOwnAccountVisible(tasks, TITLES.taskOutsideMemberRepo);
+  const tasks = await bodyText(page, "/admin/tasks?owner=all");
+  expect(tasks).toContain(TITLES.taskInMemberRepo);
+  expect(tasks).toContain(TITLES.taskOutsideMemberRepo);
 
-  const prs = await ownAccountBodyText(page, "/admin/prs?owner=all");
-  expectOwnAccountVisible(prs, "#101");
-  expectOwnAccountVisible(prs, "#102");
+  const prs = await bodyText(page, "/admin/prs?owner=all");
+  expect(prs).toContain("#101");
+  expect(prs).toContain("#102");
 
-  const sessions = await ownAccountBodyText(page, "/admin/sessions?owner=all");
-  expectOwnAccountVisible(sessions, "E2E session member");
-  expectOwnAccountVisible(sessions, "E2E session outside");
+  const sessions = await bodyText(page, "/admin/sessions?owner=all");
+  expect(sessions).toContain("E2E session member");
+  expect(sessions).toContain("E2E session outside");
 
-  const queue = await ownAccountBodyText(page, "/admin/queue-activity");
-  expectOwnAccountVisible(queue, QUEUE_TITLES.memberRepo);
-  expectOwnAccountVisible(queue, QUEUE_TITLES.accountAOnly);
+  const queue = await bodyText(page, "/admin/queue-activity");
+  expect(queue).toContain(QUEUE_TITLES.memberRepo);
+  expect(queue).toContain(QUEUE_TITLES.accountAOnly);
 });
 
 test("direct URLs inside the account load, other-account ones are refused", async ({
@@ -94,9 +80,7 @@ test("direct URLs inside the account load, other-account ones are refused", asyn
     const res = await context.request.get(`${ADMIN_URL}${url}`, {
       maxRedirects: 0,
     });
-    // TOLERANT(multi-account-3.4): own-account pages must load with self-serve on only.
-    if (OWN_ACCOUNT_STRICT) expect(res.status(), url).toBe(200);
-    else expect([200, ...REFUSED], url).toContain(res.status());
+    expect(res.status(), url).toBe(200);
   }
   const other = [
     "/admin/tasks/e2e-task-other",
@@ -151,9 +135,7 @@ test("Settings shows the owner's items and refuses the platform-admin ones", asy
     const res = await context.request.get(`${ADMIN_URL}${url}`, {
       maxRedirects: 0,
     });
-    // TOLERANT(multi-account-3.4): owner pages must load with self-serve on only.
-    if (OWN_ACCOUNT_STRICT) expect(res.status(), url).toBe(200);
-    else expect([200, ...REFUSED], url).toContain(res.status());
+    expect(res.status(), url).toBe(200);
   }
   for (const url of [
     "/admin/settings/system-crons",

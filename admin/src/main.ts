@@ -36,14 +36,14 @@ export const adminExtensions: readonly AdminExtension[] = [
 ];
 
 /**
- * Defaults the default and self-serve agent types to "coding" (the
- * platform's own fallback is "specialist"); an operator-set value wins. Applied once at startup, before startAdmin().
+ * Defaults the default agent type to "coding" (the platform's own fallback
+ * is "specialist"); an operator-set value wins. Applied once at startup,
+ * before startAdmin().
  */
 export function applyShipwrightDefaults(
   env: Record<string, string | undefined>,
 ): void {
   env.SHIPWRIGHT_DEFAULT_AGENT_TYPE ||= "coding";
-  env.SHIPWRIGHT_SELF_SERVE_AGENT_TYPE ||= "coding";
 }
 
 // Run directly when invoked as main entry

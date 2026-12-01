@@ -2,38 +2,23 @@
  * admin/e2e/real/admin-access.e2e.ts
  *
  * Platform admin access on the shipwright pages (admin-e2e-tests-2.3), against
- * the real admin app and task store. With self-serve off (production) the
- * admin sees tasks, PRs, sessions and queue items from both accounts and can
- * open every shipwright Settings item. Self-serve changes how account owners
- * are scoped, not the platform admin, so this spec is for the off pass.
+ * the real admin app and task store. The admin sees tasks, PRs, sessions and
+ * queue items from both accounts and can open every shipwright Settings item.
+ * The self-serve setting only controls signup and pod restrictions, so the
+ * spec runs in both passes.
  */
 
 import { expect, test } from "@playwright/test";
-import {
-  ADMIN_URL,
-  QUEUE_TITLES,
-  selfServeFromEnv,
-  TITLES,
-  USERS,
-} from "./config.ts";
+import { ADMIN_URL, QUEUE_TITLES, TITLES, USERS } from "./config.ts";
 import { signIn } from "./cookies.ts";
 import { bodyText } from "./helpers.ts";
-
-test.skip(
-  selfServeFromEnv() !== "off",
-  "platform admin access is asserted in the self-serve-off pass (production setting)",
-);
 
 const ADMIN = { ...USERS.admin, isAdmin: true };
 
 /**
- * Every settings page the shipwright admin registers with self-serve off
- * (platform + coding). There are no Users or Tokens pages. The Account(s)
- * pages are deliberately not listed: the pinned agent package registers them
- * only with self-serve on and the next version always, so asserting them either
- * way would break one side (TOLERANT(multi-account-3.4): list them once the new
- * version is pinned). The nav check below only requires the listed links, so
- * extra links are accepted.
+ * Every settings page the shipwright admin registers (platform + coding),
+ * including the Accounts page, which loads with the setting off or on. The
+ * nav check below only requires the listed links, so extra links are accepted.
  */
 const SETTINGS_URLS = [
   "/admin/settings/system-crons",
@@ -41,6 +26,7 @@ const SETTINGS_URLS = [
   "/admin/settings/github-enterprise",
   "/admin/settings/slack-config-token",
   "/admin/settings/templates",
+  "/admin/accounts",
 ];
 
 test.beforeEach(async ({ context }) => {

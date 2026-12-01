@@ -23,8 +23,8 @@ import { createAdminUIApp } from "@app-vitals/agent-admin/admin-ui";
 import { Hono } from "hono";
 import { adminExtensions, applyShipwrightDefaults } from "../src/main.ts";
 
-// Apply the same env defaults main.ts does at boot (default and self-serve
-// agent types); the "new agent" page lists types from the coding extension.
+// Apply the same env defaults main.ts does at boot (default agent type); the
+// "new agent" page lists types from the coding extension.
 applyShipwrightDefaults(process.env);
 
 // ─── Config ───────────────────────────────────────────────────────────────────

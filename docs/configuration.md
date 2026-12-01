@@ -39,12 +39,12 @@ Configuration for the Shipwright Claude Code plugin (`plugins/shipwright/`). The
 
 ## Self-Serve Provisioning
 
-Admin-service env vars (read once at startup by the `@app-vitals/agent-admin` package) controlling self-serve agent provisioning. With the flag unset, behavior is unchanged. Set via the Helm chart's `selfServe` values block. See [self-serve.md](./platform/self-serve.md) for the full model.
+Admin-service env vars (read once at startup by the `@app-vitals/agent-admin` package) controlling open signup and the tenant pod restrictions. Accounts, their pages, invites, owner settings and agent creation work the same whether the setting is on or off. Set via the Helm chart's `selfServe` values block. See [self-serve.md](./platform/self-serve.md) for the full model.
 
 | Name | Type | Default | Description |
 |---|---|---|---|
-| `SHIPWRIGHT_SELF_SERVE_ENABLED` | `string` | — | Set to `enabled` to turn self-serve provisioning on. Any other value (or unset) leaves it off. When on, anyone with access to an agent (owner or member) can edit its settings, manage its members and delete it; when off those routes stay admin-only. |
-| `SHIPWRIGHT_SELF_SERVE_DEFAULT_MAX_AGENTS` | `int` | `0` | Default per-account agent quota. Must be an integer >= 0; an invalid value (negative, non-integer) logs a warning and falls back to `0`. |
+| `SHIPWRIGHT_SELF_SERVE_ENABLED` | `string` | — | Set to `enabled` to open signup (an unknown verified Google user gets a new account as its owner) and to apply the tenant pod restrictions (tenant label, NetworkPolicy selection and CPU limit) to every agent that has an account. Any other value (or unset) leaves both off: unknown users get 403, while invited users and existing account members can still sign in. No other account feature depends on it. |
+| `SHIPWRIGHT_SELF_SERVE_DEFAULT_MAX_AGENTS` | `int` | `0` | Default agent quota for accounts created by signup. Must be an integer >= 0; an invalid value (negative, non-integer) logs a warning and falls back to `0`. |
 | `SHIPWRIGHT_SELF_SERVE_CONTACT_EMAIL` | `string` | `dan@app-vitals.com` | Contact address shown when a user needs more quota. |
 
 ---
