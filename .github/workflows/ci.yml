@@ -4,6 +4,8 @@ on:
   push:
     branches: [main]
   pull_request:
+    # `edited` reruns CI (and the private-terms check) when the PR title or body changes.
+    types: [opened, synchronize, reopened, edited]
 
 # Least privilege at the workflow level; every job here only reads the repo
 # (checkout, build, test, docker build) — none pushes, opens PRs, or publishes
@@ -156,6 +158,20 @@ jobs:
 
       - name: Check banned strings
         run: task check-strings
+
+      # Private-terms check: the list comes only from the PRIVATE_TERMS secret
+      # (empty on fork PRs, where the check is skipped and passes). Everything
+      # reaches the script through env, never interpolated into shell text;
+      # shell tracing is never enabled. Runs on the plain `pull_request` trigger only; PR code never sees the secret on forks.
+      - name: Check private terms
+        env:
+          PRIVATE_TERMS: ${{ secrets.PRIVATE_TERMS }}
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
+          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: task check-private-terms
 
       # The chart shell suites test the logic that chart-release.yml,
       # library-chart-release.yml and check-chart-drift.yml source from
