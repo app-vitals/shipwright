@@ -39,6 +39,10 @@ See [`CLAUDE.md`](./CLAUDE.md) for the full conventions, test isolation rules, a
 
 Follow the guidance in [`CLAUDE.md`](./CLAUDE.md): no new platform coupling, local-first by default, MIT license across all artifacts.
 
+### Pre-commit hook
+
+Run `task hooks:install` once per clone to enable `.githooks/pre-commit`, which runs `bunx biome check --staged` on staged files. Bypass in an emergency with `git commit --no-verify`.
+
 ## Development workflow
 
 1. Find a `status:pending` issue with all dependencies marked `status:done`.

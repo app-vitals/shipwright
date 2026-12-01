@@ -1,0 +1,4 @@
+#!/bin/sh
+# Pre-commit hook: run biome (lint + format check) on staged files.
+# Enable with `task hooks:install` (sets core.hooksPath to .githooks).
+exec bunx biome check --staged --no-errors-on-unmatched

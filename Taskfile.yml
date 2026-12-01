@@ -6,6 +6,11 @@ tasks:
     cmds:
       - bun install
 
+  hooks:install:
+    desc: Enable the tracked git hooks in .githooks (biome on staged files)
+    cmds:
+      - git config core.hooksPath .githooks
+
   lint:
     desc: Run linter across all packages
     cmds:
