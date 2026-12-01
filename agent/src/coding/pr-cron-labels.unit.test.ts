@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import {
+  buildProductionDeps,
+  CRON_LABEL_COLOR,
   type CronLabelTaskRecord,
   type GhOpenPr,
-  buildProductionDeps,
   type PrCronLabelsDeps,
   runPrCronLabels,
   selectPrsToLabel,
@@ -14,23 +15,51 @@ const cronTask = (pr: number, ref = "nightly"): CronLabelTaskRecord => ({
   originRef: ref,
 });
 
+const SW = {
+  name: "shipwright",
+  description: "Opened by a Shipwright agent",
+  color: "4F8EF7",
+};
+
 describe("selectPrsToLabel", () => {
   test("labels a cron-originated PR", () => {
     expect(selectPrsToLabel([{ number: 1 }], [cronTask(1)])).toEqual([
       {
         prNumber: 1,
-        label: "cron:nightly",
-        description: "Opened by the Shipwright nightly cron job",
+        labels: [
+          SW,
+          {
+            name: "cron:nightly",
+            description: "Opened by the Shipwright nightly cron job",
+            color: CRON_LABEL_COLOR,
+          },
+        ],
       },
     ]);
   });
 
-  test("skips non-cron originKind", () => {
-    const t = { pr: 1, originKind: "document", originRef: "x" };
-    expect(selectPrsToLabel([{ number: 1 }], [t])).toEqual([]);
+  test("non-cron task (skill, null, none) gets shipwright only", () => {
+    const tasks = [
+      { pr: 1, originKind: "skill", originRef: "x" },
+      { pr: 2, originKind: null, originRef: null },
+      { pr: 3 },
+    ];
+    expect(
+      selectPrsToLabel([{ number: 1 }, { number: 2 }, { number: 3 }], tasks),
+    ).toEqual([
+      { prNumber: 1, labels: [SW] },
+      { prNumber: 2, labels: [SW] },
+      { prNumber: 3, labels: [SW] },
+    ]);
   });
 
-  test("skips empty or missing originRef", () => {
+  test("cron task lacking only the cron label gets just that label", () => {
+    const prs: GhOpenPr[] = [{ number: 1, labels: [{ name: "shipwright" }] }];
+    const [t] = selectPrsToLabel(prs, [cronTask(1)]);
+    expect(t?.labels.map((l) => l.name)).toEqual(["cron:nightly"]);
+  });
+
+  test("empty or missing originRef gets shipwright only", () => {
     expect(
       selectPrsToLabel(
         [{ number: 1 }, { number: 2 }, { number: 3 }],
@@ -40,26 +69,43 @@ describe("selectPrsToLabel", () => {
           { pr: 3, originKind: "cron" },
         ],
       ),
-    ).toEqual([]);
+    ).toEqual([
+      { prNumber: 1, labels: [SW] },
+      { prNumber: 2, labels: [SW] },
+      { prNumber: 3, labels: [SW] },
+    ]);
   });
 
   test("skips already-labelled PR", () => {
     const prs: GhOpenPr[] = [{ number: 1, labels: [{ name: "cron:nightly" }] }];
+    expect(selectPrsToLabel(prs, [cronTask(1)])).toEqual([
+      { prNumber: 1, labels: [SW] },
+    ]);
+  });
+
+  test("skips PR already carrying every label", () => {
+    const prs: GhOpenPr[] = [
+      { number: 1, labels: [{ name: "cron:nightly" }, { name: "shipwright" }] },
+    ];
     expect(selectPrsToLabel(prs, [cronTask(1)])).toEqual([]);
   });
 
   test("truncates label to 50 chars", () => {
     const ref = "a".repeat(80);
     const [t] = selectPrsToLabel([{ number: 1 }], [cronTask(1, ref)]);
-    expect(t?.label).toBe(`cron:${"a".repeat(45)}`);
-    expect(t?.label.length).toBe(50);
-    expect(t?.description).toContain(ref);
+    const cron = t?.labels[1];
+    expect(cron?.name).toBe(`cron:${"a".repeat(45)}`);
+    expect(cron?.name.length).toBe(50);
+    expect(cron?.description).toContain(ref);
   });
 
   test("a truncated label already on the PR is skipped", () => {
     const ref = "a".repeat(80);
     const prs: GhOpenPr[] = [
-      { number: 1, labels: [{ name: `cron:${"a".repeat(45)}` }] },
+      {
+        number: 1,
+        labels: [{ name: `cron:${"a".repeat(45)}` }, { name: "shipwright" }],
+      },
     ];
     expect(selectPrsToLabel(prs, [cronTask(1, ref)])).toEqual([]);
   });
@@ -87,8 +133,8 @@ function makeDeps(
     createLabel: async (repo, name) => {
       calls.push(`create:${repo}:${name}`);
     },
-    addLabel: async (repo, pr, name) => {
-      calls.push(`add:${repo}#${pr}:${name}`);
+    addLabel: async (repo, pr, names) => {
+      calls.push(`add:${repo}#${pr}:${names.join(",")}`);
     },
     ...overrides,
   };
@@ -96,6 +142,53 @@ function makeDeps(
 }
 
 describe("runPrCronLabels", () => {
+  test("creates each label once per repo then applies per PR", async () => {
+    const { deps, calls } = makeDeps({
+      getScopedRepos: () => ["o/a"],
+      prs: { "o/a": [{ number: 5 }, { number: 6 }] },
+      tasks: { "o/a": [cronTask(5), cronTask(6)] },
+    });
+    await runPrCronLabels(deps);
+    expect(calls).toEqual([
+      "gh:o/a",
+      "create:o/a:shipwright",
+      "create:o/a:cron:nightly",
+      "add:o/a#5:shipwright,cron:nightly",
+      "add:o/a#6:shipwright,cron:nightly",
+    ]);
+  });
+
+  test("passes colours and descriptions to createLabel", async () => {
+    const created: string[][] = [];
+    const { deps } = makeDeps({
+      getScopedRepos: () => ["o/a"],
+      prs: { "o/a": [{ number: 5 }] },
+      tasks: { "o/a": [cronTask(5)] },
+      createLabel: async (_r, n, d, c) => {
+        created.push([n, d, c]);
+      },
+    });
+    await runPrCronLabels(deps);
+    expect(created).toEqual([
+      ["shipwright", "Opened by a Shipwright agent", "4F8EF7"],
+      [
+        "cron:nightly",
+        "Opened by the Shipwright nightly cron job",
+        CRON_LABEL_COLOR,
+      ],
+    ]);
+  });
+
+  test("unlinked PR is left untouched", async () => {
+    const { deps, calls } = makeDeps({
+      getScopedRepos: () => ["o/a"],
+      prs: { "o/a": [{ number: 9 }] },
+      tasks: { "o/a": [cronTask(5)] },
+    });
+    await runPrCronLabels(deps);
+    expect(calls).toEqual(["gh:o/a"]);
+  });
+
   test("creates label then applies it", async () => {
     const { deps, calls } = makeDeps({
       getScopedRepos: () => ["o/a"],
@@ -105,14 +198,22 @@ describe("runPrCronLabels", () => {
     await runPrCronLabels(deps);
     expect(calls).toEqual([
       "gh:o/a",
+      "create:o/a:shipwright",
       "create:o/a:cron:nightly",
-      "add:o/a#5:cron:nightly",
+      "add:o/a#5:shipwright,cron:nightly",
     ]);
   });
 
   test("makes no label calls when nothing needs labelling", async () => {
     const { deps, calls } = makeDeps({
-      prs: { "o/a": [{ number: 5, labels: [{ name: "cron:nightly" }] }] },
+      prs: {
+        "o/a": [
+          {
+            number: 5,
+            labels: [{ name: "cron:nightly" }, { name: "shipwright" }],
+          },
+        ],
+      },
       tasks: { "o/a": [cronTask(5)] },
     });
     await runPrCronLabels(deps);
@@ -128,7 +229,7 @@ describe("runPrCronLabels", () => {
       prs: { "o/b": [{ number: 7 }] },
     });
     await runPrCronLabels(deps);
-    expect(calls).toContain("add:o/b#7:cron:nightly");
+    expect(calls).toContain("add:o/b#7:shipwright,cron:nightly");
   });
 
   test("isolates per-PR failures", async () => {
@@ -136,18 +237,29 @@ describe("runPrCronLabels", () => {
       getScopedRepos: () => ["o/a"],
       prs: { "o/a": [{ number: 1 }, { number: 2 }] },
       tasks: { "o/a": [cronTask(1), cronTask(2)] },
-      createLabel: async (_r, _n) => {
-        if (calls.filter((c) => c.startsWith("create")).length === 0) {
-          calls.push("create:fail");
-          throw new Error("nope");
-        }
-        calls.push("create:ok");
+      addLabel: async (_r, pr, names) => {
+        if (pr === 1) throw new Error("nope");
+        calls.push(`add:${pr}:${names.join(",")}`);
       },
     });
     await runPrCronLabels(deps);
-    expect(calls).toContain("create:fail");
-    expect(calls).toContain("add:o/a#2:cron:nightly");
-    expect(calls).not.toContain("add:o/a#1:cron:nightly");
+    expect(calls).toContain("add:2:shipwright,cron:nightly");
+  });
+
+  test("a label that fails to upsert is skipped, others still apply", async () => {
+    const { deps, calls } = makeDeps({
+      getScopedRepos: () => ["o/a"],
+      prs: { "o/a": [{ number: 1 }] },
+      tasks: { "o/a": [cronTask(1)] },
+      createLabel: async (_r, name) => {
+        if (name === "shipwright") throw new Error("nope");
+      },
+      addLabel: async (_r, pr, names) => {
+        calls.push(`add:${pr}:${names.join(",")}`);
+      },
+    });
+    await runPrCronLabels(deps);
+    expect(calls).toEqual(["gh:o/a", "add:1:cron:nightly"]);
   });
 
   test("never throws when getScopedRepos fails", async () => {
@@ -202,14 +314,16 @@ describe("buildProductionDeps", () => {
       },
       getScopedRepos: () => [],
     });
-    await deps.createLabel("o/r", "cron:x", "desc");
-    await deps.addLabel("o/r", 7, "cron:x");
+    await deps.createLabel("o/r", "cron:x", "desc", "8B5CF6");
+    await deps.addLabel("o/r", 7, ["shipwright", "cron:x"]);
     expect(calls[0]).toEqual([
       "label",
       "create",
       "cron:x",
       "--description",
       "desc",
+      "--color",
+      "8B5CF6",
       "--force",
       "--repo",
       "o/r",
@@ -219,7 +333,7 @@ describe("buildProductionDeps", () => {
       "edit",
       "7",
       "--add-label",
-      "cron:x",
+      "shipwright,cron:x",
       "--repo",
       "o/r",
     ]);
