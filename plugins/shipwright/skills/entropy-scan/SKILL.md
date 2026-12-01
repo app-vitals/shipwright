@@ -317,7 +317,7 @@ is not `materiallyChanged`.
   ```
   If an open PR already exists the push updated it; stop there. Otherwise:
   ```bash
-  gh label create shipwright --description "Opened autonomously by Shipwright" --color 1D76DB --force
+  gh label create shipwright --description "Opened by a Shipwright agent" --color 4F8EF7 --force
   gh pr create --title "docs: entropy patrol ({YYYYMMDD})" \
     --body "Automated entropy patrol update: docs/patrols/entropy.md" --label shipwright
   ```

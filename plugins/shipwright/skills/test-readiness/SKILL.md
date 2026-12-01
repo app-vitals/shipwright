@@ -317,8 +317,8 @@ consistency rationale):
 
 ```bash
 gh label create shipwright \
-  --description "Opened autonomously by Shipwright" \
-  --color 1D76DB \
+  --description "Opened by a Shipwright agent" \
+  --color 4F8EF7 \
   --force
 ```
 

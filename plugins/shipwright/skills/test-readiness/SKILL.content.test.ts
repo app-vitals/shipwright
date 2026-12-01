@@ -134,8 +134,8 @@ describe("test-readiness — Step 3.5 shipwright label on PR creation", () => {
 
   it("includes the shipwright label description and color in the label-create command", () => {
     const section = getStep35Section();
-    expect(section).toContain("Opened autonomously by Shipwright");
-    expect(section).toContain("1D76DB");
+    expect(section).toContain("Opened by a Shipwright agent");
+    expect(section).toContain("4F8EF7");
   });
 
   it("documents opening the PR with the shipwright label", () => {
