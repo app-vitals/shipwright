@@ -248,7 +248,7 @@ export interface PrReviewData {
    * bot reviews, including third-party PRs — there, `currentUser` is the
    * reviewer, not the author, so `prAuthor` must be passed explicitly with
    * the PR's real `author.login` for the reply exclusion to mean anything
-   * (root-caused from the ok-wow-agency PR #80 incident, where a third-party
+   * (root-caused from the an external-repo incident, where a third-party
    * PR author's reply never matched `currentUser` and forced the verdict to
    * COMMENT despite zero remaining findings).
    */

@@ -46,7 +46,7 @@
 //   "ledger exclusion is per review ...".
 // CPF-2.3 / RAS-1.1 review-level author reply (isAddressedByAuthorReply):
 //   EXISTING "...followed by a PR-author reply (mirrors PR #1432)", "...reply predates the
-//   review", "...explicit prAuthor (mirrors ok-wow-agency PR #80)", "...currentUser (not
+//   review", "...explicit prAuthor (mirrors an external-repo incident)", "...currentUser (not
 //   the explicit prAuthor) replies ...", "...no PR-author reply at all", "...an inline
 //   thread is still unresolved", "...someone other than the PR author".
 //   PHS-1.1: "author reply at the exact review timestamp does not address (strict >)",
@@ -676,20 +676,20 @@ describe("hasUnaddressedFindings", () => {
     expect(hasUnaddressedFindings(data, "the-agent")).toBe(true);
   });
 
-  // ─── prAuthor scoping (RAS-1.1, ok-wow-agency PR #80 incident) ─────────────
+  // ─── prAuthor scoping (RAS-1.1, an external-repo incident) ─────────────
   //
   // Before RAS-1.1, isAddressedByAuthorReply always compared a reply's author
   // against currentUser (the bot) — correct for check-patch.ts's own-PR scope
   // (currentUser IS the PR author there), but wrong for review.md's Step 9.5,
   // which reuses hasUnaddressedFindings for third-party PRs the bot reviews.
-  // On ok-wow-agency PR #80, round-3 automated review was forced to COMMENT
+  // On an external PR, round-3 automated review was forced to COMMENT
   // despite zero findings and both prior issues confirmed fixed, because the
-  // reply came from the real PR author (zayyen-p), not currentUser (the-agent)
+  // reply came from the real PR author (example-author), not currentUser (the-agent)
   // — the reply never matched. These tests mirror that incident directly.
 
-  test("excludes a third-party review's finding when the real PR author (not currentUser) replies after it, given explicit prAuthor (mirrors ok-wow-agency PR #80)", () => {
+  test("excludes a third-party review's finding when the real PR author (not currentUser) replies after it, given explicit prAuthor (mirrors an external-repo incident)", () => {
     const data = makeData({
-      prAuthor: "zayyen-p",
+      prAuthor: "example-author",
       reviews: {
         nodes: [
           {
@@ -704,7 +704,7 @@ describe("hasUnaddressedFindings", () => {
       comments: {
         nodes: [
           {
-            author: { login: "zayyen-p" },
+            author: { login: "example-author" },
             body: "Both issues fixed in this round.",
             createdAt: "2026-08-19T11:00:00Z", // after the review's submittedAt
           },
@@ -716,7 +716,7 @@ describe("hasUnaddressedFindings", () => {
 
   test("does NOT exclude a third-party review's finding when currentUser (not the explicit prAuthor) replies after it — proves prAuthor actually changes behavior", () => {
     const data = makeData({
-      prAuthor: "zayyen-p",
+      prAuthor: "example-author",
       reviews: {
         nodes: [
           {
@@ -731,7 +731,7 @@ describe("hasUnaddressedFindings", () => {
       comments: {
         nodes: [
           {
-            // currentUser replies, but the real PR author (zayyen-p) never
+            // currentUser replies, but the real PR author (example-author) never
             // did — this must NOT count as the author addressing the finding.
             author: { login: "the-agent" },
             body: "Investigating.",
@@ -1622,9 +1622,9 @@ describe("parseCliInput", () => {
 
   test("passes prAuthor through when present, and leaves it undefined when absent (RAS-1.1)", () => {
     const withPrAuthor = parseCliInput(
-      JSON.stringify(validInput({ prAuthor: "zayyen-p" })),
+      JSON.stringify(validInput({ prAuthor: "example-author" })),
     );
-    expect(withPrAuthor.prAuthor).toBe("zayyen-p");
+    expect(withPrAuthor.prAuthor).toBe("example-author");
 
     const withoutPrAuthor = parseCliInput(JSON.stringify(validInput()));
     expect(withoutPrAuthor.prAuthor).toBeUndefined();

@@ -923,7 +923,7 @@ describe("getReviewCandidates", () => {
 
   test("isAuthorAllowed does not re-exclude a non-allowlisted author once currentUser has already reviewed the PR (RAM-1.1: review request cleared, new commit)", async () => {
     const pr = makePr({
-      author: { login: "zayyen-p" },
+      author: { login: "example-author" },
       headRefOid: "new-commit-sha",
       reviewRequests: [],
     });
@@ -960,7 +960,7 @@ describe("getReviewCandidates", () => {
   });
 
   test("isAuthorAllowed still excludes a non-allowlisted author when currentUser's only review is PENDING (RAM-1.1)", async () => {
-    const pr = makePr({ author: { login: "zayyen-p" } });
+    const pr = makePr({ author: { login: "example-author" } });
     const deps: CheckReviewDeps = {
       ...makeDeps(
         [pr],
@@ -988,7 +988,7 @@ describe("getReviewCandidates", () => {
   });
 
   test("isAuthorAllowed still excludes a non-allowlisted author when no PrRecord exists yet (initial-gate behavior unchanged)", async () => {
-    const pr = makePr({ author: { login: "zayyen-p" } });
+    const pr = makePr({ author: { login: "example-author" } });
     const deps: CheckReviewDeps = {
       ...makeDeps([pr], async () => null),
       isAuthorAllowed: (login) => login === "dmcaulay",
@@ -997,7 +997,7 @@ describe("getReviewCandidates", () => {
   });
 
   test("allowlist gate fails closed when fetchPrReviews throws, even if a record exists (RAM-1.1)", async () => {
-    const pr = makePr({ author: { login: "zayyen-p" } });
+    const pr = makePr({ author: { login: "example-author" } });
     const deps: CheckReviewDeps = {
       ...makeDeps(
         [pr],

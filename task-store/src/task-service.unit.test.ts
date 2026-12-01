@@ -1767,8 +1767,8 @@ describe("TaskService.listReady() filters (unit)", () => {
   // When agentId is present and repos is undefined/empty, a caller-supplied
   // assignee filter must not AND-narrow on top of the agentId match — it
   // should fall back to the token's own tasks instead of producing an
-  // always-empty result on mismatch. See planning/task-store-ready-filters/
-  // PLAN.md's "Known divergence from what actually shipped" section.
+  // always-empty result on mismatch. See the original design
+  // notes ("Known divergence from what actually shipped" section).
 
   it("listReady({ assignee }) with agentId present and repos absent falls back to the token's own tasks on a mismatched assignee", async () => {
     const prisma = makeReadyPrismaDouble([
@@ -2259,7 +2259,7 @@ describe("TaskService.listBlocked() filters (unit)", () => {
   // ─── assignee fallback for repos-absent agent tokens (ARF-1.1) ─────────────
   //
   // Mirrors the listReady() fallback tests above — see that section's
-  // comment and planning/task-store-ready-filters/PLAN.md's "Known
+  // comment and the original design notes ("Known
   // divergence from what actually shipped" section.
 
   it("listBlocked({ assignee }) with agentId present and repos absent falls back to the token's own tasks on a mismatched assignee", async () => {

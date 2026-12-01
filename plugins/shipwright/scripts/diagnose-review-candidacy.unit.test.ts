@@ -33,7 +33,7 @@ function makePr(overrides: Partial<PrInfo> = {}): PrInfo {
     author: { login: "danmcaulay" },
     headRefName: "feat/x",
     headRefOid: "abc123def456",
-    repo: "ok-wow/ok-wow-agency",
+    repo: "example-org/example-agency",
     isDraft: false,
     createdAt: "2026-05-01T00:00:00.000Z",
     ...overrides,
@@ -64,23 +64,23 @@ function makeDeps(overrides: Partial<DiagnoseDeps> = {}): DiagnoseDeps {
 
 describe("parseTargetArg", () => {
   test("parses a well-formed org/repo#pr argument", () => {
-    expect(parseTargetArg("ok-wow/ok-wow-agency#66")).toEqual({
-      org: "ok-wow",
-      repo: "ok-wow-agency",
+    expect(parseTargetArg("example-org/example-agency#66")).toEqual({
+      org: "example-org",
+      repo: "example-agency",
       prNumber: 66,
     });
   });
 
   test("throws a clear error when the '#' separator is missing", () => {
-    expect(() => parseTargetArg("ok-wow/ok-wow-agency66")).toThrow();
+    expect(() => parseTargetArg("example-org/example-agency66")).toThrow();
   });
 
   test("throws a clear error when the org/repo has no slash", () => {
-    expect(() => parseTargetArg("ok-wow-agency#66")).toThrow();
+    expect(() => parseTargetArg("example-agency#66")).toThrow();
   });
 
   test("throws a clear error when the PR number is not numeric", () => {
-    expect(() => parseTargetArg("ok-wow/ok-wow-agency#abc")).toThrow();
+    expect(() => parseTargetArg("example-org/example-agency#abc")).toThrow();
   });
 
   test("throws a clear error on an empty string", () => {
@@ -111,12 +111,12 @@ describe("fetchPrInfoViaGh", () => {
 
     const pr = await fetchPrInfoViaGh(
       fakeGhJson,
-      "ok-wow",
-      "ok-wow-agency",
+      "example-org",
+      "example-agency",
       66,
     );
 
-    expect(pr.repo).toBe("ok-wow/ok-wow-agency");
+    expect(pr.repo).toBe("example-org/example-agency");
     expect(pr.number).toBe(66);
   });
 });
@@ -124,7 +124,7 @@ describe("fetchPrInfoViaGh", () => {
 // ─── diagnoseReviewCandidacy ────────────────────────────────────────────────
 
 describe("diagnoseReviewCandidacy", () => {
-  const target = { org: "ok-wow", repo: "ok-wow-agency", prNumber: 66 };
+  const target = { org: "example-org", repo: "example-agency", prNumber: 66 };
 
   test("eligible PR: no exclusion applies", async () => {
     const deps = makeDeps({
@@ -225,7 +225,7 @@ describe("diagnoseReviewCandidacy", () => {
       },
     });
     await diagnoseReviewCandidacy(target, deps);
-    expect(calls).toEqual([["ok-wow", "ok-wow-agency", 66]]);
+    expect(calls).toEqual([["example-org", "example-agency", 66]]);
   });
 });
 
@@ -235,7 +235,7 @@ describe("formatTraceOutput", () => {
   test("formats an eligible trace", () => {
     const pr = makePr();
     const output = formatTraceOutput(pr, { check: "eligible" });
-    expect(output).toContain("ok-wow/ok-wow-agency#66");
+    expect(output).toContain("example-org/example-agency#66");
     expect(output).toContain("ELIGIBLE");
   });
 

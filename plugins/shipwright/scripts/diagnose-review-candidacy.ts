@@ -8,7 +8,7 @@
 // traceReviewCandidacyDecision() to print exactly which check excludes the
 // PR (or confirms it's eligible) right now, with the field values that drove
 // the decision. Exists to replace the multi-hour historical-log
-// reconstruction a stuck-PR incident (ok-wow/ok-wow-agency#66) required with
+// reconstruction a stuck-PR incident (example-org/example-agency) required with
 // a single command anyone (including an agent debugging its own PR) can run.
 //
 // Deliberately imports traceReviewCandidacyDecision directly from
@@ -35,7 +35,7 @@
 //
 // CLI:
 //   bun run plugins/shipwright/scripts/diagnose-review-candidacy.ts org/repo#123
-//   bun run plugins/shipwright/scripts/diagnose-review-candidacy.ts ok-wow/ok-wow-agency#66
+//   bun run plugins/shipwright/scripts/diagnose-review-candidacy.ts example-org/example-agency#66
 
 import { ghGraphql, ghJson } from "@app-vitals/agent-runtime/gh-helpers";
 import type { LinkedTaskInfo } from "../../../agent/src/coding/check-helpers.ts";
@@ -74,7 +74,7 @@ export function parseTargetArg(raw: string): DiagnoseTarget {
   const match = /^([^/#]+)\/([^/#]+)#(\d+)$/.exec(raw.trim());
   if (!match) {
     throw new Error(
-      `Invalid target "${raw}" — expected the form "org/repo#123" (e.g. "ok-wow/ok-wow-agency#66").`,
+      `Invalid target "${raw}" — expected the form "org/repo#123" (e.g. "example-org/example-agency#66").`,
     );
   }
   const [, org, repo, prNumberRaw] = match;
