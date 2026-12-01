@@ -651,12 +651,14 @@ describe("SKILL.md — Step 3.6 image-scan artifact (image-cve)", () => {
     expect(s).toContain("never abort");
   });
 
-  it("is resolved when a CVE vanishes from a later report (Step 7)", () => {
+  it("resolves the image-cve record when its CVEs vanish, but not when the read was skipped (Step 7)", () => {
     const step7 = content.slice(
       content.indexOf("## Step 7:"),
       content.indexOf("## Step 8:"),
     );
     expect(step7).toContain("image-cve");
+    expect(step7).toContain("all vanished");
+    expect(step7).toContain("not when Step 3.6 was skipped");
   });
 
   it("lists image-cve in the Step 6 rule enum and Step 5.5 candidate table", () => {

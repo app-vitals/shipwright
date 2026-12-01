@@ -352,8 +352,10 @@ by the workflow's pinned Grype).
    deduped by CVE and image (the same CVE in two images is two entries; the same CVE
    repeated across packages/layers of one image is one). Severity is the highest of the
    deduped entries.
-4. **Record** them as rule `image-cve` (tier 1) via Step 6. Diff/resolve is Step 7: a CVE that
-   is absent from a later report (fixed, or image removed) resolves like any other finding.
+4. **Record** them as rule `image-cve` (tier 1) via Step 6 (`$RUN_ID` is the `databaseId` of the
+   run from step 1). Diff/resolve is Step 7 and works per rule record like every other rule: when
+   later reports no longer contain any qualifying CVE the `image-cve` record is absent and resolves;
+   while some remain, the shrinking `detail.count`/`findings` list reflects the ones that vanished.
 5. **Failure is a skip, never a crash.** If `gh run list` or `gh run download` fails
    (token lacks `actions: read`, 403/404, no successful run yet, artifact expired or missing
    `image-scan-report`, unparseable JSON), count it in `tools_skipped`, name it in the Step 9
@@ -517,8 +519,8 @@ cron. Classify each Step 6 record by its `fingerprint`:
   the current `detail.count` is greater than the stored `detail.count`.
 - **Unchanged**: `open` and the count has not grown. Reflected only in summary counts.
 - **Resolved**: stored `open` but absent from this run (a finding that became suppressed
-  lands here too; so does an `image-cve` CVE that vanished from a later `image-scan-report`,
-  but not when Step 3.6 was skipped). Re-send it with `status: "resolved"` so the next run can detect a regression.
+  lands here too; so does an `image-cve` record whose CVEs have all vanished from a later
+  `image-scan-report`, but not when Step 3.6 was skipped). Re-send it with `status: "resolved"` so the next run can detect a regression.
 
 ### One-time legacy import (the only place the legacy state files are touched)
 
