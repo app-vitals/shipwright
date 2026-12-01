@@ -148,6 +148,10 @@ function hashOf(name: string): string {
  * those tables on memberId. Safe: no shipwright production code reads or
  * writes them (members resolve through the AccountMember id; ACM-9.x); only
  * test fixtures and the e2e seed did, and those are now version-tolerant.
+ * 20261201000000 (admin-user-timezone-1.1) renames UserNotificationPrefs to
+ * UserPrefs (ALTER TABLE ... RENAME, no data copy, no rows lost). Shipwright
+ * reads the table through the platform service and the session-alert sweeper,
+ * which admin-user-timezone-3.1 updates to the new name.
  */
 const REVIEWED_REMOVALS = new Set([
   "20261030000000_drop_agent_type_name",
@@ -155,6 +159,7 @@ const REVIEWED_REMOVALS = new Set([
   "20261116000000_github_enterprise_app_account_id",
   "20261129000000_drop_cron_run_transcripts",
   "20261130000000_drop_email_key_columns",
+  "20261201000000_rename_user_notification_prefs_to_user_prefs",
 ]);
 
 const shipped = readdirSync(MIGRATIONS_DIR)
