@@ -619,7 +619,17 @@ describe("per-repo run history (PCR-5.1)", () => {
     expect(html).toContain("9fceb02");
     expect(html).toContain("auto 2 · scanned 12");
     expect(html).toMatch(
-      /data-repo-run="acme\/new" data-state="never"[\s\S]*?never run/,
+      /data-repo-run="acme\/new" data-state="never"[^>]* hidden[\s\S]*?never run/,
+    );
+    expect(html).toMatch(/<details data-repo-history="table"(?![^>]*\bopen\b)/);
+    expect(html).toContain(
+      "Run history by repository — 1 ran · 1 failed · 1 never run",
+    );
+    expect(html).not.toMatch(
+      /data-state="(ran|failed|unavailable)"[^>]* hidden/,
+    );
+    expect(html.indexOf('data-repo-run="acme/new"')).toBeGreaterThan(
+      html.indexOf('data-repo-run="acme/web"'),
     );
     expect(html).toMatch(
       /data-repo-run="acme\/web" data-state="failed"[\s\S]*?data-run-failed/,
@@ -673,6 +683,7 @@ describe("per-repo run history (PCR-5.1)", () => {
     expect(calls.sort()).toEqual(["a", "b"]);
     const html = await res.text();
     expect(html.match(/data-state="never"/g)?.length).toBe(75);
+    expect(html).toContain("No runs yet — 25 repositories in scope");
   });
 
   it("a failed fetch for one cron falls back inline without affecting others", async () => {

@@ -87,3 +87,51 @@ export function formatMetrics(
   if (entries.length > max) shown.push(`+${entries.length - max} more`);
   return shown.join(" · ");
 }
+
+// ─── Run-history presentation (SCU-1.1) ──────────────────────────────────────
+
+export interface RepoHistorySummary {
+  /** Repos whose latest run did not fail. */
+  ran: number;
+  failed: number;
+  never: number;
+  unavailable: number;
+}
+
+/** Counts per outcome class for the run-history <summary> line. */
+export function summarizeRepoHistory(
+  repos: string[],
+  history: RepoRunHistory,
+): RepoHistorySummary {
+  const s: RepoHistorySummary = { ran: 0, failed: 0, never: 0, unavailable: 0 };
+  for (const repo of repos) {
+    const run = history[repo];
+    if (run === undefined) s.unavailable++;
+    else if (run === null) s.never++;
+    else if (run.outcome === "failed") s.failed++;
+    else s.ran++;
+  }
+  return s;
+}
+
+/**
+ * Display order: runs newest finishedAt first, then unavailable, then
+ * never-run; ties broken by repo name. Does not mutate the input.
+ */
+export function orderRepoHistory(
+  repos: string[],
+  history: RepoRunHistory,
+): string[] {
+  const rank = (repo: string): number => {
+    const run = history[repo];
+    return run === undefined ? 1 : run === null ? 2 : 0;
+  };
+  const time = (repo: string): number => {
+    const run = history[repo];
+    const t = run ? Date.parse(run.finishedAt) : Number.NaN;
+    return Number.isNaN(t) ? 0 : t;
+  };
+  return [...repos].sort(
+    (a, b) => rank(a) - rank(b) || time(b) - time(a) || a.localeCompare(b),
+  );
+}

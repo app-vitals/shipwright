@@ -8,13 +8,62 @@ import {
   formatScheduledFor,
   formatTaskCount,
   formatTriggerRow,
+  orderRepoHistory,
   recentTriggers,
+  summarizeRepoHistory,
 } from "./system-cron-runs.ts";
 
 const trig = (scheduledFor: string, taskCount = 1) => ({
   scheduledFor,
   claimedAt: scheduledFor,
   taskCount,
+});
+
+const mkRun = (over: Record<string, unknown> = {}) =>
+  ({
+    repo: "x",
+    outcome: "ok",
+    finishedAt: "2026-11-27T06:00:00.000Z",
+    commitSha: "abc1234",
+    metrics: {},
+    ...over,
+  }) as never;
+
+describe("summarizeRepoHistory", () => {
+  it("counts ran, failed, never and unavailable", () => {
+    const history = {
+      a: mkRun(),
+      b: mkRun({ outcome: "no_op" }),
+      c: mkRun({ outcome: "failed" }),
+      d: null,
+      e: null,
+      f: undefined,
+    };
+    expect(
+      summarizeRepoHistory(["a", "b", "c", "d", "e", "f"], history),
+    ).toEqual({ ran: 2, failed: 1, never: 2, unavailable: 1 });
+  });
+});
+
+describe("orderRepoHistory", () => {
+  it("orders newest run first, then unavailable, then never-run by name", () => {
+    const history = {
+      old: mkRun({ finishedAt: "2026-11-01T00:00:00.000Z" }),
+      new: mkRun({ finishedAt: "2026-11-20T00:00:00.000Z" }),
+      zed: null,
+      alpha: null,
+      broken: undefined,
+    };
+    const input = ["zed", "old", "alpha", "broken", "new"];
+    expect(orderRepoHistory(input, history)).toEqual([
+      "new",
+      "old",
+      "broken",
+      "alpha",
+      "zed",
+    ]);
+    expect(input[0]).toBe("zed");
+  });
 });
 
 describe("formatScheduledFor", () => {
