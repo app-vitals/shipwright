@@ -822,12 +822,12 @@ describe("research-docs.md — Step A7.5 shipwright label on PR creation", () =>
 
   it("includes the label description in gh label create", () => {
     const section = getStepA75Section();
-    expect(section).toContain("Opened autonomously by Shipwright");
+    expect(section).toContain("Opened by a Shipwright agent");
   });
 
   it("includes the label color in gh label create", () => {
     const section = getStepA75Section();
-    expect(section).toContain("1D76DB");
+    expect(section).toContain("4F8EF7");
   });
 
   it("documents the --force idempotency rationale", () => {
