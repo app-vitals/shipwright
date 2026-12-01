@@ -2,7 +2,7 @@
  * scripts/platform-docs-snapshot.integration.test.ts
  *
  * Runs the platform release receiver's steps (bump + docs snapshot, the same
- * commands platform-release.yml runs) against a fixture platform release in a
+ * commands bump-agent.yml runs) against a fixture platform release in a
  * scratch repo, then feeds the resulting change set through the guard.
  */
 

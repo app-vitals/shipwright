@@ -12,8 +12,6 @@ rules:
       - deploy-site.yml:39 # "Checkout" — pushed from by JamesIves/github-pages-deploy-action below
       - bump-agent.yml:71 # "Checkout main" — later step commits and force-pushes the bump branch with DISPATCH_TOKEN
       - library-chart-release.yml:68 # "Checkout main" — later step commits and force-pushes the bump branch with DISPATCH_TOKEN
-      - platform-release.yml:104 # "Checkout main" — later step commits and force-pushes the bump branch with DISPATCH_TOKEN
-      - platform-release-retry.yml:59 # `git fetch origin "$BRANCH"` needs the persisted token (no push; fetch-only on a possibly private repo)
 
   # workflow_run always trips this audit (zizmor has no exception for it,
   # unlike its labeler carve-out for pull_request_target — see

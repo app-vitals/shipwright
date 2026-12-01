@@ -43,7 +43,7 @@
       "separateMajorMinor": false
     },
     {
-      "description": "The App Vitals agent platform packages (@app-vitals/agent-*) release together; bump them in one PR, majors included, with exact pins. Fallback for .github/workflows/platform-release.yml, which bumps them on each platform release dispatch. Declared after the routine grouping rule so it is not folded into it.",
+      "description": "The App Vitals agent platform packages (@app-vitals/agent-*) release together; bump them in one PR, majors included, with exact pins. Fallback for .github/workflows/bump-agent.yml, which the release conductor dispatches on each platform release. Declared after the routine grouping rule so it is not folded into it.",
       "matchPackageNames": ["/^@app-vitals\\/agent-/"],
       "groupName": "app-vitals agent platform",
       "separateMajorMinor": false,

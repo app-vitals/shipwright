@@ -2,7 +2,7 @@
 #
 # scripts/platform-bump-gate.sh <pr-url>
 #
-# The merge gate of platform-release.yml: wait for the CI workflow run on the
+# The merge gate of bump-agent.yml: wait for the CI workflow run on the
 # PR head commit, evaluate the required checks (rerunning failed ones), and
 # admin-squash-merge only when they are green. Exits 0 once merged, 1 on any
 # no-merge outcome (CI never appeared, no required checks, checks still red
@@ -21,7 +21,7 @@
 #
 # The check-rerun helpers are shared with the "Wait for checks and merge" logic
 # of the other bot-PR workflows (library-chart-release.yml,
-# platform-release.yml) — keep the copies in sync.
+# bump-agent.yml) — keep the copies in sync.
 #
 set -euo pipefail
 

@@ -4,7 +4,7 @@
  *
  * Receiver side of the platform release chain (AGR-4.1). When the platform
  * repository releases, it dispatches `platform-release` with the version
- * (AGR-3.3), and .github/workflows/platform-release.yml runs this script to
+ * (AGR-3.3), and .github/workflows/bump-agent.yml runs this script to
  * re-pin every registry `@app-vitals/agent-*` dependency to that exact
  * version in every package.json that declares one. `workspace:` entries
  * (packages still built here) are left alone. The workflow then refreshes
