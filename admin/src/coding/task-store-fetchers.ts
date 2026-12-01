@@ -290,13 +290,13 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
         "/system-crons/:id/triggers",
       ),
 
-    /** GET /cron-runs?cronId=&repo=&limit= (PCR-1.1) → { runs }, newest first; machineState omitted. */
-    fetchCronRuns: <T>(cronId: string, repo: string, limit: number) =>
+    /** GET /cron-runs/latest-by-repo?cronId= → { runs }, newest run per repo; machineState omitted. */
+    fetchLatestCronRunsByRepo: <T>(cronId: string) =>
       getJson<T>(
-        "/cron-runs",
-        new URLSearchParams({ cronId, repo, limit: String(limit) }),
+        "/cron-runs/latest-by-repo",
+        new URLSearchParams({ cronId }),
         undefined,
-        "/cron-runs",
+        "/cron-runs/latest-by-repo",
       ),
 
     /** PATCH /system-crons/:id — resolves null on 404; throws on other non-2xx. */

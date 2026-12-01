@@ -48,14 +48,12 @@ describe("system-cron fetchers", () => {
     expect(calls[0]?.url.searchParams.get("limit")).toBe("5");
   });
 
-  it("fetchCronRuns GETs /cron-runs with cronId, repo and limit, no includeDetail", async () => {
+  it("fetchLatestCronRunsByRepo GETs /cron-runs/latest-by-repo with only cronId", async () => {
     const { fetchers, calls } = make(200, { runs: [] });
-    await fetchers.fetchCronRuns<unknown>("dep-audit", "acme/api", 1);
-    expect(calls[0]?.url.pathname).toBe("/cron-runs");
+    await fetchers.fetchLatestCronRunsByRepo<unknown>("dep-audit");
+    expect(calls[0]?.url.pathname).toBe("/cron-runs/latest-by-repo");
     expect(calls[0]?.url.searchParams.get("cronId")).toBe("dep-audit");
-    expect(calls[0]?.url.searchParams.get("repo")).toBe("acme/api");
-    expect(calls[0]?.url.searchParams.get("limit")).toBe("1");
-    expect(calls[0]?.url.searchParams.has("includeDetail")).toBe(false);
+    expect(calls[0]?.url.searchParams.has("repo")).toBe(false);
   });
 
   it("patchSystemCron PATCHes JSON and returns the body", async () => {
