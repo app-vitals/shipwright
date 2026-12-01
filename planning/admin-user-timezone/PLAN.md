@@ -55,3 +55,34 @@ Rename of an exported service/type and a table: add (1.1 keeps aliases) -> migra
 - ACM-5.1 only as a prerequisite: defaulted — ACM-5.2 drops `Task.owner`, which does not touch this table.
 - Release-gate task lives in shipwright: defaulted — `scripts/check-platform-pin.sh` is a shipwright script.
 - Rename kept atomic rather than zero-blip expand/contract on the table: Dan approved 2026-11-29.
+
+## Pass 2 — 2026-12-01 — unblock admin-user-timezone-1.1
+
+1.1 blocked itself (`requirements_not_met`) on two prerequisites pass 1 missed.
+
+### Findings
+- **Shipwright migration guard.** `app-vitals/agent`'s required `shipwright consumer compat` check runs shipwright `main`'s `admin/src/platform-migrations.unit.test.ts`. A table rename is non-additive, so it fails until the migration name is in `REVIEWED_REMOVALS`. The set is name-only, so the entry can land before the migration exists.
+- **Prisma model name.** Shipwright tests call `prisma.userNotificationPrefs` directly, so in 1.1 the model stays `UserNotificationPrefs` with `@@map("UserPrefs")`. The model rename moves to 4.1, after 3.1 stops using the client directly.
+- **Red agent `main`.** #369 deleted `member-id-stamp.ts` but left its unit test (added by #382), so agent `main` was red and ACM-5.1 went to "Post-merge CI failed". Fixed by app-vitals/agent#391; no task needed.
+
+### Tasks
+| Task | Repo | Depends on | Blocks | HITL |
+|------|------|-----------|--------|------|
+| admin-user-timezone-5.1 | app-vitals/shipwright | — | 1.1 | |
+
+```
+[START]
+  └─ 5.1 allow the UserPrefs rename in the migration guard (no deps)
+        └─ 1.1 rename + timezone column + aliases (needs 5.1, ACM-5.1 once unblocked)
+```
+
+### Changes to pass 1 tasks (applied with PATCH, not re-planned)
+- 1.1: dependencies add 5.1; acceptance criteria keep the model name with `@@map("UserPrefs")`.
+- 4.1: also renames the Prisma model to `UserPrefs` and updates the client accessor.
+
+### Breaking Change Safety
+5.1 only adds a name to an allow-list in a test: safe to deploy standalone: yes. It must be merged before 1.1's PR checks run.
+
+### Decision Log
+- ACM-5.1 kept as 1.1's dependency, to be unblocked once #391's CI is green: defaulted — its PR merged and its block was only the red CI.
+- Fix for the stale test not queued: #391 already merged it.
