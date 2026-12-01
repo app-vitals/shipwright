@@ -106,6 +106,30 @@ describe("GET /admin/settings/system-crons", () => {
     expect(html).toContain(">Settings</a>");
   });
 
+  it("renders each card as a closed <details> with the toggle form inside the summary", async () => {
+    const app = createCodingTestApp({
+      ...makeCodingMockDeps(),
+      ...makeStore([makeCron(), makeCron({ id: "docs-sweep", name: "Docs" })]),
+    });
+    const html = await (
+      await app.request(PATH, { headers: { Cookie: await adminCookie() } })
+    ).text();
+    const cards = html.match(
+      /<details class="card" data-system-cron="[^"]+"[^>]*>/g,
+    );
+    expect(cards).toHaveLength(2);
+    for (const tag of cards ?? []) expect(tag).not.toMatch(/\bopen\b/);
+    const start = html.indexOf('data-system-cron="dep-audit"');
+    const summaryEnd = html.indexOf("</summary>", start);
+    const summary = html.slice(start, summaryEnd);
+    expect(summary).toContain("Dependency audit");
+    expect(summary).toContain("Enabled");
+    expect(summary).toContain(`${PATH}/dep-audit/disable`);
+    const body = html.slice(summaryEnd, html.indexOf("</details>", start));
+    expect(body).toContain("Title template");
+    expect(body).not.toContain(`${PATH}/dep-audit/disable`);
+  });
+
   it("shows the banner linking to GitHub enterprise settings when the lookup App is missing", async () => {
     const app = createCodingTestApp({
       ...makeCodingMockDeps(),
@@ -456,6 +480,9 @@ describe("Repo selection (CRS-1.3)", () => {
     const html = await res.text();
     expect(html).toContain("Select at least one repository");
     expect(html).toContain('value="selected" checked');
+    expect(html).toMatch(
+      /<details class="card" data-system-cron="dep-audit" open>/,
+    );
     expect(store.calls).toEqual([]);
   });
 
