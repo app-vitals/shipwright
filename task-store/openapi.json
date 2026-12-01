@@ -5310,9 +5310,10 @@
             "items": {
               "type": "string"
             },
+            "description": "Dependency task ids. An entry is `ID` (satisfied by any closed status) or `ID@released` / `ID@deployed` (satisfied only at exactly that status, or done/cancelled; no ordering between deployed and released).",
             "example": [
               "task-1",
-              "task-2"
+              "task-2@released"
             ]
           },
           "pr": {
@@ -5776,6 +5777,7 @@
             "items": {
               "type": "string"
             },
+            "description": "Dependency task ids. An entry is `ID` (satisfied by any closed status) or `ID@released` / `ID@deployed` (satisfied only at exactly that status, or done/cancelled; no ordering between deployed and released).",
             "example": []
           },
           "acceptanceCriteria": {

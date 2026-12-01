@@ -661,3 +661,55 @@ describeOrSkip(
     });
   },
 );
+
+describeOrSkip(
+  "TaskService dependency id lookups resolve flagged edges (integration)",
+  () => {
+    let prisma: PrismaClient;
+    let service: TaskService;
+
+    beforeEach(async () => {
+      prisma = makePrisma();
+      service = new TaskService(prisma);
+      await prisma.taskEvent.deleteMany();
+      await prisma.task.deleteMany();
+    });
+
+    afterEach(async () => {
+      await prisma.$disconnect();
+    });
+
+    it("get() resolves ID@released against the bare dependency id", async () => {
+      await service.create({ id: "FD-B", title: "dep", status: "merged" });
+      await service.create({
+        id: "FD-A",
+        title: "a",
+        status: "pending",
+        dependencies: ["FD-B@released"],
+      });
+      const blocked = await service.get("FD-A");
+      expect(blocked?.blockedBy).toEqual([
+        { type: "dependency", id: "FD-B", status: "merged" },
+      ]);
+
+      await service.update("FD-B", { status: "released" });
+      const cleared = await service.get("FD-A");
+      expect(cleared?.blockedBy).toEqual([]);
+    });
+
+    it("list(state=blocked) resolves flagged dependency entries", async () => {
+      await service.create({ id: "FD-D", title: "dep", status: "pr_open" });
+      await service.create({
+        id: "FD-C",
+        title: "c",
+        status: "pending",
+        dependencies: ["FD-D@deployed"],
+      });
+      const blocked = await service.listBlocked();
+      const c = blocked.find((t) => t.id === "FD-C");
+      expect(c?.blockedBy).toEqual([
+        { type: "dependency", id: "FD-D", status: "pr_open" },
+      ]);
+    });
+  },
+);

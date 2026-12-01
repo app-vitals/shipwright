@@ -533,3 +533,67 @@ describe("resolveReadyTasks", () => {
     });
   });
 });
+
+// ─── Per-edge @released / @deployed gates ────────────────────────────────────
+
+describe("resolveReadyTasks flagged dependency edges", () => {
+  const ready = async (
+    entry: string,
+    depStatus: string,
+    opts: {
+      sameBranch?: boolean;
+      pr?: number | null;
+      merged?: boolean;
+    } = {},
+  ) => {
+    const branch = opts.sameBranch ? "feat/x" : "feat/other";
+    const task = makeTask({ id: "A", branch: "feat/x", dependencies: [entry] });
+    const dep = makeTask({
+      id: "B",
+      status: depStatus,
+      branch,
+      pr: opts.pr ?? null,
+    });
+    const res = await resolveReadyTasks(
+      [task, dep],
+      async () => opts.merged ?? false,
+      fixedNow,
+    );
+    return res.some((t) => t.id === "A");
+  };
+
+  it("B@released is not ready at merged/deployed/pr_open, ready at released/done/cancelled", async () => {
+    for (const s of ["merged", "deployed", "pr_open", "approved", "pending"])
+      expect(await ready("B@released", s)).toBe(false);
+    for (const s of ["released", "done", "cancelled"])
+      expect(await ready("B@released", s)).toBe(true);
+  });
+
+  it("B@deployed is not ready at merged/released/pr_open, ready at deployed/done/cancelled", async () => {
+    for (const s of ["merged", "released", "pr_open"])
+      expect(await ready("B@deployed", s)).toBe(false);
+    for (const s of ["deployed", "done", "cancelled"])
+      expect(await ready("B@deployed", s)).toBe(true);
+  });
+
+  it("flagged edge bypasses same-branch bundling", async () => {
+    expect(await ready("B@released", "pr_open", { sameBranch: true })).toBe(
+      false,
+    );
+    expect(await ready("B", "pr_open", { sameBranch: true })).toBe(true);
+  });
+
+  it("flagged edge bypasses cross-branch pr_open merged check", async () => {
+    expect(await ready("B@released", "pr_open", { pr: 7, merged: true })).toBe(
+      false,
+    );
+    expect(await ready("B", "pr_open", { pr: 7, merged: true })).toBe(true);
+  });
+
+  it("unknown flagged id is not ready", async () => {
+    const task = makeTask({ id: "A", dependencies: ["GHOST@deployed"] });
+    expect(
+      await resolveReadyTasks([task], isPrMergedAlwaysFalse, fixedNow),
+    ).toEqual([]);
+  });
+});

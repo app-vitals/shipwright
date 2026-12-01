@@ -32,6 +32,7 @@
 import type { Clock } from "./clock.ts";
 import { SystemClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
+import { dependencyIds } from "./dependency.ts";
 import type { PlanDocumentView } from "./document-derived.ts";
 import { withDerivedFields } from "./document-derived.ts";
 import { ConflictError, ForbiddenError, NotFoundError } from "./errors.ts";
@@ -342,7 +343,7 @@ async function fetchExternalDependencies(
   const own = new Set(tasks.map((t) => sessionKey(t.accountId, t.id)));
   const wanted = new Map<string, Set<string>>();
   for (const task of tasks) {
-    for (const depId of task.dependencies ?? []) {
+    for (const depId of dependencyIds(task.dependencies)) {
       if (own.has(sessionKey(task.accountId, depId))) continue;
       const ids = wanted.get(task.accountId);
       if (ids) ids.add(depId);
@@ -377,7 +378,7 @@ function resolveExternalTasks(
   const own = new Set(sessionTasks.map((t) => t.id));
   const external = new Map<string, Task>();
   for (const task of sessionTasks) {
-    for (const depId of task.dependencies ?? []) {
+    for (const depId of dependencyIds(task.dependencies)) {
       if (own.has(depId)) continue;
       const dep = knownById.get(sessionKey(task.accountId, depId));
       if (dep) external.set(dep.id, dep);

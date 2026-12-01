@@ -30,7 +30,9 @@
  */
 
 import type { BlockedByEntry as AdminBlockedByEntry } from "@shipwright/admin/coding/admin-ui-work-item-pages";
+import type { ParsedDependency as AdminParsedDependency } from "@shipwright/admin/coding/parse-dependency";
 import type { BlockedByEntry as RealBlockedByEntry } from "./blocked-by.ts";
+import type { ParsedDependency as RealParsedDependency } from "./dependency.ts";
 
 // Every `type` discriminant present in task-store's real union.
 type RealType = RealBlockedByEntry["type"];
@@ -82,3 +84,20 @@ void _assertDependencyAssignable;
 type _AssertBlockedAssignable = AssertVariantAssignable<"blocked">;
 const _assertBlockedAssignable: _AssertBlockedAssignable = true;
 void _assertBlockedAssignable;
+
+/**
+ * `dependencies` entries may be flagged (`ID@released|deployed`); admin mirrors
+ * parseDependency() in admin/src/coding/parse-dependency.ts. The parsed shapes
+ * (including the gate union) must stay mutually assignable so a new gate added
+ * on one side fails to compile until the other side follows. Runtime behavior
+ * parity is covered by parse-dependency-parity.unit.test.ts.
+ */
+type _AssertParsedDependencyParity = [RealParsedDependency] extends [
+  AdminParsedDependency,
+]
+  ? [AdminParsedDependency] extends [RealParsedDependency]
+    ? true
+    : ["admin ParsedDependency is wider than task-store's"]
+  : ["task-store ParsedDependency is not assignable to admin's"];
+const _assertParsedDependencyParity: _AssertParsedDependencyParity = true;
+void _assertParsedDependencyParity;

@@ -28,6 +28,7 @@ import {
   renderCursorPager,
 } from "./cursor-paging.ts";
 import { ownerCellText, UNKNOWN_OWNER } from "./owner-display.ts";
+import { parseDependency } from "./parse-dependency.ts";
 import {
   type OwnerView,
   ownerViewParam,
@@ -1230,20 +1231,20 @@ export function renderTaskDetailPage(
     </tr>`;
   }
 
-  function listField(
-    label: string,
-    items: string[] | undefined,
-    linkItem = false,
-  ): string {
-    if (!items || items.length === 0) return "";
-    const listItems = items
-      .map(
-        (i) =>
-          `<li style="font-size:13px;margin-bottom:4px">${linkItem ? taskLink(i) : escapeHtml(i)}</li>`,
-      )
+  // Dependency entries may be flagged (`ID@released|deployed`): link the bare
+  // id and show the gate as a suffix.
+  function dependencyListField(entries: string[]): string {
+    const listItems = entries
+      .map((entry) => {
+        const { id, gate } = parseDependency(entry);
+        const gateHtml = gate
+          ? ` <span style="font-size:11px;color:var(--vos-text-muted, #6b7280)">@${escapeHtml(gate)}</span>`
+          : "";
+        return `<li style="font-size:13px;margin-bottom:4px">${taskLink(id)}${gateHtml}</li>`;
+      })
       .join("");
     return `<tr>
-      <td style="width:170px;padding:8px 12px;color:var(--vos-text-muted, #6b7280);font-size:12px;font-weight:500;vertical-align:top">${escapeHtml(label)}</td>
+      <td style="width:170px;padding:8px 12px;color:var(--vos-text-muted, #6b7280);font-size:12px;font-weight:500;vertical-align:top">Dependencies</td>
       <td style="padding:8px 12px"><ul style="margin:0;padding-left:16px">${listItems}</ul></td>
     </tr>`;
   }
@@ -1438,7 +1439,7 @@ export function renderTaskDetailPage(
 
   const depsSection =
     task.dependencies && task.dependencies.length > 0
-      ? listField("Dependencies", task.dependencies, true)
+      ? dependencyListField(task.dependencies)
       : "";
 
   return renderAdminPage({
@@ -2014,7 +2015,10 @@ export function computeDependencyNodes(tasks: TaskItem[]): DependencyNode[] {
     title: t.title,
     status: t.status,
     branch: t.branch ?? null,
-    dependsOn: t.dependencies ?? [],
+    // Bare ids (gate flags stripped): the graph layout/edges index by task id.
+    dependsOn: [
+      ...new Set((t.dependencies ?? []).map((e) => parseDependency(e).id)),
+    ],
   }));
   nodes.sort((a, b) => a.id.localeCompare(b.id));
   return nodes;

@@ -255,3 +255,66 @@ describe("computeBlockedBy", () => {
     ]);
   });
 });
+
+// ─── Per-edge @released / @deployed gates ────────────────────────────────────
+
+describe("computeBlockedBy flagged dependency edges", () => {
+  const dep = (status: string, extra: Partial<ReadyTaskLike> = {}) =>
+    makeTask({ id: "B", status, ...extra });
+  const blockedFor = (entry: string, depStatus: string) =>
+    computeBlockedBy(makeTask({ id: "A", dependencies: [entry] }), [
+      dep(depStatus),
+    ]);
+
+  it("B@released blocks at merged/deployed/pr_open and reports the bare id", () => {
+    for (const s of ["pending", "pr_open", "merged", "deployed"]) {
+      expect(blockedFor("B@released", s)).toEqual([
+        { type: "dependency", id: "B", status: s },
+      ]);
+    }
+  });
+
+  it("B@released clears at released, done, cancelled", () => {
+    for (const s of ["released", "done", "cancelled"]) {
+      expect(blockedFor("B@released", s)).toEqual([]);
+    }
+  });
+
+  it("B@deployed blocks at merged/released/pr_open and clears at deployed/done/cancelled", () => {
+    for (const s of ["pr_open", "merged", "released"]) {
+      expect(blockedFor("B@deployed", s)).toEqual([
+        { type: "dependency", id: "B", status: s },
+      ]);
+    }
+    for (const s of ["deployed", "done", "cancelled"]) {
+      expect(blockedFor("B@deployed", s)).toEqual([]);
+    }
+  });
+
+  it("flagged edge ignores same-branch bundling", () => {
+    const a = makeTask({
+      id: "A",
+      branch: "feat/x",
+      dependencies: ["B@released"],
+    });
+    const b = dep("pr_open", { branch: "feat/x" });
+    expect(computeBlockedBy(a, [b])).toEqual([
+      { type: "dependency", id: "B", status: "pr_open" },
+    ]);
+  });
+
+  it("unflagged edge behaves as before (merged satisfies, same-branch pr_open bundles)", () => {
+    expect(blockedFor("B", "merged")).toEqual([]);
+    const a = makeTask({ id: "A", branch: "feat/x", dependencies: ["B"] });
+    expect(computeBlockedBy(a, [dep("pr_open", { branch: "feat/x" })])).toEqual(
+      [],
+    );
+  });
+
+  it("unknown flagged id reports bare id with status unknown", () => {
+    const a = makeTask({ id: "A", dependencies: ["GHOST@deployed"] });
+    expect(computeBlockedBy(a, [])).toEqual([
+      { type: "dependency", id: "GHOST", status: "unknown" },
+    ]);
+  });
+});

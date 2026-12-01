@@ -12,7 +12,11 @@
  * carry an hitl entry and/or unsatisfied dependency entries — the blocked gate
  * does not suppress the dependency gate.
  *
- * Dependency-satisfied rules (mirrors ready.ts):
+ * Dependency entries may carry a per-edge gate (`ID@released|deployed`, see
+ * dependency.ts): such an edge is satisfied only at exactly that status or
+ * done/cancelled, bypassing rules 1-2 below.
+ *
+ * Dependency-satisfied rules for unflagged entries (mirrors ready.ts):
  *   1. dep.status ∈ CLOSED_STATUSES (merged, done, deployed, released,
  *      cancelled) → satisfied
  *   2. same-branch dep with status ∈ { pr_open, approved } → satisfied (bundled)
@@ -21,6 +25,7 @@
  *      cross-branch pr_open as satisfied)
  */
 
+import { isFlaggedEdgeSatisfied, parseDependency } from "./dependency.ts";
 import type { ReadyTaskLike } from "./ready.ts";
 import { CLOSED_STATUSES } from "./statuses.ts";
 
@@ -79,12 +84,23 @@ export function computeBlockedBy(
   if (task.dependencies && task.dependencies.length > 0) {
     const byId = new Map(allTasks.map((t) => [t.id, t]));
 
-    for (const depId of task.dependencies) {
+    for (const entry of task.dependencies) {
+      const { id: depId, gate } = parseDependency(entry);
       const dep = byId.get(depId);
 
       if (!dep) {
         // Dependency is not in the task list — treat as unknown/blocking.
         blocks.push({ type: "dependency", id: depId, status: "unknown" });
+        continue;
+      }
+
+      // 0. Flagged edge (`ID@released|deployed`): exact status (or
+      // done/cancelled) only — bypasses the CLOSED_STATUSES and same-branch
+      // bundling rules below.
+      if (gate) {
+        if (!isFlaggedEdgeSatisfied(gate, dep.status)) {
+          blocks.push({ type: "dependency", id: depId, status: dep.status });
+        }
         continue;
       }
 
