@@ -109,7 +109,7 @@ export interface CheckMergeDeps {
   fetchCiRuns: (org: string, repo: string, headSha: string) => Promise<CiRun[]>;
   // Bundle completeness gate: returns false if any bundle-mate task on the branch
   // is still pending/in_progress/blocked. PR is skipped when it returns false.
-  isBundleComplete?: (branch: string) => Promise<boolean>;
+  isBundleComplete?: (branch: string, repo: string) => Promise<boolean>;
   // Task-store PR record lookup, used both to gate qualification (a record
   // with claimedBy set means another agent currently holds the claim on this
   // PR — see the explicit claimedBy check below, mirroring check-review.ts)
@@ -212,7 +212,7 @@ export async function getMergeCandidates(
 
       if (deps.isBundleComplete) {
         const bundleComplete = await deps
-          .isBundleComplete(pr.headRefName)
+          .isBundleComplete(pr.headRefName, pr.repo)
           .catch(() => true);
         if (!bundleComplete) continue;
       }

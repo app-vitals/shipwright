@@ -1198,7 +1198,7 @@ const INCOMPLETE_BUNDLE_STATUSES: ReadonlySet<TaskStatus> = new Set([
 ]);
 
 /**
- * Build a `(branch: string) => Promise<boolean>` query function against the
+ * Build a `(branch: string, repo: string) => Promise<boolean>` query function against the
  * task-store `/tasks` endpoint's `?branch=` filter, mirroring the former deploy.md's Step
  * 2b bundle-completeness bash logic exactly: a branch is "complete" iff none
  * of its tasks are `pending`, `in_progress`, or `blocked` (a branch with zero
@@ -1216,19 +1216,19 @@ const INCOMPLETE_BUNDLE_STATUSES: ReadonlySet<TaskStatus> = new Set([
  */
 export function createBundleCompleteQuery(opts?: {
   fetchFn?: FetchFn;
-}): (branch: string) => Promise<boolean> {
+}): (branch: string, repo: string) => Promise<boolean> {
   const taskStoreUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "").trim();
   const taskStoreToken = (process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();
   const doFetch: FetchFn = opts?.fetchFn ?? fetch;
 
-  return async (branch: string): Promise<boolean> => {
+  return async (branch: string, repo: string): Promise<boolean> => {
     if (!taskStoreUrl || !taskStoreToken) {
       throw new Error(
         "SHIPWRIGHT_TASK_STORE_URL/SHIPWRIGHT_TASK_STORE_TOKEN not configured",
       );
     }
     const baseUrl = taskStoreUrl.replace(/\/$/, "");
-    const params = new URLSearchParams({ branch });
+    const params = new URLSearchParams({ branch, repo });
     const res = await doFetch(`${baseUrl}/tasks?${params}`, {
       headers: {
         Authorization: `Bearer ${taskStoreToken}`,

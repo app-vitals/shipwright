@@ -123,7 +123,10 @@ describe("merge.md — Step 1: Resolve Target PR (own-PRs-only + bundle gate)", 
     expect(match).not.toBeNull();
     const section = match?.[0] ?? "";
     expect(section).toContain("[silent]");
-    expect(section).toContain("[skip-reason:merge:bundle-incomplete:{HEAD_BRANCH}]");
+    expect(section).toContain(
+      "[skip-reason:merge:bundle-incomplete:{HEAD_BRANCH}]",
+    );
+    expect(section).toContain("tasks?branch=$HEAD_BRANCH&repo={org}/{repo}");
     expect(section).toContain("pending");
     expect(section).toContain("in_progress");
     expect(section).toContain("blocked");
@@ -146,7 +149,11 @@ describe("merge.md — Step 2: Pre-flight Checks", () => {
     expect(section).toContain("allow_self_review");
     expect(section).not.toContain("agent-policy.md");
     expect(section).toContain('startsWith("APPROVE")');
-    expect(section).toContain("Verdict: APPROVE".toLowerCase() === "verdict: approve" ? "verdict" : "verdict");
+    expect(section).toContain(
+      "Verdict: APPROVE".toLowerCase() === "verdict: approve"
+        ? "verdict"
+        : "verdict",
+    );
   });
 
   it("strips leading bold markdown markers before comparing the self-review body", () => {
@@ -354,9 +361,7 @@ describe("merge.md — Step 3: Merge (claim, squash-merge, task-store update)", 
     const lower = section.toLowerCase();
     expect(lower).toContain("bypass_actors");
     expect(lower).toContain("defer");
-    expect(section).not.toContain(
-      "bypasses branch protection (including",
-    );
+    expect(section).not.toContain("bypasses branch protection (including");
   });
 
   it("Step 3b captures MERGE_OUTPUT and MERGE_EXIT explicitly and detects a branch-protection block", () => {
@@ -415,7 +420,9 @@ describe("merge.md — out of scope: no deploy/canary/promote pipeline logic", (
 
 describe("merge.md — Step 4: post-merge CI watch", () => {
   function extractWatch(md: string): string {
-    const match = md.match(/## Step 4: Post-Merge CI Watch[\s\S]*?(?=\n## Step 5)/);
+    const match = md.match(
+      /## Step 4: Post-Merge CI Watch[\s\S]*?(?=\n## Step 5)/,
+    );
     expect(match).not.toBeNull();
     return match?.[0] ?? "";
   }
@@ -449,7 +456,9 @@ describe("merge.md — Step 4: post-merge CI watch", () => {
   it("guards the failure-path task block with the merge-only condition", () => {
     const section = extractWatch(content);
     expect(content).toContain("MERGE_ONLY=true");
-    expect(section).toContain('[ "$MERGE_ONLY" != "true" ] && [ -n "$TASK_IDS" ]');
+    expect(section).toContain(
+      '[ "$MERGE_ONLY" != "true" ] && [ -n "$TASK_IDS" ]',
+    );
   });
 
   it("flags the PR record blocked:true with blockedReason when no task is linked", () => {
@@ -471,7 +480,10 @@ describe("merge.md — Step 4: post-merge CI watch", () => {
 describe("merge.md — Step 4 infra-flake rerun-once (BKH-1.2)", () => {
   let section = "";
   beforeAll(() => {
-    section = content.match(/## Step 4: Post-Merge CI Watch[\s\S]*?(?=\n## Step 5)/)?.[0] ?? "";
+    section =
+      content.match(
+        /## Step 4: Post-Merge CI Watch[\s\S]*?(?=\n## Step 5)/,
+      )?.[0] ?? "";
   });
 
   it("classifies the failed run with classify-ci-failure.ts before blocking", () => {
@@ -489,13 +501,17 @@ describe("merge.md — Step 4 infra-flake rerun-once (BKH-1.2)", () => {
   });
 
   it("uses the exhausted-infra reason and distinguishes scan-never-ran from ran-and-failed", () => {
-    expect(section).toContain("Post-merge CI failed (infra, rerun exhausted) — run ID: {id}");
+    expect(section).toContain(
+      "Post-merge CI failed (infra, rerun exhausted) — run ID: {id}",
+    );
     expect(section).toMatch(/scan never ran/i);
     expect(section).toMatch(/scan ran and failed/i);
   });
 
   it("keeps the exact real-failure reason and applies the rerun to both branches", () => {
-    expect(section).toContain('BLOCK_REASON="Post-merge CI failed — run ID: {id}"');
+    expect(section).toContain(
+      'BLOCK_REASON="Post-merge CI failed — run ID: {id}"',
+    );
     expect(section).toContain('\\"blockedReason\\": \\"$BLOCK_REASON\\"');
     expect(section).toContain("/tasks/$tid");
     expect(section).toContain("/prs/$PR_RECORD_ID");
@@ -506,9 +522,9 @@ describe("merge.md — Step 4 infra-flake rerun-once (BKH-1.2)", () => {
   it("exhausted reason still matches unblock.md's 'Post-merge CI failed' pattern", () => {
     const unblock = readFileSync(join(import.meta.dir, "unblock.md"), "utf-8");
     expect(unblock).toContain("Post-merge CI failed");
-    expect("Post-merge CI failed (infra, rerun exhausted) — run ID: 1").toContain(
-      "Post-merge CI failed",
-    );
+    expect(
+      "Post-merge CI failed (infra, rerun exhausted) — run ID: 1",
+    ).toContain("Post-merge CI failed");
     expect(section).toContain("Post-merge CI failed (infra, rerun exhausted)");
   });
 });
@@ -527,7 +543,8 @@ describe("merge.md — out of scope: no revert PR, no deployed writes", () => {
 });
 
 describe("merge.md — Step 5: capped final summary (CSM-2.7)", () => {
-  const section = () => content.match(/## Step 5: Print Handoff[\s\S]*$/)?.[0] ?? "";
+  const section = () =>
+    content.match(/## Step 5: Print Handoff[\s\S]*$/)?.[0] ?? "";
 
   it("caps the final response at 3-5 lines with a link", () => {
     expect(section()).toContain("3-5 lines");

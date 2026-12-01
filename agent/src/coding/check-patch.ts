@@ -314,7 +314,7 @@ export interface CheckPatchDeps {
    * Bundle completeness gate: returns false if any bundle-mate task on the branch
    * is still pending/in_progress/blocked. PR is skipped when it returns false.
    */
-  isBundleComplete?: (branch: string) => Promise<boolean>;
+  isBundleComplete?: (branch: string, repo: string) => Promise<boolean>;
 }
 
 // ─── CI status (dedup stale reruns — CPC-1.1, PCC-1.1) ────────────────────────
@@ -698,7 +698,7 @@ export async function getPatchCandidates(
 
     if (deps.isBundleComplete) {
       const bundleComplete = await deps
-        .isBundleComplete(pr.headRefName)
+        .isBundleComplete(pr.headRefName, pr.repo)
         .catch(() => true);
       if (!bundleComplete) continue;
     }

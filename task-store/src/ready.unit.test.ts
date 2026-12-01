@@ -329,6 +329,48 @@ describe("resolveReadyTasks", () => {
   });
 
   describe("same-branch exclusivity", () => {
+    it("does not exclude a pending task for a fresh in_progress sibling on the same branch in a different repo", async () => {
+      const sibling = makeTask({
+        id: "sibling",
+        status: "in_progress",
+        repo: "org/other",
+        branch: "feat/shared",
+        heartbeatAt: new Date(FIXED_NOW.getTime() - 1_000).toISOString(),
+      });
+      const task = makeTask({
+        id: "t1",
+        repo: "org/mine",
+        branch: "feat/shared",
+      });
+      const result = await resolveReadyTasks(
+        [task, sibling],
+        isPrMergedShouldNotBeCalled,
+        fixedNow,
+      );
+      expect(result.map((t) => t.id)).toEqual(["t1"]);
+    });
+
+    it("still excludes a pending task for a fresh in_progress sibling on the same branch in the same repo", async () => {
+      const sibling = makeTask({
+        id: "sibling",
+        status: "in_progress",
+        repo: "org/mine",
+        branch: "feat/shared",
+        heartbeatAt: new Date(FIXED_NOW.getTime() - 1_000).toISOString(),
+      });
+      const task = makeTask({
+        id: "t1",
+        repo: "org/mine",
+        branch: "feat/shared",
+      });
+      const result = await resolveReadyTasks(
+        [task, sibling],
+        isPrMergedShouldNotBeCalled,
+        fixedNow,
+      );
+      expect(result).toEqual([]);
+    });
+
     it("excludes a pending task when a fresh in_progress sibling shares its branch (heartbeatAt)", async () => {
       const sibling = makeTask({
         id: "sibling",

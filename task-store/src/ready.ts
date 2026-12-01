@@ -43,6 +43,7 @@ export interface ReadyTaskLike {
   id: string;
   status: string;
   branch?: string | null;
+  repo?: string | null;
   dependencies?: string[];
   pr?: number | null;
   hitl?: boolean | null;
@@ -100,6 +101,7 @@ export async function resolveReadyTasks<T extends ReadyTaskLike>(
         (other) =>
           other.id !== task.id &&
           other.branch === task.branch &&
+          other.repo === task.repo &&
           other.status === "in_progress" &&
           hasFreshClaim(other, nowMs),
       );
@@ -123,6 +125,7 @@ export async function resolveReadyTasks<T extends ReadyTaskLike>(
       if (
         dep.branch &&
         dep.branch === task.branch &&
+        dep.repo === task.repo &&
         (dep.status === "pr_open" || dep.status === "approved")
       ) {
         continue;

@@ -119,7 +119,7 @@ Logs, prompt and upsert body: [lane-ci.md](../references/patch/lane-ci.md); guar
   `TASK_BLOCKED` = ANY task with `hitl == true` OR `status == "blocked"`; `PR_TASK_ID` = first match (reused by 6d). Either true →
   release, print `⏸ PR #{pr} already has an unresolved HITL escalation — skipping CI-fix dispatch.`, end the lane.
   **Proof:** both GETs run; that `⏸` line, or print `6b.6 escalation check: none`.
-- **6b.7** Bundle gate (PH-1.1): `GET /tasks?branch={branch}`; any task `pending`/`in_progress`/`blocked` → release, print the
+- **6b.7** Bundle gate (PH-1.1): `GET /tasks?branch={branch}&repo={org}/{repo}`; any task `pending`/`in_progress`/`blocked` → release, print the
   `⏸ Bundle gate:` list, and stop the whole command with `[silent]` and `[skip-reason:patch:deferred:bundle-incomplete:{branch}]`.
   **Proof:** the branch query runs; the skip-reason marker, or the bundle is complete.
 - **6b.8** Rerun-first (PCC-1.1), only when `CI_HAS_CANCELLED=true` and `CI_HAS_FAILING` is not true: `gh run rerun "$CANCELLED_RUN_ID"`,
