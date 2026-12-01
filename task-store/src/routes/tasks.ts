@@ -20,7 +20,9 @@
  *     a 404, never a 403, so its existence isn't revealed.
  *   - ready/blocked dependency resolution runs within one account's graph.
  *   - creates stamp accountId from the caller (agent → its account; admin →
- *     `?accountId=` or DEFAULT_ACCOUNT_ID), ignoring any body value.
+ *     `?accountId=`, else the account lookup by the tasks' repos — see
+ *     resolveCreateAccountId; unclear is a 422, a failed lookup a 503),
+ *     ignoring any body value.
  *   - Task.id is still a GLOBAL primary key (Phase 1 limitation): an agent
  *     token's id collision gets a generic 409 "task id unavailable" that is
  *     identical whether the id is taken in its own account or another.
@@ -70,13 +72,16 @@
 import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import { resolveAccountScope } from "../account-scope.ts";
+import type { AccountLookup } from "../account-lookup.ts";
+import {
+  resolveAccountScope,
+  resolveCreateAccountId,
+} from "../account-scope.ts";
 import {
   adminReposNarrowing,
   NO_ACCESS_ACCOUNT_ID,
   type TaskStoreAuthEnv,
 } from "../auth.ts";
-import { DEFAULT_ACCOUNT_ID } from "../default-account.ts";
 import {
   BadRequestError,
   ConflictError,
@@ -86,6 +91,7 @@ import {
 import type { Prisma, TaskKind } from "../index.ts";
 import { rejectUnknownQuery } from "../lib/reject-unknown-query.ts";
 import {
+  ACCOUNT_CHOICE_RESPONSES,
   BulkInsertBodySchema,
   BulkInsertResponseSchema,
   ClaimBodySchema,
@@ -104,6 +110,7 @@ import {
   TaskSchema,
   UnblockBodySchema,
   UpdateTaskBodySchema,
+  WriteAccountQuerySchema,
 } from "../openapi-schemas.ts";
 import {
   isOriginKind,
@@ -371,13 +378,13 @@ function validateRepo(repo: unknown, repos: string[] | null): void {
 /**
  * Per-item validation shared by POST /tasks/bulk and POST
  * /sessions/{slug}/plan (PWE-3.1): status/repo presence and format, field
- * types, pr normalization, and the accountId stamp. Mutates each task in
- * place. `repos` is the agent's scope (null = admin, unrestricted).
+ * types and pr normalization. Mutates each task in place. `repos` is the
+ * agent's scope (null = admin, unrestricted). The accountId is stamped
+ * separately (stampAccountId) once the valid batch's account is resolved.
  */
 export function validateBulkTasks(
   tasks: Record<string, unknown>[],
   repos: string[] | null,
-  accountId: string,
 ): void {
   for (const task of tasks) {
     stripRemovedFields(task);
@@ -395,16 +402,17 @@ export function validateBulkTasks(
     validateRepo(task.repo, repos);
     normalizePrField(task);
     assertTaskFieldTypes(task);
-    task.accountId = accountId;
   }
 }
 
-/**
- * The accountId a create should stamp (SSP-6.5). Agent tokens always get
- * their resolved account; an agent whose scope resolution failed
- * (NO_ACCESS_ACCOUNT_ID) can't create at all. Admin tokens use `?accountId=`
- * or fall back to DEFAULT_ACCOUNT_ID — never a body-supplied value.
- */
+/** Stamp the resolved account on every task of a validated batch. */
+export function stampAccountId(
+  tasks: Record<string, unknown>[],
+  accountId: string,
+): void {
+  for (const task of tasks) task.accountId = accountId;
+}
+
 /** ACM-7.6: post-filter an unpaginated task list to an admin `?repos=` set. */
 function narrowToRepos<T extends { repo: string | null }>(
   tasks: T[],
@@ -414,12 +422,22 @@ function narrowToRepos<T extends { repo: string | null }>(
   return tasks.filter((t) => t.repo !== null && repos.includes(t.repo));
 }
 
-export function accountIdForCreate(c: Context<TaskStoreAuthEnv>): string {
-  const callerAccountId = c.get("accountId");
-  if (callerAccountId === NO_ACCESS_ACCOUNT_ID) {
+/**
+ * The accountId a create should stamp (SSP-6.5, multi-account-3.2). Agent
+ * tokens always get their resolved account; an agent whose scope resolution
+ * failed (NO_ACCESS_ACCOUNT_ID) can't create at all. Admin tokens use
+ * `?accountId=`, else the account lookup by the work's repos
+ * (resolveCreateAccountId) — never a body-supplied value.
+ */
+export async function accountIdForCreate(
+  c: Context<TaskStoreAuthEnv>,
+  repos: readonly unknown[],
+  accountLookup: AccountLookup | undefined,
+): Promise<string> {
+  if (c.get("accountId") === NO_ACCESS_ACCOUNT_ID) {
     throw new ForbiddenError("account scope unavailable — cannot create tasks");
   }
-  return callerAccountId ?? (c.req.query("accountId") || DEFAULT_ACCOUNT_ID);
+  return resolveCreateAccountId(c, repos, accountLookup);
 }
 
 /** Generic id-collision message for account-scoped callers (SSP-6.5). */
@@ -507,13 +525,15 @@ const createTaskRoute = createRoute({
   tags: ["tasks"],
   summary: "Create a task",
   description:
-    'Creates a single task. `title`, `status`, and `repo` are required — the `repo` key must be present, though `null` is a valid value for tasks not scoped to a specific repository. Agent tokens leave `assignee` as supplied by the caller, defaulting to `null` (unassigned/pool task) when omitted. `accountId` is stamped from the caller, never the body: agent tokens get their own account, admin tokens get `?accountId=` or `default`. A task may be created blocked (`status: "blocked"` plus `blockedReason`) in one call so it is never briefly ready: the server stamps `blockedAt` when none is supplied (a supplied value wins), and `POST /tasks/{id}/unblock` clears both. Returns `201` with the created task, or `409` when the `id` already exists. Task ids are globally unique across accounts, so for agent tokens the `409` body is always the generic `task id unavailable` — identical whether the id is taken in the caller\'s account or another.',
+    "Creates a single task. `title`, `status`, and `repo` are required — the `repo` key must be present, though `null` is a valid value for tasks not scoped to a specific repository. Agent tokens leave `assignee` as supplied by the caller, defaulting to `null` (unassigned/pool task) when omitted. `accountId` is stamped from the caller, never the body: agent tokens get their own account; admin tokens get `?accountId=`, else the deployment's only account, else the one account the task's repo resolves to (account lookup by repo) — otherwise `422` listing the choices, or `503` when the lookup fails (never the default account). A task may be created blocked (`status: \"blocked\"` plus `blockedReason`) in one call so it is never briefly ready: the server stamps `blockedAt` when none is supplied (a supplied value wins), and `POST /tasks/{id}/unblock` clears both. Returns `201` with the created task, or `409` when the `id` already exists. Task ids are globally unique across accounts, so for agent tokens the `409` body is always the generic `task id unavailable` — identical whether the id is taken in the caller's account or another.",
   request: {
+    query: WriteAccountQuerySchema,
     body: {
       content: { "application/json": { schema: CreateTaskBodySchema } },
     },
   },
   responses: {
+    ...ACCOUNT_CHOICE_RESPONSES,
     201: {
       description: "Created task",
       content: { "application/json": { schema: TaskSchema } },
@@ -544,13 +564,15 @@ const bulkRoute = createRoute({
   path: "/bulk",
   tags: ["tasks"],
   summary: "Bulk insert tasks",
-  description: `Inserts the whole array in one transaction (TSW-1.3): a single task's id collision or a webhook delivery failure rolls back the entire batch, not just that task. At most ${MAX_BULK_TASKS} tasks per call — the transaction's budget scales with batch size, and this cap bounds it. Every task's \`accountId\` is stamped from the caller exactly as for \`POST /tasks\`; an agent token's id collision returns the generic \`task id unavailable\` 409 body. Tasks created with \`status: "blocked"\` get \`blockedAt\` stamped by the server when none is supplied (a supplied value wins), same as \`POST /tasks\`.`,
+  description: `Inserts the whole array in one transaction (TSW-1.3): a single task's id collision or a webhook delivery failure rolls back the entire batch, not just that task. At most ${MAX_BULK_TASKS} tasks per call — the transaction's budget scales with batch size, and this cap bounds it. Every task's \`accountId\` is stamped from the caller exactly as for \`POST /tasks\` — for an admin token without \`?accountId=\`, every repo in the batch must resolve to the same one account, else \`422\` naming the repos; an agent token's id collision returns the generic \`task id unavailable\` 409 body. Tasks created with \`status: "blocked"\` get \`blockedAt\` stamped by the server when none is supplied (a supplied value wins), same as \`POST /tasks\`.`,
   request: {
+    query: WriteAccountQuerySchema,
     body: {
       content: { "application/json": { schema: BulkInsertBodySchema } },
     },
   },
   responses: {
+    ...ACCOUNT_CHOICE_RESPONSES,
     200: {
       description: "Bulk insert result",
       content: { "application/json": { schema: BulkInsertResponseSchema } },
@@ -1049,6 +1071,7 @@ const eventsRoute = createRoute({
 
 export function createTasksRoutes(
   taskService: TaskServiceLike,
+  opts: { accountLookup?: AccountLookup } = {},
 ): OpenAPIHono<TaskStoreAuthEnv> {
   const app = new OpenAPIHono<TaskStoreAuthEnv>();
 
@@ -1267,7 +1290,11 @@ export function createTasksRoutes(
     validateRepo(body.repo, agentId !== null ? repos : null);
     normalizePrField(body);
     assertTaskFieldTypes(body);
-    body.accountId = accountIdForCreate(c);
+    body.accountId = await accountIdForCreate(
+      c,
+      [body.repo],
+      opts.accountLookup,
+    );
     const created = await withGenericIdConflict(c, () =>
       taskService.create(body as Prisma.TaskCreateInput),
     );
@@ -1288,10 +1315,15 @@ export function createTasksRoutes(
     if (!Array.isArray(body)) {
       throw new BadRequestError("body must be a JSON array of tasks");
     }
-    validateBulkTasks(
-      body as Record<string, unknown>[],
-      agentId !== null ? repos : null,
-      accountIdForCreate(c),
+    const tasks = body as Record<string, unknown>[];
+    validateBulkTasks(tasks, agentId !== null ? repos : null);
+    stampAccountId(
+      tasks,
+      await accountIdForCreate(
+        c,
+        tasks.map((t) => t.repo),
+        opts.accountLookup,
+      ),
     );
     const result = await withGenericIdConflict(c, () =>
       taskService.bulk(body as Prisma.TaskCreateInput[]),

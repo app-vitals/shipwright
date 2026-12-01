@@ -1524,6 +1524,30 @@ describe("plan-session.md — planning lock, append-only passes and docs PR (PLU
 
 });
 
+describe("plan-session.md — account for admin-token writes (multi-account-3.2)", () => {
+  const step0 = () => content.slice(content.indexOf("## Step 0:"), content.indexOf("## Step 1:"));
+
+  it("resolves the account once in Step 0.1a and carries it as ?accountId= on every session write", () => {
+    const sec = step0();
+    expect(sec).toContain("**0.1a Account.**");
+    expect(prose(sec)).toMatch(/agent tokens never need it/);
+    expect(sec).toContain("`accountId`");
+    expect(content).toContain("--account id");
+    expect(sec).toContain("{account-query}");
+    expect(sec).toContain("/lock$ACCOUNT_QUERY");
+    expect(extractStep6bSection(content)).toContain("/plan{account-query}");
+  });
+
+  it("asks which account on a 422/503 choose-an-account answer and blocks under --autonomous", () => {
+    const sec = prose(step0());
+    expect(sec).toMatch(/`422`/);
+    expect(sec).toMatch(/`503`/);
+    expect(sec).toContain("accountids");
+    expect(sec).toContain("plan_session_account_unclear");
+    expect(prose(extractStep6bSection(content))).toMatch(/`422` or `503`[\s\S]*?step 0\.1a/);
+  });
+});
+
 describe("plan-session.md — short call set (session-documents-simplify-1.4)", () => {
   const step0 = () => {
     const m = content.match(/## Step 0: Resolve Session, Specs and Repos[\s\S]*?(?=\n## Step 1: Load Context)/);
@@ -1597,7 +1621,7 @@ describe("plan-session.md — short call set (session-documents-simplify-1.4)", 
 
   it("the plan POST is the single store write, atomic, with 409/400/403 stop semantics", () => {
     const sec = extractStep6bSection(content);
-    expect(sec).toContain('"$SHIPWRIGHT_TASK_STORE_URL/sessions/{session}/plan"');
+    expect(sec).toContain('"$SHIPWRIGHT_TASK_STORE_URL/sessions/{session}/plan{account-query}"');
     expect(sec).toMatch(/PLAN_DOC_ID/);
     expect(prose(sec)).toMatch(/all-or-nothing/);
     expect(sec).not.toContain("tasks/bulk");

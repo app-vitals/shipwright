@@ -9,6 +9,7 @@
 
 import { describe, expect, it } from "bun:test";
 import {
+  AccountChoiceRequiredError,
   createTaskStoreFetchers,
   withTaskScope,
 } from "./task-store-fetchers.ts";
@@ -158,6 +159,32 @@ describe("createTaskStoreFetchers — accountId forwarding (SSP-6.8)", () => {
       "400",
     );
     await expect(bad.fetchers.patchTask("T-1", {})).rejects.toThrow("400");
+  });
+
+  it("createTask turns a task-store 'choose an account' answer into AccountChoiceRequiredError (multi-account-3.2)", async () => {
+    for (const status of [422, 503]) {
+      const { fetchers } = make(() =>
+        Response.json(
+          {
+            error: "repos resolve to more than one account",
+            reason: status === 422 ? "multiple_accounts" : "lookup_failed",
+            accountIds: ["acme-a", "acme-b"],
+          },
+          { status },
+        ),
+      );
+      const err = await fetchers
+        .createTask({ title: "t", repo: "org/repo-a" })
+        .catch((e: unknown) => e);
+      expect(err).toBeInstanceOf(AccountChoiceRequiredError);
+      expect((err as AccountChoiceRequiredError).accountIds).toEqual([
+        "acme-a",
+        "acme-b",
+      ]);
+      expect((err as AccountChoiceRequiredError).message).toContain(
+        "more than one account",
+      );
+    }
   });
 
   it("throws on non-404 failures", async () => {

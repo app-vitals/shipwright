@@ -289,7 +289,10 @@ describeOrSkip("PATCH /sessions/:slug write scope (integration)", () => {
     );
     expect(res.status).toBe(200);
     expect((await row("s", "acct-b"))?.title).toBe("x");
+    // multi-account-3.2: with no ?accountId= the admin addresses the only
+    // account holding the slug (previously the default account → 404).
     const noQuery = await patch(appFor(null, null), "s", { title: "y" });
-    expect(noQuery.status).toBe(404);
+    expect(noQuery.status).toBe(200);
+    expect((await row("s", "acct-b"))?.title).toBe("y");
   });
 });
