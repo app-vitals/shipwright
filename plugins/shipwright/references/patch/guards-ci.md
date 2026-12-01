@@ -163,15 +163,26 @@ ALREADY_RETRIED=$(printf '%s' "$PR_RECORD_JSON" | \
   again after it was already retried once at {HEAD_SHA}; no new commit since` with the comment below.
 - **Otherwise** POST the marker (`"ref": "$RETRY_REF"`, `"disposition": "rejected"`, `"source":
   "patch"`, `"evidence": "retrying possibly intermittent failure of {failing check}"`, same curl shape as
-  other findings posts; if the POST fails, block instead of rerunning), then
-  `gh run rerun "$FAILED_RUN_ID" --failed --repo {org}/{repo}` and poll exactly like 6b.8 (every 15
-  seconds up to 8 times, heartbeat each iteration), except the poll reads
-  `gh run view "$FAILED_RUN_ID" --repo {org}/{repo} --json status,conclusion` (`CANCELLED_RUN_ID` is
-  empty on this path).
-  - Terminal `success`/`neutral`/`skipped` → release, print
+  other findings posts; if the POST fails, block instead of rerunning). Record the run's current
+  attempt, then rerun:
+
+  ```bash
+  PRE_RERUN_ATTEMPT=$(gh run view "$FAILED_RUN_ID" --repo {org}/{repo} --json attempt --jq .attempt)
+  gh run rerun "$FAILED_RUN_ID" --failed --repo {org}/{repo}
+  ```
+
+  Then poll exactly like 6b.8 (every 15 seconds up to 8 times, heartbeat each iteration), except the
+  poll reads `gh run view "$FAILED_RUN_ID" --repo {org}/{repo} --json status,conclusion,attempt`
+  (`CANCELLED_RUN_ID` is empty on this path) and sleeps 15 seconds before every read, including the
+  first. Right after the rerun the run can still show the old attempt as completed/failure, so a
+  terminal result counts only when `attempt` is higher than `PRE_RERUN_ATTEMPT`, or when a
+  non-`completed` status was seen earlier in this poll. A stale read of the old attempt is ignored and
+  polling continues.
+  - Counted terminal `success`/`neutral`/`skipped` → release, print
     `✓ PR #{pr} — rerun of {failing check} passed (intermittent), no fix needed — skipping CI-fix dispatch.`,
     skip 6c, end the CI lane.
-  - Fails again, `cancelled`, or the poll window runs out → block with `blockedReason`
+  - Counted terminal failure or `cancelled`, or the poll window runs out (including with only stale
+    reads) → block with `blockedReason`
     `ci_flaky: {failing check} failed again after one rerun (retried once at {HEAD_SHA})`.
 
 The `ci_flaky:` block uses the same escalation pattern (slug `ci-flaky`) and one PR comment naming the

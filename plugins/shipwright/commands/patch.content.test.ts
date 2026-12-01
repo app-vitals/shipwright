@@ -376,6 +376,22 @@ describe("patch.md — kept guards (DTA-9.6 'keep in spine')", () => {
     );
   });
 
+  it("6b.9 ACM-11.2: rerun poll ignores a stale read of the pre-rerun attempt", () => {
+    const guard = norm(refs["guards-ci.md"]);
+    expect(guard).toContain(
+      'PRE_RERUN_ATTEMPT=$(gh run view "$FAILED_RUN_ID" --repo {org}/{repo} --json attempt --jq .attempt)',
+    );
+    expect(guard.indexOf("PRE_RERUN_ATTEMPT=$(")).toBeLessThan(
+      guard.indexOf('gh run rerun "$FAILED_RUN_ID" --failed'),
+    );
+    expect(guard).toContain("--json status,conclusion,attempt");
+    expect(guard).toContain(
+      "sleeps 15 seconds before every read, including the first",
+    );
+    expect(guard).toContain("`attempt` is higher than `PRE_RERUN_ATTEMPT`");
+    expect(guard).toContain("A stale read of the old attempt is ignored");
+  });
+
   it("6b.9 MRB-1.1: main-red path blocks via escalation-pattern, no ledger write", () => {
     expect(norm(stepBlock("6b.9"))).toContain("`main_red:` block");
     const guard = norm(refs["guards-ci.md"]);
