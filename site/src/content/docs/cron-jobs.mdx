@@ -4,7 +4,7 @@ description: How crons run end to end — schedule model, silent-by-default post
 section: Operations
 order: 4
 prev: "/docs/admin-console"
-next: "/docs/the-shipwright-loop"
+next: "/docs/system-crons"
 ---
 
 # Cron Jobs
@@ -108,7 +108,9 @@ are **standalone**. Each is fully self-contained: its own `preCheck` does its ow
 querying Sentry for unresolved errors), with no dependency on
 `shipwright-loop` at all.
 
-### Default system crons
+### Agent loop crons
+
+These are the crons each agent runs for the pipeline and its own maintenance. The per-repo system crons (docs freshness, the patrols, readiness) are a separate set, documented on [System Crons](/docs/system-crons).
 
 | Cron | Schedule | Command | Skill | Default | What it does |
 |---|---|---|---|---|---|
@@ -178,4 +180,4 @@ Use this table when a cron produces no output or shows an unexpected outcome. Ar
 ## Next steps
 
 For the mechanics of the loop that drives the four pipeline crons — candidate selection, dispatch
-order, and drain-until-dry behavior — see [The Shipwright Loop](/docs/the-shipwright-loop) next.
+order, and drain-until-dry behavior — see [System Crons](/docs/system-crons) next for the per-repo maintenance crons, then [The Shipwright Loop](/docs/the-shipwright-loop).

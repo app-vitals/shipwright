@@ -16,6 +16,7 @@ import type {
   SystemCronsFetchers,
 } from "./admin-ui-system-crons.ts";
 import { CODING_SETTINGS_NAV_ITEMS } from "./coding-settings-nav.ts";
+import { SYSTEM_CRON_DOCS } from "./system-cron-docs.ts";
 
 /** Base deps plus what the platform merges in from the extension at composition time. */
 const makeCodingMockDeps = () => ({
@@ -694,5 +695,50 @@ describe("per-repo run history (PCR-5.1)", () => {
     const html = await res.text();
     expect(html).toMatch(/data-repo-run="acme\/api" data-state="unavailable"/);
     expect(html).toMatch(/data-repo-run="acme\/web" data-state="never"/);
+  });
+});
+
+describe("system cron info tooltip (SCU-2.1)", () => {
+  async function getHtml(seed: SystemCronItem[]) {
+    const app = createCodingTestApp({
+      ...makeCodingMockDeps(),
+      ...makeStore(seed),
+      githubEnterpriseApi: gheApi({ slug: "lookup-app" }),
+    });
+    const res = await app.request(PATH, {
+      headers: { Cookie: await adminCookie() },
+    });
+    expect(res.status).toBe(200);
+    return res.text();
+  }
+
+  it("renders an info button, popover and docs link for every default cron", async () => {
+    const ids = Object.keys(SYSTEM_CRON_DOCS);
+    const html = await getHtml(
+      ids.map((id) => makeCron({ id, name: `Cron ${id}` })),
+    );
+    for (const id of ids) {
+      const doc = SYSTEM_CRON_DOCS[id];
+      expect(html).toMatch(
+        new RegExp(
+          `<button type="button"[^>]*data-cron-info="${id}"[^>]*aria-describedby="cron-info-${id}"`,
+        ),
+      );
+      expect(html).toContain(`id="cron-info-${id}"`);
+      expect(html).toContain(doc?.summary.replace(/'/g, "&#39;") ?? "");
+      expect(html).toContain(
+        `href="https://shipwrightharness.com/docs/system-crons/#${id}" target="_blank" rel="noopener"`,
+      );
+    }
+    expect(html).toContain("Learn more");
+    expect((html.match(/<style data-cron-info-style>/g) ?? []).length).toBe(1);
+  });
+
+  it("renders no icon and no error for an unknown cron id", async () => {
+    const html = await getHtml([makeCron()]);
+    expect(html).toContain("Dependency audit");
+    expect(html).not.toContain("data-cron-info=");
+    expect(html).not.toContain("cron-info-dep-audit");
+    expect(html).not.toContain(`class="alert alert-error"`);
   });
 });

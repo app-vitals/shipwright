@@ -1,5 +1,5 @@
 {
-  "_comment": "SDR-1: audit of what each site/src/content/docs/*.mdx page is substantively derived from today, by content comparison against docs/*.md, plugins/shipwright/commands/*.md, and plugins/shipwright/skills/*/SKILL.md. Keys are bare .mdx filenames (no directory prefix). Values are repo-root-relative source paths that exist at HEAD; a directory path means the page draws from the whole directory rather than one file. Mappings are many-to-many by design. See '_notes' for pages with no repo-doc source (none currently — every page on the site today is technical documentation with a traceable docs/ or plugin source).",
+  "_comment": "SDR-1: audit of what each site/src/content/docs/*.mdx page is substantively derived from today, by content comparison against docs/*.md, plugins/shipwright/commands/*.md, and plugins/shipwright/skills/*/SKILL.md. Keys are bare .mdx filenames (no directory prefix). Values are repo-root-relative source paths that exist at HEAD; a directory path means the page draws from the whole directory rather than one file. Mappings are many-to-many by design. See '_notes' for pages with no repo-doc source (none currently \u2014 every page on the site today is technical documentation with a traceable docs/ or plugin source).",
   "_notes": {},
   "admin-console.mdx": [
     "docs/agent-web-ui.md",
@@ -78,6 +78,17 @@
     "docs/platform/agent.md",
     "docs/agent-key-files.md",
     "docs/platform/agent-key-files.md"
+  ],
+  "system-crons.mdx": [
+    "docs/agent-ops.md",
+    "docs/readiness.md",
+    "docs/consolidation.md",
+    "docs/patrols/entropy.md",
+    "docs/patrols/environments.md",
+    "docs/test-readiness",
+    "docs/site-docs-freshness.md",
+    "plugins/shipwright/skills/security-scan/SKILL.md",
+    "plugins/shipwright/skills/error-scan/SKILL.md"
   ],
   "task-store-api.mdx": [
     "docs/task-store.md"

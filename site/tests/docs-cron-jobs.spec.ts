@@ -57,10 +57,10 @@ test("next navigation link is present on cron-jobs page", async ({
   page,
 }) => {
   await page.goto("/docs/cron-jobs");
-  // next → the-shipwright-loop
+  // next → system-crons
   const nextLink = page.locator("a[data-nav='next']");
   await expect(nextLink).toBeVisible();
   expect(await nextLink.getAttribute("href")).toBe(
-    "/docs/the-shipwright-loop",
+    "/docs/system-crons",
   );
 });

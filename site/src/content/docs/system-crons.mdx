@@ -1,0 +1,110 @@
+---
+title: System Crons
+description: The default system crons Shipwright can run for every repo — what each one does, when it runs, what it produces, and what its outcomes mean.
+section: Operations
+order: 5
+prev: "/docs/cron-jobs"
+next: "/docs/the-shipwright-loop"
+---
+
+# System Crons
+
+System crons are scheduled jobs that run per repo, owned by the platform and seeded disabled. Enable
+the ones you want from the admin console; each fire queues one task per selected repo. This page is
+the reference for each default system cron. The agent's own loop crons are a different set, covered
+in [Cron Jobs](/docs/cron-jobs#agent-loop-crons).
+
+Every cron below reports one of three outcomes: **ran** (it did work), **no-op** (nothing needed
+doing), or **failed** (it errored and is recorded as such).
+
+<h2 id="docs-freshness">Docs freshness</h2>
+
+Checks that a repo's docs still match its code and opens a PR refreshing any stale sections.
+
+**Schedule:** Daily at 07:00 UTC.
+
+**Produces:** A pull request that refreshes only the stale sections of the repo's docs. It runs the docs-refresh skill in unattended mode; the skill's own last-synced anchor decides whether anything changed since the previous run.
+
+**Outcomes:** Ran: a docs PR was opened. No-op: docs already match the code, so nothing is opened. Failed: the run is recorded as an error and retried on the next slot.
+
+**Learn more:** [Site docs freshness](https://github.com/app-vitals/shipwright/blob/main/docs/site-docs-freshness.md).
+
+<h2 id="test-readiness">Test readiness</h2>
+
+Inventories a repo's tests, designs the ideal test system, and queues tasks to close the gaps.
+
+**Schedule:** Daily at 06:00 UTC.
+
+**Produces:** Four phase artifacts under `docs/test-readiness/` (inventory, system design, migration, roadmap) plus a task per roadmap row.
+
+**Outcomes:** Ran: stale phases were regenerated and tasks queued. No-op: every artifact is fresh, so only rows waiting on approval are filed. Failed: the failing phase is recorded and the run stops there.
+
+**Learn more:** [Test readiness docs](https://github.com/app-vitals/shipwright/blob/main/docs/test-readiness/).
+
+<h2 id="entropy-patrol">Entropy patrol</h2>
+
+Scans a repo for violations of its golden principles and queues tasks to fix the ones worth a PR.
+
+**Schedule:** Mondays at 04:00 UTC.
+
+**Produces:** A report at `docs/patrols/entropy.md` (docs PR on material change) and one task per violated principle, routed as auto, review, or plan.
+
+**Outcomes:** Ran: violations found and tasks queued. No-op: no violations, or nothing PR-worthy. Failed: the scan or routing errored and no run is recorded.
+
+**Learn more:** [Entropy patrol report](https://github.com/app-vitals/shipwright/blob/main/docs/patrols/entropy.md).
+
+<h2 id="environments">Environments patrol</h2>
+
+Checks a repo's environment readiness (lockfile, pinned tools, preview environment, logging, error tracking, canary deploy) and queues fixes.
+
+**Schedule:** Mondays at 03:00 UTC.
+
+**Produces:** A report at `docs/patrols/environments.md` (docs PR on material change) and one task per failing environment check.
+
+**Outcomes:** Ran: gaps found and tasks queued. No-op: every check passes. Failed: the scan or routing errored.
+
+**Learn more:** [Environments patrol report](https://github.com/app-vitals/shipwright/blob/main/docs/patrols/environments.md).
+
+<h2 id="agent-readiness">Agent readiness</h2>
+
+Scores a repo against the agent-readiness catalogue and records a readiness snapshot. Creates no tasks.
+
+**Schedule:** Daily at 08:00 UTC.
+
+**Produces:** A readiness snapshot per repo with its level from 1 to 5 and the failing checks. It never creates tasks or edits files; each check has one owning cron that closes the gap.
+
+**Outcomes:** Ran: a snapshot is recorded. No-op: not applicable, since scoring is deterministic and always records. Failed: the run is recorded as an error and no snapshot is written.
+
+**Learn more:** [Agent readiness](https://github.com/app-vitals/shipwright/blob/main/docs/readiness.md).
+
+<h2 id="security-patrol">Security patrol</h2>
+
+Scans a repo for leaked secrets, vulnerable dependencies and images, and risky patterns, then queues fix tasks.
+
+**Schedule:** Mondays at 06:00 UTC.
+
+**Produces:** Findings recorded in the task store across three tiers (secrets and dependencies, container and image vulnerabilities, workflow and code patterns), then one fix task per rule group. Credential rotation findings are always routed to a human.
+
+**Outcomes:** Ran: findings recorded and fix tasks queued. No-op: no open findings. Failed: a scanner or the routing step errored; findings already recorded are kept.
+
+<h2 id="consolidation-patrol">Consolidation patrol</h2>
+
+Finds emerging duplicate code patterns in a repo and queues tasks to consolidate them step by step.
+
+**Schedule:** Mondays at 05:00 UTC.
+
+**Produces:** A report at `docs/patrols/consolidation.md` (docs PR on material change), tracked pattern candidates, and tasks that each carry a step-by-step migration plan.
+
+**Outcomes:** Ran: patterns found and tasks queued. No-op: no candidate is ready to propose. Failed: the scan or routing errored.
+
+**Learn more:** [Consolidation](https://github.com/app-vitals/shipwright/blob/main/docs/consolidation.md).
+
+<h2 id="error-patrol">Error patrol</h2>
+
+Finds new or regressed Sentry errors for a repo, queues fix tasks, and resolves issues once fixes are deployed.
+
+**Schedule:** Daily at 04:00 UTC.
+
+**Produces:** Findings for new or regressed unresolved error-tracker issues mapped to the repo, a fix task for each, and resolution of the issue once its fix is deployed. Three commands (scan, fix, resolve) run in order in one session.
+
+**Outcomes:** Ran: findings recorded, tasks queued, or issues resolved. No-op: no new or regressed issues. Failed: the error tracker was unreachable or a step errored.

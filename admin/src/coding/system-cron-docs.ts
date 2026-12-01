@@ -1,0 +1,65 @@
+/**
+ * admin/src/coding/system-cron-docs.ts
+ * Plain-English catalogue of the default system crons (SCU-2.1), shown in the
+ * info tooltip on each cron card on /admin/settings/system-crons. Keys are the
+ * cron ids seeded by DEFAULT_SYSTEM_CRONS in task-store/src/system-cron-service.ts.
+ * Unknown (operator-created) ids simply have no entry.
+ */
+
+/** Base URL of the system-crons docs page; the single definition. */
+export const SYSTEM_CRONS_DOCS_URL =
+  "https://shipwrightharness.com/docs/system-crons/";
+
+export interface SystemCronDoc {
+  summary: string;
+  /** Fragment on SYSTEM_CRONS_DOCS_URL; equals the cron id. */
+  docsAnchor: string;
+}
+
+export const SYSTEM_CRON_DOCS: Readonly<Record<string, SystemCronDoc>> = {
+  "docs-freshness": {
+    summary:
+      "Checks that a repo's docs still match its code and opens a PR refreshing any stale sections.",
+    docsAnchor: "docs-freshness",
+  },
+  "test-readiness": {
+    summary:
+      "Inventories a repo's tests, designs the ideal test system, and queues tasks to close the gaps.",
+    docsAnchor: "test-readiness",
+  },
+  "entropy-patrol": {
+    summary:
+      "Scans a repo for violations of its golden principles and queues tasks to fix the ones worth a PR.",
+    docsAnchor: "entropy-patrol",
+  },
+  environments: {
+    summary:
+      "Checks a repo's environment readiness (lockfile, pinned tools, preview environment, logging, error tracking, canary deploy) and queues fixes.",
+    docsAnchor: "environments",
+  },
+  "agent-readiness": {
+    summary:
+      "Scores a repo against the agent-readiness catalogue and records a readiness snapshot. Creates no tasks.",
+    docsAnchor: "agent-readiness",
+  },
+  "security-patrol": {
+    summary:
+      "Scans a repo for leaked secrets, vulnerable dependencies and images, and risky patterns, then queues fix tasks.",
+    docsAnchor: "security-patrol",
+  },
+  "consolidation-patrol": {
+    summary:
+      "Finds emerging duplicate code patterns in a repo and queues tasks to consolidate them step by step.",
+    docsAnchor: "consolidation-patrol",
+  },
+  "error-patrol": {
+    summary:
+      "Finds new or regressed Sentry errors for a repo, queues fix tasks, and resolves issues once fixes are deployed.",
+    docsAnchor: "error-patrol",
+  },
+};
+
+/** The catalogue entry for a cron id, or undefined when it has none. */
+export function systemCronDocs(id: string): SystemCronDoc | undefined {
+  return Object.hasOwn(SYSTEM_CRON_DOCS, id) ? SYSTEM_CRON_DOCS[id] : undefined;
+}
