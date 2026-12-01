@@ -49,7 +49,7 @@ scripts/check-platform-pin.sh <package> <minVersion>
 ## Watch list
 
 - agent `Release` run and `Consumer smoke` (agent repo Actions). Red means fix it in agent; the gate keeps waiting.
-- shipwright `Bump Agent` run (`bump-agent.yml`) and the `platform-bump-exhausted` marker comment on the bump PR.
+- shipwright `Bump Agent` run (`bump-agent.yml`). A stalled bump PR shows up in Sentry and as the conductor's red/green-waiting PR link; there is no marker comment on the bump PR.
 
 ## Failure playbook
 
@@ -57,9 +57,9 @@ scripts/check-platform-pin.sh <package> <minVersion>
   `gh workflow run bump-agent.yml -R app-vitals/shipwright -f version=X.Y.Z`
   A failed bump leaves the PR open; a human fixes or merges it, or re-dispatches once fixed.
 - **Bump PR `CONFLICTING`.** The workflow regenerates the bump once against the new `main`; after that, re-dispatch by hand with the command above.
-- **Legacy path.** `platform-release.yml` (the `platform-release` repository dispatch) still exists as the legacy path until RCN-7.2 and RCN-9.12 remove it; the conductor no longer uses it, but it can still be dispatched by hand with `gh workflow run platform-release.yml -R app-vitals/shipwright -f version=X.Y.Z`.
+- **Manual fallback.** The conductor is the normal trigger. To run a bump by hand: `gh workflow run bump-agent.yml -R app-vitals/shipwright -f version=X.Y.Z`.
 - **No release cut.** The producer commit lacked a `feat:`/`fix:`/`perf:` prefix.
-- **Force-push refused (non-bot commits).** The bump branch has an open PR and holds commits not authored by the bump bot (from a patch pass or a human fix). The bump workflow (`bump-agent.yml`, and the legacy `platform-release.yml`) refuses to force-push over them to prevent data loss. Merge or rebase the PR by hand, then re-dispatch. (If the branch has no open PR — a stale leftover — the force-push proceeds.)
+- **Force-push refused (non-bot commits).** The bump branch has an open PR and holds commits not authored by the bump bot (from a patch pass or a human fix). The bump workflow (`bump-agent.yml`) refuses to force-push over them to prevent data loss. Merge or rebase the PR by hand, then re-dispatch. (If the branch has no open PR — a stale leftover — the force-push proceeds.)
 - **Unblock with a target:** if a task's PR already merged and you need to unblock it, use `POST /tasks/:id/unblock { to: "deployed" }` (or `released`) to avoid resetting to `pending`. Omitting `to` infers the target from the task's `pr` and the linked PullRequest row (a task with no `pr` goes to `pending`; a closed-unmerged PR with no explicit `to` returns 409). Valid targets are `pending`, `pr_open`, `merged`, `deployed` and `released`; a non-`pending` target on a task with no `pr` returns 400.
 
 See also [Local cross-repo development](./local-platform-development.md) for how the platform bump works.

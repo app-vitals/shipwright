@@ -72,6 +72,7 @@ import {
   type PrListItem,
   type PullRequestItem,
   promoteTargetKind,
+  type QuickAddAccount,
   renderPrDetailPage,
   renderPrsPage,
   renderSessionDetailPage,
@@ -84,6 +85,7 @@ import {
   type TaskItem,
   type TaskKindFilter,
 } from "./admin-ui-work-item-pages.ts";
+import { AccountChoiceRequiredError } from "./task-store-fetchers.ts";
 import type { AgentPhaseMethodologyService } from "./agent-phase-methodology.ts";
 import type { AgentWorkQueueService } from "./agent-work-queue.ts";
 import { type CursorState, parseCursorState } from "./cursor-paging.ts";
@@ -332,6 +334,12 @@ export interface CodingAdminUIDeps extends CodingTaskStoreFetchers {
    * as "unknown owner" and Mine is unavailable.
    */
   principalLookup?: PrincipalLookup;
+  /**
+   * multi-account-3.2: the deployment's accounts, for the quick-add Account
+   * select shown to admins when there are several. Absent → no select (the
+   * task-store chooses by repo, or asks).
+   */
+  listAccounts?: () => Promise<QuickAddAccount[]>;
 }
 
 /**
@@ -450,6 +458,7 @@ export function createCodingAdminUIApp(
     agentMemberService,
     callerScopeResolver = memberOnlyCallerScopeResolver(agentMemberService),
     principalLookup,
+    listAccounts,
     fetchTaskStoreTasks,
     fetchTaskStoreTask,
     releaseTask,
@@ -770,6 +779,16 @@ export function createCodingAdminUIApp(
 
   const NOT_FOUND = () => new Response("Not Found", { status: 404 });
 
+  /** multi-account-3.2: the quick-add Account choices; [] on any failure. */
+  async function quickAddAccountChoices(): Promise<QuickAddAccount[]> {
+    if (!listAccounts) return [];
+    try {
+      return (await listAccounts()).map((a) => ({ id: a.id, name: a.name }));
+    } catch {
+      return [];
+    }
+  }
+
   // ─── Tasks page ───────────────────────────────────────────────────────────
 
   app.get("/admin/tasks", requireAuth, async (c) => {
@@ -998,6 +1017,14 @@ export function createCodingAdminUIApp(
             agents: await agentSuggestions(scopeView),
           }
         : undefined;
+    // multi-account-3.2: admins choose the quick-add account when there are
+    // several (account users always create in their own account).
+    const quickAddAccounts =
+      scopeView.kind === "all" ? await quickAddAccountChoices() : [];
+    const pageSuggestions =
+      quickAddAccounts.length > 1
+        ? { ...suggestions, accounts: quickAddAccounts }
+        : suggestions;
 
     return html(
       renderTasksPage(
@@ -1032,7 +1059,7 @@ export function createCodingAdminUIApp(
           userId,
           ownerEmails,
         },
-        suggestions,
+        pageSuggestions,
         false,
         timezone,
         prsByTaskId,
@@ -1186,15 +1213,28 @@ export function createCodingAdminUIApp(
     // PLU-5.2: the form pre-fills the signed-in email; a form that omits the
     // field entirely gets the same default, and a blanked field means no owner.
     const owner = (form.owner ?? c.var.userEmail ?? "").trim();
+    // multi-account-3.2: an admin may name the account (blank = let the
+    // task-store choose by repo); account users always write to their own.
+    const chosenAccount =
+      view.kind === "all" ? (form.accountId ?? "").trim() : "";
+    const knownAccount =
+      !chosenAccount ||
+      (await quickAddAccountChoices()).some((a) => a.id === chosenAccount);
     if (
       !title ||
       !QUICK_ADD_KINDS.has(kind) ||
-      (repo && !REPO_PATTERN.test(repo))
+      (repo && !REPO_PATTERN.test(repo)) ||
+      !knownAccount
     ) {
       return flashRedirect(c, returnTo, "error=quick_add_invalid");
     }
+    const create = chosenAccount
+      ? scopedTaskStore(chosenAccount).createTask
+      : ts.createTask;
+    if (!create)
+      return flashRedirect(c, returnTo, "error=task_store_unavailable");
     try {
-      await ts.createTask({
+      await create({
         title,
         status: "pending",
         repo: repo || null,
@@ -1204,7 +1244,10 @@ export function createCodingAdminUIApp(
         ...(session ? { session } : {}),
         ...(owner ? { owner } : {}),
       });
-    } catch {
+    } catch (err) {
+      if (err instanceof AccountChoiceRequiredError) {
+        return flashRedirect(c, returnTo, "error=quick_add_choose_account");
+      }
       return flashRedirect(c, returnTo, "error=quick_add_failed");
     }
     return flashRedirect(c, returnTo, "success=task_created");

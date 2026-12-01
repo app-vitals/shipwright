@@ -277,6 +277,13 @@ export interface SessionServiceLike {
     holder: string,
     accountId?: string,
   ): Promise<void>;
+  /**
+   * multi-account-3.2: the accounts holding a session with this slug
+   * (case-insensitive), so an admin can open a session without naming its
+   * account when only one has it. Optional: without it, admin lookups keep
+   * the default account.
+   */
+  accountsForSlug?(slug: string): Promise<string[]>;
 }
 
 /** Map key joining a Session row to its tasks: same account AND same slug. */
@@ -830,6 +837,15 @@ export class SessionService implements SessionServiceLike {
    * missing session (NotFoundError) from a live lock held by someone else
    * (ConflictError naming the holder and the time it was taken).
    */
+  async accountsForSlug(slug: string): Promise<string[]> {
+    const rows = await this.prisma.session.findMany({
+      where: { slug: { equals: slug, mode: "insensitive" } },
+      select: { accountId: true },
+      orderBy: { accountId: "asc" },
+    });
+    return rows.map((r) => r.accountId);
+  }
+
   async acquirePlanningLock(
     slug: string,
     holder: string,

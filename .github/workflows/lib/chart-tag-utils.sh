@@ -28,8 +28,8 @@ service_for_tag() {
 # The chat service is the exception to the git-tag model: its image is
 # ghcr.io/app-vitals/agent-chat, published by app-vitals/agent at the same
 # X.Y.Z as the platform release that this repo pins in agent/Dockerfile
-# (PLATFORM_VERSION, rewritten by platform-release.yml on the platform-release
-# dispatch). So its "release tag" is synthesized as agent-chat-vX.Y.Z from
+# (PLATFORM_VERSION, rewritten by bump-agent.yml on the platform release
+# bump). So its "release tag" is synthesized as agent-chat-vX.Y.Z from
 # that pin, and the value written to chat.image.tag is the bare X.Y.Z (the
 # image tag, with no prefix). Run from the repo root.
 platform_chat_tag() {

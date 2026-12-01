@@ -28,7 +28,19 @@ Every task row carries an `accountId` (`default` for single-tenant installs — 
 - **Admin tokens** see every account unless `?accountId=` narrows them to one.
 - **Reads** — `GET /tasks` (incl. `?ready=true` / `?state=ready` / `?state=blocked`), `GET /tasks/distinct`, `GET /tasks/:id`, and every `/tasks/:id/*` route — filter by the caller's account. Another account's task is a `404`, never a `403`, so its existence isn't revealed.
 - **Dependencies never cross accounts.** Ready/blocked resolution loads only the caller's account graph, and an unrestricted admin load is resolved one account at a time, so a dependency id that exists only in another account is always unresolved — and another account's in-progress tasks never trip the [same-branch exclusivity guard](./task-store-pr-tracking.md#same-branch-exclusivity-guard).
-- **Writes** — `POST /tasks` and `POST /tasks/bulk` stamp `accountId` from the caller (agent → its account; admin → `?accountId=` or `default`), ignoring any body value. Only admin tokens may change a task's `accountId` via `PATCH`.
+- **Writes** — `POST /tasks` and `POST /tasks/bulk` stamp `accountId` from the caller (agent → its account; admin → see below), ignoring any body value. Only admin tokens may change a task's `accountId` via `PATCH`.
+
+#### Choosing the account for admin-created work
+
+Admin-token creates of tasks (`POST /tasks`, `POST /tasks/bulk`), plans (`POST /sessions/:slug/plan`) and planning documents (`POST /documents`) pick their account in this order (`task-store/src/account-lookup.ts`):
+
+1. `?accountId=` when given.
+2. Otherwise the admin account lookup by repo (`POST /account-lookup/by-repos` on the admin service, reached with `SHIPWRIGHT_TASK_STORE_AGENTS_URL` and `SHIPWRIGHT_TASK_STORE_AGENTS_API_KEY`): a single-account deployment uses its only account; otherwise every repo involved (task repos; a plan's home, target and task repos; a document's home and target repos) must resolve to the same one account.
+3. Otherwise the call is refused and nothing is written: `422 {error, reason, accountIds, repos}` when repos span accounts, a repo is in several or no accounts, or there is no repo; `503` with `reason: "lookup_failed"` when the lookup fails. A failed lookup never falls back to `default`. Retry with `?accountId=` chosen from `accountIds`.
+
+Agent tokens always write to their own account and never call the lookup. System-cron tasks keep their definition's account. Without the admin URL and key configured (a deployment with no accounts) admin creates keep `default`.
+
+The single-session routes (`GET`/`PATCH /sessions/:slug`, the planning lock) let an admin omit `?accountId=` when exactly one account holds that slug; several accounts is a `422` listing them (`reason: "session_in_several_accounts"`).
 
 **Phase 1 limitation — task ids are global.** `Task.id` is still a single global primary key, so two accounts cannot both use the same id (e.g. `SSP-1.1`). Uniqueness is also case-insensitive: `SSP-1.1` and `ssp-1.1` are the same id, enforced by a `lower("id")` unique index added in migration `20261128010000_add_case_insensitive_unique_indexes` (which does the same for `Session.slug` per account). When an agent token's create or bulk insert collides, the response is always `409 {"error": "task id unavailable"}` — the same body whether the id is taken in the caller's own account or in another one, so the collision never reveals another tenant's ids. Pick a different id (e.g. a different session prefix) and retry; bulk inserts remain all-or-nothing. Admin tokens still get the detailed `task '<id>' already exists` message.
 

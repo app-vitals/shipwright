@@ -43,8 +43,10 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true });
 });
 
-function runLock(code: string, body = "{}") {
-  const script = extractBlock("plan-lock").replace('SESSION="{session}"', 'SESSION="s"');
+function runLock(code: string, body = "{}", accountQuery = "") {
+  const script = extractBlock("plan-lock")
+    .replace('SESSION="{session}"', 'SESSION="s"')
+    .replace('ACCOUNT_QUERY="{account-query}"', `ACCOUNT_QUERY="${accountQuery}"`);
   const log = join(dir, "curl.log");
   const r = Bun.spawnSync(["bash", "-c", script], {
     cwd: dir,
@@ -82,6 +84,21 @@ describe("plan-session.md Step 0.5 planning lock acquire (behaviour)", () => {
     expect(r.out).toContain("PLAN_LOCK=acquired");
     expect(r.out).toContain("PLAN_LOCK_HOLDER=agent-1");
     expect(r.calls.trim()).toBe("POST http://store/sessions/s/lock");
+  });
+
+  it("sends the Step 0.1a account as ?accountId= when one is set (multi-account-3.2)", () => {
+    const r = runLock("200", '{"holder":"agent-1"}', "?accountId=acme-a");
+    expect(r.calls.trim()).toBe("POST http://store/sessions/s/lock?accountId=acme-a");
+  });
+
+  it("a 422 (slug in several accounts) stops and lists the accounts to choose from", () => {
+    const r = runLock(
+      "422",
+      '{"error":"session \'s\' exists in several accounts","reason":"session_in_several_accounts","accountIds":["acme-a","acme-b"]}',
+    );
+    expect(r.out).toContain("PLAN_LOCK=account_unclear");
+    expect(r.out).toContain("acme-a, acme-b");
+    expect(r.out).not.toContain("PLAN_LOCK_HOLDER");
   });
 
   it("a missing session row or unavailable endpoint never blocks and yields no holder", () => {

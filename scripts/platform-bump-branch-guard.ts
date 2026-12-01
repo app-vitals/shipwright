@@ -1,7 +1,7 @@
 /**
  * scripts/platform-bump-branch-guard.ts
  *
- * Protects fix commits on the bump branch (XPF-1.4). platform-release.yml
+ * Protects fix commits on the bump branch (XPF-1.4). bump-agent.yml
  * force-pushes chore/platform-release so a newer release replaces an unmerged
  * older bump. That is only safe when the branch holds the bump bot's own
  * commits: a patch pass or a human that pushed fixes to it (as on #4732) would

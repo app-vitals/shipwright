@@ -27,9 +27,8 @@ The publish job runs on:
   the older debounce);
 - a change to `PLATFORM_VERSION` in `agent/Dockerfile` on `main` (the
   platform bump, which the release conductor
-  dispatches as `bump-agent.yml` with the agent release version and run id
-  (the legacy `platform-release` path stays until RCN-7.2 and RCN-9.12 remove
-  it); the publish builds the
+  dispatches as `bump-agent.yml` with the agent release version and run id);
+  the publish builds the
   `ghcr.io/app-vitals/agent-chat` image; the pin is credited as
   `agent-chat-vX.Y.Z` and `chat.image.tag` holds the bare `X.Y.Z`);
 - a push to `main` touching `charts/shipwright/**`;

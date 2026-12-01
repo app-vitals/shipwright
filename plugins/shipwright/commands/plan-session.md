@@ -10,6 +10,9 @@ arguments:
   - name: repos
     description: Optional `--repos a,b` — extra org/repo targets for this pass, unioned with the repos of the session's unplanned specs
     required: false
+  - name: account
+    description: Optional `--account id` — the account that admin-token writes (lock, spec documents, plan) land in; agent tokens ignore it. See Step 0.1a
+    required: false
   - name: owner
     description: Optional `--owner email` — the requester recorded as the session owner when the session is new (never written to a file; see Step 0.4 for the full order)
     required: false
@@ -19,11 +22,12 @@ arguments:
 
 > **Task store setup:** This command appends planned tasks to the Shipwright task store. If `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke `/shipwright:task-store` for setup instructions.
 
-**Form:** `/shipwright:plan-session {session} [--repos a,b] [--owner email] [--initiative id]`. The two-argument form `{repo} {session}` (used by the autonomous dispatcher) keeps working: for a new session that repo is home and sole target; for an existing session the stored home repo wins and the named repo is added as a target.
+**Form:** `/shipwright:plan-session {session} [--repos a,b] [--owner email] [--initiative id] [--account id]`. The two-argument form `{repo} {session}` (used by the autonomous dispatcher) keeps working: for a new session that repo is home and sole target; for an existing session the stored home repo wins and the named repo is added as a target.
 
 Parse `$ARGUMENTS` to extract:
 - **repo** (two-argument form only): the first positional argument when two are given
 - **session**: the last positional argument (the only one in the new form)
+- **`--account id`** (optional): the account for admin-token writes; see Step 0.1a
 - **`--repos a,b`** (optional): extra `org/repo` targets for this pass; see Step 0.2
 - **`--owner {email}`** (optional): sent once as `plan.owner` when the session is new; when absent the owner is resolved per Step 0.4 (never from `git config user.email`)
 - **`--autonomous {task-id}`** (optional): the id of the originating PRD task in the task store — the one recorded as `kind: "prd"`. `{task-id}` is used by Step 4 and Step 5 for the hard-contradiction PATCH-to-blocked escape hatch, and by Step 6b as `closes` (the plan POST marks it done on success). **When `--autonomous` is present, `repo` and `session` are always passed explicitly by the machine dispatcher invoking this mode** — the single-argument auto-detect-and-confirm flow below does not apply and must not run in this mode.
@@ -82,6 +86,8 @@ Runs before any file is written. Use `$SHIPWRIGHT_TASK_STORE_URL` and `Authoriza
 
 **0.1 Session read.** One call: `GET /sessions/{session}`. A `404` means a new session. For an existing session the response carries `homeRepo`, `ownerId` and `documents[]`; each document has `id`, `kind`, `number`, `path`, `repos`, `prUrl` and, for specs, `planned`. Everything below (home repo, the specs to plan, the spec ids) comes from this one response — there is no separate documents, session or `planned=false` list call.
 
+**0.1a Account.** Agent tokens never need it: the store always writes to the agent's own account. With an admin token the store picks the account: `?accountId=` when sent, else the deployment's only account, else the one account every repo of the write resolves to; otherwise it answers `422` (or `503` when its account lookup failed) with `error`, `reason` and `accountIds` and writes nothing. Take the account named by `--account` or the user, else the 0.1 response's `accountId` for an existing session, else none, and set `{account-query}` to `?accountId={account}` (empty when none) on the lock, any spec `POST /documents` and the plan POST. A `422` on the 0.1 read itself means several accounts hold the slug. On any `422` or `503` show the `error`, ask which of `accountIds` to use (or for an account id when the list is empty), set `{account-query}` and retry; under `--autonomous` block the originating task with `plan_session_account_unclear` instead of asking, and write nothing.
+
 **0.2 Home repo, specs and target repos.** For an existing session its stored `homeRepo` wins; in the two-argument form the named repo is added as a target. For a new session the named (or auto-detected and confirmed) repo is home and, in the two-argument form, sole target. `{home}` below is the resolved home repo. The specs to plan are the `documents` with `kind: "spec"` and `planned: false`; read each one's content from git at its `path` in the home repo. With no unplanned specs and a human is present, ask what to add (point to `/shipwright:prd` for a full spec, or collect a short description as in Step 1); under `--autonomous` the spec arrives through Step 1's materialization. Target repos are the union of the unplanned specs' `repos` and `--repos`, plus `{home}`; each task's `repo` must be one of them. A repo outside the token's scope is rejected by the plan POST itself (`403`) — there is no separate scope check.
 
 **0.2a Session slug.** For a **new** session (the read in 0.1 returned 404), validate `session` against `^[a-z][a-z0-9-]{0,63}$` before anything else runs — in particular before the Step 0.5 lock is acquired. An invalid slug is never truncated or rewritten: stop, write nothing, and ask for a different name (`⚠ Session slug '{session}' must match ^[a-z][a-z0-9-]{0,63}$ (lowercase, starts with a letter, at most 64 characters). Choose a different name and re-run.`). Under `--autonomous` block the originating task with `plan_session_invalid_session_slug` instead of asking. Existing sessions are grandfathered and skip this check.
@@ -117,13 +123,16 @@ An existing worktree for the branch is reused with its files (fast-forwarded onl
 ```bash
 # plan-lock
 SESSION="{session}"
+ACCOUNT_QUERY="{account-query}"
 BODY=$(mktemp)
 CODE=$(curl -s -o "$BODY" -w '%{http_code}' -X POST \
   -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-  "$SHIPWRIGHT_TASK_STORE_URL/sessions/$SESSION/lock")
+  "$SHIPWRIGHT_TASK_STORE_URL/sessions/$SESSION/lock$ACCOUNT_QUERY")
 case "$CODE" in
   200) echo "PLAN_LOCK=acquired"
        echo "PLAN_LOCK_HOLDER=$(jq -r .holder "$BODY")" ;;
+  422) echo "PLAN_LOCK=account_unclear"
+       echo "⚠ $(jq -r .error "$BODY") — choose one of: $(jq -r '.accountIds | join(", ")' "$BODY")" ;;
   404) echo "PLAN_LOCK=none (session has no row yet — planning without a lock)" ;;
   409) echo "PLAN_LOCK=held"
        echo "⚠ Session $SESSION is already being planned by $(jq -r .holder "$BODY") (locked since $(jq -r .acquiredAt "$BODY"), expires $(jq -r .expiresAt "$BODY")). Stopping — retry once that pass finishes." ;;
@@ -131,7 +140,7 @@ case "$CODE" in
 esac
 ```
 
-On `PLAN_LOCK=held` **stop**: print the holder and time it reported and write nothing. A missing session row (404), or an unreachable lock endpoint, never blocks — there is nothing to race on a brand-new session. Keep `PLAN_LOCK_HOLDER` (when acquired) and send it as `holder` in the Step 6b plan POST; leave `holder` out when no lock was acquired.
+On `PLAN_LOCK=held` **stop**: print the holder and time it reported and write nothing. On `PLAN_LOCK=account_unclear` choose the account as in Step 0.1a and re-run the lock. A missing session row (404), or an unreachable lock endpoint, never blocks — there is nothing to race on a brand-new session. Keep `PLAN_LOCK_HOLDER` (when acquired) and send it as `holder` in the Step 6b plan POST; leave `holder` out when no lock was acquired.
 
 ---
 
@@ -172,7 +181,7 @@ When `--autonomous {task-id}` was passed, the spec arrives through the originati
    curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
      "$SHIPWRIGHT_TASK_STORE_URL/tasks/{task-id}" | jq -r '.description // ""'
    ```
-   Submitters (e.g. an external `submit-prd` gateway) prefix the spec with the instruction line `Commit as PRODUCT-SPEC.md and run /shipwright:plan-session.` — strip that line and any blank lines that follow it. Write what remains as **the session's next spec file** in the docs worktree (Step 6c stages only what is already in `$DOCS_WT`): `$DOCS_WT/planning/{session}/PRODUCT-SPEC.md` when the session has no spec yet (spec 1), otherwise `$DOCS_WT/planning/{session}/SPEC-{NNNN}.md` where `NNNN` is the highest existing spec number plus one, zero-padded (create the directory if needed; never overwrite an existing spec). Register it with `POST $SHIPWRIGHT_TASK_STORE_URL/documents` and `{"session": "{session}", "kind": "spec", "number": {N}, "repo": "{home}", "path": "{spec path}"}`, where `{spec path}` is the repo-relative `planning/{session}/…` path (no `$DOCS_WT` prefix, like the plan document's `path`); it is spec number `{N}` of this pass's `specs`. The originating task is closed later by the Step 6b `closes`, not here. From here on it is the primary input for Steps 2–5, exactly as if `/prd` had written it.
+   Submitters (e.g. an external `submit-prd` gateway) prefix the spec with the instruction line `Commit as PRODUCT-SPEC.md and run /shipwright:plan-session.` — strip that line and any blank lines that follow it. Write what remains as **the session's next spec file** in the docs worktree (Step 6c stages only what is already in `$DOCS_WT`): `$DOCS_WT/planning/{session}/PRODUCT-SPEC.md` when the session has no spec yet (spec 1), otherwise `$DOCS_WT/planning/{session}/SPEC-{NNNN}.md` where `NNNN` is the highest existing spec number plus one, zero-padded (create the directory if needed; never overwrite an existing spec). Register it with `POST $SHIPWRIGHT_TASK_STORE_URL/documents{account-query}` and `{"session": "{session}", "kind": "spec", "number": {N}, "repo": "{home}", "path": "{spec path}"}`, where `{spec path}` is the repo-relative `planning/{session}/…` path (no `$DOCS_WT` prefix, like the plan document's `path`); it is spec number `{N}` of this pass's `specs`. The originating task is closed later by the Step 6b `closes`, not here. From here on it is the primary input for Steps 2–5, exactly as if `/prd` had written it.
 
    **Owner.** Per Step 0.4 under `--autonomous`: the session's existing owner, else blank. Do not inherit from the originating task; a missing owner never blocks the run.
 3. If the description is missing, or blank after stripping, there is nothing to plan and no human to ask. Block the task and stop:
@@ -918,11 +927,11 @@ jq -n --slurpfile tasks /tmp/new-tasks-{session}.json \
 curl -sf -X POST \
   -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
   -H "Content-Type: application/json" \
-  "$SHIPWRIGHT_TASK_STORE_URL/sessions/{session}/plan" \
+  "$SHIPWRIGHT_TASK_STORE_URL/sessions/{session}/plan{account-query}" \
   --data-binary @/tmp/plan-body-{session}.json | jq .
 ```
 
-The response is `{"planDocumentId": "...", "inserted": N}`; keep `planDocumentId` as `PLAN_DOC_ID`. The write is all-or-nothing: a `409` (the planning lock is held by someone else, or a task id is already taken), a `400` (an invalid task, or a listed spec no task references), a `403` (a repo outside the token's scope, or an agent without access to the session) or a `502` leaves the store untouched. On any of them print the response body and stop; do not run Step 6c. The lock simply expires. Re-sending the same plan is a `409` for task ids that now exist, so a retry after a success is not needed.
+The response is `{"planDocumentId": "...", "inserted": N}`; keep `planDocumentId` as `PLAN_DOC_ID`. The write is all-or-nothing: a `409` (the planning lock is held by someone else, or a task id is already taken), a `400` (an invalid task, or a listed spec no task references), a `403` (a repo outside the token's scope, or an agent without access to the session) or a `502` leaves the store untouched. On any of them print the response body and stop; do not run Step 6c. A `422` or `503` with `accountIds` (an admin token whose repos do not name one account, e.g. a plan spanning repos of different accounts) also writes nothing: choose the account as in Step 0.1a and resend with `{account-query}`. The lock simply expires. Re-sending the same plan is a `409` for task ids that now exist, so a retry after a success is not needed.
 
 **Step 6c — Persist the docs to the repo (additive — never blocks the plan):**
 

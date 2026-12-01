@@ -130,20 +130,20 @@ describe("validateBulkTasks (session plan POST path)", () => {
   for (const deps of ACCEPT) {
     it(`accepts ${JSON.stringify(deps)}`, () => {
       expect(() =>
-        validateBulkTasks([mk({ dependencies: deps })], null, "default"),
+        validateBulkTasks([mk({ dependencies: deps })], null),
       ).not.toThrow();
     });
   }
   for (const deps of REJECT) {
     it(`rejects ${JSON.stringify(deps)}`, () => {
       expect(() =>
-        validateBulkTasks([mk({ dependencies: deps })], null, "default"),
+        validateBulkTasks([mk({ dependencies: deps })], null),
       ).toThrow(BadRequestError);
     });
   }
   it("rejects an id containing @", () => {
-    expect(() =>
-      validateBulkTasks([mk({ id: "a@b" })], null, "default"),
-    ).toThrow(BadRequestError);
+    expect(() => validateBulkTasks([mk({ id: "a@b" })], null)).toThrow(
+      BadRequestError,
+    );
   });
 });

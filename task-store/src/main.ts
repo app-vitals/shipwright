@@ -15,6 +15,7 @@ import { join } from "node:path";
 import { registerGracefulShutdown } from "@app-vitals/agent-lib/graceful-shutdown";
 import { initSentry } from "@app-vitals/agent-lib/sentry";
 import * as Sentry from "@sentry/bun";
+import { createAccountLookup } from "./account-lookup.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { createScopeResolver } from "./auth.ts";
 import { checkClaimTtlBuffer } from "./claim-ttl-buffer-check.ts";
@@ -280,6 +281,12 @@ async function startServer(): Promise<void> {
     agentsServiceUrl && agentsServiceApiKey
       ? createScopeResolver(agentsServiceUrl, agentsServiceApiKey)
       : undefined;
+  // multi-account-3.2: account lookup by repo for admin-created work (same
+  // admin URL and key). Unset → admin creates keep the default account.
+  const accountLookup =
+    agentsServiceUrl && agentsServiceApiKey
+      ? createAccountLookup(agentsServiceUrl, agentsServiceApiKey)
+      : undefined;
 
   if (scopeResolver) {
     console.log(`[task-store] scope resolver configured (${agentsServiceUrl})`);
@@ -310,6 +317,7 @@ async function startServer(): Promise<void> {
     patrolFindingService,
     systemCronService,
     scopeResolver,
+    accountLookup,
     sentryClient: process.env.SENTRY_DSN ? Sentry : undefined,
     pool,
     // Once a shutdown signal has been received, fail readiness immediately
