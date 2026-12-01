@@ -349,9 +349,11 @@ by the workflow's pinned Grype).
    `"fixed"` (a fix exists). Unfixed/`not-fixed`/`wont-fix`/`unknown` matches and lower
    severities are not recorded — nothing actionable. Each match becomes one entry
    `{file: <image>, line: 0, description: "<CVE id> <package>@<version> (fixed in <fix.versions>)"}`,
-   deduped by CVE and image (the same CVE in two images is two entries; the same CVE
-   repeated across packages/layers of one image is one). Severity is the highest of the
-   deduped entries.
+   deduped by CVE, package and image: only true repeats (the same CVE in the same package of
+   the same image, e.g. across layers) collapse to one entry. The same CVE in two packages of
+   one image (e.g. `libssl` and `libcrypto`) is two entries, and the same CVE in two images is
+   two entries, so every entry carries a real package for Step 5.5's `cve` + `package`
+   suppression match. Severity is the highest of the deduped entries.
 4. **Record** them as rule `image-cve` (tier 1) via Step 6 (`$RUN_ID` is the `databaseId` of the
    run from step 1). Diff/resolve is Step 7 and works per rule record like every other rule: when
    later reports no longer contain any qualifying CVE the `image-cve` record is absent and resolves;
@@ -451,7 +453,8 @@ not a replacement for, the tool-native handling that already ran: `.gitleaksigno
 
    `image-cve` has no schema of its own; the `grype` rule (same Grype CVE + package match
    key) is reused, so one `grype` entry suppresses the CVE+package in both the filesystem
-   scan and published images. Each deduped image-cve entry is its own candidate.
+   scan and published images. Each deduped image-cve entry (one per CVE + package + image) is its own candidate,
+   so suppressing one package never hides the same CVE in another package.
 
    Findings from rules with no suppression schema (gitleaks, zizmor, authn/authz,
    hardcoded-credential) are not candidates and pass through unchanged.

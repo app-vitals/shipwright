@@ -635,8 +635,16 @@ describe("SKILL.md — Step 3.6 image-scan artifact (image-cve)", () => {
     expect(s).toContain("Critical");
   });
 
-  it("dedupes by CVE and image", () => {
-    expect(section().toLowerCase()).toContain("deduped by cve and image");
+  it("dedupes by CVE, package and image so each entry keeps a real package", () => {
+    const s = section().toLowerCase();
+    expect(s).toContain("deduped by cve, package and image");
+    expect(s).not.toContain("deduped by cve and image");
+    expect(s).toContain("same cve in two packages");
+  });
+
+  it("Step 5.5 treats each CVE + package + image entry as its own suppression candidate", () => {
+    const step55 = content.slice(content.indexOf("| `image-cve` | `grype` |"));
+    expect(step55).toContain("one per CVE + package + image");
   });
 
   it("downloads the artifact into a temp dir, never the repo", () => {
