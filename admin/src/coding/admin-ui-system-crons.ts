@@ -432,8 +432,8 @@ function renderCronCard(c: SystemCronItem, opts: PageOpts): string {
   const title = draft?.titleTemplate ?? c.titleTemplate;
   const description = draft?.descriptionTemplate ?? c.descriptionTemplate;
   const toggleLabel = c.enabled ? "Disable" : "Enable";
-  return `<div class="card" data-system-cron="${escapeHtml(c.id)}">
-    <div class="card-title" style="display:flex;justify-content:space-between;align-items:center;gap:12px">
+  return `<details class="card" data-system-cron="${escapeHtml(c.id)}"${draft ? " open" : ""}>
+    <summary class="card-title" style="display:flex;justify-content:space-between;align-items:center;gap:12px;cursor:pointer">
       <span>${escapeHtml(c.name)} ${renderCronInfo(c.id)} <code style="font-size:12px;color:var(--vos-text-muted, #6b7280)">${escapeHtml(c.id)}</code></span>
       <span style="display:flex;align-items:center;gap:8px">
         <span class="badge">${c.enabled ? "Enabled" : "Disabled"}</span>
@@ -441,7 +441,7 @@ function renderCronCard(c: SystemCronItem, opts: PageOpts): string {
           <button type="submit" class="btn btn-secondary" style="font-size:12px">${toggleLabel}</button>
         </form>
       </span>
-    </div>
+    </summary>
     <p style="font-size:12px;color:var(--vos-text-muted, #6b7280);margin:0 0 12px">Schedule <code>${escapeHtml(c.schedule)}</code> (${escapeHtml(c.timezone)}) · Scope <span data-scope-summary>${escapeHtml(scopeSummary(c))}</span></p>
     <form method="POST" action="${SYSTEM_CRONS_SETTINGS_PATH}/${id}">
       <div class="form-group">
@@ -458,7 +458,7 @@ function renderCronCard(c: SystemCronItem, opts: PageOpts): string {
     </form>
     ${renderRecentRuns(opts.recentRuns?.[c.id])}
     ${opts.repoHistory?.[c.id] ? renderRepoHistory(inScopeRepos(c, opts.repoListings?.[accountKey(c)]), opts.repoHistory[c.id] as RepoRunHistory) : ""}
-  </div>`;
+  </details>`;
 }
 
 export function renderSystemCronsPage(opts: PageOpts): string {
