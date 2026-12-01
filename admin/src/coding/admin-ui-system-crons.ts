@@ -35,6 +35,7 @@ import {
   formatMetrics,
   formatScheduledFor,
   formatTriggerRow,
+  orderRepoHistory,
   pickRepoRun,
   RECENT_RUNS_LIMIT,
   type RepoRunHistory,
@@ -42,6 +43,7 @@ import {
   recentTriggers,
   type SystemCronTrigger,
   shortSha,
+  summarizeRepoHistory,
 } from "./system-cron-runs.ts";
 
 export const SYSTEM_CRONS_SETTINGS_PATH = "/admin/settings/system-crons";
@@ -330,22 +332,28 @@ function renderRepoHistory(repos: string[], history: RepoRunHistory): string {
   if (repos.length === 0) {
     return `<div data-repo-history="empty">${heading}<p class="empty-state" style="margin:4px 0 0">No repositories in scope.</p></div>`;
   }
-  const rows = repos
+  const sum = summarizeRepoHistory(repos, history);
+  const noRuns = sum.ran + sum.failed === 0;
+  const rows = orderRepoHistory(repos, history)
     .map((repo) => {
       const run = history[repo];
       const name = `<td>${escapeHtml(repo)}</td>`;
       if (run === undefined)
-        return `<tr data-repo-run="${escapeHtml(repo)}" data-state="unavailable">${name}<td colspan="4">Unavailable</td></tr>`;
+        return `<tr data-repo-run="${escapeHtml(repo)}" data-state="unavailable" data-repo-name="${escapeHtml(repo)}" data-outcome="unavailable" data-finished-at="">${name}<td colspan="4">Unavailable</td></tr>`;
       if (run === null)
-        return `<tr data-repo-run="${escapeHtml(repo)}" data-state="never">${name}<td colspan="4">never run</td></tr>`;
+        return `<tr data-repo-run="${escapeHtml(repo)}" data-state="never" data-repo-name="${escapeHtml(repo)}" data-outcome="never" data-finished-at="" hidden>${name}<td colspan="4">never run</td></tr>`;
       const failed = run.outcome === "failed";
       const outcome = failed
         ? `<span class="badge" data-run-failed style="color:var(--vos-danger, #b91c1c)">failed</span>`
         : escapeHtml(run.outcome === "no_op" ? "no-op" : run.outcome);
-      return `<tr data-repo-run="${escapeHtml(repo)}" data-state="${failed ? "failed" : "ran"}">${name}<td>${escapeHtml(formatScheduledFor(run.finishedAt))}</td><td>${outcome}</td><td><code>${escapeHtml(shortSha(run.commitSha))}</code></td><td>${escapeHtml(formatMetrics(run.metrics))}</td></tr>`;
+      return `<tr data-repo-run="${escapeHtml(repo)}" data-state="${failed ? "failed" : "ran"}" data-repo-name="${escapeHtml(repo)}" data-outcome="${escapeHtml(run.outcome)}" data-finished-at="${escapeHtml(run.finishedAt)}">${name}<td>${escapeHtml(formatScheduledFor(run.finishedAt))}</td><td>${outcome}</td><td><code>${escapeHtml(shortSha(run.commitSha))}</code></td><td>${escapeHtml(formatMetrics(run.metrics))}</td></tr>`;
     })
     .join("");
-  return `<div data-repo-history="table">${heading}<table style="font-size:13px;width:100%;margin-top:4px"><thead><tr><th align="left">Repository</th><th align="left">Last run</th><th align="left">Outcome</th><th align="left">Commit</th><th align="left">Metrics</th></tr></thead><tbody>${rows}</tbody></table></div>`;
+  const summary = `Run history by repository — ${sum.ran} ran · ${sum.failed} failed · ${sum.never} never run`;
+  const note = noRuns
+    ? `<p class="empty-state" data-repo-history-empty style="margin:4px 0 0">No runs yet — ${repos.length} ${repos.length === 1 ? "repository" : "repositories"} in scope</p>`
+    : "";
+  return `<details data-repo-history="table" style="margin-top:16px"><summary class="form-label" style="cursor:pointer">${escapeHtml(summary)}</summary>${note}<table style="font-size:13px;width:100%;margin-top:4px"><thead><tr><th align="left">Repository</th><th align="left">Last run</th><th align="left">Outcome</th><th align="left">Commit</th><th align="left">Metrics</th></tr></thead><tbody>${rows}</tbody></table></details>`;
 }
 
 const CRON_INFO_STYLE = `<style data-cron-info-style>
