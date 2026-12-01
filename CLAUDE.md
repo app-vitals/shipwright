@@ -35,6 +35,7 @@ task lint         # bunx biome lint .
 task format       # bunx biome format --write .
 task typecheck    # bun run --filter='*' --sequential typecheck
 task check-strings  # scan entire repo for banned/confidential identifiers (client names, internal infra IDs)
+task check-private-terms  # CI-only: fails if a term from the PRIVATE_TERMS secret appears in tracked files, commits, branch or PR text; skips (passes) with no list. Run as a separate step in the `ci` job, not part of `task ci`
 task preview:up / preview:canary / preview:e2e  # bring up the full stack on an existing kube context and run the deployed-target canary and browser specs against it; see docs/preview-environment.md
 ```
 
@@ -83,15 +84,17 @@ task store:local                            # boot a local task store (Postgres 
   |-------|--------|----------------|
   | _(none)_ | | |
 
-## Before you commit — this repository is going public
+## Before you commit — this repository is public
 
-This repo is **private today but destined to be a public, MIT open-source project.** Git history is permanent. **Scrub before the commit, not after the push.**
+This repo is **public** (MIT open source). Git history is permanent. **Scrub before the commit, not after the push.**
 
 **The rule:** review every change before staging it. Stage specific files — **never `git add -A`/`-u` blindly**. When unsure whether something is proprietary, **ask before committing.**
 
 **Scrub for:** secrets & credentials (`ANTHROPIC_API_KEY`, `GH_TOKEN`, `SESSION_SECRET`, `.env` contents, private keys) · client/customer/partner names · internal infra identifiers (cloud project names, analytics project IDs, internal hostnames) · internal PR/issue/Slack/Jira links · local filesystem paths revealing usernames (`/Users/<name>/...`) · financials, compensation, PII · the identity of whoever operates/deploys this shipwright instance (e.g. an employer/company name), even when it arrives verbatim in an inbound task-store task description (such as an internal org/repo citation like `org-name/repo#123`).
 
-`task check-strings` (banned-strings scan) is the CI backstop — not a substitute for this discipline. Internal, build-time-only notes live in the git-ignored `CLAUDE.local.md`; **read it for operational context before working in this repo.**
+**Writing guidance:** plans, task text, branches, commits, PRs, code and test data use generic names. Keep sensitive terms out of branch names, commit subjects and PR titles/bodies **before pushing**: checkout and other CI steps print them in a log anyone signed in to GitHub can read. Tests use made-up terms only.
+
+`task check-strings` (banned-strings scan) and the `PRIVATE_TERMS` check (`scripts/check-private-terms.ts`; list from a CI secret, never committed) are the CI backstop — not a substitute for this discipline. Internal, build-time-only notes live in the git-ignored `CLAUDE.local.md`; **read it for operational context before working in this repo.**
 
 ## How work is tracked
 

@@ -72,6 +72,10 @@ Interactive mode only; `--autonomous` runs have no human and are unchanged. This
 - **One decision per message.** Never stack two questions.
 - **Fits one phone screen** — about 8-10 lines. Cut before you wrap, and point to `PLAN.md` or the PR for the rest instead of pasting it.
 
+## Public-repo writing guidance
+
+When the target repo is public, use generic names in plans, task text, branches, commits, PRs, code and test data. Never name clients, employers or internal systems. Keep such terms out of branch names, commit subjects and PR titles/bodies before pushing: checkout and CI steps print them in public-visible logs.
+
 ## Step 0: Resolve Session, Specs and Repos
 
 Runs before any file is written. Use `$SHIPWRIGHT_TASK_STORE_URL` and `Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN` for every call.

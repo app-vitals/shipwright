@@ -16,6 +16,10 @@ The mandatory-step list is `plugins/shipwright/references/required-steps/dev-tas
 
 `task-id` is **required**. With no arguments, respond `[silent]` and stop — no task-store queries.
 
+## Public-repo writing guidance
+
+When the target repo is public, use generic names in plans, task text, branches, commits, PRs, code and test data. Never name clients, employers or internal systems. Keep such terms out of branch names, commit subjects and PR titles/bodies before pushing: checkout and CI steps print them in public-visible logs.
+
 ## Step 1: Fetch & Validate Task
 
 `GET $SHIPWRIGHT_TASK_STORE_URL/tasks/{task-id}`. 404 → print and stop. Only `pending` (check

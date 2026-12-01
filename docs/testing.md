@@ -79,7 +79,7 @@ A unit test over 200 ms is a suspected hidden integration test (audit its import
 
 ## CI gates
 
-GitHub CI gates run: **lint → check-strings → typecheck → check-config-docs → check-admin-spec-and-types → test:coverage → secret-scan**, with layer order unit → integration → smoke → e2e (a lower-layer failure fails fast and skips higher layers). Unit and integration run in parallel across packages; smoke (metrics + agent) runs after all integration jobs pass; e2e (Playwright — metrics dashboard + admin UI) runs last and only in Phase B+. (Note: the local `task ci` command includes `check-version-sync` in place of `check-admin-spec-and-types`, so running `task ci` locally does not fully replicate the CI gate.)
+GitHub CI gates run: **lint → check-strings → check-private-terms → typecheck → check-config-docs → check-admin-spec-and-types → test:coverage → secret-scan**. `check-private-terms` (`scripts/check-private-terms.ts`, `task check-private-terms`) reads its term list only from the `PRIVATE_TERMS` CI secret; with no list (fork PRs) it reports a skip and passes, and it is not part of the local `task ci`. Layer order unit → integration → smoke → e2e (a lower-layer failure fails fast and skips higher layers). Unit and integration run in parallel across packages; smoke (metrics + agent) runs after all integration jobs pass; e2e (Playwright — metrics dashboard + admin UI) runs last and only in Phase B+. (Note: the local `task ci` command includes `check-version-sync` in place of `check-admin-spec-and-types`, so running `task ci` locally does not fully replicate the CI gate.)
 
 The coverage gate is an absolute threshold:
 

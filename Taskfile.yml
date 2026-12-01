@@ -44,6 +44,11 @@ tasks:
     cmds:
       - bun plugins/shipwright/scripts/check-banned-strings.ts
 
+  check-private-terms:
+    desc: Fail if a term from the PRIVATE_TERMS secret appears in tracked files, commits, branch, or PR text (skips with no list)
+    cmds:
+      - bun scripts/check-private-terms.ts
+
   check-config-docs:
     desc: Verify all process.env.* vars in agent/src/ and plugins/shipwright/scripts/ are documented in docs/configuration.md or docs/configuration-agent.md
     cmds:
