@@ -197,7 +197,7 @@ platform packages' own behavior is no longer exercised in this repo's CI.
 - **Run:** [46584481343](https://github.com/app-vitals/shipwright/actions/runs/46584481343) (CI on `main`, commit `a98304c0a`). All 8 jobs `success` (`gh run view --json jobs` + `--log`).
 - **Job wall-clock:** about 2m49s (`lint / typecheck / test`); full workflow about 4m56s including both e2e jobs; `bun test` step 43.97s.
 - **Tests:** 9,873 tests across 489 files (9,866 pass, 7 skip, 0 fail).
-- **Coverage:** `line_coverage_pct` 91.49% (37818/41334, [run 46584481343](https://github.com/app-vitals/shipwright/actions/runs/46584481343) @ `a98304c0a`), `function_coverage_pct` 89.04% (2907/3265), `branch_coverage_pct` `null` (lcov carries no branch data). `feature_coverage_pct` 100% (28/28), carried forward from `docs/test-readiness/test-inventory.md`.
+- **Coverage:** `line_coverage_pct` 91.49% (37818/41334, [run 46584481343](https://github.com/app-vitals/shipwright/actions/runs/46584481343) @ `a98304c0a`), `function_coverage_pct` 89.04% (2907/3265), `branch_coverage_pct` `null` (lcov carries no branch data). `feature_coverage_pct` 100% (28/28), as reported in `docs/test-readiness/test-inventory.md`.
 - **vs. budget:** about 2m49s of the <15 min Full-PR-pipeline budget, roughly 19%. Tier 2 trigger (aggregate above 7.5 min sustained across 2 measurements) not approached; no per-layer numbers fabricated.
 
 ### Tier 2 - per-layer breakdown (conditional)
