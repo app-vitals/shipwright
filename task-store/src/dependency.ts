@@ -52,3 +52,24 @@ export function dependencyIds(
 ): string[] {
   return (entries ?? []).map((e) => parseDependency(e).id);
 }
+
+/**
+ * Write-path validation for a dependency entry. Returns an error message, or
+ * null when valid: `ID`, `ID@released` or `ID@deployed`. Any other `@` use
+ * (`ID@merged`, `ID@`, `@released`, `A@B@released`) is rejected so a typo'd
+ * gate can never silently degrade to an unflagged edge.
+ */
+export function validateDependencyEntry(entry: string): string | null {
+  const at = entry.indexOf("@");
+  if (at === -1) return null;
+  const suffix = entry.slice(at + 1);
+  const id = entry.slice(0, at);
+  if (
+    id.length > 0 &&
+    !id.includes("@") &&
+    DEPENDENCY_GATES.some((g) => g === suffix)
+  ) {
+    return null;
+  }
+  return `invalid dependency '${entry}': a suffix must be exactly @${DEPENDENCY_GATES.join(" or @")}`;
+}

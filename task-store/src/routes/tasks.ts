@@ -77,6 +77,7 @@ import {
   type TaskStoreAuthEnv,
 } from "../auth.ts";
 import { DEFAULT_ACCOUNT_ID } from "../default-account.ts";
+import { validateDependencyEntry } from "../dependency.ts";
 import {
   BadRequestError,
   ConflictError,
@@ -344,6 +345,17 @@ export function assertTaskFieldTypes(body: Record<string, unknown>): void {
       !(Array.isArray(v) && v.every((x) => typeof x === "string"))
     ) {
       bad(f, "an array of strings");
+    }
+  }
+  if (typeof body.id === "string" && body.id.includes("@")) {
+    throw new BadRequestError(
+      `invalid task id '${body.id}': '@' is reserved for dependency gates`,
+    );
+  }
+  if (Array.isArray(body.dependencies)) {
+    for (const entry of body.dependencies as string[]) {
+      const err = validateDependencyEntry(entry);
+      if (err) throw new BadRequestError(err);
     }
   }
 }
