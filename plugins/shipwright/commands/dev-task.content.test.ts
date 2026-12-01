@@ -803,3 +803,17 @@ describe("dev-task — concise PR body and final summary (CSM-2.5)", () => {
     expect(content).not.toContain("Coverage before → after");
   });
 });
+
+describe("dev-task — shipwright label on PR creation", () => {
+  it("upserts the label with --force before gh pr create and passes --label shipwright", () => {
+    const section = content.slice(content.indexOf("## Push and PR"));
+    const labelIdx = section.indexOf("gh label create shipwright");
+    const prIdx = section.indexOf("gh pr create");
+    expect(labelIdx).toBeGreaterThan(-1);
+    expect(prIdx).toBeGreaterThan(labelIdx);
+    expect(section).toContain("--force");
+    expect(section).toContain("4F8EF7");
+    expect(section).toContain("Opened by a Shipwright agent");
+    expect(section).toContain("--label shipwright");
+  });
+});

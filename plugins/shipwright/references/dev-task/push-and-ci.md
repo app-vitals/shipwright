@@ -6,7 +6,7 @@ Mechanics for `commands/dev-task.md`.
 Pre-push: `GET /verification-checks?taskId={id}&limit=1`; empty → record outcomes now (never blocks).
 Existing open PR for the branch (bundled task) → push adds commits; set `pr`/`prCreatedAt` on the task; skip creation.
 Otherwise write the body to `/tmp/shipwright-pr-body-{task-id}.txt` (task id
-in the path; `/tmp` is shared across worktrees), `gh pr create --title ... --body-file ...`, then remove it. No heredocs in
+in the path; `/tmp` is shared across worktrees), run `gh label create shipwright --description "Opened by a Shipwright agent" --color 4F8EF7 --force` (idempotent upsert), then `gh pr create --title ... --body-file ... --label shipwright`, then remove the file. No heredocs in
 the command string (they defeat permission glob matching).
 
 Body layout (skimmable, no narrative of the agent's process): a bottom line first (1-2 lines: what changed and why), then

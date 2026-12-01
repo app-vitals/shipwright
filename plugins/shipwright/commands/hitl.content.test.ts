@@ -317,3 +317,16 @@ describe("hitl.md — concise task context, ask last (CSM-2.4)", () => {
     );
   });
 });
+
+describe("hitl.md — shipwright label on gitleaks suppression PR", () => {
+  it("upserts the label before gh pr create and passes --label shipwright", () => {
+    const labelIdx = content.indexOf("gh label create shipwright");
+    const prIdx = content.indexOf("gh pr create");
+    expect(labelIdx).toBeGreaterThan(-1);
+    expect(prIdx).toBeGreaterThan(labelIdx);
+    expect(content).toContain("--force");
+    expect(content).toContain("4F8EF7");
+    expect(content).toContain("Opened by a Shipwright agent");
+    expect(content).toContain("--label shipwright");
+  });
+});

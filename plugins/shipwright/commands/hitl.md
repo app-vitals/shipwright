@@ -228,8 +228,10 @@ false positives to suppress), **skip suppression** and go straight to marking th
    git add .gitleaksignore
    git commit -m "fix: suppress confirmed false-positive gitleaks finding ({TASK_ID})"
    git push -u origin {branch}
+   gh label create shipwright --description "Opened by a Shipwright agent" --color 4F8EF7 --force
    gh pr create --title "fix: suppress confirmed false-positive gitleaks finding ({TASK_ID})" \
-     --body "Confirmed false positive during HITL review of {TASK_ID}. See task for finding detail."
+     --body "Confirmed false positive during HITL review of {TASK_ID}. See task for finding detail." \
+     --label shipwright
    ```
 
 5. Then proceed to mark the task done as normal (below).
