@@ -210,3 +210,13 @@ describe("RDY-3.1 — built-in tooling baseline routing", () => {
     expect(readSkill()).toContain("queues no duplicates");
   });
 });
+
+describe("SKILL.md — task branch is derived from the task id", () => {
+  it("uses fix/{task-id-lowercased} so branches never repeat across repos or weeks", () => {
+    expect(readSkill()).toContain('"branch": "fix/{task-id-lowercased}"');
+  });
+
+  it("no longer uses the colliding description-based branch template", () => {
+    expect(readSkill()).not.toContain("fix/entropy-{rule-id}-{short-description}");
+  });
+});

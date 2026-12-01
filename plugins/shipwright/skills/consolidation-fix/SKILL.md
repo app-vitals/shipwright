@@ -227,7 +227,7 @@ Parse both `.tasks` arrays. From the combined results, collect tasks where:
 
 Extract the fingerprint (or pattern slug) from existing tasks by parsing the `id`
 field (format: `consolidation-{fingerprint-or-slug}-{repo-slug}-{YYYY-Www}`) or from
-the `branch` field (format: `feat/consolidation-{fingerprint-or-slug}-...`). Build a
+the `branch` field (format: `fix/consolidation-{fingerprint-or-slug}-{repo-slug}-{yyyy-www}`). Build a
 set of "already active" fingerprints/slugs.
 
 For each `ready_to_propose` candidate: if its fingerprint (or slug) is in the
@@ -336,7 +336,7 @@ values from Setup and Step 5. Common fields:
   "originKind": "cron",
   "originRef": "consolidation-patrol",
   "repo": "<the --repo value>",
-  "branch": "feat/consolidation-{fingerprint-or-slug}-{short-description}",
+  "branch": "fix/{task-id-lowercased}",
   "layer": "Shared",
   "description": "<occurrence list + canonical-shape proposal + strangler-fig step plan — see below>"
 }

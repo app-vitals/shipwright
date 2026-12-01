@@ -18,3 +18,17 @@ describe("PLU-4.4 origin provenance", () => {
     expect(text).toContain('"source": "consolidation-fix"');
   });
 });
+
+describe("SKILL.md — task branch is derived from the task id", () => {
+  it("uses fix/{task-id-lowercased} so branches never repeat across repos or weeks", () => {
+    const text = readFileSync(join(import.meta.dir, "SKILL.md"), "utf8");
+    expect(text).toContain('"branch": "fix/{task-id-lowercased}"');
+  });
+
+  it("no longer uses the colliding description-based branch template", () => {
+    const text = readFileSync(join(import.meta.dir, "SKILL.md"), "utf8");
+    expect(text).not.toContain(
+      "feat/consolidation-{fingerprint-or-slug}-{short-description}",
+    );
+  });
+});

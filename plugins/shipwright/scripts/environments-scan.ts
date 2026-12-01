@@ -343,7 +343,7 @@ export function planTasks(
             : base.description,
       });
     } else {
-      const branch = `fix/environments-${f.id}`;
+      const branch = `fix/${base.id.toLowerCase()}`;
       tasks.push(
         f.route === "review"
           ? {

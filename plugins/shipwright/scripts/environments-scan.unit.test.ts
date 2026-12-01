@@ -3,6 +3,7 @@ import { validatePatrolDoc } from "./check-patrol-docs.ts";
 import {
   type EnvFinding,
   isoWeekSuffix,
+  planTasks,
   renderEnvironmentsDoc,
 } from "./environments-scan.ts";
 
@@ -43,5 +44,30 @@ describe("isoWeekSuffix", () => {
   it("formats ISO weeks across a year boundary", () => {
     expect(isoWeekSuffix(new Date("2026-11-28T00:00:00Z"))).toBe("2026-W48");
     expect(isoWeekSuffix(new Date("2027-01-01T00:00:00Z"))).toBe("2026-W53");
+  });
+});
+
+describe("planTasks branches", () => {
+  const now = () => new Date("2026-11-28T00:00:00Z");
+  const f = finding(1);
+
+  it("derives the branch from the lowercased task id", () => {
+    const [t] = planTasks([f], "acme/Widgets", [], { now });
+    expect(t.branch).toBe(`fix/${t.id.toLowerCase()}`);
+    expect(t.branch).toBe("fix/environments-lockfile-widgets-2026-w48");
+  });
+
+  it("gives two repos different branches for the same finding", () => {
+    const [a] = planTasks([f], "acme/widgets", [], { now });
+    const [b] = planTasks([f], "acme/gadgets", [], { now });
+    expect(a.branch).not.toBe(b.branch);
+  });
+
+  it("gives different weeks different branches", () => {
+    const [a] = planTasks([f], "acme/widgets", [], { now });
+    const [b] = planTasks([f], "acme/widgets", [], {
+      now: () => new Date("2026-12-07T00:00:00Z"),
+    });
+    expect(a.branch).not.toBe(b.branch);
   });
 });

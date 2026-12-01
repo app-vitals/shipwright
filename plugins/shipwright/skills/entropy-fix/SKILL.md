@@ -269,7 +269,7 @@ Parse all `.tasks` arrays. From the combined results, collect tasks where:
 
 Extract the rule IDs from existing tasks by parsing the `id` field (format:
 `entropy-{rule-id}-{repo-slug}-{YYYY-Www}`) or from the `branch` field (format:
-`fix/entropy-{rule-id}-...`). Build a set of "already active" rule IDs.
+`fix/entropy-{rule-id}-{repo-slug}-{yyyy-www}`). Build a set of "already active" rule IDs.
 
 For each rule group: if its `rule_id` is in the "already active" set, skip it. Print: `Skipping {rule_id} — task already active`.
 
@@ -314,7 +314,7 @@ For each remaining rule group, build a task object using the shape for its route
   "originRef": "entropy-patrol",
   "repo": "<repo, from --repo>",
   "kind": "dev",
-  "branch": "fix/entropy-{rule-id}-{short-description}",
+  "branch": "fix/{task-id-lowercased}",
   "layer": "Shared",
   "status": "pending",
   "hitl": false,
