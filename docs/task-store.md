@@ -129,7 +129,7 @@ filter.
 
 ### Dependency satisfaction rules
 
-When `GET /tasks?ready=true` evaluates whether a task is eligible to run, it checks whether all of the task's dependencies are "satisfied." A task's dependencies are specified in its `dependencies` array (a list of task IDs). A single dependency is satisfied when its task meets one of these conditions:
+When `GET /tasks?ready=true` evaluates whether a task is eligible to run, it checks whether all of the task's dependencies are "satisfied." A task's dependencies are specified in its `dependencies` array (a list of task IDs). An entry may carry a per-edge status gate, `ID@released` or `ID@deployed` (see [per-edge gates](#per-edge-status-gates)); an unflagged entry is satisfied when its task meets one of these conditions:
 
 1. **Terminal status** — the dependency's `status` is `merged`, `done`, `deployed`, `released`, or `cancelled`. These statuses indicate the dependency is complete and no longer blocking.
 
@@ -138,6 +138,16 @@ When `GET /tasks?ready=true` evaluates whether a task is eligible to run, it che
 3. **Cross-branch merged PR** — the dependency has `status = pr_open` AND its `pr` field is set (not null) AND the referenced GitHub PR number is merged in the repository. This indicates a dependency from another branch whose work has landed.
 
 4. **Any other status is not satisfied.** If a dependency does not match one of the three rules above (e.g., it has `status = pending`, `status = blocked`, or is `pr_open` on a different branch with no PR link), the task cannot run — the dependency is unsatisfied and the task is excluded from `?ready=true` results.
+
+#### Per-edge status gates
+
+An edge can require a specific deployment stage instead of the default rules above. Write the dependency entry as `ID@released` or `ID@deployed`:
+
+- The edge is satisfied only when the dependency's `status` is exactly the flagged status, or is `done` or `cancelled`.
+- A flagged edge bypasses rules 1–3 above, including same-branch bundling and the cross-branch merged-PR check. A dependency at `merged` does not satisfy `ID@released` or `ID@deployed`.
+- There is no ordering between the two gates: `ID@deployed` is not satisfied by `released`, and `ID@released` is not satisfied by `deployed`.
+- Only the suffixes `@released` and `@deployed` are recognized. Any other `@` suffix is treated as part of the id, so the entry resolves to an unknown dependency and blocks the task.
+- Consumers parse entries with `parseDependency()` in `task-store/src/dependency.ts` (the admin UI mirrors it in `admin/src/coding/parse-dependency.ts`). Blocked-by reporting emits the same `dependency` entries for flagged edges as for unflagged ones.
 
 ### PR tracking & dispatch guards
 
