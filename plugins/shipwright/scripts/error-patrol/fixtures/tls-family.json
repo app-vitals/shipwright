@@ -1,0 +1,5 @@
+{
+  "description": "VITALS-OS-4N/71/72/74: same 'net/http: TLS handshake timeout' at different call sites; judgment pairs a shared message to the first issue",
+  "issueIds": ["4N", "71", "72", "74"],
+  "pairs": [["4N", "71"], ["4N", "72"], ["4N", "74"], ["71", "72"], ["71", "74"], ["72", "74"]]
+}

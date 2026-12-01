@@ -44,4 +44,20 @@ describe("error-resolve SKILL.md — per-repo contract (PCR-3.4)", () => {
       "Never write the store before the Sentry call succeeds",
     );
   });
+
+  it("resolves every memberIssueIds entry, falling back to the single issue", () => {
+    expect(content).toContain("`metadata.errorPatrol.memberIssueIds`");
+    expect(content).toContain("resolves **every** issue");
+    expect(content).toContain("fall back to\nthe finding's own issue id");
+    expect(content).toContain("issuesToResolve");
+  });
+
+  it("gates member resolution on deployed/done only", () => {
+    expect(content).toContain(
+      "Members resolve only at `deployed`/`done`",
+    );
+    expect(content).toContain(
+      "A cluster resolves all its members** (`memberIssueIds`), and only at `deployed`/`done`",
+    );
+  });
 });

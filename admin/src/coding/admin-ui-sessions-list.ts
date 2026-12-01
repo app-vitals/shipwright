@@ -44,12 +44,12 @@ import {
 } from "./cursor-paging.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import {
+  normalizeOwnerParam,
   ownerCellText,
-  UNKNOWN_OWNER,
   type PrincipalLookup,
   resolveOwnerEmails,
   resolveUserId,
-  normalizeOwnerParam,
+  UNKNOWN_OWNER,
 } from "./owner-display.ts";
 import { type OwnerView, resolveOwnerView } from "./session-documents.ts";
 import type { SessionFollowService } from "./session-follow-service.ts";
@@ -794,13 +794,14 @@ export function registerSessionsListRoutes(
     const suggestions =
       deps.fetchDistinctTaskValues && distinctValues
         ? {
-            orgs: distinctValues.orgs,
-            repos: distinctValues.repos,
-            // An account user is only offered their own agents' names.
-            agents: (accountId !== undefined
-              ? await deps.agentService.listByIds(
-                  scope.agentIds === "all" ? [] : scope.agentIds,
-                )
+            // A member is only offered values inside their own scope.
+            orgs: scope.repoOnly ? [] : distinctValues.orgs,
+            repos: scope.repoOnly ? scope.repos : distinctValues.repos,
+            // An account user or member is only offered their own agents' names.
+            agents: (accountId !== undefined || scope.repoOnly
+              ? await deps.agentService
+                  .listByIds(scope.agentIds === "all" ? [] : scope.agentIds)
+                  .catch(() => [])
               : await deps.agentService.listOptions()
             ).map((a) => a.name),
           }

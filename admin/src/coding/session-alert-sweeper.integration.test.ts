@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { FixedClock } from "@app-vitals/agent-admin/clock";
 import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.ts";
 import { createAdminPrismaClient } from "@app-vitals/agent-admin/prisma-client";
+import { legacyEmailKey } from "../platform-row-mocks.fixtures.ts";
 import {
   SessionAlertSweeper,
   type SessionForAlert,
@@ -78,7 +79,11 @@ describeOrSkip("SessionAlertSweeper (integration) — prefs by memberId", () => 
     const dave = await member("dave@example.com");
     await prisma.userNotificationPrefs.create({
       data: {
-        userEmail: "dave@example.com",
+        ...legacyEmailKey(
+          prisma.userNotificationPrefs,
+          "userEmail",
+          "dave@example.com",
+        ),
         memberId: dave.id,
         autoFollowSessions: true,
         createdAt: new Date("2020-01-01"),
@@ -96,7 +101,11 @@ describeOrSkip("SessionAlertSweeper (integration) — prefs by memberId", () => 
     const dan = await member("dan@example.com");
     await prisma.userNotificationPrefs.create({
       data: {
-        userEmail: "dan@example.com",
+        ...legacyEmailKey(
+          prisma.userNotificationPrefs,
+          "userEmail",
+          "dan@example.com",
+        ),
         memberId: dan.id,
         autoFollowSessions: false,
         reminderHourLocal: 10, // now is 09:00 PT -> no reminder yet
@@ -117,28 +126,12 @@ describeOrSkip("SessionAlertSweeper (integration) — prefs by memberId", () => 
       (await sweeper({ "dan@example.com": ["agt_1"] }).tick()).reminders,
     ).toBe(0);
 
-    await prisma.userNotificationPrefs.update({
-      where: { userEmail: "dan@example.com" },
+    await prisma.userNotificationPrefs.updateMany({
+      where: { memberId: dan.id },
       data: { reminderHourLocal: 9 },
     });
     expect(
       (await sweeper({ "dan@example.com": ["agt_1"] }).tick()).reminders,
     ).toBe(1);
-  });
-
-  it("skips prefs rows that have no memberId", async () => {
-    await member("legacy@example.com");
-    await prisma.userNotificationPrefs.create({
-      data: {
-        userEmail: "legacy@example.com",
-        autoFollowSessions: true,
-        createdAt: new Date("2020-01-01"),
-      },
-    });
-
-    const result = await sweeper({ "legacy@example.com": ["agt_1"] }).tick();
-
-    expect(result.immediate).toBe(0);
-    expect(await prisma.sessionFollow.count()).toBe(0);
   });
 });

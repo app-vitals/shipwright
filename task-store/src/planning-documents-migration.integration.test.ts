@@ -106,7 +106,8 @@ async function runMigration(prisma: PrismaClient): Promise<void> {
 
 /**
  * Bring the re-created PlanDocument table up to the current schema: the
- * ACM-3.1 ownerId/ownerType columns, then the 2.3 drop of the legacy columns.
+ * ACM-3.1 ownerId/ownerType columns, then the 2.3 drop of the legacy columns,
+ * then the ACM-5.2 drop of ownerId/ownerType again.
  */
 async function runLaterPlanDocumentMigrations(
   prisma: PrismaClient,
@@ -117,6 +118,9 @@ async function runLaterPlanDocumentMigrations(
   for (const statement of migrationStatements(DROP_COLUMNS_SQL_PATH)) {
     await prisma.$executeRawUnsafe(statement);
   }
+  await prisma.$executeRawUnsafe(
+    'ALTER TABLE "PlanDocument" DROP COLUMN IF EXISTS "ownerId", DROP COLUMN IF EXISTS "ownerType";',
+  );
 }
 
 async function clear(prisma: PrismaClient): Promise<void> {
@@ -346,21 +350,18 @@ describeOrSkip("add planning documents migration (integration)", () => {
         title: "new",
         status: "pending",
         repo: "a/b",
-        owner: "dev@example.com",
         planDocumentId: doc.id,
         specDocumentId: doc.id,
         originKind: "document",
         originRef: doc.id,
       },
     });
-    expect(task.owner).toBe("dev@example.com");
     expect(task.planDocumentId).toBe(doc.id);
 
     const lockExpiry = new Date("2026-11-17T18:15:00.000Z");
     const session = await prisma.session.create({
       data: {
         slug: "plu-sess",
-        owner: "dev@example.com",
         homeRepo: "app-vitals/shipwright",
         planningLockHolder: "agent-1",
         planningLockExpiresAt: lockExpiry,

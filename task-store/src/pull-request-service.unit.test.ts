@@ -2946,6 +2946,8 @@ describe("isPatchPhaseBlockReason()", () => {
     "merge-conflict resolution blocked",
     "Unresolvable merge conflict",
     "Superseded by #123",
+    "external_ci: deploy-check - expired registry credential",
+    "ci_flaky: build failed again after one rerun (retried once at abc123)",
   ])("patch-phase reason %p is classified as patch-phase", (reason) => {
     expect(isPatchPhaseBlockReason(reason)).toBe(true);
   });
@@ -2993,6 +2995,18 @@ describe("PullRequestService.update() clears stale blocks on terminal states", (
         blocked: true,
         blockedReason: "Auto-blocked after 3 consecutive skips (x)",
       },
+      { state: "merged" },
+    );
+    expect(data.blocked).toBe(false);
+    expect(data.blockedReason).toBeNull();
+  });
+
+  test.each([
+    "external_ci: deploy-check - expired registry credential",
+    "ci_flaky: build failed again after one rerun (retried once at abc123)",
+  ])("merged clears the new CI block %p", async (reason) => {
+    const data = await run(
+      { blocked: true, blockedReason: reason },
       { state: "merged" },
     );
     expect(data.blocked).toBe(false);

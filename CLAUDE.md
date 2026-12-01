@@ -64,7 +64,6 @@ task dev        # dev supervisor: starts metrics + Ctrl-C kills all children
 task stack      # full dev stack in a tmux session (6 panes) — requires tmux + Docker + state/dev-agent.env
 task hitl       # human-in-the-loop runner: boots task-store (:3002) + admin (:3001), then loops — pulls the next ready task and launches Claude Code with the right command
 task agent-workspace-pull -- <id-or-name>  # mirror a real, already-deployed agent's workspace locally (clones its repos, installs its plugins) — no dispatch loop. Requires SHIPWRIGHT_API_URL + SHIPWRIGHT_ADMIN_API_KEY; optional SHIPWRIGHT_WORKSPACE_PULL_ROOT. The task defaults SHIPWRIGHT_SPECIALTIES_DIR (symlinking agent/workspace templates) and SHIPWRIGHT_DEFAULT_AGENT_TYPE=coding when unset
-task backfill-owner-ids -- [--dry-run | --verify] [--overrides <file.json>]  # operator script (ACM-3.1, ACM-8.1): fill Session ownerId/ownerType from the email owner via the admin principal lookup; --dry-run lists unmapped owners with row counts, --verify is read-only and exits non-zero on gaps/mismatches, apply is idempotent and leaves unmapped null; see docs/task-store.md#owner-principal-ownerid--ownertype
 task store:local                            # boot a local task store (Postgres + published image via Docker) and print the SHIPWRIGHT_TASK_STORE_URL/TOKEN exports; `-- --down` removes it (wraps scripts/local-store.sh)
 ```
 
@@ -103,6 +102,7 @@ Two surfaces — do not conflate them:
    curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
      "$SHIPWRIGHT_TASK_STORE_URL/tasks?ready=true" | jq '.tasks'
    ```
+   (Ready-queue example only.) For waiting/blocked questions ("what's waiting on me", "what's blocked", "unblock <session>"), use the task-store skill (`GET /sessions?state=waiting`), not raw `GET /tasks`.
 2. **Manual human planning** (historical): GitHub Issues under the **`shipwright-oss`** milestone, each with a machine-readable ```` ```shipwright ```` YAML block and a `status:*` label. A record/planning surface for humans; the automated loop does **not** read it.
    ```bash
    gh issue list --milestone shipwright-oss --state open --label status:pending
@@ -207,6 +207,7 @@ To load additional context into a session, add `@docs/filename.md` entries here 
 - **docs/platform/github-enterprise-apps.md** — enterprise GitHub apps (optional, per deployment): the installer and lookup Apps, exact permissions, setup, why there is no shared published App, the admin isolation exception, key storage, and the admin settings page
 - **docs/extending.md** — extending Shipwright without forking it: installing a companion plugin, command namespacing, custom crons for repo-specific automation, and the lightweight `.claude/shipwright/` override pattern
 - **docs/task-store.md** — task store service (D): the sole HTTP-service backend — tasks, PR tracking, tokens — and troubleshooting
+- **docs/task-data-move.md** — moving task-store data for repos between accounts: the `move-task-data` admin tool in the task-store image (preview, apply with receipt, reverse), its refusals, the order with the admin account move script, pausing scheduled work, and recovery when only one side succeeds
 - **docs/task-store-pr-tracking.md** — task store PR origin metrics, verification checks, skip tracking, same-branch exclusivity guard, and session archive sweep
 - **docs/readiness.md** — the open agent-readiness model: five levels, the pass/fail check catalogue with one owning system cron per check, and how a repo's level is computed (mirrors `plugins/shipwright/scripts/readiness-catalogue.ts`)
 - **docs/mcp-tools.md** — generated MCP server tool reference (name, description, HTTP method/path, parameters, body) derived from task-store/openapi.json + the tool allowlist; regenerate with `bun run generate:mcp-docs`

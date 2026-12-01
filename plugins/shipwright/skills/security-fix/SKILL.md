@@ -24,7 +24,7 @@ this skill reads no report file and writes no finding to any repo path.
   Usage: /security-fix --repo org/repo [--cron ID] [--dry-run] [--rule {id}]
   Error: --repo is required.
   ```
-- `--cron ID` — the system-cron id the scheduler passes (default `security-patrol-maintenance`);
+- `--cron ID` — the system-cron id the scheduler passes (default `security-patrol`);
   used as `CRON_ID` for reads, `originRef` and the recorded run.
 - `--dry-run` — print what would be routed without writing tasks, findings or a run
 - `--rule {id}` — route only findings of one rule (e.g. `--rule osv-cve`)

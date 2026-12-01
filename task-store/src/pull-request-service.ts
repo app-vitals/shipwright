@@ -178,6 +178,8 @@ const PATCH_PHASE_REASON_MARKERS = [
   "review-finding fix blocked",
   "ci-fix blocked",
   "main_red:",
+  "external_ci:",
+  "ci_flaky:",
 ];
 
 /** True when `reason` is a patch-phase block that a merge makes obsolete. */

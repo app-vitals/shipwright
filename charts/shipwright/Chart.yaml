@@ -47,7 +47,7 @@ dependencies:
   # `postgresql.image.digest` in values.yaml instead of a concrete tag. See README
   # "Bitnami registry risk" for the full explanation.
   - name: postgresql
-    version: "18.12.25"
+    version: "18.12.30"
     repository: oci://registry-1.docker.io/bitnamicharts
     condition: postgresql.enabled
   # Optional bundled ingress controller subcharts (CNH-6.1). Both default off

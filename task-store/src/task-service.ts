@@ -37,6 +37,7 @@ import {
   keyCursorWhere,
 } from "./lib/cursor.ts";
 import { buildRepoOrgWhere } from "./lib/repo-org-filter.ts";
+import { type PrincipalLookup, resolveOwnerFilter } from "./owner-sync.ts";
 import type { OriginKind } from "./origin-kinds.ts";
 import {
   type PrOriginStamper,
@@ -52,6 +53,7 @@ import {
   withSessionOwner,
   withSessionOwners,
 } from "./session-owner.ts";
+import { isJsonObject, mergePatch } from "./merge-patch.ts";
 import { SessionService } from "./session-service.ts";
 import { CLOSED_STATUSES, OPEN_STATUSES, type TaskColumn } from "./statuses.ts";
 
@@ -481,7 +483,7 @@ interface TaskListPostFilters {
   pr?: number;
   branch?: string;
   assignee?: string;
-  /** ACM-8.6: exact match on the owner email of the task's session. */
+  /** ACM-5.2: owner email, resolved to a principal id and matched on the task's session ownerId. */
   owner?: string;
   /** ACM-8.6: exact match on the ownerId of the task's session. */
   ownerId?: string;
@@ -669,13 +671,16 @@ export class TaskService implements TaskServiceLike {
       prisma,
       clock,
     ),
+    /** ACM-5.2: resolves an `owner` email filter to a principal id. */
+    private lookupPrincipal?: PrincipalLookup,
   ) {
     this.sessionService = new SessionService(prisma, clock);
   }
 
   // ─── Reads ─────────────────────────────────────────────────────────────────
 
-  async list(filters: TaskListFilters = {}): Promise<TaskListResult> {
+  async list(rawFilters: TaskListFilters = {}): Promise<TaskListResult> {
+    const filters = await resolveOwnerFilter(rawFilters, this.lookupPrincipal);
     const where: Prisma.TaskWhereInput = {};
     if (filters.status) {
       // status takes precedence over state when both are provided
@@ -1002,9 +1007,12 @@ export class TaskService implements TaskServiceLike {
   async listReady(
     agentId?: string,
     repos?: string[],
-    filters?: TaskListPostFilters,
+    rawFilters?: TaskListPostFilters,
     accountId?: string | null,
   ): Promise<Task[]> {
+    const filters = rawFilters
+      ? await resolveOwnerFilter(rawFilters, this.lookupPrincipal)
+      : undefined;
     // Load the caller's whole account graph (or every account, for an
     // unrestricted admin caller) so dependency resolution sees every task it
     // could depend on, then filter the result set to the caller's agent if
@@ -1073,9 +1081,12 @@ export class TaskService implements TaskServiceLike {
     agentId?: string,
     repos?: string[],
     sort?: "asc" | "desc",
-    filters?: TaskListPostFilters,
+    rawFilters?: TaskListPostFilters,
     accountId?: string | null,
   ): Promise<TaskWithBlockedBy[]> {
+    const filters = rawFilters
+      ? await resolveOwnerFilter(rawFilters, this.lookupPrincipal)
+      : undefined;
     // accountId narrows the graph BEFORE computeBlockedBy (SSP-6.5); an
     // unrestricted load still resolves each task within its own account.
     const allTasks = await this.prisma.task.findMany({
@@ -1113,7 +1124,7 @@ export class TaskService implements TaskServiceLike {
    */
   private async withOwnersFiltered<T extends Task>(
     rows: T[],
-    filters?: { owner?: string; ownerId?: string },
+    filters?: { ownerId?: string },
   ): Promise<T[]> {
     const withOwners = await withSessionOwners(this.prisma, rows);
     const f = filters ?? {};
@@ -1574,7 +1585,27 @@ export class TaskService implements TaskServiceLike {
     let updated: Task;
     try {
       updated = await this.prisma.$transaction(async (tx) => {
+        // Lock the row only when metadata is being merged: the
+        // read-merge-write below must not interleave with another writer's
+        // (each writer owns one top-level key, so merges commute only if
+        // serialized).
+        if (patch.metadata !== undefined) {
+          await tx.$queryRaw`SELECT id FROM "Task" WHERE id = ${id} FOR UPDATE`;
+        }
         const existing = await tx.task.findUnique({ where: { id } });
+        if (patch.metadata !== undefined) {
+          if (!isJsonObject(patch.metadata)) {
+            throw new BadRequestError(
+              "metadata must be a JSON object (merge-patch); null is not allowed",
+            );
+          }
+          if (existing) {
+            data.metadata = mergePatch(
+              existing.metadata,
+              patch.metadata,
+            ) as Prisma.InputJsonObject;
+          }
+        }
 
         // POM-1.1: the resulting (status, pr, repo) after this PATCH is
         // applied — "resulting" merges an explicitly-supplied field with

@@ -331,14 +331,65 @@ describe("patch.md — kept guards (DTA-9.6 'keep in spine')", () => {
     expect(block).toMatch(/renewing the heartbeat each iteration/);
   });
 
-  it("6b.9 SLS-2.2: out-of-scope CI ledger write, never [silent] without it", () => {
-    const block = stepBlock("6b.9");
-    expect(block).toContain("SLS-2.2");
-    expect(block).toContain("`ci:{headSha}:{ciFailureSignature}`");
-    expect(norm(block)).toContain(
-      '`source: "patch"`, `disposition: "rejected"`',
+  it("6b.9 ACM-11.2: external and intermittent failures block via escalation-pattern, never a ci: finding", () => {
+    const block = norm(stepBlock("6b.9"));
+    expect(block).toContain("ACM-11.2");
+    expect(block).toContain("`external_ci:` block");
+    expect(block).toContain("`ci_flaky:` block");
+    expect(block).toContain("never write the `ci:` ledger entry");
+    const guard = norm(refs["guards-ci.md"]);
+    expect(guard).toContain(
+      "None of these paths writes the `ci:` rejected finding",
     );
-    expect(norm(block)).toContain("Never exit `[silent]` without that entry.");
+    expect(guard).toContain("external_ci: {failing check}");
+    expect(guard).toContain("ci_flaky: {failing check}");
+    expect(guard).toContain("escalation-pattern.md");
+    expect(guard).toContain("/shipwright:unblock");
+    expect(guard).toContain("skip 6c–6e");
+    expect(guard).not.toContain("not caused by this PR: {why out of scope}");
+  });
+
+  it("6b.9 ACM-11.2: one rerun per head commit, recorded durably under a non-ci: ref", () => {
+    const guard = norm(refs["guards-ci.md"]);
+    expect(guard).toContain("At most one rerun per head commit");
+    expect(guard).toContain(
+      'RETRY_REF="ci-retry:$HEAD_SHA:$CI_FAILURE_SIGNATURE"',
+    );
+    expect(guard).toContain("gh run rerun");
+    expect(guard).toContain("--failed");
+    expect(guard).toContain("do not rerun");
+    expect(guard).toContain("already retried once");
+    expect(guard).toContain("retried once at {HEAD_SHA}");
+    expect(guard).toContain("poll exactly like 6b.8");
+  });
+
+  it("6b.9 ACM-11.2: retry lookup fails closed and rerun/poll target the failed run", () => {
+    const guard = norm(refs["guards-ci.md"]);
+    expect(guard).toContain('FAILED_RUN_ID="$RUN_ID"');
+    expect(guard).toContain('gh run rerun "$FAILED_RUN_ID" --failed');
+    expect(guard).toContain(
+      'gh run view "$FAILED_RUN_ID" --repo {org}/{repo} --json status,conclusion',
+    );
+    expect(guard).toContain('|| PR_RECORD_JSON=""');
+    expect(guard).toContain(
+      '[ "$ALREADY_RETRIED" = "false" ] || ALREADY_RETRIED=true',
+    );
+  });
+
+  it("6b.9 ACM-11.2: rerun poll ignores a stale read of the pre-rerun attempt", () => {
+    const guard = norm(refs["guards-ci.md"]);
+    expect(guard).toContain(
+      'PRE_RERUN_ATTEMPT=$(gh run view "$FAILED_RUN_ID" --repo {org}/{repo} --json attempt --jq .attempt)',
+    );
+    expect(guard.indexOf("PRE_RERUN_ATTEMPT=$(")).toBeLessThan(
+      guard.indexOf('gh run rerun "$FAILED_RUN_ID" --failed'),
+    );
+    expect(guard).toContain("--json status,conclusion,attempt");
+    expect(guard).toContain(
+      "sleeps 15 seconds before every read, including the first",
+    );
+    expect(guard).toContain("`attempt` is higher than `PRE_RERUN_ATTEMPT`");
+    expect(guard).toContain("A stale read of the old attempt is ignored");
   });
 
   it("6b.9 MRB-1.1: main-red path blocks via escalation-pattern, no ledger write", () => {

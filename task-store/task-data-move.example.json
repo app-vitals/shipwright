@@ -1,0 +1,7 @@
+{
+  "repos": [
+    { "repo": "example-org/example-app", "toAccountId": "example-account-a" },
+    { "repo": "example-org/example-api", "toAccountId": "example-account-a" },
+    { "repo": "another-org/another-app", "toAccountId": "example-account-b" }
+  ]
+}

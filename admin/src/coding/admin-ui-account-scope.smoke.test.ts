@@ -23,6 +23,7 @@ import type { CallerScopeResolver } from "@app-vitals/agent-admin/caller-scope";
 import type { GoogleAuthClient } from "@app-vitals/agent-admin/google-auth-client";
 import { sign } from "hono/jwt";
 import {
+  agentMemberRow,
   agentPluginRow,
   agentToolRow,
 } from "../platform-row-mocks.fixtures.ts";
@@ -247,13 +248,8 @@ function makeMockDeps(overrides?: Partial<CodingMockDeps>): CodingMockDeps {
     agentMemberService: {
       listByEmail: async () => [],
       exists: async () => false,
-      add: async (agentId: string, email: string) => ({
-        id: "m1",
-        agentId,
-        email,
-        memberId: null,
-        createdAt: new Date(),
-      }),
+      add: async (agentId: string, email: string) =>
+        agentMemberRow({ id: "m1", agentId, email }),
       remove: async () => {},
       listByAgentId: async () => [],
     },

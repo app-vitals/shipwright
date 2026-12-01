@@ -18,7 +18,7 @@
  */
 
 import type { PlanDocument, PrismaClient } from "./index.ts";
-import { withSessionPrincipals } from "./session-owner.ts";
+import { type SessionOwner, withSessionPrincipals } from "./session-owner.ts";
 
 export type DocumentPrState = "open" | "merged" | "closed";
 
@@ -28,7 +28,10 @@ export interface DerivedDocumentFields {
   planned: boolean | null;
 }
 
-export type PlanDocumentView = PlanDocument & DerivedDocumentFields;
+// ACM-5.2: ownerId/ownerType are not columns; they come from the document's session.
+export type PlanDocumentView = PlanDocument &
+  DerivedDocumentFields &
+  Pick<SessionOwner, "ownerId" | "ownerType">;
 
 const PR_URL = /^\/([^/\s]+)\/([^/\s]+)\/pull\/(\d+)(?:[/?#].*)?$/;
 

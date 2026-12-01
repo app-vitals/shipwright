@@ -13,6 +13,7 @@ import {
   makeSessionCookie,
   SESSION_SECRET,
 } from "@app-vitals/agent-admin/admin-ui.fixtures";
+import { agentMemberRow } from "../platform-row-mocks.fixtures.ts";
 import {
   createCodingTestApp,
   makeCodingMockDeps,
@@ -520,23 +521,22 @@ describe("admin UI — session detail page", () => {
           listByEmail: async (email: string) =>
             email === memberEmail
               ? [
-                  {
+                  agentMemberRow({
                     id: "m1",
                     agentId: AGENT_ID,
                     email: memberEmail,
-                    memberId: null,
                     createdAt: new Date("2024-01-01"),
-                  },
+                  }),
                 ]
               : [],
           exists: async () => false,
-          add: async () => ({
-            id: "m1",
-            agentId: AGENT_ID,
-            email: memberEmail,
-            memberId: null,
-            createdAt: new Date(),
-          }),
+          add: async () =>
+            agentMemberRow({
+              id: "m1",
+              agentId: AGENT_ID,
+              email: memberEmail,
+              createdAt: new Date(),
+            }),
           remove: async () => {},
           listByAgentId: async () => [],
         },
@@ -595,23 +595,22 @@ describe("admin UI — session detail page", () => {
             listByEmail: async (email: string) =>
               email === MEMBER_EMAIL
                 ? [
-                    {
+                    agentMemberRow({
                       id: "m1",
                       agentId: AGENT_ID,
                       email: MEMBER_EMAIL,
-                      memberId: null,
                       createdAt: new Date("2024-01-01"),
-                    },
+                    }),
                   ]
                 : [],
             exists: async () => false,
-            add: async () => ({
-              id: "m1",
-              agentId: AGENT_ID,
-              email: MEMBER_EMAIL,
-              memberId: null,
-              createdAt: new Date(),
-            }),
+            add: async () =>
+              agentMemberRow({
+                id: "m1",
+                agentId: AGENT_ID,
+                email: MEMBER_EMAIL,
+                createdAt: new Date(),
+              }),
             remove: async () => {},
             listByAgentId: async () => [],
           },
@@ -665,23 +664,22 @@ describe("admin UI — session detail page", () => {
             listByEmail: async (email: string) =>
               email === MEMBER_EMAIL
                 ? [
-                    {
+                    agentMemberRow({
                       id: "m1",
                       agentId: AGENT_ID,
                       email: MEMBER_EMAIL,
-                      memberId: null,
                       createdAt: new Date("2024-01-01"),
-                    },
+                    }),
                   ]
                 : [],
             exists: async () => false,
-            add: async () => ({
-              id: "m1",
-              agentId: AGENT_ID,
-              email: MEMBER_EMAIL,
-              memberId: null,
-              createdAt: new Date(),
-            }),
+            add: async () =>
+              agentMemberRow({
+                id: "m1",
+                agentId: AGENT_ID,
+                email: MEMBER_EMAIL,
+                createdAt: new Date(),
+              }),
             remove: async () => {},
             listByAgentId: async () => [],
           },
@@ -726,23 +724,22 @@ describe("admin UI — session detail page", () => {
             listByEmail: async (email: string) =>
               email === MEMBER_EMAIL
                 ? [
-                    {
+                    agentMemberRow({
                       id: "m1",
                       agentId: AGENT_ID,
                       email: MEMBER_EMAIL,
-                      memberId: null,
                       createdAt: new Date("2024-01-01"),
-                    },
+                    }),
                   ]
                 : [],
             exists: async () => false,
-            add: async () => ({
-              id: "m1",
-              agentId: AGENT_ID,
-              email: MEMBER_EMAIL,
-              memberId: null,
-              createdAt: new Date(),
-            }),
+            add: async () =>
+              agentMemberRow({
+                id: "m1",
+                agentId: AGENT_ID,
+                email: MEMBER_EMAIL,
+                createdAt: new Date(),
+              }),
             remove: async () => {},
             listByAgentId: async () => [],
           },
@@ -877,23 +874,22 @@ describe("admin UI — session detail page", () => {
             listByEmail: async (email: string) =>
               email === MEMBER_EMAIL
                 ? [
-                    {
+                    agentMemberRow({
                       id: "m1",
                       agentId: AGENT_ID,
                       email: MEMBER_EMAIL,
-                      memberId: null,
                       createdAt: new Date("2024-01-01"),
-                    },
+                    }),
                   ]
                 : [],
             exists: async () => false,
-            add: async () => ({
-              id: "m1",
-              agentId: AGENT_ID,
-              email: MEMBER_EMAIL,
-              memberId: null,
-              createdAt: new Date(),
-            }),
+            add: async () =>
+              agentMemberRow({
+                id: "m1",
+                agentId: AGENT_ID,
+                email: MEMBER_EMAIL,
+                createdAt: new Date(),
+              }),
             remove: async () => {},
             listByAgentId: async () => [],
           },
@@ -967,13 +963,12 @@ describe("admin UI — session detail page", () => {
         makeCodingMockDeps({
           agentMemberService: {
             listByEmail: async () => [
-              {
+              agentMemberRow({
                 id: "m1",
                 agentId: AGENT_ID,
                 email: MEMBER_EMAIL,
-                memberId: null,
                 createdAt: new Date("2024-01-01"),
-              },
+              }),
             ],
             exists: async () => false,
             add: async () => {

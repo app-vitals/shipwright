@@ -16,6 +16,7 @@ import { OpenAPIHono } from "@hono/zod-openapi";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import type { Clock } from "../clock.ts";
 import { DocumentService } from "../document-service.ts";
+import type { PrincipalLookup } from "../owner-sync.ts";
 import { ApiError, ConflictError, WebhookDeliveryError } from "../errors.ts";
 import { createPrismaClient, type PrismaClient } from "../prisma-client.ts";
 import {
@@ -32,6 +33,12 @@ const describeOrSkip = TEST_DB ? describe : describe.skip;
 
 const NOW = new Date("2026-11-19T12:00:00.000Z");
 const clock: Clock = { now: () => NOW };
+
+/** Resolves any @example.com email to a user principal (mem_<local>). */
+const lookup: PrincipalLookup = async (email) =>
+  email.endsWith("@example.com")
+    ? { id: `mem_${email.split("@")[0]}`, type: "user" }
+    : null;
 
 describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
   let prisma: PrismaClient;
@@ -67,7 +74,8 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
     const tasks =
       overrides.taskService ??
       new TaskService(prisma, clock, (type, data) => webhook(type, data));
-    const docs = overrides.documentService ?? new DocumentService(prisma);
+    const docs =
+      overrides.documentService ?? new DocumentService(prisma, lookup);
     const planner = new SessionPlanService(prisma, tasks, docs, clock);
     const parent = new OpenAPIHono<TaskStoreAuthEnv>();
     parent.use("*", async (c, next) => {
@@ -179,7 +187,7 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
     const session = await prisma.session.findUnique({
       where: { accountId_slug: { accountId: "default", slug: "s" } },
     });
-    expect(session?.owner).toBe("owner@example.com");
+    expect(session?.ownerId).toBe("mem_owner");
     expect(session?.homeRepo).toBe("org/home");
 
     const plan = await prisma.planDocument.findUnique({
@@ -704,18 +712,21 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
       );
       expect(res.status).toBe(200);
       const rows = await prisma.task.findMany({ orderBy: { id: "asc" } });
-      expect(rows.map((t) => t.owner)).toEqual([null, null]);
+      for (const t of rows) {
+        expect(t).not.toHaveProperty("owner");
+        expect(t).not.toHaveProperty("ownerId");
+      }
     });
 
     it("an existing session owner is never replaced by the plan owner", async () => {
       await prisma.session.create({
-        data: { slug: "s", accountId: "default", owner: "first@example.com" },
+        data: { slug: "s", accountId: "default", ownerId: "mem_first" },
       });
       await post(admin(), "s", planBody({ specs: [] }));
       const row = await prisma.session.findFirstOrThrow({
         where: { slug: "s" },
       });
-      expect(row.owner).toBe("first@example.com");
+      expect(row.ownerId).toBe("mem_first");
     });
   });
 

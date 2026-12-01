@@ -122,6 +122,18 @@ describe("unblock.md — phase inference (AC2)", () => {
     expect(content).toMatch(/refresh CI/);
   });
 
+  it("maps external_ci: and ci_flaky: to the patch phase with retry guidance", () => {
+    for (const prefix of ["`external_ci:`", "`ci_flaky:`"]) {
+      const row = content
+        .split("\n")
+        .find((l) => l.startsWith("|") && l.includes(prefix));
+      expect(row).toBeDefined();
+      expect(row).toContain("**patch**");
+    }
+    expect(content).toMatch(/`external_ci:` and `ci_flaky:` blocks \(patch\)/);
+    expect(content).toContain("`ci-retry:`");
+  });
+
   it("mentions every merge.md blockedReason pattern", () => {
     for (const reason of mergeReasons) {
       expect(content).toContain(reason);
@@ -134,7 +146,9 @@ describe("unblock.md — phase inference (AC2)", () => {
 
   it("distinguishes the task-side skip-count spin-detection variant from the PR-side CI-failure-streak variant", () => {
     expect(content).toContain("consecutive skips");
-    expect(content).toContain("consecutive patch cycles hitting the same CI failure");
+    expect(content).toContain(
+      "consecutive patch cycles hitting the same CI failure",
+    );
     expect(content).toContain("consecutiveCiFailureCount");
     expect(content).toContain("skipCount");
   });

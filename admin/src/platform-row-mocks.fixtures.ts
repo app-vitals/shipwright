@@ -12,6 +12,7 @@
 
 import type {
   AgentCronJob,
+  AgentMember,
   AgentPlugin,
   AgentTool,
 } from "@app-vitals/agent-admin/prisma/client/client.ts";
@@ -70,4 +71,40 @@ export function agentPluginRow(
     updatedAt: new Date(),
     ...overrides,
   } as AgentPlugin;
+}
+
+/**
+ * AgentMember is keyed by memberId; the pinned platform build still carries a
+ * required `email` column that a later build drops (ACM-5.1). `email` is
+ * accepted as an override so one factory typechecks against both.
+ */
+export function agentMemberRow(
+  overrides: RowOverrides<AgentMember> = {},
+): AgentMember {
+  return {
+    id: "m1",
+    agentId: "a1",
+    email: "member@example.com",
+    memberId: "member-1",
+    createdAt: new Date(),
+    ...overrides,
+  } as AgentMember;
+}
+
+/**
+ * `{ [column]: email }` while the platform schema still has that per-user
+ * email key column on the model, `{}` once it is dropped (ACM-5.1). Spread
+ * into a Prisma `data` literal so integration fixtures satisfy both builds.
+ */
+export function legacyEmailKey<K extends string>(
+  delegate: { fields: object },
+  column: K,
+  email: string,
+): Record<K, string> {
+  // Typed as present so the pinned build's required column is satisfied; the
+  // later build ignores it at the type level and never receives it at runtime.
+  return (column in delegate.fields ? { [column]: email } : {}) as Record<
+    K,
+    string
+  >;
 }

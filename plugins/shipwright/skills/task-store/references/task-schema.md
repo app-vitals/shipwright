@@ -32,6 +32,7 @@ contract: the same shape whether the backend is GitHub Issues, Jira, or the loca
 | `complexity` | number (1–5) | Planning / model-selection hint; out-of-range warns. |
 | `model` | `haiku` \| `sonnet` \| `opus` | Tier hint for model selection (no auto-mapping to a full model id). |
 | `priority` / `size` / `type` | string | Optional planning metadata. |
+| `metadata` | object | Free-form JSON. `PATCH` merges it (RFC 7396 JSON Merge Patch): objects merge recursively, `null` deletes a key, arrays/scalars replace; a non-object body is a `400`. Each writer owns one top-level key (e.g. `metadata.errorClustering`) and never writes another's. |
 
 ### Lifecycle timestamps & PR linkage
 | field | type | set when |

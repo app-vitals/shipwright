@@ -292,3 +292,37 @@ describe("SKILL.md — Slack recipes and unblock actions (SWOH-2.2)", () => {
     expect(phrases.length).toBeGreaterThanOrEqual(4);
   });
 });
+
+describe("SKILL.md — frontmatter description triggers (SWOH-3.1)", () => {
+  const getDescription = (): string => {
+    const fm = skillContent.match(/^---\n([\s\S]*?)\n---/);
+    expect(fm).not.toBeNull();
+    const desc = (fm?.[1] ?? "").match(/description:\s*>\s*\n([\s\S]*)$/);
+    expect(desc).not.toBeNull();
+    return (desc?.[1] ?? "").replace(/\s+/g, " ").trim();
+  };
+
+  it("names the waiting/blocked/unblock trigger phrases", () => {
+    const d = getDescription();
+    expect(d).toContain("what's waiting on me");
+    expect(d).toContain("what sessions are waiting");
+    expect(d).toContain("what's blocked");
+    expect(d).toContain("unblock <session>");
+  });
+
+  it("points at GET /sessions?state=waiting instead of GET /tasks?hitl=true", () => {
+    const d = getDescription();
+    expect(d).toContain("GET /sessions?state=waiting");
+    expect(d).toContain("mine first by requester email");
+    expect(d).toContain("then unowned");
+    expect(d).toContain("skip other people's sessions");
+    expect(d).toContain("instead of GET /tasks?hitl=true");
+  });
+
+  it("keeps the ready-task / transition / append wording", () => {
+    const d = getDescription();
+    expect(d).toContain("pick the next ready task");
+    expect(d).toContain("mark status transitions");
+    expect(d).toContain("append new tasks");
+  });
+});
