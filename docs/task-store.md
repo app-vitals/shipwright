@@ -256,6 +256,7 @@ Every system cron (docs-freshness, test-readiness, entropy, environments, securi
 - `400` when `metrics` is not an object of finite numbers, the `auto` / `review` / `plan` routing counts inside `metrics` are present but not non-negative integers, `repo` is not `owner/repo`, `outcome` is not one of the three values, a timestamp is not valid ISO, or `cronId` / `commitSha` is empty.
 - `GET /cron-runs?cronId=&repo=&includeDetail=&limit=&cursor=` returns `{ runs, total, limit, nextCursor }`, newest `finishedAt` first (default `limit=50`). `machineState` is omitted from each run unless `includeDetail=true`.
 - `GET /cron-runs/latest?cronId=&repo=` returns the newest `ok` / `no_op` run (failed runs are skipped) including `machineState`, or `404` when there is none. Any in-scope token may read it, not only the one that wrote the run.
+- `GET /cron-runs/latest-by-repo?cronId=&repos=` returns `{ runs }`: the newest run (any outcome, like `GET /cron-runs`) for each repo that has one, computed in a single query. Repos with no runs are absent. `repos` is an optional comma-separated `owner/repo` filter (max 500); `machineState` is omitted. `400` when `cronId` is missing, `repos` is malformed, or more than 500 repos are listed. Scoping matches `GET /cron-runs`.
 - Scope: agent tokens may write only repos in their scope (`403` otherwise) and only ever read their own account's runs; admin tokens are unrestricted and may pass `accountId` (body on POST, query on GET; default `default` on POST).
 
 ### Patrol findings
