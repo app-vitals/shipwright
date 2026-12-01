@@ -592,8 +592,8 @@ describe("per-repo run history (PCR-5.1)", () => {
     const app = createCodingTestApp({
       ...makeCodingMockDeps(),
       ...makeStore([makeCron({ repoScope: "selected", repos })]),
-      fetchCronRuns: async (_id: string, repo: string) => ({
-        runs: runs[repo] ? [runs[repo] as never] : [],
+      fetchLatestCronRunsByRepo: async () => ({
+        runs: Object.values(runs) as never[],
       }),
       githubEnterpriseApi: gheApi({ slug: "lookup-app" }),
     });
@@ -636,7 +636,7 @@ describe("per-repo run history (PCR-5.1)", () => {
     const app = createCodingTestApp({
       ...makeCodingMockDeps(),
       ...makeStore([makeCron({ repoScope: "selected", repos: ["acme/api"] })]),
-      fetchCronRuns: async () => {
+      fetchLatestCronRunsByRepo: async () => {
         throw new Error("boom");
       },
     });
@@ -645,5 +645,54 @@ describe("per-repo run history (PCR-5.1)", () => {
     });
     expect(res.status).toBe(200);
     expect(await res.text()).toMatch(/data-state="unavailable"/);
+  });
+
+  it("makes one history call per cron regardless of repo count, none for disabled never-run", async () => {
+    const calls: string[] = [];
+    const repos = Array.from({ length: 25 }, (_, i) => `acme/r${i}`);
+    const crons = [
+      makeCron({ id: "a", repoScope: "selected", repos }),
+      makeCron({ id: "b", repoScope: "selected", repos }),
+      makeCron({ id: "c", enabled: false, repoScope: "selected", repos }),
+    ];
+    const app = createCodingTestApp({
+      ...makeCodingMockDeps(),
+      ...makeStore(crons),
+      fetchSystemCronTriggers: async () => ({ triggers: [] }),
+      fetchLatestCronRunsByRepo: async (id: string) => {
+        calls.push(id);
+        return { runs: [] };
+      },
+      githubEnterpriseApi: gheApi({ slug: "lookup-app" }),
+    });
+    const res = await app.request(PATH, {
+      headers: { Cookie: await adminCookie() },
+    });
+    expect(res.status).toBe(200);
+    expect(calls.sort()).toEqual(["a", "b"]);
+    const html = await res.text();
+    expect(html.match(/data-state="never"/g)?.length).toBe(75);
+  });
+
+  it("a failed fetch for one cron falls back inline without affecting others", async () => {
+    const app = createCodingTestApp({
+      ...makeCodingMockDeps(),
+      ...makeStore([
+        makeCron({ id: "a", repoScope: "selected", repos: ["acme/api"] }),
+        makeCron({ id: "b", repoScope: "selected", repos: ["acme/web"] }),
+      ]),
+      fetchLatestCronRunsByRepo: async (id: string) => {
+        if (id === "a") throw new Error("boom");
+        return { runs: [] };
+      },
+      githubEnterpriseApi: gheApi({ slug: "lookup-app" }),
+    });
+    const res = await app.request(PATH, {
+      headers: { Cookie: await adminCookie() },
+    });
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toMatch(/data-repo-run="acme\/api" data-state="unavailable"/);
+    expect(html).toMatch(/data-repo-run="acme\/web" data-state="never"/);
   });
 });

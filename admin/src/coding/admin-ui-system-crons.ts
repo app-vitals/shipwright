@@ -36,7 +36,6 @@ import {
   formatTriggerRow,
   pickRepoRun,
   RECENT_RUNS_LIMIT,
-  REPO_FETCH_BATCH,
   type RepoRunHistory,
   type RepoRunSummary,
   recentTriggers,
@@ -135,11 +134,9 @@ export interface SystemCronsFetchers {
     id: string,
     limit: number,
   ) => Promise<{ triggers: SystemCronTrigger[] }>;
-  /** GET /cron-runs (PCR-1.1): newest runs for one cron + repo. */
-  fetchCronRuns?: (
+  /** GET /cron-runs/latest-by-repo: newest run per repo for one cron, one call. */
+  fetchLatestCronRunsByRepo?: (
     cronId: string,
-    repo: string,
-    limit: number,
   ) => Promise<{ runs: RepoRunSummary[] }>;
 }
 
@@ -498,25 +495,28 @@ export function registerSystemCronsRoutes(
       );
     }
     const repoHistory: Record<string, RepoRunHistory> = {};
-    const fetchRuns = deps.fetchCronRuns;
-    if (fetchRuns) {
+    const fetchLatest = deps.fetchLatestCronRunsByRepo;
+    if (fetchLatest) {
       await Promise.all(
         crons.map(async (cron) => {
           const history: RepoRunHistory = {};
           repoHistory[cron.id] = history;
           const repos = inScopeRepos(cron, repoListings[cron.accountId ?? ""]);
-          // Batched so a definition covering many repos doesn't fan out unbounded.
-          for (let i = 0; i < repos.length; i += REPO_FETCH_BATCH) {
-            await Promise.all(
-              repos.slice(i, i + REPO_FETCH_BATCH).map(async (repo) => {
-                try {
-                  const { runs } = await fetchRuns(cron.id, repo, 1);
-                  history[repo] = runs[0] ? pickRepoRun(runs[0]) : null;
-                } catch {
-                  history[repo] = undefined;
-                }
-              }),
-            );
+          // Disabled and never triggered: nothing can have run, so skip the call.
+          const neverRan = !cron.enabled && recentRuns[cron.id]?.length === 0;
+          if (neverRan) {
+            for (const repo of repos) history[repo] = null;
+            return;
+          }
+          try {
+            const { runs } = await fetchLatest(cron.id);
+            const byRepo = new Map(runs.map((r) => [r.repo, r]));
+            for (const repo of repos) {
+              const run = byRepo.get(repo);
+              history[repo] = run ? pickRepoRun(run) : null;
+            }
+          } catch {
+            for (const repo of repos) history[repo] = undefined;
           }
         }),
       );
