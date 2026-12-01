@@ -162,7 +162,8 @@ jobs:
       # Private-terms check: the list comes only from the PRIVATE_TERMS secret
       # (empty on fork PRs, where the check is skipped and passes). Everything
       # reaches the script through env, never interpolated into shell text;
-      # shell tracing is never enabled. Runs on the plain `pull_request` trigger only; PR code never sees the secret on forks.
+      # shell tracing is never enabled.
+      # Runs on the plain `pull_request` trigger only; forks never receive the secret.
       - name: Check private terms
         env:
           PRIVATE_TERMS: ${{ secrets.PRIVATE_TERMS }}
@@ -171,7 +172,13 @@ jobs:
           PR_HEAD_REF: ${{ github.event.pull_request.head.ref }}
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
-        run: task check-private-terms
+        # The checkout is shallow; deepen it so the PR's commit range can be read.
+        # Output is silenced: ref and branch names must not reach the log.
+        run: |
+          if [ -f "$(git rev-parse --git-dir)/shallow" ]; then
+            git fetch --no-tags --quiet --unshallow origin >/dev/null 2>&1 || true
+          fi
+          task check-private-terms
 
       # The chart shell suites test the logic that chart-release.yml,
       # library-chart-release.yml and check-chart-drift.yml source from

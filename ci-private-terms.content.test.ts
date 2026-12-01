@@ -17,7 +17,7 @@ describe("private-terms CI wiring", () => {
     const block = step.slice(0, step.indexOf("\n\n"));
     expect(block).toContain("PRIVATE_TERMS: ${{ secrets.PRIVATE_TERMS }}");
     expect(block).toContain("PR_TITLE: ${{ github.event.pull_request.title }}");
-    expect(block).toContain("run: task check-private-terms");
+    expect(block).toContain("task check-private-terms");
     expect(block).not.toMatch(/run:.*\$\{\{/);
     expect(ci).not.toMatch(/set -x|xtrace/);
   });
