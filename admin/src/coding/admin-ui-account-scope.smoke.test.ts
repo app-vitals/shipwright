@@ -7,10 +7,10 @@
  * and the default account, so each test asserts both what renders and which
  * accountId the route forwarded.
  *
- *   - account user (flag on): only their account's rows; another account's
+ *   - account user: only their account's rows; another account's
  *     task/PR/session id → 404; may rename/archive their own sessions
  *   - platform admin: every row, plus an Account column on the sessions list
- *   - caller with no account (flag off): an agent member sees Tasks and PRs
+ *   - caller with no account: an agent member sees Tasks and PRs
  *     scoped to their agents (MPV-1.2/1.3) but cannot mutate
  */
 
@@ -516,7 +516,7 @@ const callerScopeResolver: CallerScopeResolver = async (email, isAdmin) => {
     return { kind: "scoped", accountId: "acct-a", agentIds: ["agt-a"] };
   if (email === B_USER)
     return { kind: "scoped", accountId: "acct-b", agentIds: ["agt-b"] };
-  // Flag off (or no account): AgentMember-only, accountId null.
+  // No account: AgentMember-only, accountId null.
   return { kind: "scoped", accountId: null, agentIds: ["agt-a"] };
 };
 
@@ -602,7 +602,7 @@ describe("SSP-6.8 — /admin/tasks scoped by account", () => {
     expect(calls.fetchTaskStoreTasks).toEqual([undefined]);
   });
 
-  it("a caller with no account (flag off) is a member: reads tasks, cannot mutate", async () => {
+  it("a caller with no account is a member: reads tasks, cannot mutate", async () => {
     const { app } = makeApp();
     expect((await get(app, "/admin/tasks", NO_ACCOUNT)).status).toBe(200);
     expect((await get(app, "/admin/tasks/A-1", NO_ACCOUNT)).status).toBe(200);

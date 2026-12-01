@@ -125,7 +125,7 @@ export function visibleAgentIdsFor(
 
 /**
  * The account an account-scoped caller is pinned to (SSP-6.8), or null for an
- * admin or a caller without an account (flag off / no membership).
+ * admin or a caller without an account (no membership).
  */
 export function accountIdFromCallerScope(scope: {
   kind: "all" | "scoped";

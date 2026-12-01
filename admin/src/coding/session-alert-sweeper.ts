@@ -201,7 +201,7 @@ interface SessionAlertSweeperDeps {
   /**
    * Account-aware caller-scope resolver (SSP-2.1/SSP-6.8) — the same one the
    * admin UI uses. When given, an account user's alerts cover exactly their
-   * account's sessions. Absent → the AgentMember-only rule (flag off).
+   * account's sessions. Absent → the AgentMember-only rule.
    */
   callerScopeResolver?: CallerScopeResolver;
   /**

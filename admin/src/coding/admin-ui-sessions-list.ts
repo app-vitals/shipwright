@@ -180,7 +180,7 @@ interface SessionsListFilters {
  * scope is the union of their memberships' agent ids plus those agents'
  * own repos[] — a member with zero memberships resolves to an empty scope
  * (no I/O beyond the membership lookup, no throw). An account user
- * (SSP-6.8, flag on) instead gets an account scope: their account's sessions,
+ * (SSP-6.8) instead gets an account scope: their account's sessions,
  * fetched server-side via the task-store's `?accountId=`.
  *
  * Shared by both the sessions list route (this module) and the session
@@ -197,7 +197,7 @@ export async function resolveVisibilityScope(
 
   const callerScope = await callerScopeResolver(userEmail, false);
   const agentIdScope = agentIdScopeFromCallerScope(callerScope);
-  // SSP-6.8: an account user (flag on) sees exactly their account's
+  // SSP-6.8: an account user sees exactly their account's
   // sessions — account membership, not agent/repo overlap, decides — so
   // they keep access even before their account has any agents.
   const accountId = accountIdFromCallerScope(callerScope);
