@@ -63,7 +63,7 @@ Configured via `SHIPWRIGHT_AGENT_PR_CENSUS_ENABLED` (kill switch) and `SHIPWRIGH
 
 ## Cron PR labels
 
-`agent/src/coding/pr-cron-labels.ts` (`runPrCronLabels`) is another pass on the shared reconciler tick: for each open PR whose linked task has `originKind == "cron"` and a non-empty `originRef`, it adds a `cron:<originRef>` label (truncated to GitHub's 50-char limit; the label is created idempotently) so humans can see which cron job opened the PR.
+`agent/src/coding/pr-cron-labels.ts` (`runPrCronLabels`) is another pass on the shared reconciler tick. Every open PR linked to a task-store task (join on repo + PR number, any `originKind`, including none) gets the `shipwright` label (colour `4F8EF7`, "Opened by a Shipwright agent"); PRs whose linked task has `originKind == "cron"` and a non-empty `originRef` additionally get a `cron:<originRef>` label (truncated to GitHub's 50-char limit, fixed colour) so humans can see which cron job opened the PR. PRs with no linked task are left untouched. Each needed label is upserted (`gh label create --force` with an explicit colour) at most once per repo per sweep, and only when a PR in that repo needs it; a PR already carrying its labels causes no `gh` write calls.
 
 ## Environment
 

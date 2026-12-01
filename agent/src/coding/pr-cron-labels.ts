@@ -1,14 +1,17 @@
 /**
  * agent/src/coding/pr-cron-labels.ts
  *
- * Cron PR label reconciler (sibling of pr-census.ts). For each open PR whose
- * linked task (join on repo + pr) was opened by a cron job
- * (`originKind === "cron"` with a non-empty `originRef`), ensure the PR carries
- * a `cron:<originRef>` label so humans can see which cron job opened it.
+ * PR label reconciler (sibling of pr-census.ts). Every open PR linked to a
+ * task-store task (join on repo + pr, any originKind including none) gets the
+ * `shipwright` label; PRs whose task was opened by a cron job
+ * (`originKind === "cron"` with a non-empty `originRef`) also get a
+ * `cron:<originRef>` label so humans can see which cron job opened it. PRs with
+ * no linked task are left untouched.
  *
- * Per repo: `gh label create --force` (idempotent) then `gh pr edit
- * --add-label`. Per-repo and per-PR failures log a warning and continue;
- * `runPrCronLabels` never throws.
+ * Per repo: each needed label is upserted once (`gh label create --force` with
+ * an explicit colour, only when at least one PR needs it), then one
+ * `gh pr edit --add-label` per PR. Per-repo and per-PR failures log a warning
+ * and continue; `runPrCronLabels` never throws.
  */
 
 import { ownerOfRepo } from "@app-vitals/agent-runtime/gh-helpers";
@@ -28,11 +31,17 @@ export interface GhOpenPr {
   labels?: { name: string }[];
 }
 
-/** One PR to label. */
+/** A label to upsert on a repo. */
+export interface LabelSpec {
+  name: string;
+  description: string;
+  color: string;
+}
+
+/** One PR to label, with every label it is missing. */
 export interface CronLabelTarget {
   prNumber: number;
-  label: string;
-  description: string;
+  labels: LabelSpec[];
 }
 
 export interface PrCronLabelsDeps {
@@ -40,14 +49,15 @@ export interface PrCronLabelsDeps {
   ghJson: <T>(args: string[], owner: string) => Promise<T>;
   /** All task-store tasks for a repo with a non-null `pr`. */
   listTasksWithPr: (repo: string) => Promise<CronLabelTaskRecord[]>;
-  /** `gh label create <name> --description <d> --force --repo <repo>`. */
+  /** `gh label create <name> --description <d> --color <c> --force --repo <repo>`. */
   createLabel: (
     repo: string,
     name: string,
     description: string,
+    color: string,
   ) => Promise<void>;
-  /** `gh pr edit <pr> --add-label <name> --repo <repo>`. */
-  addLabel: (repo: string, prNumber: number, name: string) => Promise<void>;
+  /** `gh pr edit <pr> --add-label <a,b> --repo <repo>`. */
+  addLabel: (repo: string, prNumber: number, names: string[]) => Promise<void>;
 }
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -55,6 +65,13 @@ export interface PrCronLabelsDeps {
 /** GitHub's label-name limit is 50 characters. */
 export const MAX_LABEL_LENGTH = 50;
 export const CRON_LABEL_PREFIX = "cron:";
+export const SHIPWRIGHT_LABEL: LabelSpec = {
+  name: "shipwright",
+  description: "Opened by a Shipwright agent",
+  color: "4F8EF7",
+};
+/** Fixed colour for every `cron:<ref>` label (avoids gh's random default). */
+export const CRON_LABEL_COLOR = "8B5CF6";
 
 // ─── Pure selection ───────────────────────────────────────────────────────────
 
@@ -64,9 +81,10 @@ export function cronLabelName(originRef: string): string {
 }
 
 /**
- * Select open PRs that need a cron label: the linked task is cron-originated
- * with a non-empty originRef and the PR lacks the label. PRs with no linked
- * task are skipped.
+ * Select open PRs that need labels. Any PR linked to a task needs
+ * `shipwright`; a cron-originated task with a non-empty originRef also needs
+ * `cron:<originRef>`. Labels the PR already carries are omitted, and PRs with
+ * nothing missing (or no linked task) are skipped.
  */
 export function selectPrsToLabel(
   prs: GhOpenPr[],
@@ -82,18 +100,23 @@ export function selectPrsToLabel(
   const targets: CronLabelTarget[] = [];
   for (const pr of prs) {
     const task = tasksByPr.get(pr.number);
-    if (!task || task.originKind !== "cron") continue;
+    if (!task) continue;
+    const wanted: LabelSpec[] = [SHIPWRIGHT_LABEL];
     const originRef = task.originRef;
-    if (typeof originRef !== "string" || originRef.length === 0) continue;
-
-    const label = cronLabelName(originRef);
-    if ((pr.labels ?? []).some((l) => l.name === label)) continue;
-
-    targets.push({
-      prNumber: pr.number,
-      label,
-      description: `Opened by the Shipwright ${originRef} cron job`,
-    });
+    if (
+      task.originKind === "cron" &&
+      typeof originRef === "string" &&
+      originRef.length > 0
+    ) {
+      wanted.push({
+        name: cronLabelName(originRef),
+        description: `Opened by the Shipwright ${originRef} cron job`,
+        color: CRON_LABEL_COLOR,
+      });
+    }
+    const have = new Set((pr.labels ?? []).map((l) => l.name));
+    const labels = wanted.filter((l) => !have.has(l.name));
+    if (labels.length > 0) targets.push({ prNumber: pr.number, labels });
   }
   return targets;
 }
@@ -127,10 +150,30 @@ async function processRepo(
     ownerOfRepo(repo),
   );
 
-  for (const target of selectPrsToLabel(prs, tasks)) {
+  const targets = selectPrsToLabel(prs, tasks);
+
+  // Upsert each needed label once per repo; labels that fail to upsert are
+  // not applied.
+  const specs = new Map<string, LabelSpec>();
+  for (const t of targets) for (const l of t.labels) specs.set(l.name, l);
+  const ready = new Set<string>();
+  for (const spec of specs.values()) {
     try {
-      await deps.createLabel(repo, target.label, target.description);
-      await deps.addLabel(repo, target.prNumber, target.label);
+      await deps.createLabel(repo, spec.name, spec.description, spec.color);
+      ready.add(spec.name);
+    } catch (err) {
+      console.warn(
+        `[pr-cron-labels] failed to create label ${spec.name} on ${repo}:`,
+        errMsg(err),
+      );
+    }
+  }
+
+  for (const target of targets) {
+    const names = target.labels.map((l) => l.name).filter((n) => ready.has(n));
+    if (names.length === 0) continue;
+    try {
+      await deps.addLabel(repo, target.prNumber, names);
     } catch (err) {
       console.warn(
         `[pr-cron-labels] failed to label ${repo}#${target.prNumber}:`,
@@ -220,7 +263,7 @@ export function buildProductionDeps(opts: {
       } while (cursor !== null);
       return tasks.filter((t) => t.pr !== null && t.pr !== undefined);
     },
-    createLabel: (repo, name, description) =>
+    createLabel: (repo, name, description, color) =>
       opts.ghRun(
         [
           "label",
@@ -228,15 +271,25 @@ export function buildProductionDeps(opts: {
           name,
           "--description",
           description,
+          "--color",
+          color,
           "--force",
           "--repo",
           repo,
         ],
         ownerOfRepo(repo),
       ),
-    addLabel: (repo, prNumber, name) =>
+    addLabel: (repo, prNumber, names) =>
       opts.ghRun(
-        ["pr", "edit", String(prNumber), "--add-label", name, "--repo", repo],
+        [
+          "pr",
+          "edit",
+          String(prNumber),
+          "--add-label",
+          names.join(","),
+          "--repo",
+          repo,
+        ],
         ownerOfRepo(repo),
       ),
   };
