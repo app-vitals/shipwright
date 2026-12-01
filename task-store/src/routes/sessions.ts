@@ -18,8 +18,10 @@
  * tokens are pinned to their resolved account (a client `?accountId=` is
  * ignored). Admin tokens list every account's sessions (each labeled by
  * `accountId`) unless they pass `?accountId=`; the single-session routes
- * (GET/PATCH /:slug) address one account's row — the admin's `?accountId=`,
- * or DEFAULT_ACCOUNT_ID when omitted.
+ * (GET/PATCH /:slug, lock) address one account's row — the admin's
+ * `?accountId=`, else the one account holding that slug (a slug in several
+ * accounts is a 422 listing them). POST /:slug/plan without `?accountId=`
+ * picks the account from its repos (multi-account-3.2, account-lookup.ts).
  *
  * Routes:
  *   GET   /sessions        list (?state, ?sort, ?agentId, ?repo, ?org, ?q, ?owner, ?ownerId, ?limit, ?cursor, ?accountId)
@@ -45,9 +47,12 @@
 import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import { resolveAccountScope } from "../account-scope.ts";
+import type { AccountLookup } from "../account-lookup.ts";
+import {
+  resolveAccountScope,
+  resolveSessionAccountId,
+} from "../account-scope.ts";
 import { adminReposNarrowing, type TaskStoreAuthEnv } from "../auth.ts";
-import { DEFAULT_ACCOUNT_ID } from "../default-account.ts";
 import {
   BadRequestError,
   ConflictError,
@@ -57,7 +62,9 @@ import {
 import type { Prisma } from "../index.ts";
 import { rejectUnknownQuery } from "../lib/reject-unknown-query.ts";
 import {
+  ACCOUNT_CHOICE_RESPONSES,
   ErrorSchema,
+  SESSION_ACCOUNT_CHOICE_RESPONSE,
   ScopePreflightQuerySchema,
   ScopePreflightResponseSchema,
   SessionAccountQuerySchema,
@@ -83,7 +90,11 @@ import type {
   SessionServiceLike,
   SessionUpdatePatch,
 } from "../session-service.ts";
-import { accountIdForCreate, validateBulkTasks } from "./tasks.ts";
+import {
+  accountIdForCreate,
+  stampAccountId,
+  validateBulkTasks,
+} from "./tasks.ts";
 
 // ─── Route definitions ────────────────────────────────────────────────────────
 
@@ -115,12 +126,13 @@ const getOneRoute = createRoute({
   tags: ["sessions"],
   summary: "Get a session by slug",
   description:
-    "Returns the same flattened session+rollup shape as the list route, including `owner`, `homeRepo`, `repos` and the session's `documents`. A session with no qualifying task is also visible to an agent token when one of its documents has its home repo or a target repo in the token's scope. Returns `404` if the session doesn't exist, or if an agent token has no qualifying task in it (same visibility rule as list) — the two cases are indistinguishable to the caller by design. Sessions are keyed by `[accountId, slug]`: agent tokens resolve the slug within their own account; admin tokens address `?accountId=` (default: `default`).",
+    "Returns the same flattened session+rollup shape as the list route, including `owner`, `homeRepo`, `repos` and the session's `documents`. A session with no qualifying task is also visible to an agent token when one of its documents has its home repo or a target repo in the token's scope. Returns `404` if the session doesn't exist, or if an agent token has no qualifying task in it (same visibility rule as list) — the two cases are indistinguishable to the caller by design. Sessions are keyed by `[accountId, slug]`: agent tokens resolve the slug within their own account; admin tokens address `?accountId=`, else the one account holding the slug (several: `422` listing them).",
   request: {
     params: SessionSlugParamSchema,
     query: SessionAccountQuerySchema,
   },
   responses: {
+    ...SESSION_ACCOUNT_CHOICE_RESPONSE,
     200: {
       description: "Session",
       content: { "application/json": { schema: SessionSchema } },
@@ -151,6 +163,7 @@ const patchRoute = createRoute({
     },
   },
   responses: {
+    ...SESSION_ACCOUNT_CHOICE_RESPONSE,
     200: {
       description: "Updated session",
       content: { "application/json": { schema: SessionSchema } },
@@ -187,6 +200,7 @@ const acquireLockRoute = createRoute({
     },
   },
   responses: {
+    ...SESSION_ACCOUNT_CHOICE_RESPONSE,
     200: {
       description: "Lock acquired",
       content: { "application/json": { schema: SessionLockSchema } },
@@ -222,6 +236,7 @@ const releaseLockRoute = createRoute({
     },
   },
   responses: {
+    ...SESSION_ACCOUNT_CHOICE_RESPONSE,
     200: {
       description: "Lock released",
       content: { "application/json": { schema: SessionLockReleaseSchema } },
@@ -272,7 +287,7 @@ const planRoute = createRoute({
   summary:
     "Write a session's plan document, tasks and planned specs atomically",
   description:
-    "One transaction for what a planning pass used to do in three calls (POST /documents, POST /tasks/bulk, PATCH /documents/:id). Ensures the session row (setting `owner` and `homeRepo` as POST /documents does), registers the plan document (number 1, idempotent), creates the tasks (same shape and validation as POST /tasks/bulk) stamped with the session, `planDocumentId`, `originKind: document` and `originRef` (the plan document id); a listed spec is `planned` through those task references (derived, nothing is stamped on the spec). A `plan.title` from older plugins is ignored. Agent tokens: every repo involved — the plan's `repo` and `repos`, every task `repo`, and every repo the session already spans — must be in the token's scope, else `403`. Slug rules (STI-1.2): a NEW session's slug must match `^[a-z][a-z0-9-]{0,63}$` (`400` otherwise, asking for a different name); existing sessions are grandfathered under their legacy slug, and a slug that differs from an existing one only by case is a `409` naming the existing slug. A planning lock held (unexpired) by anyone other than `holder` is a `409` with the lock body; when `holder` is sent explicitly the lock is released on success (and kept on failure). Task-level `owner` fields are accepted and ignored (a task's owner is its session's). A listed spec that no task references (`specNumber` / `specDocumentId`) is a `400`. Optional `closes: { taskId }` closes an open initiative/idea/prd task (`done`, `source` = plan path, `planDocumentId` linked) or only links an already-closed one; anything else is left alone. A task id collision is a `409` (agent tokens get the generic `task id unavailable` body) and, like a webhook delivery failure (`502`) or an unregistered spec (`400`), rolls back everything — including the session row and the plan document. Re-sending the same plan is idempotent for the document and a `409` for task ids that already exist. Admin tokens may pass `?accountId=` (default: `default`). POST /tasks/bulk is unchanged.",
+    "One transaction for what a planning pass used to do in three calls (POST /documents, POST /tasks/bulk, PATCH /documents/:id). Ensures the session row (setting `owner` and `homeRepo` as POST /documents does), registers the plan document (number 1, idempotent), creates the tasks (same shape and validation as POST /tasks/bulk) stamped with the session, `planDocumentId`, `originKind: document` and `originRef` (the plan document id); a listed spec is `planned` through those task references (derived, nothing is stamped on the spec). A `plan.title` from older plugins is ignored. Agent tokens: every repo involved — the plan's `repo` and `repos`, every task `repo`, and every repo the session already spans — must be in the token's scope, else `403`. Slug rules (STI-1.2): a NEW session's slug must match `^[a-z][a-z0-9-]{0,63}$` (`400` otherwise, asking for a different name); existing sessions are grandfathered under their legacy slug, and a slug that differs from an existing one only by case is a `409` naming the existing slug. A planning lock held (unexpired) by anyone other than `holder` is a `409` with the lock body; when `holder` is sent explicitly the lock is released on success (and kept on failure). Task-level `owner` fields are accepted and ignored (a task's owner is its session's). A listed spec that no task references (`specNumber` / `specDocumentId`) is a `400`. Optional `closes: { taskId }` closes an open initiative/idea/prd task (`done`, `source` = plan path, `planDocumentId` linked) or only links an already-closed one; anything else is left alone. A task id collision is a `409` (agent tokens get the generic `task id unavailable` body) and, like a webhook delivery failure (`502`) or an unregistered spec (`400`), rolls back everything — including the session row and the plan document. Re-sending the same plan is idempotent for the document and a `409` for task ids that already exist. Admin tokens may pass `?accountId=`; without it the plan goes to the deployment's only account, else to the one account every repo involved (plan `repo` and `repos`, every task `repo`) resolves to — repos spanning accounts are a `422` naming them, and a failed account lookup a `503` (never the default account).",
   request: {
     params: SessionSlugParamSchema,
     query: SessionAccountQuerySchema,
@@ -282,6 +297,7 @@ const planRoute = createRoute({
     },
   },
   responses: {
+    ...ACCOUNT_CHOICE_RESPONSES,
     200: {
       description:
         "Plan written: the plan document id and the inserted task count",
@@ -316,12 +332,20 @@ const planRoute = createRoute({
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
 /**
- * The single account a GET/PATCH /:slug addresses: the caller's account scope
- * (agent: pinned; admin: ?accountId=), else DEFAULT_ACCOUNT_ID so an admin
- * without ?accountId= keeps the pre-SSP-6.7 default-account behavior.
+ * The single account a GET/PATCH /:slug (and lock/unlock) addresses: the
+ * caller's account scope (agent: pinned; admin: ?accountId=), else
+ * (multi-account-3.2) the one account holding that slug — several is a 422
+ * listing them (resolveSessionAccountId).
  */
-function slugAccountId(c: Context<TaskStoreAuthEnv>): string {
-  return resolveAccountScope(c) ?? DEFAULT_ACCOUNT_ID;
+function slugAccountId(
+  sessionService: SessionServiceLike,
+  c: Context<TaskStoreAuthEnv>,
+): Promise<string> {
+  return resolveSessionAccountId(
+    c,
+    c.req.param("slug") as string,
+    sessionService.accountsForSlug?.bind(sessionService),
+  );
 }
 
 /** Lock holder: explicit body `holder`, else the token's agent id, else "admin". */
@@ -359,7 +383,7 @@ async function assertSessionVisible(
   const visible = await sessionService.get(
     c.req.param("slug") as string,
     { agentId, repos: c.get("repos") ?? [] },
-    slugAccountId(c),
+    await slugAccountId(sessionService, c),
   );
   if (!visible) throw new NotFoundError("session not found");
 }
@@ -379,7 +403,7 @@ async function assertSessionWritable(
   const agentId = c.get("agentId");
   if (agentId === null) return null;
   const slug = c.req.param("slug") as string;
-  const accountId = slugAccountId(c);
+  const accountId = await slugAccountId(sessionService, c);
   const scope = c.get("repos") ?? [];
 
   const visible = await sessionService.get(
@@ -424,6 +448,7 @@ const unwiredPlanService: SessionPlanServiceLike = {
 export function createSessionsRoutes(
   sessionService: SessionServiceLike,
   planService: SessionPlanServiceLike = unwiredPlanService,
+  opts: { accountLookup?: AccountLookup } = {},
 ): OpenAPIHono<TaskStoreAuthEnv> {
   const app = new OpenAPIHono<TaskStoreAuthEnv>();
 
@@ -481,7 +506,7 @@ export function createSessionsRoutes(
       useAgentScope
         ? { agentId: agentId as string, repos: repos ?? [] }
         : undefined,
-      slugAccountId(c),
+      await slugAccountId(sessionService, c),
     );
     if (!session) throw new NotFoundError("session not found");
     return c.json(session, 200);
@@ -522,7 +547,7 @@ export function createSessionsRoutes(
       c.req.param("slug"),
       patch,
       c.get("agentId") ?? "admin",
-      slugAccountId(c),
+      await slugAccountId(sessionService, c),
     );
     return c.json(updated, 200);
   });
@@ -558,7 +583,7 @@ export function createSessionsRoutes(
     const lock = await sessionService.acquirePlanningLock(
       c.req.param("slug"),
       holder,
-      slugAccountId(c),
+      await slugAccountId(sessionService, c),
     );
     return c.json(
       {
@@ -577,7 +602,7 @@ export function createSessionsRoutes(
     await sessionService.releasePlanningLock(
       c.req.param("slug"),
       holder,
-      slugAccountId(c),
+      await slugAccountId(sessionService, c),
     );
     return c.json({ released: true }, 200);
   });
@@ -606,8 +631,20 @@ export function createSessionsRoutes(
     // Format and field checks exactly as POST /tasks/bulk. Scope is passed as
     // unrestricted here because the service enforces it as a 403 across
     // every repo in the request (bulk answers an out-of-scope task repo 400).
-    const accountId = accountIdForCreate(c);
-    validateBulkTasks(tasks, null, accountId);
+    validateBulkTasks(tasks, null);
+    // multi-account-3.2: an admin plan without ?accountId= goes to the one
+    // account every repo involved (tasks, plan home and target repos)
+    // resolves to; repos spanning accounts are a 422 naming them.
+    const accountId = await accountIdForCreate(
+      c,
+      [
+        ...tasks.map((t) => t.repo),
+        plan?.repo,
+        ...(Array.isArray(plan?.repos) ? plan.repos : []),
+      ],
+      opts.accountLookup,
+    );
+    stampAccountId(tasks, accountId);
     const closesBody = body.closes as { taskId?: unknown } | null | undefined;
     if (closesBody !== undefined && closesBody !== null) {
       if (

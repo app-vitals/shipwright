@@ -23,8 +23,10 @@
 import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
+import type { AccountLookup } from "../account-lookup.ts";
 import {
   resolveAccountScope,
+  resolveCreateAccountId,
   resolveWriteAccountId,
 } from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
@@ -38,6 +40,7 @@ import type {
 import { BadRequestError } from "../errors.ts";
 import { rejectUnknownQuery } from "../lib/reject-unknown-query.ts";
 import {
+  ACCOUNT_CHOICE_RESPONSES,
   ErrorSchema,
   PatchPlanDocumentBodySchema,
   PlanDocumentIdParamSchema,
@@ -45,6 +48,7 @@ import {
   PlanDocumentListResponseSchema,
   PlanDocumentSchema,
   RegisterPlanDocumentBodySchema,
+  WriteAccountQuerySchema,
 } from "../openapi-schemas.ts";
 import { optOwnerType } from "../owner-types.ts";
 
@@ -54,8 +58,9 @@ const registerRoute = createRoute({
   tags: ["documents"],
   summary: "Register a planning document",
   description:
-    "Idempotent on `(accountId, session, kind, number)`: registering the same key again updates `repo`, `path`, `prUrl`, `repos` and `originTaskId` on the one row. Ensures the session row exists, sets the session's `owner` from the first document that carries one (never overwritten by later documents; the document itself stores no owner) and sets its `homeRepo` when empty. PR status and planned-ness are derived on read, never stored: `state`, `plannedAt`, `commitSha` and `title` sent by older plugins are accepted and ignored. Plans are always number 1. Optional `originTaskId` on a spec: when that task is an open initiative/idea/prd task it is closed (`done`, `source` = the spec path) and its `specDocumentId` linked; an already-closed one is only linked; any other task is left alone (never an error). Agent tokens: `repo` — and the repo of any existing document at that key — must be in the token's repo scope, else `403`. Admin tokens may pass `?accountId=` (default: `default`).",
+    "Idempotent on `(accountId, session, kind, number)`: registering the same key again updates `repo`, `path`, `prUrl`, `repos` and `originTaskId` on the one row. Ensures the session row exists, sets the session's `owner` from the first document that carries one (never overwritten by later documents; the document itself stores no owner) and sets its `homeRepo` when empty. PR status and planned-ness are derived on read, never stored: `state`, `plannedAt`, `commitSha` and `title` sent by older plugins are accepted and ignored. Plans are always number 1. Optional `originTaskId` on a spec: when that task is an open initiative/idea/prd task it is closed (`done`, `source` = the spec path) and its `specDocumentId` linked; an already-closed one is only linked; any other task is left alone (never an error). Agent tokens: `repo` — and the repo of any existing document at that key — must be in the token's repo scope, else `403`. Admin tokens may pass `?accountId=`; without it the document goes to the deployment's only account, else to the one account its `repo` and `repos` resolve to — otherwise `422` listing the choices, or `503` when the account lookup fails (never the default account).",
   request: {
+    query: WriteAccountQuerySchema,
     body: {
       content: {
         "application/json": { schema: RegisterPlanDocumentBodySchema },
@@ -64,6 +69,7 @@ const registerRoute = createRoute({
     },
   },
   responses: {
+    ...ACCOUNT_CHOICE_RESPONSES,
     200: {
       description: "Registered (or re-registered) document",
       content: { "application/json": { schema: PlanDocumentSchema } },
@@ -164,6 +170,7 @@ function optString(
 
 export function createDocumentsRoutes(
   service: DocumentServiceLike,
+  opts: { accountLookup?: AccountLookup } = {},
 ): OpenAPIHono<TaskStoreAuthEnv> {
   const app = new OpenAPIHono<TaskStoreAuthEnv>();
 
@@ -197,11 +204,17 @@ export function createDocumentsRoutes(
       }
       input.repos = body.repos as string[];
     }
-    const doc = await service.register(
-      input,
-      resolveWriteAccountId(c),
-      callerScope(c),
-    );
+    // multi-account-3.2: an admin document without ?accountId= goes to the
+    // one account its home and target repos resolve to. A missing repo is
+    // left for the service's 400 rather than asking for an account.
+    const accountId = input.repo
+      ? await resolveCreateAccountId(
+          c,
+          [input.repo, ...(input.repos ?? [])],
+          opts.accountLookup,
+        )
+      : resolveWriteAccountId(c);
+    const doc = await service.register(input, accountId, callerScope(c));
     return c.json(doc, 200);
   });
 

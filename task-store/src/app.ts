@@ -41,6 +41,7 @@ import {
 import { sentry } from "@sentry/hono/bun";
 import { Hono } from "hono";
 import { HTTPException } from "hono/http-exception";
+import type { AccountLookup } from "./account-lookup.ts";
 import {
   createBearerAuthMiddleware,
   type ScopeResolver,
@@ -48,7 +49,11 @@ import {
 } from "./auth.ts";
 import type { CoverageSnapshotServiceLike } from "./coverage-snapshot-service.ts";
 import type { DocumentServiceLike } from "./document-service.ts";
-import { ApiError, ConflictError } from "./errors.ts";
+import {
+  AccountChoiceRequiredError,
+  ApiError,
+  ConflictError,
+} from "./errors.ts";
 import type { PatrolFindingServiceLike } from "./patrol-finding-service.ts";
 import type { PullRequestServiceLike } from "./pull-request-service.ts";
 import type { ReadinessSnapshotServiceLike } from "./readiness-snapshot-service.ts";
@@ -277,6 +282,13 @@ export interface TaskStoreDeps {
   /** Optional scope resolver for agent tokens — returns repos from agents service. */
   scopeResolver?: ScopeResolver;
   /**
+   * multi-account-3.2: the admin account lookup by repo, used to choose the
+   * account for admin-token creates of tasks, plans and planning documents
+   * sent without `?accountId=` (see account-lookup.ts). Absent (no admin
+   * service configured) → those creates keep the default account.
+   */
+  accountLookup?: AccountLookup;
+  /**
    * Optional Sentry client for reporting unhandled errors. Undefined means
    * Sentry is not initialized (SENTRY_DSN unset) — onError simply skips the
    * capture call. Production wiring in main.ts passes the real `Sentry` from
@@ -345,7 +357,11 @@ export function createTaskStoreApp(
   // Map typed errors to responses; everything else is a 500.
   app.onError((err, c) => {
     if (err instanceof ApiError) {
-      const details = err instanceof ConflictError ? err.details : undefined;
+      const details =
+        err instanceof ConflictError ||
+        err instanceof AccountChoiceRequiredError
+          ? err.details
+          : undefined;
       return c.json({ ...details, error: err.message }, err.statusCode as 400);
     }
     // hono/@hono/zod-openapi throws a bare HTTPException (not an ApiError)
@@ -393,16 +409,21 @@ export function createTaskStoreApp(
     }),
   );
 
-  app.route("/tasks", createTasksRoutes(deps.taskService));
+  const accountLookup = deps.accountLookup;
+  app.route("/tasks", createTasksRoutes(deps.taskService, { accountLookup }));
   app.route("/tokens", createTokensRoutes(deps.tokenService));
   app.route("/prs", createPrsRoutes(deps.pullRequestService ?? noopPrService));
   app.route(
     "/sessions",
-    createSessionsRoutes(deps.sessionService, deps.sessionPlanService),
+    createSessionsRoutes(deps.sessionService, deps.sessionPlanService, {
+      accountLookup,
+    }),
   );
   app.route(
     "/documents",
-    createDocumentsRoutes(deps.documentService ?? unwiredDocumentService),
+    createDocumentsRoutes(deps.documentService ?? unwiredDocumentService, {
+      accountLookup,
+    }),
   );
   app.route(
     "/verification-checks",

@@ -1,0 +1,209 @@
+/**
+ * task-store/src/admin-write-account.smoke.test.ts
+ *
+ * multi-account-3.2 route contracts for admin-token creates (in-process
+ * `app.request()`, fake services and a fake account lookup):
+ * POST /tasks, POST /tasks/bulk, POST /documents and POST
+ * /sessions/{slug}/plan stamp the chosen account, answer 422 with
+ * `{ error, reason, accountIds, repos }` when the caller must choose, and 503
+ * when the lookup fails — and without a lookup configured keep the default.
+ */
+
+import { describe, expect, it } from "bun:test";
+import type {
+  AccountLookup,
+  AccountRepoLookupResult,
+} from "./account-lookup.ts";
+import { createTaskStoreApp } from "./app.ts";
+import type { DocumentServiceLike } from "./document-service.ts";
+import type { Task } from "./index.ts";
+import type {
+  SessionPlanInput,
+  SessionPlanServiceLike,
+} from "./session-plan-service.ts";
+import type { SessionServiceLike } from "./session-service.ts";
+import type { TaskServiceLike } from "./task-service.ts";
+import type { TokenServiceLike } from "./token-service.ts";
+
+const TOKEN = "admin-token";
+
+const tokenService: TokenServiceLike = {
+  async create() {
+    throw new Error("unused");
+  },
+  async validate(raw: string) {
+    return raw === TOKEN ? { id: "tok-1", agentId: null } : null;
+  },
+  async revoke() {
+    return null;
+  },
+  async list() {
+    return [];
+  },
+  async update() {
+    return null;
+  },
+};
+
+const ACCOUNTS: Record<string, string[]> = {
+  "org/repo-a": ["acme-a"],
+  "org/repo-b": ["acme-b"],
+};
+
+const lookup: AccountLookup = async (repos) =>
+  ({
+    repos: repos.map((repo) => ({ repo, accountIds: ACCOUNTS[repo] ?? [] })),
+    singleAccount: false,
+    singleAccountId: null,
+  }) satisfies AccountRepoLookupResult;
+
+const failing: AccountLookup = async () => {
+  throw new Error("down");
+};
+
+function makeApp(accountLookup: AccountLookup | undefined) {
+  const captured: {
+    created: Record<string, unknown>[];
+    bulk: Record<string, unknown>[];
+    docAccounts: string[];
+    plans: SessionPlanInput[];
+  } = { created: [], bulk: [], docAccounts: [], plans: [] };
+  const taskService = {
+    async create(data: Record<string, unknown>) {
+      captured.created.push(data);
+      return { id: "T-1", ...data } as unknown as Task;
+    },
+    async bulk(tasks: Record<string, unknown>[]) {
+      captured.bulk.push(...tasks);
+      return { inserted: tasks.length, updated: 0, skipped: [] };
+    },
+  } as unknown as TaskServiceLike;
+  const documentService = {
+    async register(_input: unknown, accountId: string) {
+      captured.docAccounts.push(accountId);
+      return { id: "doc-1", accountId };
+    },
+  } as unknown as DocumentServiceLike;
+  const sessionPlanService: SessionPlanServiceLike = {
+    async plan(input: SessionPlanInput) {
+      captured.plans.push(input);
+      return { session: input.session } as never;
+    },
+  };
+  const app = createTaskStoreApp({
+    taskService,
+    tokenService,
+    sessionService: {} as SessionServiceLike,
+    documentService,
+    sessionPlanService,
+    accountLookup,
+  });
+  return { app, captured };
+}
+
+const post = (
+  app: ReturnType<typeof makeApp>["app"],
+  path: string,
+  body: unknown,
+) =>
+  app.request(path, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${TOKEN}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify(body),
+  });
+
+const task = (id: string, repo: string | null) => ({
+  id,
+  title: id,
+  status: "pending",
+  repo,
+});
+
+describe("admin create routes choose an account (multi-account-3.2)", () => {
+  it("POST /tasks stamps the one account of its repo", async () => {
+    const { app, captured } = makeApp(lookup);
+    const res = await post(app, "/tasks", task("T-1", "org/repo-b"));
+    expect(res.status).toBe(201);
+    expect(captured.created[0]?.accountId).toBe("acme-b");
+  });
+
+  it("POST /tasks answers 422 with the choices for an unknown repo", async () => {
+    const { app, captured } = makeApp(lookup);
+    const res = await post(app, "/tasks", task("T-1", "org/repo-z"));
+    expect(res.status).toBe(422);
+    expect(await res.json()).toEqual({
+      error: expect.stringContaining("org/repo-z"),
+      reason: "no_account",
+      accountIds: [],
+      repos: [{ repo: "org/repo-z", accountIds: [] }],
+    });
+    expect(captured.created).toEqual([]);
+  });
+
+  it("POST /tasks still validates the body before asking for an account", async () => {
+    const { app } = makeApp(failing);
+    const res = await post(app, "/tasks", { status: "pending", repo: null });
+    expect(res.status).toBe(400);
+  });
+
+  it("POST /tasks/bulk answers 422 naming repos that span accounts", async () => {
+    const { app, captured } = makeApp(lookup);
+    const res = await post(app, "/tasks/bulk", [
+      task("T-1", "org/repo-a"),
+      task("T-2", "org/repo-b"),
+    ]);
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { error: string; reason: string };
+    expect(body.reason).toBe("multiple_accounts");
+    expect(body.error).toContain("org/repo-a");
+    expect(body.error).toContain("org/repo-b");
+    expect(captured.bulk).toEqual([]);
+  });
+
+  it("POST /tasks/bulk honors an explicit ?accountId=", async () => {
+    const { app, captured } = makeApp(failing);
+    const res = await post(app, "/tasks/bulk?accountId=acme-b", [
+      task("T-1", "org/repo-a"),
+    ]);
+    expect(res.status).toBe(200);
+    expect(captured.bulk[0]?.accountId).toBe("acme-b");
+  });
+
+  it("POST /documents answers 503 when the lookup fails", async () => {
+    const { app, captured } = makeApp(failing);
+    const res = await post(app, "/documents", {
+      session: "s",
+      kind: "spec",
+      number: 1,
+      repo: "org/repo-a",
+      path: "planning/s/SPEC-0001.md",
+    });
+    expect(res.status).toBe(503);
+    expect(((await res.json()) as { reason: string }).reason).toBe(
+      "lookup_failed",
+    );
+    expect(captured.docAccounts).toEqual([]);
+  });
+
+  it("POST /sessions/{slug}/plan passes the chosen account to the planner", async () => {
+    const { app, captured } = makeApp(lookup);
+    const res = await post(app, "/sessions/s/plan", {
+      plan: { repo: "org/repo-a", path: "planning/s/PLAN.md" },
+      tasks: [task("S-1.1", "org/repo-a")],
+      specs: [],
+    });
+    expect(res.status).toBe(200);
+    expect(captured.plans[0]?.accountId).toBe("acme-a");
+    expect(captured.plans[0]?.tasks[0]?.accountId).toBe("acme-a");
+  });
+
+  it("without a lookup configured, admin creates keep the default account", async () => {
+    const { app, captured } = makeApp(undefined);
+    const res = await post(app, "/tasks", task("T-1", "org/repo-z"));
+    expect(res.status).toBe(201);
+    expect(captured.created[0]?.accountId).toBe("default");
+  });
+});

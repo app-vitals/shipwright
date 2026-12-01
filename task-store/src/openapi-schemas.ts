@@ -755,12 +755,72 @@ export const SessionSlugParamSchema = z
 export const SessionAccountQuerySchema = z
   .object({
     accountId: z.string().optional().openapi({
-      example: "default",
+      example: "acme-a",
       description:
-        "Admin tokens only: the account whose session to address (default: 'default'). Ignored for agent tokens, which are pinned to their own account.",
+        "Admin tokens only: the account whose session to address. When omitted, the one account holding the slug (several accounts: 422 listing them; none: 404). For POST /sessions/{slug}/plan, when omitted the account every repo involved resolves to (see AccountChoiceError). Ignored for agent tokens, which are pinned to their own account.",
     }),
   })
   .openapi("SessionAccountQuery");
+
+/** multi-account-3.2: `?accountId=` on admin-token creates. */
+export const WriteAccountQuerySchema = z
+  .object({
+    accountId: z.string().optional().openapi({
+      example: "acme-a",
+      description:
+        "Admin tokens only: the account to write to. When omitted, the deployment's only account, else the one account every repo involved resolves to; otherwise a 422 (or a 503 when the account lookup fails) listing the choices. Ignored for agent tokens, which always write to their own account.",
+    }),
+  })
+  .openapi("WriteAccountQuery");
+
+/**
+ * multi-account-3.2: an admin-token write or session lookup could not choose
+ * an account on its own; retry with `?accountId=` from `accountIds`.
+ */
+export const AccountChoiceErrorSchema = z
+  .object({
+    error: z.string().openapi({
+      example:
+        "repos resolve to more than one account: org/repo-a (acme-a); org/repo-b (acme-b); pass ?accountId=<id> to choose the account",
+    }),
+    reason: z
+      .enum([
+        "multiple_accounts",
+        "no_account",
+        "no_repos",
+        "lookup_failed",
+        "session_in_several_accounts",
+      ])
+      .openapi({ example: "multiple_accounts" }),
+    accountIds: z.array(z.string()).openapi({ example: ["acme-a", "acme-b"] }),
+    repos: z
+      .array(z.object({ repo: z.string(), accountIds: z.array(z.string()) }))
+      .optional(),
+  })
+  .openapi("AccountChoiceError");
+
+/** The 422/503 responses of an admin create that chooses its account. */
+export const ACCOUNT_CHOICE_RESPONSES = {
+  422: {
+    description:
+      "Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, or no repo in a multi-account deployment. The body lists the choices; nothing was written",
+    content: { "application/json": { schema: AccountChoiceErrorSchema } },
+  },
+  503: {
+    description:
+      "Admin token without `?accountId=` and the account lookup failed — pass `?accountId=`; nothing was written (never the default account)",
+    content: { "application/json": { schema: AccountChoiceErrorSchema } },
+  },
+} as const;
+
+/** The 422 response of an admin session lookup by slug alone. */
+export const SESSION_ACCOUNT_CHOICE_RESPONSE = {
+  422: {
+    description:
+      "Admin token without `?accountId=` and several accounts hold this slug; `accountIds` lists them",
+    content: { "application/json": { schema: AccountChoiceErrorSchema } },
+  },
+} as const;
 
 /** Query params for GET /sessions */
 export const SessionListQuerySchema = z
