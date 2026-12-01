@@ -333,7 +333,7 @@ there are violations, fix the candidate and re-run; never commit a file that fai
 If `materiallyChanged` is false (including a timestamp-only change or a pure
 reorder), **write nothing and open no PR** — the unchanged file opens no PR. When it
 is true, commit the file on a docs branch (`docs/consolidation-patrol-{YYYYMMDD}`)
-in the repo's worktree and open a docs PR with `gh pr create`, using the same docs-PR
+in the repo's worktree and open a docs PR (first run `gh label create shipwright --description "Opened by a Shipwright agent" --color 4F8EF7 --force`, then `gh pr create ... --label shipwright`), using the same docs-PR
 path as `/shipwright:test-readiness` (reuse an existing open docs PR for the patrol
 rather than opening a second one). The file is skipped under `--summary`.
 

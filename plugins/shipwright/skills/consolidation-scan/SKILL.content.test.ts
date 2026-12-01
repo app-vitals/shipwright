@@ -30,3 +30,17 @@ describe("consolidation-scan — cites the shared decisions-registry reference d
     expect(readSkill()).toContain("references/decisions-registry.md");
   });
 });
+
+describe("consolidation-scan — shipwright label on docs PR", () => {
+  it("upserts the label before gh pr create and passes --label shipwright", () => {
+    const content = readFileSync(join(import.meta.dir, "SKILL.md"), "utf-8");
+    const labelIdx = content.indexOf("gh label create shipwright");
+    const prIdx = content.indexOf("gh pr create");
+    expect(labelIdx).toBeGreaterThan(-1);
+    expect(prIdx).toBeGreaterThan(labelIdx);
+    expect(content).toContain("--force");
+    expect(content).toContain("4F8EF7");
+    expect(content).toContain("Opened by a Shipwright agent");
+    expect(content).toContain("--label shipwright");
+  });
+});
