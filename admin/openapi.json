@@ -4944,6 +4944,67 @@
         "required": [
           "ids"
         ]
+      },
+      "AccountRepoLookupResponse": {
+        "type": "object",
+        "properties": {
+          "repos": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "repo": {
+                  "type": "string",
+                  "example": "acme/widgets"
+                },
+                "accountIds": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "example": [
+                    "acct-a"
+                  ]
+                }
+              },
+              "required": [
+                "repo",
+                "accountIds"
+              ]
+            }
+          },
+          "singleAccount": {
+            "type": "boolean"
+          },
+          "singleAccountId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Set only when singleAccount is true"
+          }
+        },
+        "required": [
+          "repos",
+          "singleAccount",
+          "singleAccountId"
+        ]
+      },
+      "AccountRepoLookupBody": {
+        "type": "object",
+        "properties": {
+          "repos": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            },
+            "maxItems": 500
+          }
+        },
+        "required": [
+          "repos"
+        ]
       }
     },
     "parameters": {}
@@ -10231,6 +10292,66 @@
           },
           "404": {
             "description": "No principal with that email",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/account-lookup/by-repos": {
+      "post": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Resolve repos to the accounts of the agents that list them",
+        "description": "Admin-only. For each repo, the distinct accounts of the agents that list it, matched case-insensitively. An agent with no account counts as the default account. Also reports whether the deployment has exactly one account and its id.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountRepoLookupBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Accounts per repo and the single-account report",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRepoLookupResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (non-admin caller)",
             "content": {
               "application/json": {
                 "schema": {
