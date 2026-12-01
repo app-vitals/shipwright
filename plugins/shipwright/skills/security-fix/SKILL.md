@@ -212,7 +212,7 @@ Parse all three `.tasks` arrays. From the pending/in_progress results, collect t
 
 Extract the rule IDs from these tasks by parsing the `id` field (format:
 `security-{rule}-{repo-slug}-{YYYY-Www}`) or from the `branch` field (format:
-`fix/security-{rule}-...`). Build a set of "already active" rule IDs.
+`fix/security-{rule}-{repo-slug}-{yyyy-www}`). Build a set of "already active" rule IDs.
 
 From the `status=done` results (already filtered to the last 14 days by `updatedSince`), apply
 the same `source`/`title` filter and rule-ID extraction to build a separate "recently closed"
@@ -244,7 +244,7 @@ For each rule group:
   "originRef": "<CRON_ID>",
   "repo": "<REPO>",
   "kind": "dev | prd",
-  "branch": "fix/security-{rule}-{short-description}",
+  "branch": "fix/{task-id-lowercased}",
   "layer": "Shared",
   "status": "pending | blocked",
   "blockedReason": "needs-review: <question>  (review route only)",

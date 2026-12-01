@@ -387,7 +387,7 @@ export function planBaselineTasks(
       originRef: "entropy-patrol" as const,
       repo,
       kind: "dev" as const,
-      branch: `fix/entropy-${f.ruleId.replace(/_/g, "-")}`,
+      branch: `fix/${id.toLowerCase()}`,
       layer: "Shared" as const,
       hitl: false as const,
       description:

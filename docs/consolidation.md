@@ -40,7 +40,7 @@ Each candidate is then routed one of three ways, per the finding-routing contrac
 - **review** — a single-PR fix that needs a human answer first (multiple plausible shapes, unconfirmed occurrences): a dev task created blocked with a `needs-review:` reason.
 - **plan** — a strangler-fig plan spanning several PRs, crossing service or repo boundaries, or more than roughly five call sites: a `kind: prd`, `hitl: true` task that a human takes through `/shipwright:prd` or `/shipwright:plan-session`. This is the only route that sets `hitl: true`.
 
-Tasks are queued to the task store (never opened as PRs directly, with `originKind: "cron"`) with id format `consolidation-{fingerprint-or-slug}-{repo-slug}-{YYYY-Www}` (ISO week), title `Consolidation: {pattern description}`, and branch `feat/consolidation-{fingerprint-or-slug}-{short-description}`. Auto tasks run through the normal dev loop; humans unblock review tasks and plan tasks. Run metrics count `auto`, `review` and `plan` separately.
+Tasks are queued to the task store (never opened as PRs directly, with `originKind: "cron"`) with id format `consolidation-{fingerprint-or-slug}-{repo-slug}-{YYYY-Www}` (ISO week), title `Consolidation: {pattern description}`, and branch `fix/{task-id-lowercased}`. Auto tasks run through the normal dev loop; humans unblock review tasks and plan tasks. Run metrics count `auto`, `review` and `plan` separately.
 
 Supports `--dry-run` (preview only) and `--pattern {fingerprint}` (queue only one candidate).
 

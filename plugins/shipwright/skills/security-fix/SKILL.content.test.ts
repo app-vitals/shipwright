@@ -357,3 +357,13 @@ describe("PLU-4.4 origin provenance", () => {
     expect(text).toContain('"source": "security-fix"');
   });
 });
+
+describe("SKILL.md — task branch is derived from the task id", () => {
+  it("uses fix/{task-id-lowercased} so branches never repeat across repos or weeks", () => {
+    expect(content).toContain('"branch": "fix/{task-id-lowercased}"');
+  });
+
+  it("no longer uses the colliding description-based branch template", () => {
+    expect(content).not.toContain("fix/security-{rule}-{short-description}");
+  });
+});

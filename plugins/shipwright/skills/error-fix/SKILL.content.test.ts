@@ -164,3 +164,20 @@ describe("error-fix — cluster confirm (error-clustering-2.2)", () => {
     expect(skill).toContain('status: "cancelled"');
   });
 });
+
+describe("SKILL.md — task branch is derived from the task id", () => {
+  it("uses fix/{task-id-lowercased} so branches never repeat across repos or weeks", () => {
+    expect(readSkill()).toContain('"branch": "fix/{task-id-lowercased}"');
+  });
+
+  it("no longer uses the colliding description-based branch template", () => {
+    expect(readSkill()).not.toContain("fix/error-{sentry-issue-id}-{slug}");
+  });
+});
+
+describe("SKILL.md — obs companion branch", () => {
+  it("derives the companion branch from the companion id", () => {
+    expect(readSkill()).toContain("fix/{companion-id-lowercased}");
+    expect(readSkill()).not.toContain("-obs-{slug}");
+  });
+});

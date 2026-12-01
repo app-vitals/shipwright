@@ -215,7 +215,7 @@ Cap at 10 issues per run (highest `count` first); note the cap if more remain.
   "originRef": "<CRON_ID>",
   "repo": "<REPO>",
   "kind": "dev | prd",
-  "branch": "fix/error-{sentry-issue-id}-{slug}",
+  "branch": "fix/{task-id-lowercased}",
   "layer": "Background",
   "status": "pending | blocked",
   "blockedReason": "needs-review: <question>  (review route) | needs-plan: <why>  (plan route)",
@@ -225,7 +225,7 @@ Cap at 10 issues per run (highest `count` first); note the cap if more remain.
 ```
 
 The companion id is `error-{sentry-issue-id}-obs`, title `Error fix (observability): {call
-site}`, branch `fix/error-{sentry-issue-id}-obs-{slug}`. The primary id is the finding's
+site}`, branch `fix/{companion-id-lowercased}`. The primary id is the finding's
 fingerprint prefixed `error-`. `repo` is `--repo` verbatim (already `org/repo`). `slug`:
 lowercase, hyphens, max 5 words. Plan tasks omit `branch`; omit `blockedReason` unless the route
 is review or plan.
