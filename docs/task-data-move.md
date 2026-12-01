@@ -71,7 +71,8 @@ kubectl exec -n <namespace> deploy/<task-store> -- \
 | `--reverse RECEIPT --apply` | Puts it back in one transaction. |
 
 Exit codes: `0` done, `1` refused (nothing written, every reason printed), `2`
-usage or input error.
+usage or input error, `3` unexpected error (the transaction rolled back before
+commit).
 
 The receipt lists every moved row with the account it came from. Copy it out of
 the pod straight away (`kubectl cp`) and keep it with the mapping: it is the
