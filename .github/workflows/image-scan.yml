@@ -1,0 +1,89 @@
+# Scheduled image scan (image-scan-patrol). Adapted from
+# plugins/shipwright/references/image-scan-workflow-template.md.
+#
+# Scans the latest published tag of every image release.yml publishes with a
+# pinned, sha256-verified Grype and uploads one JSON report per image as the
+# `image-scan-report` artifact (grype-<image>.json). Findings never fail the
+# job (no --fail-on); only auth, tag lookup, pull, download or checksum errors do.
+#
+# Auth reuses release.yml's GHCR login (GITHUB_TOKEN); no new secrets or variables.
+# Keep IMAGES in sync with the SERVICES list and whisper image in release.yml.
+name: image-scan
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # weekly
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: read
+
+jobs:
+  image-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GRYPE_VERSION: "0.116.0"
+      GRYPE_SHA256: "40aff724297312f91ea390d003bed8d8651c74cc7f5b26732db80b3a408d2fc5"
+      # One row per published image: <image> <tag lookup>. Semver services are
+      # tagged <prefix><semver> (also a git tag); whisper is tagged sha-<commit>
+      # with no git tag, so its latest tag comes from the package versions.
+      IMAGES: |
+        ghcr.io/app-vitals/shipwright-agent tag:agent-v
+        ghcr.io/app-vitals/shipwright-admin tag:admin-v
+        ghcr.io/app-vitals/shipwright-metrics tag:metrics-v
+        ghcr.io/app-vitals/shipwright-task-store tag:task-store-v
+        ghcr.io/app-vitals/shipwright-mcp-server tag:mcp-server-v
+        ghcr.io/app-vitals/shipwright-whisper package:sha-
+    steps:
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Install Grype (pinned, sha256-verified)
+        run: |
+          set -euo pipefail
+          curl -sSfL "https://github.com/anchore/grype/releases/download/v${GRYPE_VERSION}/grype_${GRYPE_VERSION}_linux_amd64.tar.gz" -o "$RUNNER_TEMP/grype.tar.gz"
+          echo "${GRYPE_SHA256}  $RUNNER_TEMP/grype.tar.gz" | sha256sum -c
+          tar -xz -f "$RUNNER_TEMP/grype.tar.gz" -C "$RUNNER_TEMP" grype
+
+      - name: Scan latest published tag of each image
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          mkdir -p image-scan-report
+          while read -r image lookup; do
+            [ -n "$image" ] || continue
+            name="${image##*/}"
+            kind="${lookup%%:*}"
+            prefix="${lookup#*:}"
+            if [ "$kind" = tag ]; then
+              # Semver services: highest <prefix><semver> git tag (== image tag).
+              tag="$(gh api --paginate "repos/${GITHUB_REPOSITORY}/git/matching-refs/tags/${prefix}" --jq '.[].ref' \
+                | sed 's#^refs/tags/##' | grep -E "^${prefix}[0-9]+\.[0-9]+\.[0-9]+$" | sort -V | tail -n 1 || true)"
+            else
+              # Whisper: newest package version carrying a sha- tag (API lists newest first).
+              tag="$(gh api "orgs/${GITHUB_REPOSITORY_OWNER}/packages/container/${name}/versions?per_page=30" \
+                --jq '[.[].metadata.container.tags[] | select(startswith("'"$prefix"'"))] | first // empty')"
+            fi
+            if [ -z "$tag" ]; then
+              echo "::error::no published tag found for $image"
+              exit 1
+            fi
+            echo "Scanning ${image}:${tag}"
+            # No --fail-on: findings never fail this job.
+            "$RUNNER_TEMP/grype" "${image}:${tag}" -o json --file "image-scan-report/grype-${name}.json"
+          done <<< "$IMAGES"
+
+      - name: Upload reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: image-scan-report
+          path: image-scan-report/grype-*.json
+          if-no-files-found: error
