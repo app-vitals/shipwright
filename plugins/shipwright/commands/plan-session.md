@@ -449,26 +449,9 @@ A task that drops or renames something while a later task updates the consumers 
 
 If a task has no renames, removals, or constraint additions, mark it: `Safe to deploy standalone: yes`.
 
-**Cross-repo producer → consumer work.** Exports from `@app-vitals/agent-*` packages are a published contract: the producer lives in `app-vitals/agent`, consumers live in other repos (shipwright and others) that pin a released version. A consumer task that needs a new export cannot merge until the producer task ships and the package is released. These changes MUST be split into sequential tasks across repos:
+**Dependency status gates (`@released` / `@deployed`).** By default a dependency edge is satisfied once the upstream task is merged (or `pr_open` for a same-branch bundle-mate). When a task needs the upstream work to be live — released or deployed — before it can start (for example a consumer in another repo that needs a published version of a producer's change), suffix that edge in `dependencies`: `{ID}@released` or `{ID}@deployed`. A flagged edge is satisfied only when the dependency reaches exactly that status; `merged` does not satisfy it, and neither gate satisfies the other. See [task-store.md](../../../docs/task-store.md#per-edge-status-gates) for the exact semantics.
 
-1. **Expand** (producer repo) — additive changes to the package contract (new exports, new optional parameters). This task must be additive so the bump PR stays green on its own: its PR stays green on its own with no external dependencies.
-2. **Migrate** (consumer repo) — update consumers to use the new contract. Each migrate task depends on a RELEASE GATE task (see below) that waits for the producer's expand task to be deployed.
-3. **Contract** (producer repo, later) — removal or narrowing of the contract. This task depends on the consumer's migrate task being deployed (not just merged), ensuring zero consumers are still on the old interface.
-
-For any consumer task needing an unreleased producer version, insert a RELEASE GATE task (title: `chore: wait for @app-vitals/agent >= X in shipwright`) between the producer and consumer:
-
-```
-chore: wait for @app-vitals/agent >= {minVersion} in shipwright
-
-Producer task: {PRODUCER-TASK-ID}; min version: {minVersion}.
-Completion check: run `scripts/check-platform-pin.sh @app-vitals/agent-{package} {minVersion}`.
-Exit 0 → mark gate done; exit non-zero → report the printed stage and leave pending (never done/blocked).
-Stuck > 2h after {PRODUCER-TASK-ID} merged → set hitl naming the stuck stage.
-
-[docs/release-gate.md](../../../docs/release-gate.md) for the chain, what to watch, and how to re-dispatch.
-```
-
-The gate's `dependencies` field includes the producer task; the consumer task's `dependencies` include the gate.
+**Required verification before emitting a flagged edge.** A gate on a status that tasks in the dependency's repo never reach would block the task forever. Before writing `{ID}@released` or `{ID}@deployed`, query the task store (`GET /tasks?repo={dependency repo}`) and confirm that tasks in the dependency's repo actually reach that status, e.g. a recent task there with a non-null `releasedAt` (for `@released`) or `deployedAt` (for `@deployed`). If you cannot confirm it, emit a plain edge (`{ID}`) instead and say so in the plan — in the Dependency Map or, under `--autonomous`, the `## Decision Log` — naming the edge and why the flag was dropped. Repo-specific release or migration guidance belongs in that repo's CLAUDE.md, not here.
 
 ### Spec-Level Carry-Through
 
