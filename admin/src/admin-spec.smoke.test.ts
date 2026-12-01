@@ -384,6 +384,12 @@ function buildSpecApp() {
       adminApiKeys,
       agentTokenService: { validate: async () => null },
     },
+    accountRepoLookup: {
+      lookup: {} as never,
+      sessionSecret: SESSION_SECRET,
+      adminApiKeys,
+      agentTokenService: { validate: async () => null },
+    },
     githubEnterprise: {
       appService: {} as never,
       agentService: {} as never,
