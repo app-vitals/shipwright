@@ -77,4 +77,22 @@ describe("GET /cron-runs/latest-by-repo param validation", () => {
     expect(res.status).toBe(200);
     expect(calls).toEqual([{ cronId: "c", repos: undefined }]);
   });
+
+  it("returns an empty list from the default no-op service", async () => {
+    const tokenService = {
+      async validate(raw: string) {
+        return raw === "admin-token" ? { id: "tok-1", agentId: null } : null;
+      },
+    } as unknown as TokenServiceLike;
+    const app = createTaskStoreApp({
+      taskService: {} as TaskServiceLike,
+      tokenService,
+      sessionService: {} as SessionServiceLike,
+    });
+    const res = await app.request("/cron-runs/latest-by-repo?cronId=c", {
+      headers: ADMIN,
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ runs: [] });
+  });
 });
