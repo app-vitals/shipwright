@@ -1,7 +1,7 @@
 /**
  * admin/src/coding/session-alert-sweeper.integration.test.ts
  * Integration test: SessionAlertSweeper reads member-keyed
- * UserPrefs rows (via the prisma.userNotificationPrefs delegate, @@map UserPrefs)
+ * UserPrefs rows (via the prefsDelegate(prisma) delegate, @@map UserPrefs)
  * from a real PostgreSQL DB and resolves emails
  * through the platform PrincipalLookupService (ACM-9.4).
  *
@@ -13,6 +13,7 @@ import { FixedClock } from "@app-vitals/agent-admin/clock";
 import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.ts";
 import { createAdminPrismaClient } from "@app-vitals/agent-admin/prisma-client";
 import { legacyEmailKey } from "../platform-row-mocks.fixtures.ts";
+import { prefsDelegate } from "../prefs-delegate.ts";
 import {
   SessionAlertSweeper,
   type SessionForAlert,
@@ -36,7 +37,7 @@ describeOrSkip("SessionAlertSweeper (integration) — prefs by memberId", () => 
     prisma = createAdminPrismaClient(TEST_DB as string);
     await prisma.sessionFollow.deleteMany();
     await prisma.sessionAlertState.deleteMany();
-    await prisma.userNotificationPrefs.deleteMany();
+    await prefsDelegate(prisma).deleteMany();
     await prisma.accountMember.deleteMany();
     await prisma.account.deleteMany();
     sent = [];
@@ -78,10 +79,10 @@ describeOrSkip("SessionAlertSweeper (integration) — prefs by memberId", () => 
 
   it("auto-follows an opted-in member and alerts them, resolving email from the member record", async () => {
     const dave = await member("dave@example.com");
-    await prisma.userNotificationPrefs.create({
+    await prefsDelegate(prisma).create({
       data: {
         ...legacyEmailKey(
-          prisma.userNotificationPrefs,
+          prefsDelegate(prisma),
           "userEmail",
           "dave@example.com",
         ),
@@ -100,10 +101,10 @@ describeOrSkip("SessionAlertSweeper (integration) — prefs by memberId", () => 
 
   it("keeps the reminder hour for an opted-out member who already follows", async () => {
     const dan = await member("dan@example.com");
-    await prisma.userNotificationPrefs.create({
+    await prefsDelegate(prisma).create({
       data: {
         ...legacyEmailKey(
-          prisma.userNotificationPrefs,
+          prefsDelegate(prisma),
           "userEmail",
           "dan@example.com",
         ),
@@ -127,7 +128,7 @@ describeOrSkip("SessionAlertSweeper (integration) — prefs by memberId", () => 
       (await sweeper({ "dan@example.com": ["agt_1"] }).tick()).reminders,
     ).toBe(0);
 
-    await prisma.userNotificationPrefs.updateMany({
+    await prefsDelegate(prisma).updateMany({
       where: { memberId: dan.id },
       data: { reminderHourLocal: 9 },
     });
@@ -138,10 +139,10 @@ describeOrSkip("SessionAlertSweeper (integration) — prefs by memberId", () => 
 
   it("fires the reminder at reminderHourLocal in the member's own timezone", async () => {
     const erin = await member("erin@example.com");
-    await prisma.userNotificationPrefs.create({
+    await prefsDelegate(prisma).create({
       data: {
         ...legacyEmailKey(
-          prisma.userNotificationPrefs,
+          prefsDelegate(prisma),
           "userEmail",
           "erin@example.com",
         ),
