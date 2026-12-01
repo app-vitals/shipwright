@@ -28,8 +28,12 @@ const ADMIN = { ...USERS.admin, isAdmin: true };
 
 /**
  * Every settings page the shipwright admin registers with self-serve off
- * (platform + coding). There are no Users or Tokens pages, and the Account(s)
- * pages exist only with self-serve on (owned by @app-vitals/agent-admin).
+ * (platform + coding). There are no Users or Tokens pages. The Account(s)
+ * pages are deliberately not listed: the pinned agent package registers them
+ * only with self-serve on and the next version always, so asserting them either
+ * way would break one side (TOLERANT(multi-account-3.4): list them once the new
+ * version is pinned). The nav check below only requires the listed links, so
+ * extra links are accepted.
  */
 const SETTINGS_URLS = [
   "/admin/settings/system-crons",
