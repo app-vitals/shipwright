@@ -29,6 +29,7 @@ import {
 } from "@app-vitals/agent-admin/admin-ui-settings-layout";
 import { escapeHtml } from "@app-vitals/agent-admin/admin-ui-styles";
 import type { Context, Hono, MiddlewareHandler } from "hono";
+import { SYSTEM_CRONS_DOCS_URL, systemCronDocs } from "./system-cron-docs.ts";
 import { validateScopeForm, validateTemplateForm } from "./system-cron-form.ts";
 import {
   formatMetrics,
@@ -347,6 +348,23 @@ function renderRepoHistory(repos: string[], history: RepoRunHistory): string {
   return `<div data-repo-history="table">${heading}<table style="font-size:13px;width:100%;margin-top:4px"><thead><tr><th align="left">Repository</th><th align="left">Last run</th><th align="left">Outcome</th><th align="left">Commit</th><th align="left">Metrics</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
+const CRON_INFO_STYLE = `<style data-cron-info-style>
+.cron-info{position:relative;display:inline-block;vertical-align:middle}
+.cron-info-btn{border:0;background:none;padding:0 4px;cursor:pointer;font-size:14px;line-height:1;color:var(--vos-text-muted, #6b7280)}
+.cron-info-pop{display:none;position:absolute;left:0;top:100%;z-index:10;width:260px;padding:10px 12px;border:1px solid var(--vos-border, #d1d5db);border-radius:6px;background:var(--vos-surface, #fff);color:var(--vos-text, #111827);font-size:12px;font-weight:normal;line-height:1.4;box-shadow:0 4px 12px rgba(0,0,0,.15)}
+.cron-info:hover .cron-info-pop,.cron-info:focus-within .cron-info-pop{display:block}
+.cron-info-pop a{display:block;margin-top:6px}
+</style>`;
+
+/** Focusable info button + CSS popover for a cron with catalogue docs; "" otherwise. */
+function renderCronInfo(cronId: string): string {
+  const doc = systemCronDocs(cronId);
+  if (!doc) return "";
+  const popId = `cron-info-${cronId}`;
+  const href = `${SYSTEM_CRONS_DOCS_URL}#${doc.docsAnchor}`;
+  return `<span class="cron-info"><button type="button" class="cron-info-btn" data-cron-info="${escapeHtml(cronId)}" aria-label="About this cron" aria-describedby="${escapeHtml(popId)}">ⓘ</button><span role="tooltip" id="${escapeHtml(popId)}" class="cron-info-pop">${escapeHtml(doc.summary)}<a href="${escapeHtml(href)}" target="_blank" rel="noopener">Learn more →</a></span></span>`;
+}
+
 function renderCronCard(c: SystemCronItem, opts: PageOpts): string {
   const id = encodeURIComponent(c.id);
   const draft = opts.draft?.id === c.id ? opts.draft : undefined;
@@ -355,7 +373,7 @@ function renderCronCard(c: SystemCronItem, opts: PageOpts): string {
   const toggleLabel = c.enabled ? "Disable" : "Enable";
   return `<div class="card" data-system-cron="${escapeHtml(c.id)}">
     <div class="card-title" style="display:flex;justify-content:space-between;align-items:center;gap:12px">
-      <span>${escapeHtml(c.name)} <code style="font-size:12px;color:var(--vos-text-muted, #6b7280)">${escapeHtml(c.id)}</code></span>
+      <span>${escapeHtml(c.name)} ${renderCronInfo(c.id)} <code style="font-size:12px;color:var(--vos-text-muted, #6b7280)">${escapeHtml(c.id)}</code></span>
       <span style="display:flex;align-items:center;gap:8px">
         <span class="badge">${c.enabled ? "Enabled" : "Disabled"}</span>
         <form method="POST" action="${SYSTEM_CRONS_SETTINGS_PATH}/${id}/${c.enabled ? "disable" : "enable"}" style="margin:0">
@@ -414,7 +432,7 @@ export function renderSystemCronsPage(opts: PageOpts): string {
       active: SYSTEM_CRONS_SETTINGS_PATH,
       isAdmin: true,
       body: `${banner}${degraded}${notice}${error}${warnings}
-    ${cards}${opts.crons.length > 0 ? SCOPE_SCRIPT : ""}`,
+    ${opts.crons.length > 0 ? CRON_INFO_STYLE : ""}${cards}${opts.crons.length > 0 ? SCOPE_SCRIPT : ""}`,
     }),
   });
 }
