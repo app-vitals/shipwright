@@ -604,3 +604,110 @@ describe("SKILL.md — capped final summary (CSM-2.7)", () => {
     expect(section).not.toContain("━");
   });
 });
+
+describe("SKILL.md — Step 3.6 image-scan artifact (image-cve)", () => {
+  const section = () =>
+    content.slice(
+      content.indexOf("### 3.6 "),
+      content.indexOf("## Step 4:"),
+    );
+
+  it("has a Step 3.6 between Step 3.5a and Step 4", () => {
+    const start = content.indexOf("### 3.6 ");
+    expect(start).toBeGreaterThan(content.indexOf("### 3.5a"));
+    expect(start).toBeLessThan(content.indexOf("## Step 4:"));
+  });
+
+  it("reads the image-scan-report artifact of the latest successful image-scan.yml run", () => {
+    expect(section()).toContain("image-scan-report");
+    expect(section()).toContain("image-scan.yml");
+    expect(section()).toContain("gh run list");
+    expect(section()).toContain("gh run download");
+    expect(section()).toContain("grype-<image>.json");
+  });
+
+  it("records only HIGH/CRITICAL fixable matches as image-cve", () => {
+    const s = section();
+    expect(s).toContain("image-cve");
+    expect(s).toContain("vulnerability.fix.state");
+    expect(s).toContain('"fixed"');
+    expect(s).toContain("High");
+    expect(s).toContain("Critical");
+  });
+
+  it("dedupes by CVE and image", () => {
+    expect(section().toLowerCase()).toContain("deduped by cve and image");
+  });
+
+  it("downloads the artifact into a temp dir, never the repo", () => {
+    expect(section()).toContain("$TOOLS_DIR");
+    expect(section().toLowerCase()).toContain("never in the repo");
+  });
+
+  it("treats a missing artifact or permission failure as a skip, not a crash", () => {
+    const s = section().toLowerCase();
+    expect(s).toContain("tools_skipped");
+    expect(s).toContain("inconclusive");
+    expect(s).toContain("never abort");
+  });
+
+  it("is resolved when a CVE vanishes from a later report (Step 7)", () => {
+    const step7 = content.slice(
+      content.indexOf("## Step 7:"),
+      content.indexOf("## Step 8:"),
+    );
+    expect(step7).toContain("image-cve");
+  });
+
+  it("lists image-cve in the Step 6 rule enum and Step 5.5 candidate table", () => {
+    const step6 = content.slice(
+      content.indexOf("## Step 6:"),
+      content.indexOf("## Step 7:"),
+    );
+    expect(step6).toContain("image-cve");
+    const step55 = content.slice(
+      content.indexOf("## Step 5.5:"),
+      content.indexOf("## Step 6:"),
+    );
+    expect(step55).toContain("image-cve");
+  });
+
+  it("keeps the Trivy note and points it at the image-scan flow", () => {
+    const note = content.slice(
+      content.indexOf("Trivy is deliberately excluded"),
+      content.indexOf("## Setup: Parse Arguments"),
+    );
+    expect(note).toContain("GHSA-69fq-xp46-6x23");
+    expect(note).toContain("image-scan");
+  });
+});
+
+describe("SKILL.md — image-scan posture rules", () => {
+  const step5 = () =>
+    content.slice(
+      content.indexOf("## Step 5: Tier 3"),
+      content.indexOf("## Step 5.5:"),
+    );
+
+  it("defines the three posture rules in Step 5", () => {
+    expect(step5()).toContain("posture-image-scan-missing");
+    expect(step5()).toContain("posture-image-scan-stale");
+    expect(step5()).toContain("posture-image-scan-grype-pin");
+  });
+
+  it("defines a 14-day staleness threshold and failed-run handling", () => {
+    expect(step5()).toContain("14 days");
+    expect(step5().toLowerCase()).toContain("failed");
+  });
+
+  it("compares the workflow's GRYPE_VERSION to the template pin", () => {
+    expect(step5()).toContain("GRYPE_VERSION");
+    expect(step5()).toContain("image-scan-workflow-template.md");
+  });
+
+  it("produces none of them for a repo that publishes no images", () => {
+    const s = step5().toLowerCase();
+    expect(s).toContain("publishes images");
+    expect(s).toContain("publishes no images");
+  });
+});
