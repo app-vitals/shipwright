@@ -126,10 +126,10 @@ Logs, prompt and upsert body: [lane-ci.md](../references/patch/lane-ci.md); guar
   poll `gh run view` every 15 s up to 8 times, renewing the heartbeat each iteration. Terminal non-failure, non-cancelled → release,
   print the `✓ ... rerun succeeded` line, skip 6c. Rerun `cancelled`/`failure`/inconclusive → collect `{repeated-timeout-context}`.
   **Proof:** `gh run rerun` plus the poll, or the gate did not hold.
-- **6b.9** Out-of-scope CI judgment (SLS-2.2): first, if the same failing jobs fail on base's latest completed CI run → `main_red:` block
-  (MRB-1.1), no `ci:` write. Otherwise failure not caused by this PR → POST a `source: "patch"`,
-  `disposition: "rejected"` finding with ref `ci:{headSha}:{ciFailureSignature}`, release, skip 6c–6e. Never exit `[silent]` without
-  that entry. Caused by this PR, or unsure → write nothing. **Proof:** the `ci:` ledger POST, or proceeding to 6c.
+- **6b.9** Out-of-scope CI judgment (SLS-2.2, ACM-11.2): failing jobs also failing on base's latest completed CI run → `main_red:` block (MRB-1.1).
+  Cause outside this repo → `external_ci:` block. Possibly intermittent → one recorded rerun per head (`ci-retry:` marker, 6b.8 poll): pass →
+  release and skip 6c; fail again → `ci_flaky:` block. Blocks use escalation-pattern plus one resume comment; never write the `ci:` ledger entry.
+  Caused by this PR, or unsure → write nothing. **Proof:** the block PATCH and comment, the rerun result, or proceeding to 6c.
 - **6c** Heartbeat, then dispatch the CI-fix subagent (skeleton 4), plus the REPEATED TIMEOUT/HANG note after 6b.8. **Proof:** an Agent dispatch.
 - **6d** Status (skeleton 5); BLOCKED slug `blocked-6d`, reusing 6b.6's `PR_TASK_ID`.
 - **6d.5** Upsert (skeleton 6), adding `ciFailureSignature` when set. **Proof:** `POST /prs/{id}/patch` with `commitSha`,

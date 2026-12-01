@@ -139,6 +139,8 @@ subagent's own detail) after a fixed prefix.
 | **patch** | `structurally unfixable` (finding requires a write under `.claude/**`, which the CLI blocks unconditionally — escalated to HITL on the first round) | task: `blockedReason` |
 | **patch** | `review-finding fix blocked` | task: `blockedReason` |
 | **patch** | `main_red:` (the PR's CI failure is inherited from a red base branch — nothing for patch to fix on the PR; `blockedReason` is `main_red: {base} @ {main-sha} is failing {signature}`) | task: `blockedReason`; PR: `blockedReason` |
+| **patch** | `external_ci:` (the PR's CI failure has a cause outside the repo; `blockedReason` is `external_ci: {check} — {cause}`) | task: `blockedReason`; PR: `blockedReason` |
+| **patch** | `ci_flaky:` (a possibly intermittent failure was rerun once at this head commit and failed again; `blockedReason` says it was retried) | task: `blockedReason`; PR: `blockedReason` |
 | **patch** | `CI-fix blocked` | task: `blockedReason` |
 | **merge** | `Post-merge CI failed` | task: `blockedReason`; PR: `blockedReason` |
 | **merge** | `Squash merge failed` | task: `blockedReason`; PR: `blockedReason` |
@@ -224,6 +226,12 @@ curl -sf -X POST \
 green again (the sha and failing jobs are named in `blockedReason`), then refresh CI — re-run
 the failed checks or update the PR branch onto the new base. Retrying while `main` is still
 red just re-blocks the PR on the next patch cycle.
+
+**`external_ci:` and `ci_flaky:` blocks (patch).** Before retrying, tell the human to fix the cause
+named in `blockedReason` (external service, credential, or flaky check) and rerun the failed check
+until it is green. Patch rechecks the failure on the next cycle. For `ci_flaky:`, the single rerun at
+this head commit is already spent (recorded as a `ci-retry:` finding), so retrying at the same commit
+without a green rerun or a new commit re-blocks with a reason saying it was already retried.
 
 ### 6c. Redirect
 

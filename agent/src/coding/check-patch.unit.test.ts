@@ -1250,6 +1250,30 @@ describe("getPatchCandidates", () => {
     expect(result).toEqual([]);
   });
 
+  test.each([
+    "external_ci: deploy-check - expired registry credential",
+    "ci_flaky: build failed again after one rerun (retried once at abc123)",
+  ])(
+    "a PR record blocked with %p is not re-selected despite failing CI (ACM-11.2)",
+    async (reason) => {
+      const pr = makeOwnPr({
+        number: 10,
+        createdAt: "2026-06-01T00:00:00.000Z",
+      });
+      const deps = makeDeps({
+        ownPrs: [pr],
+        reviewDataByPr: {},
+        ciStatusByPr: { 10: { hasFailing: true, ciFailureSignature: "build" } },
+      });
+      deps.queryPrRecord = async () => ({
+        blocked: true,
+        blockedReason: reason,
+      });
+      deps.queryTaskStatus = async () => null;
+      expect(await getPatchCandidates(deps)).toEqual([]);
+    },
+  );
+
   test('a PR whose linked task has status:"blocked" is excluded from patch candidacy (isTaskBlockedForDispatch, new behavior)', async () => {
     const pr = makeOwnPr({ number: 10 });
     const deps = makeDeps({
