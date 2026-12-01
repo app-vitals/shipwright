@@ -86,3 +86,43 @@ Rename of an exported service/type and a table: add (1.1 keeps aliases) -> migra
 ### Decision Log
 - ACM-5.1 kept as 1.1's dependency, to be unblocked once #391's CI is green: defaulted — its PR merged and its block was only the red CI.
 - Fix for the stale test not queued: #391 already merged it.
+
+## Pass 3 — 2026-12-01 — unblock admin-user-timezone-3.1
+
+3.1 blocked itself (`requirements_not_met`): published `@app-vitals/agent-admin` 1.113.0 still exposes the Prisma delegate as `prisma.userNotificationPrefs`, the model rename sits in 4.1, and 4.1 depends on 3.1. 3.1 was redirected to keep the old delegate and picked up by the loop immediately, so it is not edited again here.
+
+### Findings
+- **Generated client.** Shipwright's Prisma client (`admin/prisma/client/`, gitignored) is generated from the agent-admin schema. When 4.1 renames the model, the next pin bump turns `prisma.userNotificationPrefs` into `prisma.userPrefs` across shipwright.
+- **Compat deadlock.** 4.1's "consumer compat passes against shipwright main" cannot hold while main calls the old delegate, and a shipwright change to the new name cannot go green until 4.1 is released.
+
+### Design
+Expand, migrate, contract across repos. 6.1 adds one accessor in shipwright, `prefsDelegate(prisma)`, returning `prisma.userPrefs ?? prisma.userNotificationPrefs`, and routes every call through it, so main compiles and runs against both generated clients. 4.1 then renames the model safely. After the release, 8.1 deletes the accessor and calls `prisma.userPrefs` directly.
+
+### Tasks
+| Task | Repo | Depends on | Blocks | HITL |
+|------|------|-----------|--------|------|
+| admin-user-timezone-6.1 | app-vitals/shipwright | 3.1 | 4.1, 8.1 | |
+| admin-user-timezone-7.1 | app-vitals/shipwright | 4.1 | 8.1 | |
+| admin-user-timezone-8.1 | app-vitals/shipwright | 6.1, 7.1 | — | |
+
+```
+[START]
+  └─ 3.1 migrate to UserPrefsService, keep old delegate (in progress)
+        └─ 6.1 prefsDelegate accessor, both names compile
+              └─ 4.1 remove aliases, rename Prisma model (agent)
+                    └─ 7.1 release gate
+                          └─ 8.1 drop accessor, use prisma.userPrefs
+```
+
+### Changes to earlier tasks (applied with PATCH, not re-planned)
+- 4.1: dependencies 3.1 → 6.1; description no longer claims shipwright stopped calling the old accessor; compat AC names the accessor as the reason it passes.
+
+### Breaking Change Safety
+- 6.1 is additive: safe to deploy standalone: yes.
+- 4.1 renames a model that shipwright consumes, which is safe only after 6.1 is on main.
+- 8.1 removes the accessor only after 7.1 confirms the pin includes the rename; safe to deploy standalone: yes once 7.1 is done.
+
+### Decision Log
+- Accessor over a bundled pin bump: chosen by Dan; keeps the bump PR green and compat green on both sides.
+- 3.1 left untouched: it was already in progress when this pass ran.
+- Milestones numbered 6, 7, 8 (one task each) to continue after the highest existing milestone 5.
