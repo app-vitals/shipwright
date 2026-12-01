@@ -70,7 +70,7 @@ async function memberCanSeeSession(
     callerScope.kind === "scoped" && callerScope.role === "member";
   const accountId = accountIdFromCallerScope(callerScope);
   // A member (ACM-7.8) sees sessions by repo only, exactly as the sessions
-  // list does, even with the self-serve flag on; only non-member account
+  // list does; only non-member account
   // users are scoped by account.
   const accountScoped = accountId !== null && !isMember;
 

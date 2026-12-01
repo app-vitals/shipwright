@@ -87,10 +87,10 @@ export interface VisibilityScope {
   agentIds: AgentIdScope;
   repos: string[];
   /**
-   * SSP-6.8: set for an account user (self-serve flag on). Visibility is then
+   * SSP-6.8: set for an account user. Visibility is then
    * exactly "the session belongs to this account" — agent/repo overlap is
    * ignored, because two accounts can share agent ids or repo strings.
-   * null/undefined keeps the AgentMember agent/repo rule (flag off).
+   * null/undefined keeps the AgentMember agent/repo rule (no account scope).
    */
   accountId?: string | null;
   /**

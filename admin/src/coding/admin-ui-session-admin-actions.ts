@@ -13,7 +13,7 @@
  *
  * Who may act (SSP-6.8): a platform admin, on any account's session (a
  * `?accountId=` query addresses a non-default account's same-slug row); an
- * account user (self-serve flag on), on their own account's sessions only —
+ * account user, on their own account's sessions only —
  * the patch is pinned to their account, so another account's slug is a 404.
  * Everyone else gets 403, exactly as before. Purge/delete is explicitly out
  * of scope (see SESH-5.2's task description) — this module offers no delete
