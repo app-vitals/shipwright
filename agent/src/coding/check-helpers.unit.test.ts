@@ -1805,6 +1805,39 @@ describe("createBundleCompleteQuery", () => {
     }
   });
 
+  test("passes repo alongside branch to GET /tasks", async () => {
+    let url = "";
+    const fakeFetch = (async (u: string) => {
+      url = String(u);
+      return { ok: true, json: async () => ({ tasks: [] }) } as Response;
+    }) as unknown as typeof fetch;
+    await createBundleCompleteQuery({ fetchFn: fakeFetch })(
+      "feat/x",
+      "org/repo",
+    );
+    const params = new URL(url).searchParams;
+    expect(params.get("branch")).toBe("feat/x");
+    expect(params.get("repo")).toBe("org/repo");
+  });
+
+  test("a blocked sibling in another repo does not hold the PR; a same-repo one does", async () => {
+    const all = [
+      { id: "A", repo: "org/other", branch: "feat/x", status: "blocked" },
+      { id: "B", repo: "org/repo", branch: "feat/x", status: "pr_open" },
+      { id: "C", repo: "org/repo", branch: "feat/y", status: "blocked" },
+    ];
+    const fakeFetch = (async (u: string) => {
+      const p = new URL(String(u)).searchParams;
+      const tasks = all.filter(
+        (t) => t.branch === p.get("branch") && t.repo === p.get("repo"),
+      );
+      return { ok: true, json: async () => ({ tasks }) } as Response;
+    }) as unknown as typeof fetch;
+    const query = createBundleCompleteQuery({ fetchFn: fakeFetch });
+    expect(await query("feat/x", "org/repo")).toBe(true);
+    expect(await query("feat/x", "org/other")).toBe(false);
+  });
+
   test("returns true when the branch has zero tasks", async () => {
     const fakeFetch = (async () =>
       ({
@@ -1813,7 +1846,7 @@ describe("createBundleCompleteQuery", () => {
       }) as Response) as unknown as typeof fetch;
 
     const query = createBundleCompleteQuery({ fetchFn: fakeFetch });
-    const result = await query("feat/example-branch");
+    const result = await query("feat/example-branch", "org/repo");
     expect(result).toBe(true);
   });
 
@@ -1831,7 +1864,7 @@ describe("createBundleCompleteQuery", () => {
       }) as Response) as unknown as typeof fetch;
 
     const query = createBundleCompleteQuery({ fetchFn: fakeFetch });
-    const result = await query("feat/example-branch");
+    const result = await query("feat/example-branch", "org/repo");
     expect(result).toBe(true);
   });
 
@@ -1848,7 +1881,7 @@ describe("createBundleCompleteQuery", () => {
       }) as Response) as unknown as typeof fetch;
 
     const query = createBundleCompleteQuery({ fetchFn: fakeFetch });
-    const result = await query("feat/example-branch");
+    const result = await query("feat/example-branch", "org/repo");
     expect(result).toBe(false);
   });
 
@@ -1862,7 +1895,7 @@ describe("createBundleCompleteQuery", () => {
       }) as Response) as unknown as typeof fetch;
 
     const query = createBundleCompleteQuery({ fetchFn: fakeFetch });
-    const result = await query("feat/example-branch");
+    const result = await query("feat/example-branch", "org/repo");
     expect(result).toBe(false);
   });
 
@@ -1876,7 +1909,7 @@ describe("createBundleCompleteQuery", () => {
       }) as Response) as unknown as typeof fetch;
 
     const query = createBundleCompleteQuery({ fetchFn: fakeFetch });
-    const result = await query("feat/example-branch");
+    const result = await query("feat/example-branch", "org/repo");
     expect(result).toBe(false);
   });
 
@@ -1889,7 +1922,7 @@ describe("createBundleCompleteQuery", () => {
       }) as Response) as unknown as typeof fetch;
 
     const query = createBundleCompleteQuery({ fetchFn: fakeFetch });
-    await expect(query("feat/example-branch")).rejects.toThrow(
+    await expect(query("feat/example-branch", "org/repo")).rejects.toThrow(
       "task-store GET /tasks",
     );
   });
@@ -1899,7 +1932,7 @@ describe("createBundleCompleteQuery", () => {
     delete process.env.SHIPWRIGHT_TASK_STORE_TOKEN;
 
     const query = createBundleCompleteQuery();
-    await expect(query("feat/example-branch")).rejects.toThrow(
+    await expect(query("feat/example-branch", "org/repo")).rejects.toThrow(
       "SHIPWRIGHT_TASK_STORE_URL/SHIPWRIGHT_TASK_STORE_TOKEN not configured",
     );
   });

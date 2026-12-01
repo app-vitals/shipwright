@@ -312,7 +312,7 @@ describe("patch.md — kept guards (DTA-9.6 'keep in spine')", () => {
   it("6b.7 PH-1.1: bundle gate with the verbatim skip-reason marker", () => {
     const block = stepBlock("6b.7");
     expect(block).toContain("PH-1.1");
-    expect(block).toContain("GET /tasks?branch={branch}");
+    expect(block).toContain("GET /tasks?branch={branch}&repo={org}/{repo}");
     expect(block).toContain("`pending`/`in_progress`/`blocked`");
     expect(block).toContain(
       "[skip-reason:patch:deferred:bundle-incomplete:{branch}]",

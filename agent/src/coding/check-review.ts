@@ -475,7 +475,7 @@ export interface CheckReviewDeps {
   isAuthorAllowed?: (login: string) => boolean;
   // Bundle completeness gate: returns false if any bundle-mate task on the branch
   // is still pending/in_progress/blocked. PR is skipped when it returns false.
-  isBundleComplete?: (branch: string) => Promise<boolean>;
+  isBundleComplete?: (branch: string, repo: string) => Promise<boolean>;
   /**
    * Fetch head commit + reviews + review threads for a single PR (RVD-1.1).
    * Used to dedup against LIVE GitHub review data, independent of the
@@ -697,7 +697,7 @@ export async function getReviewCandidates(
     let isBundleComplete: boolean | undefined;
     if (deps.isBundleComplete) {
       isBundleComplete = await deps
-        .isBundleComplete(pr.headRefName)
+        .isBundleComplete(pr.headRefName, pr.repo ?? "")
         .catch(() => true);
     }
 
