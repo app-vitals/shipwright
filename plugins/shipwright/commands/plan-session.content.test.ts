@@ -1532,6 +1532,7 @@ describe("plan-session.md — account for admin-token writes (multi-account-3.2)
     expect(sec).toContain("**0.1a Account.**");
     expect(prose(sec)).toMatch(/agent tokens never need it/);
     expect(sec).toContain("`accountId`");
+    expect(content).toContain("--account id");
     expect(sec).toContain("{account-query}");
     expect(sec).toContain("/lock$ACCOUNT_QUERY");
     expect(extractStep6bSection(content)).toContain("/plan{account-query}");

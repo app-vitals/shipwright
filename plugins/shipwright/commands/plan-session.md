@@ -10,6 +10,9 @@ arguments:
   - name: repos
     description: Optional `--repos a,b` — extra org/repo targets for this pass, unioned with the repos of the session's unplanned specs
     required: false
+  - name: account
+    description: Optional `--account id` — the account that admin-token writes (lock, spec documents, plan) land in; agent tokens ignore it. See Step 0.1a
+    required: false
   - name: owner
     description: Optional `--owner email` — the requester recorded as the session owner when the session is new (never written to a file; see Step 0.4 for the full order)
     required: false
@@ -19,11 +22,12 @@ arguments:
 
 > **Task store setup:** This command appends planned tasks to the Shipwright task store. If `SHIPWRIGHT_TASK_STORE_URL` or `SHIPWRIGHT_TASK_STORE_TOKEN` is missing, invoke `/shipwright:task-store` for setup instructions.
 
-**Form:** `/shipwright:plan-session {session} [--repos a,b] [--owner email] [--initiative id]`. The two-argument form `{repo} {session}` (used by the autonomous dispatcher) keeps working: for a new session that repo is home and sole target; for an existing session the stored home repo wins and the named repo is added as a target.
+**Form:** `/shipwright:plan-session {session} [--repos a,b] [--owner email] [--initiative id] [--account id]`. The two-argument form `{repo} {session}` (used by the autonomous dispatcher) keeps working: for a new session that repo is home and sole target; for an existing session the stored home repo wins and the named repo is added as a target.
 
 Parse `$ARGUMENTS` to extract:
 - **repo** (two-argument form only): the first positional argument when two are given
 - **session**: the last positional argument (the only one in the new form)
+- **`--account id`** (optional): the account for admin-token writes; see Step 0.1a
 - **`--repos a,b`** (optional): extra `org/repo` targets for this pass; see Step 0.2
 - **`--owner {email}`** (optional): sent once as `plan.owner` when the session is new; when absent the owner is resolved per Step 0.4 (never from `git config user.email`)
 - **`--autonomous {task-id}`** (optional): the id of the originating PRD task in the task store — the one recorded as `kind: "prd"`. `{task-id}` is used by Step 4 and Step 5 for the hard-contradiction PATCH-to-blocked escape hatch, and by Step 6b as `closes` (the plan POST marks it done on success). **When `--autonomous` is present, `repo` and `session` are always passed explicitly by the machine dispatcher invoking this mode** — the single-argument auto-detect-and-confirm flow below does not apply and must not run in this mode.
@@ -82,7 +86,7 @@ Runs before any file is written. Use `$SHIPWRIGHT_TASK_STORE_URL` and `Authoriza
 
 **0.1 Session read.** One call: `GET /sessions/{session}`. A `404` means a new session. For an existing session the response carries `homeRepo`, `ownerId` and `documents[]`; each document has `id`, `kind`, `number`, `path`, `repos`, `prUrl` and, for specs, `planned`. Everything below (home repo, the specs to plan, the spec ids) comes from this one response — there is no separate documents, session or `planned=false` list call.
 
-**0.1a Account.** Agent tokens never need it: the store always writes to the agent's own account. With an admin token the store picks the account: `?accountId=` when sent, else the deployment's only account, else the one account every repo of the write resolves to; otherwise it answers `422` (or `503` when its account lookup failed) with `error`, `reason` and `accountIds` and writes nothing. Take the account the user named, else the 0.1 response's `accountId` for an existing session, else none, and set `{account-query}` to `?accountId={account}` (empty when none) on the lock, any spec `POST /documents` and the plan POST. A `422` on the 0.1 read itself means several accounts hold the slug. On any `422` or `503` show the `error`, ask which of `accountIds` to use (or for an account id when the list is empty), set `{account-query}` and retry; under `--autonomous` block the originating task with `plan_session_account_unclear` instead of asking, and write nothing.
+**0.1a Account.** Agent tokens never need it: the store always writes to the agent's own account. With an admin token the store picks the account: `?accountId=` when sent, else the deployment's only account, else the one account every repo of the write resolves to; otherwise it answers `422` (or `503` when its account lookup failed) with `error`, `reason` and `accountIds` and writes nothing. Take the account named by `--account` or the user, else the 0.1 response's `accountId` for an existing session, else none, and set `{account-query}` to `?accountId={account}` (empty when none) on the lock, any spec `POST /documents` and the plan POST. A `422` on the 0.1 read itself means several accounts hold the slug. On any `422` or `503` show the `error`, ask which of `accountIds` to use (or for an account id when the list is empty), set `{account-query}` and retry; under `--autonomous` block the originating task with `plan_session_account_unclear` instead of asking, and write nothing.
 
 **0.2 Home repo, specs and target repos.** For an existing session its stored `homeRepo` wins; in the two-argument form the named repo is added as a target. For a new session the named (or auto-detected and confirmed) repo is home and, in the two-argument form, sole target. `{home}` below is the resolved home repo. The specs to plan are the `documents` with `kind: "spec"` and `planned: false`; read each one's content from git at its `path` in the home repo. With no unplanned specs and a human is present, ask what to add (point to `/shipwright:prd` for a full spec, or collect a short description as in Step 1); under `--autonomous` the spec arrives through Step 1's materialization. Target repos are the union of the unplanned specs' `repos` and `--repos`, plus `{home}`; each task's `repo` must be one of them. A repo outside the token's scope is rejected by the plan POST itself (`403`) — there is no separate scope check.
 
