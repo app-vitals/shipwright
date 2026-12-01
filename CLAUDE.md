@@ -134,6 +134,14 @@ Driven by Shipwright's own commands: `/shipwright:dev-task` → `/shipwright:rev
 
 **Task-store connection** is env-var-only: both `SHIPWRIGHT_TASK_STORE_URL` and `SHIPWRIGHT_TASK_STORE_TOKEN` must be set for task operations to function. There is no GitHub fallback and no file-based config — the provisioner injects these two vars into managed GKE agents, and local installs must set them explicitly. If task operations seem to no-op, check `SHIPWRIGHT_TASK_STORE_URL` first.
 
+### Planning tasks that depend on `@app-vitals/agent` changes
+
+`plan-session` reads this file in Step 1. When a task here needs an export from `@app-vitals/agent-*` that is not yet published, plan the producer as a task in `app-vitals/agent` and make the Shipwright consumer depend on it with the `@released` flag (`{ID}@released`), so the consumer starts only once the new package version is out. Flag syntax and semantics live in `plan-session` and [`docs/task-store.md`](./docs/task-store.md#per-edge-status-gates); they are not repeated here.
+
+**Verify stamping before emitting the flag.** `@released` blocks forever if tasks in `app-vitals/agent` never reach `released`. Query `GET /tasks?repo=app-vitals/agent` and confirm recent merged tasks there have a non-null `releasedAt`. If they do not, use a plain edge (`{ID}`) and note in the plan that the consumer must wait for the package bump manually (the pinned `@app-vitals/agent-*` version, see `docs/local-platform-development.md`).
+
+Other repos add their own section for their release flow.
+
 ## Deploy model
 
 `direct` — ships via Helm chart + GHCR-pinned image tags, with no staging/production GitHub Environments and no deploy-staging→canary→promote-to-production pipeline.
