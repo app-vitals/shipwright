@@ -171,6 +171,9 @@ const noopRepoCronRunService: RepoCronRunServiceLike = {
   async latest() {
     return null;
   },
+  async latestByRepo() {
+    return [];
+  },
 };
 
 /** No-op PatrolFindingService used when the feature is not wired up in a test context. */

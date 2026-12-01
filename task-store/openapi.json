@@ -4369,6 +4369,70 @@
         }
       }
     },
+    "/cron-runs/latest-by-repo": {
+      "get": {
+        "tags": [
+          "Cron Runs"
+        ],
+        "summary": "Latest run per repo for a cron",
+        "description": "Returns `{ runs }` with the newest run (by `finishedAt`, any outcome) for each repo that has one for `?cronId=`, in a single query. Repos with no runs are absent. Optional `?repos=a/b,c/d` filter (max 500). `machineState` is omitted. Scoping matches `GET /cron-runs`: agent tokens see only their own account and in-scope repos; admin tokens are unrestricted and may narrow with `?accountId=`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "error-patrol"
+            },
+            "required": true,
+            "name": "cronId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "org/a,org/b",
+              "description": "Comma-separated `owner/repo` filter (max 500). Omit for every repo the caller can see."
+            },
+            "required": false,
+            "description": "Comma-separated `owner/repo` filter (max 500). Omit for every repo the caller can see.",
+            "name": "repos",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "default",
+              "description": "Admin tokens only: narrow to one account."
+            },
+            "required": false,
+            "description": "Admin tokens only: narrow to one account.",
+            "name": "accountId",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Latest run per repo",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RepoCronRunLatestByRepoResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request — `cronId` missing, malformed `repos`, or more than 500 repos",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/patrol-findings/batch": {
       "post": {
         "tags": [
@@ -8960,6 +9024,21 @@
           "total",
           "limit",
           "nextCursor"
+        ]
+      },
+      "RepoCronRunLatestByRepoResponse": {
+        "type": "object",
+        "properties": {
+          "runs": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/RepoCronRun"
+            },
+            "description": "Newest run per repo, ordered by repo; repos with no runs are absent. `machineState` is omitted."
+          }
+        },
+        "required": [
+          "runs"
         ]
       },
       "UpsertPatrolFindingsResponse": {
