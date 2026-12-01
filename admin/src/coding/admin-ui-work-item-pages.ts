@@ -386,6 +386,8 @@ export function renderTasksPage(
     repos?: string[];
     orgs?: string[];
     agents?: string[];
+    /** multi-account-3.2: quick-add Account choices (admins, 2+ accounts). */
+    accounts?: QuickAddAccount[];
   },
   readOnly = false,
   timezone = "America/Los_Angeles",
@@ -691,7 +693,7 @@ export function renderTasksPage(
     ${degradedHtml}
     ${agentFilterHtml}
     ${readOnly ? "" : renderTasksOwnerSwitch(filters, opts?.userId ?? null, opts?.ownerEmails ?? {}, (owner) => makeOwnerUrl(owner))}
-    ${readOnly ? "" : renderQuickAddForm(currentListUrl, suggestions?.repos, userName)}
+    ${readOnly ? "" : renderQuickAddForm(currentListUrl, suggestions?.repos, userName, suggestions?.accounts)}
     ${
       readOnly
         ? ""
@@ -820,6 +822,7 @@ function renderTasksBoard(args: {
     repos?: string[];
     orgs?: string[];
     agents?: string[];
+    accounts?: QuickAddAccount[];
   };
   readOnly: boolean;
   prsByTaskId: Record<string, PrListItem>;
@@ -1135,7 +1138,7 @@ function renderTasksBoard(args: {
             return `${u.pathname}${u.search}`;
           })
     }
-    ${readOnly ? "" : renderQuickAddForm(currentBoardUrl, suggestions?.repos, userName)}
+    ${readOnly ? "" : renderQuickAddForm(currentBoardUrl, suggestions?.repos, userName, suggestions?.accounts)}
     ${filterFormHtml}
     <div class="board">
       ${columnsHtml}
@@ -1841,6 +1844,8 @@ export const TASK_ACTION_MESSAGES: Record<string, string> = {
   quick_add_invalid:
     "Title is required, kind must be initiative or idea, and repo (if given) must look like org/repo.",
   quick_add_failed: "Failed to create the task. Please try again.",
+  quick_add_choose_account:
+    "Choose an account: the repo does not identify a single account (or the account lookup failed). Pick one in the Account field and try again.",
   promote_invalid: "Only idea tasks can be promoted.",
   promote_failed: "Failed to promote the task. Please try again.",
   task_not_found: "Task not found.",
@@ -1908,11 +1913,39 @@ function renderOwnerText(
   return text ? escapeHtml(text) : DASH_HTML;
 }
 
+/** An account the quick-add form offers (multi-account-3.2). */
+export interface QuickAddAccount {
+  id: string;
+  name: string;
+}
+
+/**
+ * The quick-add Account select (multi-account-3.2): only rendered when there
+ * are several accounts to choose from. "Auto" sends no account, leaving the
+ * task-store to choose by repo (it asks back when it cannot).
+ */
+function renderQuickAddAccountField(
+  accounts: QuickAddAccount[] | undefined,
+): string {
+  if (!accounts || accounts.length < 2) return "";
+  const options = accounts
+    .map(
+      (a) =>
+        `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name || a.id)}</option>`,
+    )
+    .join("");
+  return `<div class="form-group" style="margin-bottom:0">
+          <label class="form-label" style="font-size:11px" for="quick-add-account">Account</label>
+          <select name="accountId" id="quick-add-account" class="form-input" style="font-size:12px;padding:4px 8px"><option value="">Auto (by repo)</option>${options}</select>
+        </div>`;
+}
+
 /** Quick-add form (initiative / idea) shown above the board and table. */
 function renderQuickAddForm(
   returnTo: string,
   repos: string[] | undefined,
   ownerDefault = "",
+  accounts?: QuickAddAccount[],
 ): string {
   const listAttr = repos?.length ? ' list="quick-add-repos"' : "";
   const datalist = repos?.length
@@ -1948,6 +1981,7 @@ function renderQuickAddForm(
             <option value="idea">Idea</option>
           </select>
         </div>
+        ${renderQuickAddAccountField(accounts)}
         <button type="submit" class="btn btn-secondary" style="font-size:12px">Add</button>
         ${datalist}
       </form>

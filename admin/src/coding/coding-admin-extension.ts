@@ -298,6 +298,12 @@ export const codingAdminExtension: AdminExtension = {
         // ACM-3.3: owner emails are resolved from ownerId in one batch call
         // per page; the signed-in user's member id backs Mine.
         principalLookup: new PrincipalLookupService(ctx.prisma),
+        // multi-account-3.2: the quick-add Account select (admins, 2+ accounts).
+        listAccounts: async () =>
+          (await ctx.services.accountService.list()).map((a) => ({
+            id: a.id,
+            name: a.name,
+          })),
         // Repo slug for the public read-only task board (GET /public/tasks).
         // When set, the board renders unauthenticated, scoped to this repo;
         // when absent the route stays in degraded mode (no tasks).

@@ -86,6 +86,43 @@ export interface PrOutcome {
   agentId?: string | null;
 }
 
+/**
+ * multi-account-3.2: the task-store refused an admin create because it could
+ * not choose the account (422) or its account lookup failed (503). The
+ * caller should ask the user to pick one of `accountIds` (may be empty).
+ */
+export class AccountChoiceRequiredError extends Error {
+  constructor(
+    message: string,
+    public readonly accountIds: string[],
+  ) {
+    super(message);
+    this.name = "AccountChoiceRequiredError";
+  }
+}
+
+/** The task-store's 422/503 "choose an account" body, or null. */
+async function accountChoiceError(
+  res: Response,
+): Promise<AccountChoiceRequiredError | null> {
+  if (res.status !== 422 && res.status !== 503) return null;
+  let body: unknown;
+  try {
+    body = await res.json();
+  } catch {
+    return null;
+  }
+  const b = body as { error?: unknown; reason?: unknown; accountIds?: unknown };
+  if (typeof b?.reason !== "string") return null;
+  const accountIds = Array.isArray(b.accountIds)
+    ? b.accountIds.filter((a): a is string => typeof a === "string")
+    : [];
+  return new AccountChoiceRequiredError(
+    typeof b.error === "string" ? b.error : "choose an account",
+    accountIds,
+  );
+}
+
 export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
   const doFetch = config.fetch ?? ((input, init) => fetch(input, init));
   const auth = { Authorization: `Bearer ${config.adminToken}` };
@@ -137,7 +174,10 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
         throw new Error(`task-store POST /tasks/${id}/release → ${res.status}`);
     },
 
-    /** POST /tasks — resolves the created task; throws on any non-2xx. */
+    /**
+     * POST /tasks — resolves the created task; throws on any non-2xx
+     * (AccountChoiceRequiredError when the task-store asks for an account).
+     */
     createTask: async (
       body: Record<string, unknown>,
       accountId?: string,
@@ -150,7 +190,12 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
           body: JSON.stringify(body),
         },
       );
-      if (!res.ok) throw new Error(`task-store POST /tasks → ${res.status}`);
+      if (!res.ok) {
+        throw (
+          (await accountChoiceError(res)) ??
+          new Error(`task-store POST /tasks → ${res.status}`)
+        );
+      }
       return res.json();
     },
 
