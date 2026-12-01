@@ -128,7 +128,7 @@ const latestByRepoRoute = createRoute({
   tags: ["Cron Runs"],
   summary: "Latest run per repo for a cron",
   description:
-    "Returns `{ runs }` with the newest run (by `finishedAt`, any outcome) for each repo that has one for `?cronId=`, in a single query. Repos with no runs are absent. Optional `?repos=a/b,c/d` filter (max 500). `machineState` is omitted. Scoping matches `GET /cron-runs`: agent tokens see only their own account and in-scope repos; admin tokens are unrestricted and may narrow with `?accountId=`.",
+    "Returns `{ runs }` with the newest run (by `finishedAt`, any outcome) for each repo that has one for `?cronId=`, in a single query. Repos with no runs are absent. Optional `?repos=a/b,c/d` filter (max 500); the response is capped at 500 repos (first by repo name). `machineState` is omitted. Scoping matches `GET /cron-runs`: agent tokens see only their own account and in-scope repos; admin tokens are unrestricted and may narrow with `?accountId=`.",
   request: { query: RepoCronRunLatestByRepoQuerySchema },
   responses: {
     200: {

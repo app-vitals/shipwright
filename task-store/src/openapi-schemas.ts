@@ -2408,7 +2408,7 @@ export const RepoCronRunLatestByRepoQuerySchema = z
     repos: z.string().optional().openapi({
       example: "org/a,org/b",
       description:
-        "Comma-separated `owner/repo` filter (max 500). Omit for every repo the caller can see.",
+        "Comma-separated `owner/repo` filter (max 500). Omit for the caller's repos — at most 500 are returned (first by repo name), so pass `repos` to page larger sets.",
     }),
     accountId: z.string().optional().openapi({
       example: "default",

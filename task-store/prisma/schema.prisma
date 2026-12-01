@@ -690,6 +690,8 @@ model RepoCronRun {
   createdAt DateTime @default(now())
 
   @@index([accountId, cronId, repo, finishedAt])
+  // latest-by-repo for an admin token with no ?accountId= has no account prefix
+  @@index([cronId, repo, finishedAt])
 }
 
 // ─── PatrolFinding ────────────────────────────────────────────────────────────
