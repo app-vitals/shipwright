@@ -32,6 +32,8 @@ Every task row carries an `accountId` (`default` for single-tenant installs — 
 
 **Phase 1 limitation — task ids are global.** `Task.id` is still a single global primary key, so two accounts cannot both use the same id (e.g. `SSP-1.1`). Uniqueness is also case-insensitive: `SSP-1.1` and `ssp-1.1` are the same id, enforced by a `lower("id")` unique index added in migration `20261128010000_add_case_insensitive_unique_indexes` (which does the same for `Session.slug` per account). When an agent token's create or bulk insert collides, the response is always `409 {"error": "task id unavailable"}` — the same body whether the id is taken in the caller's own account or in another one, so the collision never reveals another tenant's ids. Pick a different id (e.g. a different session prefix) and retry; bulk inserts remain all-or-nothing. Admin tokens still get the detailed `task '<id>' already exists` message.
 
+To move a repo's task data to another account (sessions, tasks, PRs, documents, checks, snapshots, cron runs and findings), use the `move-task-data` admin tool in the task-store image; see [task-data-move.md](task-data-move.md).
+
 ### Error handling
 
 A single `app.onError` hook (`task-store/src/app.ts`) dispatches every thrown error across **three** tiers:

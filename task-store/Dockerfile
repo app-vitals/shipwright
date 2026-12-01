@@ -61,6 +61,11 @@ RUN bun agent/scripts/check-lib-resolution.ts --require @app-vitals/agent-lib ta
 # Generate Prisma client
 RUN cd task-store && bunx prisma generate --schema=prisma/schema.prisma
 
+# Admin tool guard (multi-account-3.3): the task-data move script must run in
+# this image (docs/task-data-move.md). --help imports the script and its Prisma
+# client without touching a database, so a missing file fails the build.
+RUN bun task-store/src/move-task-data.ts --help >/dev/null
+
 EXPOSE 3000
 
 # Run as a non-root user. The GKE deployment sets `runAsNonRoot: true`, and the
