@@ -3,7 +3,10 @@ name: task-store
 description: >
   Query and update the Shipwright task store — pick the next ready task, mark status
   transitions, and append new tasks. Use whenever you need to read from or write to
-  the task queue. Calls the task store HTTP API directly via curl.
+  the task queue. Also use for "what's waiting on me", "what sessions are waiting",
+  "what's blocked" and "unblock <session>" questions: call GET /sessions?state=waiting
+  (mine first by requester email, then unowned, skip other people's sessions) instead
+  of GET /tasks?hitl=true. Calls the task store HTTP API directly via curl.
 ---
 
 # Task Store — Skill
@@ -175,6 +178,19 @@ curl -sf -X PATCH \
   -d "{\"status\": \"merged\", \"mergedAt\": \"$(date -u +%Y-%m-%dT%H:%M:%SZ)\"}" | jq .
 ```
 
+### Patch task metadata
+
+`metadata` in a PATCH body is merged (RFC 7396 JSON Merge Patch), not replaced: objects merge
+recursively, `null` deletes a key, arrays replace. A non-object `metadata` is a `400`. The row is
+locked during the merge, so concurrent writers don't clobber each other — each writer should own
+one top-level key and send only that key.
+
+```bash
+curl -sf -X PATCH -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
+  -H "Content-Type: application/json" "$SHIPWRIGHT_TASK_STORE_URL/tasks/{id}" \
+  -d '{"metadata": {"myWriter": {"seen": true}}}' | jq .
+```
+
 ### Append new tasks
 
 Post each task individually. The service returns 409 if the `id` already exists — skip silently:
@@ -276,7 +292,7 @@ Branch statuses: `blocked`, `cancelled`, `deployed`, `released`, `done`
 
 ### Write a whole plan (planning sessions)
 
-`/shipwright:plan-session` reads the session once (`GET /sessions/{slug}`: `homeRepo`, `owner`,
+`/shipwright:plan-session` reads the session once (`GET /sessions/{slug}`: `homeRepo`, `ownerId`,
 `documents[]` with derived `prState` and, for specs, `planned`), acquires the planning lock, and
 then writes the plan document, its tasks, the planned-spec marks and the close-out with one call,
 `POST /sessions/{slug}/plan`. Body: `{plan: {repo, path, owner?, title?, repos?}, tasks: [...],

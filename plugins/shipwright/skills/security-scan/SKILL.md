@@ -36,7 +36,7 @@ The three tiers are:
 ## Setup: Parse Arguments
 
 - `--repo org/repo` — **required** (see Step 2; a usage error is printed without it)
-- `--cron ID` — the system-cron id for the recorded run (default `security-patrol-maintenance`)
+- `--cron ID` — the system-cron id for the recorded run (default `security-patrol`)
 - `--init` — copy the default security-scan principles file to the project and exit (no scan)
 - `--summary` — print counts only
 - `--dry-run` — run the full scan and diff but record nothing; print what would be recorded
@@ -72,7 +72,7 @@ Error: --repo is required.
 ```
 
 Set `REPO` to the `--repo` value and `CRON_ID` to the `--cron` value (the system-cron id the
-scheduler passes; default `security-patrol-maintenance`). `cd` into the repo's local clone
+scheduler passes; default `security-patrol`). `cd` into the repo's local clone
 before Step 3.
 
 Derive `repo-slug`: **the last path segment, lowercased** — e.g. `app-vitals/shipwright` →

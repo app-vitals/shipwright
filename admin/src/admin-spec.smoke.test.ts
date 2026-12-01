@@ -33,6 +33,7 @@ import { OpenAPIHono } from "@hono/zod-openapi";
 import { adminExtensions } from "./main.ts";
 import {
   agentCronJobRow,
+  agentMemberRow,
   agentPluginRow,
   agentToolRow,
 } from "./platform-row-mocks.fixtures.ts";
@@ -253,13 +254,8 @@ function buildSpecApp() {
     agentMemberService: {
       exists: async () => false,
       listByEmail: async () => [],
-      add: async (agentId: string, email: string) => ({
-        id: "member-1",
-        agentId,
-        email,
-        memberId: null,
-        createdAt: new Date(),
-      }),
+      add: async (agentId: string, email: string) =>
+        agentMemberRow({ id: "member-1", agentId, email }),
       listByAgentId: async () => [],
     },
     agentChatTokenService: {

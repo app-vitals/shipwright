@@ -10,6 +10,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { DocumentService } from "./document-service.ts";
+import type { PrincipalLookup } from "./owner-sync.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { SessionService } from "./session-service.ts";
 import { TaskService } from "./task-service.ts";
@@ -19,6 +20,11 @@ const describeOrSkip = TEST_DB ? describe : describe.skip;
 
 const ADMIN = { repos: null, accountId: null };
 const OWNER = "a@example.com";
+/** Resolves any @example.com email to a user principal (mem_<local>). */
+const lookup: PrincipalLookup = async (email) =>
+  email.endsWith("@example.com")
+    ? { id: `mem_${email.split("@")[0]}`, type: "user" }
+    : null;
 
 describeOrSkip("session planning fields and visibility (integration)", () => {
   let prisma: PrismaClient;
@@ -28,8 +34,8 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
 
   beforeEach(async () => {
     prisma = createPrismaClient(TEST_DB as string);
-    sessions = new SessionService(prisma);
-    docs = new DocumentService(prisma);
+    sessions = new SessionService(prisma, undefined, undefined, lookup);
+    docs = new DocumentService(prisma, lookup);
     tasks = new TaskService(prisma);
     await prisma.taskEvent.deleteMany();
     await prisma.task.deleteMany();
@@ -150,14 +156,21 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
     expect(miss.sessions).toEqual([]);
   });
 
-  it("owner filter returns only that owner's sessions", async () => {
+  it("owner (email) filter resolves to the principal and returns only that owner's sessions", async () => {
     await registerSpec("mine", "org/home", [], OWNER);
     await registerSpec("theirs", "org/home", [], "b@example.com");
     await tasks.create({ title: "t", status: "pending", session: "nobody" });
 
     const res = await sessions.list({ owner: OWNER, state: "all" });
     expect(res.sessions.map((s) => s.slug)).toEqual(["mine"]);
-    expect(res.sessions[0].owner).toBe(OWNER);
+    expect(res.sessions[0].ownerId).toBe("mem_a");
+    // ACM-5.2: the email is not stored, so the response field is null.
+    expect(res.sessions[0].owner).toBeNull();
+    const none = await sessions.list({
+      owner: "nobody@elsewhere.com",
+      state: "all",
+    });
+    expect(none.total).toBe(0);
     expect(res.sessions[0].homeRepo).toBe("org/home");
   });
 
@@ -185,7 +198,7 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
       { owner: OWNER, homeRepo: "org/home" },
       "admin",
     );
-    expect(updated.owner).toBe(OWNER);
+    expect(updated.ownerId).toBe("mem_a");
     expect(updated.homeRepo).toBe("org/home");
     expect(updated.repos).toEqual(["org/a"]);
 
@@ -194,7 +207,7 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
       { owner: null, homeRepo: null },
       "admin",
     );
-    expect(cleared.owner).toBeNull();
+    expect(cleared.ownerId).toBeNull();
     expect(cleared.homeRepo).toBeNull();
     expect(cleared.repos).toEqual(["org/a"]);
   });

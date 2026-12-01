@@ -47,6 +47,16 @@ describe("agent/workspace — coding template set", () => {
     }
   });
 
+  it("SPECIALTY.md.template points waiting/blocked questions at the task-store skill", () => {
+    const body = readFileSync(
+      join(templatesDir, "SPECIALTY.md.template"),
+      "utf-8",
+    );
+    expect(body).toContain("GET /sessions?state=waiting");
+    expect(body).toContain("not raw `GET /tasks`");
+    expect(body).toContain("ready-queue example only");
+  });
+
   it("SOUL.md.template Vibe points at brief, ask-last Slack Style replies", () => {
     const body = readFileSync(join(templatesDir, "SOUL.md.template"), "utf-8");
     expect(body).toContain("Slack Style");

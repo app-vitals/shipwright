@@ -17,7 +17,7 @@
     "@astrojs/mdx": "^8.0.0",
     "@astrojs/sitemap": "^3.7.3",
     "@astrojs/tailwind": "^6.0.2",
-    "astro": "^7.2.8",
+    "astro": "^7.4.13",
     "tailwindcss": "^3.4.0"
   },
   "devDependencies": {

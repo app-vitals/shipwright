@@ -471,7 +471,8 @@ describe("SKILL.md — requires --repo (PCR-3.3)", () => {
 
   it("takes the system-cron id via --cron", () => {
     expect(content).toContain("`--cron ID`");
-    expect(content).toContain("security-patrol-maintenance");
+    expect(content).toContain("default `security-patrol`");
+    expect(content).not.toContain("security-patrol-maintenance");
   });
 });
 

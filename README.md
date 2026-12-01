@@ -10,9 +10,9 @@ By [App Vitals](https://app-vitals.com) · [shipwrightharness.com](https://shipw
 **The open-source autonomous delivery agent for Claude Code.** A deployable cloud agent and the autonomous coding system that powers it — built on the Shipwright plugin, running on your own codebase.
 
 <p align="center">
-  <img src="assets/demo.gif" alt="Shipwright Harness in a Claude Code terminal: install, then plan → build → review → ship a task end to end." width="900" />
+  <img src="assets/demo.gif" alt="Shipwright Harness in a Claude Code terminal: install the plugin, then plan → build → review one task." width="900" />
   <br />
-  <em>Plan → build → review → ship — one task through the pipeline. (Illustrative.)</em>
+  <em>Plan → build → review — a real run of the <a href="./docs/quickstart.md">quickstart</a>, sped up.</em>
 </p>
 
 **Coming from _How to Build Your Own Software Factory_?** This is the factory the lessons are built on:

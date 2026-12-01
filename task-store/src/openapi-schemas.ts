@@ -176,12 +176,12 @@ export const TaskSchema = z
     owner: z.string().nullable().optional().openapi({
       example: "dev@example.com",
       description:
-        "Requester's email (PLU-2.5). Null when unknown — never invented for scanner/cron tasks. Distinct from `assignee`/`claimedBy`, which identify agents.",
+        "Deprecated (ACM-5.2): the owner email is no longer stored, so this is always null. A task's owner is its session's; read `ownerId`/`ownerType`. Distinct from `assignee`/`claimedBy`, which identify agents.",
     }),
     ownerId: z.string().nullable().optional().openapi({
       example: "cm0member0001",
       description:
-        "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set.",
+        "ACM-3.1: the owner principal — AccountMember.id (ownerType user) or Agent.id (ownerType agent), filled from the task's session. Null until the session's owner is set.",
     }),
     ownerType: z.enum(["user", "agent"]).nullable().optional().openapi({
       example: "user",
@@ -310,7 +310,11 @@ export const TaskSchema = z
       .record(z.string(), z.unknown())
       .nullable()
       .optional()
-      .openapi({ example: { customKey: "customValue" } }),
+      .openapi({
+        description:
+          "Free-form JSON object. On PATCH /tasks/:id it is an RFC 7396 JSON Merge Patch: objects merge recursively, null deletes a key, arrays and scalars replace; a non-object body is a 400. Convention: each writer owns one top-level key.",
+        example: { customKey: "customValue" },
+      }),
     createdAt: z
       .string()
       .datetime()
@@ -679,13 +683,14 @@ export const SessionSchema = z
     archivedAt: z.string().nullable().optional().openapi({ example: null }),
     archivedBy: z.string().nullable().optional().openapi({ example: null }),
     owner: z.string().nullable().openapi({
-      example: "dev@example.com",
-      description: "Owner email, set from the session's first document.",
+      example: null,
+      description:
+        "Deprecated (ACM-5.2): the owner email is no longer stored, so this is always null. Read `ownerId`/`ownerType`.",
     }),
     ownerId: z.string().nullable().optional().openapi({
       example: "cm0member0001",
       description:
-        "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set.",
+        "ACM-3.1: the owner principal — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until set.",
     }),
     ownerType: z.enum(["user", "agent"]).nullable().optional().openapi({
       example: "user",
@@ -807,7 +812,8 @@ export const SessionListQuerySchema = z
     }),
     owner: z.string().optional().openapi({
       example: "a@example.com",
-      description: "Only sessions whose owner equals this email exactly.",
+      description:
+        "Only sessions owned by the principal this email resolves to (matched on ownerId). An email with no matching principal matches nothing.",
     }),
     ownerId: z.string().optional().openapi({
       example: "cmember123",
@@ -849,12 +855,13 @@ export const SessionPatchBodySchema = z
     }),
     owner: z.string().nullable().optional().openapi({
       example: "dev@example.com",
-      description: "Omitted: untouched. A string: set. null: clears.",
+      description:
+        "Owner email, resolved to ownerId/ownerType and not stored. Omitted: untouched. A string: sets the principal when it resolves (an unmatched email changes nothing). null: clears.",
     }),
     ownerId: z.string().nullable().optional().openapi({
       example: "cm0member0001",
       description:
-        "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set.",
+        "ACM-3.1: the owner principal — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until set. Wins over an `owner` email when both are sent.",
     }),
     ownerType: z.enum(["user", "agent"]).nullable().optional().openapi({
       example: "user",
@@ -862,7 +869,8 @@ export const SessionPatchBodySchema = z
     }),
     homeRepo: z.string().nullable().optional().openapi({
       example: "org/repo",
-      description: "Omitted: untouched. A string: set. null: clears.",
+      description:
+        "Owner email, resolved to ownerId/ownerType and not stored. Omitted: untouched. A string: sets the principal when it resolves (an unmatched email changes nothing). null: clears.",
     }),
   })
   .openapi("SessionPatchBody");
@@ -990,7 +998,7 @@ export const TaskListQuerySchema = z.object({
   owner: z.string().optional().openapi({
     example: "dev@example.com",
     description:
-      "Only tasks whose session's owner (email) equals this exactly (same account).",
+      "Only tasks whose session is owned by the principal this email resolves to (matched on ownerId, same account). An email with no matching principal matches nothing.",
   }),
   ownerId: z.string().optional().openapi({
     example: "cmember123",
@@ -1217,12 +1225,12 @@ const SessionPlanDocumentSchema = z
     owner: z.string().nullable().optional().openapi({
       example: "dev@example.com",
       description:
-        "Sets the session's owner when it has none (first one wins, as POST /documents). Not stored on the document. A `title` sent by older plugins is ignored.",
+        "Resolved to the session's ownerId when it has none (first one wins, as POST /documents); the email is not stored. A `title` sent by older plugins is ignored.",
     }),
     ownerId: z.string().nullable().optional().openapi({
       example: "cm0member0001",
       description:
-        "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set.",
+        "ACM-3.1: the owner principal — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until set. Wins over an `owner` email when both are sent.",
     }),
     ownerType: z.enum(["user", "agent"]).nullable().optional().openapi({
       example: "user",
@@ -2793,12 +2801,12 @@ export const RegisterPlanDocumentBodySchema = z
     owner: z.string().nullable().optional().openapi({
       example: "dev@example.com",
       description:
-        "Sets the session's owner when it has none (first one wins). Not stored on the document.",
+        "Resolved to the session's ownerId when it has none (first one wins); the email is not stored.",
     }),
     ownerId: z.string().nullable().optional().openapi({
       example: "cm0member0001",
       description:
-        "ACM-3.1: principal behind `owner` — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until backfilled or set.",
+        "ACM-3.1: the owner principal — AccountMember.id (ownerType user) or Agent.id (ownerType agent). Null until set. Wins over an `owner` email when both are sent.",
     }),
     ownerType: z.enum(["user", "agent"]).nullable().optional().openapi({
       example: "user",
