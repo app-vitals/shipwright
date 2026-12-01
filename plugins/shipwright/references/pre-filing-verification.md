@@ -124,9 +124,10 @@ uses dynamic path construction; needs human judgment."
 
 ## Checklist Item 4: Avoid Task ID and Branch Name Collisions
 
-**Task IDs and branch names are scoped to prevent collisions when the same rule is active
-in multiple repos during the same cycle.** Verify that no existing pending or in-progress
-task already owns this ID/branch namespace.
+**Task IDs are scoped by repo slug; branches are not.** A bundle is repo + branch, so bundling
+never spans repos. Patrol and other cron-created tasks use a per-task branch derived from the
+task id (`fix/{task-id-lowercased}`), so two tasks never share a branch by accident. Verify that
+no existing pending or in-progress task in the **same repo** already owns this ID or branch.
 
 ### How to Apply It
 
@@ -137,7 +138,9 @@ task already owns this ID/branch namespace.
    includes `repo-slug` as a namespace segment — e.g.,
    `entropy-dead_exports-shipwright-2026-W23`).
 4. Query the task store for any existing pending/in-progress task with the same ID.
-5. If a match is found, skip this finding. Log it as "task already active."
+5. Also check for an active task in the same repo on the `fix/{task-id-lowercased}` branch
+   (never compare across repos).
+6. If a match is found, skip this finding. Log it as "task already active."
 
 ### Example: Multi-Repo Collision
 
