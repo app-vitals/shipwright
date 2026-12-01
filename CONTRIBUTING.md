@@ -140,4 +140,4 @@ before trusting the script's verdict on a real wrapper.
 - Keep PRs focused — one concern per PR.
 - Squash noisy fixup commits before asking for review.
 - Confirm CI is green before requesting a review.
-- This repository is destined to be public and MIT-licensed — do not include proprietary or confidential material.
+- This repository is public and MIT-licensed — do not include proprietary or confidential material, and use generic names in plans, task text, branches, commits, PRs, code and test data.
