@@ -102,15 +102,15 @@ This automatic clearing is independent of and complements the manual `POST /prs/
 
 ## Same-branch exclusivity guard
 
-A pending task is excluded from the ready set if another task shares its non-null/non-empty `branch` field and is `in_progress` with a fresh claim. This "same-branch exclusivity guard" prevents multiple agents from simultaneously executing tasks bound to the same feature branch — a real dev-task session is likely mid-flight on that shared git branch.
+A pending task is excluded from the ready set if another task in the same repo shares its non-null/non-empty `branch` field and is `in_progress` with a fresh claim. Both the branch and the repo must match; the same branch name in a different repo is not a conflict. This "same-branch exclusivity guard" prevents multiple agents from simultaneously executing tasks bound to the same feature branch — a real dev-task session is likely mid-flight on that shared git branch.
 
 **Freshness definition:** A claim is considered fresh if its `heartbeatAt` (or `claimedAt` if heartbeat is absent) is within `DEFAULT_CLAIM_TTL_MS` (default: 65 minutes — `DEFAULT_CLAUDE_TIMEOUT_MS` + `CLAIM_TTL_BUFFER_MS`, overridable via `SHIPWRIGHT_TASK_STORE_CLAIM_TTL_MS`) of now. This mirrors the stale-claim-reaper's exact freshness formula, ensuring a genuinely crashed or abandoned sibling task (one whose agent failed to heartbeat) does not permanently starve pending bundled tasks on the same branch.
 
-**Example:** If two tasks share `branch=feat/foo` and the first is `in_progress` with a fresh claim, the second remains excluded from `?ready=true` until either:
+**Example:** If two tasks in the same repo share `branch=feat/foo` and the first is `in_progress` with a fresh claim, the second remains excluded from `?ready=true` until either:
 - The first task completes, fails, or is released (no longer `in_progress`)
 - The first task's claim becomes stale (more than 65 minutes without heartbeat) and is reaped
 
-This rule only applies when `branch` is set. Tasks with `branch=null` or `branch=""` are not subject to the exclusivity check.
+This rule only applies when `branch` is set. Tasks with `branch=null` or `branch=""` are not subject to the exclusivity check. The same repo-scoping applies to the dependency rule in [`task-store.md`](./task-store.md#dependency-rules) that treats a `pr_open` or `approved` dependency on the same branch as satisfied.
 
 ## Session archive sweep
 
