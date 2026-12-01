@@ -52,7 +52,7 @@ function readCronJobsDoc(): string {
  */
 function readCronJobsTableBlock(): string {
   const doc = readCronJobsDoc();
-  const headingIdx = doc.indexOf("### Default system crons");
+  const headingIdx = doc.indexOf("### Agent loop crons");
   expect(headingIdx).toBeGreaterThanOrEqual(0);
 
   const tableStart = doc.indexOf("| Cron", headingIdx);
@@ -89,9 +89,9 @@ describe("cron table docs — files", () => {
 
 // ── cron-jobs.mdx is the single source of truth ──────────────────────────────
 
-describe("cron-jobs.mdx — Default system crons table", () => {
-  it("contains a 'Default system crons' heading", () => {
-    expect(readCronJobsDoc()).toContain("Default system crons");
+describe("cron-jobs.mdx — Agent loop crons table", () => {
+  it("contains an 'Agent loop crons' heading", () => {
+    expect(readCronJobsDoc()).toContain("Agent loop crons");
   });
 
   it("has a table header row with both Command and Skill columns", () => {
