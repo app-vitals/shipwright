@@ -258,6 +258,9 @@ const stubRepoCronRunService: RepoCronRunServiceLike = {
   async latest() {
     return null;
   },
+  async latestByRepo() {
+    return [];
+  },
 };
 
 const stubPatrolFindingService: PatrolFindingServiceLike = {

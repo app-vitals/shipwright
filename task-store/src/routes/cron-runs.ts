@@ -12,6 +12,8 @@
  *                           unless includeDetail=true
  *   GET  /cron-runs/latest  ?cronId=&repo= — newest ok/no_op run incl.
  *                           machineState, else 404
+ *   GET  /cron-runs/latest-by-repo ?cronId=&repos= — newest run per repo in
+ *                           one query; `machineState` omitted
  *
  * Account/scope rules mirror /coverage-snapshots: agent tokens write to and
  * read from their own account only, and may write only repos in their scope
@@ -28,6 +30,8 @@ import { BadRequestError, NotFoundError } from "../errors.ts";
 import {
   CreateRepoCronRunBodySchema,
   ErrorSchema,
+  RepoCronRunLatestByRepoQuerySchema,
+  RepoCronRunLatestByRepoResponseSchema,
   RepoCronRunLatestQuerySchema,
   RepoCronRunListQuerySchema,
   RepoCronRunListResponseSchema,
@@ -37,6 +41,7 @@ import type {
   RepoCronRunScope,
   RepoCronRunServiceLike,
 } from "../repo-cron-run-service.ts";
+import { isOrgRepo } from "../validate.ts";
 
 // ─── Route definitions ────────────────────────────────────────────────────────
 
@@ -113,6 +118,29 @@ const latestRoute = createRoute({
     404: {
       content: { "application/json": { schema: ErrorSchema } },
       description: "No ok/no_op run for this cron + repo",
+    },
+  },
+});
+
+const latestByRepoRoute = createRoute({
+  method: "get",
+  path: "/latest-by-repo",
+  tags: ["Cron Runs"],
+  summary: "Latest run per repo for a cron",
+  description:
+    "Returns `{ runs }` with the newest run (by `finishedAt`, any outcome) for each repo that has one for `?cronId=`, in a single query. Repos with no runs are absent. Optional `?repos=a/b,c/d` filter (max 500); the response is capped at 500 repos (first by repo name). `machineState` is omitted. Scoping matches `GET /cron-runs`: agent tokens see only their own account and in-scope repos; admin tokens are unrestricted and may narrow with `?accountId=`.",
+  request: { query: RepoCronRunLatestByRepoQuerySchema },
+  responses: {
+    200: {
+      content: {
+        "application/json": { schema: RepoCronRunLatestByRepoResponseSchema },
+      },
+      description: "Latest run per repo",
+    },
+    400: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description:
+        "Bad request — `cronId` missing, malformed `repos`, or more than 500 repos",
     },
   },
 });
@@ -202,6 +230,28 @@ export function createCronRunsRoutes(
     const run = await service.latest(cronId, repo, callerScope(c));
     if (!run) throw new NotFoundError("no ok/no_op run for this cron and repo");
     return c.json(run, 200);
+  });
+
+  // ─── Latest per repo ───────────────────────────────────────────────────────
+  // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
+  app.openapi(latestByRepoRoute, async (c): Promise<any> => {
+    const cronId = c.req.query("cronId");
+    if (!cronId) throw new BadRequestError("cronId is required");
+    const rawRepos = c.req.query("repos");
+    let repos: string[] | undefined;
+    if (rawRepos !== undefined) {
+      repos = rawRepos
+        .split(",")
+        .map((r) => r.trim())
+        .filter(Boolean);
+      if (repos.length === 0 || !repos.every(isOrgRepo)) {
+        throw new BadRequestError(
+          "repos must be a comma-separated list of owner/repo",
+        );
+      }
+    }
+    const runs = await service.latestByRepo(cronId, repos, callerScope(c));
+    return c.json({ runs }, 200);
   });
 
   return app;

@@ -13,7 +13,7 @@
  */
 
 import { BadRequestError, ForbiddenError } from "./errors.ts";
-import type { PrismaClient, RepoCronRun } from "./index.ts";
+import { Prisma, type PrismaClient, type RepoCronRun } from "./index.ts";
 import { cursorWhere, decodeCursor, encodeCursor } from "./lib/cursor.ts";
 import { isOrgRepo } from "./validate.ts";
 
@@ -69,6 +69,9 @@ export interface ListRepoCronRunsResult {
   nextCursor?: string | null;
 }
 
+/** Hard cap on repos per latest-per-repo call (filter length and result size). */
+export const MAX_LATEST_BY_REPO = 500;
+
 /** The subset of RepoCronRunService the routes depend on. */
 export interface RepoCronRunServiceLike {
   record(
@@ -84,6 +87,11 @@ export interface RepoCronRunServiceLike {
     repo: string,
     scope?: RepoCronRunScope,
   ): Promise<RepoCronRun | null>;
+  latestByRepo(
+    cronId: string,
+    repos?: string[],
+    scope?: RepoCronRunScope,
+  ): Promise<RepoCronRunSummary[]>;
 }
 
 function isPlainObject(v: unknown): v is Record<string, unknown> {
@@ -230,5 +238,49 @@ export class RepoCronRunService implements RepoCronRunServiceLike {
       },
       orderBy: [{ finishedAt: "desc" }, { id: "desc" }],
     });
+  }
+
+  /**
+   * Newest run (any outcome, like list()) per repo for one cron, in a single
+   * DISTINCT ON query over the (accountId, cronId, repo, finishedAt) index.
+   * Repos with no runs are absent; `machineState` is omitted. Bounded by
+   * MAX_LATEST_BY_REPO rows.
+   */
+  async latestByRepo(
+    cronId: string,
+    repos?: string[],
+    scope: RepoCronRunScope = UNRESTRICTED_SCOPE,
+  ): Promise<RepoCronRunSummary[]> {
+    if (!cronId) throw new BadRequestError("cronId is required");
+    if (repos && repos.length > MAX_LATEST_BY_REPO) {
+      throw new BadRequestError(
+        `repos may list at most ${MAX_LATEST_BY_REPO} repositories`,
+      );
+    }
+    let effective = repos ?? null;
+    if (scope.repos !== null) {
+      const allowed = scope.repos;
+      effective = effective
+        ? effective.filter((r) => allowed.includes(r))
+        : allowed;
+    }
+    if (effective !== null && effective.length === 0) return [];
+
+    const conds: Prisma.Sql[] = [Prisma.sql`"cronId" = ${cronId}`];
+    if (scope.accountId !== null) {
+      conds.push(Prisma.sql`"accountId" = ${scope.accountId}`);
+    }
+    if (effective !== null) {
+      conds.push(Prisma.sql`"repo" IN (${Prisma.join(effective)})`);
+    }
+    return this.prisma.$queryRaw<RepoCronRunSummary[]>(Prisma.sql`
+      SELECT DISTINCT ON ("repo")
+        "id", "accountId", "cronId", "repo", "taskId", "scheduledFor",
+        "startedAt", "finishedAt", "commitSha", "outcome", "metrics", "createdAt"
+      FROM "RepoCronRun"
+      WHERE ${Prisma.join(conds, " AND ")}
+      ORDER BY "repo", "finishedAt" DESC, "id" DESC
+      LIMIT ${MAX_LATEST_BY_REPO}
+    `);
   }
 }

@@ -100,4 +100,69 @@ describeOrSkip("RepoCronRunService (integration)", () => {
     const detail = await service.list({ includeDetail: true });
     expect(detail.runs[0]?.machineState).toEqual({ page: 2 });
   });
+
+  it("latestByRepo returns the newest run per repo, any outcome, without machineState", async () => {
+    const OTHER = "app-vitals/other";
+    await service.record(input({ commitSha: "a-old" }));
+    await service.record(
+      input({
+        commitSha: "a-new",
+        outcome: "failed",
+        finishedAt: "2026-11-28T00:00:00.000Z",
+      }),
+    );
+    await service.record(input({ repo: OTHER, commitSha: "b-only" }));
+    await service.record(input({ cronId: "other-cron", commitSha: "x" }));
+
+    const runs = await service.latestByRepo("error-patrol");
+    expect(runs.map((r) => [r.repo, r.commitSha])).toEqual([
+      [OTHER, "b-only"],
+      [REPO, "a-new"],
+    ]);
+    expect("machineState" in (runs[0] as object)).toBe(false);
+  });
+
+  it("latestByRepo breaks finishedAt ties deterministically by id", async () => {
+    const a = await service.record(input({ commitSha: "tie-1" }));
+    const b = await service.record(input({ commitSha: "tie-2" }));
+    const [run] = await service.latestByRepo("error-patrol");
+    expect(run?.id).toBe(a.id > b.id ? a.id : b.id);
+  });
+
+  it("latestByRepo is empty for a cron with no runs", async () => {
+    await service.record(input());
+    expect(await service.latestByRepo("never-ran")).toEqual([]);
+  });
+
+  it("latestByRepo honours the repos filter, account and repo scope", async () => {
+    const OTHER = "app-vitals/other";
+    await service.record(input());
+    await service.record(input({ repo: OTHER }));
+    await service.record(input({ accountId: "acct-b", commitSha: "b-acct" }));
+
+    const filtered = await service.latestByRepo("error-patrol", [OTHER]);
+    expect(filtered.map((r) => r.repo)).toEqual([OTHER]);
+
+    const scoped = await service.latestByRepo("error-patrol", undefined, {
+      repos: [REPO],
+      accountId: "acct-a",
+    });
+    expect(scoped.map((r) => [r.repo, r.accountId])).toEqual([
+      [REPO, "acct-a"],
+    ]);
+
+    expect(
+      await service.latestByRepo("error-patrol", [OTHER], {
+        repos: [REPO],
+        accountId: "acct-a",
+      }),
+    ).toEqual([]);
+  });
+
+  it("latestByRepo rejects more repos than the cap", async () => {
+    const many = Array.from({ length: 501 }, (_, i) => `org/r${i}`);
+    await expect(service.latestByRepo("error-patrol", many)).rejects.toThrow(
+      /at most/,
+    );
+  });
 });

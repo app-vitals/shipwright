@@ -2401,6 +2401,32 @@ export const RepoCronRunLatestQuerySchema = z
   })
   .openapi("RepoCronRunLatestQuery");
 
+/** Query params for GET /cron-runs/latest-by-repo */
+export const RepoCronRunLatestByRepoQuerySchema = z
+  .object({
+    cronId: z.string().openapi({ example: "error-patrol" }),
+    repos: z.string().optional().openapi({
+      example: "org/a,org/b",
+      description:
+        "Comma-separated `owner/repo` filter (max 500). Omit for the caller's repos — at most 500 are returned (first by repo name), so pass `repos` to page larger sets.",
+    }),
+    accountId: z.string().optional().openapi({
+      example: "default",
+      description: "Admin tokens only: narrow to one account.",
+    }),
+  })
+  .openapi("RepoCronRunLatestByRepoQuery");
+
+/** Response for GET /cron-runs/latest-by-repo */
+export const RepoCronRunLatestByRepoResponseSchema = z
+  .object({
+    runs: z.array(RepoCronRunSchema).openapi({
+      description:
+        "Newest run per repo, ordered by repo; repos with no runs are absent. `machineState` is omitted.",
+    }),
+  })
+  .openapi("RepoCronRunLatestByRepoResponse");
+
 /** Response for GET /cron-runs */
 export const RepoCronRunListResponseSchema = z
   .object({
