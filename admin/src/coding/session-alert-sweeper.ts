@@ -54,15 +54,16 @@
 import type { CallerScopeResolver } from "@app-vitals/agent-admin/caller-scope";
 import { type Clock, SystemClock } from "@app-vitals/agent-admin/clock";
 import {
-  type PushDetailLevel,
-  resolveDetailLevel,
-} from "@app-vitals/agent-admin/push-content";
-import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.ts";
-import {
   type PrincipalLookupResult,
   PrincipalLookupService,
 } from "@app-vitals/agent-admin/principal-lookup";
+import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.ts";
+import {
+  type PushDetailLevel,
+  resolveDetailLevel,
+} from "@app-vitals/agent-admin/push-content";
 import type { PushService } from "@app-vitals/agent-admin/push-service";
+import { prefsDelegate } from "../prefs-delegate.ts";
 import type {
   SessionFollowRow,
   UserPrefsRow,
@@ -132,9 +133,9 @@ export interface SessionAlertPrismaLike {
    * needs every row, including opted-out ones, for their reminder hour.
    * Rows are keyed by `memberId`; the table's email column is never read.
    */
-  userNotificationPrefs: {
-    findMany(): Promise<UserPrefsRow[]>;
-  };
+  /** Either delegate name; resolved through `prefsDelegate`. */
+  userNotificationPrefs?: { findMany(): Promise<UserPrefsRow[]> };
+  userPrefs?: { findMany(): Promise<UserPrefsRow[]> };
 }
 
 /** The one PrincipalLookupService method the sweeper calls. */
@@ -414,7 +415,7 @@ export class SessionAlertSweeper {
       [waiting, closed, prefs] = await Promise.all([
         this.deps.fetchSessions("waiting"),
         this.deps.fetchSessions("closed"),
-        this.deps.prisma.userNotificationPrefs.findMany(),
+        prefsDelegate(this.deps.prisma).findMany(),
       ]);
       prefsByEmail = await this.keyPrefsByEmail(prefs);
     } catch (err) {
