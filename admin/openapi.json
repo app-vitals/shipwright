@@ -3516,120 +3516,6 @@
         ],
         "additionalProperties": false
       },
-      "GithubAccessPreview": {
-        "type": "object",
-        "properties": {
-          "status": {
-            "type": "string",
-            "enum": [
-              "ok",
-              "user_not_found",
-              "unconfigured"
-            ],
-            "description": "`unconfigured` when the lookup App or its key is not set (no GitHub call was made). The installer App is optional."
-          },
-          "access": {
-            "type": "object",
-            "properties": {
-              "username": {
-                "type": "string"
-              },
-              "outcome": {
-                "type": "string",
-                "enum": [
-                  "ok",
-                  "user_not_found"
-                ]
-              },
-              "userVerified": {
-                "type": "boolean"
-              },
-              "orgs": {
-                "type": "array",
-                "items": {
-                  "type": "object",
-                  "properties": {
-                    "org": {
-                      "type": "string"
-                    },
-                    "status": {
-                      "type": "string",
-                      "enum": [
-                        "ok",
-                        "lookup_app_not_installed",
-                        "rate_limited",
-                        "partial",
-                        "error"
-                      ]
-                    },
-                    "repos": {
-                      "type": "array",
-                      "items": {
-                        "type": "object",
-                        "properties": {
-                          "fullName": {
-                            "type": "string"
-                          },
-                          "level": {
-                            "type": "string",
-                            "enum": [
-                              "admin",
-                              "maintain",
-                              "write",
-                              "triage",
-                              "read",
-                              "none"
-                            ]
-                          },
-                          "canPush": {
-                            "type": "boolean"
-                          }
-                        },
-                        "required": [
-                          "fullName",
-                          "level",
-                          "canPush"
-                        ]
-                      }
-                    },
-                    "unresolved": {
-                      "type": "integer"
-                    }
-                  },
-                  "required": [
-                    "org",
-                    "status",
-                    "repos",
-                    "unresolved"
-                  ]
-                }
-              },
-              "unresolved": {
-                "type": "integer"
-              },
-              "complete": {
-                "type": "boolean"
-              },
-              "checkedAt": {
-                "type": "string"
-              }
-            },
-            "required": [
-              "username",
-              "outcome",
-              "userVerified",
-              "orgs",
-              "unresolved",
-              "complete",
-              "checkedAt"
-            ],
-            "description": "Resolver output; absent when unconfigured."
-          }
-        },
-        "required": [
-          "status"
-        ]
-      },
       "GithubInstallationReposList": {
         "type": "object",
         "properties": {
@@ -3820,28 +3706,6 @@
             },
             "description": "Configured agent repos the bound user can no longer push to. The agent's repos are never added to."
           },
-          "selectionSwitches": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "org": {
-                  "type": "string"
-                },
-                "repos": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              },
-              "required": [
-                "org",
-                "repos"
-              ]
-            },
-            "description": "Orgs whose agent App installation is on All repositories. Sync switches each to Selected repositories (first 50 repos in the switch, the rest added in batches) before any add or remove; `repos` is the resulting list: the installed repos minus the org's confirmed removals. An org the bound user can push to nothing in is skipped (see `skippedOrgs`) and stays on All repositories."
-          },
           "skippedOrgs": {
             "type": "array",
             "items": {
@@ -3862,7 +3726,7 @@
                 "reason"
               ]
             },
-            "description": "Orgs whose access listing is missing, partial or failed, whose cached access data is incomplete or stale, or whose lookup App is not installed or installed on selected repositories only; nothing there is added or removed. `reason` says why (for stale data, when it was checked)."
+            "description": "Orgs whose access listing is missing, partial or failed, whose cached access data is incomplete or stale, or whose lookup App is not installed or installed on selected repositories only, or whose agent App installation is on All repositories (uninstall and reinstall with selected repositories); nothing there is added or removed. `reason` says why (for stale data, when it was checked)."
           },
           "openWork": {
             "type": "array",
@@ -4004,28 +3868,6 @@
             "items": {
               "type": "string"
             }
-          },
-          "selectionSwitches": {
-            "type": "array",
-            "items": {
-              "type": "object",
-              "properties": {
-                "org": {
-                  "type": "string"
-                },
-                "repos": {
-                  "type": "array",
-                  "items": {
-                    "type": "string"
-                  }
-                }
-              },
-              "required": [
-                "org",
-                "repos"
-              ]
-            },
-            "description": "Orgs whose agent App installation is on All repositories. Sync switches each to Selected repositories (first 50 repos in the switch, the rest added in batches) before any add or remove; `repos` is the resulting list: the installed repos minus the org's confirmed removals. An org the bound user can push to nothing in is skipped (see `skippedOrgs`) and stays on All repositories."
           },
           "notApplied": {
             "type": "array",
@@ -8509,85 +8351,6 @@
           },
           "404": {
             "description": "Agent not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/agents/{id}/github-access": {
-      "get": {
-        "summary": "Preview the repos the agent's bound GitHub user can reach",
-        "description": "Platform-admin only (session members, ops keys and agent keys get 403): the response lists repo names the bound user can reach. Read-only; nothing is stored. 404 for an unknown agent; 422 when no githubUsername is bound. Returns `status: unconfigured` (not an error, no GitHub call) when the lookup App is not configured (the installer App is optional), and `status: user_not_found` when the user does not exist on GitHub; otherwise `access` is the resolver output (per-org status, repos with level and canPush, unresolved count, complete flag).",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "example": "clx1234567890"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Access preview",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/GithubAccessPreview"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Unauthorized",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Platform admin required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Agent not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Agent has no githubUsername",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "502": {
-            "description": "GitHub unavailable or refused",
             "content": {
               "application/json": {
                 "schema": {
