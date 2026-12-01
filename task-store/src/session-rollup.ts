@@ -35,6 +35,9 @@
  *   2. hitl === true AND computeBlockedBy reports no unsatisfied dependency
  *      for it (i.e. the HITL gate is the only thing holding it back), or
  *   3. it has a linked PR (task.pr != null) present in prBlockedSet.
+ * `dependencies` entries may be flagged (`ID@released|deployed`); this file
+ * never reads them directly — resolution goes through computeBlockedBy, which
+ * parses each entry with parseDependency() (dependency.ts).
  * A task whose ONLY computeBlockedBy entry is an unsatisfied dependency does
  * NOT count as waiting — dependency-only waits are excluded by design.
  *

@@ -15,6 +15,7 @@
 import { type BlockedByEntry, computeBlockedBy } from "./blocked-by.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import { deriveCronSession } from "./cron-session.ts";
+import { dependencyIds } from "./dependency.ts";
 import {
   BadRequestError,
   ConflictError,
@@ -859,7 +860,7 @@ export class TaskService implements TaskServiceLike {
         : null;
 
     const depIds = [
-      ...new Set(pageTasks.flatMap((t: Task) => t.dependencies ?? [])),
+      ...new Set(pageTasks.flatMap((t: Task) => dependencyIds(t.dependencies))),
     ];
     const allTasks = depIds.length
       ? await this.prisma.task.findMany({ where: { id: { in: depIds } } })
@@ -910,7 +911,9 @@ export class TaskService implements TaskServiceLike {
         dependencies: { isEmpty: false },
       },
     });
-    const depIds = [...new Set(withDeps.flatMap((t: Task) => t.dependencies))];
+    const depIds = [
+      ...new Set(withDeps.flatMap((t: Task) => dependencyIds(t.dependencies))),
+    ];
     const depRows = depIds.length
       ? await this.prisma.task.findMany({ where: { id: { in: depIds } } })
       : [];
@@ -1207,7 +1210,10 @@ export class TaskService implements TaskServiceLike {
     // avoids a full-table scan when GET /tasks/:id is called frequently.
     const allTasks = task.dependencies?.length
       ? await this.prisma.task.findMany({
-          where: { id: { in: task.dependencies }, accountId: task.accountId },
+          where: {
+            id: { in: dependencyIds(task.dependencies) },
+            accountId: task.accountId,
+          },
         })
       : [];
     const withOwner = await withSessionOwner(this.prisma, task);

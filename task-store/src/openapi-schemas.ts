@@ -47,6 +47,8 @@ const nextCursorField = z.string().nullable().openapi({
     "Opaque cursor for the next page (pass as `?cursor=`); null on the last page.",
 });
 const ORIGIN_KIND_DESCRIPTION = `Typed origin of the task: one of ${ORIGIN_KINDS.join(", ")}. Writes and the \`?originKind=\` filter share this one list; any other value is 400.`;
+const DEPENDENCIES_DESCRIPTION =
+  "Dependency task ids. An entry is `ID` (satisfied by any closed status) or `ID@released` / `ID@deployed` (satisfied only at exactly that status, or done/cancelled; no ordering between deployed and released).";
 
 // ─── Common ───────────────────────────────────────────────────────────────────
 
@@ -109,7 +111,10 @@ export const TaskSchema = z
     dependencies: z
       .array(z.string())
       .optional()
-      .openapi({ example: ["task-1", "task-2"] }),
+      .openapi({
+        description: DEPENDENCIES_DESCRIPTION,
+        example: ["task-1", "task-2@released"],
+      }),
     pr: z.number().int().nullable().optional().openapi({ example: 42 }),
     hours: z.number().nullable().optional().openapi({ example: 5.5 }),
     startedAt: z
@@ -1116,7 +1121,10 @@ export const CreateTaskBodySchema = z
     layer: z.string().optional().openapi({ example: "service" }),
     branch: z.string().optional().openapi({ example: "feat/feature-x" }),
     pr: PrInputSchema,
-    dependencies: z.array(z.string()).optional().openapi({ example: [] }),
+    dependencies: z
+      .array(z.string())
+      .optional()
+      .openapi({ description: DEPENDENCIES_DESCRIPTION, example: [] }),
     acceptanceCriteria: z.array(z.string()).optional().openapi({ example: [] }),
     assignee: z.string().optional().openapi({ example: "user@example.com" }),
     priority: z.string().optional().openapi({ example: "high" }),

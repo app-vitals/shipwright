@@ -1,0 +1,54 @@
+/**
+ * task-store/src/dependency.ts
+ *
+ * Shared parser for entries of a task's `dependencies` array. An entry is
+ * either a bare task id (`ID`) or an id with a per-edge status gate
+ * (`ID@released` | `ID@deployed`).
+ *
+ * Every consumer MUST go through parseDependency() — never read a raw entry
+ * as an id (the `dependency-consumers.content.test.ts` guard enforces this).
+ * admin cannot import task-store, so admin/src/coding/parse-dependency.ts keeps
+ * a mirrored copy, kept in lockstep by a parity test.
+ *
+ * Gate semantics: a flagged edge is satisfied only when the dependency's
+ * status is exactly the flagged status, or is `done` / `cancelled`. There is
+ * NO ordering between `deployed` and `released`. Unflagged entries keep the
+ * CLOSED_STATUSES rule (see blocked-by.ts / ready.ts).
+ */
+
+export const DEPENDENCY_GATES = ["released", "deployed"] as const;
+export type DependencyGate = (typeof DEPENDENCY_GATES)[number];
+
+export interface ParsedDependency {
+  /** The bare dependency task id (flag stripped). */
+  id: string;
+  /** The per-edge status gate, or null for an unflagged entry. */
+  gate: DependencyGate | null;
+}
+
+export function parseDependency(entry: string): ParsedDependency {
+  const at = entry.lastIndexOf("@");
+  if (at > 0) {
+    const suffix = entry.slice(at + 1);
+    const gate = DEPENDENCY_GATES.find((g) => g === suffix);
+    if (gate) return { id: entry.slice(0, at), gate };
+  }
+  return { id: entry, gate: null };
+}
+
+/** True when a flagged edge's dependency status satisfies the gate. */
+export function isFlaggedEdgeSatisfied(
+  gate: DependencyGate,
+  depStatus: string,
+): boolean {
+  return (
+    depStatus === gate || depStatus === "done" || depStatus === "cancelled"
+  );
+}
+
+/** Bare ids for a task's dependency entries (flags stripped). */
+export function dependencyIds(
+  entries: readonly string[] | undefined,
+): string[] {
+  return (entries ?? []).map((e) => parseDependency(e).id);
+}

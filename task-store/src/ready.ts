@@ -11,7 +11,11 @@
  *   - every dependency ID resolves to a known task whose status satisfies the
  *     dependency-satisfied rules below
  *
- * Dependency-satisfied rules:
+ * Dependency entries are parsed with parseDependency() (dependency.ts): a
+ * flagged entry `ID@released|deployed` is satisfied only when the dep's status
+ * is exactly the flag, or done/cancelled — rules 1-3 below do not apply to it.
+ *
+ * Dependency-satisfied rules (unflagged entries):
  *   1. dep.status ∈ CLOSED_STATUSES (statuses.ts: merged, done, deployed,
  *      released, cancelled) → satisfied
  *   2. same-branch dep with status ∈ { pr_open, approved } → satisfied (bundled)
@@ -34,6 +38,7 @@
  */
 
 import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
+import { isFlaggedEdgeSatisfied, parseDependency } from "./dependency.ts";
 import { CLOSED_STATUSES } from "./statuses.ts";
 
 const TERMINAL_STATUSES = new Set<string>(CLOSED_STATUSES);
@@ -109,9 +114,19 @@ export async function resolveReadyTasks<T extends ReadyTaskLike>(
     }
 
     let ready = true;
-    for (const depId of task.dependencies ?? []) {
+    for (const entry of task.dependencies ?? []) {
+      const { id: depId, gate } = parseDependency(entry);
       const dep = byId.get(depId);
       if (!dep) {
+        ready = false;
+        break;
+      }
+
+      // Flagged edge (`ID@released|deployed`): exact status (or
+      // done/cancelled) only — bypasses the rules below, including same-branch
+      // bundling and the cross-branch pr_open merged check.
+      if (gate) {
+        if (isFlaggedEdgeSatisfied(gate, dep.status)) continue;
         ready = false;
         break;
       }
