@@ -1170,7 +1170,7 @@ describe("plan-session.md — Breaking Change Scan documents published package c
   });
 });
 
-describe("plan-session.md — Cross-repo producer → consumer work (XPF-4.1)", () => {
+describe("plan-session.md — dependency status gates", () => {
   function extractBreakingChangeSafetySection(md: string): string {
     const idx = md.indexOf("### Breaking Change Safety");
     const autonomousIdx = md.indexOf("### `--autonomous` Mode", idx);
@@ -1179,96 +1179,35 @@ describe("plan-session.md — Cross-repo producer → consumer work (XPF-4.1)", 
     return md.slice(idx, autonomousIdx);
   }
 
-  it("documents the expand → migrate → contract decomposition pattern", () => {
+  it("documents the @released and @deployed suffix syntax", () => {
     const section = extractBreakingChangeSafetySection(content);
-    expect(section).toContain("**Expand**");
-    expect(section).toContain("**Migrate**");
-    expect(section).toContain("**Contract**");
+    expect(section).toContain("{ID}@released");
+    expect(section).toContain("{ID}@deployed");
+    expect(section).toContain("docs/task-store.md");
   });
 
-  it("describes Expand as additive changes to the package contract", () => {
+  it("requires querying the task store to verify the status is reachable before emitting a flagged edge", () => {
     const section = extractBreakingChangeSafetySection(content);
     const lower = section.toLowerCase();
-    expect(section).toContain("Expand");
-    expect(lower).toContain("additive");
+    expect(lower).toContain("before emitting a flagged edge");
+    expect(section).toContain("GET /tasks?repo=");
+    expect(section).toContain("releasedAt");
   });
 
-  it("states that Expand tasks must be additive so the bump PR stays green on its own", () => {
+  it("falls back to a plain edge and says so in the plan when unconfirmed", () => {
     const section = extractBreakingChangeSafetySection(content);
     const lower = section.toLowerCase();
-    expect(lower).toMatch(/expand.*additive|additive.*expand/);
-    expect(lower).toMatch(/pr.*green|stays green/);
+    expect(lower).toContain("plain edge");
+    expect(lower).toMatch(/say so in the plan/);
   });
 
-  it("describes Migrate as updating consumers and depending on a RELEASE GATE", () => {
+  it("contains no repo-specific cross-repo, RELEASE GATE or migration text", () => {
     const section = extractBreakingChangeSafetySection(content);
-    const lower = section.toLowerCase();
-    expect(section).toContain("**Migrate**");
-    expect(lower).toContain("release gate");
-  });
-
-  it("describes Contract as removal depending on the consumer's migrate task being deployed", () => {
-    const section = extractBreakingChangeSafetySection(content);
-    const lower = section.toLowerCase();
-    expect(section).toContain("**Contract**");
-    expect(lower).toContain("deployed");
-    expect(lower).toMatch(/depends on.*migrate.*deployed/);
-  });
-
-  it("shows the RELEASE GATE task title template starting with 'chore: wait for @app-vitals/agent'", () => {
-    const section = extractBreakingChangeSafetySection(content);
-    expect(section).toContain("chore: wait for @app-vitals/agent");
-  });
-
-  it("includes the gate title template with {minVersion} placeholder", () => {
-    const section = extractBreakingChangeSafetySection(content);
-    expect(section).toContain("{minVersion}");
-    expect(section).toContain("chore: wait for @app-vitals/agent");
-  });
-
-  it("documents the completion check using scripts/check-platform-pin.sh", () => {
-    const section = extractBreakingChangeSafetySection(content);
-    expect(section).toContain("scripts/check-platform-pin.sh");
-    expect(section).toContain("@app-vitals/agent-");
-  });
-
-  it("describes check-platform-pin.sh behavior: exit 0 → done, exit non-zero → pending, stuck > 2h → hitl", () => {
-    const section = extractBreakingChangeSafetySection(content);
-    const lower = section.toLowerCase();
-    expect(lower).toMatch(/exit 0.*done/);
-    expect(lower).toMatch(/exit non-zero|exit non.zero.*pending/);
-    expect(lower).toMatch(/stuck.*2h/);
-    expect(lower).toMatch(/stuck.*hitl|hitl.*stage/);
-  });
-
-  it("links docs/release-gate.md for the chain, what to watch, and how to re-dispatch", () => {
-    const section = extractBreakingChangeSafetySection(content);
-    expect(section).toContain("docs/release-gate.md");
-    expect(section).toContain("chain");
-    expect(section).toContain("what to watch");
-    expect(section).toContain("re-dispatch");
-  });
-
-  it("documents that the gate's dependencies include the producer task", () => {
-    const section = extractBreakingChangeSafetySection(content);
-    const lower = section.toLowerCase();
-    expect(lower).toContain("gate");
-    expect(lower).toMatch(/gate.*dependencies|dependencies.*gate/);
-    expect(lower).toContain("producer task");
-  });
-
-  it("documents that the consumer task's dependencies include the gate", () => {
-    const section = extractBreakingChangeSafetySection(content);
-    const lower = section.toLowerCase();
-    expect(lower).toContain("consumer task");
-    expect(lower).toMatch(/consumer.*dependencies|dependencies.*consumer/);
-    expect(lower).toContain("gate");
-  });
-
-  it("presents the gate template as a fenced code block", () => {
-    const section = extractBreakingChangeSafetySection(content);
-    const codeMatch = section.match(/```[\s\S]*?chore: wait for @app-vitals\/agent[\s\S]*?```/);
-    expect(codeMatch).not.toBeNull();
+    expect(section).not.toContain("RELEASE GATE");
+    expect(section).not.toContain("@app-vitals/agent");
+    expect(section).not.toContain("check-platform-pin.sh");
+    expect(section).not.toContain("**Expand**");
+    expect(section).not.toContain("**Contract**");
   });
 });
 
