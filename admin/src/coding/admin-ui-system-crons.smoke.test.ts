@@ -636,6 +636,59 @@ describe("per-repo run history (PCR-5.1)", () => {
     );
   });
 
+  it("renders per-card history controls with default Has run + newest first", async () => {
+    const html = await render({ "acme/api": run() }, ["acme/api", "acme/new"]);
+    expect(html.match(/data-history-controls/g)?.length).toBe(1);
+    const controls = html.match(
+      /<div data-history-controls[\s\S]*?<\/div>/,
+    )?.[0] as string;
+    expect(controls).toContain('type="search"');
+    expect(controls).toContain("data-history-search");
+    expect(controls).toMatch(/data-history-outcome[^>]*>/);
+    expect(controls).toMatch(/data-history-sort[^>]*>/);
+    expect(controls).toMatch(/<option value="has" selected>Has run<\/option>/);
+    expect(controls).toMatch(/<option value="newest" selected>/);
+    for (const label of [
+      "Failed",
+      "No-op",
+      "Never run",
+      "All",
+      "Last run oldest",
+      "Repository A-Z",
+      "Outcome failed-first",
+    ])
+      expect(controls).toContain(`>${label}</option>`);
+    expect(controls.match(/ selected>/g)?.length).toBe(2);
+    // controls live inside the card's details, before the table
+    expect(html).toMatch(
+      /<details data-repo-history="table"[\s\S]*?data-history-controls[\s\S]*?<table/,
+    );
+  });
+
+  it("scopes controls to each card and ships the handler script", async () => {
+    const app = createCodingTestApp({
+      ...makeCodingMockDeps(),
+      ...makeStore([
+        makeCron({ id: "a", repoScope: "selected", repos: ["acme/api"] }),
+        makeCron({ id: "b", repoScope: "selected", repos: ["acme/web"] }),
+      ]),
+      fetchLatestCronRunsByRepo: async () => ({ runs: [] }),
+      githubEnterpriseApi: gheApi({ slug: "lookup-app" }),
+    });
+    const res = await app.request(PATH, {
+      headers: { Cookie: await adminCookie() },
+    });
+    const html = await res.text();
+    expect(html.match(/<div data-history-controls/g)?.length).toBe(2);
+    expect(html.match(/<details data-repo-history="table"/g)?.length).toBe(2);
+    expect(html).toContain("closest('[data-repo-history]')");
+    expect(html).toContain("data-history-search");
+    expect(html).toContain("data-history-outcome");
+    expect(html).toContain("data-history-sort");
+    // never rows stay server-hidden so no-JS default matches Has run
+    expect(html).toMatch(/data-state="never"[^>]* hidden/);
+  });
+
   it("never renders machineState content", async () => {
     const html = await render({ "acme/api": run() }, ["acme/api"]);
     expect(html).toContain('data-repo-run="acme/api"');

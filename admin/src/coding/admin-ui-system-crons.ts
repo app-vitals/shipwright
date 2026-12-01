@@ -288,6 +288,57 @@ const SCOPE_SCRIPT = `<script>
     var fs = e.target && e.target.closest && e.target.closest('[data-repo-scope]');
     if (fs) sync(fs);
   });
+  function applyHistory(card) {
+    var tb = card.querySelector('tbody');
+    var o = card.querySelector('[data-history-outcome]');
+    var sSel = card.querySelector('[data-history-sort]');
+    var q = card.querySelector('[data-history-search]');
+    if (!tb || !o || !sSel || !q) return;
+    var f = o.value, sort = sSel.value, term = q.value.toLowerCase();
+    var rows = Array.prototype.slice.call(tb.querySelectorAll('tr[data-repo-run]'));
+    var idx = rows.map(function(r, i) { return i; });
+    function show(r) {
+      var st = r.getAttribute('data-state');
+      var ok = f === 'all' ||
+        (f === 'has' && (st === 'ran' || st === 'failed' || st === 'unavailable')) ||
+        (f === 'failed' && st === 'failed') ||
+        (f === 'no_op' && r.getAttribute('data-outcome') === 'no_op') ||
+        (f === 'never' && st === 'never');
+      return ok && (r.getAttribute('data-repo-name') || '').toLowerCase().indexOf(term) !== -1;
+    }
+    function key(r) {
+      return { never: r.getAttribute('data-state') === 'never', name: (r.getAttribute('data-repo-name') || '').toLowerCase(), at: r.getAttribute('data-finished-at') || '', failed: r.getAttribute('data-state') === 'failed' };
+    }
+    var keys = rows.map(key);
+    idx.sort(function(a, b) {
+      var x = keys[a], y = keys[b];
+      if (x.never !== y.never) return x.never ? 1 : -1;
+      var c = 0;
+      if (sort === 'oldest') c = x.at < y.at ? -1 : x.at > y.at ? 1 : 0;
+      else if (sort === 'az') c = x.name < y.name ? -1 : x.name > y.name ? 1 : 0;
+      else {
+        if (sort === 'failedfirst' && x.failed !== y.failed) return x.failed ? -1 : 1;
+        c = x.at < y.at ? 1 : x.at > y.at ? -1 : 0;
+      }
+      return c || a - b;
+    });
+    for (var i = 0; i < idx.length; i++) {
+      var r = rows[idx[i]];
+      r.hidden = !show(r);
+      tb.appendChild(r);
+    }
+  }
+  function onHistory(e) {
+    var t = e.target;
+    if (!t || !t.hasAttribute) return;
+    if (!t.hasAttribute('data-history-search') && !t.hasAttribute('data-history-outcome') && !t.hasAttribute('data-history-sort')) return;
+    var card = t.closest('[data-repo-history]');
+    if (card) applyHistory(card);
+  }
+  document.addEventListener('input', onHistory);
+  document.addEventListener('change', onHistory);
+  var cards = document.querySelectorAll('[data-repo-history="table"]');
+  for (var j = 0; j < cards.length; j++) applyHistory(cards[j]);
   document.addEventListener('input', function(e) {
     var t = e.target;
     if (!t || !t.hasAttribute || !t.hasAttribute('data-repo-search')) return;
@@ -327,6 +378,8 @@ export function inScopeRepos(
     .sort();
 }
 
+const HISTORY_CONTROLS = `<div data-history-controls style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;font-size:13px"><select class="form-input" data-history-outcome aria-label="Filter by outcome"><option value="has" selected>Has run</option><option value="failed">Failed</option><option value="no_op">No-op</option><option value="never">Never run</option><option value="all">All</option></select><input type="search" class="form-input" data-history-search placeholder="Search repositories" aria-label="Search run history by repository" /><select class="form-input" data-history-sort aria-label="Sort run history"><option value="newest" selected>Last run newest</option><option value="oldest">Last run oldest</option><option value="az">Repository A-Z</option><option value="failedfirst">Outcome failed-first</option></select></div>`;
+
 function renderRepoHistory(repos: string[], history: RepoRunHistory): string {
   const heading = `<div class="form-label" style="margin-top:16px">Run history by repository</div>`;
   if (repos.length === 0) {
@@ -353,7 +406,7 @@ function renderRepoHistory(repos: string[], history: RepoRunHistory): string {
   const note = noRuns
     ? `<p class="empty-state" data-repo-history-empty style="margin:4px 0 0">No runs yet — ${repos.length} ${repos.length === 1 ? "repository" : "repositories"} in scope</p>`
     : "";
-  return `<details data-repo-history="table" style="margin-top:16px"><summary class="form-label" style="cursor:pointer">${escapeHtml(summary)}</summary>${note}<table style="font-size:13px;width:100%;margin-top:4px"><thead><tr><th align="left">Repository</th><th align="left">Last run</th><th align="left">Outcome</th><th align="left">Commit</th><th align="left">Metrics</th></tr></thead><tbody>${rows}</tbody></table></details>`;
+  return `<details data-repo-history="table" style="margin-top:16px"><summary class="form-label" style="cursor:pointer">${escapeHtml(summary)}</summary>${note}${HISTORY_CONTROLS}<table style="font-size:13px;width:100%;margin-top:4px"><thead><tr><th align="left">Repository</th><th align="left">Last run</th><th align="left">Outcome</th><th align="left">Commit</th><th align="left">Metrics</th></tr></thead><tbody>${rows}</tbody></table></details>`;
 }
 
 const CRON_INFO_STYLE = `<style data-cron-info-style>
