@@ -125,7 +125,8 @@ function sessionAlertPass(
   if (!ctx.push || !taskStoreUrl || !taskStoreAdminToken) return undefined;
   const { agentMemberService, agentService, callerScopeResolver } =
     ctx.services;
-  const adminTz = ctx.env.SHIPWRIGHT_ADMIN_TZ;
+  // Deployment default only: each user's own timezone wins inside the sweeper.
+  const adminTz = ctx.timezone ?? ctx.env.SHIPWRIGHT_ADMIN_TZ;
   const sweeper = new SessionAlertSweeper({
     prisma: ctx.prisma as never,
     pushService: ctx.push.service,

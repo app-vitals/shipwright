@@ -1,8 +1,8 @@
 /**
  * admin/src/coding/session-follow-service.ts
- * SessionFollowService — CRUD over SessionFollow + UserNotificationPrefs
+ * SessionFollowService — CRUD over SessionFollow + the per-user prefs table
  * (the prefs half is member-keyed and delegated to the platform's
- * UserNotificationPrefsService: every prefs write goes through it, and this
+ * UserPrefsService: every prefs write goes through it, and this
  * file never reads or writes the table's email column)
  * (SessionAlertState is written by the future reminder job, not this
  * service; the model exists now so that job has a place to land state
@@ -20,11 +20,11 @@ import { BadRequestError } from "@app-vitals/agent-admin/errors";
 import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.ts";
 import { PrincipalLookupService } from "@app-vitals/agent-admin/principal-lookup";
 import {
-  type UserNotificationPrefsPatch,
-  UserNotificationPrefsService,
-} from "@app-vitals/agent-admin/user-notification-prefs";
+  type UserPrefsPatch,
+  UserPrefsService,
+} from "@app-vitals/agent-admin/user-prefs";
 
-export type { UserNotificationPrefsPatch };
+export type { UserPrefsPatch };
 
 // The narrow slice of PrismaClient this service touches. Injected so unit
 // tests (and any future callers) can use a plain object double instead of a
@@ -61,22 +61,24 @@ export interface SessionFollowRow {
   updatedAt: Date;
 }
 
-export interface UserNotificationPrefsRow {
+export interface UserPrefsRow {
   memberId: string | null;
   autoFollowSessions: boolean;
   reminderHourLocal: number;
   autoFollowSince: Date | null;
+  /** The user's saved IANA display timezone; null falls back to the deployment default. */
+  timezone?: string | null;
   createdAt: Date;
   updatedAt: Date;
 }
 
-/** The slice of UserNotificationPrefsService this service uses. */
+/** The slice of UserPrefsService this service uses. */
 export interface SessionFollowPrefsPort {
-  getByMemberId(memberId: string): Promise<UserNotificationPrefsRow | null>;
+  getByMemberId(memberId: string): Promise<UserPrefsRow | null>;
   upsertByMemberId(
     memberId: string,
-    patch: UserNotificationPrefsPatch,
-  ): Promise<UserNotificationPrefsRow | null>;
+    patch: UserPrefsPatch,
+  ): Promise<UserPrefsRow | null>;
 }
 
 /** The slice of PrincipalLookupService used to map an email to its member. */
@@ -119,8 +121,7 @@ export class SessionFollowService {
   ) {
     this.clock = clock ?? SystemClock();
     this.prefs =
-      deps.prefs ??
-      new UserNotificationPrefsService(prisma as unknown as PrismaClient);
+      deps.prefs ?? new UserPrefsService(prisma as unknown as PrismaClient);
     this.memberLookup =
       deps.memberLookup ??
       new PrincipalLookupService(prisma as unknown as PrismaClient);
@@ -173,12 +174,10 @@ export class SessionFollowService {
    * Returns the user's notification prefs, creating a default-valued row on
    * first call. The email is resolved to its AccountMember id; a user with no
    * member record gets `null` and nothing is created. Creation is an upsert
-   * with an empty patch (inside UserNotificationPrefsService), so a concurrent
+   * with an empty patch (inside UserPrefsService), so a concurrent
    * first call from two requests can't race into a duplicate-key error.
    */
-  async getOrCreatePrefs(
-    userEmail: string,
-  ): Promise<UserNotificationPrefsRow | null> {
+  async getOrCreatePrefs(userEmail: string): Promise<UserPrefsRow | null> {
     const memberId = await this.memberIdFor(userEmail);
     if (!memberId) return null;
     return this.getOrCreateByMemberId(memberId);
@@ -194,7 +193,7 @@ export class SessionFollowService {
   async updatePrefs(
     userEmail: string,
     input: UpdatePrefsInput,
-  ): Promise<UserNotificationPrefsRow | null> {
+  ): Promise<UserPrefsRow | null> {
     if (input.reminderHourLocal !== undefined) {
       const hour = input.reminderHourLocal;
       if (!Number.isInteger(hour) || hour < 0 || hour > 23) {
@@ -237,7 +236,7 @@ export class SessionFollowService {
 
   private async getOrCreateByMemberId(
     memberId: string,
-  ): Promise<UserNotificationPrefsRow | null> {
+  ): Promise<UserPrefsRow | null> {
     return (
       (await this.prefs.getByMemberId(memberId)) ??
       this.prefs.upsertByMemberId(memberId, {})

@@ -826,7 +826,7 @@ export function registerSessionsListRoutes(
           scoped,
         },
         suggestions,
-        deps.timezone,
+        c.var.timezone ?? deps.timezone,
         isAdmin,
         userId,
         ownerEmails,

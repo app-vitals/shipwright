@@ -39,6 +39,9 @@ function makeFakeRequireAuth(): MiddlewareHandler<AdminUIEnv> {
   return async (c, next) => {
     c.set("userEmail", c.req.header("x-test-user-email") ?? DEFAULT_EMAIL);
     c.set("isAdmin", c.req.header("x-test-is-admin") !== "false");
+    // Stands in for the platform's per-request timezone middleware.
+    const tz = c.req.header("x-test-timezone");
+    if (tz) c.set("timezone", tz);
     await next();
   };
 }
@@ -1186,5 +1189,47 @@ describe("GET /admin/sessions — owner view (ownerId)", () => {
       await app.request("/admin/sessions?owner=all", { headers })
     ).text();
     expect(html).toContain('<input type="hidden" name="owner" value="all" />');
+  });
+});
+
+// ─── Per-user timezone ──────────────────────────────────────────────────────
+
+describe("GET /admin/sessions — per-user timezone", () => {
+  const waiting = makeSession({
+    slug: "s-tz",
+    title: "Timezone session",
+    state: "waiting",
+    waitingSince: "2026-01-01T00:00:00.000Z",
+    lastActivityAt: "2026-01-01T00:00:00.000Z",
+  });
+  const fetchTaskStoreSessions = async () => ({
+    sessions: [waiting],
+    total: 1,
+    limit: 50,
+  });
+
+  it("renders times in the requesting user's saved timezone", async () => {
+    const app = buildApp({
+      fetchTaskStoreSessions,
+      timezone: "America/Los_Angeles",
+    });
+    const res = await app.request("/admin/sessions", {
+      headers: { "x-test-timezone": "Asia/Tokyo" },
+    });
+    const html = await res.text();
+    // 2026-01-01T00:00Z is 09:00 on Jan 1 in Tokyo.
+    expect(html).toContain("1/1/2026, 9:00:00 AM");
+    expect(html).not.toContain("12/31/2025");
+  });
+
+  it("falls back to the deployment default when the platform provides none", async () => {
+    const app = buildApp({
+      fetchTaskStoreSessions,
+      timezone: "America/Los_Angeles",
+    });
+    const res = await app.request("/admin/sessions");
+    const html = await res.text();
+    // 2026-01-01T00:00Z is 4:00 PM on Dec 31 in Los Angeles.
+    expect(html).toContain("12/31/2025, 4:00:00 PM");
   });
 });

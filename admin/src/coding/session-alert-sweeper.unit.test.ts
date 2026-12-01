@@ -29,7 +29,7 @@ import {
 } from "./session-alert-sweeper.ts";
 import type {
   SessionFollowRow,
-  UserNotificationPrefsRow,
+  UserPrefsRow,
 } from "./session-follow-service.ts";
 
 const TZ = "America/Los_Angeles";
@@ -53,7 +53,7 @@ interface SeedRows {
    * (memberId points at no member).
    */
   prefs?: Array<
-    Partial<UserNotificationPrefsRow> & {
+    Partial<UserPrefsRow> & {
       userEmail: string;
       unresolvable?: boolean;
     }
@@ -66,7 +66,7 @@ interface FakeStore {
   memberLookups: string[][];
   follows: SessionFollowRow[];
   alertStates: SessionAlertStateRow[];
-  prefs: UserNotificationPrefsRow[];
+  prefs: UserPrefsRow[];
 }
 
 const EPOCH = new Date("2020-01-01T00:00:00.000Z");
@@ -94,7 +94,7 @@ function fakePrisma(seed: SeedRows = {}): {
       ...s,
     })),
     prefs: (seed.prefs ?? []).map(
-      ({ userEmail, unresolvable, ...p }): UserNotificationPrefsRow => {
+      ({ userEmail, unresolvable, ...p }): UserPrefsRow => {
         const memberId =
           p.memberId === undefined ? `mem_${userEmail}` : p.memberId;
         if (memberId && !unresolvable) {
@@ -677,6 +677,72 @@ describe("SessionAlertSweeper.tick — reminders (AC2)", () => {
     }).tick();
     expect(late.reminders).toBe(1);
     expect(sent).toHaveLength(1);
+  });
+
+  it("evaluates reminderHourLocal and the day boundary in the user's own timezone", async () => {
+    const { prisma } = fakePrisma({
+      follows: [{ userEmail: "dan@example.com", sessionSlug: "sess-waiting" }],
+      alertStates: [
+        {
+          userEmail: "dan@example.com",
+          sessionSlug: "sess-waiting",
+          lastAlertedAt: new Date("2026-03-02T17:00:00Z"),
+        },
+      ],
+      prefs: [
+        {
+          userEmail: "dan@example.com",
+          autoFollowSessions: false,
+          reminderHourLocal: 12,
+          timezone: "America/New_York",
+        },
+      ],
+    });
+    const { pushService, sent } = fakePushService();
+    const scope = fakeScopeServices({ "dan@example.com": ["agt_1"] });
+    // 17:00Z is 09:00 PT (deployment default, before 12) but 12:00 ET.
+    const result = await new SessionAlertSweeper({
+      prisma,
+      pushService,
+      ...scope,
+      fetchSessions: fetchSessionsDouble({ waiting: [WAITING_SESSION] }),
+      timezone: TZ,
+      clock: FixedClock(new Date("2026-03-03T17:00:00Z")),
+    }).tick();
+    expect(result.reminders).toBe(1);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("falls back to the deployment timezone when the user has none saved", async () => {
+    const { prisma } = fakePrisma({
+      follows: [{ userEmail: "dan@example.com", sessionSlug: "sess-waiting" }],
+      alertStates: [
+        {
+          userEmail: "dan@example.com",
+          sessionSlug: "sess-waiting",
+          lastAlertedAt: new Date("2026-03-02T17:00:00Z"),
+        },
+      ],
+      prefs: [
+        {
+          userEmail: "dan@example.com",
+          autoFollowSessions: false,
+          reminderHourLocal: 12,
+          timezone: null,
+        },
+      ],
+    });
+    const { pushService } = fakePushService();
+    const scope = fakeScopeServices({ "dan@example.com": ["agt_1"] });
+    const result = await new SessionAlertSweeper({
+      prisma,
+      pushService,
+      ...scope,
+      fetchSessions: fetchSessionsDouble({ waiting: [WAITING_SESSION] }),
+      timezone: TZ,
+      clock: FixedClock(new Date("2026-03-03T17:00:00Z")), // 09:00 PT < 12
+    }).tick();
+    expect(result.reminders).toBe(0);
   });
 
   it("defaults reminderHourLocal to 9 when the user has no prefs row", async () => {

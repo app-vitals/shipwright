@@ -15,8 +15,8 @@ import {
   type SessionFollowPrismaLike,
   type SessionFollowRow,
   SessionFollowService,
-  type UserNotificationPrefsPatch,
-  type UserNotificationPrefsRow,
+  type UserPrefsPatch,
+  type UserPrefsRow,
 } from "./session-follow-service.ts";
 
 const NOW = new Date("2026-03-02T17:00:00.000Z");
@@ -28,8 +28,8 @@ const MEMBER_IDS: Record<string, string> = {
 
 function defaultRow(
   memberId: string,
-  overrides: Partial<UserNotificationPrefsRow> = {},
-): UserNotificationPrefsRow {
+  overrides: Partial<UserPrefsRow> = {},
+): UserPrefsRow {
   return {
     memberId,
     autoFollowSessions: true,
@@ -46,19 +46,16 @@ function defaultRow(
  * member-keyed prefs service and the email -> member lookup. Records every
  * upsert so tests can assert on what was written.
  */
-function fakePorts(seed?: UserNotificationPrefsRow) {
+function fakePorts(seed?: UserPrefsRow) {
   let row = seed ? { ...seed } : undefined;
   const upserts: Array<{
     memberId: string;
-    patch: UserNotificationPrefsPatch;
+    patch: UserPrefsPatch;
   }> = [];
   const prefs = {
     getByMemberId: async (memberId: string) =>
       row && row.memberId === memberId ? row : null,
-    upsertByMemberId: async (
-      memberId: string,
-      patch: UserNotificationPrefsPatch,
-    ) => {
+    upsertByMemberId: async (memberId: string, patch: UserPrefsPatch) => {
       upserts.push({ memberId, patch });
       row = { ...(row ?? defaultRow(memberId)), ...patch };
       return row;
@@ -73,7 +70,7 @@ function fakePorts(seed?: UserNotificationPrefsRow) {
   return { prefs, memberLookup, upserts, current: () => row };
 }
 
-function makeService(seed?: UserNotificationPrefsRow) {
+function makeService(seed?: UserPrefsRow) {
   const ports = fakePorts(seed);
   const service = new SessionFollowService(
     {} as SessionFollowPrismaLike,
