@@ -391,6 +391,21 @@ describeOrSkip("task data move (integration)", () => {
       await expectRefusal(() => planMove(db, MAPPING), /Session.*sess-one/);
     });
 
+    it("refuses a verification check that would split from its task", async () => {
+      await db.$executeRawUnsafe(
+        `INSERT INTO "VerificationCheck" ("id","accountId","taskId","repo","checkName","status","at")
+         VALUES ('vc-split',$1,'T-ONE-1',$2,'lint','ran_passed','2026-01-01T00:00:00.000Z');`,
+        SOURCE,
+        STAYS,
+      );
+      const before = await snapshot(db);
+      await expectRefusal(
+        () => applyMove(db, MAPPING),
+        /verification check vc-split/,
+      );
+      expect(await snapshot(db)).toEqual(before);
+    });
+
     it("refuses a system cron that targets a moved repo", async () => {
       await db.$executeRawUnsafe(
         `INSERT INTO "SystemCronDefinition" ("id","accountId","name","schedule","titleTemplate","descriptionTemplate","repoScope","repos","updatedAt")
