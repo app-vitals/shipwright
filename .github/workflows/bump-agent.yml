@@ -5,8 +5,8 @@ name: Bump Agent
 run-name: ${{ inputs.run_id && format('Bump Agent ({0})', inputs.run_id) || 'Bump Agent' }}
 
 # Standard bump workflow (ADR 0003, RCN-13.5): the conductor dispatches this
-# with the upstream release's version. It does what platform-release.yml does
-# and reuses its scripts (scripts/platform-release-bump.ts,
+# with the upstream release's version. It bumps the platform pin
+# and shares these scripts (scripts/platform-release-bump.ts,
 # platform-docs-snapshot.ts, platform-bump-branch-guard.ts,
 # platform-bump-gate.sh) rather than forking the logic: re-pins every
 # @app-vitals/agent-* package and the agent/Dockerfile platform image, refreshes
@@ -16,9 +16,9 @@ run-name: ${{ inputs.run_id && format('Bump Agent ({0})', inputs.run_id) || 'Bum
 # changes, no PR is opened, and the run succeeds. With `dry_run` the bump is
 # generated and reported but nothing is pushed.
 #
-# platform-release.yml keeps its repository_dispatch trigger until RCN-7.2 and
-# RCN-9.12 remove the dispatch and the old name. Both workflows share the
-# `platform-release` concurrency group because they share the bump branch.
+# A CONFLICTING bump PR is rebuilt once from fresh main (attempt 2), then fails.
+# The `platform-release` concurrency group name is kept from the removed
+# legacy platform release workflow; runs serialize on the shared bump branch.
 #
 # The version is never interpolated into a script: it reaches every step through
 # env and is validated as strict X.Y.Z by the bump script before anything is
