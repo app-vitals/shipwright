@@ -160,7 +160,7 @@ PR opened / synchronized
   │     steps (sequential; a step failure stops the job — this is the fail-fast
   │            mechanism, without paying per-layer job setup/checkout overhead 3x):
   │       1. lint (Biome)
-  │       2. check-strings (banned/confidential-string scan)
+  │       2. check-strings (banned/confidential-string scan) + check-private-terms (PRIVATE_TERMS env; skipped on fork PRs)
   │       3. shell layer — bash .github/workflows/test-{chart-release,library-pin,check-chart-drift}.sh
   │       4. typecheck (incl. compile-time `*.check.ts` parity files)
   │       5. check-config-docs
