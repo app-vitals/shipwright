@@ -173,10 +173,12 @@ jobs:
           PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
           PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         # The checkout is shallow; deepen it so the PR's commit range can be read.
-        # Output is silenced: ref and branch names must not reach the log.
+        # Output is silenced: ref and branch names must not reach the log. On
+        # failure only a fixed, term-free hint is printed.
         run: |
           if [ -f "$(git rev-parse --git-dir)/shallow" ]; then
-            git fetch --no-tags --quiet --unshallow origin >/dev/null 2>&1 || true
+            git fetch --no-tags --quiet --unshallow origin >/dev/null 2>&1 \
+              || echo "private-terms: unshallow fetch failed; commit-range check may report an internal error."
           fi
           task check-private-terms
 

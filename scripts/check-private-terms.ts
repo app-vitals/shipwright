@@ -132,16 +132,16 @@ export function run(env: Record<string, string | undefined>, overrides: Partial<
     const findings: string[] = [];
 
     for (const path of deps.listFiles(deps.cwd)) {
-      let content: string;
-      try {
-        content = deps.readFile(deps.cwd, path);
-      } catch {
-        continue; // unreadable entry (submodule, dangling symlink)
-      }
-      if (isBinary(content)) continue;
+      // Check the path first so binary/unreadable entries cannot hide a term in it.
       const shown = redactIfMatch(path, terms, "<redacted path>");
       const pathHit = shown !== path;
-      const lines = findLines(content, terms);
+      let lines: number[] = [];
+      try {
+        const content = deps.readFile(deps.cwd, path);
+        if (!isBinary(content)) lines = findLines(content, terms);
+      } catch {
+        // unreadable entry (submodule, dangling symlink): path check only
+      }
       if (pathHit && lines.length === 0) findings.push(`file ${shown}: path contains a listed term`);
       for (const n of lines) findings.push(`file ${shown}:${n}`);
     }

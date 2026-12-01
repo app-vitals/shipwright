@@ -118,6 +118,45 @@ describe("run", () => {
     expect(code).toBe(0);
   });
 
+  test("reports a binary file whose path contains a term, without scanning content", () => {
+    const { code, out } = exec(
+      { PRIVATE_TERMS: TERM },
+      { listFiles: () => [`assets/${TERM}.png`], readFile: () => `\0${TERM}\n${TERM}` },
+    );
+    expect(code).toBe(1);
+    expect(out).toContain("file <redacted path>: path contains a listed term");
+    expect(out).not.toMatch(/<redacted path>:\d/);
+    noTerm(out.split("\n").filter((l) => !l.startsWith("::add-mask::")).join("\n"));
+  });
+
+  test("reports an unreadable entry whose path contains a term", () => {
+    const { code, out } = exec(
+      { PRIVATE_TERMS: TERM },
+      {
+        listFiles: () => [`vendor/${TERM}`],
+        readFile: () => {
+          throw new Error("EISDIR");
+        },
+      },
+    );
+    expect(code).toBe(1);
+    expect(out).toContain("file <redacted path>: path contains a listed term");
+    noTerm(out.split("\n").filter((l) => !l.startsWith("::add-mask::")).join("\n"));
+  });
+
+  test("passes an unreadable entry with a clean path", () => {
+    const { code } = exec(
+      { PRIVATE_TERMS: TERM },
+      {
+        listFiles: () => ["vendor/sub"],
+        readFile: () => {
+          throw new Error("EISDIR");
+        },
+      },
+    );
+    expect(code).toBe(0);
+  });
+
   test("reports commit, branch, PR title and body locations", () => {
     const { code, out } = exec(
       { PRIVATE_TERMS: TERM, PR_TITLE: `t ${TERM}`, PR_BODY: `a\nb ${TERM}`, PR_HEAD_REF: `feat/${TERM}`, PR_BASE_SHA: "b", PR_HEAD_SHA: "h" },
