@@ -1,6 +1,6 @@
 ---
 name: security-scan
-description: Scan a repo (required --repo) for secrets, dependency CVEs, container CVEs/SBOM, GitHub Actions issues, authn/authz anti-patterns, and posture gaps across three tiers. Records PatrolFindings in the task store; no repo files, no code changes.
+description: Scan a repo (required --repo) for secrets, dependency CVEs, container CVEs/SBOM, published-image CVEs (from the image-scan artifact), GitHub Actions issues, authn/authz anti-patterns, and posture gaps across three tiers. Records PatrolFindings in the task store; no repo files, no code changes.
 ---
 
 # Security Scan
@@ -15,20 +15,25 @@ The three tiers are:
 
 - **Tier 1 — real binaries.** Pinned-version, sha256-verified downloads of `gitleaks` (secret
   scan, full history), `osv-scanner` (lockfile CVEs), `grype` + `syft` (container CVE scan +
-  SBOM generation), and `zizmor` (GitHub Actions workflow lint). Each tool has an explicit
+  SBOM generation), and `zizmor` (GitHub Actions workflow lint). A sixth Tier 1 input is not
+  a binary: Step 3.6 reads the Grype reports the repo's own `image-scan.yml` workflow
+  publishes as the `image-scan-report` artifact (published-image CVEs). Each tool has an explicit
   per-tool fallback — if its download or checksum step fails, that one tool's findings are
   skipped, the gap is noted in the summary, and the scan continues. **A single tool's download
   failure must never fail or abort the whole scan.**
 - **Tier 2 — LLM-driven checks.** Judgment-based Read/Grep passes for authn/authz
   anti-patterns and hardcoded credentials not caught by gitleaks. No binaries.
 - **Tier 3 — posture checks.** Presence checks for `SECURITY.md`, an SBOM artifact (from
-  Tier 1's syft output), and branch-protection status.
+  Tier 1's syft output), branch-protection status, and image-scan posture (workflow present,
+  fresh, and on the current Grype pin — only for repos that publish images).
 
 > **Trivy is deliberately excluded.** Trivy is a very common container/SBOM scanner, so its
 > absence here is intentional and worth documenting: Trivy suffered a supply-chain compromise
 > in March 2026 (advisory **GHSA-69fq-xp46-6x23**). Until that is fully resolved and
 > re-audited, this skill uses **Grype + Syft** (both Anchore projects) instead for container
-> CVE scanning and SBOM generation. Do not reintroduce Trivy here without an explicit
+> CVE scanning and SBOM generation. Published-image CVE scanning follows the same rule: it is
+> the Grype-based **image-scan flow** (the repo's `image-scan.yml` workflow, read in Step 3.6),
+> never Trivy. Do not reintroduce Trivy here without an explicit
 > security review.
 
 ---
@@ -319,6 +324,48 @@ Step 6 should know zizmor findings have already been filtered by the time they g
    to be unresolved becomes suppressed on a later run — no additional store-side logic is
    needed for that transition.
 
+### 3.6 image-scan artifact — published-image CVEs (`image-cve`)
+
+Images a repo publishes are scanned by the repo's own `.github/workflows/image-scan.yml`
+(schedule + `workflow_dispatch`; contract in `references/image-scan-workflow-template.md`),
+which uploads the artifact `image-scan-report` holding one Grype JSON report per image,
+`grype-<image>.json`. The workflow never fails on findings, so a green run says nothing about
+CVEs — this step reads the reports. No binary is downloaded here (the reports were produced
+by the workflow's pinned Grype).
+
+1. **Find the latest successful run.** Skip this step quietly if the repo has no
+   `image-scan.yml` (Step 5 handles the posture side):
+   ```bash
+   gh run list --repo "$REPO" --workflow image-scan.yml --status success --limit 1 \
+     --json databaseId,createdAt,conclusion
+   ```
+2. **Download the artifact into a temp dir** — never in the repo:
+   ```bash
+   IMG_DIR="$TOOLS_DIR/image-scan-report"
+   gh run download "$RUN_ID" --repo "$REPO" --name image-scan-report --dir "$IMG_DIR"
+   ```
+3. **Extract matches.** For each `grype-<image>.json`, take every entry of `matches[]` where
+   `vulnerability.severity` is `High` or `Critical` **and** `vulnerability.fix.state` is
+   `"fixed"` (a fix exists). Unfixed/`not-fixed`/`wont-fix`/`unknown` matches and lower
+   severities are not recorded — nothing actionable. Each match becomes one entry
+   `{file: <image>, line: 0, description: "<CVE id> <package>@<version> (fixed in <fix.versions>)"}`,
+   deduped by CVE, package and image: only true repeats (the same CVE in the same package of
+   the same image, e.g. across layers) collapse to one entry. The same CVE in two packages of
+   one image (e.g. `libssl` and `libcrypto`) is two entries, and the same CVE in two images is
+   two entries, so every entry carries a real package for Step 5.5's `cve` + `package`
+   suppression match. Severity is the highest of the deduped entries.
+4. **Record** them as rule `image-cve` (tier 1) via Step 6 (`$RUN_ID` is the `databaseId` of the
+   run from step 1). Diff/resolve is Step 7 and works per rule record like every other rule: when
+   later reports no longer contain any qualifying CVE the `image-cve` record is absent and resolves;
+   while some remain, the shrinking `detail.count`/`findings` list reflects the ones that vanished.
+5. **Failure is a skip, never a crash.** If `gh run list` or `gh run download` fails
+   (token lacks `actions: read`, 403/404, no successful run yet, artifact expired or missing
+   `image-scan-report`, unparseable JSON), count it in `tools_skipped`, name it in the Step 9
+   skipped list (e.g. `image-scan artifact`), set an **inconclusive** note for Step 5's
+   image-scan posture check, and continue — never abort the scan. A skipped run produces no
+   `image-cve` findings and must **not** resolve existing ones: when this step is skipped,
+   carry the prior `image-cve` finding forward unchanged (omit it from the resolve set in Step 7).
+
 ---
 
 ## Step 4: Tier 2 — LLM-Driven authn/authz + Hardcoded-Credential Checks
@@ -362,6 +409,26 @@ Presence/configuration checks, each recorded as a finding when **absent/misconfi
    (`rule: posture-branch-protection-missing`). If the call fails for lack of token/permission
    (not a genuine "unprotected" signal), record it as an **inconclusive** posture note, not a
    confirmed finding — do not assert "unprotected" when you merely couldn't check.
+4. **Image-scan posture.** Applies **only if the repo publishes images**: a lightweight
+   judgment check — the repo has at least one `Dockerfile` (outside `node_modules/`,
+   `worktrees/`, test fixtures) **and** a workflow under `.github/workflows/` that builds and
+   pushes it (`docker/build-push-action` with `push: true`, `docker push`, or an equivalent
+   publish step to GHCR/Docker Hub/ECR). Dockerfiles that are only used for local dev or CI
+   are not publishing. A repo that publishes no images produces **none** of the three
+   rules below — no finding and no inconclusive note.
+   - **`posture-image-scan-missing`**: the repo publishes images but
+     `.github/workflows/image-scan.yml` does not exist.
+   - **`posture-image-scan-stale`**: the workflow exists but its latest run is stale or
+     failing (stale or failed). Using `gh run list --repo "$REPO" --workflow image-scan.yml --limit 5 --json databaseId,createdAt,conclusion,status`:
+     record a finding if there is no completed successful run, if the most recent
+     successful run is older than **14 days**, or if the latest *completed* run's
+     conclusion is `failure` (even when an older success is fresh). Note which of the three
+     applied. If the listing fails (token/permission, as in Step 3.6), record an
+     **inconclusive** posture note instead — never assert "stale" when you couldn't check.
+   - **`posture-image-scan-grype-pin`**: the workflow's `env` `GRYPE_VERSION` (read from
+     `.github/workflows/image-scan.yml`) differs from the current pin in
+     `references/image-scan-workflow-template.md` (its `GRYPE_VERSION=` line). Report both
+     versions. A workflow with no readable `GRYPE_VERSION` is also a finding (unpinned).
 
 ---
 
@@ -373,7 +440,7 @@ the **scanned repo** (schema: `references/suppressions-schema.md`). This is in a
 not a replacement for, the tool-native handling that already ran: `.gitleaksignore`
 (gitleaks) and `.github/zizmor.yml` (Step 3.5a) are unchanged.
 
-1. **Build the candidate list.** For each finding from osv-scanner, grype and the Tier 3
+1. **Build the candidate list.** For each finding from osv-scanner, grype, the image-scan artifact (Step 3.6) and the Tier 3
    posture checks, emit one object with the suppression `rule` and its match-key fields
    (never a line number):
 
@@ -381,7 +448,13 @@ not a replacement for, the tool-native handling that already ran: `.gitleaksigno
    |---|---|---|
    | `osv-cve` | `osv` | `cve`, `package` |
    | `grype-cve` | `grype` | `cve`, `package` |
+   | `image-cve` | `grype` | `cve`, `package` |
    | `posture-*` | `posture` | `path` |
+
+   `image-cve` has no schema of its own; the `grype` rule (same Grype CVE + package match
+   key) is reused, so one `grype` entry suppresses the CVE+package in both the filesystem
+   scan and published images. Each deduped image-cve entry (one per CVE + package + image) is its own candidate,
+   so suppressing one package never hides the same CVE in another package.
 
    Findings from rules with no suppression schema (gitleaks, zizmor, authn/authz,
    hardcoded-credential) are not candidates and pass through unchanged.
@@ -417,7 +490,7 @@ Group the findings by rule: one record per rule per repo per ISO week. Each reco
   "fingerprint": "security-{rule}-{repo-slug}-{YYYY-Www}",
   "status": "open",
   "detail": {
-    "rule": "<gitleaks-secret | osv-cve | grype-cve | zizmor-lint | authz-missing-check | secret-weak-compare | hardcoded-credential | posture-security-md-missing | ...>",
+    "rule": "<gitleaks-secret | osv-cve | grype-cve | image-cve | zizmor-lint | authz-missing-check | secret-weak-compare | hardcoded-credential | posture-security-md-missing | posture-image-scan-missing | posture-image-scan-stale | posture-image-scan-grype-pin | ...>",
     "tier": "1 | 2 | 3",
     "severity": "critical | high | medium | low",
     "count": 0,
@@ -449,7 +522,8 @@ cron. Classify each Step 6 record by its `fingerprint`:
   the current `detail.count` is greater than the stored `detail.count`.
 - **Unchanged**: `open` and the count has not grown. Reflected only in summary counts.
 - **Resolved**: stored `open` but absent from this run (a finding that became suppressed
-  lands here too). Re-send it with `status: "resolved"` so the next run can detect a regression.
+  lands here too; so does an `image-cve` record whose CVEs have all vanished from a later
+  `image-scan-report`, but not when Step 3.6 was skipped). Re-send it with `status: "resolved"` so the next run can detect a regression.
 
 ### One-time legacy import (the only place the legacy state files are touched)
 
@@ -495,7 +569,7 @@ and a hint. The full detail stays in the store's PatrolFindings — never repeat
 
 ```
 SECURITY SCAN COMPLETE — {org/repo} ({YYYY-Www}): {N} new, {M} regressed (suppressed: {N})
-Tools run: {N} / 5 (skipped: {list})
+Tools run: {N} / 6 incl. image-scan artifact (skipped: {list})
 {If new/regressed: "Next: /security-fix --repo {org/repo} to route findings."}  {If zero: "✓ No new or regressed findings."}
 {If expired suppressions: "Expired suppressions: {N}."}
 {If --dry-run: "Dry run — nothing recorded."}  {Else: "Recorded to the task store."}
@@ -510,7 +584,8 @@ Tools run: {N} / 5 (skipped: {list})
   store only. It writes **no finding to any repo path** — no report file, nothing under the
   project tree. The only local files are transient tool artifacts staged under `$TOOLS_DIR` /
   a temp dir (`gitleaks-report.json`, `osv-report.json`, `grype-report.json`,
-  `sbom.cyclonedx.json`, `zizmor-report.json`, the Step 8 result file), never committed.
+  `sbom.cyclonedx.json`, `zizmor-report.json`, the downloaded `image-scan-report` artifact
+  (`$TOOLS_DIR/image-scan-report/`, never in the repo), the Step 8 result file), never committed.
 - **Findings live in the store.** All finding detail is held in `PatrolFinding`; the
   hand-off to `/security-fix` is the store, not a file.
 - **No git operations.** Do not commit, branch, or stage anything. Writing scan-local
@@ -518,6 +593,9 @@ Tools run: {N} / 5 (skipped: {list})
   metadata, not the tracked `.gitignore`, and involves no commit, branch, or staged change.
 - **No PR creation.** `security-scan` never creates PRs or tasks — routing findings into
   task-store tasks belongs to `/security-fix`.
+- **A failed image-scan artifact read never aborts the scan.** Missing run, missing artifact
+  or a permission failure is a skip (`tools_skipped`, inconclusive posture note) and must not
+  resolve existing `image-cve` findings.
 - **No tool aborts the scan.** Every Tier 1 tool has a per-tool fallback: a failed download or
   checksum skips only that tool's findings, notes the gap in the summary, and the scan
   continues.
@@ -525,7 +603,8 @@ Tools run: {N} / 5 (skipped: {list})
   SHA256 for the exact pinned version. An unverified-but-plausible hash defeats checksum
   verification — treat an unverifiable tool as unavailable (fallback) instead.
 - **Trivy stays excluded.** Do not reintroduce Trivy (GHSA-69fq-xp46-6x23) without an explicit
-  security review; Grype + Syft cover container CVE + SBOM.
+  security review; Grype + Syft cover container CVE + SBOM, and published images are covered
+  by the Grype-based image-scan flow (Step 3.6).
 - **Never record a finding already suppressed** in `.github/zizmor.yml` (Step 3.5a) or
   `.shipwright/suppressions.yml` (Step 5.5) — it is dropped before Step 6. Expired entries are
   not suppressions: report them in the summary and let their findings through.
