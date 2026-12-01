@@ -197,7 +197,7 @@ export function hasFreshNonAgentComment(
 // ─── RCO-1.3: review-candidacy tracing ────────────────────────────────────────
 //
 // Structured trace of WHY a PR was or wasn't a review candidate — added after
-// an incident (ok-wow/ok-wow-agency#66, stuck ~4h) where diagnosing a
+// an incident (example-org/example-agency, a PR stuck for hours) where diagnosing a
 // silently-skipped PR required hours of indirect Sentry log archaeology
 // instead of a direct search. `check: "eligible"` means none of the
 // exclusion checks below fired; every other variant names the specific
@@ -221,7 +221,7 @@ export type ReviewCandidacyTrace =
       reviewedByMe: boolean;
       /**
        * The live authorAllowlistRef value at decision time (AAL-3.2),
-       * included so a repeat of the ok-wow/ok-wow-ai#1919 mystery — two
+       * included so a repeat of the a prior incident mystery — two
        * review cycles somehow completing despite a non-allowlisted author,
        * before this exact check later (correctly) started firing on every
        * subsequent commit — is diagnosable from a single Sentry log line
@@ -591,7 +591,7 @@ export async function getReviewCandidates(
     // THIS agent (currentUser) has submitted a non-PENDING review, it keeps
     // reviewing: re-excluding it when a non-allowlisted author pushes a
     // follow-up commit would silently drop an actively-reviewed PR (confirmed
-    // live on ok-wow/ok-wow-ai#1919, where GitHub also clears the review
+    // live on a prior incident, where GitHub also clears the review
     // request after submission, so isRequestedReviewer no longer applies).
     // Deliberately keyed on the agent's own review rather than the
     // account-wide PullRequest record: that record is shared across agents,

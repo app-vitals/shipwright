@@ -338,7 +338,7 @@ function matchesRepoOrg(
  * agentId match — doing so would silently produce an always-empty result
  * whenever the caller passes an assignee that differs from the token's own
  * agentId, instead of falling back to the token's own tasks (see
- * planning/task-store-ready-filters/PLAN.md's "assignee's combination with
+ * the original design ("assignee's combination with
  * agentId/repos scoping" section). Strips `assignee` from the filters object
  * in that case; leaves filters untouched when repos is present/non-empty
  * (repo-scoped AND-narrowing still applies) or when agentId is absent

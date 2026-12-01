@@ -53,7 +53,7 @@ import { createPatchAuthorAllowlistRef } from "./patch-author-allowlist-ref.ts";
 //     agent reply). NOTE: production fetchPrReviews requests comments(first: 1) with
 //     no createdAt, so URT-1.1 can never fire from buildProductionDeps data; these
 //     tests inject richer data.
-// prAuthor vs currentUser (RAS-1.1 / DBR-1.4 / ok-wow-agency PR #80 incident):
+// prAuthor vs currentUser (RAS-1.1 / DBR-1.4 / an external-repo incident):
 //   EXISTING "allowlisted PR: a reply from the REAL author ...", "... a comment from the
 //     AGENT (not the PR author) does not address ...", "... hasMergeOnlyStaleFindings also
 //     uses the real author ...".

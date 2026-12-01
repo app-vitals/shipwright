@@ -4,7 +4,7 @@ Repo: app-vitals/shipwright
 
 ## Background
 
-`planning/task-store-ready-filters/PLAN.md` (PR #2562, open) designed `assignee`
+An earlier plan (PR #2562) designed `assignee`
 filtering under `GET /tasks?ready=true` as a 3-case split by `agentId`/`repos` presence.
 Critically: when an agent token has `agentId` but no/empty `repos`, a mismatched
 caller-supplied `?assignee=` was designed to be *ignored* (falling back to the token's own
@@ -65,7 +65,7 @@ caller-supplied `assignee` filter unconditionally on top of their `agentId`/`rep
 OR-union, via the shared `matchesTaskFilters()` helper. When an agent token has `agentId`
 but no/empty `repos`, this produces an always-empty result for any mismatched `assignee`
 value instead of falling back to the token's own tasks — contradicting both the original
-design in `planning/task-store-ready-filters/PLAN.md` and the already-published
+design in that earlier plan and the already-published
 `docs/task-store.md:55`.
 
 Fix: in both `listReady()` and `listBlocked()`, when `agentId` is present and repo-scope
@@ -79,7 +79,7 @@ for the admin-token and repo-scoped cases.
    — while continuing to AND-narrow `assignee` on top of the `agentId`/`repos` OR-union when
    `repos` is present/non-empty, and continuing to apply `assignee` as a standalone filter
    when `agentId` is absent (admin token). `matchesTaskFilters()` itself is unchanged.
-2. Update `planning/task-store-ready-filters/PLAN.md`'s "Known divergence from what actually
+2. Update the earlier plan's "Known divergence from what actually
    shipped" section to mark this resolved, referencing this task/PR. Explicitly note in the
    PR description that `docs/task-store.md:55` needs no wording change — it already describes
    the now-correct behavior.
@@ -96,7 +96,7 @@ for the admin-token and repo-scoped cases.
    purely additive.
 
 **Dependencies:** #2562 (must merge first — AC2 updates
-`planning/task-store-ready-filters/PLAN.md`, which only exists on `main` once that PR lands)
+the earlier plan, which only exists on `main` once that PR lands)
 **Branch:** `feat/arf-1-1-assignee-ready-fallback`
 **Layer:** API
 **Hours:** 3

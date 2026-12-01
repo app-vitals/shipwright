@@ -1,7 +1,7 @@
 # Intentionally dropped from the review-lean spine
 
 `commands/review-lean.md` is a trimmed variant of the 1960-line `commands/review.md`, built from the DTA-10.4 audit
-(`planning/dev-task-adherence/review-drop-audit.md`). The spine carries every step, every guard's trigger, deciding command
+(since removed). The spine carries every step, every guard's trigger, deciding command
 and stop rule, and a **Proof:** line per `required-steps/review.json` step; mechanics moved to the sibling files in this
 directory. It is reachable only through `SHIPWRIGHT_LOOP_REVIEW_ALT_COMMAND` (not wired to any cron); `review.md` is
 unchanged. Nothing in the audit's incident-driven guard list was dropped. The only guard demoted to a reference is the
