@@ -11,18 +11,18 @@
 
 | Bucket | Test count | Infra count | Effort |
 |---|---|---|---|
-| Reuse as-is | 528 (of 528 test files) | 8 | — |
+| Reuse as-is | 535 (of 535 test files) | 8 | — |
 | Promote / deepen | 0 | 0 | — |
 | Rebuild | 0 | 0 | — |
 | Delete (redundant) | 0 | 0 | — |
 | Net-new | 0 | 2 (both deferred / optional) | small each |
 
 **Test files discovered (ground truth from `git ls-files`, cross-checked against the live CI run's
-own scan report):** 216 unit + 98 integration + 76 smoke + 90 content + 1
-`*.behavior.test.ts` = **481 `bun test`-scanned files**, plus 6 `*.canary.test.ts` (preview suite,
+own scan report):** 219 unit + 99 integration + 76 smoke + 93 content + 1
+`*.behavior.test.ts` = **488 `bun test`-scanned files**, plus 6 `*.canary.test.ts` (preview suite,
 excluded from the default walk), 30 `site/tests/*.spec.ts` and 10 Playwright `*.e2e.ts`
 (6 fake-data specs in `admin/e2e/` and `metrics/e2e/`, plus 4 real-stack specs in `admin/e2e/real/`;
-and one hidden-directory content test run via `find-hidden-dir-tests.ts`) = **528 test files**,
+and one hidden-directory content test run via `find-hidden-dir-tests.ts`) = **535 test files**,
 plus 4 bash assertion suites (`.github/workflows/test-*.sh`) and 1 Python suite
 (`whisper/test_ci_run.py`) outside the Bun runner.
 
@@ -33,7 +33,7 @@ have tests (`scripts/bump-chart.unit.test.ts`, `agent/scripts/cutover-validate.i
 The previously open Net-new item, a real-Postgres integration suite for
 `task-store/src/coverage-snapshot-service.ts`, now exists
 (`coverage-snapshot-service.integration.test.ts`) and is Reuse. New since the last audit and all
-Reuse: `cron-session.unit`, `merge-patch.unit`, `gh-auth-guard.unit`, `error-patrol/cluster.test`,
+Reuse: `pr-cron-labels.unit`, `check-private-terms.{unit,integration}`, `task-data-move.{unit,integration}` (plus its CLI `move-task-data.ts`, exercised through the planner/applier suites). Earlier additions, also Reuse: `cron-session.unit`, `merge-patch.unit`, `gh-auth-guard.unit`, `error-patrol/cluster.test`,
 `tasks.session-owner.integration`, `session-alert-sweeper.integration` and the opt-in
 `admin/e2e/real/*.e2e.ts` journeys. The `agent-owned-tasks` unit and integration files were
 deleted together with the code they covered (session is now the only owner).
@@ -194,11 +194,11 @@ platform packages' own behavior is no longer exercised in this repo's CI.
 
 ### Tier 1 - aggregate (CI)
 
-- **Run:** [46243032028](https://github.com/app-vitals/shipwright/actions/runs/46243032028) (CI on `main`, commit `dfd2bc8fa`). All 8 jobs `success` (`gh run view --json jobs` + `--log`).
-- **Job wall-clock:** about 2m04s (`lint / typecheck / test`); full workflow about 3m50s including both e2e jobs; `bun test` step 43.75s.
-- **Tests:** 9,560 tests across 471 files (9,553 pass, 7 skip, 0 fail).
-- **Coverage:** the coverage-summary reader returned `not_reporting` (`no_new_artifact`) because that run's artifact was already recorded; the repo is reporting. Read from the latest recorded task-store coverage snapshot for the same run and commit instead: `line_coverage_pct` 91.51% (36408/39787, [run 46243032028](https://github.com/app-vitals/shipwright/actions/runs/46243032028) @ `dfd2bc8fa`), `function_coverage_pct` 89.20% (2760/3094), `branch_coverage_pct` `null` (lcov carries no branch data). Both CI floors passed (90% lines, 89% functions); the function margin is 0.20 points. `feature_coverage_pct` is read from `docs/test-readiness/test-inventory.md`.
-- **vs. budget:** about 2m04s of the <15 min Full-PR-pipeline budget, roughly 14%. Tier 2 trigger (aggregate above 7.5 min sustained across 2 measurements) not approached; no per-layer numbers fabricated.
+- **Run:** [46584481343](https://github.com/app-vitals/shipwright/actions/runs/46584481343) (CI on `main`, commit `a98304c0a`). All 8 jobs `success` (`gh run view --json jobs` + `--log`).
+- **Job wall-clock:** about 2m49s (`lint / typecheck / test`); full workflow about 4m56s including both e2e jobs; `bun test` step 43.97s.
+- **Tests:** 9,873 tests across 489 files (9,866 pass, 7 skip, 0 fail).
+- **Coverage:** `line_coverage_pct` 91.49% (37818/41334, [run 46584481343](https://github.com/app-vitals/shipwright/actions/runs/46584481343) @ `a98304c0a`), `function_coverage_pct` 89.04% (2907/3265), `branch_coverage_pct` `null` (lcov carries no branch data). `feature_coverage_pct` 100% (28/28), as reported in `docs/test-readiness/test-inventory.md`.
+- **vs. budget:** about 2m49s of the <15 min Full-PR-pipeline budget, roughly 19%. Tier 2 trigger (aggregate above 7.5 min sustained across 2 measurements) not approached; no per-layer numbers fabricated.
 
 ### Tier 2 - per-layer breakdown (conditional)
 
