@@ -619,6 +619,11 @@
           "anthropicApiKey": {
             "type": "string"
           },
+          "accountId": {
+            "type": "string",
+            "minLength": 1,
+            "example": "acct_123"
+          },
           "env": {
             "type": "object",
             "additionalProperties": {
@@ -9788,7 +9793,7 @@
             }
           },
           "403": {
-            "description": "Forbidden (caller has no account, or names another account / the deployment scope)",
+            "description": "Forbidden (caller is not an account owner, or names another account / the deployment scope)",
             "content": {
               "application/json": {
                 "schema": {
@@ -9866,7 +9871,7 @@
             }
           },
           "403": {
-            "description": "Forbidden (caller has no account, or names another account / the deployment scope)",
+            "description": "Forbidden (caller is not an account owner, or names another account / the deployment scope)",
             "content": {
               "application/json": {
                 "schema": {
@@ -9937,7 +9942,7 @@
             }
           },
           "403": {
-            "description": "Forbidden (caller has no account, or names another account / the deployment scope)",
+            "description": "Forbidden (caller is not an account owner, or names another account / the deployment scope)",
             "content": {
               "application/json": {
                 "schema": {
@@ -9989,7 +9994,7 @@
             }
           },
           "403": {
-            "description": "Forbidden (caller has no account, or names another account / the deployment scope)",
+            "description": "Forbidden (caller is not an account owner, or names another account / the deployment scope)",
             "content": {
               "application/json": {
                 "schema": {
@@ -10069,7 +10074,7 @@
             }
           },
           "403": {
-            "description": "Forbidden (caller has no account, or names another account / the deployment scope)",
+            "description": "Forbidden (caller is not an account owner, or names another account / the deployment scope)",
             "content": {
               "application/json": {
                 "schema": {
@@ -10148,7 +10153,7 @@
             }
           },
           "403": {
-            "description": "Forbidden (caller has no account, or names another account / the deployment scope)",
+            "description": "Forbidden (caller is not an account owner, or names another account / the deployment scope)",
             "content": {
               "application/json": {
                 "schema": {
