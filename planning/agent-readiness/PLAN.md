@@ -72,3 +72,93 @@ Not carried: `task ci` green (the merge gate enforces it); "owners fix a failing
 - `RepoCronRun`: kept, `metrics: {}`, for run history and the system-cron contract (Dan).
 - Display: metrics dashboard section instead of a new admin page (Dan). `ownerRunning` computed in the task-store summary so the metrics service needs no cron config.
 - Task prefix `RDY` (`AGR` taken). Owner left as the spec's owner.
+
+## Pass 2 — 2026-12-02 — specs 2
+
+**Scope**: SPEC-0002 phases 1 and 2 only (Features 7, 1, 4, 2, 3). Phases 3 to 5 (Features 5, 6, 8, 9, 11, 10, 12) are planned in later passes once these merge. Task ids continue the `RDY` stem from milestone 6. SCU-1.1, 1.2, 2.1 and 2.2 are already deployed, so nothing in phases 1 and 2 waits on them.
+
+### Technical design
+
+**Naming (Feature 7).** One atomic task renames the consolidation patrol to `duplication-patrol` everywhere (seed, skills, commands, catalogue owner, detector ids, fixtures, OpenAPI examples and generated types, admin docs catalogue, docs, site) with a migration that deletes the old definition and its trigger, run and finding rows. It lands first because Feature 1 requires every catalogue owner to equal a seeded cron id. The decisions registry moves from `.claude/shipwright/` to `docs/duplication-decisions.md`; the leftover legacy file is removed by a small HITL task because the CLI blocks agent writes under `.claude/**`.
+
+**Scorer correctness (Feature 1).** Four slices: owners become cron ids and the summary reads the catalogue (7.1); reasons, the `unknown` result and one shared 7-day helper, with the enum changed together across snapshot schema, OpenAPI and generated types (7.2); branch protection read from the branch and rules endpoints (7.3); the run record linked to its task and slot with flat metrics and a `no_op` skip for unscoped repos (7.4). The `checks` column is JSON, so there is no schema migration.
+
+**One set of detectors (Feature 4).** A pure refactor first (8.1, output pinned by existing integration tests), then the two tightened rules (8.2), so a detection change never rides along with a code move.
+
+**Ladder (Feature 2).** Catalogue version 2 with 42 checks, joins-at, per-cron levels, the new result values and interim `n/a` for unbuilt detectors (9.1), then scoring: `level_<cron_id>` metrics, the cron-off rule and version-1 snapshot staleness (9.2).
+
+**New checks and data (Feature 3).** The producer (`test-readiness` metrics, 10.1) precedes its consumer (10.2). Error-triage and finding-age (10.3), self-maintaining (10.4) and the docs-in-CI detector (10.5) are independent after 9.2. Features 5 and 6 checks stay interim `n/a` until phase 3.
+
+**Breaking change scan.** The rename and the owner change are the only renames. Both are atomic: every caller moves in the same task (6.1 for the cron id and skill names, 7.1 for owner names). The enum additions are additive. Task 6.1 deletes rows keyed on the old cron id by design (no backfill, per the spec).
+
+**Testing.** Integration for the migration, scorer, patrol/scorer agreement and summary; unit for detectors, the 7-day helper, catalogue counts and level math; content for skill text and the docs mirror; smoke for the snapshot and summary routes.
+
+### Tasks
+
+| Task | Title | Layer | Model | Complexity | Depends on |
+|------|-------|-------|-------|-----------|------------|
+| RDY-6.1 | refactor: rename consolidation patrol to duplication patrol | Shared | opus | 5 | — |
+| RDY-6.2 | chore: remove legacy consolidation decisions file | CLI | haiku | 1 | 6.1 |
+| RDY-7.1 | fix: make catalogue owners cron ids and read them in the summary | Shared | sonnet | 3 | 6.1 |
+| RDY-7.2 | feat: add check reasons, unknown result and shared 7-day helper | Shared | sonnet | 4 | 7.1 |
+| RDY-7.3 | fix: read branch protection from the branch and rules endpoints | Shared | sonnet | 3 | 7.2 |
+| RDY-7.4 | feat: link the scorer run to its task and slot, record metrics, skip unscoped repos | CLI | sonnet | 4 | 7.2 |
+| RDY-8.1 | refactor: patrols call the shared readiness detectors | Shared | sonnet | 4 | 7.2 |
+| RDY-8.2 | fix: tighten staged-or-canary and preview-environment detectors | Shared | sonnet | 3 | 8.1 |
+| RDY-9.1 | feat: add catalogue version 2 ladder, level math and docs mirror | Shared | sonnet | 4 | 7.4, 8.2 |
+| RDY-9.2 | feat: score per-cron levels, cron-off rule and version-1 staleness | API | sonnet | 4 | 9.1 |
+| RDY-10.1 | feat: record suite and coverage metrics in test-readiness runs | CLI | sonnet | 3 | — |
+| RDY-10.2 | feat: add speed, clean-checkout and coverage readiness detectors | Shared | sonnet | 3 | 9.2, 10.1 |
+| RDY-10.3 | feat: add error-triage and high-finding-age readiness detectors | Shared | sonnet | 4 | 9.2 |
+| RDY-10.4 | feat: add self-maintaining readiness detectors | Shared | sonnet | 4 | 9.2 |
+| RDY-10.5 | feat: add links-and-commands-in-CI readiness detector | Shared | haiku | 2 | 9.2 |
+
+### Dependency Map
+
+```
+[START]
+  ├─ RDY-6.1: rename to duplication-patrol (no deps)
+  │     ├─ RDY-6.2: remove legacy decisions file (⚠ HITL)
+  │     └─ RDY-7.1: owners = cron ids
+  │           └─ RDY-7.2: reasons, unknown, 7-day helper
+  │                 ├─ RDY-7.3: branch protection reads
+  │                 ├─ RDY-7.4: run record, metrics, no_op skip
+  │                 └─ RDY-8.1: shared detectors refactor
+  │                       └─ RDY-8.2: tighten deploy detectors
+  │   RDY-7.4 + 8.2 ── RDY-9.1: catalogue v2 ladder
+  │                       └─ RDY-9.2: per-cron levels, cron-off, v1 staleness
+  │                             ├─ RDY-10.3, 10.4, 10.5 (detectors)
+  │                             └─ RDY-10.2 (also needs 10.1)
+  └─ RDY-10.1: test-readiness metrics (no deps)
+```
+
+| Task | Depends on | Blocks | HITL |
+|------|-----------|--------|------|
+| RDY-6.1 | — | 6.2, 7.1 | |
+| RDY-6.2 | 6.1 | — | ⚠ HITL |
+| RDY-7.1 | 6.1 | 7.2 | |
+| RDY-7.2 | 7.1 | 7.3, 7.4, 8.1 | |
+| RDY-7.3 | 7.2 | — | |
+| RDY-7.4 | 7.2 | 9.1 | |
+| RDY-8.1 | 7.2 | 8.2 | |
+| RDY-8.2 | 8.1 | 9.1 | |
+| RDY-9.1 | 7.4, 8.2 | 9.2 | |
+| RDY-9.2 | 9.1 | 10.2, 10.3, 10.4, 10.5 | |
+| RDY-10.1 | — | 10.2 | |
+| RDY-10.2 | 9.2, 10.1 | — | |
+| RDY-10.3 | 9.2 | — | |
+| RDY-10.4 | 9.2 | — | |
+| RDY-10.5 | 9.2 | — | |
+
+HITL scan: RDY-6.2 (Type A, `.claude/**` write blocked by the CLI). All other tasks are `Safe to deploy standalone: yes`.
+
+Not carried: spec Success Criteria and the phase 3 to 5 sequencing statements (planned in later passes); "tests land with the code" and `task ci` green (the merge gate enforces them).
+
+## Pass 2 Decision Log
+
+- Rename shape: one atomic task, not two (Dan). A split would leave the skills and the cron id disagreeing between PRs.
+- Deviation from spec: no forwarding stubs for the old skill and command names (Dan). The migration deletes the old cron definition and its rows, so a task queued under the old name has nothing to run against anyway. The "old command name runs the new skill" criterion is dropped.
+- Deviation from spec: the decisions registry moves out of `.claude/shipwright/` to `docs/duplication-decisions.md` (Dan), because agent writes under `.claude/**` are blocked. 6.1 copies the content and re-points the skills; 6.2 is a HITL `git rm` of the legacy file. `test-readiness-decisions.md` also lives in `.claude/shipwright/` and is out of scope for this pass.
+- Feature 1 split into four tasks and Feature 2 into catalogue and scoring halves, to keep each PR reviewable.
+- Task 10.1 has no dependency edges: it only changes the `test-readiness` skill text, and the spec asks for producers before consumers, which the 10.2 edge enforces.
+- No `@released` or `@deployed` edges: nothing here needs an upstream change to be live.
