@@ -366,6 +366,44 @@ by the workflow's pinned Grype).
    `image-cve` findings and must **not** resolve existing ones: when this step is skipped,
    carry the prior `image-cve` finding forward unchanged (omit it from the resolve set in Step 7).
 
+### 3.7 dependency-scan artifact — lockfile CVEs (`osv-cve`)
+
+Repos scan their own lockfiles in `.github/workflows/dependency-scan.yml` (schedule +
+`pull_request` + `workflow_dispatch`; contract in `references/dependency-scan-workflow-template.md`),
+which uploads the artifact `dependency-scan-report` holding one osv-scanner JSON report,
+`osv-report.json`. The workflow never fails on findings, so a green run says nothing about
+CVEs — this step reads the report. It records the same `osv-cve` rule as Step 3.2, with the
+same fingerprint (`security-osv-cve-{repo-slug}-{YYYY-Www}`) and entry shape, so findings already
+in the store dedupe. Step 3.2's checkout scan stays in place for now; when both ran, merge their
+entries into the one `osv-cve` record, deduped by CVE, package and lockfile path.
+
+1. **Find the latest successful run.** Skip this step quietly if the repo has no
+   `dependency-scan.yml` (Step 5 handles the posture side):
+   ```bash
+   gh run list --repo "$REPO" --workflow dependency-scan.yml --status success --limit 1 \
+     --json databaseId,createdAt,conclusion
+   ```
+2. **Download the artifact into a temp dir** — never in the repo:
+   ```bash
+   DEP_DIR="$TOOLS_DIR/dependency-scan-report"
+   gh run download "$RUN_ID" --repo "$REPO" --name dependency-scan-report --dir "$DEP_DIR"
+   ```
+3. **Extract entries** from `$DEP_DIR/osv-report.json` (the same report format Step 3.2 produces):
+   every vulnerability in `results[].packages[]` whose severity is `High` or `Critical`
+   (`groups[].max_severity` / `database_specific.severity`) **and** that has a fixed version
+   (`affected[].ranges[].events[].fixed`) becomes one entry
+   `{file: <lockfile path>, line: 0, description: "<CVE id> <package>@<version> (fixed in <fixed version>)"}`.
+   Unfixable and lower-severity vulnerabilities are not recorded. The CVE id is the `CVE-*` entry of
+   the vulnerability's `aliases` (fall back to its `id` when none), so every entry carries a
+   real CVE and package for Step 5.5's `cve` + `package` match.
+4. **Record** them as rule `osv-cve` (tier 1) via Step 6. Diff/resolve is Step 7, per rule record.
+5. **Failure is a skip, never a crash.** If `gh run list` or `gh run download` fails (token lacks
+   `actions: read`, 403/404, no successful run yet, artifact expired or missing
+   `dependency-scan-report`, unparseable JSON), count it in `tools_skipped`, name it in the
+   Step 9 skipped list (`dependency-scan artifact`), set an **inconclusive** note for Step 5's
+   dependency-scan posture check, and continue. A skipped read produces no entries and must
+   **not** resolve existing `osv-cve` findings that only this step could confirm.
+
 ---
 
 ## Step 4: Tier 2 — LLM-Driven authn/authz + Hardcoded-Credential Checks
@@ -429,6 +467,26 @@ Presence/configuration checks, each recorded as a finding when **absent/misconfi
      `.github/workflows/image-scan.yml`) differs from the current pin in
      `references/image-scan-workflow-template.md` (its `GRYPE_VERSION=` line). Report both
      versions. A workflow with no readable `GRYPE_VERSION` is also a finding (unpinned).
+5. **Dependency-scan posture.** Applies **only if the repo has dependency manifests** (a
+   lockfile or manifest such as `package.json`, `bun.lock`, `go.mod`, `Cargo.toml`,
+   `requirements*.txt`, `Gemfile.lock`, outside `node_modules/`, `worktrees/`, test fixtures);
+   otherwise produce neither rule below.
+   - **`posture-cve-scan-missing`**: no `.github/workflows/dependency-scan.yml` **and** the
+     shared `cve-scan-ci` detector finds no dependency scanner in any CI workflow. Run the
+     detector through the read-only reader, never a second regex:
+     ```bash
+     bun -e 'const [root, plugin] = process.argv.slice(1);
+       const {dirReader} = await import(`${plugin}/scripts/agent-readiness-scorer.ts`);
+       const {detectCveScanCi} = await import(`${plugin}/scripts/readiness-detectors.ts`);
+       console.log(detectCveScanCi(dirReader(root)))' "$SCAN_ROOT" "$CLAUDE_PLUGIN_ROOT"
+     ```
+     Record the finding only on `fail`. A repo that scans dependencies another way (the detector
+     passes) gets no finding.
+   - **`posture-cve-scan-stale`**: the workflow exists but its latest successful run is older
+     than **14 days** (the image-scan staleness rule), or there is no completed successful
+     run. Use `gh run list --repo "$REPO" --workflow dependency-scan.yml --limit 5 --json databaseId,createdAt,conclusion,status`.
+     Note which applied. If the listing fails or Step 3.7 was skipped as unreadable, record an
+     **inconclusive** posture note instead — never a confirmed finding when you couldn't check.
 
 ---
 
@@ -440,7 +498,7 @@ the **scanned repo** (schema: `references/suppressions-schema.md`). This is in a
 not a replacement for, the tool-native handling that already ran: `.gitleaksignore`
 (gitleaks) and `.github/zizmor.yml` (Step 3.5a) are unchanged.
 
-1. **Build the candidate list.** For each finding from osv-scanner, grype, the image-scan artifact (Step 3.6) and the Tier 3
+1. **Build the candidate list.** For each finding from osv-scanner, grype, the image-scan artifact (Step 3.6), the dependency-scan artifact (Step 3.7) and the Tier 3
    posture checks, emit one object with the suppression `rule` and its match-key fields
    (never a line number):
 
@@ -450,6 +508,9 @@ not a replacement for, the tool-native handling that already ran: `.gitleaksigno
    | `grype-cve` | `grype` | `cve`, `package` |
    | `image-cve` | `grype` | `cve`, `package` |
    | `posture-*` | `posture` | `path` |
+
+   Artifact-sourced `osv-cve` entries (Step 3.7) use the same `osv` rule and `cve` + `package`
+   keys as checkout-sourced ones, so one `osv` suppression covers both.
 
    `image-cve` has no schema of its own; the `grype` rule (same Grype CVE + package match
    key) is reused, so one `grype` entry suppresses the CVE+package in both the filesystem
@@ -490,7 +551,7 @@ Group the findings by rule: one record per rule per repo per ISO week. Each reco
   "fingerprint": "security-{rule}-{repo-slug}-{YYYY-Www}",
   "status": "open",
   "detail": {
-    "rule": "<gitleaks-secret | osv-cve | grype-cve | image-cve | zizmor-lint | authz-missing-check | secret-weak-compare | hardcoded-credential | posture-security-md-missing | posture-image-scan-missing | posture-image-scan-stale | posture-image-scan-grype-pin | ...>",
+    "rule": "<gitleaks-secret | osv-cve | grype-cve | image-cve | zizmor-lint | authz-missing-check | secret-weak-compare | hardcoded-credential | posture-security-md-missing | posture-image-scan-missing | posture-image-scan-stale | posture-image-scan-grype-pin | posture-cve-scan-missing | posture-cve-scan-stale | ...>",
     "tier": "1 | 2 | 3",
     "severity": "critical | high | medium | low",
     "count": 0,
@@ -523,7 +584,7 @@ cron. Classify each Step 6 record by its `fingerprint`:
 - **Unchanged**: `open` and the count has not grown. Reflected only in summary counts.
 - **Resolved**: stored `open` but absent from this run (a finding that became suppressed
   lands here too; so does an `image-cve` record whose CVEs have all vanished from a later
-  `image-scan-report`, but not when Step 3.6 was skipped). Re-send it with `status: "resolved"` so the next run can detect a regression.
+  `image-scan-report`, but not when Step 3.6 was skipped; an `osv-cve` entry seen only via the dependency-scan artifact is likewise kept when Step 3.7 was skipped). Re-send it with `status: "resolved"` so the next run can detect a regression.
 
 ### One-time legacy import (the only place the legacy state files are touched)
 
@@ -569,7 +630,7 @@ and a hint. The full detail stays in the store's PatrolFindings — never repeat
 
 ```
 SECURITY SCAN COMPLETE — {org/repo} ({YYYY-Www}): {N} new, {M} regressed (suppressed: {N})
-Tools run: {N} / 6 incl. image-scan artifact (skipped: {list})
+Tools run: {N} / 6 incl. image-scan and dependency-scan artifacts (skipped: {list})
 {If new/regressed: "Next: /security-fix --repo {org/repo} to route findings."}  {If zero: "✓ No new or regressed findings."}
 {If expired suppressions: "Expired suppressions: {N}."}
 {If --dry-run: "Dry run — nothing recorded."}  {Else: "Recorded to the task store."}
@@ -585,7 +646,7 @@ Tools run: {N} / 6 incl. image-scan artifact (skipped: {list})
   project tree. The only local files are transient tool artifacts staged under `$TOOLS_DIR` /
   a temp dir (`gitleaks-report.json`, `osv-report.json`, `grype-report.json`,
   `sbom.cyclonedx.json`, `zizmor-report.json`, the downloaded `image-scan-report` artifact
-  (`$TOOLS_DIR/image-scan-report/`, never in the repo), the Step 8 result file), never committed.
+  (`$TOOLS_DIR/image-scan-report/`) and `dependency-scan-report` artifact (`$TOOLS_DIR/dependency-scan-report/`), never in the repo, the Step 8 result file), never committed.
 - **Findings live in the store.** All finding detail is held in `PatrolFinding`; the
   hand-off to `/security-fix` is the store, not a file.
 - **No git operations.** Do not commit, branch, or stage anything. Writing scan-local
@@ -596,6 +657,8 @@ Tools run: {N} / 6 incl. image-scan artifact (skipped: {list})
 - **A failed image-scan artifact read never aborts the scan.** Missing run, missing artifact
   or a permission failure is a skip (`tools_skipped`, inconclusive posture note) and must not
   resolve existing `image-cve` findings.
+- **A failed dependency-scan artifact read never aborts the scan.** Same rules as the image-scan
+  read: a skip, an inconclusive posture note, and no resolving of existing findings.
 - **No tool aborts the scan.** Every Tier 1 tool has a per-tool fallback: a failed download or
   checksum skips only that tool's findings, notes the gap in the summary, and the scan
   continues.

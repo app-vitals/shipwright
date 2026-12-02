@@ -721,3 +721,81 @@ describe("SKILL.md — image-scan posture rules", () => {
     expect(s).toContain("publishes no images");
   });
 });
+
+describe("SKILL.md — Step 3.7 dependency-scan artifact (osv-cve)", () => {
+  const section = () =>
+    content.slice(content.indexOf("### 3.7 "), content.indexOf("## Step 4:"));
+
+  it("sits between Step 3.6 and Step 4", () => {
+    expect(content.indexOf("### 3.7 ")).toBeGreaterThan(content.indexOf("### 3.6 "));
+    expect(content.indexOf("### 3.7 ")).toBeLessThan(content.indexOf("## Step 4:"));
+  });
+
+  it("reads the dependency-scan-report artifact of the latest successful run", () => {
+    expect(section()).toContain("dependency-scan.yml");
+    expect(section()).toContain("dependency-scan-report");
+    expect(section()).toContain("osv-report.json");
+    expect(section()).toContain("--status success");
+  });
+
+  it("records fixable High/Critical entries under the existing osv-cve rule and fingerprint", () => {
+    const s = section();
+    expect(s).toContain("`osv-cve`");
+    expect(s).toContain("security-osv-cve-{repo-slug}-{YYYY-Www}");
+    expect(s).toContain("fixed");
+    expect(s).toContain("dedupe");
+  });
+
+  it("treats an unreadable source as a skip that resolves nothing", () => {
+    const s = section();
+    expect(s).toContain("tools_skipped");
+    expect(s).toContain("inconclusive");
+    expect(s).toContain("must\n   **not** resolve");
+  });
+
+  it("keeps the Step 3.2 checkout scan in place", () => {
+    expect(content).toContain("### 3.2 osv-scanner");
+  });
+});
+
+describe("SKILL.md — dependency-scan posture rules", () => {
+  const step5 = () =>
+    content.slice(
+      content.indexOf("## Step 5: Tier 3"),
+      content.indexOf("## Step 5.5:"),
+    );
+
+  it("defines posture-cve-scan-missing using the shared cve-scan-ci detector via the reader", () => {
+    expect(step5()).toContain("posture-cve-scan-missing");
+    expect(step5()).toContain("detectCveScanCi");
+    expect(step5()).toContain("dirReader");
+  });
+
+  it("defines posture-cve-scan-stale with the 14-day image-scan window", () => {
+    expect(step5()).toContain("posture-cve-scan-stale");
+    expect(step5()).toContain("14 days");
+  });
+
+  it("applies only to repos with dependency manifests and notes inconclusive reads", () => {
+    const s = step5().toLowerCase();
+    expect(s).toContain("dependency manifests");
+    expect(s).toContain("inconclusive");
+  });
+
+  it("lists both rules in the Step 6 enum", () => {
+    const step6 = content.slice(content.indexOf("## Step 6:"), content.indexOf("## Step 7:"));
+    expect(step6).toContain("posture-cve-scan-missing");
+    expect(step6).toContain("posture-cve-scan-stale");
+  });
+});
+
+describe("SKILL.md — suppressions apply to artifact-sourced osv-cve", () => {
+  const step55 = () =>
+    content.slice(content.indexOf("## Step 5.5:"), content.indexOf("## Step 6:"));
+
+  it("names Step 3.7 as a candidate source with the osv cve + package keys", () => {
+    expect(step55()).toContain("Step 3.7");
+    expect(step55()).toContain("| `osv-cve` | `osv` | `cve`, `package` |");
+    expect(step55()).toContain("one `osv` suppression covers both");
+  });
+});
