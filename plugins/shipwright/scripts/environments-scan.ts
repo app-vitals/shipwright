@@ -26,6 +26,11 @@ import {
   type Violation,
 } from "./check-patrol-docs.ts";
 import { type Clock, SystemClock } from "./clock.ts";
+import {
+  detectDependenciesPinned,
+  detectToolVersionsPinned,
+  type ReadinessReader,
+} from "./readiness-detectors.ts";
 
 export type Route = "auto" | "review" | "plan";
 export type EnvCheckId =
@@ -78,41 +83,6 @@ export function dirIO(root: string): RepoIO {
 
 // ─── Detection ────────────────────────────────────────────────────────────────
 
-// Manifest -> accepted lockfiles; mirrors references/toolchain-patterns.md.
-const LOCKS: { manifest: string; locks: string[] }[] = [
-  {
-    manifest: "package.json",
-    locks: [
-      "package-lock.json",
-      "yarn.lock",
-      "pnpm-lock.yaml",
-      "bun.lock",
-      "bun.lockb",
-    ],
-  },
-  { manifest: "Cargo.toml", locks: ["Cargo.lock"] },
-  { manifest: "go.mod", locks: ["go.sum"] },
-  { manifest: "Gemfile", locks: ["Gemfile.lock"] },
-  {
-    manifest: "pyproject.toml",
-    locks: ["poetry.lock", "uv.lock", "pdm.lock", "Pipfile.lock"],
-  },
-];
-
-const TOOL_VERSION_FILES = [
-  ".tool-versions",
-  "mise.toml",
-  ".mise.toml",
-  ".nvmrc",
-  ".node-version",
-  ".python-version",
-  ".ruby-version",
-  "rust-toolchain",
-  "rust-toolchain.toml",
-  ".devcontainer.json",
-  ".devcontainer/devcontainer.json",
-];
-
 const MANIFEST_RE =
   /(^|\/)(package\.json|go\.mod|Cargo\.toml|Gemfile|pyproject\.toml|requirements[^/]*\.txt|pom\.xml|build\.gradle(\.kts)?)$/;
 const LOGGING_RE =
@@ -142,28 +112,25 @@ function dependencyHit(io: RepoIO, re: RegExp, files: string[]): boolean {
 
 export function scanRepo(io: RepoIO): EnvFinding[] {
   const files = io.listFiles();
-  const has = (name: string) => files.includes(name);
+  const reader: ReadinessReader = {
+    listFiles: () => files,
+    read: (p) => io.readFile(p) ?? undefined,
+  };
   const manifests = files.filter((f) => MANIFEST_RE.test(f));
   const out: EnvFinding[] = [];
 
-  const missingLocks = LOCKS.filter(
-    (l) => has(l.manifest) && !l.locks.some(has),
-  );
-  if (missingLocks.length > 0) {
+  if (detectDependenciesPinned(reader) === "fail") {
     out.push({
       id: "lockfile",
       title: "Dependencies not pinned",
       why: "no lockfile committed, so installs are not reproducible",
       route: "auto",
       priority: 2,
-      paths: missingLocks.map((l) => l.manifest),
+      paths: manifests.slice(0, 5),
     });
   }
 
-  const pinned =
-    TOOL_VERSION_FILES.some(has) ||
-    files.some((f) => /(^|\/)Dockerfile[^/]*$/.test(f));
-  if (!pinned && manifests.length > 0) {
+  if (detectToolVersionsPinned(reader) === "fail" && manifests.length > 0) {
     out.push({
       id: "tool-versions",
       title: "Tool versions not pinned",
