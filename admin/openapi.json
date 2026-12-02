@@ -2008,6 +2008,9 @@
             ],
             "example": "ci-runner"
           },
+          "kind": {
+            "$ref": "#/components/schemas/AgentTokenKind"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -2025,8 +2028,17 @@
         "required": [
           "id",
           "agentId",
+          "kind",
           "createdAt"
         ]
+      },
+      "AgentTokenKind": {
+        "type": "string",
+        "enum": [
+          "runtime",
+          "tools"
+        ],
+        "description": "What the token is for: `runtime` (the agent process) or `tools` (the model's own process)."
       },
       "CreateAgentTokenBody": {
         "type": "object",
@@ -2034,6 +2046,16 @@
           "label": {
             "type": "string",
             "example": "ci-runner"
+          },
+          "kind": {
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/AgentTokenKind"
+              },
+              {
+                "description": "Token kind; defaults to `runtime`."
+              }
+            ]
           }
         }
       },
