@@ -22,6 +22,12 @@ import {
   preCommitFailReason,
 } from "./readiness-detectors.ts";
 
+/** The pre-commit standard the `tooling_pre_commit` fix task prescribes. */
+export const PRE_COMMIT_STANDARD =
+  "Adopt Lefthook: the pre-commit hook runs the repo's existing format and lint commands on staged files, " +
+  "plus a secret scan (e.g. gitleaks) on staged changes. Make no network calls and aim for about five seconds. " +
+  "A pre-push type check is recommended; tests stay in CI.";
+
 export type Ecosystem = "node" | "python" | "go" | "rust";
 export type BaselineRoute = "auto" | "review";
 
@@ -372,7 +378,9 @@ export function planBaselineTasks(
       description:
         `Entropy patrol finding: ${f.ruleId} — ${f.description} (${f.severity})\n\n` +
         `Fix guidance: add the ${f.symbol} setup that matches the detected ${f.ecosystem} toolchain; ` +
-        `reuse commands the repo already has.\n\n` +
+        `reuse commands the repo already has.` +
+        (f.ruleId === "tooling_pre_commit" ? ` ${PRE_COMMIT_STANDARD}` : "") +
+        `\n\n` +
         `Rule: ${f.ruleId} | Severity: ${f.severity} | Domain: tooling | Route: ${f.route}`,
     };
     tasks.push(

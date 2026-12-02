@@ -49,6 +49,29 @@ describe("entropy baseline — repo with no repo-specific principles", () => {
     }
   });
 
+  it("prescribes the Lefthook standard in the pre-commit fix task, still auto", () => {
+    const findings = scanBaseline(fixture(bare));
+    const tasks = planBaselineTasks(findings, "acme/widgets", week, []);
+    const t = tasks.find((x) => x.id.startsWith("entropy-tooling_pre_commit-"));
+    expect(t?.hitl).toBe(false);
+    expect(t?.status).toBe("pending");
+    expect(t?.title).not.toContain("Lefthook");
+    expect(t?.title.length ?? 0).toBeLessThan(120);
+    const text = `${t?.description}`;
+    expect(text).toMatch(/Fix guidance:[^\n]*Lefthook/);
+    expect(text).toContain("Lefthook");
+    expect(text).toMatch(/format and lint/);
+    expect(text).toMatch(/secret scan/);
+    expect(text).toMatch(/no network/i);
+    expect(text).toMatch(/pre-push type check/);
+    expect(text).not.toMatch(/add pre-commit hooks/i);
+    const other = tasks.filter(
+      (x) => !x.id.startsWith("entropy-tooling_pre_commit-"),
+    );
+    expect(other.length).toBeGreaterThan(0);
+    for (const o of other) expect(o.description).not.toContain("Lefthook");
+  });
+
   it("reports nothing for a fully configured repo", () => {
     const d = fixture({
       "package.json": JSON.stringify({ name: "x" }),
