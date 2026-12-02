@@ -58,7 +58,9 @@ describe("dependency-scan-workflow-template.md", () => {
 
   it("tracks the osv-scanner pin used by the security-scan skill", () => {
     const skill = readFileSync(SECURITY_SCAN_PATH, "utf-8");
-    const version = skill.match(/osv-scanner\/releases\/download\/v([\d.]+)\//)?.[1];
+    const version = skill.match(
+      /osv-scanner\/releases\/download\/v([\d.]+)\//,
+    )?.[1];
     const sha = skill.match(/([0-9a-f]{64})\s+\$TOOLS_DIR\/osv-scanner/)?.[1];
     expect(version).toBeDefined();
     expect(sha).toBeDefined();
