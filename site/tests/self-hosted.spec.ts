@@ -25,11 +25,13 @@ test("self-hosted route responds 200", async ({ page }) => {
   expect(response?.status()).toBe(200);
 });
 
-test("page title targets the self-hosted-AI-coding-agent query", async ({
+test("page title targets the run-coding-agents-on-your-own-infrastructure query", async ({
   page,
 }) => {
   await page.goto("/self-hosted");
-  expect(await page.title()).toMatch(/self-hosted AI coding agent/i);
+  expect(await page.title()).toBe(
+    "Run AI coding agents on your own infrastructure | Shipwright",
+  );
 });
 
 test("page ships no runtime JS beyond the analytics tag", async ({ page }) => {
