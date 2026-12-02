@@ -66,6 +66,8 @@ export interface SystemCron {
 export interface BranchInfo {
   protected: boolean;
   protection?: {
+    /** false for unprotected branches, which still carry a `protection` object. */
+    enabled?: boolean;
     required_status_checks?: {
       contexts?: string[];
       checks?: { context: string }[];
@@ -209,7 +211,7 @@ export function detectDefaultBranchProtected(
     if (ruleChecks.length > 0) {
       return pass(id, `${branch} requires status checks (ruleset)`);
     }
-    if (info.protection || rules.length > 0) {
+    if (info.protection?.enabled || rules.length > 0) {
       return fail(
         id,
         `${branch} is protected but requires no CI status checks`,
