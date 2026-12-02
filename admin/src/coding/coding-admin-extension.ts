@@ -48,6 +48,7 @@ import type {
 import { PrincipalLookupService } from "@app-vitals/agent-admin/principal-lookup";
 import type { OpenWorkPort } from "@app-vitals/agent-admin/reconcile-open-work";
 import type { ServiceIntegration } from "@app-vitals/agent-admin/service-integration";
+import type { ToolsTokenPolicyRule } from "@app-vitals/agent-admin/tools-token-policy";
 import { codingAgentDetailCards } from "./admin-ui-agent-cards.ts";
 import {
   CODING_AGENT_DETAIL_ERROR_MESSAGES,
@@ -111,6 +112,44 @@ export function taskStoreServiceIntegration(
     listTokensForAgent: (agentId) => client.listTokensForAgent(agentId),
   };
 }
+
+/**
+ * Tools-kind token policy for the coding routes. A tools token runs inside an
+ * agent session, so it must not repoint the agent's phases to another subagent
+ * type (PUT phase-methodology) or forge the admin queue view (POST work-queue,
+ * which only the runtime coding extension posts). Read routes skills use stay
+ * allowed, declared explicitly rather than left to the default.
+ */
+export const CODING_TOOLS_TOKEN_POLICY: readonly ToolsTokenPolicyRule[] = [
+  {
+    method: "PUT",
+    path: "/agents/{id}/phase-methodology/{phase}",
+    decision: "deny",
+    note: "a tools token could repoint its own phases to another subagent type",
+  },
+  {
+    method: "POST",
+    path: "/agents/{id}/work-queue",
+    decision: "deny",
+    note: "only the runtime coding extension posts the work queue",
+  },
+  {
+    method: "GET",
+    path: "/agents/{id}/phase-methodology",
+    decision: "allow",
+  },
+  {
+    method: "GET",
+    path: "/agents/{id}/work-queue",
+    decision: "allow",
+    note: "skills read it to investigate crons",
+  },
+  {
+    method: "GET",
+    path: "/agents/{id}/dev-task-adherence",
+    decision: "allow",
+  },
+];
 
 /**
  * The session alert sweeper (SESH-7.4). Gated on BOTH push being enabled and
@@ -344,6 +383,7 @@ export const codingAdminExtension: AdminExtension = {
     });
   },
   openApi: codingAdminOpenApi,
+  toolsTokenPolicy: () => CODING_TOOLS_TOKEN_POLICY,
   specialtyDefaults: codingSpecialtyDefaults,
   agentTypes: () => [{ name: "coding", displayName: "Coding Agent" }],
   backgroundPasses: (ctx) =>

@@ -10,11 +10,14 @@
 import { beforeAll, describe, expect, it } from "bun:test";
 import type { AgentTokenService } from "@app-vitals/agent-admin/agent-tokens";
 import type { Prisma } from "@app-vitals/agent-admin/prisma/client/client.ts";
+import { createToolsTokenGuard } from "@app-vitals/agent-admin/tools-token-policy";
+import { Hono } from "hono";
 import { sign } from "hono/jwt";
 import {
   type CodingAdminApiDeps,
   createCodingAdminApiApp,
 } from "./agents-api-coding.ts";
+import { CODING_TOOLS_TOKEN_POLICY } from "./coding-admin-extension.ts";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -603,5 +606,107 @@ describe("GET /session-follows", () => {
       headers: { Cookie: `admin_session=${cookie}` },
     });
     expect(res.status).toBe(404);
+  });
+});
+
+// ─── Tools-kind token policy (composed like startAdmin) ──────────────────────
+
+describe("admin API — tools-kind token policy", () => {
+  const TOOLS_TOKEN = "tools-kind-token";
+  const RUNTIME_TOKEN = "runtime-kind-token";
+  const validate: AgentTokenService["validate"] = async (raw) =>
+    raw === TOOLS_TOKEN
+      ? { agentId: AGENT_ID, kind: "tools" }
+      : raw === RUNTIME_TOKEN
+        ? { agentId: AGENT_ID, kind: "runtime" }
+        : null;
+
+  function composedApp() {
+    const deps = makeDepsWithTokenValidation(validate);
+    const root = new Hono();
+    root.use(
+      "/agents/*",
+      createToolsTokenGuard({
+        agentTokenService: { validate },
+        extensionRules: CODING_TOOLS_TOKEN_POLICY,
+      }),
+    );
+    root.route("/", createCodingAdminApiApp(deps));
+    return root;
+  }
+
+  const bearer = (token: string) => ({
+    "Content-Type": "application/json",
+    Authorization: `Bearer ${token}`,
+  });
+  const putBody = JSON.stringify({ subagentType: "general-purpose" });
+  const queueBody = JSON.stringify({
+    computedAt: "2026-01-01T00:00:00.000Z",
+    items: [],
+  });
+
+  it("tools token: 403 on PUT phase-methodology, 200 on GET", async () => {
+    const app = composedApp();
+    const put = await app.request(
+      `/agents/${AGENT_ID}/phase-methodology/review`,
+      { method: "PUT", body: putBody, headers: bearer(TOOLS_TOKEN) },
+    );
+    expect(put.status).toBe(403);
+    const get = await app.request(`/agents/${AGENT_ID}/phase-methodology`, {
+      headers: bearer(TOOLS_TOKEN),
+    });
+    expect(get.status).toBe(200);
+  });
+
+  it("tools token: 403 on POST work-queue, 200 on GET work-queue", async () => {
+    const app = composedApp();
+    const post = await app.request(`/agents/${AGENT_ID}/work-queue`, {
+      method: "POST",
+      body: queueBody,
+      headers: bearer(TOOLS_TOKEN),
+    });
+    expect(post.status).toBe(403);
+    // Nothing was stored by the denied POST; seed via the runtime token.
+    await app.request(`/agents/${AGENT_ID}/work-queue`, {
+      method: "POST",
+      body: queueBody,
+      headers: bearer(RUNTIME_TOKEN),
+    });
+    const get = await app.request(`/agents/${AGENT_ID}/work-queue`, {
+      headers: bearer(TOOLS_TOKEN),
+    });
+    expect(get.status).toBe(200);
+  });
+
+  it("runtime token still posts the work queue and writes phase-methodology", async () => {
+    const app = composedApp();
+    const post = await app.request(`/agents/${AGENT_ID}/work-queue`, {
+      method: "POST",
+      body: queueBody,
+      headers: bearer(RUNTIME_TOKEN),
+    });
+    expect(post.status).toBe(200);
+    const put = await app.request(
+      `/agents/${AGENT_ID}/phase-methodology/review`,
+      { method: "PUT", body: putBody, headers: bearer(RUNTIME_TOKEN) },
+    );
+    expect(put.status).toBe(200);
+  });
+
+  it("session admin still writes phase-methodology", async () => {
+    const app = composedApp();
+    const cookie = await makeSessionCookie();
+    const put = await app.request(
+      `/agents/${AGENT_ID}/phase-methodology/review`,
+      {
+        method: "PUT",
+        body: putBody,
+        headers: {
+          "Content-Type": "application/json",
+          Cookie: `admin_session=${cookie}`,
+        },
+      },
+    );
+    expect(put.status).toBe(200);
   });
 });

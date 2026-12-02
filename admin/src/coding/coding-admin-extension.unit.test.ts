@@ -5,7 +5,9 @@ import {
   collectServiceIntegrations,
   resolveAdminExtensions,
 } from "@app-vitals/agent-admin/admin-extension";
+import { toolsTokenDecision } from "@app-vitals/agent-admin/tools-token-policy";
 import {
+  CODING_TOOLS_TOKEN_POLICY,
   codingAdminExtension,
   taskStoreFetchers,
   taskStoreServiceIntegration,
@@ -20,6 +22,38 @@ const ctx = {
   prisma: {},
   services: {},
 } as unknown as AdminExtensionContext;
+
+describe("codingAdminExtension toolsTokenPolicy", () => {
+  it("is contributed through the extension hook", () => {
+    const resolved = resolveAdminExtensions([codingAdminExtension], ctx);
+    expect(resolved.toolsTokenPolicy).toEqual([...CODING_TOOLS_TOKEN_POLICY]);
+  });
+
+  it("declares exactly the expected decisions", () => {
+    const table = CODING_TOOLS_TOKEN_POLICY.map(
+      (r) => `${r.method} ${r.path} ${r.decision}`,
+    ).sort();
+    expect(table).toEqual(
+      [
+        "PUT /agents/{id}/phase-methodology/{phase} deny",
+        "POST /agents/{id}/work-queue deny",
+        "GET /agents/{id}/phase-methodology allow",
+        "GET /agents/{id}/work-queue allow",
+        "GET /agents/{id}/dev-task-adherence allow",
+      ].sort(),
+    );
+  });
+
+  it("denies the writes and allows the reads for tools tokens", () => {
+    const d = (m: string, p: string) =>
+      toolsTokenDecision(m, p, CODING_TOOLS_TOKEN_POLICY);
+    expect(d("PUT", "/agents/a1/phase-methodology/review")).toBe("deny");
+    expect(d("POST", "/agents/a1/work-queue")).toBe("deny");
+    expect(d("GET", "/agents/a1/phase-methodology")).toBe("allow");
+    expect(d("GET", "/agents/a1/work-queue")).toBe("allow");
+    expect(d("GET", "/agents/a1/dev-task-adherence")).toBe("allow");
+  });
+});
 
 describe("codingAdminExtension", () => {
   it("supplies one shared phase-methodology service for the runtime API and every surface", () => {
