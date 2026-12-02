@@ -471,6 +471,12 @@ export const detectStagedCanaryDeploy: Detector = (r) => {
   return yn(/\bstaging\b/i.test(t) && /\b(production|prod)\b/i.test(t));
 };
 
+// A link checker or a docs command check run by CI. A bare mention of "link" or "docs" does not count.
+const DOCS_CI_CHECK =
+  /\b(lychee|markdown-link-check|linkcheck|link-?checker|linkinator|htmltest|muffet|broken-link-checker|blc|remark-validate-links|mlc|markdown-link-validator|docs?[-_ ](command|cmd)s?[-_ ]check|check[-_ ](docs|links)|(docs|links)[-_ ]check|verify[-_ ]docs|docs:(check|verify|test))\b/i;
+
+export const detectDocsLinksCommandsCi: Detector = (r) => yn(DOCS_CI_CHECK.test(ciText(r)));
+
 // ---------- registry ----------
 
 /** Check id -> detector. Every key must exist in READINESS_CATALOGUE. */
@@ -497,6 +503,7 @@ export const DETECTORS: Readonly<Record<string, Detector>> = {
   "large-files-within-limit": detectLargeFilesWithinLimit,
   "tracing-metrics-instrumented": detectTracingMetricsInstrumented,
   "staged-canary-deploy": detectStagedCanaryDeploy,
+  "docs-links-commands-ci": detectDocsLinksCommandsCi,
 };
 
 type Verdict = "pass" | "fail" | "n/a";
@@ -612,6 +619,11 @@ const REASONS: Readonly<Record<string, Readonly<Record<Verdict, string>>>> = {
     pass: "staged or canary deploy configuration found",
     fail: "no staged or canary deploy configuration found",
     "n/a": "staged-deploy check does not apply",
+  },
+  "docs-links-commands-ci": {
+    pass: "link checker or docs command check found in CI",
+    fail: "no link checker or docs command check step found in any CI workflow",
+    "n/a": "docs links and commands check does not apply",
   },
 };
 

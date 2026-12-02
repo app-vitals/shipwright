@@ -1,6 +1,7 @@
 /**
  * Unit tests for readiness-detectors.ts — pure logic over fixture file trees, no real I/O.
  */
+import { readFileSync } from "node:fs";
 import { describe, expect, test } from "bun:test";
 import { READINESS_CATALOGUE } from "./readiness-catalogue.ts";
 import {
@@ -314,8 +315,8 @@ describe("catalogue linkage", () => {
     const ids = new Set(READINESS_CATALOGUE.map((c) => c.id));
     for (const id of Object.keys(DETECTORS)) expect(ids.has(id)).toBe(true);
   });
-  test("covers the 22 file-answerable checks", () => {
-    expect(Object.keys(DETECTORS)).toHaveLength(22);
+  test("covers the 23 file-answerable checks", () => {
+    expect(Object.keys(DETECTORS)).toHaveLength(23);
   });
 });
 
@@ -338,5 +339,31 @@ describe("detector reasons", () => {
     expect(fail?.result).toBe("fail");
     expect(pass?.reason).not.toBe(fail?.reason);
     expect(fail?.reason).toContain("README");
+  });
+});
+
+describe("docs-links-commands-ci", () => {
+  const fixture = (name: string): string =>
+    readFileSync(new URL(`./test-helpers/fixtures/readiness/docs-ci/${name}.workflow.yml`, import.meta.url), "utf8");
+  const tree = (name: string): Tree => ({ ".github/workflows/docs.yml": fixture(name) });
+
+  test("a workflow running a link checker passes", () => {
+    expect(run("docs-links-commands-ci", tree("link-checker"))).toBe("pass");
+  });
+  test("a workflow running a docs command check passes", () => {
+    expect(run("docs-links-commands-ci", tree("docs-command-check"))).toBe("pass");
+  });
+  test("a workflow with no such step fails with a reason naming what is missing", () => {
+    const t = tree("no-docs-check");
+    expect(run("docs-links-commands-ci", t)).toBe("fail");
+    const r = runDetectorsWithReasons(reader(t))["docs-links-commands-ci"];
+    expect(r?.reason).toContain("link checker");
+    expect(r?.reason).toContain("docs command check");
+  });
+  test("a repo with no CI workflows fails", () => {
+    expect(run("docs-links-commands-ci", { "README.md": "# x" })).toBe("fail");
+  });
+  test("a link checker outside a CI file does not count", () => {
+    expect(run("docs-links-commands-ci", { "scripts/x.sh": "lychee ." })).toBe("fail");
   });
 });
