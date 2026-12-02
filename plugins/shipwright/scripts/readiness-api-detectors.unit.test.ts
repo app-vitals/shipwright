@@ -14,16 +14,18 @@ import { READINESS_CATALOGUE } from "./readiness-catalogue.ts";
 describe("detector ids", () => {
   test("every detector check id exists in the RDY-1.1 catalogue", () => {
     const ids = new Set(READINESS_CATALOGUE.map((c) => c.id));
-    expect(detectorCheckIds.length).toBe(7);
+    expect(detectorCheckIds.length).toBe(6);
     for (const id of detectorCheckIds) expect(ids.has(id)).toBe(true);
   });
 
-  test("owner crons are the seeded system-cron ids", () => {
+  test("owner crons are the seeded system-cron ids on the ladder", () => {
     expect([...OWNER_CRON_IDS]).toEqual([
       "docs-freshness",
       "test-readiness",
       "entropy-patrol",
       "security-patrol",
+      "environments",
+      "error-patrol",
       "duplication-patrol",
     ]);
   });

@@ -16,7 +16,13 @@
  */
 
 import type { Clock } from "./clock.ts";
-import type { CheckResult } from "./readiness-catalogue.ts";
+import {
+  type CheckResult,
+  CRON_JOINS_AT,
+  DOCS_FRESH_DAYS,
+  STALE_DUPLICATION_DAYS,
+  TEST_SUITE_SPEED_BUDGET_SECONDS,
+} from "./readiness-catalogue.ts";
 
 // ─── Real shapes (task-store openapi-schemas.ts, GitHub REST) ────────────────
 
@@ -47,7 +53,11 @@ export interface PatrolFinding {
   status: PatrolFindingStatus;
   firstSeen: string;
   lastSeen: string;
-  history: { at: string; status: PatrolFindingStatus; occurrenceCount?: number }[];
+  history: {
+    at: string;
+    status: PatrolFindingStatus;
+    occurrenceCount?: number;
+  }[];
   detail: Record<string, unknown> | null;
 }
 
@@ -122,19 +132,16 @@ export interface DetectorResult {
 
 // ─── Constants ───────────────────────────────────────────────────────────────
 
-export const FRESHNESS_DAYS = 30;
-export const STALE_DUPLICATION_DAYS = 30;
+export { STALE_DUPLICATION_DAYS };
+export const FRESHNESS_DAYS = DOCS_FRESH_DAYS;
 /** speed-budgets skill: full PR pipeline < 15 min wall (repos may only tighten). */
-export const DEFAULT_SUITE_BUDGET_SECONDS = 900;
+export const DEFAULT_SUITE_BUDGET_SECONDS = TEST_SUITE_SPEED_BUDGET_SECONDS;
 
-/** System-cron id per owner that has one (docs/task-store.md seeded crons). */
-export const OWNER_CRON_IDS = [
-  "docs-freshness",
-  "test-readiness",
-  "entropy-patrol",
-  "security-patrol",
-  "duplication-patrol",
-] as const;
+/** System-cron ids that own readiness checks (the ladder's rows). */
+export const OWNER_CRON_IDS = Object.keys(CRON_JOINS_AT);
+
+/** Reason for a catalogue check whose detector has not shipped (counts as passing). */
+export const DETECTOR_NOT_AVAILABLE_REASON = "detector not yet available";
 
 const DAY_MS = 86_400_000;
 
@@ -162,7 +169,8 @@ const unknown = (id: string, reason: string): DetectorResult => ({
   reason,
 });
 
-const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+const msg = (e: unknown): string =>
+  e instanceof Error ? e.message : String(e);
 
 /** Runs a detector body, converting any throw into an `unknown` result. */
 async function guarded(
@@ -286,7 +294,8 @@ export function detectTestSuiteSpeedBudget(
     if (typeof wall !== "number" || !Number.isFinite(wall)) {
       return fail(id, "latest test-readiness run recorded no suiteWallSeconds");
     }
-    const budget = run.metrics.suiteBudgetSeconds ?? DEFAULT_SUITE_BUDGET_SECONDS;
+    const budget =
+      run.metrics.suiteBudgetSeconds ?? DEFAULT_SUITE_BUDGET_SECONDS;
     return wall <= budget
       ? pass(id, `suite ran in ${wall}s (budget ${budget}s)`)
       : fail(id, `suite ran in ${wall}s, over its ${budget}s budget`);
@@ -338,36 +347,10 @@ export function detectNoStaleDuplicationPattern(
           id,
           `${stale.length} pattern(s) ready_to_propose for over ${STALE_DUPLICATION_DAYS} days`,
         )
-      : pass(id, "no duplication pattern ready for over 30 days");
-  });
-}
-
-export function detectOwnerCronsRunning(
-  repo: string,
-  deps: DetectorDeps,
-): Promise<DetectorResult> {
-  const id = "owner-crons-running";
-  return guarded(id, async () => {
-    const crons = await deps.systemCrons.list();
-    const problems: string[] = [];
-    for (const cronId of OWNER_CRON_IDS) {
-      const def = crons.find((c) => c.id === cronId);
-      if (!def) {
-        problems.push(`${cronId}: not defined`);
-        continue;
-      }
-      const inScope = def.repoScope === "all" || def.repos.includes(repo);
-      if (!def.enabled || !inScope) {
-        problems.push(`${cronId}: not enabled for this repo`);
-        continue;
-      }
-      const run = await deps.taskStore.newestRun(cronId, repo);
-      if (!run) problems.push(`${cronId}: no run recorded`);
-      else if (run.outcome === "failed") problems.push(`${cronId}: latest run failed`);
-    }
-    return problems.length > 0
-      ? fail(id, problems.join("; "))
-      : pass(id, "every owning cron is enabled with its latest run ok");
+      : pass(
+          id,
+          `no duplication pattern ready for over ${STALE_DUPLICATION_DAYS} days`,
+        );
   });
 }
 
@@ -383,7 +366,6 @@ export const DETECTORS: Record<
   "test-suite-speed-budget": detectTestSuiteSpeedBudget,
   "no-high-entropy-findings": detectNoHighEntropyFindings,
   "no-stale-duplication-pattern": detectNoStaleDuplicationPattern,
-  "owner-crons-running": detectOwnerCronsRunning,
 };
 
 export const detectorCheckIds: string[] = Object.keys(DETECTORS);

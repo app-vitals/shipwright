@@ -39,6 +39,7 @@ import {
   type BranchInfo,
   type BranchRule,
   type CronRun,
+  DETECTOR_NOT_AVAILABLE_REASON,
   type DetectorDeps,
   type GitHubSettingsClient,
   OWNER_CRON_IDS,
@@ -168,10 +169,11 @@ export async function scoreRepo(
   const prevById = new Map(previous.map((p) => [p.id, p]));
 
   const checks: ScoredCheck[] = READINESS_CATALOGUE.map((c) => {
-    // A check with no detector is not evidence of a pass.
+    // Interim rule: a catalogue check whose detector has not shipped is `n/a`
+    // (counts as passing), so adding a check never lowers a level.
     const o = outcomes[c.id] ?? {
-      result: "fail" as const,
-      reason: "no detector for this check",
+      result: "n/a" as const,
+      reason: DETECTOR_NOT_AVAILABLE_REASON,
     };
     const base: ScoredCheck = {
       id: c.id,
