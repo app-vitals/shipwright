@@ -259,6 +259,51 @@ describe("scoreRepo", () => {
   });
 });
 
+describe("taskStoreClients.listCronTasks", () => {
+  test("asks for open tasks only and follows nextCursor across pages", async () => {
+    const pages: Record<
+      string,
+      { tasks: CronTask[]; nextCursor: string | null }
+    > = {
+      "": {
+        tasks: [{ id: "T-1", status: "pending", createdAt: "2026-01-01" }],
+        nextCursor: "c/2",
+      },
+      "c/2": {
+        tasks: [{ id: "T-2", status: "blocked", createdAt: "2025-01-01" }],
+        nextCursor: null,
+      },
+    };
+    const urls: URL[] = [];
+    const fetchFn = (async (input: string | URL | Request) => {
+      const u = new URL(String(input));
+      urls.push(u);
+      const page = pages[u.searchParams.get("cursor") ?? ""];
+      return new Response(JSON.stringify(page), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+    const { taskStore } = taskStoreClients({
+      fetchFn,
+      baseUrl: "http://store",
+      token: "t",
+    });
+    const tasks = await taskStore.listCronTasks("docs-freshness", REPO);
+    expect(tasks.map((t) => t.id)).toEqual(["T-1", "T-2"]);
+    expect(urls).toHaveLength(2);
+    for (const u of urls) {
+      expect(u.pathname).toBe("/tasks");
+      expect(u.searchParams.get("state")).toBe("open");
+      expect(u.searchParams.get("originKind")).toBe("cron");
+      expect(u.searchParams.get("originRef")).toBe("docs-freshness");
+      expect(u.searchParams.get("repo")).toBe(REPO);
+    }
+    expect(urls[0].searchParams.get("cursor")).toBeNull();
+    expect(urls[1].searchParams.get("cursor")).toBe("c/2");
+  });
+});
+
 describe("ghSettingsClient (recorded GitHub responses)", () => {
   type Reply = { status: number; body: unknown };
   const scenario = (branch: Reply, rules: Reply) => {

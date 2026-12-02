@@ -385,13 +385,24 @@ export function taskStoreClients(conn: StoreConn): {
         return body.runs[0] ?? null;
       },
       async listCronTasks(cronId, repo) {
-        const body = await ok<{ tasks: CronTask[] }>(
-          await get(
-            `/tasks?originKind=cron&originRef=${encodeURIComponent(cronId)}&repo=${encodeURIComponent(repo)}&limit=200`,
-          ),
-          "GET /tasks",
-        );
-        return body.tasks;
+        // Open tasks only, every page: closed history must not push an old
+        // open task off the first page.
+        const out: CronTask[] = [];
+        let cursor: string | null = null;
+        do {
+          const page: { tasks?: CronTask[]; nextCursor?: string | null } =
+            await ok(
+              await get(
+                `/tasks?originKind=cron&originRef=${encodeURIComponent(cronId)}&repo=${encodeURIComponent(repo)}&state=open&limit=200${
+                  cursor ? `&cursor=${encodeURIComponent(cursor)}` : ""
+                }`,
+              ),
+              "GET /tasks",
+            );
+          out.push(...(page.tasks ?? []));
+          cursor = page.nextCursor ?? null;
+        } while (cursor);
+        return out;
       },
       async listFindings(query: {
         cronId: string;
