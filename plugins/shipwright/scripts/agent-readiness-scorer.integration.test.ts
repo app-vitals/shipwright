@@ -204,14 +204,12 @@ describe("scoreRepo", () => {
     );
   });
 
-  test("a check whose detector has not shipped is n/a with a reason and does not lower the level", async () => {
+  test("cve-scan-ci has a detector; a check whose detector has not shipped is n/a with a reason and does not lower the level", async () => {
     const { fetchFn } = recorded();
     const score = await scoreRepo(REPO, dirReader(root), detectorDeps(fetchFn));
     const byId = Object.fromEntries(score.checks.map((c) => [c.id, c]));
-    expect(byId["cve-scan-ci"]).toMatchObject({
-      result: "n/a",
-      reason: "detector not yet available",
-    });
+    expect(byId["cve-scan-ci"]?.reason).not.toBe("detector not yet available");
+    expect(["pass", "fail"]).toContain(byId["cve-scan-ci"]?.result);
     // The self-maintaining checks now have detectors, so no interim n/a.
     expect(byId["docs-freshness-self-maintaining"]).toMatchObject({
       result: "pass",

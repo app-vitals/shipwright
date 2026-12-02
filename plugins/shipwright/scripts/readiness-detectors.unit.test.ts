@@ -193,10 +193,27 @@ describe("individual detectors", () => {
     expect(run("tool-versions-pinned", { Dockerfile: "" })).toBe("pass");
     expect(run("tool-versions-pinned", { "a.txt": "" })).toBe("fail");
   });
-  test("dependency automation via renovate or audit in CI", () => {
+  test("dependency automation needs an update bot, not a scanner", () => {
     expect(run("dependency-automation", { "renovate.json": "{}" })).toBe("pass");
-    expect(run("dependency-automation", { ".github/workflows/a.yml": "run: cargo audit" })).toBe("pass");
+    expect(run("dependency-automation", { ".github/dependabot.yml": "" })).toBe("pass");
+    expect(run("dependency-automation", { ".github/workflows/a.yml": "run: cargo audit" })).toBe("fail");
     expect(run("dependency-automation", {})).toBe("fail");
+  });
+  test("cve-scan-ci passes on a recognised scanner, allowed to fail or not", () => {
+    expect(run("cve-scan-ci", { ".github/workflows/a.yml": "run: cargo audit" })).toBe("pass");
+    expect(
+      run("cve-scan-ci", { ".github/workflows/a.yml": "- run: osv-scanner .\n  continue-on-error: true\n" }),
+    ).toBe("pass");
+    expect(run("cve-scan-ci", { ".github/workflows/a.yml": "uses: anchore/scan-action\nrun: grype img" })).toBe("pass");
+  });
+  test("cve-scan-ci ignores Trivy and update bots; the two checks are independent", () => {
+    expect(run("cve-scan-ci", { ".github/workflows/a.yml": "run: trivy fs ." })).toBe("fail");
+    expect(run("cve-scan-ci", { "renovate.json": "{}" })).toBe("fail");
+    expect(run("cve-scan-ci", {})).toBe("fail");
+    const scannerOnly = { ".github/workflows/a.yml": "run: npm audit" };
+    expect([run("cve-scan-ci", scannerOnly), run("dependency-automation", scannerOnly)]).toEqual(["pass", "fail"]);
+    const botOnly = { ".github/dependabot.yml": "" };
+    expect([run("cve-scan-ci", botOnly), run("dependency-automation", botOnly)]).toEqual(["fail", "pass"]);
   });
   test("preview-environment needs entry point and a CI job using it", () => {
     const entry = { "docker-compose.yml": "" };
@@ -316,7 +333,7 @@ describe("catalogue linkage", () => {
     for (const id of Object.keys(DETECTORS)) expect(ids.has(id)).toBe(true);
   });
   test("covers the 23 file-answerable checks", () => {
-    expect(Object.keys(DETECTORS)).toHaveLength(23);
+    expect(Object.keys(DETECTORS)).toHaveLength(24);
   });
 });
 
