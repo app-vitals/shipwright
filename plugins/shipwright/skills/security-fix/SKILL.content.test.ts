@@ -255,6 +255,11 @@ describe("SKILL.md — embedded rule classification table", () => {
     expect(row).toContain("references/dependency-scan-workflow-template.md");
   });
 
+  it("queues the add-CI-scan task: Step 3 queues PR-worthy rows and the referenced template exists", () => {
+    expect(content).toContain("Filter to rules with `PR-worthy: true` in the Step 2 table.");
+    expect(existsSync(join(import.meta.dir, "../../references/dependency-scan-workflow-template.md"))).toBe(true);
+  });
+
   it("leaves posture-cve-scan-stale unfiled", () => {
     const row = content.split("\n").find((l) => l.startsWith("| `posture-cve-scan-stale`"));
     expect(row).toContain("| false | n/a | none | false |");
