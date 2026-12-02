@@ -31,8 +31,13 @@ const FIXTURES: Record<string, Record<string, string>> = {
     "bun.lock": "",
     ".tool-versions": "bun 1.3",
     "tsconfig.json": "{}",
-    ".husky/pre-commit": "",
+    ".husky/pre-commit": "bun run lint\ngitleaks protect --staged",
     ".github/workflows/ci.yml": CI_FULL,
+  },
+  "hook-file-without-content": {
+    "package.json": PKG,
+    "tsconfig.json": "{}",
+    ".husky/pre-commit": "bun test",
   },
   "ci-lint-only": {
     "package.json": PKG,

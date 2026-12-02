@@ -48,7 +48,7 @@ The seven `<cron>-self-maintaining` checks apply one rule per cron: the cron is 
 | 2 | `agent-instructions-present` | AGENTS.md or CLAUDE.md present | docs-freshness |
 | 2 | `build-test-documented` | Build and test commands documented | docs-freshness |
 | 2 | `suite-passes-clean-checkout` | Test suite passes from a clean checkout with one command | test-readiness |
-| 2 | `pre-commit-configured` | Pre-commit hooks configured | entropy-patrol |
+| 2 | `pre-commit-configured` | Pre-commit hooks meet the standard | entropy-patrol |
 | 2 | `default-branch-protected` | Default branch protected and requires CI | security-patrol |
 | 2 | `codeowners-present` | CODEOWNERS present | security-patrol |
 | 2 | `dependencies-pinned` | Dependencies pinned (lockfile) | environments |

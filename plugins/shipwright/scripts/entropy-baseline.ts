@@ -19,6 +19,7 @@ import {
   ciRunsLint,
   ciRunsTypecheck,
   detectPreCommitConfigured,
+  preCommitFailReason,
 } from "./readiness-detectors.ts";
 
 export type Ecosystem = "node" | "python" | "go" | "rust";
@@ -272,7 +273,7 @@ export function scanBaseline(dir: string): BaselineFinding[] {
       severity: "low",
       file: ".",
       symbol: "pre-commit",
-      description: "No pre-commit hooks configured",
+      description: preCommitFailReason(reader),
       effort: "trivial",
       route: "auto",
     });

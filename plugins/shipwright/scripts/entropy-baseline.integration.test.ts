@@ -53,7 +53,7 @@ describe("entropy baseline — repo with no repo-specific principles", () => {
     const d = fixture({
       "package.json": JSON.stringify({ name: "x" }),
       "biome.json": "{}",
-      ".husky/pre-commit": "bun run lint",
+      ".husky/pre-commit": "bun run lint\ngitleaks protect --staged",
       ".github/workflows/ci.yml": "steps:\n  - run: bunx biome check .\n",
     });
     expect(scanBaseline(d)).toEqual([]);
@@ -63,7 +63,7 @@ describe("entropy baseline — repo with no repo-specific principles", () => {
     const d = fixture({
       "package.json": JSON.stringify({ devDependencies: { typescript: "5" } }),
       "biome.json": "{}",
-      ".husky/pre-commit": "x",
+      ".husky/pre-commit": "bun run lint\ngitleaks protect --staged",
       ".github/workflows/ci.yml": "run: biome check\n",
     });
     const ids = scanBaseline(d).map((f) => f.ruleId);
@@ -77,7 +77,7 @@ describe("entropy baseline — stricter mode routes to review", () => {
     "package.json": JSON.stringify({ name: "x" }),
     "tsconfig.json": '{ // comment\n "compilerOptions": { "target": "es2022" }, }',
     "biome.json": "{}",
-    ".husky/pre-commit": "x",
+    ".husky/pre-commit": "bun run lint\ngitleaks protect --staged",
     ".github/workflows/ci.yml": "run: biome check && tsc --noEmit\n",
   };
 

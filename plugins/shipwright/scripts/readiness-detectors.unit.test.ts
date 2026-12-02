@@ -44,7 +44,7 @@ const tsRepo: Tree = {
   "bun.lock": "",
   "tsconfig.json": "{}",
   "biome.json": "{}",
-  ".husky/pre-commit": "",
+  ".husky/pre-commit": "bunx biome check --staged\ngitleaks protect --staged",
   ".nvmrc": "20",
   ".github/CODEOWNERS": "* @a",
   ".github/dependabot.yml": "",
@@ -382,5 +382,166 @@ describe("docs-links-commands-ci", () => {
   });
   test("a link checker outside a CI file does not count", () => {
     expect(run("docs-links-commands-ci", { "scripts/x.sh": "lychee ." })).toBe("fail");
+  });
+});
+
+describe("pre-commit hooks meet the standard", () => {
+  const LEFTHOOK_FULL =
+    "pre-commit:\n  commands:\n    lint:\n      run: eslint {staged_files}\n    secrets:\n      run: gitleaks protect --staged\n";
+  const LEFTHOOK_NO_SECRETS =
+    "pre-commit:\n  commands:\n    lint:\n      run: eslint {staged_files}\n";
+  const reasonFor = (tree: Tree) =>
+    runDetectorsWithReasons(reader(tree))["pre-commit-configured"];
+
+  test("lefthook with lint and secret scan passes; without the scan fails naming it", () => {
+    expect(
+      run("pre-commit-configured", { "lefthook.yml": LEFTHOOK_FULL }),
+    ).toBe("pass");
+    const out = reasonFor({ "lefthook.yml": LEFTHOOK_NO_SECRETS });
+    expect(out.result).toBe("fail");
+    expect(out.reason).toContain("secret scan");
+    expect(out.reason).not.toContain("lint");
+  });
+  test("a hook that only runs tests fails, naming lint/format", () => {
+    const out = reasonFor({
+      "lefthook.yml": "pre-commit:\n  commands:\n    t:\n      run: bun test\n",
+    });
+    expect(out.result).toBe("fail");
+    expect(out.reason).toContain("lint or format");
+  });
+  test("empty hook file fails and names both gaps", () => {
+    const out = reasonFor({ ".husky/pre-commit": "" });
+    expect(out.result).toBe("fail");
+    expect(out.reason).toContain("lint or format");
+    expect(out.reason).toContain("secret scan");
+  });
+  test("no hook configuration at all fails", () => {
+    const out = reasonFor({ "package.json": "{}" });
+    expect(out).toEqual({
+      result: "fail",
+      reason: "no pre-commit hook configuration found",
+    });
+  });
+  test("hooks directory form", () => {
+    expect(
+      run("pre-commit-configured", {
+        ".husky/pre-commit": "prettier --check .\ntrufflehog git file://.",
+      }),
+    ).toBe("pass");
+    expect(
+      run("pre-commit-configured", {
+        ".githooks/pre-commit": "ruff check .\ngitleaks detect",
+      }),
+    ).toBe("pass");
+  });
+  test("pre-commit framework form", () => {
+    const cfg =
+      "repos:\n  - repo: x\n    hooks:\n      - id: black\n      - id: gitleaks\n";
+    expect(
+      run("pre-commit-configured", { ".pre-commit-config.yaml": cfg }),
+    ).toBe("pass");
+    expect(
+      run("pre-commit-configured", {
+        ".pre-commit-config.yaml":
+          "repos:\n  - repo: x\n    hooks:\n      - id: black\n",
+      }),
+    ).toBe("fail");
+  });
+  test("package-manifest staged-files runner form", () => {
+    const pkg = (o: object) => JSON.stringify(o);
+    expect(
+      run("pre-commit-configured", {
+        "package.json": pkg({
+          "lint-staged": { "*.ts": ["biome check --write", "secretlint"] },
+        }),
+      }),
+    ).toBe("pass");
+    expect(
+      run("pre-commit-configured", {
+        "package.json": pkg({
+          "simple-git-hooks": {
+            "pre-commit": "eslint . && gitleaks protect --staged",
+          },
+        }),
+      }),
+    ).toBe("pass");
+    expect(
+      run("pre-commit-configured", {
+        "package.json": pkg({ "lint-staged": { "*.ts": "biome check" } }),
+      }),
+    ).toBe("fail");
+  });
+  test("husky script delegating to lint-staged uses the manifest config", () => {
+    expect(
+      run("pre-commit-configured", {
+        ".husky/pre-commit": "bunx lint-staged\n",
+        "package.json": JSON.stringify({
+          "lint-staged": {
+            "*": ["prettier --write", "gitleaks protect --staged"],
+          },
+        }),
+      }),
+    ).toBe("pass");
+  });
+  test("bare lint/format words in hook ids, flags or paths do not count", () => {
+    expect(
+      run("pre-commit-configured", {
+        ".pre-commit-config.yaml":
+          "repos:\n  - repo: x\n    hooks:\n      - id: pretty-format-json\n      - id: gitleaks\n",
+      }),
+    ).toBe("fail");
+    expect(
+      run("pre-commit-configured", {
+        ".husky/pre-commit":
+          "gitleaks detect --report-format json\n./scripts/lint.sh\n",
+      }),
+    ).toBe("fail");
+  });
+  test("generic lint/format tasks through a runner count", () => {
+    for (const cmd of [
+      "bun run lint",
+      "npm run format",
+      "make fmt",
+      "cargo fmt --check",
+    ])
+      expect(
+        run("pre-commit-configured", {
+          ".husky/pre-commit": `${cmd}\ngitleaks protect --staged`,
+        }),
+      ).toBe("pass");
+  });
+  test("only the pre-commit script in a hooks directory counts", () => {
+    const out = reasonFor({
+      ".husky/pre-commit": "bun test\n",
+      ".husky/pre-push": "eslint .\ngitleaks protect --staged\n",
+    });
+    expect(out.result).toBe("fail");
+    expect(out.reason).toContain("lint or format");
+    expect(
+      reasonFor({ ".githooks/commit-msg": "eslint .\ngitleaks detect" }),
+    ).toEqual({
+      result: "fail",
+      reason: "no pre-commit hook configuration found",
+    });
+  });
+  test("bare lint-staged name, commented-out scanner and package scripts do not count", () => {
+    expect(
+      run("pre-commit-configured", {
+        ".husky/pre-commit": "bunx lint-staged\n",
+      }),
+    ).toBe("fail");
+    expect(
+      run("pre-commit-configured", {
+        ".husky/pre-commit": "eslint .\n# gitleaks protect\n",
+      }),
+    ).toBe("fail");
+    expect(
+      run("pre-commit-configured", {
+        ".husky/pre-commit": "echo hi",
+        "package.json": JSON.stringify({
+          scripts: { lint: "eslint .", scan: "gitleaks detect" },
+        }),
+      }),
+    ).toBe("fail");
   });
 });
