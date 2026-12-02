@@ -5,7 +5,8 @@
 // is sourced from goals/drafts/devin-alternative-positioning-research.md's
 // safe-to-print register (2026-07-14), re-verified against vendor primary
 // sources on 2026-10-02 (Cursor and Factory rows updated) and again on 2026-11-02
-// (Factory, OpenHands and Cursor rows updated), and cited inline.
+// (Factory, OpenHands and Cursor rows updated) and again on 2026-12-02 (Cursor row
+// renamed Grok Build), and cited inline.
 // Re-verify before any future edit — see site/brand/MESSAGING.md D10 for the surface-scoped
 // competitor-naming policy this page operates under. OpenCode is
 // deliberately not named (unverified — never-print list).
@@ -16,13 +17,14 @@ import ComparisonTable from "../components/ComparisonTable.astro";
 import TryItCta from "../components/TryItCta.astro";
 import { escapeHtml } from "../lib/html-escape";
 
-const verifiedDate = "November 2, 2026";
+const verifiedDate = "December 2, 2026";
 
 // Sources (Appendix, devin-alternative-positioning-research.md).
 const src = {
   cursor: "https://cursor.com/changelog/self-hosted-machines",
-  cursorSelfHosted: "https://cursor.com/docs/cloud-agent/self-hosted",
-  cursorAgentSdk: "https://cursor.com/docs/agent-sdk/deployment",
+  cursorSelfHosted: "https://docs.grok.com/build/agents-window/cloud-agent/self-hosted",
+  cursorAgentSdk: "https://docs.grok.com/build/agents-window/agent-sdk/deployment",
+  grokRename: "https://grok.com/news/cursor-is-now-grok-build",
   openhandsPricing: "https://www.openhands.dev/pricing",
   openhandsLicense: "https://github.com/OpenHands/OpenHands/blob/main/LICENSE",
   openhandsEnterprise: "https://github.com/OpenHands/enterprise",
@@ -77,12 +79,12 @@ const architectureRows = [
     self: true,
   },
   {
-    tool: "Cursor (self-hosted cloud agents)",
+    tool: "Grok Build, formerly Cursor (self-hosted cloud agents)",
     license: "Proprietary",
     architecture: "Hybrid — no documented customer-controlled control plane.",
     detail:
-      "Self-hosted machines keep your codebase, build outputs and secrets on your own infrastructure, and the agent runs tool calls there, but Cursor runs the agent loop, inference and planning. Its Agent SDK can be self-hosted, yet still signs in to Cursor's API. No spec phase, no deploy stage.",
-    citation: [src.cursor, src.cursorSelfHosted, src.cursorAgentSdk],
+      "Self-hosted machines keep your codebase, build outputs and secrets on your own infrastructure, and the agent runs tool calls there, but Grok Build runs the agent loop, inference and planning. Its Agent SDK can be self-hosted, yet still signs in to the Grok Build API. No spec phase, no deploy stage.",
+    citation: [src.cursor, src.cursorSelfHosted, src.cursorAgentSdk, src.grokRename],
     self: false,
   },
   {
