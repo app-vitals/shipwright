@@ -400,7 +400,7 @@ test("each pillar cites the competitors its own body names", async ({
       has: page.getByRole("heading", { name: title }),
     });
 
-  // Pillar 1 names OpenHands, Factory, Augment and Cursor — all four need a
+  // Pillar 1 names OpenHands, Factory, Augment and Grok Build (formerly Cursor) — all four need a
   // primary source on this card.
   const testsPillar = card("Tests are enforced, not offered");
   for (const url of [
@@ -452,7 +452,7 @@ test("pillar 1 does not claim Factory's test generation is opt-in", async ({
 }) => {
   await page.goto("/compare");
   const text = (await page.locator("main").textContent()) ?? "";
-  expect(text).not.toContain("Factory, Augment and Cursor all offer test");
+  expect(text).not.toMatch(/Factory, Augment and (Cursor|Grok Build)[^.]*offer test/);
   expect(text).toMatch(/Factory's Missions do run QA/);
 });
 
