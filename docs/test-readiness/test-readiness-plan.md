@@ -10,21 +10,21 @@
 The headline machine-checkable verdict — computed by `plugins/shipwright/scripts/check-coverage-gate.ts`,
 rendered verbatim below.
 
-Coverage read from the latest recorded coverage snapshot for the main CI run [46584481343](https://github.com/app-vitals/shipwright/actions/runs/46584481343) @ `a98304c0a` (lcov, lines 37818/41334 = 91.49%, functions 89.04% (2907/3265), 6.1% excluded; no branch data). The `coverage-summary.ts` reader itself returned `no_new_artifact` because that artifact was already recorded; the repo is reporting.
+Coverage read from the latest recorded coverage snapshot for the main CI run [46818628325](https://github.com/app-vitals/shipwright/actions/runs/46818628325) @ `92bc4122a` (lcov, lines 38363/41886 = 91.59%, functions 89.15% (2958/3318), 6.0% excluded; no branch data). The `coverage-summary.ts` reader itself returned `no_new_artifact` because that artifact was already recorded; the repo is reporting.
 
 ```bash
-echo '{"featurePct": 100, "featureSource": "docs/test-readiness/test-inventory.md", "linePct": 91.49, "lineSource": "CI run https://github.com/app-vitals/shipwright/actions/runs/46584481343 @ a98304c0a", "branchPct": null, "branchSource": "no branch data in the lcov artifact"}' \
+echo '{"featurePct": 100, "featureSource": "docs/test-readiness/test-inventory.md", "linePct": 91.59, "lineSource": "CI run https://github.com/app-vitals/shipwright/actions/runs/46818628325 @ 92bc4122a", "branchPct": null, "branchSource": "no branch data in the lcov artifact"}' \
   | bun run plugins/shipwright/scripts/check-coverage-gate.ts
 ```
 
 ```json
-{"feature_coverage_pct":100,"feature_coverage_source":"docs/test-readiness/test-inventory.md","line_coverage_pct":91.49,"line_coverage_source":"CI run https://github.com/app-vitals/shipwright/actions/runs/46584481343 @ a98304c0a","branch_coverage_pct":null,"branch_coverage_source":"no branch data in the lcov artifact","verdict":"READY","targets":{"feature":90,"line":90,"branch":80},"coverage_drop_warning":null}
+{"feature_coverage_pct":100,"feature_coverage_source":"docs/test-readiness/test-inventory.md","line_coverage_pct":91.59,"line_coverage_source":"CI run https://github.com/app-vitals/shipwright/actions/runs/46818628325 @ 92bc4122a","branch_coverage_pct":null,"branch_coverage_source":"no branch data in the lcov artifact","verdict":"READY","targets":{"feature":90,"line":90,"branch":80},"coverage_drop_warning":null}
 ```
 
 | Field | Value |
 |---|---|
 | Feature coverage | 100% (target 90%) |
-| Line coverage | 91.49% (target 90%) |
+| Line coverage | 91.59% (target 90%) |
 | Branch coverage | not measured (target 80%) |
 | **Verdict** | **READY** |
 
@@ -194,7 +194,7 @@ Flat, ordered, agent-executable. Format: `T-NNN | M# | files | layer | bucket | 
 ## 6. Open risks
 
 - **`preview/canary/*.canary.test.ts` is a canary-suffix suite on a `direct` deploy model.** It targets a non-production preview environment, run only by `task preview:canary`; it is not wired as a deploy gate and Milestone 3 stays not applicable. If the team later wants it post-deploy against production, re-run `/test-design` with a declared `staged` model.
-- **Thin coverage margins.** The latest main run is 91.49% lines against the 90% floor and 89.04% functions against the 89% floor (0.04 points of function margin); one large untested module could turn `check-coverage` red. No task filed; a coverage-promotion task is warranted only if a later reading trends lower.
+- **Thin coverage margins.** The latest main run is 91.59% lines against the 90% floor and 89.15% functions against the 89% floor (0.15 points of function margin); one large untested module could turn `check-coverage` red. No task filed; a coverage-promotion task is warranted only if a later reading trends lower.
 - **Non-conventional test suffix:** `plugins/shipwright/commands/jq-arg-newline-fix.behavior.test.ts` (JNL-1.1) is scanned by `bun test` but its `*.behavior.test.ts` suffix is not in the documented convention; rename to `*.unit.test.ts` or extend `naming.md`. Too small to mint a task; fold into the next touching PR.
 - **`scripts/audit-extraction.ts` likely vestigial** after the extraction cleanup (its CLI tests need `gitleaks`); needs a human keep/delete call.
 - **Platform packages are tested elsewhere.** The registry packages (`@app-vitals/agent-runtime`, `-admin`, `-lib`) are covered here only at the seams (pins, flags, migrations, composed surface, image contract). A human should confirm that is the intended boundary (also in `test-inventory.md`'s Ambiguous items).
