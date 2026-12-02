@@ -223,9 +223,17 @@ by `/entropy-scan` Step 3.2) are not in principles.md, so they skip the `**PR-wo
 finding. They are always one task per rule and never human-gated beyond the review route:
 
 - **auto** — adding a config that matches the detected toolchain (linter, formatter, type
-  checker), adding pre-commit hooks, or wiring existing lint/type-check commands into CI.
+  checker), adding the pre-commit standard below, or wiring existing lint/type-check commands into CI.
 - **review** — turning on a stricter mode that may break the build (e.g. TypeScript `strict`):
   created blocked with `needs-review:` asking whether to enable it now and fix the fallout.
+
+The `tooling_pre_commit` fix task prescribes one pre-commit standard, and stays routed `auto`:
+
+- **Tool:** Lefthook.
+- **Required pre-commit hooks:** format and lint on staged files using the repo's existing
+  commands, plus a secret scan on staged changes.
+- **No network calls** in any hook; target about five seconds.
+- **Pre-push type check recommended.** Tests stay in CI, not in hooks.
 
 Dedup (6.2) applies unchanged, so re-running on an unchanged repo queues no duplicates. The
 shared `scripts/entropy-baseline.ts` (`planBaselineTasks`) builds these task objects.

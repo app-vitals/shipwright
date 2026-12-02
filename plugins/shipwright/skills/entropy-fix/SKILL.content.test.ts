@@ -200,6 +200,18 @@ describe("RDY-3.1 — built-in tooling baseline routing", () => {
     expect(c).toMatch(/\*\*review\*\* — turning on a stricter mode that may break the build/);
   });
 
+  it("describes the Lefthook pre-commit standard", () => {
+    const c = readSkill();
+    expect(c).toContain("`tooling_pre_commit` fix task prescribes one pre-commit standard");
+    expect(c).toMatch(/\*\*Tool:\*\* Lefthook/);
+    expect(c).toMatch(/format and lint on staged files/);
+    expect(c).toMatch(/secret scan on staged changes/);
+    expect(c).toMatch(/\*\*No network calls\*\*/);
+    expect(c).toMatch(/Pre-push type check recommended/);
+    expect(c).toMatch(/Tests stay in CI/);
+    expect(c).not.toMatch(/adding pre-commit hooks,/);
+  });
+
   it("keeps tooling findings out of the principles lookup and never hitl", () => {
     const c = readSkill();
     expect(c).toContain("skip the `**PR-worthy:**`");

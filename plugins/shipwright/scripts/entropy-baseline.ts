@@ -22,6 +22,12 @@ import {
   preCommitFailReason,
 } from "./readiness-detectors.ts";
 
+/** The pre-commit standard the `tooling_pre_commit` fix task prescribes. */
+export const PRE_COMMIT_STANDARD =
+  "Adopt Lefthook: the pre-commit hook runs the repo's existing format and lint commands on staged files, " +
+  "plus a secret scan (e.g. gitleaks) on staged changes. Make no network calls and aim for about five seconds. " +
+  "A pre-push type check is recommended; tests stay in CI.";
+
 export type Ecosystem = "node" | "python" | "go" | "rust";
 export type BaselineRoute = "auto" | "review";
 
@@ -273,7 +279,7 @@ export function scanBaseline(dir: string): BaselineFinding[] {
       severity: "low",
       file: ".",
       symbol: "pre-commit",
-      description: preCommitFailReason(reader),
+      description: `${preCommitFailReason(reader)}. ${PRE_COMMIT_STANDARD}`,
       effort: "trivial",
       route: "auto",
     });
