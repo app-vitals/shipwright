@@ -55,7 +55,7 @@ import {
   type ReadinessReader,
   runDetectorsWithReasons,
 } from "./readiness-detectors.ts";
-import { effectiveResult } from "./readiness-unknown.ts";
+import { effectiveResult, isKnown } from "./readiness-unknown.ts";
 
 export const CRON_ID = "agent-readiness";
 
@@ -117,9 +117,6 @@ export function dirReader(root: string): ReadinessReader {
 }
 
 // ─── Scoring ──────────────────────────────────────────────────────────────────
-
-const isKnown = (r: string | null | undefined): r is "pass" | "fail" | "n/a" =>
-  r === "pass" || r === "fail" || r === "n/a";
 
 /**
  * Run every detector and assemble one result per catalogue check. `previous`

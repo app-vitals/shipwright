@@ -38,7 +38,7 @@ export function isUnknownExpired(
   return now.getTime() - since > UNKNOWN_GRACE_MS;
 }
 
-const isKnown = (r: string | null | undefined): r is KnownCheckResult =>
+export const isKnown = (r: string | null | undefined): r is KnownCheckResult =>
   r === "pass" || r === "fail" || r === "n/a";
 
 /** The result a check counts as when scoring or summarising. */
