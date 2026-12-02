@@ -301,12 +301,17 @@ export const detectCodeownersPresent: Detector = (r) =>
 const LINT_CI = /\b(lint|eslint|oxlint|biome\s+(check|lint|ci)|golangci-lint|clippy|ruff|flake8|pylint|rubocop|checkstyle|detekt)\b/i;
 const TYPECHECK_CI = /\b(tsc|tsgo|vue-tsc|typecheck|type-check|type_check|mypy|pyright|pytype|srb\s+tc|steep\s+check)\b/i;
 
+/** CI invokes a linter (any recognised CI system). */
+export const ciRunsLint = (r: ReadinessReader): boolean => LINT_CI.test(ciText(r));
+
+/** CI invokes a type checker (any recognised CI system). */
+export const ciRunsTypecheck = (r: ReadinessReader): boolean => TYPECHECK_CI.test(ciText(r));
+
 export const detectCiRunsLintTypecheck: Detector = (r) => {
   const toolchains = detectToolchains(r);
   if (toolchains.length === 0) return "n/a";
-  const ci = ciText(r);
   const needsTypecheck = detectTypeCheckerConfigured(r) !== "n/a";
-  return yn(LINT_CI.test(ci) && (!needsTypecheck || TYPECHECK_CI.test(ci)));
+  return yn(ciRunsLint(r) && (!needsTypecheck || ciRunsTypecheck(r)));
 };
 
 const TEST_CI =

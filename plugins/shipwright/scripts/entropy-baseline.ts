@@ -12,8 +12,14 @@
  * Deterministic: same repo contents → same findings, so an unchanged repo leaves
  * docs/patrols/entropy.md unchanged and queues nothing new.
  */
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { dirReader } from "./agent-readiness-scorer.ts";
+import {
+  ciRunsLint,
+  ciRunsTypecheck,
+  detectPreCommitConfigured,
+} from "./readiness-detectors.ts";
 
 export type Ecosystem = "node" | "python" | "go" | "rust";
 export type BaselineRoute = "auto" | "review";
@@ -209,34 +215,6 @@ function hasTypeChecker(dir: string, t: Toolchain): boolean | null {
   }
 }
 
-function hasPreCommit(dir: string): boolean {
-  return (
-    anyExists(dir, [
-      ".pre-commit-config.yaml",
-      ".husky",
-      "lefthook.yml",
-      "lefthook.yaml",
-      ".lefthook.yml",
-      "lefthook.json",
-    ]) || "simple-git-hooks" in (readJson(dir, "package.json") ?? {})
-  );
-}
-
-function workflowText(dir: string): string {
-  const wf = join(dir, ".github", "workflows");
-  if (!existsSync(wf)) return "";
-  return readdirSync(wf)
-    .filter((f) => /\.ya?ml$/.test(f))
-    .sort()
-    .map((f) => readFileSync(join(wf, f), "utf-8"))
-    .join("\n");
-}
-
-const LINT_CMD =
-  /\b(lint|biome (check|ci)|eslint|oxlint|ruff|flake8|pylint|golangci-lint|clippy)\b/i;
-const TYPE_CMD =
-  /\b(typecheck|type-check|tsc|mypy|pyright|go vet|go build|cargo (check|build|clippy))\b/i;
-
 /** tsconfig present without `strict: true` → a stricter mode is available. */
 function tsStrictOff(dir: string): boolean {
   const cfg = readJson(dir, "tsconfig.json");
@@ -287,7 +265,8 @@ export function scanBaseline(dir: string): BaselineFinding[] {
       effort: "small",
       route: "auto",
     });
-  if (!hasPreCommit(dir))
+  const reader = dirReader(dir);
+  if (detectPreCommitConfigured(reader) === "fail")
     add({
       ruleId: "tooling_pre_commit",
       severity: "low",
@@ -298,10 +277,9 @@ export function scanBaseline(dir: string): BaselineFinding[] {
       route: "auto",
     });
 
-  const ci = workflowText(dir);
   const missing: string[] = [];
-  if (!LINT_CMD.test(ci)) missing.push("lint");
-  if (typer !== null && !TYPE_CMD.test(ci)) missing.push("type check");
+  if (!ciRunsLint(reader)) missing.push("lint");
+  if (typer !== null && !ciRunsTypecheck(reader)) missing.push("type check");
   if (missing.length)
     add({
       ruleId: "tooling_ci_lint_typecheck",
