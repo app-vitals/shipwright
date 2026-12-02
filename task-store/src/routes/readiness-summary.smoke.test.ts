@@ -11,6 +11,10 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import {
+  READINESS_CATALOGUE,
+  READINESS_OWNERS,
+} from "../../../plugins/shipwright/scripts/readiness-catalogue.ts";
 import { createTaskStoreApp } from "../app.ts";
 import type { ScopeResolver } from "../auth.ts";
 import { FixedClock } from "../clock.ts";
@@ -68,6 +72,7 @@ type Row = {
   level: number;
   checks: unknown[];
   measuredAt: Date;
+  catalogueVersion?: string;
 };
 
 function makePrismaDouble(rows: Row[]): PrismaClient {
@@ -235,6 +240,45 @@ describe("GET /readiness/summary (smoke)", () => {
     const old = body.repos.find((r) => r.repo === "org/old");
     expect(old?.stale).toBe(true);
     expect(old?.scoredAt).toBe(new Date(NOW.getTime() - 8 * DAY).toISOString());
+  });
+
+  it("returns per-cron levels and excludes a version-1 snapshot from levels", async () => {
+    const pass = (id: string, level: number, owner: string) => ({
+      id,
+      level,
+      result: "pass",
+      owner,
+    });
+    const v2 = snap("org/v2", 1, DAY, {
+      catalogueVersion: "2",
+      checks: READINESS_CATALOGUE.map((c) => pass(c.id, c.level, c.owner)),
+    });
+    const v1 = snap("org/v1", 5, DAY, {
+      catalogueVersion: "1",
+      checks: [pass("readme-present", 1, "docs-freshness")],
+    });
+    const res = await makeApp([v2, v1]).request("/readiness/summary", {
+      headers: admin,
+    });
+    const body = (await res.json()) as {
+      repoCount: number;
+      staleCount: number;
+      levelDistribution: Record<string, number>;
+      repos: {
+        repo: string;
+        stale: boolean;
+        cronLevels: Record<string, number> | null;
+      }[];
+    };
+    const byRepo = Object.fromEntries(body.repos.map((r) => [r.repo, r]));
+    expect(byRepo["org/v2"]?.cronLevels).toEqual(
+      Object.fromEntries(READINESS_OWNERS.map((o) => [o, 5])),
+    );
+    expect(byRepo["org/v1"]?.stale).toBe(true);
+    expect(byRepo["org/v1"]?.cronLevels).toBeNull();
+    expect(body.repoCount).toBe(1);
+    expect(body.staleCount).toBe(1);
+    expect(body.levelDistribution["5"]).toBe(0);
   });
 
   it("no repos -> null percent, 12 empty trend points", async () => {

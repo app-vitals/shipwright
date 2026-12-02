@@ -263,8 +263,16 @@ const ReadinessRepoSchema = z
     failingChecks: z.array(ReadinessFailingCheckSchema),
     scoredAt: z.string().openapi({ example: "2026-06-19T00:00:00.000Z" }),
     stale: z.boolean().openapi({
-      description: "True when the latest snapshot is more than 7 days old.",
+      description:
+        "True when the latest snapshot is more than 7 days old or was recorded under catalogue version 1.",
     }),
+    cronLevels: z
+      .record(z.string(), z.number().int().min(0).max(5))
+      .nullable()
+      .openapi({
+        example: { "docs-freshness": 4, "entropy-patrol": 3 },
+        description: "Level per system cron id; null for a stale repo.",
+      }),
   })
   .openapi("ReadinessRepo");
 

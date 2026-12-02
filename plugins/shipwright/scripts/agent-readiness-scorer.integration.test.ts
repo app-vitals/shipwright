@@ -38,6 +38,7 @@ import {
   computeLevel,
   READINESS_CATALOGUE,
   READINESS_CATALOGUE_VERSION,
+  READINESS_OWNERS,
 } from "./readiness-catalogue.ts";
 
 const REPO = "acme/widgets";
@@ -198,11 +199,7 @@ describe("scoreRepo", () => {
     const { fetchFn } = recorded();
     const score = await scoreRepo(REPO, dirReader(root), detectorDeps(fetchFn));
     const byId = Object.fromEntries(score.checks.map((c) => [c.id, c]));
-    for (const id of [
-      "cve-scan-ci",
-      "docs-freshness-self-maintaining",
-      "no-untriaged-error-2d",
-    ]) {
+    for (const id of ["cve-scan-ci", "docs-freshness-self-maintaining"]) {
       const c = byId[id];
       expect(c).toMatchObject({
         result: "n/a",
@@ -210,6 +207,33 @@ describe("scoreRepo", () => {
       });
     }
     expect(byId["owner-crons-running"]).toBeUndefined();
+  });
+
+  test("a data-reading check is n/a 'cron off' when its cron is disabled or out of scope; the self-maintaining check fails", async () => {
+    const { fetchFn } = recorded();
+    const deps = detectorDeps(fetchFn);
+    const crons = load<SystemCron[]>("system-crons.json").map((c) =>
+      c.id === "entropy-patrol"
+        ? { ...c, enabled: false }
+        : c.id === "test-readiness"
+          ? { ...c, repos: ["acme/other"] }
+          : c,
+    );
+    deps.systemCrons = { list: async () => crons };
+    const score = await scoreRepo(REPO, dirReader(root), deps);
+    const byId = Object.fromEntries(score.checks.map((c) => [c.id, c]));
+    for (const id of ["no-high-entropy-findings", "test-suite-speed-budget"]) {
+      expect(byId[id]).toMatchObject({ result: "n/a", reason: "cron off" });
+    }
+    for (const id of [
+      "entropy-patrol-self-maintaining",
+      "test-readiness-self-maintaining",
+    ]) {
+      expect(byId[id]).toMatchObject({ result: "fail", reason: "cron off" });
+    }
+    // A cron that is on keeps its detector result.
+    expect(byId["docs-fresh"].result).toBe("pass");
+    expect(byId["docs-freshness-self-maintaining"].result).toBe("n/a");
   });
 
   test("a failing source makes its checks unknown instead of throwing", async () => {
@@ -300,6 +324,29 @@ describe("runScorer", () => {
       log: () => {},
     };
   }
+
+  test("the run record carries one finite level_<cron_id> metric per cron", async () => {
+    const { calls, fetchFn } = recorded();
+    await runScorer({
+      repo: REPO,
+      commitSha: SHA,
+      reader: dirReader(root),
+      detectorDeps: detectorDeps(fetchFn),
+      recorderDeps: recorderDeps(fetchFn),
+    });
+    const run = calls.find(
+      (c) => c.method === "POST" && c.path === "/cron-runs",
+    )?.body;
+    const metrics = run?.metrics as Record<string, number>;
+    const keys = READINESS_OWNERS.map((o) => `level_${o.replaceAll("-", "_")}`);
+    expect(keys).toContain("level_docs_freshness");
+    for (const k of keys) {
+      expect(Number.isFinite(metrics[k])).toBe(true);
+    }
+    expect(Object.keys(metrics).filter((k) => k.startsWith("level_"))).toEqual(
+      expect.arrayContaining(keys),
+    );
+  });
 
   test("posts one snapshot and one run, queues no tasks, touches no repo file", async () => {
     const { calls, fetchFn } = recorded();

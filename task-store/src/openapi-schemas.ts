@@ -2325,8 +2325,16 @@ export const ReadinessSummaryRepoSchema = z
       .openapi({ example: "2026-11-28T06:00:00.000Z" }),
     stale: z.boolean().openapi({
       description:
-        "True when the latest snapshot is more than 7 days old; stale repos are excluded from the percentage, `repoCount` and `levelDistribution`.",
+        "True when the latest snapshot is more than 7 days old or was recorded under catalogue version 1; stale repos are excluded from the percentage, `repoCount`, `levelDistribution` and the trend.",
     }),
+    cronLevels: z
+      .record(z.string(), z.number().int().min(0).max(5))
+      .nullable()
+      .openapi({
+        example: { "docs-freshness": 4, "entropy-patrol": 3 },
+        description:
+          "Level per system cron id from the latest snapshot; null when the repo is stale.",
+      }),
   })
   .openapi("ReadinessSummaryRepo");
 

@@ -52,7 +52,11 @@ import {
 } from "./readiness-api-detectors.ts";
 import {
   type CheckResult,
+  CRON_DATA_CHECK_IDS,
+  CRON_OFF_REASON,
+  computeCronLevels,
   computeLevel,
+  cronLevelMetric,
   READINESS_CATALOGUE,
   READINESS_CATALOGUE_VERSION,
   type ReadinessLevel,
@@ -93,6 +97,8 @@ export interface Score {
   /** Checks whose source could not be read (before the 7-day carry-forward). */
   unknown: number;
   checks: ScoredCheck[];
+  /** Per-cron level (0-5), keyed by system cron id. */
+  cronLevels: Record<string, number>;
 }
 
 /** SC task ids are `SC-{cronId}-{YYYYMMDDTHHMMSSZ}-{owner}-{repo}`. */
@@ -103,6 +109,9 @@ export function slotFromTaskId(taskId: string): string | undefined {
   return `${t.slice(0, 4)}-${t.slice(4, 6)}-${t.slice(6, 8)}T${t.slice(9, 11)}:${t.slice(11, 13)}:${t.slice(13, 15)}Z`;
 }
 
+const cronOnFor = (c: SystemCron, repo: string): boolean =>
+  c.enabled && (c.repoScope === "all" || c.repos.includes(repo));
+
 /** True when some owning cron is enabled for the repo (this cron does not count). */
 export async function isRepoScoped(
   repo: string,
@@ -112,9 +121,25 @@ export async function isRepoScoped(
   return crons.some(
     (c) =>
       (OWNER_CRON_IDS as readonly string[]).includes(c.id) &&
-      c.enabled &&
-      (c.repoScope === "all" || c.repos.includes(repo)),
+      cronOnFor(c, repo),
   );
+}
+
+/** Owner crons that are off for the repo; empty when the cron list is unreadable. */
+async function cronsOffFor(
+  repo: string,
+  deps: DetectorDeps,
+): Promise<Set<string>> {
+  try {
+    const on = new Set(
+      (await deps.systemCrons.list())
+        .filter((c) => cronOnFor(c, repo))
+        .map((c) => c.id),
+    );
+    return new Set(OWNER_CRON_IDS.filter((id) => !on.has(id)));
+  } catch {
+    return new Set();
+  }
 }
 
 // ─── Reader ───────────────────────────────────────────────────────────────────
@@ -167,14 +192,24 @@ export async function scoreRepo(
     outcomes[r.id] = { result: r.result, reason: r.reason };
   }
   const prevById = new Map(previous.map((p) => [p.id, p]));
+  const cronsOff = await cronsOffFor(repo, deps);
 
   const checks: ScoredCheck[] = READINESS_CATALOGUE.map((c) => {
     // Interim rule: a catalogue check whose detector has not shipped is `n/a`
     // (counts as passing), so adding a check never lowers a level.
-    const o = outcomes[c.id] ?? {
-      result: "n/a" as const,
+    let o: { result: CheckResult; reason: string } = outcomes[c.id] ?? {
+      result: "n/a",
       reason: DETECTOR_NOT_AVAILABLE_REASON,
     };
+    // Cron-off rule: data-reading checks are n/a without their cron; the
+    // self-maintaining checks fail instead.
+    if (cronsOff.has(c.owner)) {
+      if (CRON_DATA_CHECK_IDS.has(c.id)) {
+        o = { result: "n/a", reason: CRON_OFF_REASON };
+      } else if (c.id === `${c.owner}-self-maintaining`) {
+        o = { result: "fail", reason: CRON_OFF_REASON };
+      }
+    }
     const base: ScoredCheck = {
       id: c.id,
       level: c.level,
@@ -196,8 +231,10 @@ export async function scoreRepo(
     id: c.id,
     r: effectiveResult(c, now),
   }));
+  const effectiveById = Object.fromEntries(effective.map((e) => [e.id, e.r]));
   return {
-    level: computeLevel(Object.fromEntries(effective.map((e) => [e.id, e.r]))),
+    cronLevels: computeCronLevels(effectiveById),
+    level: computeLevel(effectiveById),
     passing: effective.filter((e) => e.r === "pass").length,
     failing: effective.filter((e) => e.r === "fail").length,
     unknown: checks.filter((c) => c.result === "unknown").length,
@@ -293,6 +330,12 @@ export async function runScorer(opts: RunScorerOptions): Promise<Score | null> {
           checks_passing: score.passing,
           checks_failing: score.failing,
           checks_unknown: score.unknown,
+          ...Object.fromEntries(
+            Object.entries(score.cronLevels).map(([cron, n]) => [
+              cronLevelMetric(cron),
+              n,
+            ]),
+          ),
         },
       };
     },
