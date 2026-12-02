@@ -27,6 +27,8 @@ Level 3 remains the floor every repo aims for. Each cron also has its own level,
 
 Catalogue version 2 lists 42 checks: 5, 9, 12, 8 and 8 at Levels 1 to 5. A check whose detector has not shipped yet returns `n/a` with the reason "detector not yet available", so adding a check never lowers a level.
 
+The seven `<cron>-self-maintaining` checks apply one rule per cron: the cron is enabled and in scope for the repo, its newest run of any outcome (including failed) did not fail, and it has no open finding and no open cron-origin task for the repo older than 30 days. Each failure mode has its own reason: disabled, outside scope, newest run failed, stale finding, stale task.
+
 ### Level 1 — Can an agent find its way around?
 
 | Level | Check | Title | Cron (owner) |

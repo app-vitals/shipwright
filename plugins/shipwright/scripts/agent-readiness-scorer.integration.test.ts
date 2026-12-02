@@ -29,6 +29,7 @@ import type {
   BranchInfo,
   BranchRule,
   CronRun,
+  CronTask,
   DetectorDeps,
   PatrolFinding,
   SystemCron,
@@ -97,6 +98,8 @@ function recorded() {
   const runs = load<CronRun[]>("cron-runs.json");
   const findings = load<PatrolFinding[]>("patrol-findings.json");
   const crons = load<SystemCron[]>("system-crons.json");
+  const tasks =
+    load<(CronTask & { originRef: string; repo: string })[]>("cron-tasks.json");
   const fetchFn = (async (url: string | URL | Request, init?: RequestInit) => {
     const u = new URL(String(url));
     const method = init?.method ?? "GET";
@@ -128,6 +131,12 @@ function recorded() {
             (!status || f.status === status),
         ),
         nextCursor: null,
+      });
+    }
+    if (u.pathname === "/tasks") {
+      const ref = u.searchParams.get("originRef");
+      return json({
+        tasks: tasks.filter((t) => t.originRef === ref && t.repo === repo),
       });
     }
     if (u.pathname === "/system-crons") return json({ systemCrons: crons });
@@ -199,13 +208,14 @@ describe("scoreRepo", () => {
     const { fetchFn } = recorded();
     const score = await scoreRepo(REPO, dirReader(root), detectorDeps(fetchFn));
     const byId = Object.fromEntries(score.checks.map((c) => [c.id, c]));
-    for (const id of ["cve-scan-ci", "docs-freshness-self-maintaining"]) {
-      const c = byId[id];
-      expect(c).toMatchObject({
-        result: "n/a",
-        reason: "detector not yet available",
-      });
-    }
+    expect(byId["cve-scan-ci"]).toMatchObject({
+      result: "n/a",
+      reason: "detector not yet available",
+    });
+    // The self-maintaining checks now have detectors, so no interim n/a.
+    expect(byId["docs-freshness-self-maintaining"]).toMatchObject({
+      result: "pass",
+    });
     expect(byId["owner-crons-running"]).toBeUndefined();
   });
 
@@ -233,7 +243,7 @@ describe("scoreRepo", () => {
     }
     // A cron that is on keeps its detector result.
     expect(byId["docs-fresh"].result).toBe("pass");
-    expect(byId["docs-freshness-self-maintaining"].result).toBe("n/a");
+    expect(byId["docs-freshness-self-maintaining"].result).toBe("pass");
   });
 
   test("a failing source makes its checks unknown instead of throwing", async () => {
@@ -246,6 +256,51 @@ describe("scoreRepo", () => {
     expect(
       score.checks.find((c) => c.id === "default-branch-protected")?.result,
     ).toBe("unknown");
+  });
+});
+
+describe("taskStoreClients.listCronTasks", () => {
+  test("asks for open tasks only and follows nextCursor across pages", async () => {
+    const pages: Record<
+      string,
+      { tasks: CronTask[]; nextCursor: string | null }
+    > = {
+      "": {
+        tasks: [{ id: "T-1", status: "pending", createdAt: "2026-01-01" }],
+        nextCursor: "c/2",
+      },
+      "c/2": {
+        tasks: [{ id: "T-2", status: "blocked", createdAt: "2025-01-01" }],
+        nextCursor: null,
+      },
+    };
+    const urls: URL[] = [];
+    const fetchFn = (async (input: string | URL | Request) => {
+      const u = new URL(String(input));
+      urls.push(u);
+      const page = pages[u.searchParams.get("cursor") ?? ""];
+      return new Response(JSON.stringify(page), {
+        status: 200,
+        headers: { "content-type": "application/json" },
+      });
+    }) as unknown as typeof fetch;
+    const { taskStore } = taskStoreClients({
+      fetchFn,
+      baseUrl: "http://store",
+      token: "t",
+    });
+    const tasks = await taskStore.listCronTasks("docs-freshness", REPO);
+    expect(tasks.map((t) => t.id)).toEqual(["T-1", "T-2"]);
+    expect(urls).toHaveLength(2);
+    for (const u of urls) {
+      expect(u.pathname).toBe("/tasks");
+      expect(u.searchParams.get("state")).toBe("open");
+      expect(u.searchParams.get("originKind")).toBe("cron");
+      expect(u.searchParams.get("originRef")).toBe("docs-freshness");
+      expect(u.searchParams.get("repo")).toBe(REPO);
+    }
+    expect(urls[0].searchParams.get("cursor")).toBeNull();
+    expect(urls[1].searchParams.get("cursor")).toBe("c/2");
   });
 });
 

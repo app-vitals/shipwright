@@ -14,7 +14,7 @@ import { READINESS_CATALOGUE } from "./readiness-catalogue.ts";
 describe("detector ids", () => {
   test("every detector check id exists in the RDY-1.1 catalogue", () => {
     const ids = new Set(READINESS_CATALOGUE.map((c) => c.id));
-    expect(detectorCheckIds.length).toBe(11);
+    expect(detectorCheckIds.length).toBe(11 + OWNER_CRON_IDS.length);
     for (const id of detectorCheckIds) expect(ids.has(id)).toBe(true);
   });
 
