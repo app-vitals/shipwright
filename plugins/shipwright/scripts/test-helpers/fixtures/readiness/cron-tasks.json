@@ -1,0 +1,26 @@
+[
+  {
+    "id": "SEC-1.1",
+    "status": "pr_open",
+    "createdAt": "2026-11-20T06:00:00.000Z",
+    "originKind": "cron",
+    "originRef": "security-patrol",
+    "repo": "acme/widgets"
+  },
+  {
+    "id": "SEC-0.9",
+    "status": "merged",
+    "createdAt": "2026-08-01T06:00:00.000Z",
+    "originKind": "cron",
+    "originRef": "security-patrol",
+    "repo": "acme/widgets"
+  },
+  {
+    "id": "ENT-2.1",
+    "status": "pending",
+    "createdAt": "2026-10-01T06:00:00.000Z",
+    "originKind": "cron",
+    "originRef": "entropy-patrol",
+    "repo": "acme/widgets"
+  }
+]

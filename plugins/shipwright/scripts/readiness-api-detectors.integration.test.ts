@@ -11,11 +11,15 @@ import {
   type BranchInfo,
   type BranchRule,
   type CronRun,
+  type CronTask,
   type DetectorDeps,
   detectDefaultBranchProtected,
   detectDocsFresh,
   detectNoCriticalSecurityFindings,
   detectNoHighEntropyFindings,
+  detectorCheckIds,
+  OWNER_CRON_IDS,
+  detectSelfMaintaining,
   detectNoStaleDuplicationPattern,
   detectTestSuiteSpeedBudget,
   detectSuitePassesCleanCheckout,
@@ -39,6 +43,7 @@ interface Data {
   runs: CronRun[];
   findings: PatrolFinding[];
   crons: SystemCron[];
+  tasks: CronTask[];
 }
 
 function baseData(): Data {
@@ -48,6 +53,7 @@ function baseData(): Data {
     runs: load("cron-runs.json"),
     findings: load("patrol-findings.json"),
     crons: load("system-crons.json"),
+    tasks: load("cron-tasks.json"),
   };
 }
 
@@ -76,6 +82,12 @@ function depsFor(
               .filter((x) => x.outcome !== "failed")
               .at(-1) ?? null,
       newestRun: async (c, r) => runsFor(c, r).at(-1) ?? null,
+      listCronTasks: async (c, r) =>
+        d.tasks.filter(
+          (t) =>
+            (t as CronTask & { originRef: string; repo: string }).originRef ===
+              c && (t as CronTask & { repo: string }).repo === r,
+        ),
       listFindings: async (q) =>
         d.findings.filter(
           (f) =>
@@ -84,7 +96,7 @@ function depsFor(
             (q.status === undefined || f.status === q.status),
         ),
     },
-    systemCrons: { list: async () => d.crons },
+    systemCrons: { list: broken ? boom : async () => d.crons },
   };
 }
 
@@ -213,7 +225,11 @@ describe("test-suite-speed-budget", () => {
 });
 
 for (const [name, fn, metric] of [
-  ["suite-passes-clean-checkout", detectSuitePassesCleanCheckout, "clean_checkout_pass"],
+  [
+    "suite-passes-clean-checkout",
+    detectSuitePassesCleanCheckout,
+    "clean_checkout_pass",
+  ],
   ["coverage-at-gate-target", detectCoverageAtGateTarget, "coverage_gate_pass"],
 ] as const) {
   describe(name, () => {
@@ -296,12 +312,115 @@ describe("unreachable sources", () => {
       REPO,
       depsFor(baseData(), at(NOW), true),
     );
-    expect(results.length).toBe(8);
+    expect(results.length).toBe(detectorCheckIds.length);
     for (const r of results) {
       expect(r.result).toBe("unknown");
       expect(r.reason).toContain("unreachable");
     }
     const byId = Object.fromEntries(results.map((r) => [r.id, r]));
     expect(byId["docs-fresh"]?.result).toBe("unknown");
+  });
+});
+
+describe("self-maintaining", () => {
+  const run = (d: Data, cronId = "security-patrol", clock = at(NOW)) =>
+    detectSelfMaintaining(cronId, REPO, depsFor(d, clock));
+
+  test("passes when the cron is on, in scope, healthy and nothing is stale", async () => {
+    const r = await run(baseData());
+    expect(r.id).toBe("security-patrol-self-maintaining");
+    expect(r.result).toBe("pass");
+  });
+
+  test("fails with a distinct reason when the cron is disabled", async () => {
+    const d = baseData();
+    d.crons = d.crons.map((c) =>
+      c.id === "security-patrol" ? { ...c, enabled: false } : c,
+    );
+    const r = await run(d);
+    expect(r.result).toBe("fail");
+    expect(r.reason).toContain("disabled");
+  });
+
+  test("fails with a distinct reason when the repo is outside its scope", async () => {
+    const d = baseData();
+    d.crons = d.crons.map((c) =>
+      c.id === "security-patrol" ? { ...c, repos: ["acme/other"] } : c,
+    );
+    const r = await run(d);
+    expect(r.result).toBe("fail");
+    expect(r.reason).toContain("outside the scope");
+  });
+
+  test("fails with a distinct reason when the newest run failed", async () => {
+    const d = baseData();
+    d.runs.push({
+      cronId: "security-patrol",
+      repo: REPO,
+      startedAt: "2026-11-27T06:00:00.000Z",
+      finishedAt: "2026-11-27T06:01:00.000Z",
+      outcome: "failed",
+      metrics: {},
+    });
+    const r = await run(d);
+    expect(r.result).toBe("fail");
+    expect(r.reason).toContain("run failed");
+  });
+
+  test("fails with a distinct reason on an open task older than 30 days", async () => {
+    const r = await run(baseData(), "entropy-patrol");
+    expect(r.result).toBe("fail");
+    expect(r.reason).toContain("task(s)");
+  });
+
+  test("a merged task never counts as open", async () => {
+    const d = baseData();
+    d.tasks = d.tasks.filter((t) => t.id === "SEC-0.9");
+    expect((await run(d)).result).toBe("pass");
+  });
+
+  test("fails with a distinct reason on an open finding older than 30 days", async () => {
+    const r = await run(
+      baseData(),
+      "security-patrol",
+      at("2026-12-15T00:00:00.000Z"),
+    );
+    expect(r.result).toBe("fail");
+    expect(r.reason).toContain("finding(s)");
+  });
+
+  test("a task exactly 30 days old still passes; one ms more fails", async () => {
+    const d = baseData();
+    d.tasks = [
+      {
+        id: "T",
+        status: "pending",
+        createdAt: "2026-10-29T00:00:00.000Z",
+        originRef: "security-patrol",
+        repo: REPO,
+      } as CronTask,
+    ];
+    expect((await run(d)).result).toBe("pass");
+    expect(
+      (await run(d, "security-patrol", at("2026-11-28T00:00:00.001Z"))).result,
+    ).toBe("fail");
+  });
+
+  test("an unreachable source yields unknown, not fail", async () => {
+    const deps = depsFor(baseData());
+    deps.taskStore.newestRun = async () => {
+      throw new Error("ECONNREFUSED");
+    };
+    expect(
+      (await detectSelfMaintaining("security-patrol", REPO, deps)).result,
+    ).toBe("unknown");
+  });
+
+  test("runApiDetectors includes one self-maintaining result per owner cron", async () => {
+    const ids = (await runApiDetectors(REPO, depsFor(baseData()))).map(
+      (r) => r.id,
+    );
+    for (const c of OWNER_CRON_IDS)
+      expect(ids).toContain(`${c}-self-maintaining`);
   });
 });

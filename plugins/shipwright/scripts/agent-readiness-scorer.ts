@@ -39,6 +39,7 @@ import {
   type BranchInfo,
   type BranchRule,
   type CronRun,
+  type CronTask,
   DETECTOR_NOT_AVAILABLE_REASON,
   type DetectorDeps,
   type GitHubSettingsClient,
@@ -382,6 +383,15 @@ export function taskStoreClients(conn: StoreConn): {
           "GET /cron-runs",
         );
         return body.runs[0] ?? null;
+      },
+      async listCronTasks(cronId, repo) {
+        const body = await ok<{ tasks: CronTask[] }>(
+          await get(
+            `/tasks?originKind=cron&originRef=${encodeURIComponent(cronId)}&repo=${encodeURIComponent(repo)}&limit=200`,
+          ),
+          "GET /tasks",
+        );
+        return body.tasks;
       },
       async listFindings(query: {
         cronId: string;

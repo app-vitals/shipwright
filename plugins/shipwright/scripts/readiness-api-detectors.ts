@@ -19,6 +19,7 @@ import type { Clock } from "./clock.ts";
 import {
   type CheckResult,
   CRON_JOINS_AT,
+  CRON_STALE_FINDING_DAYS,
   DOCS_FRESH_DAYS,
   STALE_DUPLICATION_DAYS,
   TEST_SUITE_SPEED_BUDGET_SECONDS,
@@ -60,6 +61,22 @@ export interface PatrolFinding {
   }[];
   detail: Record<string, unknown> | null;
 }
+
+/** GET /tasks row (subset the self-maintaining detectors read). */
+export interface CronTask {
+  id: string;
+  status: string;
+  createdAt: string;
+}
+
+/** Task statuses that no longer count as open work. */
+export const CLOSED_TASK_STATUSES: ReadonlySet<string> = new Set([
+  "merged",
+  "deployed",
+  "released",
+  "done",
+  "cancelled",
+]);
 
 /** GET /system-crons row (subset). */
 export interface SystemCron {
@@ -111,6 +128,8 @@ export interface TaskStoreClient {
     repo: string;
     status?: PatrolFindingStatus;
   }): Promise<PatrolFinding[]>;
+  /** Tasks the cron originated (originKind=cron, originRef=cronId) for the repo. */
+  listCronTasks(cronId: string, repo: string): Promise<CronTask[]>;
 }
 
 export interface SystemCronsClient {
@@ -289,9 +308,7 @@ async function testReadinessMetric(
   repo: string,
   deps: DetectorDeps,
   names: string[],
-): Promise<
-  { ok: true; values: number[] } | { ok: false; reason: string }
-> {
+): Promise<{ ok: true; values: number[] } | { ok: false; reason: string }> {
   const run = await deps.taskStore.latestRun("test-readiness", repo);
   if (!run) return { ok: false, reason: NOT_RECORDED };
   const values: number[] = [];
@@ -403,6 +420,70 @@ export function detectNoStaleDuplicationPattern(
   });
 }
 
+// ─── Self-maintaining (Level 5) ──────────────────────────────────────────────
+
+/**
+ * `<cron>-self-maintaining`: the cron is enabled and in scope for the repo, its
+ * newest run of any outcome did not fail, and nothing it raised (an open
+ * finding or an open cron-origin task) has sat for over
+ * CRON_STALE_FINDING_DAYS. Each failure mode has its own reason.
+ */
+export function detectSelfMaintaining(
+  cronId: string,
+  repo: string,
+  deps: DetectorDeps,
+): Promise<DetectorResult> {
+  const id = `${cronId}-self-maintaining`;
+  return guarded(id, async () => {
+    const cron = (await deps.systemCrons.list()).find((c) => c.id === cronId);
+    if (!cron) return fail(id, `${cronId} is not a known system cron`);
+    if (!cron.enabled) return fail(id, `${cronId} cron is disabled`);
+    if (cron.repoScope !== "all" && !cron.repos.includes(repo)) {
+      return fail(id, `${repo} is outside the scope of the ${cronId} cron`);
+    }
+    const run = await deps.taskStore.newestRun(cronId, repo);
+    if (run?.outcome === "failed") {
+      return fail(id, `newest ${cronId} run failed (${run.finishedAt})`);
+    }
+    const now = deps.clock.now();
+    // A non-finite age (unparseable date) counts as stale so it fails closed.
+    const stale = (since: string): boolean => {
+      const age = daysBetween(since, now);
+      return !Number.isFinite(age) || age > CRON_STALE_FINDING_DAYS;
+    };
+    const [open, ready, tasks] = await Promise.all([
+      deps.taskStore.listFindings({ cronId, repo, status: "open" }),
+      deps.taskStore.listFindings({
+        cronId,
+        repo,
+        status: "ready_to_propose",
+      }),
+      deps.taskStore.listCronTasks(cronId, repo),
+    ]);
+    const staleFindings =
+      open.filter((f) => f.status === "open" && stale(f.firstSeen)).length +
+      ready.filter(
+        (f) => f.status === "ready_to_propose" && stale(readySince(f)),
+      ).length;
+    if (staleFindings > 0) {
+      return fail(
+        id,
+        `${staleFindings} open ${cronId} finding(s) older than ${CRON_STALE_FINDING_DAYS} days`,
+      );
+    }
+    const staleTasks = tasks.filter(
+      (t) => !CLOSED_TASK_STATUSES.has(t.status) && stale(t.createdAt),
+    ).length;
+    if (staleTasks > 0) {
+      return fail(
+        id,
+        `${staleTasks} open ${cronId} task(s) for this repo older than ${CRON_STALE_FINDING_DAYS} days`,
+      );
+    }
+    return pass(id, `${cronId} is enabled, in scope, healthy and keeping up`);
+  });
+}
+
 // ─── Registry ────────────────────────────────────────────────────────────────
 
 export const DETECTORS: Record<
@@ -418,6 +499,11 @@ export const DETECTORS: Record<
   "no-high-entropy-findings": detectNoHighEntropyFindings,
   "no-stale-duplication-pattern": detectNoStaleDuplicationPattern,
 };
+
+for (const cronId of OWNER_CRON_IDS) {
+  DETECTORS[`${cronId}-self-maintaining`] = (repo, deps) =>
+    detectSelfMaintaining(cronId, repo, deps);
+}
 
 export const detectorCheckIds: string[] = Object.keys(DETECTORS);
 

@@ -29,6 +29,7 @@ import type {
   BranchInfo,
   BranchRule,
   CronRun,
+  CronTask,
   DetectorDeps,
   PatrolFinding,
   SystemCron,
@@ -97,6 +98,8 @@ function recorded() {
   const runs = load<CronRun[]>("cron-runs.json");
   const findings = load<PatrolFinding[]>("patrol-findings.json");
   const crons = load<SystemCron[]>("system-crons.json");
+  const tasks =
+    load<(CronTask & { originRef: string; repo: string })[]>("cron-tasks.json");
   const fetchFn = (async (url: string | URL | Request, init?: RequestInit) => {
     const u = new URL(String(url));
     const method = init?.method ?? "GET";
@@ -128,6 +131,12 @@ function recorded() {
             (!status || f.status === status),
         ),
         nextCursor: null,
+      });
+    }
+    if (u.pathname === "/tasks") {
+      const ref = u.searchParams.get("originRef");
+      return json({
+        tasks: tasks.filter((t) => t.originRef === ref && t.repo === repo),
       });
     }
     if (u.pathname === "/system-crons") return json({ systemCrons: crons });
@@ -199,13 +208,14 @@ describe("scoreRepo", () => {
     const { fetchFn } = recorded();
     const score = await scoreRepo(REPO, dirReader(root), detectorDeps(fetchFn));
     const byId = Object.fromEntries(score.checks.map((c) => [c.id, c]));
-    for (const id of ["cve-scan-ci", "docs-freshness-self-maintaining"]) {
-      const c = byId[id];
-      expect(c).toMatchObject({
-        result: "n/a",
-        reason: "detector not yet available",
-      });
-    }
+    expect(byId["cve-scan-ci"]).toMatchObject({
+      result: "n/a",
+      reason: "detector not yet available",
+    });
+    // The self-maintaining checks now have detectors, so no interim n/a.
+    expect(byId["docs-freshness-self-maintaining"]).toMatchObject({
+      result: "pass",
+    });
     expect(byId["owner-crons-running"]).toBeUndefined();
   });
 
@@ -233,7 +243,7 @@ describe("scoreRepo", () => {
     }
     // A cron that is on keeps its detector result.
     expect(byId["docs-fresh"].result).toBe("pass");
-    expect(byId["docs-freshness-self-maintaining"].result).toBe("n/a");
+    expect(byId["docs-freshness-self-maintaining"].result).toBe("pass");
   });
 
   test("a failing source makes its checks unknown instead of throwing", async () => {
