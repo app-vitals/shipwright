@@ -127,7 +127,7 @@ export const READINESS_CATALOGUE: readonly ReadinessCheck[] = [
   check(
     2,
     "pre-commit-configured",
-    "Pre-commit hooks configured",
+    "Pre-commit hooks meet the standard",
     "entropy-patrol",
   ),
   check(

@@ -59,6 +59,10 @@ const GENERATED = /(\.d\.ts|\.min\.js|\.pb\.go|_pb2\.py|\.generated\.\w+)$|(^|\/
 
 // ---------- helpers ----------
 
+/** Secret-scanner names, shared by the CI secret-scanning and pre-commit detectors. */
+const SECRET_SCANNER =
+  /\b(gitleaks|trufflehog|detect-secrets|git-secrets|ggshield|secret[-_ ]?scan(ning)?|secretlint)\b/i;
+
 /** Sorted, de-duplicated, normalised file list with vendored/build dirs removed. */
 function files(r: ReadinessReader): string[] {
   const out = new Set<string>();
@@ -279,14 +283,80 @@ export const detectFormatterConfigured: Detector = (r) =>
     java: (rd, fs) => yn(/spotless|google-java-format|ktfmt|ktlint/.test(buildFiles(rd, fs))),
   });
 
-export const detectPreCommitConfigured: Detector = (r) => {
+/** Hook files per accepted form: Lefthook, pre-commit framework, husky/hooks directories. */
+const HOOK_CONFIG_FILE =
+  /^(\.pre-commit-config\.ya?ml|\.?lefthook(-local)?\.ya?ml|\.huskyrc(\.[a-z]+)?)$/;
+const HOOK_DIR_FILE = /^(\.husky|\.githooks|\.git-hooks)\/(?!_\/)[^/]+$/;
+const HOOK_PKG_KEYS = [
+  "lint-staged",
+  "simple-git-hooks",
+  "husky",
+  "lefthook",
+] as const;
+
+const HOOK_LINT_FORMAT =
+  /\b(lint|eslint|oxlint|biome|prettier|dprint|golangci-lint|gofmt|goimports|clippy|rustfmt|cargo\s+fmt|ruff|flake8|pylint|black|isort|autopep8|yapf|rubocop|checkstyle|detekt|spotless|ktlint|ktfmt|google-java-format|(?:npm|yarn|pnpm|bun)\s+(?:run\s+)?(?:fmt|format)|fmt|format)\b/i;
+
+const dropComments = (t: string): string => t.replace(/^[ \t]*#.*$/gm, "");
+
+/** The hook-defining parts of package.json: only the staged-files runner / hook keys, not scripts. */
+function hookPkgText(r: ReadinessReader, fs: readonly string[]): string {
+  const parts: string[] = [];
+  for (const f of fs.filter((x) => base(x) === "package.json")) {
+    try {
+      const pkg = JSON.parse(r.read(f) ?? "") as Record<string, unknown>;
+      for (const k of HOOK_PKG_KEYS)
+        if (pkg[k] !== undefined) parts.push(JSON.stringify(pkg[k]));
+    } catch {
+      // unparseable manifest: no hook configuration to read
+    }
+  }
+  return parts.join("\n");
+}
+
+export interface PreCommitAssessment {
+  result: CheckResult;
+  /** What the hooks fail to run; empty on pass. A repo with no hook config reports both. */
+  missing: ("a lint or format command" | "a secret scan")[];
+  configured: boolean;
+}
+
+/**
+ * Content-aware pre-commit check: the hook configuration (Lefthook, pre-commit
+ * framework, hooks-directory scripts, or a package-manifest staged-files runner)
+ * must run a lint or format command AND a secret scanner.
+ */
+export function assessPreCommit(r: ReadinessReader): PreCommitAssessment {
   const fs = files(r);
-  return yn(
-    hasBase(fs, /^(\.pre-commit-config\.ya?ml|\.?lefthook\.ya?ml|\.huskyrc(\.[a-z]+)?)$/) ||
-      hasPath(fs, /^\.husky\//) ||
-      /"(simple-git-hooks|lint-staged|husky|lefthook)"/.test(pkgJson(r, fs)),
+  const hookFiles = fs.filter(
+    (f) => HOOK_CONFIG_FILE.test(base(f)) || HOOK_DIR_FILE.test(f),
   );
-};
+  const pkgText = hookPkgText(r, fs);
+  const configured = hookFiles.length > 0 || pkgText !== "";
+  // `lint-staged` is a runner, not a linter; its own config is read from the manifest.
+  const content = `${dropComments(text(r, hookFiles))}\n${pkgText}`.replace(
+    /lint-staged/gi,
+    "",
+  );
+  const missing: PreCommitAssessment["missing"] = [];
+  if (!HOOK_LINT_FORMAT.test(content)) missing.push("a lint or format command");
+  if (!SECRET_SCANNER.test(content)) missing.push("a secret scan");
+  return {
+    result: yn(configured && missing.length === 0),
+    missing,
+    configured,
+  };
+}
+
+export const detectPreCommitConfigured: Detector = (r) =>
+  assessPreCommit(r).result;
+
+/** Reason text for a failing pre-commit check, naming what the hooks are missing. */
+export function preCommitFailReason(r: ReadinessReader): string {
+  const a = assessPreCommit(r);
+  if (!a.configured) return "no pre-commit hook configuration found";
+  return `pre-commit hooks do not run ${a.missing.join(" or ")}`;
+}
 
 export const detectToolVersionsPinned: Detector = (r) => {
   const fs = files(r);
@@ -337,11 +407,7 @@ export const detectSmokeE2eLayerExists: Detector = (r) =>
   );
 
 export const detectSecretScanningCi: Detector = (r) =>
-  yn(
-    /\b(gitleaks|trufflehog|detect-secrets|git-secrets|ggshield|secret[-_ ]?scan(ning)?|secretlint)\b/i.test(
-      ciText(r),
-    ),
-  );
+  yn(SECRET_SCANNER.test(ciText(r)));
 
 const DEP_SCAN_CI =
   /\b(npm audit|yarn audit|pnpm audit|bun audit|cargo audit|cargo deny|govulncheck|pip-audit|bundler-audit|osv-scanner|snyk|dependency-review-action|trivy|grype)\b/i;
@@ -551,8 +617,8 @@ const REASONS: Readonly<Record<string, Readonly<Record<Verdict, string>>>> = {
     "n/a": "no toolchain with a formatter was detected",
   },
   "pre-commit-configured": {
-    pass: "pre-commit hook configuration found",
-    fail: "no pre-commit hook configuration found",
+    pass: "pre-commit hooks run a lint or format command and a secret scan",
+    fail: "pre-commit hooks do not run a lint or format command and a secret scan",
     "n/a": "pre-commit check does not apply",
   },
   "tool-versions-pinned": {
@@ -638,8 +704,13 @@ export function runDetectorsWithReasons(
 ): Record<string, DetectorOutcome> {
   return Object.fromEntries(
     Object.entries(runDetectors(reader)).map(([id, result]) => {
-      const verdict: Verdict = result === "pass" || result === "n/a" ? result : "fail";
-      return [id, { result, reason: REASONS[id]?.[verdict] ?? `${id}: ${result}` }];
+      const verdict: Verdict =
+        result === "pass" || result === "n/a" ? result : "fail";
+      const reason =
+        id === "pre-commit-configured" && verdict === "fail"
+          ? preCommitFailReason(reader)
+          : (REASONS[id]?.[verdict] ?? `${id}: ${result}`);
+      return [id, { result, reason }];
     }),
   );
 }
