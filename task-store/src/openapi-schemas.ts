@@ -2122,8 +2122,17 @@ export const CoverageSnapshotLatestResponseSchema = z
 
 // ─── Readiness Snapshot (RDY-1.2) ──────────────────────────────────────────────
 
-/** Per-check result: `n/a` counts as a pass when computing the level. */
-export const READINESS_CHECK_RESULTS = ["pass", "fail", "n/a"] as const;
+/**
+ * Per-check result: `n/a` counts as a pass when computing the level; `unknown`
+ * means the check's source could not be read and resolves via the 7-day rule
+ * in plugins/shipwright/scripts/readiness-unknown.ts.
+ */
+export const READINESS_CHECK_RESULTS = [
+  "pass",
+  "fail",
+  "n/a",
+  "unknown",
+] as const;
 
 /** One scored check inside a readiness snapshot. */
 export const ReadinessCheckResultSchema = z
@@ -2132,6 +2141,21 @@ export const ReadinessCheckResultSchema = z
     level: z.number().int().min(1).max(5).openapi({ example: 1 }),
     result: z.enum(READINESS_CHECK_RESULTS).openapi({ example: "pass" }),
     owner: z.string().min(1).openapi({ example: "docs-freshness" }),
+    reason: z.string().optional().openapi({
+      example: "README found at the repo root",
+      description:
+        "Short explanation of the result. Always sent by the scorer; optional so older snapshots still parse.",
+    }),
+    lastResult: z.enum(["pass", "fail", "n/a"]).optional().openapi({
+      example: "pass",
+      description:
+        "Only on `unknown`: the last known result, taken from the repo's previous snapshot. Absent when there was none.",
+    }),
+    unknownSince: z.string().datetime().optional().openapi({
+      example: "2026-11-27T00:00:00.000Z",
+      description:
+        "Only on `unknown`: when the check first became unknown. Unknown for more than 7 days (or with no `lastResult`) counts as failing.",
+    }),
   })
   .openapi("ReadinessCheckResult");
 
@@ -2190,7 +2214,7 @@ export const CreateReadinessSnapshotBodySchema = z
     }),
     checks: z.array(ReadinessCheckResultSchema).openapi({
       description:
-        "Per-check results. Each entry needs `id`, integer `level` 1-5, `result` (`pass` | `fail` | `n/a`) and `owner`; a malformed entry is 400.",
+        "Per-check results. Each entry needs `id`, integer `level` 1-5, `result` (`pass` | `fail` | `n/a` | `unknown`) and `owner`, plus optional `reason`, `lastResult` and `unknownSince`; a malformed entry is 400.",
     }),
     catalogueVersion: z.string().openapi({ example: "1" }),
     measuredAt: z.string().optional().openapi({

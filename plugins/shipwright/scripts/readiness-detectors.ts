@@ -479,6 +479,139 @@ export const DETECTORS: Readonly<Record<string, Detector>> = {
   "staged-canary-deploy": detectStagedCanaryDeploy,
 };
 
+type Verdict = "pass" | "fail" | "n/a";
+
+/** Short human reason per check id and verdict (every check has all three). */
+const REASONS: Readonly<Record<string, Readonly<Record<Verdict, string>>>> = {
+  "readme-present": {
+    pass: "README found at the repo root",
+    fail: "no README at the repo root",
+    "n/a": "README check does not apply",
+  },
+  "linter-configured": {
+    pass: "linter configuration found for the detected toolchain",
+    fail: "no linter configuration found for the detected toolchain",
+    "n/a": "no toolchain with a linter was detected",
+  },
+  "type-checker-configured": {
+    pass: "type checker configuration found",
+    fail: "TypeScript or typed Python in use but no type checker configuration found",
+    "n/a": "the detected toolchain has no separate type checker to configure",
+  },
+  "unit-tests-exist": {
+    pass: "test files found",
+    fail: "no test files found",
+    "n/a": "unit-test check does not apply",
+  },
+  "agent-instructions-present": {
+    pass: "AGENTS.md or CLAUDE.md found at the repo root",
+    fail: "no AGENTS.md or CLAUDE.md at the repo root",
+    "n/a": "agent-instructions check does not apply",
+  },
+  "build-test-documented": {
+    pass: "build and test commands documented in the docs",
+    fail: "build and test commands not both documented in README, CLAUDE.md, AGENTS.md or docs/",
+    "n/a": "build/test documentation check does not apply",
+  },
+  "dependencies-pinned": {
+    pass: "a lockfile or exact pins found",
+    fail: "no lockfile or exact dependency pins found",
+    "n/a": "the detected toolchain has no lockfile convention",
+  },
+  "formatter-configured": {
+    pass: "formatter configuration found for the detected toolchain",
+    fail: "no formatter configuration found for the detected toolchain",
+    "n/a": "no toolchain with a formatter was detected",
+  },
+  "pre-commit-configured": {
+    pass: "pre-commit hook configuration found",
+    fail: "no pre-commit hook configuration found",
+    "n/a": "pre-commit check does not apply",
+  },
+  "tool-versions-pinned": {
+    pass: "tool-version file, container or devcontainer found",
+    fail: "no tool-version file, container or devcontainer found",
+    "n/a": "tool-version check does not apply",
+  },
+  "codeowners-present": {
+    pass: "CODEOWNERS file found",
+    fail: "no CODEOWNERS file found",
+    "n/a": "CODEOWNERS check does not apply",
+  },
+  "ci-runs-lint-typecheck": {
+    pass: "CI runs lint and type check",
+    fail: "CI does not run both lint and type check",
+    "n/a": "no recognised toolchain, so the lint/type-check CI check does not apply",
+  },
+  "ci-runs-tests": {
+    pass: "CI runs tests",
+    fail: "no test command found in CI configuration",
+    "n/a": "CI test check does not apply",
+  },
+  "smoke-e2e-layer-exists": {
+    pass: "smoke or end-to-end tests found",
+    fail: "no smoke or end-to-end tests found",
+    "n/a": "smoke/e2e check does not apply",
+  },
+  "secret-scanning-ci": {
+    pass: "secret scanning found in CI",
+    fail: "no secret scanning found in CI",
+    "n/a": "secret-scanning check does not apply",
+  },
+  "dependency-automation": {
+    pass: "dependency update or scan automation found",
+    fail: "no dependency update or scan automation found",
+    "n/a": "dependency-automation check does not apply",
+  },
+  "structured-logging": {
+    pass: "structured logging library found",
+    fail: "no structured logging library found in dependency manifests",
+    "n/a": "no recognised toolchain, so the logging check does not apply",
+  },
+  "error-tracking-configured": {
+    pass: "error tracking SDK or config found",
+    fail: "no error tracking SDK or config found",
+    "n/a": "no recognised toolchain, so the error-tracking check does not apply",
+  },
+  "preview-environment": {
+    pass: "preview stack entry point found and a CI workflow brings it up and runs tests",
+    fail: "no preview stack entry point, or no CI workflow that brings it up and runs tests against it",
+    "n/a": "preview-environment check does not apply",
+  },
+  "large-files-within-limit": {
+    pass: "source files over 500 lines are at most 5% of source files",
+    fail: "more than 5% of source files exceed 500 lines",
+    "n/a": "no source files to measure",
+  },
+  "tracing-metrics-instrumented": {
+    pass: "tracing or metrics library found",
+    fail: "no tracing or metrics library found",
+    "n/a": "no recognised toolchain, so the tracing/metrics check does not apply",
+  },
+  "staged-canary-deploy": {
+    pass: "staged or canary deploy configuration found",
+    fail: "no staged or canary deploy configuration found",
+    "n/a": "staged-deploy check does not apply",
+  },
+};
+
+export interface DetectorOutcome {
+  result: CheckResult;
+  reason: string;
+}
+
+/** Same detectors as `runDetectors`, each with a short reason. Never `unknown`. */
+export function runDetectorsWithReasons(
+  reader: ReadinessReader,
+): Record<string, DetectorOutcome> {
+  return Object.fromEntries(
+    Object.entries(runDetectors(reader)).map(([id, result]) => {
+      const verdict: Verdict = result === "pass" || result === "n/a" ? result : "fail";
+      return [id, { result, reason: REASONS[id]?.[verdict] ?? `${id}: ${result}` }];
+    }),
+  );
+}
+
 /** Run every detector against one reader (memoised so each file is read once). */
 export function runDetectors(reader: ReadinessReader): Record<string, CheckResult> {
   const list = reader.listFiles();

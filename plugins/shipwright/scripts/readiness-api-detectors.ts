@@ -6,8 +6,9 @@
  * patrol-finding history. No LLM calls, no ambient I/O: every source is an
  * injected client and time comes from an injected Clock.
  *
- * A missing run or an unreachable source yields `fail` with a reason — never
- * a throw (a missing result is not evidence of a pass).
+ * A missing run yields `fail` with a reason; an unreachable source yields
+ * `unknown` with a reason (never `fail`, never a throw) — the scorer resolves
+ * `unknown` against the previous snapshot (readiness-unknown.ts).
  *
  * Exports: detectorCheckIds, DETECTORS, runApiDetectors, and one function per
  * check (detectDefaultBranchProtected, detectDocsFresh, ...), plus the client
@@ -150,9 +151,15 @@ const fail = (id: string, reason: string): DetectorResult => ({
   reason,
 });
 
+const unknown = (id: string, reason: string): DetectorResult => ({
+  id,
+  result: "unknown",
+  reason,
+});
+
 const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
-/** Runs a detector body, converting any throw into a `fail` result. */
+/** Runs a detector body, converting any throw into an `unknown` result. */
 async function guarded(
   id: string,
   body: () => Promise<DetectorResult>,
@@ -160,7 +167,7 @@ async function guarded(
   try {
     return await body();
   } catch (e) {
-    return fail(id, `source unreachable: ${msg(e)}`);
+    return unknown(id, `source unreachable: ${msg(e)}`);
   }
 }
 

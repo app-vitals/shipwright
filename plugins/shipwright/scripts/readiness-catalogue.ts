@@ -36,7 +36,8 @@ export const READINESS_OWNERS = [
 
 export type ReadinessOwner = (typeof READINESS_OWNERS)[number];
 
-export type CheckResult = "pass" | "fail" | "n/a";
+/** `unknown` = the check's source could not be read (see readiness-unknown.ts). */
+export type CheckResult = "pass" | "fail" | "n/a" | "unknown";
 
 export interface ReadinessCheck {
   level: ReadinessLevel;

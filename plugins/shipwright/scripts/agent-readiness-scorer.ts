@@ -10,7 +10,10 @@
  *
  * No model judgment, no clock reads (injected), no repo writes, no tasks: the
  * only side effects are the two task-store POSTs. Detection failures never
- * throw; a source that cannot be reached fails its checks (see the detectors).
+ * throw; a source that cannot be reached makes its checks `unknown` (never
+ * `fail`). An unknown check keeps its last result from the repo's previous
+ * snapshot and counts as failing after 7 days or with no previous result
+ * (readiness-unknown.ts).
  *
  * CLI:
  *   agent-readiness-scorer.ts --repo org/repo --root DIR [--commit SHA]
@@ -48,7 +51,11 @@ import {
   READINESS_CATALOGUE_VERSION,
   type ReadinessLevel,
 } from "./readiness-catalogue.ts";
-import { type ReadinessReader, runDetectors } from "./readiness-detectors.ts";
+import {
+  type ReadinessReader,
+  runDetectorsWithReasons,
+} from "./readiness-detectors.ts";
+import { effectiveResult, isKnown } from "./readiness-unknown.ts";
 
 export const CRON_ID = "agent-readiness";
 
@@ -57,6 +64,20 @@ export interface ScoredCheck {
   level: ReadinessLevel;
   result: CheckResult;
   owner: string;
+  /** Short, non-empty explanation of the result. */
+  reason: string;
+  /** Set on `unknown`: the last known result from the previous snapshot. */
+  lastResult?: "pass" | "fail" | "n/a";
+  /** Set on `unknown`: ISO time the check first became unknown. */
+  unknownSince?: string;
+}
+
+/** A check entry as stored in the repo's previous snapshot. */
+export interface PreviousCheck {
+  id: string;
+  result: string;
+  lastResult?: string | null;
+  unknownSince?: string | null;
 }
 
 export interface Score {
@@ -97,30 +118,79 @@ export function dirReader(root: string): ReadinessReader {
 
 // ─── Scoring ──────────────────────────────────────────────────────────────────
 
-/** Run every detector and assemble one result per catalogue check. */
+/**
+ * Run every detector and assemble one result per catalogue check. `previous`
+ * is the repo's previous snapshot's checks; an `unknown` check takes its last
+ * known result from it. Level and counts use each check's effective result.
+ */
 export async function scoreRepo(
   repo: string,
   reader: ReadinessReader,
   deps: DetectorDeps,
+  previous: readonly PreviousCheck[] = [],
 ): Promise<Score> {
-  const results: Record<string, CheckResult> = { ...runDetectors(reader) };
-  for (const r of await runApiDetectors(repo, deps)) results[r.id] = r.result;
+  const now = deps.clock.now();
+  const outcomes: Record<string, { result: CheckResult; reason: string }> = {
+    ...runDetectorsWithReasons(reader),
+  };
+  for (const r of await runApiDetectors(repo, deps)) {
+    outcomes[r.id] = { result: r.result, reason: r.reason };
+  }
+  const prevById = new Map(previous.map((p) => [p.id, p]));
 
-  const checks: ScoredCheck[] = READINESS_CATALOGUE.map((c) => ({
-    id: c.id,
-    level: c.level,
+  const checks: ScoredCheck[] = READINESS_CATALOGUE.map((c) => {
     // A check with no detector is not evidence of a pass.
-    result: results[c.id] ?? "fail",
-    owner: c.owner,
+    const o = outcomes[c.id] ?? {
+      result: "fail" as const,
+      reason: "no detector for this check",
+    };
+    const base: ScoredCheck = {
+      id: c.id,
+      level: c.level,
+      result: o.result,
+      owner: c.owner,
+      reason: o.reason,
+    };
+    if (o.result !== "unknown") return base;
+    const prev = prevById.get(c.id);
+    const wasUnknown = prev?.result === "unknown";
+    const lastResult = wasUnknown ? prev?.lastResult : prev?.result;
+    return {
+      ...base,
+      ...(isKnown(lastResult) ? { lastResult } : {}),
+      unknownSince: (wasUnknown && prev?.unknownSince) || now.toISOString(),
+    };
+  });
+  const effective = checks.map((c) => ({
+    id: c.id,
+    r: effectiveResult(c, now),
   }));
   return {
-    level: computeLevel(
-      Object.fromEntries(checks.map((c) => [c.id, c.result])),
-    ),
-    passing: checks.filter((c) => c.result === "pass").length,
-    failing: checks.filter((c) => c.result === "fail").length,
+    level: computeLevel(Object.fromEntries(effective.map((e) => [e.id, e.r]))),
+    passing: effective.filter((e) => e.r === "pass").length,
+    failing: effective.filter((e) => e.r === "fail").length,
     checks,
   };
+}
+
+/** The repo's previous snapshot's checks; none when absent or unreachable. */
+async function fetchPreviousChecks(
+  deps: RecorderDeps,
+  repo: string,
+): Promise<PreviousCheck[]> {
+  try {
+    const res = await deps.fetchFn(
+      `${deps.baseUrl}/readiness-snapshots/latest?repo=${encodeURIComponent(repo)}`,
+      { headers: { Authorization: `Bearer ${deps.token}` } },
+    );
+    if (!res.ok) return [];
+    const body = (await res.json()) as {
+      snapshots?: { checks?: PreviousCheck[] }[];
+    };
+    return body.snapshots?.[0]?.checks ?? [];
+  } catch {
+    return [];
+  }
 }
 
 // ─── Run + record ─────────────────────────────────────────────────────────────
@@ -149,7 +219,12 @@ export async function runScorer(opts: RunScorerOptions): Promise<Score> {
       scheduledFor: opts.scheduledFor,
     },
     async () => {
-      score = await scoreRepo(opts.repo, opts.reader, opts.detectorDeps);
+      score = await scoreRepo(
+        opts.repo,
+        opts.reader,
+        opts.detectorDeps,
+        await fetchPreviousChecks(deps, opts.repo),
+      );
       const res = await deps.fetchFn(`${deps.baseUrl}/readiness-snapshots`, {
         method: "POST",
         headers: {

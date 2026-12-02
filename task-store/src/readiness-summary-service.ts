@@ -14,11 +14,15 @@
  *   - trend = 12 trailing 7-day buckets ending at "now" (oldest first). Each
  *     bucket takes every repo's latest snapshot measured inside it; repos with
  *     no snapshot in the bucket are not counted that week.
+ *   - A failing check is one whose effective result is fail: an `unknown`
+ *     check counts as failing after 7 days or with no last result (the shared
+ *     rule in plugins/shipwright/scripts/readiness-unknown.ts, also used by the scorer).
  *   - ownerRunning (per failing check) = the owner is "operator", or the owner
  *     id is an enabled system cron in the snapshot's account whose repo scope
  *     is "all" or includes the repo.
  */
 
+import { effectiveResult } from "../../plugins/shipwright/scripts/readiness-unknown.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import type { PrismaClient, SystemCronDefinition } from "./index.ts";
 import {
@@ -147,12 +151,14 @@ export class ReadinessSummaryService implements ReadinessSummaryServiceLike {
         level: number;
         result: string;
         owner: string;
+        lastResult?: string | null;
+        unknownSince?: string | null;
       }[];
       return {
         repo: s.repo,
         level: s.level,
         failingChecks: checks
-          .filter((c) => c.result === "fail")
+          .filter((c) => effectiveResult(c, now) === "fail")
           .map((c) => ({
             id: c.id,
             level: c.level,

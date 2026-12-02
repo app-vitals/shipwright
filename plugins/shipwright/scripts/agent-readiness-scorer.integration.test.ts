@@ -166,7 +166,7 @@ describe("scoreRepo", () => {
     const score = await scoreRepo(REPO, dirReader(root), detectorDeps(fetchFn));
     expect(score.checks).toHaveLength(READINESS_CATALOGUE.length);
     const byId = Object.fromEntries(score.checks.map((c) => [c.id, c]));
-    expect(byId["readme-present"]).toEqual({
+    expect(byId["readme-present"]).toMatchObject({
       id: "readme-present",
       level: 1,
       result: "pass",
@@ -193,7 +193,7 @@ describe("scoreRepo", () => {
     );
   });
 
-  test("a failing source fails its checks instead of throwing", async () => {
+  test("a failing source makes its checks unknown instead of throwing", async () => {
     const { fetchFn } = recorded();
     const deps = detectorDeps(fetchFn);
     deps.github.getDefaultBranch = async () => {
@@ -202,7 +202,7 @@ describe("scoreRepo", () => {
     const score = await scoreRepo(REPO, dirReader(root), deps);
     expect(
       score.checks.find((c) => c.id === "default-branch-protected")?.result,
-    ).toBe("fail");
+    ).toBe("unknown");
   });
 });
 
@@ -247,7 +247,7 @@ describe("runScorer", () => {
       failing: score.failing,
       catalogueVersion: String(READINESS_CATALOGUE_VERSION),
     });
-    expect((snap?.checks as unknown[] | undefined)?.length).toBe(
+    expect(((snap?.checks ?? []) as unknown[] | undefined)?.length).toBe(
       READINESS_CATALOGUE.length,
     );
 
@@ -287,5 +287,152 @@ describe("runScorer", () => {
     ).rejects.toThrow(/readiness-snapshots/);
     const run = rec.calls.find((c) => c.path === "/cron-runs");
     expect(run?.body?.outcome).toBe("failed");
+  });
+});
+
+describe("check reasons and unknown results", () => {
+  const recorderFor = (fetchFn: typeof fetch): RecorderDeps => ({
+    fetchFn,
+    clock,
+    baseUrl: "http://store",
+    token: "t",
+    readFile: () => null,
+    deleteFile: () => {},
+    log: () => {},
+  });
+  const GH_CHECK = "default-branch-protected";
+  const throwingGithub = (deps: DetectorDeps, clk = clock): DetectorDeps => ({
+    ...deps,
+    clock: clk,
+    github: {
+      ...deps.github,
+      getDefaultBranch: async () => {
+        throw new Error("ECONNREFUSED");
+      },
+    },
+  });
+  /** Store double that also serves the repo's previous snapshot. */
+  function withPrevious(
+    previous: Record<string, unknown>[] | null,
+  ): ReturnType<typeof recorded> {
+    const rec = recorded();
+    const inner = rec.fetchFn;
+    const fetchFn = (async (
+      url: string | URL | Request,
+      init?: RequestInit,
+    ) => {
+      const u = new URL(String(url));
+      if (u.pathname === "/readiness-snapshots/latest") {
+        return new Response(
+          JSON.stringify({
+            snapshots: previous
+              ? [{ repo: REPO, commitSha: "prev", checks: previous }]
+              : [],
+          }),
+          { status: 200 },
+        );
+      }
+      return inner(url, init);
+    }) as unknown as typeof fetch;
+    return { calls: rec.calls, fetchFn };
+  }
+  const prevCheck = (over: Record<string, unknown>) => ({
+    id: GH_CHECK,
+    level: 2,
+    owner: "security-patrol",
+    reason: "earlier",
+    ...over,
+  });
+  const run = async (
+    rec: ReturnType<typeof recorded>,
+    clk: { now: () => Date },
+  ) => {
+    const detectors = throwingGithub(detectorDeps(rec.fetchFn), clk);
+    const score = await runScorer({
+      repo: REPO,
+      commitSha: SHA,
+      reader: dirReader(root),
+      detectorDeps: detectors,
+      recorderDeps: { ...recorderFor(rec.fetchFn), clock: clk },
+    });
+    const snap = rec.calls.find(
+      (c) => c.path === "/readiness-snapshots" && c.method === "POST",
+    )?.body;
+    return { score, snap };
+  };
+
+  test("a posted snapshot has a non-empty reason on every check", async () => {
+    const rec = withPrevious(null);
+    const { snap } = await run(rec, clock);
+    const checks = snap?.checks as { id: string; reason?: string }[];
+    expect(checks).toHaveLength(READINESS_CATALOGUE.length);
+    for (const c of checks) expect(c.reason?.trim().length).toBeGreaterThan(0);
+  });
+
+  test("a throwing GitHub client makes its check unknown, keeping the previous result", async () => {
+    const rec = withPrevious([prevCheck({ result: "pass" })]);
+    const { score, snap } = await run(rec, clock);
+    const c = ((snap?.checks ?? []) as Record<string, unknown>[]).find(
+      (x) => x.id === GH_CHECK,
+    );
+    expect(c).toMatchObject({
+      result: "unknown",
+      lastResult: "pass",
+      unknownSince: NOW,
+    });
+    expect(String(c?.reason)).toContain("ECONNREFUSED");
+    // Held at its previous pass: not failing, still passing.
+    expect(score.checks.find((x) => x.id === GH_CHECK)?.result).toBe("unknown");
+    const noPrevious = await run(withPrevious(null), clock);
+    expect(score.failing).toBe(noPrevious.score.failing - 1);
+    expect(score.passing).toBe(noPrevious.score.passing + 1);
+  });
+
+  test("an unknown carried from the previous snapshot keeps its unknownSince and last result", async () => {
+    const since = "2026-11-25T00:00:00.000Z";
+    const rec = withPrevious([
+      prevCheck({ result: "unknown", lastResult: "pass", unknownSince: since }),
+    ]);
+    const { snap } = await run(rec, clock);
+    const c = ((snap?.checks ?? []) as Record<string, unknown>[]).find(
+      (x) => x.id === GH_CHECK,
+    );
+    expect(c).toMatchObject({ lastResult: "pass", unknownSince: since });
+  });
+
+  test("counts as failing in a run more than 7 days after unknownSince", async () => {
+    const since = "2026-11-25T00:00:00.000Z";
+    const rec = withPrevious([
+      prevCheck({ result: "unknown", lastResult: "pass", unknownSince: since }),
+    ]);
+    const within = await run(rec, {
+      now: () => new Date("2026-12-02T00:00:00.000Z"),
+    });
+    const after = await run(
+      withPrevious([
+        prevCheck({
+          result: "unknown",
+          lastResult: "pass",
+          unknownSince: since,
+        }),
+      ]),
+      { now: () => new Date("2026-12-02T00:00:01.000Z") },
+    );
+    expect(after.score.failing).toBe(within.score.failing + 1);
+    expect(after.score.passing).toBe(within.score.passing - 1);
+  });
+
+  test("counts as failing immediately when there is no previous result", async () => {
+    const withNone = await run(withPrevious(null), clock);
+    const heldPass = await run(
+      withPrevious([prevCheck({ result: "pass" })]),
+      clock,
+    );
+    expect(withNone.score.failing).toBe(heldPass.score.failing + 1);
+    const c = ((withNone.snap?.checks ?? []) as Record<string, unknown>[]).find(
+      (x) => x.id === GH_CHECK,
+    );
+    expect(c?.result).toBe("unknown");
+    expect(c?.lastResult).toBeUndefined();
   });
 });

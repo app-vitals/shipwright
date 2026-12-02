@@ -272,17 +272,17 @@ describe("owner-crons-running", () => {
 });
 
 describe("unreachable sources", () => {
-  test("every detector fails with a reason instead of throwing", async () => {
+  test("every detector is unknown with a reason instead of throwing", async () => {
     const results = await runApiDetectors(
       REPO,
       depsFor(baseData(), at(NOW), true),
     );
     expect(results.length).toBe(7);
     for (const r of results.filter((x) => x.id !== "owner-crons-running")) {
-      expect(r.result).toBe("fail");
+      expect(r.result).toBe("unknown");
       expect(r.reason).toContain("unreachable");
     }
     const byId = Object.fromEntries(results.map((r) => [r.id, r]));
-    expect(byId["docs-fresh"]?.result).toBe("fail");
+    expect(byId["docs-fresh"]?.result).toBe("unknown");
   });
 });
