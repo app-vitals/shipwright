@@ -413,6 +413,7 @@ describe("check reasons and unknown results", () => {
       detectorDeps: detectors,
       recorderDeps: { ...recorderFor(rec.fetchFn), clock: clk },
     });
+    if (!score) throw new Error("expected a score");
     const snap = rec.calls.find(
       (c) => c.path === "/readiness-snapshots" && c.method === "POST",
     )?.body;
