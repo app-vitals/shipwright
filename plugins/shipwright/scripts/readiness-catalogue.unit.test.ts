@@ -4,10 +4,14 @@
 import { describe, expect, test } from "bun:test";
 import {
   type CheckResult,
+  CRON_JOINS_AT,
+  computeCronLevels,
   computeLevel,
   READINESS_CATALOGUE,
+  READINESS_CATALOGUE_VERSION,
   READINESS_OWNERS,
   type ReadinessCheck,
+  type ReadinessLevel,
 } from "./readiness-catalogue.ts";
 
 const allPass = (): Record<string, CheckResult> =>
@@ -20,12 +24,56 @@ const firstAt = (level: number): ReadinessCheck => {
 };
 
 describe("READINESS_CATALOGUE shape", () => {
-  test("has the 29 Feature 1 checks, with per-level counts 4/8/10/5/2", () => {
-    expect(READINESS_CATALOGUE).toHaveLength(29);
+  test("is catalogue version 2", () => {
+    expect(READINESS_CATALOGUE_VERSION).toBe(2);
+  });
+
+  test("has 42 checks, with per-level counts 5/9/12/8/8", () => {
+    expect(READINESS_CATALOGUE).toHaveLength(42);
     const counts = [1, 2, 3, 4, 5].map(
       (n) => READINESS_CATALOGUE.filter((c) => c.level === n).length,
     );
-    expect(counts).toEqual([4, 8, 10, 5, 2]);
+    expect(counts).toEqual([5, 9, 12, 8, 8]);
+  });
+
+  test("each cron joins the ladder at its published level", () => {
+    expect({ ...CRON_JOINS_AT }).toEqual({
+      "docs-freshness": 1,
+      "test-readiness": 1,
+      "entropy-patrol": 1,
+      "security-patrol": 2,
+      environments: 2,
+      "error-patrol": 3,
+      "duplication-patrol": 5,
+    });
+  });
+
+  test("no check sits below its owner's joins-at level", () => {
+    for (const c of READINESS_CATALOGUE) {
+      expect(c.level).toBeGreaterThanOrEqual(CRON_JOINS_AT[c.owner]);
+    }
+  });
+
+  test("no owner is operator and owner-crons-running is gone", () => {
+    expect(READINESS_OWNERS as readonly string[]).not.toContain("operator");
+    expect(READINESS_OWNERS as readonly string[]).toContain("error-patrol");
+    expect(READINESS_CATALOGUE.map((c) => c.id)).not.toContain(
+      "owner-crons-running",
+    );
+    expect(
+      READINESS_CATALOGUE.some((c) => (c.owner as string) === "operator"),
+    ).toBe(false);
+  });
+
+  test("every cron has exactly one self-maintaining check at level 5", () => {
+    for (const cron of READINESS_OWNERS) {
+      const hits = READINESS_CATALOGUE.filter(
+        (c) => c.id === `${cron}-self-maintaining`,
+      );
+      expect(hits).toHaveLength(1);
+      expect(hits[0]?.level).toBe(5);
+      expect(hits[0]?.owner).toBe(cron);
+    }
   });
 
   test("every check has a level 1-5, non-empty id/title and one allowed owner", () => {
@@ -39,8 +87,12 @@ describe("READINESS_CATALOGUE shape", () => {
   });
 
   test("ids and titles are unique", () => {
-    expect(new Set(READINESS_CATALOGUE.map((c) => c.id)).size).toBe(READINESS_CATALOGUE.length);
-    expect(new Set(READINESS_CATALOGUE.map((c) => c.title)).size).toBe(READINESS_CATALOGUE.length);
+    expect(new Set(READINESS_CATALOGUE.map((c) => c.id)).size).toBe(
+      READINESS_CATALOGUE.length,
+    );
+    expect(new Set(READINESS_CATALOGUE.map((c) => c.title)).size).toBe(
+      READINESS_CATALOGUE.length,
+    );
   });
 
   test("is ordered by level", () => {
@@ -60,12 +112,20 @@ describe("computeLevel", () => {
 
   test("a failure at level N+1 caps the level at N", () => {
     for (const n of [1, 2, 3, 4] as const) {
-      expect(computeLevel({ ...allPass(), [firstAt(n + 1).id]: "fail" })).toBe(n);
+      expect(computeLevel({ ...allPass(), [firstAt(n + 1).id]: "fail" })).toBe(
+        n,
+      );
     }
   });
 
   test("a failing lower level wins over passing higher levels", () => {
     expect(computeLevel({ ...allPass(), [firstAt(2).id]: "fail" })).toBe(1);
+  });
+
+  test("disabled counts as pass", () => {
+    const r = allPass();
+    for (const c of READINESS_CATALOGUE) if (c.level <= 3) r[c.id] = "disabled";
+    expect(computeLevel(r)).toBe(5);
   });
 
   test("n/a counts as pass", () => {
@@ -81,4 +141,90 @@ describe("computeLevel", () => {
     expect(computeLevel(r)).toBe(2);
     expect(computeLevel({})).toBe(0);
   });
+});
+
+describe("computeCronLevels", () => {
+  const owned = (cron: string, level?: number) =>
+    READINESS_CATALOGUE.filter(
+      (c) => c.owner === cron && (level === undefined || c.level === level),
+    );
+
+  test("all pass → every cron at 5", () => {
+    for (const lvl of Object.values(computeCronLevels(allPass())))
+      expect(lvl).toBe(5);
+  });
+
+  test("a failing check caps only its own cron", () => {
+    const failing = owned("entropy-patrol", 3)[0] as ReadinessCheck;
+    const levels = computeCronLevels({ ...allPass(), [failing.id]: "fail" });
+    expect(levels["entropy-patrol"]).toBe(2);
+    expect(levels["test-readiness"]).toBe(5);
+  });
+
+  test("missing results fail; n/a and disabled pass", () => {
+    const r = allPass();
+    const c3 = owned("test-readiness", 3)[0] as ReadinessCheck;
+    delete r[c3.id];
+    expect(computeCronLevels(r)["test-readiness"]).toBe(2);
+    r[c3.id] = "n/a";
+    expect(computeCronLevels(r)["test-readiness"]).toBe(5);
+    r[c3.id] = "disabled";
+    expect(computeCronLevels(r)["test-readiness"]).toBe(5);
+  });
+
+  test("not-yet cells pass automatically", () => {
+    // Nothing for the late-joining crons passes below their joins-at level, yet
+    // they are not held at 0 by cells that do not exist.
+    const r = allPass();
+    for (const c of READINESS_CATALOGUE)
+      if (c.owner === "duplication-patrol") r[c.id] = "fail";
+    expect(computeCronLevels(r)["duplication-patrol"]).toBe(4);
+    const r2 = allPass();
+    for (const c of owned("error-patrol", 3)) r2[c.id] = "fail";
+    expect(computeCronLevels(r2)["error-patrol"]).toBe(2);
+  });
+});
+
+describe("computeLevel equals the minimum per-cron level", () => {
+  const sets: Record<string, Record<string, CheckResult>> = {};
+  sets["all pass"] = allPass();
+  sets.empty = {};
+  sets["all n/a"] = Object.fromEntries(
+    READINESS_CATALOGUE.map((c) => [c.id, "n/a" as const]),
+  );
+  sets["all disabled"] = Object.fromEntries(
+    READINESS_CATALOGUE.map((c) => [c.id, "disabled" as const]),
+  );
+  sets["mixed n/a, disabled, pass"] = Object.fromEntries(
+    READINESS_CATALOGUE.map((c, i) => [
+      c.id,
+      (["pass", "n/a", "disabled"] as const)[i % 3] as CheckResult,
+    ]),
+  );
+  for (const cron of READINESS_OWNERS) {
+    for (const lvl of [1, 2, 3, 4, 5] as ReadinessLevel[]) {
+      const target = READINESS_CATALOGUE.find(
+        (c) => c.owner === cron && c.level === lvl,
+      );
+      if (!target) continue;
+      sets[`${cron} fails at ${lvl}`] = { ...allPass(), [target.id]: "fail" };
+      sets[`${cron} missing at ${lvl}`] = (() => {
+        const r = allPass();
+        delete r[target.id];
+        return r;
+      })();
+    }
+  }
+  sets["two crons fail at different levels"] = {
+    ...allPass(),
+    "linter-configured": "fail",
+    "no-untriaged-error-2d": "fail",
+  };
+
+  for (const [name, results] of Object.entries(sets)) {
+    test(name, () => {
+      const min = Math.min(...Object.values(computeCronLevels(results)));
+      expect(computeLevel(results)).toBe(min as 0 | ReadinessLevel);
+    });
+  }
 });

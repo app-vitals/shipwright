@@ -194,6 +194,24 @@ describe("scoreRepo", () => {
     );
   });
 
+  test("a check whose detector has not shipped is n/a with a reason and does not lower the level", async () => {
+    const { fetchFn } = recorded();
+    const score = await scoreRepo(REPO, dirReader(root), detectorDeps(fetchFn));
+    const byId = Object.fromEntries(score.checks.map((c) => [c.id, c]));
+    for (const id of [
+      "cve-scan-ci",
+      "docs-freshness-self-maintaining",
+      "no-untriaged-error-2d",
+    ]) {
+      const c = byId[id];
+      expect(c).toMatchObject({
+        result: "n/a",
+        reason: "detector not yet available",
+      });
+    }
+    expect(byId["owner-crons-running"]).toBeUndefined();
+  });
+
   test("a failing source makes its checks unknown instead of throwing", async () => {
     const { fetchFn } = recorded();
     const deps = detectorDeps(fetchFn);
@@ -370,7 +388,12 @@ describe("runScorer", () => {
               repos: ["acme/widgets"],
             },
             // agent-readiness itself does not count as an owner.
-            { id: "agent-readiness", enabled: true, repoScope: "all", repos: [] },
+            {
+              id: "agent-readiness",
+              enabled: true,
+              repoScope: "all",
+              repos: [],
+            },
           ],
         },
       },

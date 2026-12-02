@@ -20,9 +20,14 @@
  *
  * Not covered (need GitHub API / task store, not a checkout): default-branch-protected,
  * docs-fresh, no-critical-security-findings, no-high-entropy-findings,
- * test-suite-speed-budget, owner-crons-running, no-stale-duplication-pattern.
+ * test-suite-speed-budget, no-stale-duplication-pattern, and every catalogue check
+ * whose detector has not shipped yet (the scorer reports those as `n/a`).
  */
-import type { CheckResult } from "./readiness-catalogue.ts";
+import {
+  type CheckResult,
+  LARGE_FILE_LINES,
+  LARGE_FILE_MAX_PERCENT,
+} from "./readiness-catalogue.ts";
 
 /** Read-only view of a repo checkout. Paths are repo-relative, POSIX-style. */
 export interface ReadinessReader {
@@ -408,8 +413,8 @@ export const detectPreviewEnvironment: Detector = (r) => {
 
 // ---------- Level 4 ----------
 
-const MAX_LINES = 500;
-const MAX_RATIO = 0.05;
+const MAX_LINES = LARGE_FILE_LINES;
+const MAX_RATIO = LARGE_FILE_MAX_PERCENT / 100;
 
 function lineCount(content: string): number {
   if (content === "") return 0;

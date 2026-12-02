@@ -17,7 +17,6 @@ import {
   detectNoCriticalSecurityFindings,
   detectNoHighEntropyFindings,
   detectNoStaleDuplicationPattern,
-  detectOwnerCronsRunning,
   detectTestSuiteSpeedBudget,
   type PatrolFinding,
   runApiDetectors,
@@ -265,40 +264,14 @@ describe("no-stale-duplication-pattern 30-day boundary", () => {
   }
 });
 
-describe("owner-crons-running", () => {
-  test("passes when every owner cron is enabled for the repo with an ok run", async () => {
-    const r = await detectOwnerCronsRunning(REPO, depsFor(baseData()));
-    expect(r.result).toBe("pass");
-  });
-  test("fails for a disabled cron, an out-of-scope repo, and a failed run", async () => {
-    const d = baseData();
-    (d.crons.find((c) => c.id === "docs-freshness") as SystemCron).enabled =
-      false;
-    (d.crons.find((c) => c.id === "test-readiness") as SystemCron).repos = [
-      "acme/other",
-    ];
-    d.runs.push({
-      ...(d.runs.find((r) => r.cronId === "entropy-patrol") as CronRun),
-      startedAt: "2026-11-27T04:00:00.000Z",
-      finishedAt: "2026-11-27T04:01:00.000Z",
-      outcome: "failed",
-    });
-    const r = await detectOwnerCronsRunning(REPO, depsFor(d));
-    expect(r.result).toBe("fail");
-    expect(r.reason).toContain("docs-freshness: not enabled");
-    expect(r.reason).toContain("test-readiness: not enabled");
-    expect(r.reason).toContain("entropy-patrol: latest run failed");
-  });
-});
-
 describe("unreachable sources", () => {
   test("every detector is unknown with a reason instead of throwing", async () => {
     const results = await runApiDetectors(
       REPO,
       depsFor(baseData(), at(NOW), true),
     );
-    expect(results.length).toBe(7);
-    for (const r of results.filter((x) => x.id !== "owner-crons-running")) {
+    expect(results.length).toBe(6);
+    for (const r of results) {
       expect(r.result).toBe("unknown");
       expect(r.reason).toContain("unreachable");
     }
