@@ -43,9 +43,13 @@ jobs:
         run: |
           set -uo pipefail
           mkdir -p dependency-scan-report
+          # GitHub runs steps with `bash -e`; turn errexit off so a findings
+          # exit (1) reaches the case below instead of failing the step.
+          set +e
           "$RUNNER_TEMP/osv-scanner" scan --recursive --format json \
             --output dependency-scan-report/osv-report.json .
           code=$?
+          set -e
           # 0 = clean, 1 = vulnerabilities found, 128 = no lockfiles: none fail the job.
           case "$code" in
             0|1) ;;
