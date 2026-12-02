@@ -343,18 +343,22 @@ export const detectSecretScanningCi: Detector = (r) =>
     ),
   );
 
+// Trivy is deliberately absent: the security patrol excludes it. Grype stays so a
+// repo that only scans published images still passes.
 const DEP_SCAN_CI =
-  /\b(npm audit|yarn audit|pnpm audit|bun audit|cargo audit|cargo deny|govulncheck|pip-audit|bundler-audit|osv-scanner|snyk|dependency-review-action|trivy|grype)\b/i;
+  /\b(npm audit|yarn audit|pnpm audit|bun audit|cargo audit|cargo deny|govulncheck|pip-audit|bundler-audit|osv-scanner|snyk|dependency-review-action|grype)\b/i;
 
 export const detectDependencyAutomation: Detector = (r) => {
   const fs = files(r);
   return yn(
     hasPath(fs, /^\.github\/dependabot\.ya?ml$/) ||
       hasBase(fs, /^(\.?renovate(\.json5?)?|\.renovaterc(\.json)?)$/) ||
-      /"renovate"/.test(pkgJson(r, fs)) ||
-      DEP_SCAN_CI.test(ciText(r)),
+      /"renovate"/.test(pkgJson(r, fs)),
   );
 };
+
+/** A CI workflow runs a recognised dependency scanner (allowed-to-fail and non-required steps count). */
+export const detectCveScanCi: Detector = (r) => yn(DEP_SCAN_CI.test(ciText(r)));
 
 /** Dependency/manifest text across toolchains, for library-presence checks. */
 function manifestText(r: ReadinessReader, fs: string[]): string {
@@ -497,6 +501,7 @@ export const DETECTORS: Readonly<Record<string, Detector>> = {
   "smoke-e2e-layer-exists": detectSmokeE2eLayerExists,
   "secret-scanning-ci": detectSecretScanningCi,
   "dependency-automation": detectDependencyAutomation,
+  "cve-scan-ci": detectCveScanCi,
   "structured-logging": detectStructuredLogging,
   "error-tracking-configured": detectErrorTrackingConfigured,
   "preview-environment": detectPreviewEnvironment,
@@ -586,9 +591,14 @@ const REASONS: Readonly<Record<string, Readonly<Record<Verdict, string>>>> = {
     "n/a": "secret-scanning check does not apply",
   },
   "dependency-automation": {
-    pass: "dependency update or scan automation found",
-    fail: "no dependency update or scan automation found",
+    pass: "dependency update bot configuration found",
+    fail: "no Dependabot or Renovate configuration found",
     "n/a": "dependency-automation check does not apply",
+  },
+  "cve-scan-ci": {
+    pass: "dependency vulnerability scan found in CI",
+    fail: "no dependency vulnerability scanner found in any CI workflow",
+    "n/a": "CVE scan check does not apply",
   },
   "structured-logging": {
     pass: "structured logging library found",
