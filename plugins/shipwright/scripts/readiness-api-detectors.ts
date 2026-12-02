@@ -20,6 +20,9 @@ import {
   type CheckResult,
   CRON_JOINS_AT,
   DOCS_FRESH_DAYS,
+  ERROR_UNTRIAGED_LEVEL3_DAYS,
+  ERROR_UNTRIAGED_LEVEL4_DAYS,
+  SECURITY_HIGH_FINDING_DAYS,
   STALE_DUPLICATION_DAYS,
   TEST_SUITE_SPEED_BUDGET_SECONDS,
 } from "./readiness-catalogue.ts";
@@ -59,6 +62,8 @@ export interface PatrolFinding {
     occurrenceCount?: number;
   }[];
   detail: Record<string, unknown> | null;
+  /** Fix task id once filed; null/absent = untriaged. */
+  taskId?: string | null;
 }
 
 /** GET /system-crons row (subset). */
@@ -354,6 +359,83 @@ export function detectNoStaleDuplicationPattern(
   });
 }
 
+/**
+ * Fails when an open error-patrol finding with no linked task was first seen
+ * more than `days` ago. A non-finite age (unparseable date) fails closed.
+ */
+function detectUntriagedError(
+  id: string,
+  days: number,
+  repo: string,
+  deps: DetectorDeps,
+): Promise<DetectorResult> {
+  return guarded(id, async () => {
+    const run = await deps.taskStore.latestRun("error-patrol", repo);
+    if (!run) return fail(id, "no error-patrol run recorded for this repo");
+    const open = await deps.taskStore.listFindings({
+      cronId: "error-patrol",
+      repo,
+      status: "open",
+    });
+    const now = deps.clock.now();
+    const stale = open.filter((f) => {
+      if (f.status !== "open" || f.taskId) return false;
+      const age = daysBetween(f.firstSeen, now);
+      return !Number.isFinite(age) || age > days;
+    });
+    return stale.length > 0
+      ? fail(id, `${stale.length} error(s) untriaged for over ${days} days`)
+      : pass(id, `no error untriaged for over ${days} days`);
+  });
+}
+
+export const detectNoUntriagedError7d = (repo: string, deps: DetectorDeps) =>
+  detectUntriagedError(
+    "no-untriaged-error-7d",
+    ERROR_UNTRIAGED_LEVEL3_DAYS,
+    repo,
+    deps,
+  );
+
+export const detectNoUntriagedError2d = (repo: string, deps: DetectorDeps) =>
+  detectUntriagedError(
+    "no-untriaged-error-2d",
+    ERROR_UNTRIAGED_LEVEL4_DAYS,
+    repo,
+    deps,
+  );
+
+export function detectNoHighSecurityFindingStale(
+  repo: string,
+  deps: DetectorDeps,
+): Promise<DetectorResult> {
+  const id = "no-high-security-finding-stale";
+  return guarded(id, async () => {
+    const run = await deps.taskStore.latestRun("security-patrol", repo);
+    if (!run) return fail(id, "no security-patrol run recorded for this repo");
+    const open = await deps.taskStore.listFindings({
+      cronId: "security-patrol",
+      repo,
+      status: "open",
+    });
+    const now = deps.clock.now();
+    const stale = open.filter((f) => {
+      if (f.status !== "open" || f.detail?.severity !== "high") return false;
+      const age = daysBetween(f.firstSeen, now);
+      return !Number.isFinite(age) || age > SECURITY_HIGH_FINDING_DAYS;
+    });
+    return stale.length > 0
+      ? fail(
+          id,
+          `${stale.length} high security finding(s) open over ${SECURITY_HIGH_FINDING_DAYS} days`,
+        )
+      : pass(
+          id,
+          `no high security finding open over ${SECURITY_HIGH_FINDING_DAYS} days`,
+        );
+  });
+}
+
 // ─── Registry ────────────────────────────────────────────────────────────────
 
 export const DETECTORS: Record<
@@ -366,6 +448,9 @@ export const DETECTORS: Record<
   "test-suite-speed-budget": detectTestSuiteSpeedBudget,
   "no-high-entropy-findings": detectNoHighEntropyFindings,
   "no-stale-duplication-pattern": detectNoStaleDuplicationPattern,
+  "no-untriaged-error-7d": detectNoUntriagedError7d,
+  "no-untriaged-error-2d": detectNoUntriagedError2d,
+  "no-high-security-finding-stale": detectNoHighSecurityFindingStale,
 };
 
 export const detectorCheckIds: string[] = Object.keys(DETECTORS);
