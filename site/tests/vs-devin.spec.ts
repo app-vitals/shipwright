@@ -75,7 +75,8 @@ test("pipeline-depth row states Shipwright's deploy stage vs Devin stopping at P
   await page.goto("/vs/devin");
   const text = (await page.locator("main").textContent())?.toLowerCase() ?? "";
   expect(text).toMatch(/spec.*plan.*build.*test.*pr.*deploy/i);
-  expect(text).toContain("deploy step is not part of the agent's scope");
+  expect(text).toContain("production deploys go through your existing ci/cd");
+  expect(text).not.toContain("deploy step is not part of the agent's scope");
 });
 
 test("'Choose Devin when' section is present", async ({ page }) => {
@@ -91,7 +92,7 @@ test("every Devin claim carries a citation link, and the page shows a verified-a
   page,
 }) => {
   await page.goto("/vs/devin");
-  await expect(page.getByText(/facts verified as of November 2, 2026/i)).toBeVisible();
+  await expect(page.getByText(/facts verified as of December 2, 2026/i)).toBeVisible();
   // At least the deployment-overview and pricing sources are linked.
   await expect(
     page.locator('a[href*="docs.devin.ai"]').first(),
