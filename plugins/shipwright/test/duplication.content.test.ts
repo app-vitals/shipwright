@@ -1,15 +1,16 @@
 /**
- * consolidation.md content tests — CVG-1.5
+ * duplication.md content tests — CVG-1.5 (renamed by RDY-6.1)
  *
- * Verifies docs/consolidation.md documents the consolidation-patrol system
- * end to end: what consolidation-scan and consolidation-fix do, the ledger
+ * Verifies docs/duplication.md documents the duplication-patrol system
+ * end to end: what duplication-scan and duplication-fix do, the ledger
  * format (fingerprint, occurrence_count, consecutive_stable_runs, status),
- * the .claude/shipwright/consolidation-decisions.md registry format and how
- * to add/revise an entry, and the consolidation-patrol-maintenance cron
- * (schedule, disabled-by-default, how to enable it).
+ * the docs/duplication-decisions.md registry format and how
+ * to add/revise an entry, and the duplication-patrol system cron
+ * (schedule, disabled-by-default, how to enable and scope it, and that
+ * pattern tracking restarted from zero after the rename).
  *
  * Also verifies the root CLAUDE.md Reference section includes a one-line
- * entry pointing to docs/consolidation.md.
+ * entry pointing to docs/duplication.md.
  *
  * Content-assertion only: existsSync/readFileSync, no I/O beyond local file
  * reads.
@@ -21,11 +22,11 @@ import { join, resolve } from "node:path";
 // plugins/shipwright/test/ → repo root
 const repoRoot = resolve(import.meta.dir, "..", "..", "..");
 
-const consolidationDocPath = join(repoRoot, "docs", "consolidation.md");
+const duplicationDocPath = join(repoRoot, "docs", "duplication.md");
 const claudeMdPath = join(repoRoot, "CLAUDE.md");
 
-function readConsolidationDoc(): string {
-  return readFileSync(consolidationDocPath, "utf8");
+function readDuplicationDoc(): string {
+  return readFileSync(duplicationDocPath, "utf8");
 }
 
 function readClaude(): string {
@@ -34,32 +35,32 @@ function readClaude(): string {
 
 // ── File exists ─────────────────────────────────────────────────────────────
 
-describe("consolidation.md — file", () => {
-  it("docs/consolidation.md exists", () => {
-    expect(existsSync(consolidationDocPath)).toBe(true);
+describe("duplication.md — file", () => {
+  it("docs/duplication.md exists", () => {
+    expect(existsSync(duplicationDocPath)).toBe(true);
   });
 });
 
 // ── Skills documented ────────────────────────────────────────────────────────
 
-describe("consolidation.md — skills", () => {
-  it("mentions consolidation-scan skill", () => {
-    expect(readConsolidationDoc()).toContain("consolidation-scan");
+describe("duplication.md — skills", () => {
+  it("mentions duplication-scan skill", () => {
+    expect(readDuplicationDoc()).toContain("duplication-scan");
   });
 
-  it("mentions consolidation-fix skill", () => {
-    expect(readConsolidationDoc()).toContain("consolidation-fix");
+  it("mentions duplication-fix skill", () => {
+    expect(readDuplicationDoc()).toContain("duplication-fix");
   });
 
   it("documents what each skill does", () => {
-    const doc = readConsolidationDoc();
+    const doc = readDuplicationDoc();
     expect(doc.toLowerCase()).toMatch(/(report|survey)/);
   });
 });
 
 // ── Ledger format documented ─────────────────────────────────────────────────
 
-describe("consolidation.md — ledger format", () => {
+describe("duplication.md — ledger format", () => {
   const ledgerFields = [
     "fingerprint",
     "occurrence_count",
@@ -71,41 +72,41 @@ describe("consolidation.md — ledger format", () => {
 
   for (const field of ledgerFields) {
     it(`documents ledger field: ${field}`, () => {
-      expect(readConsolidationDoc()).toContain(field);
+      expect(readDuplicationDoc()).toContain(field);
     });
   }
 
   it("states the ledger lives in the task store as PatrolFinding rows", () => {
-    const doc = readConsolidationDoc();
+    const doc = readDuplicationDoc();
     expect(doc).toContain("PatrolFinding");
     expect(doc).toContain("task store");
   });
 
   it("no longer describes the agent-local ledger", () => {
-    const doc = readConsolidationDoc();
+    const doc = readDuplicationDoc();
     expect(doc).not.toContain("agent workspace state");
     expect(doc).not.toContain("git-ignored");
   });
 
-  it("documents docs/patrols/consolidation.md as the readable file", () => {
-    const doc = readConsolidationDoc();
-    expect(doc).toContain("docs/patrols/consolidation.md");
+  it("documents docs/patrols/duplication.md as the readable file", () => {
+    const doc = readDuplicationDoc();
+    expect(doc).toContain("docs/patrols/duplication.md");
     expect(doc).toContain("check-patrol-docs.ts");
     expect(doc).toContain("150");
   });
 
   it("documents the one-time legacy import via the cron-run recorder", () => {
-    const doc = readConsolidationDoc();
+    const doc = readDuplicationDoc();
     expect(doc).toContain("cron-run-recorder.ts");
     expect(doc).toContain("--legacy-shape consolidation-ledger");
   });
 
   it("documents the required --repo flag", () => {
-    expect(readConsolidationDoc()).toContain("--repo");
+    expect(readDuplicationDoc()).toContain("--repo");
   });
 
   it("explains the Rule of Three promotion criteria", () => {
-    const doc = readConsolidationDoc().toLowerCase();
+    const doc = readDuplicationDoc().toLowerCase();
     expect(doc).toMatch(/(occurrence_count|occurrence count).*3/);
     expect(doc).toMatch(/(consecutive_stable_runs|consecutive stable runs).*2/);
   });
@@ -113,7 +114,7 @@ describe("consolidation.md — ledger format", () => {
 
 // ── Decisions registry documented ────────────────────────────────────────────
 
-describe("consolidation.md — decisions registry", () => {
+describe("duplication.md — decisions registry", () => {
   const registryFields = [
     "**Pattern:**",
     "**Decision:**",
@@ -123,91 +124,109 @@ describe("consolidation.md — decisions registry", () => {
 
   for (const field of registryFields) {
     it(`documents registry field: ${field}`, () => {
-      expect(readConsolidationDoc()).toContain(field);
+      expect(readDuplicationDoc()).toContain(field);
     });
   }
 
-  it("mentions .claude/shipwright/consolidation-decisions.md", () => {
-    expect(readConsolidationDoc()).toContain(
-      ".claude/shipwright/consolidation-decisions.md",
+  it("mentions docs/duplication-decisions.md", () => {
+    expect(readDuplicationDoc()).toContain(
+      "docs/duplication-decisions.md",
     );
   });
 
   it("explains how to add an entry", () => {
-    expect(readConsolidationDoc().toLowerCase()).toMatch(
+    expect(readDuplicationDoc().toLowerCase()).toMatch(
       /(add|create|write|entry)/,
     );
   });
 
   it("explains how to revise an entry", () => {
-    expect(readConsolidationDoc().toLowerCase()).toMatch(/(revise|edit|update)/);
+    expect(readDuplicationDoc().toLowerCase()).toMatch(/(revise|edit|update)/);
   });
 });
 
 // ── Cron documented ──────────────────────────────────────────────────────────
 
-describe("consolidation.md — cron", () => {
-  it("documents the consolidation-patrol system cron, one task per repo", () => {
-    const doc = readConsolidationDoc();
-    expect(doc).toContain("`consolidation-patrol`");
+describe("duplication.md — cron", () => {
+  it("documents the duplication-patrol system cron, one task per repo", () => {
+    const doc = readDuplicationDoc();
+    expect(doc).toContain("`duplication-patrol`");
     expect(doc.toLowerCase()).toContain("system cron");
     expect(doc.toLowerCase()).toContain("one task per repo");
   });
 
   it("documents the cron schedule: 0 5 * * 1", () => {
-    expect(readConsolidationDoc()).toContain("0 5 * * 1");
+    expect(readDuplicationDoc()).toContain("0 5 * * 1");
   });
 
   it("notes the cron is seeded disabled and how to enable it", () => {
-    const lower = readConsolidationDoc().toLowerCase();
+    const lower = readDuplicationDoc().toLowerCase();
     expect(lower).toContain("disabled");
     expect(lower).toMatch(/(enable|toggle|opt-in)/);
   });
 
   it("no longer describes the agent-level cron or its preCheck", () => {
-    const doc = readConsolidationDoc();
-    expect(doc).not.toContain("consolidation-patrol-maintenance");
-    expect(doc).not.toContain("check-consolidation-patrol");
+    const doc = readDuplicationDoc();
+    expect(doc).not.toContain("-patrol-maintenance");
+    expect(doc).not.toContain("check-patrol-scope");
     expect(doc).not.toContain("/admin/agents/{id}/crons");
+  });
+
+  it("notes the rename restarts pattern tracking from zero (RDY-6.1)", () => {
+    const lower = readDuplicationDoc().toLowerCase();
+    expect(lower).toContain("restarts from zero");
+    expect(lower).toContain("no data is backfilled");
+  });
+
+  it("tells operators to enable and scope the new cron (RDY-6.1)", () => {
+    const lower = readDuplicationDoc().toLowerCase();
+    expect(lower).toContain("enable and scope");
+  });
+
+  it("names neither the retired cron id nor the retired skills", () => {
+    const doc = readDuplicationDoc();
+    for (const suffix of ["patrol", "scan", "fix"]) {
+      expect(doc).not.toContain(`consolidation-${suffix}`);
+    }
   });
 });
 
 // ── Root CLAUDE.md Reference section updated ─────────────────────────────────
 
 describe("root CLAUDE.md", () => {
-  it("Reference section includes a consolidation.md entry", () => {
+  it("Reference section includes a duplication.md entry", () => {
     const claude = readClaude();
-    expect(claude).toContain("docs/consolidation.md");
+    expect(claude).toContain("docs/duplication.md");
   });
 
-  it("consolidation.md entry is in the Reference section (after observability)", () => {
+  it("duplication.md entry is in the Reference section (after observability)", () => {
     const claude = readClaude();
     const refStart = claude.indexOf("## Reference");
-    const consolidationLineIdx = claude.indexOf(
-      "docs/consolidation.md",
+    const duplicationLineIdx = claude.indexOf(
+      "docs/duplication.md",
       refStart,
     );
     const observabilityLineIdx = claude.indexOf("docs/observability.md", refStart);
 
     expect(refStart).toBeGreaterThanOrEqual(0);
-    expect(consolidationLineIdx).toBeGreaterThanOrEqual(0);
+    expect(duplicationLineIdx).toBeGreaterThanOrEqual(0);
     expect(observabilityLineIdx).toBeGreaterThanOrEqual(0);
-    // consolidation.md line should come after observability.md line
-    expect(consolidationLineIdx).toBeGreaterThan(observabilityLineIdx);
+    // duplication.md line should come after observability.md line
+    expect(duplicationLineIdx).toBeGreaterThan(observabilityLineIdx);
   });
 
-  it("consolidation.md entry follows the one-line bolded-path-then-summary style", () => {
+  it("duplication.md entry follows the one-line bolded-path-then-summary style", () => {
     const claude = readClaude();
-    const consolidationLine = claude
+    const duplicationLine = claude
       .split("\n")
       .find(
         (line) =>
-          line.includes("docs/consolidation.md") &&
-          line.includes("**docs/consolidation.md**"),
+          line.includes("docs/duplication.md") &&
+          line.includes("**docs/duplication.md**"),
       );
 
-    expect(consolidationLine).toBeDefined();
-    expect(consolidationLine).toContain("—");
+    expect(duplicationLine).toBeDefined();
+    expect(duplicationLine).toContain("—");
   });
 });
 
@@ -215,26 +234,26 @@ describe("root CLAUDE.md", () => {
 
 const skillsDir = join(repoRoot, "plugins", "shipwright", "skills");
 const scanSkill = (): string =>
-  readFileSync(join(skillsDir, "consolidation-scan", "SKILL.md"), "utf8");
+  readFileSync(join(skillsDir, "duplication-scan", "SKILL.md"), "utf8");
 const fixSkill = (): string =>
-  readFileSync(join(skillsDir, "consolidation-fix", "SKILL.md"), "utf8");
+  readFileSync(join(skillsDir, "duplication-fix", "SKILL.md"), "utf8");
 const scanCommand = (): string =>
   readFileSync(
-    join(repoRoot, "plugins", "shipwright", "commands", "consolidation-scan.md"),
+    join(repoRoot, "plugins", "shipwright", "commands", "duplication-scan.md"),
     "utf8",
   );
 const fixCommand = (): string =>
   readFileSync(
-    join(repoRoot, "plugins", "shipwright", "commands", "consolidation-fix.md"),
+    join(repoRoot, "plugins", "shipwright", "commands", "duplication-fix.md"),
     "utf8",
   );
 const LEGACY = "state/consolidation-ledger.json";
 
-describe("consolidation-scan — per-repo, store-backed (PCR-3.2)", () => {
+describe("duplication-scan — per-repo, store-backed (PCR-3.2)", () => {
   it("requires --repo and prints a usage error when it is missing", () => {
     const s = scanSkill();
     expect(s).toContain("--repo org/repo");
-    expect(s).toMatch(/Usage: \/shipwright:consolidation-scan --repo org\/repo/);
+    expect(s).toMatch(/Usage: \/shipwright:duplication-scan --repo org\/repo/);
     expect(s.toLowerCase()).toContain("--repo is required");
     expect(scanCommand()).toContain("--repo");
   });
@@ -245,7 +264,7 @@ describe("consolidation-scan — per-repo, store-backed (PCR-3.2)", () => {
     expect(s).toContain("cron-run-recorder.ts");
     expect(s).toContain("prior");
     expect(s).toContain("record");
-    expect(s).toContain("consolidation-patrol");
+    expect(s).toContain("duplication-patrol");
   });
 
   it("only mentions the legacy ledger path in the one-time import step", () => {
@@ -269,9 +288,9 @@ describe("consolidation-scan — per-repo, store-backed (PCR-3.2)", () => {
     expect(s).toContain("consecutive_stable_runs >= 2");
   });
 
-  it("writes docs/patrols/consolidation.md, validated, PR only on material change", () => {
+  it("writes docs/patrols/duplication.md, validated, PR only on material change", () => {
     const s = scanSkill();
-    expect(s).toContain("docs/patrols/consolidation.md");
+    expect(s).toContain("docs/patrols/duplication.md");
     expect(s).toContain("check-patrol-docs.ts");
     expect(s).toContain("materiallyChanged");
     expect(s).toContain("150");
@@ -286,11 +305,24 @@ describe("consolidation-scan — per-repo, store-backed (PCR-3.2)", () => {
   });
 });
 
-describe("consolidation-fix — per-repo, three-way routing (PCR-3.2)", () => {
+describe("decisions registry path (RDY-6.1)", () => {
+  for (const [name, read] of [
+    ["duplication-scan", scanSkill],
+    ["duplication-fix", fixSkill],
+  ] as const) {
+    it(`${name} reads only docs/duplication-decisions.md, never .claude/shipwright/`, () => {
+      const s = read();
+      expect(s).toContain("docs/duplication-decisions.md");
+      expect(s).not.toMatch(/\.claude\/shipwright\/[\w-]*decisions\.md/);
+    });
+  }
+});
+
+describe("duplication-fix — per-repo, three-way routing (PCR-3.2)", () => {
   it("requires --repo and prints a usage error when it is missing", () => {
     const s = fixSkill();
     expect(s).toContain("--repo org/repo");
-    expect(s).toMatch(/Usage: \/shipwright:consolidation-fix --repo org\/repo/);
+    expect(s).toMatch(/Usage: \/shipwright:duplication-fix --repo org\/repo/);
     expect(s.toLowerCase()).toContain("--repo is required");
     expect(fixCommand()).toContain("--repo");
   });

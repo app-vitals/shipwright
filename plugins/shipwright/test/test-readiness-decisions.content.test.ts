@@ -8,7 +8,7 @@
  * accepting indirect Playwright e2e coverage over a bun:test unit file.
  *
  * Content-assertion only: existsSync/readFileSync, no I/O beyond local file
- * reads (mirrors consolidation-decisions.content.test.ts).
+ * reads (mirrors duplication-decisions.content.test.ts).
  */
 import { describe, expect, it } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";

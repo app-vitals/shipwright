@@ -254,7 +254,7 @@ Even though a matching decision may already have shaped an earlier `test-invento
 classification, the registry can change between when `test-readiness-plan.md` was generated
 and when this skill runs — a human may have reviewed a prior ambiguous item and added a new
 decision entry since. Never trust the plan's row as still current on this point; re-check live.
-This mirrors `consolidation-fix/SKILL.md`'s Step 3 ("Cross-Check consolidation-decisions.md
+This mirrors `duplication-fix/SKILL.md`'s Step 3 ("Cross-Check duplication-decisions.md
 (Once More Before Queueing)") exactly, applied to this skill's registry instead. See
 `references/decisions-registry.md` for the shared decisions-registry pattern this mirrors.
 
@@ -265,7 +265,7 @@ ambiguous one; the check is unconditional, upstream of the routing in Step 5.2.
 
 1. Check for `.claude/shipwright/test-readiness-decisions.md` in the project root.
 2. **If it does not exist**, treat this as "no decisions configured" — the same graceful no-op
-   `consolidation-fix`'s Step 3 uses for a missing `consolidation-decisions.md`. Print: "No
+   `duplication-fix`'s Step 3 uses for a missing `duplication-decisions.md`. Print: "No
    test-readiness-decisions.md found — no decisions configured." and continue to Step 5 with
    every surviving row unaffected. This is expected and not an error.
 3. **If it exists**, load and parse it the same generic, defensive way described in
@@ -276,7 +276,7 @@ ambiguous one; the check is unconditional, upstream of the routing in Step 5.2.
 4. For each row surviving Step 4, compare its target file(s)/outcome against every decision
    entry's **Item** field. This is a judgment-based match, not exact string equality — read
    both descriptions and decide whether they describe the same ambiguous item, the same
-   comparison style `consolidation-fix`'s Step 3 uses for its own registry.
+   comparison style `duplication-fix`'s Step 3 uses for its own registry.
    - If a decision entry clearly matches and its **Revisit** condition has **not** been met,
      **skip filing this row** — do not build a task-store task for it in Step 5. Print:
      `Skipping {T-NNN} — resolved per test-readiness-decisions.md ("{entry name}")`. Record the

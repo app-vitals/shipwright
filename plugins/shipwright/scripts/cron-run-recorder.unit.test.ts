@@ -91,7 +91,7 @@ function makeDeps(
 
 const REPO = "app-vitals/shipwright";
 const ctx = (over: Partial<RunContext> = {}): RunContext => ({
-  cronId: "consolidation-patrol",
+  cronId: "duplication-patrol",
   repo: REPO,
   commitSha: "abc123",
   ...over,
@@ -102,7 +102,7 @@ const runPosts = (s: ReturnType<typeof fakeStore>) =>
 
 // ─── Fixtures: multi-repo legacy ledgers ──────────────────────────────────────
 
-const consolidation = {
+const legacyLedger = {
   lastRun: "2026-11-20T09:00:00.000Z",
   candidates: {
     fpA: {
@@ -169,10 +169,10 @@ const errors = {
 
 describe("filterLegacy", () => {
   test("consolidation-ledger keeps only the named repo's candidates", () => {
-    const r = filterLegacy("consolidation-ledger", consolidation, REPO);
+    const r = filterLegacy("consolidation-ledger", legacyLedger, REPO);
     expect(r?.findings.map((f) => f.fingerprint)).toEqual(["fpA"]);
     expect(r?.findings[0].status).toBe("ready_to_propose");
-    expect(r?.machineState.lastRun).toBe(consolidation.lastRun);
+    expect(r?.machineState.lastRun).toBe(legacyLedger.lastRun);
   });
 
   test("security-patrol-ledger filters on the repo-slug in the key", () => {
@@ -271,7 +271,7 @@ describe("recorder", () => {
     const posts = runPosts(store);
     expect(posts).toHaveLength(1);
     expect(posts[0].body).toMatchObject({
-      cronId: "consolidation-patrol",
+      cronId: "duplication-patrol",
       repo: REPO,
       taskId: "SC-1",
       commitSha: "abc123",
@@ -317,7 +317,7 @@ describe("recorder", () => {
     );
     const batch = store.calls.find((c) => c.path === "/patrol-findings/batch");
     expect(batch?.body).toMatchObject({
-      cronId: "consolidation-patrol",
+      cronId: "duplication-patrol",
       repo: REPO,
       findings: [{ fingerprint: "f1" }],
     });
@@ -344,7 +344,7 @@ describe("legacy import", () => {
 
   test("404 + legacy file: imports filtered findings, seeds prior, deletes file after success, logs once", async () => {
     const store = fakeStore({ latest: null });
-    const h = makeDeps(store, { [LEGACY]: JSON.stringify(consolidation) });
+    const h = makeDeps(store, { [LEGACY]: JSON.stringify(legacyLedger) });
     let seen: unknown;
     await runWithRecorder(
       lctx(),
@@ -365,14 +365,14 @@ describe("legacy import", () => {
       machineState: Record<string, unknown>;
     };
     expect(run.machineState.own).toBe(true);
-    expect(run.machineState.lastRun).toBe(consolidation.lastRun);
+    expect(run.machineState.lastRun).toBe(legacyLedger.lastRun);
     expect(h.deleted).toEqual([LEGACY]);
     expect(h.logs.filter((l) => l.includes("legacy import"))).toHaveLength(1);
   });
 
   test("failed findings post leaves the file, records no import", async () => {
     const store = fakeStore({ latest: null, failPost: "batch" });
-    const h = makeDeps(store, { [LEGACY]: JSON.stringify(consolidation) });
+    const h = makeDeps(store, { [LEGACY]: JSON.stringify(legacyLedger) });
     await expect(
       runWithRecorder(
         lctx(),
@@ -396,7 +396,7 @@ describe("legacy import", () => {
 
   test("failed run post leaves the file and does not log the import", async () => {
     const store = fakeStore({ latest: null, failPost: "run" });
-    const h = makeDeps(store, { [LEGACY]: JSON.stringify(consolidation) });
+    const h = makeDeps(store, { [LEGACY]: JSON.stringify(legacyLedger) });
     await expect(
       runWithRecorder(
         lctx(),
@@ -410,7 +410,7 @@ describe("legacy import", () => {
 
   test("work throwing keeps the legacy file", async () => {
     const store = fakeStore({ latest: null });
-    const h = makeDeps(store, { [LEGACY]: JSON.stringify(consolidation) });
+    const h = makeDeps(store, { [LEGACY]: JSON.stringify(legacyLedger) });
     await expect(
       runWithRecorder(
         lctx(),
@@ -425,7 +425,7 @@ describe("legacy import", () => {
 
   test("repeat run finds /latest and never reads a local file", async () => {
     const store = fakeStore({ latest: { machineState: {} } });
-    const h = makeDeps(store, { [LEGACY]: JSON.stringify(consolidation) });
+    const h = makeDeps(store, { [LEGACY]: JSON.stringify(legacyLedger) });
     await runWithRecorder(
       lctx(),
       async () => ({ outcome: "no_op", metrics: {} }),

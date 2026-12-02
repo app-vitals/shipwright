@@ -26,7 +26,7 @@ function input(
 ): UpsertPatrolFindingsInput {
   return {
     accountId: "acct-a",
-    cronId: "consolidation-patrol",
+    cronId: "duplication-patrol",
     repo: REPO,
     observedAt: "2026-11-27T06:00:00.000Z",
     findings: [{ fingerprint: "fp-1", status: "tracking", detail: { n: 1 } }],
@@ -156,7 +156,7 @@ describeOrSkip("PatrolFindingService (integration)", () => {
     await service.upsertBatch(input({ cronId: "other-patrol" }));
 
     const filtered = await service.list({
-      cronId: "consolidation-patrol",
+      cronId: "duplication-patrol",
       repo: REPO,
       status: "tracking",
     });
@@ -166,7 +166,7 @@ describeOrSkip("PatrolFindingService (integration)", () => {
     let cursor: string | undefined;
     do {
       const page = await service.list({
-        cronId: "consolidation-patrol",
+        cronId: "duplication-patrol",
         limit: 2,
         cursor,
       });

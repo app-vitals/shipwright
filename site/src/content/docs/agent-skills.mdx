@@ -231,23 +231,23 @@ Never resolves on merged or pr_open.
 *Invocation:* Backs the `/shipwright:error-resolve` command — see
 [Commands Reference](/docs/commands-reference#maintenance-patrols).
 
-### consolidation-scan
+### duplication-scan
 
 Discover emerging duplicate/similar code patterns via judgment-driven comparison, track them
 across runs in a ledger, and report only patterns that have stabilized. Report only — no code
 changes.
 
-*Invocation:* Backs the `/shipwright:consolidation-scan` command — see
+*Invocation:* Backs the `/shipwright:duplication-scan` command — see
 [Commands Reference](/docs/commands-reference#maintenance-patrols).
 
-### consolidation-fix
+### duplication-fix
 
-Read `consolidation-report.md` and queue `ready_to_propose` duplication patterns as task-store
+Read a repo's `ready_to_propose` duplication patterns from the task store and queue them as
 tasks, one task per pattern, each carrying a strangler-fig (build -> coexist -> eliminate)
-execution plan and a per-finding HITL classification. Requires consolidation-scan to have run
+execution plan and a per-finding HITL classification. Requires duplication-scan to have run
 first.
 
-*Invocation:* Backs the `/shipwright:consolidation-fix` command — see
+*Invocation:* Backs the `/shipwright:duplication-fix` command — see
 [Commands Reference](/docs/commands-reference#maintenance-patrols).
 
 ### security-scan

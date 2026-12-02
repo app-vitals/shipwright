@@ -61,7 +61,7 @@ bun "$CLAUDE_PLUGIN_ROOT/scripts/suppressions.ts" --filter .shipwright/suppressi
 
 It prints `{kept, suppressed, expired}`. If the file is invalid the script exits non-zero; the skill prints the error, treats it as "no suppressions applied" and carries on. A bad suppressions file never aborts a scan or fix run.
 
-`consolidation-scan` does **not** use this file. It has its own decisions registry (see [Consolidation](./consolidation.md)).
+`duplication-scan` does **not** use this file. It has its own decisions registry (see [Duplication](./duplication.md)).
 
 ## Expired entries resurface
 

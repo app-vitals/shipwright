@@ -1,7 +1,7 @@
 # Pre-Filing Verification Checklist
 
 A single-pass, non-interactive validation checklist read by all five automated fix skills
-(`entropy-fix`, `error-fix`, `security-fix`, `consolidation-fix`, `test-fix`) before they
+(`entropy-fix`, `error-fix`, `security-fix`, `duplication-fix`, `test-fix`) before they
 convert a scan finding into a task-store task. This checklist ensures findings are current
 and actionable at the moment of queuing, preventing stale, already-fixed, or
 collision-vulnerable tasks from entering the queue.
@@ -60,7 +60,7 @@ issue the scan report describes.
    "authorization check missing", "hardcoded secret", "duplicate utility", etc.).
 2. Check the actual current code against that description.
 3. If the gap is already fixed (the function is now imported, the auth check exists, the
-   secret was removed, the duplicate was consolidated), drop the finding. Do not file a
+   secret was removed, the duplicate was merged), drop the finding. Do not file a
    task. Log it in your skill's ledger as stale/already-fixed.
 
 ### Example: Already Fixed on Main
@@ -168,7 +168,7 @@ Each fix skill maintains its own ledger or output format for tracking verificati
   final summary (Step 6q.6)
 - **error-fix**: skipped-on-fetch-failure (Step 3), unmapped issues surfaced for triage (Step 2)
 - **security-fix**: same dedup check pattern as entropy-fix (via Step 3/Step 6)
-- **consolidation-fix**: cross-check against consolidation-decisions.md (Step 3)
+- **duplication-fix**: cross-check against duplication-decisions.md (Step 3)
 - **test-fix**: dedup check (Step 4), final summary listing skipped/deferred items
 
 There is no unified, centralized ledger for pre-filing verification across all five skills.

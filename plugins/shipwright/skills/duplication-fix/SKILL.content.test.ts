@@ -1,5 +1,5 @@
 /**
- * consolidation-fix content tests — PLU-4.4 origin provenance (updated by PCR-3.2: cron-run origin).
+ * duplication-fix content tests — PLU-4.4 origin provenance (updated by PCR-3.2: cron-run origin).
  * Content-assertion only: local file reads.
  */
 import { describe, expect, it } from "bun:test";
@@ -10,12 +10,12 @@ describe("PLU-4.4 origin provenance", () => {
   it("files tasks with originKind cron and the patrol cron id as originRef", () => {
     const text = readFileSync(join(import.meta.dir, "SKILL.md"), "utf8");
     expect(text).toContain('"originKind": "cron"');
-    expect(text).toContain('"originRef": "consolidation-patrol"');
+    expect(text).toContain('"originRef": "duplication-patrol"');
   });
 
   it("still writes source unchanged", () => {
     const text = readFileSync(join(import.meta.dir, "SKILL.md"), "utf8");
-    expect(text).toContain('"source": "consolidation-fix"');
+    expect(text).toContain('"source": "duplication-fix"');
   });
 });
 
@@ -28,7 +28,7 @@ describe("SKILL.md — task branch is derived from the task id", () => {
   it("no longer uses the colliding description-based branch template", () => {
     const text = readFileSync(join(import.meta.dir, "SKILL.md"), "utf8");
     expect(text).not.toContain(
-      "feat/consolidation-{fingerprint-or-slug}-{short-description}",
+      "feat/duplication-{fingerprint-or-slug}-{short-description}",
     );
   });
 });

@@ -183,7 +183,7 @@ const scopeFor =
 
 function validBody(overrides: Record<string, unknown> = {}) {
   return {
-    cronId: "consolidation-patrol",
+    cronId: "duplication-patrol",
     repo: "org/repo",
     observedAt: "2026-11-27T06:00:00.000Z",
     findings: [
@@ -345,10 +345,10 @@ describe("/patrol-findings routes (smoke)", () => {
           (await (await get(app, q)).json()) as { findings: Finding[] }
         ).findings.map((f) => f.fingerprint);
       expect(
-        await ids("?cronId=consolidation-patrol&repo=org/repo"),
+        await ids("?cronId=duplication-patrol&repo=org/repo"),
       ).toHaveLength(2);
       expect(
-        await ids("?cronId=consolidation-patrol&repo=org/repo&status=open"),
+        await ids("?cronId=duplication-patrol&repo=org/repo&status=open"),
       ).toEqual(["b"]);
       expect(await ids("?cronId=other")).toEqual(["fp-1"]);
     });

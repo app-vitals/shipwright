@@ -8,7 +8,7 @@
  * human-only ownership, the graceful-no-op-when-missing consumption
  * contract, judgment-based (not exact-string) matching, the
  * never-cached/always-re-checked-live rule, and pointers to both concrete
- * instances (consolidation-decisions.md and test-readiness-decisions.md).
+ * instances (duplication-decisions.md and test-readiness-decisions.md).
  *
  * Content-assertion only: existsSync/readFileSync, no I/O beyond local file
  * reads (mirrors dependency-risk-analysis.content.test.ts).
@@ -105,17 +105,17 @@ describe("decisions-registry.md — consumption contract", () => {
 });
 
 describe("decisions-registry.md — points to both concrete instances", () => {
-  it("points to .claude/shipwright/consolidation-decisions.md", () => {
-    expect(content).toContain(".claude/shipwright/consolidation-decisions.md");
+  it("points to docs/duplication-decisions.md", () => {
+    expect(content).toContain("docs/duplication-decisions.md");
   });
 
   it("points to .claude/shipwright/test-readiness-decisions.md", () => {
     expect(content).toContain(".claude/shipwright/test-readiness-decisions.md");
   });
 
-  it("names consolidation-scan and consolidation-fix as consumers of the consolidation instance", () => {
-    expect(content).toContain("consolidation-scan");
-    expect(content).toContain("consolidation-fix");
+  it("names duplication-scan and duplication-fix as consumers of the duplication instance", () => {
+    expect(content).toContain("duplication-scan");
+    expect(content).toContain("duplication-fix");
   });
 
   it("names test-inventory and test-fix as consumers of the test-readiness instance", () => {

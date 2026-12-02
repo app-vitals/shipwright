@@ -82,7 +82,7 @@
   "system-crons.mdx": [
     "docs/agent-ops.md",
     "docs/readiness.md",
-    "docs/consolidation.md",
+    "docs/duplication.md",
     "docs/patrols/entropy.md",
     "docs/patrols/environments.md",
     "docs/test-readiness",

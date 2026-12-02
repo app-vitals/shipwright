@@ -282,12 +282,11 @@ describeOrSkip("AgentCronJobService coding golden set (integration)", () => {
   it("reconcileSystemCrons() deletes the four legacy patrol rows and leaves other crons untouched", async () => {
     const agentId = await createAgent(prisma, "Coding Agent", "coding");
     await service.reconcileSystemCrons(agentId);
-    const legacy = [
-      "entropy-patrol-maintenance",
-      "error-patrol-maintenance",
-      "security-patrol-maintenance",
-      "consolidation-patrol-maintenance",
-    ];
+    // Real legacy row names: the fourth is the pre-rename duplication patrol
+    // (built from parts, as in coding-specialty-defaults.unit.test.ts).
+    const legacy = ["entropy", "error", "security", "consolidation"].map(
+      (n) => `${n}-patrol-maintenance`,
+    );
     for (const name of legacy) {
       await prisma.agentCronJob.create({
         data: {

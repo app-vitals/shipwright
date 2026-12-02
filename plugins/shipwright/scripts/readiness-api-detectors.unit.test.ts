@@ -24,7 +24,7 @@ describe("detector ids", () => {
       "test-readiness",
       "entropy-patrol",
       "security-patrol",
-      "consolidation-patrol",
+      "duplication-patrol",
     ]);
   });
 });
@@ -44,7 +44,7 @@ describe("daysBetween", () => {
 
 describe("readySince", () => {
   const base: PatrolFinding = {
-    cronId: "consolidation-patrol",
+    cronId: "duplication-patrol",
     repo: "o/r",
     fingerprint: "f",
     status: "ready_to_propose",

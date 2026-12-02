@@ -117,7 +117,7 @@ export interface DetectorResult {
 // ─── Constants ───────────────────────────────────────────────────────────────
 
 export const FRESHNESS_DAYS = 30;
-export const STALE_CONSOLIDATION_DAYS = 30;
+export const STALE_DUPLICATION_DAYS = 30;
 /** speed-budgets skill: full PR pipeline < 15 min wall (repos may only tighten). */
 export const DEFAULT_SUITE_BUDGET_SECONDS = 900;
 
@@ -127,7 +127,7 @@ export const OWNER_CRON_IDS = [
   "test-readiness",
   "entropy-patrol",
   "security-patrol",
-  "consolidation-patrol",
+  "duplication-patrol",
 ] as const;
 
 const DAY_MS = 86_400_000;
@@ -292,18 +292,18 @@ export function detectNoHighEntropyFindings(
   });
 }
 
-export function detectNoStaleConsolidationPattern(
+export function detectNoStaleDuplicationPattern(
   repo: string,
   deps: DetectorDeps,
 ): Promise<DetectorResult> {
-  const id = "no-stale-consolidation-pattern";
+  const id = "no-stale-duplication-pattern";
   return guarded(id, async () => {
-    const run = await deps.taskStore.latestRun("consolidation-patrol", repo);
+    const run = await deps.taskStore.latestRun("duplication-patrol", repo);
     if (!run) {
-      return fail(id, "no consolidation-patrol run recorded for this repo");
+      return fail(id, "no duplication-patrol run recorded for this repo");
     }
     const ready = await deps.taskStore.listFindings({
-      cronId: "consolidation-patrol",
+      cronId: "duplication-patrol",
       repo,
       status: "ready_to_propose",
     });
@@ -312,14 +312,14 @@ export function detectNoStaleConsolidationPattern(
     const stale = ready.filter((f) => {
       if (f.status !== "ready_to_propose") return false;
       const age = daysBetween(readySince(f), now);
-      return !Number.isFinite(age) || age > STALE_CONSOLIDATION_DAYS;
+      return !Number.isFinite(age) || age > STALE_DUPLICATION_DAYS;
     });
     return stale.length > 0
       ? fail(
           id,
-          `${stale.length} pattern(s) ready_to_propose for over ${STALE_CONSOLIDATION_DAYS} days`,
+          `${stale.length} pattern(s) ready_to_propose for over ${STALE_DUPLICATION_DAYS} days`,
         )
-      : pass(id, "no consolidation pattern ready for over 30 days");
+      : pass(id, "no duplication pattern ready for over 30 days");
   });
 }
 
@@ -363,7 +363,7 @@ export const DETECTORS: Record<
   "no-critical-security-findings": detectNoCriticalSecurityFindings,
   "test-suite-speed-budget": detectTestSuiteSpeedBudget,
   "no-high-entropy-findings": detectNoHighEntropyFindings,
-  "no-stale-consolidation-pattern": detectNoStaleConsolidationPattern,
+  "no-stale-duplication-pattern": detectNoStaleDuplicationPattern,
   "owner-crons-running": detectOwnerCronsRunning,
 };
 

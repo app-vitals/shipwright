@@ -54,8 +54,8 @@ test("cross-links to the commands reference page are present", async ({
 // catalogued on this page.
 const allSkillNames = [
   "canary-execution",
-  "consolidation-fix",
-  "consolidation-scan",
+  "duplication-fix",
+  "duplication-scan",
   "entropy-fix",
   "entropy-scan",
   "error-fix",

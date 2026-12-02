@@ -527,8 +527,8 @@ describeOrSkip("SystemCronService.seedDefaults (integration)", () => {
     const defs = await service.list({ accountId: null });
     expect(defs.map((d) => d.id).sort()).toEqual([
       "agent-readiness",
-      "consolidation-patrol",
       "docs-freshness",
+      "duplication-patrol",
       "entropy-patrol",
       "environments",
       "error-patrol",
@@ -552,7 +552,7 @@ describeOrSkip("SystemCronService.seedDefaults (integration)", () => {
     expect(schedules["entropy-patrol"]).toBe("0 4 * * 1");
     expect(schedules["error-patrol"]).toBe("0 4 * * *");
     expect(schedules["security-patrol"]).toBe("0 6 * * 1");
-    expect(schedules["consolidation-patrol"]).toBe("0 5 * * 1");
+    expect(schedules["duplication-patrol"]).toBe("0 5 * * 1");
     for (const d of defs) expect(d.repoScope).toBe("all");
     expect(schedules.environments).toBe("0 3 * * 1");
     expect(schedules["agent-readiness"]).toBe("0 8 * * *");
