@@ -43,6 +43,7 @@ exports[`renderDashboardPage — snapshot renders full page for a regular user 1
       letter-spacing: -0.3px;
       flex-shrink: 0;
     }
+    .vos-logo { vertical-align: middle; margin-right: 8px; border-radius: 4px; }
     .vos-wordmark:hover { color: var(--vos-brand); }
     .vos-nav {
       display: flex;
@@ -620,6 +621,7 @@ exports[`renderDashboardPage — snapshot renders full page for an owner 1`] = `
       letter-spacing: -0.3px;
       flex-shrink: 0;
     }
+    .vos-logo { vertical-align: middle; margin-right: 8px; border-radius: 4px; }
     .vos-wordmark:hover { color: var(--vos-brand); }
     .vos-nav {
       display: flex;
@@ -1197,6 +1199,7 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs snapshot matches
       letter-spacing: -0.3px;
       flex-shrink: 0;
     }
+    .vos-logo { vertical-align: middle; margin-right: 8px; border-radius: 4px; }
     .vos-wordmark:hover { color: var(--vos-brand); }
     .vos-nav {
       display: flex;
@@ -1774,6 +1777,7 @@ exports[`renderDashboardPage — TK-1.2 token trends chart snapshot matches afte
       letter-spacing: -0.3px;
       flex-shrink: 0;
     }
+    .vos-logo { vertical-align: middle; margin-right: 8px; border-radius: 4px; }
     .vos-wordmark:hover { color: var(--vos-brand); }
     .vos-nav {
       display: flex;
@@ -2351,6 +2355,7 @@ exports[`renderDashboardPage — PCE-1.4 Cost Efficiency card readOnly page snap
       letter-spacing: -0.3px;
       flex-shrink: 0;
     }
+    .vos-logo { vertical-align: middle; margin-right: 8px; border-radius: 4px; }
     .vos-wordmark:hover { color: var(--vos-brand); }
     .vos-nav {
       display: flex;

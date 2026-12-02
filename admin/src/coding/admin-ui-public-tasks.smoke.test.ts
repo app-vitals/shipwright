@@ -183,7 +183,8 @@ describe("admin UI — public task board", () => {
     expect(html).toContain("Public task beta");
     // No create/edit/status-change controls
     expect(html).not.toContain("Release");
-    expect(html).not.toContain("/admin/");
+    // Static layout assets (/admin/icons/) are allowed; navigation links are not.
+    expect(html).not.toMatch(/\/admin\/(?!icons\/)/);
     expect(html).not.toContain("admin_session");
   });
 
@@ -217,7 +218,8 @@ describe("admin UI — public task board", () => {
     expect(html).toContain("Public task gamma");
     expect(html).toContain("Blocked:");
     expect(html).toContain("agent-pub");
-    expect(html).not.toContain("/admin/");
+    // Static layout assets (/admin/icons/) are allowed; navigation links are not.
+    expect(html).not.toMatch(/\/admin\/(?!icons\/)/);
   });
 
   it("GET /public/tasks never includes the joined PR fields, even for a task with repo+pr set and fetchTaskStorePrs wired (AXR-1.2)", async () => {
