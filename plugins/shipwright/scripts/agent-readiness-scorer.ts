@@ -32,6 +32,7 @@ import { type Clock, SystemClock } from "./clock.ts";
 import {
   buildProductionDeps as buildRecorderDeps,
   type RecorderDeps,
+  type WorkResult,
   runWithRecorder,
 } from "./cron-run-recorder.ts";
 import {
@@ -88,7 +89,7 @@ export interface Score {
   level: 0 | ReadinessLevel;
   passing: number;
   failing: number;
-  /** Checks still `unknown` after the 7-day carry-forward window. */
+  /** Checks whose source could not be read (before the 7-day carry-forward). */
   unknown: number;
   checks: ScoredCheck[];
 }
@@ -197,7 +198,7 @@ export async function scoreRepo(
     level: computeLevel(Object.fromEntries(effective.map((e) => [e.id, e.r]))),
     passing: effective.filter((e) => e.r === "pass").length,
     failing: effective.filter((e) => e.r === "fail").length,
-    unknown: effective.filter((e) => e.r === "unknown").length,
+    unknown: checks.filter((c) => c.result === "unknown").length,
     checks,
   };
 }
@@ -252,7 +253,7 @@ export async function runScorer(opts: RunScorerOptions): Promise<Score | null> {
       taskId: opts.taskId,
       scheduledFor: opts.scheduledFor,
     },
-    async () => {
+    async (): Promise<WorkResult> => {
       if (!(await isRepoScoped(opts.repo, opts.detectorDeps))) {
         skipped = true;
         return { outcome: "no_op", metrics: {} };
