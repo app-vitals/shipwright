@@ -24,8 +24,9 @@ target repo. The workflow uses no secrets.
 
 ## osv-scanner pin
 
-Copies of this template are expected to track this pin. When the `security-scan` skill's pin
-changes, update the version and checksum here, then update copies.
+Copies of this template are expected to track this pin. When this repo's
+`.github/workflows/dependency-scan.yml` pin changes, update the version and checksum here, then
+update copies.
 
 ```
 OSV_SCANNER_VERSION=2.0.2

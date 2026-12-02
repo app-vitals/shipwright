@@ -67,7 +67,7 @@ describe("SKILL.md — three-tier structure", () => {
 });
 
 describe("SKILL.md — Tier 1 pinned-version + sha256 download steps", () => {
-  const tools = ["gitleaks", "osv-scanner", "grype", "syft", "zizmor"];
+  const tools = ["gitleaks", "grype", "syft", "zizmor"];
 
   for (const tool of tools) {
     it(`documents a download step for ${tool}`, () => {
@@ -89,9 +89,6 @@ describe("SKILL.md — Tier 1 pinned-version + sha256 download steps", () => {
 
   it("references pinned release download URLs for each tool", () => {
     expect(content).toContain("github.com/gitleaks/gitleaks/releases/download");
-    expect(content).toContain(
-      "github.com/google/osv-scanner/releases/download",
-    );
     expect(content).toContain("github.com/anchore/grype/releases/download");
     expect(content).toContain("github.com/anchore/syft/releases/download");
     expect(content).toContain("github.com/zizmorcore/zizmor/releases/download");
@@ -220,25 +217,6 @@ describe("SKILL.md — environment-artifact noise filtering (Tier 1 scan targets
     expect(syftSection).toContain("worktrees");
   });
 
-  it("documents that osv-scanner has no --exclude flag and uses .git/info/exclude instead", () => {
-    const osvSection = content.slice(
-      content.indexOf("### 3.2 osv-scanner"),
-      content.indexOf("### 3.3 grype"),
-    );
-    expect(osvSection).toContain(".git/info/exclude");
-    expect(osvSection).toContain("worktrees");
-  });
-
-  it("clarifies .git/info/exclude writes are not tracked-file changes or git operations", () => {
-    expect(content).toContain(".git/info/exclude");
-    const text = content.toLowerCase();
-    const hasClarification =
-      text.includes("not a git operation") ||
-      text.includes("never the tracked .gitignore") ||
-      text.includes("not the tracked .gitignore");
-    expect(hasClarification).toBe(true);
-  });
-
   it("explains the rationale: leftover worktree/node_modules artifacts causing false-positive noise", () => {
     const text = content.toLowerCase();
     const hasRationale =
@@ -264,9 +242,9 @@ describe("SKILL.md — Tier 1 tool binaries staged outside the scan target", () 
     expect(content).toMatch(/TOOLS_DIR=.*mktemp -d/);
   });
 
-  for (const tool of ["gitleaks", "osv-scanner", "grype", "syft", "zizmor"]) {
+  for (const tool of ["gitleaks", "grype", "syft", "zizmor"]) {
     it(`downloads ${tool} into the staging directory, not the repo root`, () => {
-      const sectionHeader = `### 3.${["gitleaks", "osv-scanner", "grype", "syft", "zizmor"].indexOf(tool) + 1} ${tool}`;
+      const sectionHeader = `### 3.${{ gitleaks: 1, grype: 3, syft: 4, zizmor: 5 }[tool]} ${tool}`;
       const startIndex = content.indexOf(sectionHeader);
       expect(startIndex).toBeGreaterThan(-1);
       const nextHeaderMatch = content
@@ -753,8 +731,30 @@ describe("SKILL.md — Step 3.7 dependency-scan artifact (osv-cve)", () => {
     expect(s).toContain("must\n   **not** resolve");
   });
 
-  it("keeps the Step 3.2 checkout scan in place", () => {
-    expect(content).toContain("### 3.2 osv-scanner");
+  it("treats a repo with no dependency-scan.yml as a counted skip that keeps existing osv-cve findings", () => {
+    const s = section();
+    expect(s).not.toContain("Skip this step quietly");
+    expect(s).toContain("is **skipped, not empty**: count it in `tools_skipped`");
+    expect(s).toContain("`dependency-scan artifact: no workflow`");
+    expect(s).toContain("keep every existing\n   `osv-cve` finding");
+    const step7 = content.slice(content.indexOf("## Step 7"), content.indexOf("## Step 8"));
+    expect(step7).toContain("including when the repo has no `dependency-scan.yml`");
+  });
+
+  it("no longer lists osv-report.json as a transient file the skill writes itself", () => {
+    expect(content).not.toContain("`gitleaks-report.json`, `osv-report.json`");
+  });
+
+  it("has no checkout osv-scanner scan: no download, no run, no exclusion plumbing", () => {
+    expect(content).not.toContain("### 3.2 osv-scanner");
+    expect(content).not.toContain("osv-scanner_linux_amd64");
+    expect(content).not.toContain("google/osv-scanner/releases");
+    expect(content).not.toContain("$TOOLS_DIR/osv-scanner");
+    expect(content).not.toContain(".git/info/exclude");
+  });
+
+  it("makes the artifact reader the only osv-cve source", () => {
+    expect(section()).toContain("**only** source of `osv-cve` findings");
   });
 });
 
@@ -796,6 +796,6 @@ describe("SKILL.md — suppressions apply to artifact-sourced osv-cve", () => {
   it("names Step 3.7 as a candidate source with the osv cve + package keys", () => {
     expect(step55()).toContain("Step 3.7");
     expect(step55()).toContain("| `osv-cve` | `osv` | `cve`, `package` |");
-    expect(step55()).toContain("one `osv` suppression covers both");
+    expect(step55()).toContain("one `osv` suppression covers every lockfile entry");
   });
 });

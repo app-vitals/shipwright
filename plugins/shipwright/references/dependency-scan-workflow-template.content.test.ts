@@ -13,12 +13,14 @@ const REFERENCE_PATH = join(
   import.meta.dir,
   "dependency-scan-workflow-template.md",
 );
-const SECURITY_SCAN_PATH = join(
+const WORKFLOW_PATH = join(
   import.meta.dir,
   "..",
-  "skills",
-  "security-scan",
-  "SKILL.md",
+  "..",
+  "..",
+  ".github",
+  "workflows",
+  "dependency-scan.yml",
 );
 
 let content: string;
@@ -56,12 +58,10 @@ describe("dependency-scan-workflow-template.md", () => {
     expect(content).toContain("| Secrets | none");
   });
 
-  it("tracks the osv-scanner pin used by the security-scan skill", () => {
-    const skill = readFileSync(SECURITY_SCAN_PATH, "utf-8");
-    const version = skill.match(
-      /osv-scanner\/releases\/download\/v([\d.]+)\//,
-    )?.[1];
-    const sha = skill.match(/([0-9a-f]{64})\s+\$TOOLS_DIR\/osv-scanner/)?.[1];
+  it("tracks the osv-scanner pin used by this repo's dependency-scan workflow", () => {
+    const wf = readFileSync(WORKFLOW_PATH, "utf-8");
+    const version = wf.match(/OSV_SCANNER_VERSION: "([\d.]+)"/)?.[1];
+    const sha = wf.match(/OSV_SCANNER_SHA256: "([0-9a-f]{64})"/)?.[1];
     expect(version).toBeDefined();
     expect(sha).toBeDefined();
     expect(content).toContain(`OSV_SCANNER_VERSION=${version}`);
