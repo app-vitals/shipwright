@@ -26,6 +26,13 @@
 // Claude and GPT alongside Cognition's own models; the dedicated-deployment
 // sentence no longer prints a plan name. The brain-in-Cognition's-cloud claim
 // is unchanged.
+//
+// 2026-12-02 re-verification: Devin Apps now build and serve small internal
+// apps, so the Pipeline row no longer says Devin never deploys (production
+// deploys still go through the customer's CI/CD; docs.devin.ai/product-guides/devin-apps).
+// ISO/IEC 27001:2022 is scoped to the Public Sector product; SOC 2 date cites
+// docs.devin.ai/admin/security. Devin's model menu spans Claude, GPT, Gemini,
+// open models and Cognition's own SWE models (https://devin.ai/pricing).
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import ChooseWhenGrid from "../../components/ChooseWhenGrid.astro";
 import ComparisonTable from "../../components/ComparisonTable.astro";
@@ -33,7 +40,7 @@ import TryItCta from "../../components/TryItCta.astro";
 import { LICENSE_URL } from "../../consts";
 import { escapeHtml } from "../../lib/html-escape";
 
-const verifiedDate = "November 2, 2026";
+const verifiedDate = "December 2, 2026";
 
 // Sources (Appendix, devin-alternative-positioning-research.md).
 const src = {
@@ -43,6 +50,7 @@ const src = {
   pricing: "https://devin.ai/pricing",
   trust: "https://trust.cognition.ai",
   home: "https://devin.ai/",
+  devinApps: "https://docs.devin.ai/product-guides/devin-apps",
 };
 
 const comparisonRows = [
@@ -63,8 +71,8 @@ const comparisonRows = [
     dimension: "Pipeline",
     shipwright: "spec → plan → build → test → PR → deploy.",
     devin:
-      "Spec through PR. The deploy step is not part of the agent's scope.",
-    citation: src.home,
+      "Spec through PR. Devin can build and serve small internal apps from its own machine, but production deploys go through your existing CI/CD.",
+    citation: src.devinApps,
   },
   {
     dimension: "Economics",
@@ -227,10 +235,10 @@ const dimensionRows = comparisonRows.map((row) => {
             { text: "You want a fully managed service with no infrastructure to run yourself." },
             { text: "The task is well-scoped and isolated enough that fire-and-forget autonomy fits." },
             {
-              text: ` You need off-the-shelf enterprise attestations — Cognition states SOC 2 Type II certification since September 2024 and lists ISO/IEC 27001:2022 on <a href="${src.trust}">trust.cognition.ai</a>. `,
+              text: `You need off-the-shelf enterprise attestations. Cognition states it has been SOC 2 Type II certified since September 2024 (<a href="https://docs.devin.ai/admin/security">Devin security docs</a>), and <a href="${src.trust}">trust.cognition.ai</a> lists ISO/IEC 27001:2022 for its Public Sector product.`,
               html: true,
             },
-            { text: "You are not committed to Claude Code and want a managed agent that routes across Claude, GPT, and Cognition's own models." },
+            { text: "You are not committed to Claude Code and want a managed agent that routes across Claude, GPT, Gemini, open models and Cognition's own SWE models." },
           ],
         },
         {
