@@ -38,6 +38,7 @@ const SUMMARY = {
       failingChecks: [],
       scoredAt: "2026-06-19T00:00:00.000Z",
       stale: false,
+      cronLevels: { "docs-freshness": 4, "entropy-patrol": 4 },
     },
     {
       repo: "org/beta",
@@ -53,6 +54,7 @@ const SUMMARY = {
       ],
       scoredAt: "2026-06-19T00:00:00.000Z",
       stale: false,
+      cronLevels: null,
     },
   ],
   trend: [

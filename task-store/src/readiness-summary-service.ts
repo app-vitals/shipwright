@@ -14,6 +14,12 @@
  *   - trend = 12 trailing 7-day buckets ending at "now" (oldest first). Each
  *     bucket takes every repo's latest snapshot measured inside it; repos with
  *     no snapshot in the bucket are not counted that week.
+ *   - A snapshot recorded under catalogue version 1 is stale whatever its age:
+ *     it is excluded from levels, the percentage, repoCount and the trend.
+ *     computeLevel treats a missing result as failing, so a version-1 check
+ *     list must never be re-read against the version-2 catalogue.
+ *   - cronLevels (per repo) = computeCronLevels over the snapshot's effective
+ *     check results; null for a stale repo.
  *   - A failing check is one whose effective result is fail: an `unknown`
  *     check counts as failing after 7 days or with no last result (the shared
  *     rule in plugins/shipwright/scripts/readiness-unknown.ts, also used by the scorer).
@@ -22,6 +28,11 @@
  *     is "all" or includes the repo.
  */
 
+import {
+  type CheckResult,
+  computeCronLevels,
+  READINESS_CATALOGUE_VERSION,
+} from "../../plugins/shipwright/scripts/readiness-catalogue.ts";
 import { effectiveResult } from "../../plugins/shipwright/scripts/readiness-unknown.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import type { PrismaClient, SystemCronDefinition } from "./index.ts";
@@ -53,6 +64,8 @@ export interface ReadinessSummaryRepo {
   failingChecks: ReadinessSummaryFailingCheck[];
   scoredAt: string;
   stale: boolean;
+  /** Level (0-5) per system cron id; null when the repo is stale. */
+  cronLevels: Record<string, number> | null;
 }
 
 export interface ReadinessSummaryTrendPoint {
@@ -75,6 +88,11 @@ export interface ReadinessSummary {
 
 export interface ReadinessSummaryServiceLike {
   summary(scope: ReadinessSnapshotScope): Promise<ReadinessSummary>;
+}
+
+/** A snapshot from an older catalogue version cannot be scored against this one. */
+export function isOldCatalogue(version: string | null | undefined): boolean {
+  return Number.parseInt(version ?? "", 10) < READINESS_CATALOGUE_VERSION;
 }
 
 function pct(atFloor: number, total: number): number | null {
@@ -111,7 +129,12 @@ export class ReadinessSummaryService implements ReadinessSummaryServiceLike {
               ...(scope.repos !== null ? { repo: { in: scope.repos } } : {}),
               measuredAt: { gte: new Date(trendStartMs) },
             },
-            select: { repo: true, level: true, measuredAt: true },
+            select: {
+              repo: true,
+              level: true,
+              measuredAt: true,
+              catalogueVersion: true,
+            },
           }),
         ]);
 
@@ -138,7 +161,9 @@ export class ReadinessSummaryService implements ReadinessSummaryServiceLike {
     let atFloor = 0;
     let staleCount = 0;
     const repos: ReadinessSummaryRepo[] = latest.map((s) => {
-      const stale = nowMs - s.measuredAt.getTime() > READINESS_STALE_MS;
+      const stale =
+        nowMs - s.measuredAt.getTime() > READINESS_STALE_MS ||
+        isOldCatalogue(s.catalogueVersion);
       if (stale) {
         staleCount += 1;
       } else {
@@ -154,9 +179,14 @@ export class ReadinessSummaryService implements ReadinessSummaryServiceLike {
         lastResult?: string | null;
         unknownSince?: string | null;
       }[];
+      const effective: Record<string, CheckResult> = {};
+      for (const c of checks) {
+        effective[c.id] = effectiveResult(c, now);
+      }
       return {
         repo: s.repo,
         level: s.level,
+        cronLevels: stale ? null : computeCronLevels(effective),
         failingChecks: checks
           .filter((c) => effectiveResult(c, now) === "fail")
           .map((c) => ({
@@ -177,6 +207,7 @@ export class ReadinessSummaryService implements ReadinessSummaryServiceLike {
       const to = from + WEEK_MS;
       const newestPerRepo = new Map<string, { level: number; at: number }>();
       for (const row of window) {
+        if (isOldCatalogue(row.catalogueVersion)) continue;
         const at = row.measuredAt.getTime();
         // The final bucket also includes `now` itself.
         if (at < from || at >= to + (i === READINESS_TREND_WEEKS - 1 ? 1 : 0)) {

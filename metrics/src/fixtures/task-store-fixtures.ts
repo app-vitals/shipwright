@@ -317,6 +317,7 @@ export function createFixtureTaskStoreProvider(repo?: string): MetricsProvider {
         failingChecks: [],
         scoredAt: d(1),
         stale: false,
+        cronLevels: { "docs-freshness": 4, "entropy-patrol": 4 },
       },
       {
         repo: "org/beta",
@@ -337,6 +338,7 @@ export function createFixtureTaskStoreProvider(repo?: string): MetricsProvider {
         ],
         scoredAt: d(2),
         stale: false,
+        cronLevels: { "docs-freshness": 2, "entropy-patrol": 3 },
       },
       {
         repo: "org/gamma",
@@ -351,6 +353,7 @@ export function createFixtureTaskStoreProvider(repo?: string): MetricsProvider {
         ],
         scoredAt: d(30),
         stale: true,
+        cronLevels: null,
       },
     ],
     trend: Array.from({ length: 12 }, (_, i) => {

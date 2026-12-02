@@ -6209,8 +6209,18 @@ export interface components {
        * @example 2026-11-28T06:00:00.000Z
        */
       scoredAt: string;
-      /** @description True when the latest snapshot is more than 7 days old; stale repos are excluded from the percentage, `repoCount` and `levelDistribution`. */
+      /** @description True when the latest snapshot is more than 7 days old or was recorded under catalogue version 1; stale repos are excluded from the percentage, `repoCount`, `levelDistribution` and the trend. */
       stale: boolean;
+      /**
+       * @description Level per system cron id from the latest snapshot; null when the repo is stale.
+       * @example {
+       *       "docs-freshness": 4,
+       *       "entropy-patrol": 3
+       *     }
+       */
+      cronLevels: {
+        [key: string]: number;
+      } | null;
     };
     ReadinessSummaryFailingCheck: {
       /** @example linter-configured */

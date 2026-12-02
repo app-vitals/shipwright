@@ -145,6 +145,8 @@ export interface ReadinessRepoRecord {
   failingChecks: ReadinessFailingCheck[];
   scoredAt: string;
   stale: boolean;
+  /** Level (0-5) per system cron id; null for a stale repo. */
+  cronLevels: Record<string, number> | null;
 }
 
 export interface ReadinessTrendPoint {

@@ -43,7 +43,7 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
       passing: 1,
       failing: 0,
       checks: over.checks ?? [],
-      catalogueVersion: "1",
+      catalogueVersion: "2",
       measuredAt: ago(ageMs),
     });
 

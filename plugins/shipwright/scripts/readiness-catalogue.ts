@@ -268,6 +268,30 @@ export const READINESS_CATALOGUE: readonly ReadinessCheck[] = [
   selfMaintaining("duplication-patrol"),
 ];
 
+/**
+ * Checks that read data produced by their owning cron (open findings,
+ * untriaged errors, run history). With that cron off for the repo they are
+ * `n/a` ("cron off"), not failing: nothing is producing the data to judge.
+ * The `<cron>-self-maintaining` checks are the exception and fail instead.
+ */
+export const CRON_DATA_CHECK_IDS: ReadonlySet<string> = new Set([
+  "docs-fresh",
+  "test-suite-speed-budget",
+  "no-critical-security-findings",
+  "no-high-security-finding-stale",
+  "no-high-entropy-findings",
+  "no-untriaged-error-7d",
+  "no-untriaged-error-2d",
+  "no-stale-duplication-pattern",
+]);
+
+/** Reason recorded when the cron-off rule applies. */
+export const CRON_OFF_REASON = "cron off";
+
+/** Metric key for a cron's level on the run record: `level_<cron_id>`. */
+export const cronLevelMetric = (cron: string): string =>
+  `level_${cron.replaceAll("-", "_")}`;
+
 export interface LadderCell {
   /** True below the cron's joins-at level: no checks, passes automatically. */
   notYet: boolean;
