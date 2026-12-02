@@ -279,7 +279,7 @@ export function scanBaseline(dir: string): BaselineFinding[] {
       severity: "low",
       file: ".",
       symbol: "pre-commit",
-      description: `${preCommitFailReason(reader)}. ${PRE_COMMIT_STANDARD}`,
+      description: preCommitFailReason(reader),
       effort: "trivial",
       route: "auto",
     });
@@ -378,7 +378,9 @@ export function planBaselineTasks(
       description:
         `Entropy patrol finding: ${f.ruleId} — ${f.description} (${f.severity})\n\n` +
         `Fix guidance: add the ${f.symbol} setup that matches the detected ${f.ecosystem} toolchain; ` +
-        `reuse commands the repo already has.\n\n` +
+        `reuse commands the repo already has.` +
+        (f.ruleId === "tooling_pre_commit" ? ` ${PRE_COMMIT_STANDARD}` : "") +
+        `\n\n` +
         `Rule: ${f.ruleId} | Severity: ${f.severity} | Domain: tooling | Route: ${f.route}`,
     };
     tasks.push(
