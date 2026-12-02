@@ -235,6 +235,8 @@ describe("SKILL.md — embedded rule classification table", () => {
     "secret-weak-compare",
     "hardcoded-credential",
     "posture-security-md-missing",
+    "posture-cve-scan-missing",
+    "posture-cve-scan-stale",
     "posture-sbom-missing",
     "posture-branch-protection-missing",
   ];
@@ -244,6 +246,19 @@ describe("SKILL.md — embedded rule classification table", () => {
       expect(content).toContain(rule);
     });
   }
+
+  it("routes posture-cve-scan-missing auto, PR-worthy, pointing at the workflow template", () => {
+    const row = content.split("\n").find((l) => l.startsWith("| `posture-cve-scan-missing`"));
+    expect(row).toBeDefined();
+    expect(row).toContain("| true | never | auto | false |");
+    expect(row).toContain(".github/workflows/dependency-scan.yml");
+    expect(row).toContain("references/dependency-scan-workflow-template.md");
+  });
+
+  it("leaves posture-cve-scan-stale unfiled", () => {
+    const row = content.split("\n").find((l) => l.startsWith("| `posture-cve-scan-stale`"));
+    expect(row).toContain("| false | n/a | none | false |");
+  });
 
   it("does not depend on references/principles.md (that's a different rule set)", () => {
     expect(content).not.toContain("references/principles.md");
