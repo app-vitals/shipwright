@@ -210,8 +210,35 @@ describe("individual detectors", () => {
       "fail",
     );
   });
-  test("staged-canary-deploy", () => {
-    expect(run("staged-canary-deploy", { ".github/workflows/d.yml": "deploy canary" })).toBe("pass");
+  test("preview-environment: bring-up plus smoke/e2e in one workflow passes; bare 'preview' fails", () => {
+    const entry = { "docker-compose.yml": "" };
+    expect(
+      run("preview-environment", { ...entry, ".github/workflows/p.yml": "run: docker compose up -d\nrun: bun run smoke" }),
+    ).toBe("pass");
+    expect(run("preview-environment", { ...entry, ".github/workflows/p.yml": "name: preview\nrun: bun test" })).toBe(
+      "fail",
+    );
+    expect(
+      run("preview-environment", { ...entry, ".github/workflows/p.yml": "name: preview\nrun: bun run e2e" }),
+    ).toBe("fail");
+    // Bring-up and smoke in different workflows do not count.
+    expect(
+      run("preview-environment", {
+        ...entry,
+        ".github/workflows/a.yml": "run: docker compose up -d",
+        ".github/workflows/b.yml": "run: bun run smoke",
+      }),
+    ).toBe("fail");
+  });
+  test("staged-canary-deploy: bare 'canary' word and single-environment deploys fail", () => {
+    expect(run("staged-canary-deploy", { "config/labels.yaml": "tags: [canary]\n" })).toBe("fail");
+    expect(run("staged-canary-deploy", { ".github/workflows/d.yml": "name: deploy canary" })).toBe("fail");
+    expect(run("staged-canary-deploy", { ".github/workflows/d.yml": "environment: production\nrun: deploy" })).toBe(
+      "fail",
+    );
+  });
+  test("staged-canary-deploy: rollout resource or distinct staged environments pass", () => {
+    expect(run("staged-canary-deploy", { "k8s/r.yaml": "kind: Rollout\n" })).toBe("pass");
     expect(
       run("staged-canary-deploy", { ".github/workflows/d.yml": "environment: staging\nenvironment: production" }),
     ).toBe("pass");
