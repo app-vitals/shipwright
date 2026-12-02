@@ -86,7 +86,7 @@ jobs:
     if: always() && (needs.changes.result != 'success' || needs.changes.outputs.app == 'true')
     services:
       postgres:
-        image: postgres:18
+        image: postgres:19
         env:
           POSTGRES_USER: shipwright
           POSTGRES_PASSWORD: shipwright
@@ -440,7 +440,7 @@ jobs:
     # GitHub/Slack are unconfigured, and sessions are minted in the specs.
     services:
       postgres:
-        image: postgres:18
+        image: postgres:19
         env:
           POSTGRES_USER: shipwright
           POSTGRES_PASSWORD: shipwright
