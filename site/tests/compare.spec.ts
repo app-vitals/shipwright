@@ -43,7 +43,7 @@ test("landscape table names the commercial tier", async ({ page }) => {
   // New commercial-tier competitors must appear
   for (const tool of [
     "Devin",
-    "Cursor",
+    "Grok Build (formerly Cursor)",
     "GitHub Copilot Agent",
     "OpenHands",
     "Augment Code",
@@ -170,7 +170,7 @@ test("/compare links to the full /vs/openhands comparison", async ({
 // capability (not mere "Config-level" controls). The landscape row must
 // reflect these corrected, sourced values — see site/src/pages/vs/openhands.astro
 // for the cited detail.
-test("landscape table reflects corrected OpenHands values (re-verified 2026-09-05)", async ({
+test("landscape table reflects corrected OpenHands values (re-verified 2026-12-02)", async ({
   page,
 }) => {
   await page.goto("/compare");
@@ -225,22 +225,22 @@ test("CTA repeats the install command and links GitHub + a rollout conversation"
 // Cursor, GitHub Copilot Agent, Augment Code, and Devin (see MESSAGING.md
 // D10 verification pass). This test asserts one corrected cell per the
 // same row-locator pattern as the OpenHands correction test above.
-test("landscape table reflects corrected Cursor values (re-verified 2026-09-05)", async ({
+test("landscape table reflects corrected Cursor values (re-verified 2026-12-02)", async ({
   page,
 }) => {
   await page.goto("/compare");
   const row = page.locator("table tr").filter({
-    has: page.locator("td").first().getByText("Cursor", { exact: true }),
+    has: page.locator("td").first().getByText("Grok Build (formerly Cursor)", { exact: true }),
   });
   const rowText = (await row.textContent()) ?? "";
   expect(rowText).toContain("Team dashboard");
-  expect(rowText).toContain("Model/MCP/repo allowlists");
-  expect(rowText).toContain("no native backlog");
-  expect(rowText).toContain("PR review, no plan gate");
+  expect(rowText).toContain("Model and MCP allowlists, repo blocklist, protected Git scopes");
+  expect(rowText).toContain("not a dependency-aware backlog");
+  expect(rowText).toContain("PR review; plan review via opt-in Plan Mode");
   // Slack workflow cell (9th column, 0-indexed 8) must now read the
   // corrected value, not "No".
   const cells = row.locator("td");
-  await expect(cells.nth(8)).toContainText("Yes — @cursor launches cloud agents");
+  await expect(cells.nth(8)).toContainText("Yes — @Build (formerly @Cursor) launches cloud agents");
   // Cron scheduling cell (8th column, 0-indexed 7): Cursor shipped cron and
   // event automations for cloud agents (Aug 19 2026 changelog), so this cell
   // must no longer read "No".
@@ -277,9 +277,9 @@ test("OpenHands head-to-head prose is current and cited", async ({ page }) => {
   const text = (await section.textContent()) ?? "";
   // Stale, uncited star count is gone; the re-verified figure is cited.
   expect(text).not.toContain("78K");
-  expect(text).toContain("~92.5k");
+  expect(text).toContain("~94.7k");
   await expect(
-    section.getByRole("link", { name: /92\.5k GitHub stars/i }),
+    section.getByRole("link", { name: /94\.7k GitHub stars/i }),
   ).toHaveAttribute("href", "https://github.com/OpenHands/OpenHands");
   // Decision-relevant context the corrected row already substantiates.
   expect(text).toContain("Agent Canvas");
@@ -293,7 +293,7 @@ test("OpenHands head-to-head prose is current and cited", async ({ page }) => {
 test("compare page shows a verified-date marker", async ({ page }) => {
   await page.goto("/compare");
   const text = (await page.locator("main").textContent()) ?? "";
-  expect(text).toContain("November 2, 2026");
+  expect(text).toContain("December 2, 2026");
   expect(text.toLowerCase()).toContain("facts verified as of");
 });
 
@@ -306,7 +306,7 @@ test("every competitor row in the landscape table links a primary source", async
   await page.goto("/compare");
   for (const tool of [
     "Devin",
-    "Cursor",
+    "Grok Build (formerly Cursor)",
     "GitHub Copilot Agent",
     "OpenHands",
     "Augment Code",
@@ -400,14 +400,15 @@ test("each pillar cites the competitors its own body names", async ({
       has: page.getByRole("heading", { name: title }),
     });
 
-  // Pillar 1 names OpenHands, Factory, Augment and Cursor — all four need a
+  // Pillar 1 names OpenHands, Factory, Augment and Grok Build (formerly Cursor) — all four need a
   // primary source on this card.
   const testsPillar = card("Tests are enforced, not offered");
   for (const url of [
     "https://docs.openhands.dev/openhands/usage/use-cases/qa-changes",
     "https://docs.factory.com/missions/overview",
     "https://docs.augmentcode.com/using-augment/agent",
-    "https://cursor.com/for/test-generation",
+    "https://docs.grok.com/build/agents-window/guides/test-generation",
+    "https://docs.openhands.dev/openhands/usage/use-cases/software-factory",
   ]) {
     await expect(testsPillar.locator(`a[href="${url}"]`)).toHaveCount(1);
   }
@@ -428,7 +429,7 @@ test("each pillar cites the competitors its own body names", async ({
   }
   for (const url of [
     "https://www.openhands.dev/blog/ai-agent-workflow-automation",
-    "https://docs.openhands.dev/openhands/usage/automations/prebuilt/issue-to-pr",
+    "https://docs.openhands.dev/openhands/usage/agent-canvas/prebuilt/issue-to-pr",
     "https://docs.devin.ai/release-notes/2026",
     "https://docs.devin.ai/integrations/jira",
     "https://docs.augmentcode.com/cosmos/experts-ticket-manager",
@@ -451,7 +452,7 @@ test("pillar 1 does not claim Factory's test generation is opt-in", async ({
 }) => {
   await page.goto("/compare");
   const text = (await page.locator("main").textContent()) ?? "";
-  expect(text).not.toContain("Factory, Augment and Cursor all offer test");
+  expect(text).not.toMatch(/Factory, Augment and (Cursor|Grok Build)[^.]*offer test/);
   expect(text).toMatch(/Factory's Missions do run QA/);
 });
 
@@ -490,7 +491,7 @@ test("pillar 2 states the run-vs-backlog distinction and leaves OpenHands' human
     "its issue-to-PR automations now work a GitHub, GitLab, Jira or Linear backlog on a schedule",
   );
   expect(text).toContain(
-    "The plan itself is still a markdown file, not tracked work with dependency edges and a status lifecycle.",
+    "The queue itself stays in your issue tracker as labelled tickets, not tracked work with dependency edges and a status lifecycle native to the harness.",
   );
   const row = page.locator("table tr").filter({
     has: page.locator("td").first().getByText("OpenHands", { exact: true }),
