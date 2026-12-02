@@ -10,7 +10,6 @@ import { BadRequestError } from "@app-vitals/agent-admin/errors";
 import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.ts";
 import { createAdminPrismaClient } from "@app-vitals/agent-admin/prisma-client";
 import { legacyEmailKey } from "../platform-row-mocks.fixtures.ts";
-import { prefsDelegate } from "../prefs-delegate.ts";
 import { SessionFollowService } from "./session-follow-service.ts";
 
 const TEST_DB = process.env.DATABASE_URL_ADMIN_TEST;
@@ -31,7 +30,7 @@ describeOrSkip("SessionFollowService (integration)", () => {
     prisma = makePrisma();
     await prisma.sessionFollow.deleteMany();
     await prisma.sessionAlertState.deleteMany();
-    await prefsDelegate(prisma).deleteMany();
+    await prisma.userPrefs.deleteMany();
     await prisma.accountMember.deleteMany();
     await prisma.account.deleteMany();
     const account = await prisma.account.create({ data: { name: "Acme" } });
@@ -178,20 +177,16 @@ describeOrSkip("SessionFollowService (integration)", () => {
     const prefs = await service.getOrCreatePrefs("dave@example.com");
     expect(prefs?.reminderHourLocal).toBe(14);
 
-    const rows = await prefsDelegate(prisma).findMany({
+    const rows = await prisma.userPrefs.findMany({
       where: { memberId: daveMemberId },
     });
     expect(rows).toHaveLength(1);
   });
 
   it("getOrCreatePrefs() returns a pre-existing member-keyed row instead of duplicating it", async () => {
-    await prefsDelegate(prisma).create({
+    await prisma.userPrefs.create({
       data: {
-        ...legacyEmailKey(
-          prefsDelegate(prisma),
-          "userEmail",
-          "dave@example.com",
-        ),
+        ...legacyEmailKey(prisma.userPrefs, "userEmail", "dave@example.com"),
         memberId: daveMemberId,
         reminderHourLocal: 6,
       },
@@ -199,12 +194,12 @@ describeOrSkip("SessionFollowService (integration)", () => {
     const prefs = await service.getOrCreatePrefs("dave@example.com");
     expect(prefs?.memberId).toBe(daveMemberId);
     expect(prefs?.reminderHourLocal).toBe(6);
-    expect(await prefsDelegate(prisma).count()).toBe(1);
+    expect(await prisma.userPrefs.count()).toBe(1);
   });
 
   it("getOrCreatePrefs() returns null and creates no row for a user with no member record", async () => {
     expect(await service.getOrCreatePrefs("stranger@example.com")).toBeNull();
-    expect(await prefsDelegate(prisma).count()).toBe(0);
+    expect(await prisma.userPrefs.count()).toBe(0);
   });
 
   // ─── updatePrefs ────────────────────────────────────────────────────────────
@@ -223,7 +218,7 @@ describeOrSkip("SessionFollowService (integration)", () => {
       autoFollowSessions: false,
     });
     expect(prefs).toBeNull();
-    expect(await prefsDelegate(prisma).count()).toBe(0);
+    expect(await prisma.userPrefs.count()).toBe(0);
   });
 
   it("updatePrefs() persists reminderHourLocal = 7", async () => {
