@@ -279,6 +279,36 @@ describe("GET /readiness/summary (smoke)", () => {
     ]);
   });
 
+  it("unknown checks count as failing only past 7 days or with no last result", async () => {
+    const since = (days: number) =>
+      new Date(NOW.getTime() - days * DAY).toISOString();
+    const u = (id: string, extra: Record<string, unknown>) => ({
+      id,
+      level: 2,
+      result: "unknown",
+      owner: "operator",
+      reason: "source unreachable",
+      ...extra,
+    });
+    const checks = [
+      u("held", { lastResult: "pass", unknownSince: since(3) }),
+      u("expired", { lastResult: "pass", unknownSince: since(8) }),
+      u("no-last", { unknownSince: since(1) }),
+      { id: "ok", level: 1, result: "pass", owner: "operator" },
+    ];
+    const res = await makeApp([snap("org/a", 1, DAY, { checks })]).request(
+      "/readiness/summary",
+      { headers: admin },
+    );
+    const body = (await res.json()) as {
+      repos: { failingChecks: { id: string }[] }[];
+    };
+    expect(body.repos[0]?.failingChecks.map((c) => c.id)).toEqual([
+      "expired",
+      "no-last",
+    ]);
+  });
+
   it("agent token sees only its scoped repos and account", async () => {
     const rows = [
       ...FOUR,

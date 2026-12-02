@@ -48,7 +48,7 @@ const recordRoute = createRoute({
   tags: ["Readiness Snapshots"],
   summary: "Record (upsert) a readiness snapshot for a commit",
   description:
-    "Records the agent-readiness score for one commit: `level` (integer 0-5), `passing`/`failing` counts, the per-check `checks` array (`{id, level 1-5, result pass|fail|n/a, owner}`) and `catalogueVersion`. The row is unique on (account, `repo`, `commitSha`): the first POST returns `201`, a repeat POST for the same commit replaces the measurements and returns `200`. `400` when `level` is not an integer 0-5, a count is negative, a `checks` entry is malformed, `commitSha` is empty, or `repo` is not `owner/repo`. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and may pass `accountId` (default `default`).",
+    "Records the agent-readiness score for one commit: `level` (integer 0-5), `passing`/`failing` counts, the per-check `checks` array (`{id, level 1-5, result pass|fail|n/a|unknown, owner, reason?, lastResult?, unknownSince?}`) and `catalogueVersion`. The row is unique on (account, `repo`, `commitSha`): the first POST returns `201`, a repeat POST for the same commit replaces the measurements and returns `200`. `400` when `level` is not an integer 0-5, a count is negative, a `checks` entry is malformed, `commitSha` is empty, or `repo` is not `owner/repo`. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and may pass `accountId` (default `default`).",
   request: {
     body: {
       content: {

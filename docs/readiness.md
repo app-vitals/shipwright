@@ -84,3 +84,7 @@ The model is open and versioned (catalogue version 1). The source of truth is [`
 - **security-patrol** — branch protection, CODEOWNERS, secret scanning, dependency automation, security findings
 - **duplication-patrol** — long-ready duplication patterns
 - **operator** — enabling the owning crons for the repo
+
+## Check reasons and unknown results
+
+Every check in a snapshot carries a short `reason`. A check whose source cannot be read (GitHub or the task store is unreachable) is `unknown`, never `fail`. An `unknown` check records `unknownSince` and `lastResult` (its last known result, taken from the repo's previous snapshot), and keeps that result for 7 days. It counts as failing once it has been unknown for more than 7 days, or immediately when there is no previous result. The rule lives in `plugins/shipwright/scripts/readiness-unknown.ts`, shared by the scorer and the readiness summary.

@@ -321,6 +321,38 @@ describe("/readiness-snapshots routes (smoke)", () => {
   });
 
   describe("POST", () => {
+    it("accepts and stores reason, unknown results, lastResult and unknownSince", async () => {
+      const { app } = makeApp();
+      const checks = [
+        {
+          id: "readme-present",
+          level: 1,
+          result: "pass",
+          owner: "docs-freshness",
+          reason: "README found at the repo root",
+        },
+        {
+          id: "default-branch-protected",
+          level: 2,
+          result: "unknown",
+          owner: "security-patrol",
+          reason: "source unreachable: ECONNREFUSED",
+          lastResult: "pass",
+          unknownSince: "2026-11-27T00:00:00.000Z",
+        },
+      ];
+      const res = await post(app, validBody({ checks }));
+      expect(res.status).toBe(201);
+      expect(((await res.json()) as { checks: unknown }).checks).toEqual(
+        checks,
+      );
+      const bad = await post(
+        app,
+        validBody({ checks: [{ ...checks[1], result: "maybe" }] }),
+      );
+      expect(bad.status).toBe(400);
+    });
+
     it("201 with the stored fields; repeat POST - 200, replaced, one row", async () => {
       const { app, rows } = makeApp();
       const res = await post(app, validBody());

@@ -8,6 +8,7 @@ import {
   detectToolchains,
   type ReadinessReader,
   runDetectors,
+  runDetectorsWithReasons,
 } from "./readiness-detectors.ts";
 
 type Tree = Record<string, string>;
@@ -288,5 +289,27 @@ describe("catalogue linkage", () => {
   });
   test("covers the 22 file-answerable checks", () => {
     expect(Object.keys(DETECTORS)).toHaveLength(22);
+  });
+});
+
+describe("detector reasons", () => {
+  test("runDetectorsWithReasons gives every check a result and a non-empty reason", () => {
+    for (const tree of [tsRepo, {}]) {
+      const res = runDetectorsWithReasons(reader(tree));
+      expect(Object.keys(res).sort()).toEqual(Object.keys(DETECTORS).sort());
+      for (const [id, r] of Object.entries(res)) {
+        expect(r.reason.trim().length).toBeGreaterThan(0);
+        expect(r.result).toBe(runDetectors(reader(tree))[id]);
+        expect(r.result).not.toBe("unknown");
+      }
+    }
+  });
+  test("reasons are specific to the result", () => {
+    const pass = runDetectorsWithReasons(reader(tsRepo))["readme-present"];
+    const fail = runDetectorsWithReasons(reader({}))["readme-present"];
+    expect(pass?.result).toBe("pass");
+    expect(fail?.result).toBe("fail");
+    expect(pass?.reason).not.toBe(fail?.reason);
+    expect(fail?.reason).toContain("README");
   });
 });

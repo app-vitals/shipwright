@@ -92,11 +92,14 @@ export interface paths {
     put?: never;
     /**
      * Create a task
-     * @description Creates a single task. `title`, `status`, and `repo` are required — the `repo` key must be present, though `null` is a valid value for tasks not scoped to a specific repository. Agent tokens leave `assignee` as supplied by the caller, defaulting to `null` (unassigned/pool task) when omitted. `accountId` is stamped from the caller, never the body: agent tokens get their own account, admin tokens get `?accountId=` or `default`. A task may be created blocked (`status: "blocked"` plus `blockedReason`) in one call so it is never briefly ready: the server stamps `blockedAt` when none is supplied (a supplied value wins), and `POST /tasks/{id}/unblock` clears both. Returns `201` with the created task, or `409` when the `id` already exists. Task ids are globally unique across accounts, so for agent tokens the `409` body is always the generic `task id unavailable` — identical whether the id is taken in the caller's account or another.
+     * @description Creates a single task. `title`, `status`, and `repo` are required — the `repo` key must be present, though `null` is a valid value for tasks not scoped to a specific repository. Agent tokens leave `assignee` as supplied by the caller, defaulting to `null` (unassigned/pool task) when omitted. `accountId` is stamped from the caller, never the body: agent tokens get their own account; admin tokens get `?accountId=`, else the deployment's only account, else the one account the task's repo resolves to (account lookup by repo) — otherwise `422` listing the choices, or `503` when the lookup fails (never the default account). A task may be created blocked (`status: "blocked"` plus `blockedReason`) in one call so it is never briefly ready: the server stamps `blockedAt` when none is supplied (a supplied value wins), and `POST /tasks/{id}/unblock` clears both. Returns `201` with the created task, or `409` when the `id` already exists. Task ids are globally unique across accounts, so for agent tokens the `409` body is always the generic `task id unavailable` — identical whether the id is taken in the caller's account or another.
      */
     post: {
       parameters: {
-        query?: never;
+        query?: {
+          /** @description Admin tokens only: the account to write to. When omitted, the deployment's only account, else the one account every repo involved resolves to; otherwise a 422 (or a 503 when the account lookup fails) listing the choices. Ignored for agent tokens, which always write to their own account. */
+          accountId?: string;
+        };
         header?: never;
         path?: never;
         cookie?: never;
@@ -152,6 +155,24 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        /** @description Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, or no repo in a multi-account deployment. The body lists the choices; nothing was written */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AccountChoiceError"];
+          };
+        };
+        /** @description Admin token without `?accountId=` and the account lookup failed — pass `?accountId=`; nothing was written (never the default account) */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AccountChoiceError"];
+          };
+        };
       };
     };
     delete?: never;
@@ -171,11 +192,14 @@ export interface paths {
     put?: never;
     /**
      * Bulk insert tasks
-     * @description Inserts the whole array in one transaction (TSW-1.3): a single task's id collision or a webhook delivery failure rolls back the entire batch, not just that task. At most 500 tasks per call — the transaction's budget scales with batch size, and this cap bounds it. Every task's `accountId` is stamped from the caller exactly as for `POST /tasks`; an agent token's id collision returns the generic `task id unavailable` 409 body. Tasks created with `status: "blocked"` get `blockedAt` stamped by the server when none is supplied (a supplied value wins), same as `POST /tasks`.
+     * @description Inserts the whole array in one transaction (TSW-1.3): a single task's id collision or a webhook delivery failure rolls back the entire batch, not just that task. At most 500 tasks per call — the transaction's budget scales with batch size, and this cap bounds it. Every task's `accountId` is stamped from the caller exactly as for `POST /tasks` — for an admin token without `?accountId=`, every repo in the batch must resolve to the same one account, else `422` naming the repos; an agent token's id collision returns the generic `task id unavailable` 409 body. Tasks created with `status: "blocked"` get `blockedAt` stamped by the server when none is supplied (a supplied value wins), same as `POST /tasks`.
      */
     post: {
       parameters: {
-        query?: never;
+        query?: {
+          /** @description Admin tokens only: the account to write to. When omitted, the deployment's only account, else the one account every repo involved resolves to; otherwise a 422 (or a 503 when the account lookup fails) listing the choices. Ignored for agent tokens, which always write to their own account. */
+          accountId?: string;
+        };
         header?: never;
         path?: never;
         cookie?: never;
@@ -231,6 +255,15 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        /** @description Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, or no repo in a multi-account deployment. The body lists the choices; nothing was written */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AccountChoiceError"];
+          };
+        };
         /** @description Webhook delivery failed; the entire batch was rolled back */
         502: {
           headers: {
@@ -238,6 +271,15 @@ export interface paths {
           };
           content: {
             "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Admin token without `?accountId=` and the account lookup failed — pass `?accountId=`; nothing was written (never the default account) */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AccountChoiceError"];
           };
         };
       };
@@ -2416,12 +2458,12 @@ export interface paths {
     };
     /**
      * Get a session by slug
-     * @description Returns the same flattened session+rollup shape as the list route, including `owner`, `homeRepo`, `repos` and the session's `documents`. A session with no qualifying task is also visible to an agent token when one of its documents has its home repo or a target repo in the token's scope. Returns `404` if the session doesn't exist, or if an agent token has no qualifying task in it (same visibility rule as list) — the two cases are indistinguishable to the caller by design. Sessions are keyed by `[accountId, slug]`: agent tokens resolve the slug within their own account; admin tokens address `?accountId=` (default: `default`).
+     * @description Returns the same flattened session+rollup shape as the list route, including `owner`, `homeRepo`, `repos` and the session's `documents`. A session with no qualifying task is also visible to an agent token when one of its documents has its home repo or a target repo in the token's scope. Returns `404` if the session doesn't exist, or if an agent token has no qualifying task in it (same visibility rule as list) — the two cases are indistinguishable to the caller by design. Sessions are keyed by `[accountId, slug]`: agent tokens resolve the slug within their own account; admin tokens address `?accountId=`, else the one account holding the slug (several: `422` listing them).
      */
     get: {
       parameters: {
         query?: {
-          /** @description Admin tokens only: the account whose session to address (default: 'default'). Ignored for agent tokens, which are pinned to their own account. */
+          /** @description Admin tokens only: the account whose session to address. When omitted, the one account holding the slug (several accounts: 422 listing them; none: 404). For POST /sessions/{slug}/plan, when omitted the account every repo involved resolves to (see AccountChoiceError). Ignored for agent tokens, which are pinned to their own account. */
           accountId?: string;
         };
         header?: never;
@@ -2459,6 +2501,15 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        /** @description Admin token without `?accountId=` and several accounts hold this slug; `accountIds` lists them */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AccountChoiceError"];
+          };
+        };
       };
     };
     put?: never;
@@ -2473,7 +2524,7 @@ export interface paths {
     patch: {
       parameters: {
         query?: {
-          /** @description Admin tokens only: the account whose session to address (default: 'default'). Ignored for agent tokens, which are pinned to their own account. */
+          /** @description Admin tokens only: the account whose session to address. When omitted, the one account holding the slug (several accounts: 422 listing them; none: 404). For POST /sessions/{slug}/plan, when omitted the account every repo involved resolves to (see AccountChoiceError). Ignored for agent tokens, which are pinned to their own account. */
           accountId?: string;
         };
         header?: never;
@@ -2522,6 +2573,15 @@ export interface paths {
           };
           content: {
             "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Admin token without `?accountId=` and several accounts hold this slug; `accountIds` lists them */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AccountChoiceError"];
           };
         };
       };
@@ -2604,7 +2664,7 @@ export interface paths {
     post: {
       parameters: {
         query?: {
-          /** @description Admin tokens only: the account whose session to address (default: 'default'). Ignored for agent tokens, which are pinned to their own account. */
+          /** @description Admin tokens only: the account whose session to address. When omitted, the one account holding the slug (several accounts: 422 listing them; none: 404). For POST /sessions/{slug}/plan, when omitted the account every repo involved resolves to (see AccountChoiceError). Ignored for agent tokens, which are pinned to their own account. */
           accountId?: string;
         };
         header?: never;
@@ -2655,6 +2715,15 @@ export interface paths {
             "application/json": components["schemas"]["SessionLockConflict"];
           };
         };
+        /** @description Admin token without `?accountId=` and several accounts hold this slug; `accountIds` lists them */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AccountChoiceError"];
+          };
+        };
       };
     };
     /**
@@ -2664,7 +2733,7 @@ export interface paths {
     delete: {
       parameters: {
         query?: {
-          /** @description Admin tokens only: the account whose session to address (default: 'default'). Ignored for agent tokens, which are pinned to their own account. */
+          /** @description Admin tokens only: the account whose session to address. When omitted, the one account holding the slug (several accounts: 422 listing them; none: 404). For POST /sessions/{slug}/plan, when omitted the account every repo involved resolves to (see AccountChoiceError). Ignored for agent tokens, which are pinned to their own account. */
           accountId?: string;
         };
         header?: never;
@@ -2715,6 +2784,15 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        /** @description Admin token without `?accountId=` and several accounts hold this slug; `accountIds` lists them */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AccountChoiceError"];
+          };
+        };
       };
     };
     options?: never;
@@ -2733,12 +2811,12 @@ export interface paths {
     put?: never;
     /**
      * Write a session's plan document, tasks and planned specs atomically
-     * @description One transaction for what a planning pass used to do in three calls (POST /documents, POST /tasks/bulk, PATCH /documents/:id). Ensures the session row (setting `owner` and `homeRepo` as POST /documents does), registers the plan document (number 1, idempotent), creates the tasks (same shape and validation as POST /tasks/bulk) stamped with the session, `planDocumentId`, `originKind: document` and `originRef` (the plan document id); a listed spec is `planned` through those task references (derived, nothing is stamped on the spec). A `plan.title` from older plugins is ignored. Agent tokens: every repo involved — the plan's `repo` and `repos`, every task `repo`, and every repo the session already spans — must be in the token's scope, else `403`. Slug rules (STI-1.2): a NEW session's slug must match `^[a-z][a-z0-9-]{0,63}$` (`400` otherwise, asking for a different name); existing sessions are grandfathered under their legacy slug, and a slug that differs from an existing one only by case is a `409` naming the existing slug. A planning lock held (unexpired) by anyone other than `holder` is a `409` with the lock body; when `holder` is sent explicitly the lock is released on success (and kept on failure). Task-level `owner` fields are accepted and ignored (a task's owner is its session's). A listed spec that no task references (`specNumber` / `specDocumentId`) is a `400`. Optional `closes: { taskId }` closes an open initiative/idea/prd task (`done`, `source` = plan path, `planDocumentId` linked) or only links an already-closed one; anything else is left alone. A task id collision is a `409` (agent tokens get the generic `task id unavailable` body) and, like a webhook delivery failure (`502`) or an unregistered spec (`400`), rolls back everything — including the session row and the plan document. Re-sending the same plan is idempotent for the document and a `409` for task ids that already exist. Admin tokens may pass `?accountId=` (default: `default`). POST /tasks/bulk is unchanged.
+     * @description One transaction for what a planning pass used to do in three calls (POST /documents, POST /tasks/bulk, PATCH /documents/:id). Ensures the session row (setting `owner` and `homeRepo` as POST /documents does), registers the plan document (number 1, idempotent), creates the tasks (same shape and validation as POST /tasks/bulk) stamped with the session, `planDocumentId`, `originKind: document` and `originRef` (the plan document id); a listed spec is `planned` through those task references (derived, nothing is stamped on the spec). A `plan.title` from older plugins is ignored. Agent tokens: every repo involved — the plan's `repo` and `repos`, every task `repo`, and every repo the session already spans — must be in the token's scope, else `403`. Slug rules (STI-1.2): a NEW session's slug must match `^[a-z][a-z0-9-]{0,63}$` (`400` otherwise, asking for a different name); existing sessions are grandfathered under their legacy slug, and a slug that differs from an existing one only by case is a `409` naming the existing slug. A planning lock held (unexpired) by anyone other than `holder` is a `409` with the lock body; when `holder` is sent explicitly the lock is released on success (and kept on failure). Task-level `owner` fields are accepted and ignored (a task's owner is its session's). A listed spec that no task references (`specNumber` / `specDocumentId`) is a `400`. Optional `closes: { taskId }` closes an open initiative/idea/prd task (`done`, `source` = plan path, `planDocumentId` linked) or only links an already-closed one; anything else is left alone. A task id collision is a `409` (agent tokens get the generic `task id unavailable` body) and, like a webhook delivery failure (`502`) or an unregistered spec (`400`), rolls back everything — including the session row and the plan document. Re-sending the same plan is idempotent for the document and a `409` for task ids that already exist. Admin tokens may pass `?accountId=`; without it the plan goes to the deployment's only account, else to the one account every repo involved (plan `repo` and `repos`, every task `repo`) resolves to — repos spanning accounts are a `422` naming them, and a failed account lookup a `503` (never the default account).
      */
     post: {
       parameters: {
         query?: {
-          /** @description Admin tokens only: the account whose session to address (default: 'default'). Ignored for agent tokens, which are pinned to their own account. */
+          /** @description Admin tokens only: the account whose session to address. When omitted, the one account holding the slug (several accounts: 422 listing them; none: 404). For POST /sessions/{slug}/plan, when omitted the account every repo involved resolves to (see AccountChoiceError). Ignored for agent tokens, which are pinned to their own account. */
           accountId?: string;
         };
         header?: never;
@@ -2798,6 +2876,15 @@ export interface paths {
             "application/json": components["schemas"]["SessionLockConflict"];
           };
         };
+        /** @description Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, or no repo in a multi-account deployment. The body lists the choices; nothing was written */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AccountChoiceError"];
+          };
+        };
         /** @description Webhook delivery failed; nothing was written */
         502: {
           headers: {
@@ -2805,6 +2892,15 @@ export interface paths {
           };
           content: {
             "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Admin token without `?accountId=` and the account lookup failed — pass `?accountId=`; nothing was written (never the default account) */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AccountChoiceError"];
           };
         };
       };
@@ -2874,11 +2970,14 @@ export interface paths {
     put?: never;
     /**
      * Register a planning document
-     * @description Idempotent on `(accountId, session, kind, number)`: registering the same key again updates `repo`, `path`, `prUrl`, `repos` and `originTaskId` on the one row. Ensures the session row exists, sets the session's `owner` from the first document that carries one (never overwritten by later documents; the document itself stores no owner) and sets its `homeRepo` when empty. PR status and planned-ness are derived on read, never stored: `state`, `plannedAt`, `commitSha` and `title` sent by older plugins are accepted and ignored. Plans are always number 1. Optional `originTaskId` on a spec: when that task is an open initiative/idea/prd task it is closed (`done`, `source` = the spec path) and its `specDocumentId` linked; an already-closed one is only linked; any other task is left alone (never an error). Agent tokens: `repo` — and the repo of any existing document at that key — must be in the token's repo scope, else `403`. Admin tokens may pass `?accountId=` (default: `default`).
+     * @description Idempotent on `(accountId, session, kind, number)`: registering the same key again updates `repo`, `path`, `prUrl`, `repos` and `originTaskId` on the one row. Ensures the session row exists, sets the session's `owner` from the first document that carries one (never overwritten by later documents; the document itself stores no owner) and sets its `homeRepo` when empty. PR status and planned-ness are derived on read, never stored: `state`, `plannedAt`, `commitSha` and `title` sent by older plugins are accepted and ignored. Plans are always number 1. Optional `originTaskId` on a spec: when that task is an open initiative/idea/prd task it is closed (`done`, `source` = the spec path) and its `specDocumentId` linked; an already-closed one is only linked; any other task is left alone (never an error). Agent tokens: `repo` — and the repo of any existing document at that key — must be in the token's repo scope, else `403`. Admin tokens may pass `?accountId=`; without it the document goes to the deployment's only account, else to the one account its `repo` and `repos` resolve to — otherwise `422` listing the choices, or `503` when the account lookup fails (never the default account).
      */
     post: {
       parameters: {
-        query?: never;
+        query?: {
+          /** @description Admin tokens only: the account to write to. When omitted, the deployment's only account, else the one account every repo involved resolves to; otherwise a 422 (or a 503 when the account lookup fails) listing the choices. Ignored for agent tokens, which always write to their own account. */
+          accountId?: string;
+        };
         header?: never;
         path?: never;
         cookie?: never;
@@ -2923,6 +3022,24 @@ export interface paths {
           };
           content: {
             "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, or no repo in a multi-account deployment. The body lists the choices; nothing was written */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AccountChoiceError"];
+          };
+        };
+        /** @description Admin token without `?accountId=` and the account lookup failed — pass `?accountId=`; nothing was written (never the default account) */
+        503: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AccountChoiceError"];
           };
         };
       };
@@ -3337,7 +3454,7 @@ export interface paths {
     put?: never;
     /**
      * Record (upsert) a readiness snapshot for a commit
-     * @description Records the agent-readiness score for one commit: `level` (integer 0-5), `passing`/`failing` counts, the per-check `checks` array (`{id, level 1-5, result pass|fail|n/a, owner}`) and `catalogueVersion`. The row is unique on (account, `repo`, `commitSha`): the first POST returns `201`, a repeat POST for the same commit replaces the measurements and returns `200`. `400` when `level` is not an integer 0-5, a count is negative, a `checks` entry is malformed, `commitSha` is empty, or `repo` is not `owner/repo`. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and may pass `accountId` (default `default`).
+     * @description Records the agent-readiness score for one commit: `level` (integer 0-5), `passing`/`failing` counts, the per-check `checks` array (`{id, level 1-5, result pass|fail|n/a|unknown, owner, reason?, lastResult?, unknownSince?}`) and `catalogueVersion`. The row is unique on (account, `repo`, `commitSha`): the first POST returns `201`, a repeat POST for the same commit replaces the measurements and returns `200`. `400` when `level` is not an integer 0-5, a count is negative, a `checks` entry is malformed, `commitSha` is empty, or `repo` is not `owner/repo`. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and may pass `accountId` (default `default`).
      */
     post: {
       parameters: {
@@ -3640,6 +3757,60 @@ export interface paths {
         };
         /** @description No ok/no_op run for this cron + repo */
         404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/cron-runs/latest-by-repo": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Latest run per repo for a cron
+     * @description Returns `{ runs }` with the newest run (by `finishedAt`, any outcome) for each repo that has one for `?cronId=`, in a single query. Repos with no runs are absent. Optional `?repos=a/b,c/d` filter (max 500); the response is capped at 500 repos (first by repo name). `machineState` is omitted. Scoping matches `GET /cron-runs`: agent tokens see only their own account and in-scope repos; admin tokens are unrestricted and may narrow with `?accountId=`.
+     */
+    get: {
+      parameters: {
+        query: {
+          cronId: string;
+          /** @description Comma-separated `owner/repo` filter (max 500). Omit for the caller's repos — at most 500 are returned (first by repo name), so pass `repos` to page larger sets. */
+          repos?: string;
+          /** @description Admin tokens only: narrow to one account. */
+          accountId?: string;
+        };
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Latest run per repo */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["RepoCronRunLatestByRepoResponse"];
+          };
+        };
+        /** @description Bad request — `cronId` missing, malformed `repos`, or more than 500 repos */
+        400: {
           headers: {
             [name: string]: unknown;
           };
@@ -4383,9 +4554,10 @@ export interface components {
       /** @example feat/feature-x */
       branch?: string | null;
       /**
+       * @description Dependency task ids. An entry is `ID` (satisfied by any closed status) or `ID@released` / `ID@deployed` (satisfied only at exactly that status, or done/cancelled; no ordering between deployed and released). Any other `@` suffix (e.g. `ID@merged`, `ID@`) is rejected with 400 on create, PATCH, bulk and session plan POST, and task ids may not contain `@`.
        * @example [
        *       "task-1",
-       *       "task-2"
+       *       "task-2@released"
        *     ]
        */
       dependencies?: string[];
@@ -4548,6 +4720,31 @@ export interface components {
       /** @example not found */
       error: string;
     };
+    AccountChoiceError: {
+      /** @example repos resolve to more than one account: org/repo-a (acme-a); org/repo-b (acme-b); pass ?accountId=<id> to choose the account */
+      error: string;
+      /**
+       * @example multiple_accounts
+       * @enum {string}
+       */
+      reason:
+        | "multiple_accounts"
+        | "no_account"
+        | "no_repos"
+        | "lookup_failed"
+        | "session_in_several_accounts";
+      /**
+       * @example [
+       *       "acme-a",
+       *       "acme-b"
+       *     ]
+       */
+      accountIds: string[];
+      repos?: {
+        repo: string;
+        accountIds: string[];
+      }[];
+    };
     CreateTaskBody: {
       /** @example Implement feature X */
       title?: string;
@@ -4568,7 +4765,10 @@ export interface components {
        * @example 42
        */
       pr?: unknown;
-      /** @example [] */
+      /**
+       * @description Dependency task ids. An entry is `ID` (satisfied by any closed status) or `ID@released` / `ID@deployed` (satisfied only at exactly that status, or done/cancelled; no ordering between deployed and released). Any other `@` suffix (e.g. `ID@merged`, `ID@`) is rejected with 400 on create, PATCH, bulk and session plan POST, and task ids may not contain `@`.
+       * @example []
+       */
       dependencies?: string[];
       /** @example [] */
       acceptanceCriteria?: string[];
@@ -5888,9 +6088,26 @@ export interface components {
        * @example pass
        * @enum {string}
        */
-      result: "pass" | "fail" | "n/a";
+      result: "pass" | "fail" | "n/a" | "unknown";
       /** @example docs-freshness */
       owner: string;
+      /**
+       * @description Short explanation of the result. Always sent by the scorer; optional so older snapshots still parse.
+       * @example README found at the repo root
+       */
+      reason?: string;
+      /**
+       * @description Only on `unknown`: the last known result, taken from the repo's previous snapshot. Absent when there was none.
+       * @example pass
+       * @enum {string}
+       */
+      lastResult?: "pass" | "fail" | "n/a";
+      /**
+       * Format: date-time
+       * @description Only on `unknown`: when the check first became unknown. Unknown for more than 7 days (or with no `lastResult`) counts as failing.
+       * @example 2026-11-27T00:00:00.000Z
+       */
+      unknownSince?: string;
     };
     CreateReadinessSnapshotBody: {
       /**
@@ -5918,7 +6135,7 @@ export interface components {
        * @example 5
        */
       failing: number;
-      /** @description Per-check results. Each entry needs `id`, integer `level` 1-5, `result` (`pass` | `fail` | `n/a`) and `owner`; a malformed entry is 400. */
+      /** @description Per-check results. Each entry needs `id`, integer `level` 1-5, `result` (`pass` | `fail` | `n/a` | `unknown`) and `owner`, plus optional `reason`, `lastResult` and `unknownSince`; a malformed entry is 400. */
       checks: components["schemas"]["ReadinessCheckResult"][];
       /** @example 1 */
       catalogueVersion: string;
@@ -6140,6 +6357,10 @@ export interface components {
        * @example null
        */
       nextCursor: string | null;
+    };
+    RepoCronRunLatestByRepoResponse: {
+      /** @description Newest run per repo, ordered by repo; repos with no runs are absent. `machineState` is omitted. */
+      runs: components["schemas"]["RepoCronRun"][];
     };
     UpsertPatrolFindingsResponse: {
       findings: components["schemas"]["PatrolFinding"][];
