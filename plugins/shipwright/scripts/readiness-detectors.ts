@@ -34,14 +34,7 @@ export interface ReadinessReader {
 
 export type Detector = (reader: ReadinessReader) => CheckResult;
 
-export type Toolchain =
-  | "node"
-  | "rust"
-  | "go"
-  | "java"
-  | "python"
-  | "ruby"
-  | "make";
+export type Toolchain = "node" | "rust" | "go" | "java" | "python" | "ruby" | "make";
 
 const IGNORED_DIRS = new Set([
   ".git",
@@ -56,10 +49,8 @@ const IGNORED_DIRS = new Set([
   "__pycache__",
 ]);
 
-const SOURCE_EXT =
-  /\.(ts|tsx|js|jsx|mjs|cjs|go|rs|java|kt|py|rb|scala|cs|php|swift|c|cc|cpp|h)$/;
-const GENERATED =
-  /(\.d\.ts|\.min\.js|\.pb\.go|_pb2\.py|\.generated\.\w+)$|(^|\/)generated\//;
+const SOURCE_EXT = /\.(ts|tsx|js|jsx|mjs|cjs|go|rs|java|kt|py|rb|scala|cs|php|swift|c|cc|cpp|h)$/;
+const GENERATED = /(\.d\.ts|\.min\.js|\.pb\.go|_pb2\.py|\.generated\.\w+)$|(^|\/)generated\//;
 
 // ---------- helpers ----------
 
@@ -76,11 +67,9 @@ function files(r: ReadinessReader): string[] {
 
 const base = (p: string): string => p.slice(p.lastIndexOf("/") + 1);
 
-const hasBase = (fs: readonly string[], re: RegExp): boolean =>
-  fs.some((f) => re.test(base(f)));
+const hasBase = (fs: readonly string[], re: RegExp): boolean => fs.some((f) => re.test(base(f)));
 
-const hasPath = (fs: readonly string[], re: RegExp): boolean =>
-  fs.some((f) => re.test(f));
+const hasPath = (fs: readonly string[], re: RegExp): boolean => fs.some((f) => re.test(f));
 
 function text(r: ReadinessReader, paths: readonly string[]): string {
   return paths.map((p) => r.read(p) ?? "").join("\n");
@@ -99,10 +88,7 @@ export function detectToolchains(r: ReadinessReader): Toolchain[] {
   add("rust", /^Cargo\.toml$/);
   add("go", /^go\.mod$/);
   add("java", /^(pom\.xml|build\.gradle(\.kts)?|settings\.gradle(\.kts)?)$/);
-  add(
-    "python",
-    /^(pyproject\.toml|requirements[\w.-]*\.txt|setup\.py|setup\.cfg|Pipfile)$/,
-  );
+  add("python", /^(pyproject\.toml|requirements[\w.-]*\.txt|setup\.py|setup\.cfg|Pipfile)$/);
   add("ruby", /^(Gemfile|[\w.-]+\.gemspec)$/);
   add("make", /^Makefile$/);
   return found;
@@ -115,9 +101,7 @@ function combine(results: readonly CheckResult[]): CheckResult {
   return "n/a";
 }
 
-type PerToolchain = Partial<
-  Record<Toolchain, (r: ReadinessReader, fs: string[]) => CheckResult>
->;
+type PerToolchain = Partial<Record<Toolchain, (r: ReadinessReader, fs: string[]) => CheckResult>>;
 
 /** Run per-toolchain handlers; toolchains with no handler contribute n/a. */
 function perToolchain(r: ReadinessReader, handlers: PerToolchain): CheckResult {
@@ -154,8 +138,7 @@ function ciFiles(fs: readonly string[]): string[] {
 
 const ciText = (r: ReadinessReader): string => text(r, ciFiles(files(r)));
 
-const isSource = (f: string): boolean =>
-  SOURCE_EXT.test(f) && !GENERATED.test(f);
+const isSource = (f: string): boolean => SOURCE_EXT.test(f) && !GENERATED.test(f);
 
 function isTestFile(r: ReadinessReader, f: string): boolean {
   if (!isSource(f)) return false;
@@ -186,17 +169,11 @@ export const detectLinterConfigured: Detector = (r) =>
         hasBase(
           fs,
           /^(eslint\.config\.[cm]?[jt]s|\.eslintrc(\.[a-z]+)?|biome\.jsonc?|\.oxlintrc\.json|oxlint\.json|deno\.jsonc?|\.xo-config(\.[a-z]+)?)$/,
-        ) ||
-          /"(eslintConfig|eslint|@biomejs\/biome|oxlint|xo)"/.test(
-            pkgJson(rd, fs),
-          ),
+        ) || /"(eslintConfig|eslint|@biomejs\/biome|oxlint|xo)"/.test(pkgJson(rd, fs)),
       ),
     go: (_rd, fs) => yn(hasBase(fs, /^\.golangci\.(ya?ml|toml|json)$/)),
     rust: (rd, fs) =>
-      yn(
-        hasBase(fs, /^\.?clippy\.toml$/) ||
-          /clippy/.test(text(rd, ciFiles(fs))),
-      ),
+      yn(hasBase(fs, /^\.?clippy\.toml$/) || /clippy/.test(text(rd, ciFiles(fs)))),
     python: (rd, fs) =>
       yn(
         hasBase(fs, /^(ruff|\.ruff)\.toml$|^\.flake8$|^\.?pylintrc$/) ||
@@ -222,26 +199,16 @@ export const detectTypeCheckerConfigured: Detector = (r) =>
     },
     python: (rd, fs) =>
       yn(
-        hasBase(
-          fs,
-          /^(mypy\.ini|\.mypy\.ini|pyrightconfig\.json|pytype\.cfg)$/,
-        ) ||
+        hasBase(fs, /^(mypy\.ini|\.mypy\.ini|pyrightconfig\.json|pytype\.cfg)$/) ||
           /\[tool\.(mypy|pyright|pytype)/.test(pyproject(rd, fs)) ||
-          /\[mypy/.test(
-            text(
-              rd,
-              fs.filter((f) => base(f) === "setup.cfg"),
-            ),
-          ),
+          /\[mypy/.test(text(rd, fs.filter((f) => base(f) === "setup.cfg"))),
       ),
     // Ruby has only optional checkers: pass when one is present, otherwise n/a.
-    ruby: (_rd, fs) =>
-      hasPath(fs, /(^|\/)(sorbet\/config|Steepfile)$/) ? "pass" : "n/a",
+    ruby: (_rd, fs) => (hasPath(fs, /(^|\/)(sorbet\/config|Steepfile)$/) ? "pass" : "n/a"),
     // Go, Rust, Java: the compiler type-checks; there is nothing to configure -> n/a (default).
   });
 
-export const detectUnitTestsExist: Detector = (r) =>
-  yn(files(r).some((f) => isTestFile(r, f)));
+export const detectUnitTestsExist: Detector = (r) => yn(files(r).some((f) => isTestFile(r, f)));
 
 // ---------- Level 2 ----------
 
@@ -257,10 +224,8 @@ export const detectBuildTestDocumented: Detector = (r) => {
   const fs = files(r);
   const docs = fs.filter(
     (f) =>
-      rootDoc(
-        [f],
-        /^(readme|agents|claude|contributing|development)(\.[a-z]+)?$/i,
-      ).length > 0 || /^docs\/[^/]+\.md$/i.test(f),
+      rootDoc([f], /^(readme|agents|claude|contributing|development)(\.[a-z]+)?$/i).length > 0 ||
+      /^docs\/[^/]+\.md$/i.test(f),
   );
   const t = text(r, docs);
   return yn(BUILD_CMD.test(t) && TEST_CMD.test(t));
@@ -269,12 +234,7 @@ export const detectBuildTestDocumented: Detector = (r) => {
 export const detectDependenciesPinned: Detector = (r) =>
   perToolchain(r, {
     node: (_rd, fs) =>
-      yn(
-        hasBase(
-          fs,
-          /^(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?)$/,
-        ),
-      ),
+      yn(hasBase(fs, /^(package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|bun\.lockb?)$/)),
     rust: (_rd, fs) => yn(hasBase(fs, /^Cargo\.lock$/)),
     // go.mod pins exact module versions; go.sum adds checksums.
     go: () => "pass",
@@ -283,16 +243,13 @@ export const detectDependenciesPinned: Detector = (r) =>
         hasBase(fs, /^(poetry\.lock|uv\.lock|Pipfile\.lock|pdm\.lock)$/) ||
           fs.some(
             (f) =>
-              /^requirements[\w.-]*\.txt$/.test(base(f)) &&
-              /^[\w.-]+==/m.test(rd.read(f) ?? ""),
+              /^requirements[\w.-]*\.txt$/.test(base(f)) && /^[\w.-]+==/m.test(rd.read(f) ?? ""),
           ),
       ),
     ruby: (_rd, fs) => yn(hasBase(fs, /^Gemfile\.lock$/)),
     // Gradle has opt-in lockfiles; Maven has none (versions are pinned in the pom) -> n/a.
     java: (_rd, fs) =>
-      hasBase(fs, /^build\.gradle(\.kts)?$/)
-        ? yn(hasBase(fs, /^gradle\.lockfile$/))
-        : "n/a",
+      hasBase(fs, /^build\.gradle(\.kts)?$/) ? yn(hasBase(fs, /^gradle\.lockfile$/)) : "n/a",
   });
 
 export const detectFormatterConfigured: Detector = (r) =>
@@ -307,27 +264,20 @@ export const detectFormatterConfigured: Detector = (r) =>
     // gofmt is the canonical formatter and needs no configuration.
     go: () => "pass",
     rust: (rd, fs) =>
-      yn(
-        hasBase(fs, /^\.?rustfmt\.toml$/) ||
-          /cargo fmt/.test(text(rd, ciFiles(fs))),
-      ),
+      yn(hasBase(fs, /^\.?rustfmt\.toml$/) || /cargo fmt/.test(text(rd, ciFiles(fs)))),
     python: (rd, fs) =>
       yn(
         hasBase(fs, /^(ruff|\.ruff)\.toml$|^\.style\.yapf$/) ||
           /\[tool\.(black|ruff|yapf|isort)/.test(pyproject(rd, fs)),
       ),
     ruby: (_rd, fs) => yn(hasBase(fs, /^\.rubocop\.yml$/)),
-    java: (rd, fs) =>
-      yn(/spotless|google-java-format|ktfmt|ktlint/.test(buildFiles(rd, fs))),
+    java: (rd, fs) => yn(/spotless|google-java-format|ktfmt|ktlint/.test(buildFiles(rd, fs))),
   });
 
 export const detectPreCommitConfigured: Detector = (r) => {
   const fs = files(r);
   return yn(
-    hasBase(
-      fs,
-      /^(\.pre-commit-config\.ya?ml|\.?lefthook\.ya?ml|\.huskyrc(\.[a-z]+)?)$/,
-    ) ||
+    hasBase(fs, /^(\.pre-commit-config\.ya?ml|\.?lefthook\.ya?ml|\.huskyrc(\.[a-z]+)?)$/) ||
       hasPath(fs, /^\.husky\//) ||
       /"(simple-git-hooks|lint-staged|husky|lefthook)"/.test(pkgJson(r, fs)),
   );
@@ -348,10 +298,8 @@ export const detectCodeownersPresent: Detector = (r) =>
 
 // ---------- Level 3 ----------
 
-const LINT_CI =
-  /\b(lint|eslint|oxlint|biome\s+(check|lint|ci)|golangci-lint|clippy|ruff|flake8|pylint|rubocop|checkstyle|detekt)\b/i;
-const TYPECHECK_CI =
-  /\b(tsc|tsgo|vue-tsc|typecheck|type-check|type_check|mypy|pyright|pytype|srb\s+tc|steep\s+check)\b/i;
+const LINT_CI = /\b(lint|eslint|oxlint|biome\s+(check|lint|ci)|golangci-lint|clippy|ruff|flake8|pylint|rubocop|checkstyle|detekt)\b/i;
+const TYPECHECK_CI = /\b(tsc|tsgo|vue-tsc|typecheck|type-check|type_check|mypy|pyright|pytype|srb\s+tc|steep\s+check)\b/i;
 
 export const detectCiRunsLintTypecheck: Detector = (r) => {
   const toolchains = detectToolchains(r);
@@ -410,11 +358,7 @@ function manifestText(r: ReadinessReader, fs: string[]): string {
   );
 }
 
-function libraryCheck(
-  r: ReadinessReader,
-  re: RegExp,
-  extra?: (fs: string[]) => boolean,
-): CheckResult {
+function libraryCheck(r: ReadinessReader, re: RegExp, extra?: (fs: string[]) => boolean): CheckResult {
   const fs = files(r);
   if (detectToolchains(r).length === 0) return "n/a";
   return yn(re.test(manifestText(r, fs)) || (extra?.(fs) ?? false));
@@ -425,41 +369,23 @@ export const detectStructuredLogging: Detector = (r) =>
     r,
     /\b(pino|winston|bunyan|roarr|zap|zerolog|logrus|structlog|loguru|python-json-logger|semantic_logger|lograge|ougai|logstash-logback-encoder|log4j-layout-template-json|tracing-subscriber|slog)\b/i,
     // Go's stdlib slog is imported, not declared in go.mod.
-    (fs) =>
-      fs.some((f) => f.endsWith(".go") && /"log\/slog"/.test(r.read(f) ?? "")),
+    (fs) => fs.some((f) => f.endsWith(".go") && /"log\/slog"/.test(r.read(f) ?? "")),
   );
 
 export const detectErrorTrackingConfigured: Detector = (r) =>
   libraryCheck(
     r,
     /\b(@sentry\/[\w-]+|sentry[-_]sdk|sentry-go|sentry|sentry-ruby|sentry-rails|io\.sentry|bugsnag|rollbar|honeybadger|airbrake|raygun)\b/i,
-    (fs) =>
-      hasBase(
-        fs,
-        /^(sentry\.properties|sentry\.[\w.]*config\.[cm]?[jt]s|\.sentryclirc)$/,
-      ),
+    (fs) => hasBase(fs, /^(sentry\.properties|sentry\.[\w.]*config\.[cm]?[jt]s|\.sentryclirc)$/),
   );
 
 export const detectPreviewEnvironment: Detector = (r) => {
   const fs = files(r);
   const entry =
-    hasBase(
-      fs,
-      /^(docker-compose[\w.-]*\.ya?ml|compose(\.[\w-]+)?\.ya?ml|Tiltfile|skaffold\.ya?ml)$/,
-    ) ||
+    hasBase(fs, /^(docker-compose[\w.-]*\.ya?ml|compose(\.[\w-]+)?\.ya?ml|Tiltfile|skaffold\.ya?ml)$/) ||
     hasPath(fs, /^preview\//) ||
-    /^(preview|up|stack):/m.test(
-      text(
-        r,
-        fs.filter((f) => base(f) === "Makefile"),
-      ),
-    ) ||
-    /^\s{2}(preview|up|stack):/m.test(
-      text(
-        r,
-        fs.filter((f) => /^Taskfile\.ya?ml$/.test(base(f))),
-      ),
-    ) ||
+    /^(preview|up|stack):/m.test(text(r, fs.filter((f) => base(f) === "Makefile"))) ||
+    /^\s{2}(preview|up|stack):/m.test(text(r, fs.filter((f) => /^Taskfile\.ya?ml$/.test(base(f))))) ||
     /"(preview|up|stack)"\s*:/.test(pkgJson(r, fs));
   if (!entry) return "fail";
   // A single CI workflow must both bring the stack up and run tests against it.
@@ -502,35 +428,24 @@ export const detectTracingMetricsInstrumented: Detector = (r) =>
   libraryCheck(
     r,
     /\b(opentelemetry[\w./@-]*|@opentelemetry\/[\w-]+|otel|prom-client|prometheus[\w_-]*|client_golang|dd-trace|ddtrace|datadog|micrometer[\w-]*|statsd|newrelic|new_relic|honeycomb|elastic-apm)\b/i,
-    (fs) =>
-      hasBase(
-        fs,
-        /^(otel[\w-]*collector[\w-]*|otel-config|prometheus)\.ya?ml$/,
-      ),
+    (fs) => hasBase(fs, /^(otel[\w-]*collector[\w-]*|otel-config|prometheus)\.ya?ml$/),
   );
 
 const CANARY =
   /\b(canary|blue[-/ ]?green|argo-?rollouts?|flagger|progressive[-_ ]delivery|traffic[-_ ]split)\b|kind:\s*Rollout\b/i;
 
 // Paths where a staging+production mention actually describes a deploy pipeline.
-const DEPLOY_PATH =
-  /(^|\/)(deploy|deployment|deployments|k8s|kubernetes|helm|charts|infra|terraform)\//;
-const LOCKFILE =
-  /(^|\/)(pnpm-lock\.ya?ml|yarn\.lock|[\w.-]+\.lock|package-lock\.json)$/;
+const DEPLOY_PATH = /(^|\/)(deploy|deployment|deployments|k8s|kubernetes|helm|charts|infra|terraform)\//;
+const LOCKFILE = /(^|\/)(pnpm-lock\.ya?ml|yarn\.lock|[\w.-]+\.lock|package-lock\.json)$/;
 
 export const detectStagedCanaryDeploy: Detector = (r) => {
   const fs = files(r);
-  const yamlOrTf = fs.filter(
-    (f) => CI_FILE.test(f) || (/\.(ya?ml|tf)$/.test(f) && !LOCKFILE.test(f)),
-  );
+  const yamlOrTf = fs.filter((f) => CI_FILE.test(f) || (/\.(ya?ml|tf)$/.test(f) && !LOCKFILE.test(f)));
   if (CANARY.test(text(r, yamlOrTf))) return "pass";
   // The staging+production keyword fallback only counts CI and deploy-ish files —
   // OpenAPI specs, compose files and lockfiles mention those words incidentally.
   const deployFiles = fs.filter(
-    (f) =>
-      CI_FILE.test(f) ||
-      (!LOCKFILE.test(f) &&
-        (f.endsWith(".tf") || (DEPLOY_PATH.test(f) && /\.ya?ml$/.test(f)))),
+    (f) => CI_FILE.test(f) || (!LOCKFILE.test(f) && (f.endsWith(".tf") || (DEPLOY_PATH.test(f) && /\.ya?ml$/.test(f)))),
   );
   const t = text(r, deployFiles);
   return yn(/\bstaging\b/i.test(t) && /\b(production|prod)\b/i.test(t));
@@ -626,8 +541,7 @@ const REASONS: Readonly<Record<string, Readonly<Record<Verdict, string>>>> = {
   "ci-runs-lint-typecheck": {
     pass: "CI runs lint and type check",
     fail: "CI does not run both lint and type check",
-    "n/a":
-      "no recognised toolchain, so the lint/type-check CI check does not apply",
+    "n/a": "no recognised toolchain, so the lint/type-check CI check does not apply",
   },
   "ci-runs-tests": {
     pass: "CI runs tests",
@@ -657,8 +571,7 @@ const REASONS: Readonly<Record<string, Readonly<Record<Verdict, string>>>> = {
   "error-tracking-configured": {
     pass: "error tracking SDK or config found",
     fail: "no error tracking SDK or config found",
-    "n/a":
-      "no recognised toolchain, so the error-tracking check does not apply",
+    "n/a": "no recognised toolchain, so the error-tracking check does not apply",
   },
   "preview-environment": {
     pass: "preview stack entry point found and a CI workflow brings it up and runs tests",
@@ -673,8 +586,7 @@ const REASONS: Readonly<Record<string, Readonly<Record<Verdict, string>>>> = {
   "tracing-metrics-instrumented": {
     pass: "tracing or metrics library found",
     fail: "no tracing or metrics library found",
-    "n/a":
-      "no recognised toolchain, so the tracing/metrics check does not apply",
+    "n/a": "no recognised toolchain, so the tracing/metrics check does not apply",
   },
   "staged-canary-deploy": {
     pass: "staged or canary deploy configuration found",
@@ -694,20 +606,14 @@ export function runDetectorsWithReasons(
 ): Record<string, DetectorOutcome> {
   return Object.fromEntries(
     Object.entries(runDetectors(reader)).map(([id, result]) => {
-      const verdict: Verdict =
-        result === "pass" || result === "n/a" ? result : "fail";
-      return [
-        id,
-        { result, reason: REASONS[id]?.[verdict] ?? `${id}: ${result}` },
-      ];
+      const verdict: Verdict = result === "pass" || result === "n/a" ? result : "fail";
+      return [id, { result, reason: REASONS[id]?.[verdict] ?? `${id}: ${result}` }];
     }),
   );
 }
 
 /** Run every detector against one reader (memoised so each file is read once). */
-export function runDetectors(
-  reader: ReadinessReader,
-): Record<string, CheckResult> {
+export function runDetectors(reader: ReadinessReader): Record<string, CheckResult> {
   const list = reader.listFiles();
   const cache = new Map<string, string | undefined>();
   const memo: ReadinessReader = {
@@ -717,7 +623,5 @@ export function runDetectors(
       return cache.get(p);
     },
   };
-  return Object.fromEntries(
-    Object.entries(DETECTORS).map(([id, d]) => [id, d(memo)]),
-  );
+  return Object.fromEntries(Object.entries(DETECTORS).map(([id, d]) => [id, d(memo)]));
 }
