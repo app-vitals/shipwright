@@ -6,7 +6,7 @@ The model is open and versioned (catalogue version 1). The source of truth is [`
 
 ## How a level is computed
 
-- Each check is a pure function of repo files, the GitHub repo settings API and the task-store run history. It returns `pass`, `fail` or `n/a` (for example a type checker for a language without one).
+- Each check is a pure function of repo files, the GitHub repo settings API and the task-store run history. It returns `pass`, `fail` or `n/a` (for example a type checker for a language without one), or `unknown` when its source cannot be read (see [Check reasons and unknown results](#check-reasons-and-unknown-results)).
 - `n/a` counts as a pass.
 - A repo's level is the highest N where every check at levels 1..N passes. There are no points and no partial credit. A repo failing any Level 1 check is Level 0.
 - Each check has exactly one owning system cron. The scorer fixes nothing; the owner closes the gap.
