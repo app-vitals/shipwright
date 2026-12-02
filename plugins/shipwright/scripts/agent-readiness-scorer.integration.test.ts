@@ -230,6 +230,7 @@ describe("runScorer", () => {
       detectorDeps: detectorDeps(fetchFn),
       recorderDeps: recorderDeps(fetchFn),
     });
+    if (!score) throw new Error("expected a score");
     expect(snapshotFiles(root)).toEqual(before);
 
     const posts = calls.filter((c) => c.method === "POST");
@@ -259,10 +260,10 @@ describe("runScorer", () => {
       commitSha: SHA,
       outcome: "ok",
       metrics: {
-        level: score?.level,
-        checks_passing: score?.passing,
-        checks_failing: score?.failing,
-        checks_unknown: score?.unknown,
+        level: score.level,
+        checks_passing: score.passing,
+        checks_failing: score.failing,
+        checks_unknown: score.unknown,
       },
     });
     for (const v of Object.values(run?.metrics as Record<string, number>)) {
