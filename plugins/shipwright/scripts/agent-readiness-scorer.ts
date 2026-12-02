@@ -32,7 +32,7 @@ import {
   runWithRecorder,
 } from "./cron-run-recorder.ts";
 import {
-  type BranchProtection,
+  type BranchInfo,
   type BranchRule,
   type CronRun,
   type DetectorDeps,
@@ -328,8 +328,11 @@ export function taskStoreClients(conn: StoreConn): {
 }
 
 /** GitHub settings via the `gh` CLI (read-only `gh api` GETs). */
-export function ghSettingsClient(): GitHubSettingsClient {
+export function ghSettingsClient(
+  apiOverride?: (path: string) => { status: number; body: unknown },
+): GitHubSettingsClient {
   const api = (path: string): { status: number; body: unknown } => {
+    if (apiOverride) return apiOverride(path);
     const r = spawnSync("gh", ["api", "-i", path], {
       encoding: "utf-8",
       env: process.env,
@@ -355,14 +358,10 @@ export function ghSettingsClient(): GitHubSettingsClient {
         throw new Error(`GET repos/${repo}: HTTP ${status}`);
       return b;
     },
-    async getBranchProtection(repo, branch) {
-      const { status, body } = api(
-        `repos/${repo}/branches/${branch}/protection`,
-      );
-      if (status === 404) return null;
-      if (status !== 200)
-        throw new Error(`GET branch protection: HTTP ${status}`);
-      return body as BranchProtection;
+    async getBranch(repo, branch) {
+      const { status, body } = api(`repos/${repo}/branches/${branch}`);
+      if (status !== 200) throw new Error(`GET branch: HTTP ${status}`);
+      return body as BranchInfo;
     },
     async getBranchRules(repo, branch) {
       const { status, body } = api(`repos/${repo}/rules/branches/${branch}`);

@@ -47,7 +47,11 @@ export interface PatrolFinding {
   status: PatrolFindingStatus;
   firstSeen: string;
   lastSeen: string;
-  history: { at: string; status: PatrolFindingStatus; occurrenceCount?: number }[];
+  history: {
+    at: string;
+    status: PatrolFindingStatus;
+    occurrenceCount?: number;
+  }[];
   detail: Record<string, unknown> | null;
 }
 
@@ -59,11 +63,17 @@ export interface SystemCron {
   repos: string[];
 }
 
-/** GitHub GET /repos/{r}/branches/{b}/protection (subset). */
-export interface BranchProtection {
-  required_status_checks?: {
-    contexts?: string[];
-    checks?: { context: string }[];
+/**
+ * GitHub GET /repos/{r}/branches/{b} (subset). `protection` is present only
+ * for classic protection the caller can read; `protected` is the readable flag.
+ */
+export interface BranchInfo {
+  protected: boolean;
+  protection?: {
+    required_status_checks?: {
+      contexts?: string[];
+      checks?: { context: string }[];
+    } | null;
   } | null;
 }
 
@@ -77,11 +87,8 @@ export interface BranchRule {
 
 export interface GitHubSettingsClient {
   getDefaultBranch(repo: string): Promise<string>;
-  /** null when the branch has no classic protection (HTTP 404). */
-  getBranchProtection(
-    repo: string,
-    branch: string,
-  ): Promise<BranchProtection | null>;
+  /** get-a-branch; throws when unreadable (403/5xx/network). */
+  getBranch(repo: string, branch: string): Promise<BranchInfo>;
   /** Active ruleset rules applying to the branch. */
   getBranchRules(repo: string, branch: string): Promise<BranchRule[]>;
 }
@@ -157,7 +164,8 @@ const unknown = (id: string, reason: string): DetectorResult => ({
   reason,
 });
 
-const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
+const msg = (e: unknown): string =>
+  e instanceof Error ? e.message : String(e);
 
 /** Runs a detector body, converting any throw into an `unknown` result. */
 async function guarded(
@@ -194,8 +202,8 @@ export function detectDefaultBranchProtected(
   const id = "default-branch-protected";
   return guarded(id, async () => {
     const branch = await deps.github.getDefaultBranch(repo);
-    const protection = await deps.github.getBranchProtection(repo, branch);
-    const rsc = protection?.required_status_checks;
+    const info = await deps.github.getBranch(repo, branch);
+    const rsc = info.protection?.required_status_checks;
     if ((rsc?.contexts?.length ?? 0) + (rsc?.checks?.length ?? 0) > 0) {
       return pass(id, `${branch} requires status checks (branch protection)`);
     }
@@ -206,12 +214,19 @@ export function detectDefaultBranchProtected(
     if (ruleChecks.length > 0) {
       return pass(id, `${branch} requires status checks (ruleset)`);
     }
-    return fail(
-      id,
-      protection || rules.length > 0
-        ? `${branch} is protected but requires no CI status checks`
-        : `${branch} has no branch protection or ruleset`,
-    );
+    if (info.protection || rules.length > 0) {
+      return fail(
+        id,
+        `${branch} is protected but requires no CI status checks`,
+      );
+    }
+    if (info.protected) {
+      return unknown(
+        id,
+        `${branch} is protected but its required checks are not readable with this token`,
+      );
+    }
+    return fail(id, `${branch} has no branch protection or ruleset`);
   });
 }
 
@@ -274,7 +289,8 @@ export function detectTestSuiteSpeedBudget(
     if (typeof wall !== "number" || !Number.isFinite(wall)) {
       return fail(id, "latest test-readiness run recorded no suiteWallSeconds");
     }
-    const budget = run.metrics.suiteBudgetSeconds ?? DEFAULT_SUITE_BUDGET_SECONDS;
+    const budget =
+      run.metrics.suiteBudgetSeconds ?? DEFAULT_SUITE_BUDGET_SECONDS;
     return wall <= budget
       ? pass(id, `suite ran in ${wall}s (budget ${budget}s)`)
       : fail(id, `suite ran in ${wall}s, over its ${budget}s budget`);
@@ -351,7 +367,8 @@ export function detectOwnerCronsRunning(
       }
       const run = await deps.taskStore.newestRun(cronId, repo);
       if (!run) problems.push(`${cronId}: no run recorded`);
-      else if (run.outcome === "failed") problems.push(`${cronId}: latest run failed`);
+      else if (run.outcome === "failed")
+        problems.push(`${cronId}: latest run failed`);
     }
     return problems.length > 0
       ? fail(id, problems.join("; "))

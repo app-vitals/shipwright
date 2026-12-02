@@ -18,19 +18,21 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import {
   dirReader,
+  ghSettingsClient,
   runScorer,
   scoreRepo,
   taskStoreClients,
 } from "./agent-readiness-scorer.ts";
 import type { RecorderDeps } from "./cron-run-recorder.ts";
 import type {
-  BranchProtection,
+  BranchInfo,
   BranchRule,
   CronRun,
   DetectorDeps,
   PatrolFinding,
   SystemCron,
 } from "./readiness-api-detectors.ts";
+import { detectDefaultBranchProtected } from "./readiness-api-detectors.ts";
 import {
   computeLevel,
   READINESS_CATALOGUE,
@@ -133,9 +135,7 @@ function recorded() {
 }
 
 function detectorDeps(fetchFn: typeof fetch): DetectorDeps {
-  const protection: BranchProtection = load(
-    "github-protection-required-ci.json",
-  );
+  const branch: BranchInfo = load("github-branch-classic-required-ci.json");
   const rules: BranchRule[] = [];
   const { taskStore, systemCrons } = taskStoreClients({
     fetchFn,
@@ -148,7 +148,7 @@ function detectorDeps(fetchFn: typeof fetch): DetectorDeps {
     systemCrons,
     github: {
       getDefaultBranch: async () => "main",
-      getBranchProtection: async () => protection,
+      getBranch: async () => branch,
       getBranchRules: async () => rules,
     },
   };
@@ -203,6 +203,69 @@ describe("scoreRepo", () => {
     expect(
       score.checks.find((c) => c.id === "default-branch-protected")?.result,
     ).toBe("unknown");
+  });
+});
+
+describe("ghSettingsClient (recorded GitHub responses)", () => {
+  type Reply = { status: number; body: unknown };
+  const scenario = (branch: Reply, rules: Reply) => {
+    const paths: string[] = [];
+    const client = ghSettingsClient((path) => {
+      paths.push(path);
+      if (path === `repos/${REPO}`)
+        return { status: 200, body: { default_branch: "main" } };
+      if (path === `repos/${REPO}/branches/main`) return branch;
+      if (path === `repos/${REPO}/rules/branches/main`) return rules;
+      return { status: 404, body: null };
+    });
+    return {
+      paths,
+      run: () =>
+        detectDefaultBranchProtected(REPO, {
+          ...detectorDeps(recorded().fetchFn),
+          github: client,
+        }),
+    };
+  };
+  const ok = (name: string): Reply => ({ status: 200, body: load(name) });
+  const noRules: Reply = { status: 200, body: [] };
+
+  test("ruleset-only passes", async () => {
+    const s = scenario(
+      ok("github-branch-ruleset-only.json"),
+      ok("github-rules-required-ci.json"),
+    );
+    expect((await s.run()).result).toBe("pass");
+    expect(s.paths.some((p) => p.includes("/protection"))).toBe(false);
+  });
+  test("classic-only passes", async () => {
+    const s = scenario(ok("github-branch-classic-required-ci.json"), noRules);
+    expect((await s.run()).result).toBe("pass");
+    expect(s.paths.some((p) => p.includes("/protection"))).toBe(false);
+  });
+  test("unprotected fails with a reason", async () => {
+    const s = scenario(ok("github-branch-unprotected.json"), noRules);
+    const r = await s.run();
+    expect(r.result).toBe("fail");
+    expect(r.reason.length).toBeGreaterThan(0);
+    expect(s.paths.some((p) => p.includes("/protection"))).toBe(false);
+  });
+  test("unreadable (403) is unknown with a reason", async () => {
+    const s = scenario(
+      { status: 403, body: { message: "Forbidden" } },
+      noRules,
+    );
+    const r = await s.run();
+    expect(r.result).toBe("unknown");
+    expect(r.reason).toContain("403");
+    expect(s.paths.some((p) => p.includes("/protection"))).toBe(false);
+  });
+  test("unreadable rules (500) is unknown", async () => {
+    const s = scenario(ok("github-branch-unprotected.json"), {
+      status: 500,
+      body: null,
+    });
+    expect((await s.run()).result).toBe("unknown");
   });
 });
 
