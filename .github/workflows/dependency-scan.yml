@@ -1,0 +1,62 @@
+# Scheduled dependency scan. Adapted from
+# plugins/shipwright/references/dependency-scan-workflow-template.md.
+#
+# Scans every lockfile in the checkout with a pinned, sha256-verified
+# osv-scanner and uploads one JSON report as the `dependency-scan-report`
+# artifact (osv-report.json). Findings never fail the job (osv-scanner exit 1
+# and 128 are absorbed); only download, checksum or other scanner errors do.
+#
+# Runs weekly, on pull requests and on demand. Uses no secrets or variables
+# beyond the default read-only token.
+name: dependency-scan
+
+on:
+  schedule:
+    - cron: "0 6 * * 1" # weekly
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dependency-scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      OSV_SCANNER_VERSION: "2.0.2"
+      OSV_SCANNER_SHA256: "3abcfd7126c453a00421487e721b296e0cb68085bd431d6cef60872774170fc8"
+    steps:
+      - name: Check out
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install osv-scanner (pinned, sha256-verified)
+        run: |
+          set -euo pipefail
+          curl -sSfL "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64" -o "$RUNNER_TEMP/osv-scanner"
+          echo "${OSV_SCANNER_SHA256}  $RUNNER_TEMP/osv-scanner" | sha256sum -c
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+
+      - name: Scan lockfiles
+        run: |
+          set -uo pipefail
+          mkdir -p dependency-scan-report
+          "$RUNNER_TEMP/osv-scanner" scan --recursive --format json \
+            --output dependency-scan-report/osv-report.json .
+          code=$?
+          # 0 = clean, 1 = vulnerabilities found, 128 = no lockfiles: none fail the job.
+          case "$code" in
+            0|1) ;;
+            128) echo '{"results":[]}' > dependency-scan-report/osv-report.json ;;
+            *) exit "$code" ;;
+          esac
+
+      - name: Upload report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dependency-scan-report
+          path: dependency-scan-report/osv-report.json
+          if-no-files-found: error
