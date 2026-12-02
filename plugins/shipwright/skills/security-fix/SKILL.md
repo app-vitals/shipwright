@@ -69,6 +69,8 @@ exception.
 | `secret-weak-compare` | true | never | auto | false | Mechanical — swap a non-constant-time comparison for `crypto.timingSafeEqual` or equivalent. |
 | `authz-missing-check` | true | per-finding | auto, review or plan | false | Security-sensitive judgment call, not a credential issue — some routes are intentionally public. Per Step 4. |
 | `posture-security-md-missing` | true | never | auto | false | Mechanical — add a `SECURITY.md` from a standard template (reporting process + supported versions). |
+| `posture-cve-scan-missing` | true | never | auto | false | Mechanical — queue one task per repo to add `.github/workflows/dependency-scan.yml` from `references/dependency-scan-workflow-template.md` (relative to the plugin root); the task's fix guidance points the implementer at that template reference. |
+| `posture-cve-scan-stale` | false | n/a | none | false | Not filed — a stale scan means an existing workflow stopped succeeding, which needs diagnosis rather than a single mechanical fix. Left for manual triage. |
 | `posture-sbom-missing` | false | n/a | none | false | Not filed — SBOM generation is a CI/tooling decision, not a single mechanical code fix. Left for manual triage. |
 | `posture-branch-protection-missing` | false | n/a | none | false | Not filed — a GitHub repo settings change, not a code PR. Left for manual triage. |
 
@@ -90,7 +92,7 @@ duplicate copy of this table elsewhere.
 3. If `--rule` was passed, keep only that rule; if none match print
    "No open findings for rule `{rule_id}`. Nothing to queue." and stop.
 4. Sort critical → high → medium → low.
-5. If nothing survives, print `No PR-worthy findings to queue.` (posture-sbom-missing and
+5. If nothing survives, print `No PR-worthy findings to queue.` (posture-cve-scan-stale, posture-sbom-missing and
    posture-branch-protection-missing are left for manual triage) and stop.
 6. Run each survivor through `references/pre-filing-verification.md` (relative to the plugin
    root) — the store finding is a snapshot that may be stale. Drop findings whose file/line no
