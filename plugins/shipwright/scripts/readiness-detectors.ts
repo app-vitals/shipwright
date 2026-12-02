@@ -393,13 +393,14 @@ export const detectPreviewEnvironment: Detector = (r) => {
     /^\s{2}(preview|up|stack):/m.test(text(r, fs.filter((f) => /^Taskfile\.ya?ml$/.test(base(f))))) ||
     /"(preview|up|stack)"\s*:/.test(pkgJson(r, fs));
   if (!entry) return "fail";
-  // A single CI workflow must both bring the stack up and run tests against it.
+  // A single CI workflow must both run the bring-up entry point and the smoke/e2e layer.
+  // The bare word "preview" and a generic `test` step do not count.
   const hit = ciFiles(fs).some((f) => {
     const t = r.read(f) ?? "";
     return (
-      /(docker[- ]compose\s+(-f\s+\S+\s+)?up|tilt\s+ci|skaffold\s+(run|dev)|\b(make|task|npm run|bun run|pnpm|yarn)\s+(preview|up|stack)\b|preview)/i.test(
+      /(docker[- ]compose\s+(-f\s+\S+\s+)?up|tilt\s+ci|skaffold\s+(run|dev)|\b(make|task|npm run|bun run|pnpm|yarn)\s+(preview|up|stack)\b)/i.test(
         t,
-      ) && /(e2e|smoke|playwright|cypress|\btest\b)/i.test(t)
+      ) && /(e2e|smoke|playwright|cypress)/i.test(t)
     );
   });
   return yn(hit);
@@ -436,21 +437,30 @@ export const detectTracingMetricsInstrumented: Detector = (r) =>
     (fs) => hasBase(fs, /^(otel[\w-]*collector[\w-]*|otel-config|prometheus)\.ya?ml$/),
   );
 
-const CANARY =
-  /\b(canary|blue[-/ ]?green|argo-?rollouts?|flagger|progressive[-_ ]delivery|traffic[-_ ]split)\b|kind:\s*Rollout\b/i;
+// A deploy definition: a rollout resource or a progressive-delivery tool. The bare word
+// "canary" (or "blue-green") in an unrelated YAML file does not count.
+const ROLLOUT_DEFINITION =
+  /\bkind:\s*Rollout\b|\bargo-?rollouts?\b|\bflagger\b|\bprogressive[-_ ]delivery\b|\btraffic[-_ ]split\b|\bkind:\s*Canary\b[\s\S]*\bflagger\b/i;
 
 // Paths where a staging+production mention actually describes a deploy pipeline.
 const DEPLOY_PATH = /(^|\/)(deploy|deployment|deployments|k8s|kubernetes|helm|charts|infra|terraform)\//;
 const LOCKFILE = /(^|\/)(pnpm-lock\.ya?ml|yarn\.lock|[\w.-]+\.lock|package-lock\.json)$/;
 
+// In CI files, distinct staged environments must be named as deploy targets
+// (an `environment:` key or a deploy/release/promote command), not mentioned in passing.
+const targets = (t: string, env: RegExp): boolean =>
+  new RegExp(`environment:\\s*(name:\\s*)?["']?${env.source}\\b`, "i").test(t) ||
+  new RegExp(`\\b(deploy|release|promote)\\S*[^\\n]*\\b${env.source}\\b`, "i").test(t);
+
 export const detectStagedCanaryDeploy: Detector = (r) => {
   const fs = files(r);
   const yamlOrTf = fs.filter((f) => CI_FILE.test(f) || (/\.(ya?ml|tf)$/.test(f) && !LOCKFILE.test(f)));
-  if (CANARY.test(text(r, yamlOrTf))) return "pass";
-  // The staging+production keyword fallback only counts CI and deploy-ish files —
-  // OpenAPI specs, compose files and lockfiles mention those words incidentally.
+  if (ROLLOUT_DEFINITION.test(text(r, yamlOrTf))) return "pass";
+  const ci = text(r, ciFiles(fs));
+  if (targets(ci, /staging/) && targets(ci, /(production|prod)/)) return "pass";
+  // Deploy-ish definitions (IaC and deploy-path YAML) naming both environments.
   const deployFiles = fs.filter(
-    (f) => CI_FILE.test(f) || (!LOCKFILE.test(f) && (f.endsWith(".tf") || (DEPLOY_PATH.test(f) && /\.ya?ml$/.test(f)))),
+    (f) => !CI_FILE.test(f) && !LOCKFILE.test(f) && (f.endsWith(".tf") || (DEPLOY_PATH.test(f) && /\.ya?ml$/.test(f))),
   );
   const t = text(r, deployFiles);
   return yn(/\bstaging\b/i.test(t) && /\b(production|prod)\b/i.test(t));
