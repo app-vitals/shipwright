@@ -282,23 +282,72 @@ export function detectNoCriticalSecurityFindings(
   });
 }
 
+const NOT_RECORDED = "the owning cron has not recorded this yet";
+
+/** Reads a finite numeric metric from the latest test-readiness run. */
+async function testReadinessMetric(
+  repo: string,
+  deps: DetectorDeps,
+  names: string[],
+): Promise<
+  { ok: true; values: number[] } | { ok: false; reason: string }
+> {
+  const run = await deps.taskStore.latestRun("test-readiness", repo);
+  if (!run) return { ok: false, reason: NOT_RECORDED };
+  const values: number[] = [];
+  for (const n of names) {
+    const v = run.metrics[n];
+    if (typeof v !== "number" || !Number.isFinite(v)) {
+      return { ok: false, reason: NOT_RECORDED };
+    }
+    values.push(v);
+  }
+  return { ok: true, values };
+}
+
 export function detectTestSuiteSpeedBudget(
   repo: string,
   deps: DetectorDeps,
 ): Promise<DetectorResult> {
   const id = "test-suite-speed-budget";
   return guarded(id, async () => {
-    const run = await deps.taskStore.latestRun("test-readiness", repo);
-    if (!run) return fail(id, "no test-readiness run recorded for this repo");
-    const wall = run.metrics.suiteWallSeconds;
-    if (typeof wall !== "number" || !Number.isFinite(wall)) {
-      return fail(id, "latest test-readiness run recorded no suiteWallSeconds");
-    }
-    const budget =
-      run.metrics.suiteBudgetSeconds ?? DEFAULT_SUITE_BUDGET_SECONDS;
+    const m = await testReadinessMetric(repo, deps, [
+      "suite_wall_seconds",
+      "suite_budget_seconds",
+    ]);
+    if (!m.ok) return fail(id, m.reason);
+    const [wall, budget] = m.values;
     return wall <= budget
       ? pass(id, `suite ran in ${wall}s (budget ${budget}s)`)
       : fail(id, `suite ran in ${wall}s, over its ${budget}s budget`);
+  });
+}
+
+export function detectSuitePassesCleanCheckout(
+  repo: string,
+  deps: DetectorDeps,
+): Promise<DetectorResult> {
+  const id = "suite-passes-clean-checkout";
+  return guarded(id, async () => {
+    const m = await testReadinessMetric(repo, deps, ["clean_checkout_pass"]);
+    if (!m.ok) return fail(id, m.reason);
+    return m.values[0] === 1
+      ? pass(id, "suite passed from a clean checkout")
+      : fail(id, "suite did not pass from a clean checkout");
+  });
+}
+
+export function detectCoverageAtGateTarget(
+  repo: string,
+  deps: DetectorDeps,
+): Promise<DetectorResult> {
+  const id = "coverage-at-gate-target";
+  return guarded(id, async () => {
+    const m = await testReadinessMetric(repo, deps, ["coverage_gate_pass"]);
+    if (!m.ok) return fail(id, m.reason);
+    return m.values[0] === 1
+      ? pass(id, "coverage meets the gate's target")
+      : fail(id, "coverage is below the gate's target");
   });
 }
 
@@ -364,6 +413,8 @@ export const DETECTORS: Record<
   "docs-fresh": detectDocsFresh,
   "no-critical-security-findings": detectNoCriticalSecurityFindings,
   "test-suite-speed-budget": detectTestSuiteSpeedBudget,
+  "suite-passes-clean-checkout": detectSuitePassesCleanCheckout,
+  "coverage-at-gate-target": detectCoverageAtGateTarget,
   "no-high-entropy-findings": detectNoHighEntropyFindings,
   "no-stale-duplication-pattern": detectNoStaleDuplicationPattern,
 };
