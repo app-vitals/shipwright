@@ -162,3 +162,72 @@ Not carried: spec Success Criteria and the phase 3 to 5 sequencing statements (p
 - Feature 1 split into four tasks and Feature 2 into catalogue and scoring halves, to keep each PR reviewable.
 - Task 10.1 has no dependency edges: it only changes the `test-readiness` skill text, and the spec asks for producers before consumers, which the 10.2 edge enforces.
 - No `@released` or `@deployed` edges: nothing here needs an upstream change to be live.
+
+## Pass 3 — 2026-12-02 — specs 2
+
+**Scope**: SPEC-0002 phase 3 only (Features 5 and 6). Phases 1 and 2 are deployed (RDY-6.1 to RDY-10.5, except the HITL cleanup task RDY-6.2). Phases 4 and 5 (Features 8, 9, 11, 10, 12) stay unplanned. SPEC-0002 is already marked planned in the store, because planned-ness is derived from tasks that reference it; this pass uses it as the explicit input and its tasks reference spec number 2. Task ids continue the `RDY` stem from milestone 11.
+
+### Technical design
+
+**Pre-commit standard (Feature 5).** `pre-commit-configured` already exists and is shared by the scorer and the entropy baseline. Make it content-aware (11.1): it passes only when the hook configuration runs a lint or format command and a secret scanner, across the four accepted forms, with a reason that names what is missing; the secret-scanner list is shared with the CI secret-scanning detector. Then the entropy fix task prescribes the Lefthook standard instead of generic text (11.2); the fix stays `auto`.
+
+**CVE scan check (Feature 6).** Split the combined dependency check (12.1): `dependency-automation` becomes update-bot-only, and `cve-scan-ci`, which today shows the interim `n/a`, gets a detector that passes on a recognised scanner in CI whether or not it can fail the build. Trivy leaves the recognised list because the security patrol deliberately excludes it; Grype stays so image-scan-only repos pass.
+
+**Artifact-driven dependency scanning (deviation from the spec, approved by Dan).** The spec had `security-patrol` turn vulnerabilities into fix tasks "from its own scan". Instead the patrol follows the image-scan-patrol model: a scheduled CI workflow runs a pinned osv-scanner and uploads a `dependency-scan-report` artifact; `security-scan` reads it and records `osv-cve` findings, with no fallback scan of its own. A template and contract document (12.2), this repo's own workflow (12.3), the artifact reader plus a `posture-cve-scan-missing` finding (12.4), the `security-fix` auto route that queues one add-the-workflow task per repo (12.5), and finally removal of the checkout scan (12.6) land in that order. Findings keep the `osv-cve` rule id and fingerprints, so existing ones dedupe.
+
+**Breaking change scan.** The only removal is the checkout osv-scanner pass in `security-scan` (12.6). It follows add, migrate, remove: the reader (12.4), this repo's workflow (12.3) and the fix route (12.5) land first. The narrowing of `dependency-automation` (12.1) and the content-aware pre-commit detector (11.1) change scores for real repos by design; both callers share one detector. Everything else is additive.
+
+**Coverage gap (accepted).** After 12.6, a repo with no dependency scan workflow has no `osv-cve` findings until its add-the-workflow task merges. `posture-cve-scan-missing` queues that task on the next scan, so the gap closes itself.
+
+**Testing.** Unit for the two detectors over fixture trees; integration for the entropy fix text and the scorer and patrol agreement; content tests for the template, the `security-scan` and `security-fix` skills and the entropy-fix skill.
+
+### Tasks
+
+| Task | Title | Layer | Model | Complexity | Depends on |
+|------|-------|-------|-------|-----------|------------|
+| RDY-11.1 | feat: make the pre-commit readiness detector content-aware | Shared | sonnet | 3 | — |
+| RDY-11.2 | feat: prescribe the Lefthook standard in the pre-commit fix task | CLI | sonnet | 3 | 11.1 |
+| RDY-12.1 | feat: split the CVE scan check from dependency-update automation | Shared | sonnet | 3 | — |
+| RDY-12.2 | docs: add the dependency scan workflow template and artifact contract | Shared | haiku | 2 | — |
+| RDY-12.3 | ci: add the scheduled dependency scan workflow to this repo | Shared | haiku | 2 | 12.2 |
+| RDY-12.4 | feat: security-scan reads the dependency scan artifact | CLI | sonnet | 4 | 12.2 |
+| RDY-12.5 | feat: route the missing-scan posture finding in security-fix | CLI | haiku | 2 | 12.4 |
+| RDY-12.6 | refactor: remove security-scan's own dependency lockfile scan | CLI | sonnet | 3 | 12.3, 12.4, 12.5 |
+
+### Dependency Map
+
+```
+[START]
+  ├─ RDY-11.1: content-aware pre-commit detector (no deps)
+  │     └─ RDY-11.2: fix task prescribes Lefthook standard
+  ├─ RDY-12.1: split CVE check from dependency automation (no deps)
+  └─ RDY-12.2: dependency scan template + artifact contract (no deps)
+        ├─ RDY-12.3: scan workflow in this repo
+        └─ RDY-12.4: security-scan reads the artifact
+              ├─ RDY-12.5: security-fix routes the missing-scan finding
+              └─ (12.3 + 12.4 + 12.5) ── RDY-12.6: remove the checkout scan
+```
+
+| Task | Depends on | Blocks | HITL |
+|------|-----------|--------|------|
+| RDY-11.1 | — | 11.2 | |
+| RDY-11.2 | 11.1 | — | |
+| RDY-12.1 | — | — | |
+| RDY-12.2 | — | 12.3, 12.4 | |
+| RDY-12.3 | 12.2 | 12.6 | |
+| RDY-12.4 | 12.2 | 12.5, 12.6 | |
+| RDY-12.5 | 12.4 | 12.6 | |
+| RDY-12.6 | 12.3, 12.4, 12.5 | — | |
+
+HITL scan: no tasks require human steps. The new workflow uses no repository secrets. All tasks are `Safe to deploy standalone: yes` (12.6 once its dependencies have merged).
+
+Not carried: spec Success Criteria and the phase 4 and 5 sequencing statements (planned in later passes); "tests land with the code" and `task ci` green (the merge gate enforces them).
+
+## Pass 3 Decision Log
+
+- Deviation from spec: `security-patrol` reads a CI-produced `dependency-scan-report` artifact and keeps no scan of its own (Dan), instead of the spec's "from its own scan". This follows image-scan-patrol, gives one scan and one answer, and runs the scanner where the lockfile tooling and network are.
+- Staged as add, reader, route, remove (12.2 to 12.6) so the checkout scan goes only after the reader exists.
+- `security-fix` learns of a missing scan through a posture finding (`posture-cve-scan-missing`), the pattern image-scan-patrol used, not by reading the readiness snapshot.
+- Trivy dropped from the recognised scanner list (the patrol excludes it); Grype kept so an image-scan-only repo still passes `cve-scan-ci`. Logged as defaults.
+- The stale-scan posture finding is recorded but not routed, like the other posture rules that are not a single mechanical fix.
+- No `@released` or `@deployed` edges.
