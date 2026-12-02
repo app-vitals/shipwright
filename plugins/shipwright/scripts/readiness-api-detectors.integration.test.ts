@@ -8,7 +8,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Clock } from "./clock.ts";
 import {
-  type BranchProtection,
+  type BranchInfo,
   type BranchRule,
   type CronRun,
   type DetectorDeps,
@@ -33,7 +33,7 @@ const at = (iso: string): Clock => ({ now: () => new Date(iso) });
 const NOW = "2026-11-28T00:00:00.000Z";
 
 interface Data {
-  protection: BranchProtection | null;
+  branch: BranchInfo;
   rules: BranchRule[];
   runs: CronRun[];
   findings: PatrolFinding[];
@@ -42,7 +42,7 @@ interface Data {
 
 function baseData(): Data {
   return {
-    protection: load("github-protection-required-ci.json"),
+    branch: load("github-branch-classic-required-ci.json"),
     rules: [],
     runs: load("cron-runs.json"),
     findings: load("patrol-findings.json"),
@@ -50,7 +50,11 @@ function baseData(): Data {
   };
 }
 
-function depsFor(d: Data, clock: Clock = at(NOW), broken = false): DetectorDeps {
+function depsFor(
+  d: Data,
+  clock: Clock = at(NOW),
+  broken = false,
+): DetectorDeps {
   const boom = async (): Promise<never> => {
     throw new Error("ECONNREFUSED");
   };
@@ -60,14 +64,16 @@ function depsFor(d: Data, clock: Clock = at(NOW), broken = false): DetectorDeps 
     clock,
     github: {
       getDefaultBranch: broken ? boom : async () => "main",
-      getBranchProtection: async () => d.protection,
+      getBranch: async () => d.branch,
       getBranchRules: async () => d.rules,
     },
     taskStore: {
       latestRun: broken
         ? boom
         : async (c, r) =>
-            runsFor(c, r).filter((x) => x.outcome !== "failed").at(-1) ?? null,
+            runsFor(c, r)
+              .filter((x) => x.outcome !== "failed")
+              .at(-1) ?? null,
       newestRun: async (c, r) => runsFor(c, r).at(-1) ?? null,
       listFindings: async (q) =>
         d.findings.filter(
@@ -82,31 +88,45 @@ function depsFor(d: Data, clock: Clock = at(NOW), broken = false): DetectorDeps 
 }
 
 describe("default-branch-protected", () => {
-  test("passes with classic protection requiring CI", async () => {
-    const r = await detectDefaultBranchProtected(REPO, depsFor(baseData()));
-    expect(r.result).toBe("pass");
+  const run = (d: Data) => detectDefaultBranchProtected(REPO, depsFor(d));
+  test("passes with classic protection only", async () => {
+    expect((await run(baseData())).result).toBe("pass");
   });
-  test("passes with a ruleset requiring CI", async () => {
+  test("passes with a ruleset only", async () => {
     const d = baseData();
-    d.protection = null;
+    d.branch = load("github-branch-ruleset-only.json");
     d.rules = load("github-rules-required-ci.json");
-    expect((await detectDefaultBranchProtected(REPO, depsFor(d))).result).toBe(
-      "pass",
-    );
+    expect((await run(d)).result).toBe("pass");
   });
   test("fails when protected without status checks", async () => {
     const d = baseData();
-    d.protection = load("github-protection-no-ci.json");
-    const r = await detectDefaultBranchProtected(REPO, depsFor(d));
+    d.branch = load("github-branch-classic-no-ci.json");
+    const r = await run(d);
     expect(r.result).toBe("fail");
     expect(r.reason).toContain("no CI");
   });
-  test("fails with no protection at all", async () => {
+  test("fails with a reason when neither protection nor ruleset exists", async () => {
     const d = baseData();
-    d.protection = null;
-    expect((await detectDefaultBranchProtected(REPO, depsFor(d))).result).toBe(
-      "fail",
-    );
+    d.branch = load("github-branch-unprotected.json");
+    const r = await run(d);
+    expect(r.result).toBe("fail");
+    expect(r.reason).toContain("no branch protection or ruleset");
+  });
+  test("is unknown when protected but checks are unreadable", async () => {
+    const d = baseData();
+    d.branch = load("github-branch-ruleset-only.json");
+    const r = await run(d);
+    expect(r.result).toBe("unknown");
+    expect(r.reason).toContain("not readable");
+  });
+  test("is unknown with a reason when the branch is unreadable", async () => {
+    const deps = depsFor(baseData());
+    deps.github.getBranch = async () => {
+      throw new Error("GET branch: HTTP 403");
+    };
+    const r = await detectDefaultBranchProtected(REPO, deps);
+    expect(r.result).toBe("unknown");
+    expect(r.reason).toContain("HTTP 403");
   });
 });
 

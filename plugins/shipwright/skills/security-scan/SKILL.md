@@ -398,17 +398,17 @@ Presence/configuration checks, each recorded as a finding when **absent/misconfi
 2. **SBOM present.** Confirm Tier 1's syft step produced `sbom.cyclonedx.json`. If syft was
    skipped (fallback) or produced no SBOM, record a finding (`rule: posture-sbom-missing`),
    noting whether the cause was a syft download failure.
-3. **Branch protection present.** Query the GitHub API for the default branch's protection
-   status:
+3. **Branch protection present.** Read protection from the get-a-branch and
+   get-rules-for-a-branch endpoints (never the admin-only `/protection` endpoint):
    ```bash
-   gh api "repos/{org}/{repo}/branches/{default-branch}/protection" 2>/dev/null
+   gh api "repos/{org}/{repo}/branches/{default-branch}" 2>/dev/null   # .protected, .protection
+   gh api "repos/{org}/{repo}/rules/branches/{default-branch}" 2>/dev/null   # rulesets
    ```
-   Mirror how the codebase reasons about protection elsewhere — presence of
-   `required_status_checks` / `required_pull_request_reviews` means protected. If the API call
-   returns 404 / "Branch not protected", record a finding
-   (`rule: posture-branch-protection-missing`). If the call fails for lack of token/permission
-   (not a genuine "unprotected" signal), record it as an **inconclusive** posture note, not a
-   confirmed finding — do not assert "unprotected" when you merely couldn't check.
+   The branch is protected if `.protected` is true or the rules list is non-empty. If both
+   report unprotected, record a finding (`rule: posture-branch-protection-missing`). If a call
+   fails for lack of token/permission (not a genuine "unprotected" signal), record it as an
+   **inconclusive** posture note, not a confirmed finding — do not assert "unprotected" when
+   you merely couldn't check.
 4. **Image-scan posture.** Applies **only if the repo publishes images**: a lightweight
    judgment check — the repo has at least one `Dockerfile` (outside `node_modules/`,
    `worktrees/`, test fixtures) **and** a workflow under `.github/workflows/` that builds and
