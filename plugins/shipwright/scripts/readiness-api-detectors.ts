@@ -47,11 +47,7 @@ export interface PatrolFinding {
   status: PatrolFindingStatus;
   firstSeen: string;
   lastSeen: string;
-  history: {
-    at: string;
-    status: PatrolFindingStatus;
-    occurrenceCount?: number;
-  }[];
+  history: { at: string; status: PatrolFindingStatus; occurrenceCount?: number }[];
   detail: Record<string, unknown> | null;
 }
 
@@ -164,8 +160,7 @@ const unknown = (id: string, reason: string): DetectorResult => ({
   reason,
 });
 
-const msg = (e: unknown): string =>
-  e instanceof Error ? e.message : String(e);
+const msg = (e: unknown): string => (e instanceof Error ? e.message : String(e));
 
 /** Runs a detector body, converting any throw into an `unknown` result. */
 async function guarded(
@@ -289,8 +284,7 @@ export function detectTestSuiteSpeedBudget(
     if (typeof wall !== "number" || !Number.isFinite(wall)) {
       return fail(id, "latest test-readiness run recorded no suiteWallSeconds");
     }
-    const budget =
-      run.metrics.suiteBudgetSeconds ?? DEFAULT_SUITE_BUDGET_SECONDS;
+    const budget = run.metrics.suiteBudgetSeconds ?? DEFAULT_SUITE_BUDGET_SECONDS;
     return wall <= budget
       ? pass(id, `suite ran in ${wall}s (budget ${budget}s)`)
       : fail(id, `suite ran in ${wall}s, over its ${budget}s budget`);
@@ -367,8 +361,7 @@ export function detectOwnerCronsRunning(
       }
       const run = await deps.taskStore.newestRun(cronId, repo);
       if (!run) problems.push(`${cronId}: no run recorded`);
-      else if (run.outcome === "failed")
-        problems.push(`${cronId}: latest run failed`);
+      else if (run.outcome === "failed") problems.push(`${cronId}: latest run failed`);
     }
     return problems.length > 0
       ? fail(id, problems.join("; "))
