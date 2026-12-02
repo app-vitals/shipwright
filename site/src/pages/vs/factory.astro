@@ -13,11 +13,10 @@ import ComparisonTable from "../../components/ComparisonTable.astro";
 import TryItCta from "../../components/TryItCta.astro";
 import { escapeHtml } from "../../lib/html-escape";
 
-const verifiedDate = "November 2, 2026";
+const verifiedDate = "December 2, 2026";
 
 // Sources.
 const src = {
-  missions: "https://factory.com/news/missions",
   missionsDocs: "https://docs.factory.com/missions/overview",
   slack: "https://docs.factory.com/delegations/slack",
   // Dedicated trust/security sources for the Enterprise-security row's
@@ -32,6 +31,8 @@ const src = {
   specMode: "https://docs.factory.com/autonomy-and-safety/specification-mode",
   airgap: "https://docs.factory.com/enterprise/airgapped-deployment",
   llmSafety: "https://docs.factory.com/enterprise/llm-safety-and-agent-controls",
+  networkAndDeployment: "https://docs.factory.com/enterprise/network-and-deployment",
+  byok: "https://docs.factory.com/model-independence/byok",
   missionsPlanning: "https://docs.factory.com/missions/planning",
 };
 
@@ -49,15 +50,16 @@ const comparisonRows = [
       "Factory Managed, or Factory Private — private preview, by request — with sandboxes in your VPC and a Factory-hosted control plane by default; fully in-network Custom Deployments, airgapped included, through sales.",
     citation: null,
     citations: [
-      { label: "Missions", url: src.missions },
       { label: "Factory Private", url: src.factoryPrivate },
+      { label: "deployment options", url: src.networkAndDeployment },
+      { label: "airgapped", url: src.airgap },
     ],
   },
   {
     dimension: "Models",
     shipwright: "Claude Code, tuned end to end.",
     factory: "Agnostic (Claude / GPT / Gemini, BYOK).",
-    citation: src.missionsDocs,
+    citation: src.byok,
   },
   {
     dimension: "Plan approval",
