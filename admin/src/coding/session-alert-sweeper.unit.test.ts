@@ -16,7 +16,6 @@ import type {
   PushDetailLevel,
   SessionNotificationKind,
 } from "@app-vitals/agent-admin/push-content";
-import { LEGACY_PREFS_DELEGATE } from "../prefs-delegate.ts";
 import {
   autoFollowBoundary,
   localDateKey,
@@ -184,7 +183,7 @@ function fakePrisma(seed: SeedRows = {}): {
         return { count: before - store.alertStates.length };
       },
     },
-    [LEGACY_PREFS_DELEGATE]: {
+    userPrefs: {
       findMany: async () => store.prefs,
     },
     // Backs the default PrincipalLookupService.resolveMany the sweeper builds

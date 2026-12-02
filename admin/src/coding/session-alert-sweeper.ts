@@ -63,7 +63,6 @@ import {
   resolveDetailLevel,
 } from "@app-vitals/agent-admin/push-content";
 import type { PushService } from "@app-vitals/agent-admin/push-service";
-import { prefsDelegate } from "../prefs-delegate.ts";
 import type {
   SessionFollowRow,
   UserPrefsRow,
@@ -133,9 +132,7 @@ export interface SessionAlertPrismaLike {
    * needs every row, including opted-out ones, for their reminder hour.
    * Rows are keyed by `memberId`; the table's email column is never read.
    */
-  /** Either delegate name; resolved through `prefsDelegate`. */
-  userNotificationPrefs?: { findMany(): Promise<UserPrefsRow[]> };
-  userPrefs?: { findMany(): Promise<UserPrefsRow[]> };
+  userPrefs: { findMany(): Promise<UserPrefsRow[]> };
 }
 
 /** The one PrincipalLookupService method the sweeper calls. */
@@ -415,7 +412,7 @@ export class SessionAlertSweeper {
       [waiting, closed, prefs] = await Promise.all([
         this.deps.fetchSessions("waiting"),
         this.deps.fetchSessions("closed"),
-        prefsDelegate(this.deps.prisma).findMany(),
+        this.deps.prisma.userPrefs.findMany(),
       ]);
       prefsByEmail = await this.keyPrefsByEmail(prefs);
     } catch (err) {
