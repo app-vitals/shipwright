@@ -243,3 +243,28 @@ describe("docs/test-readiness artifacts — no stacked or superseded readings", 
     expect(verdicts.length).toBe(1);
   });
 });
+
+describe("test-readiness — suite and coverage metrics (RDY-10.1)", () => {
+  const text = skill("test-readiness");
+  for (const name of [
+    "suite_wall_seconds",
+    "suite_budget_seconds",
+    "clean_checkout_pass",
+    "coverage_gate_pass",
+  ]) {
+    it(`documents ${name}`, () => {
+      expect(text).toContain(name);
+    });
+  }
+
+  it("documents the assembler script and the coverage gate script", () => {
+    expect(text).toContain("test-readiness-metrics.ts");
+    expect(text).toContain("check-coverage-gate.ts");
+  });
+
+  it("lists the metrics in the Step 5 run record", () => {
+    const step5 = text.split("## Step 5")[1] ?? "";
+    expect(step5).toContain("suite_wall_seconds");
+    expect(step5).toContain("coverage_gate_pass");
+  });
+});
