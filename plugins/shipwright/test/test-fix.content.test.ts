@@ -6,11 +6,11 @@
  * review-routed ones): checking .claude/shipwright/test-readiness-decisions.md
  * for a matching entry, skipping and logging a match as suppressed, and
  * surfacing suppressed rows in the run-summary output. Mirrors
- * consolidation-fix.content.test.ts's "cross-checks consolidation-decisions.md"
- * coverage of consolidation-fix/SKILL.md's Step 3.
+ * duplication-fix.content.test.ts's "cross-checks duplication-decisions.md"
+ * coverage of duplication-fix/SKILL.md's Step 3.
  *
  * Content-assertion only: existsSync/readFileSync, no I/O beyond local file
- * reads (mirrors consolidation-fix.content.test.ts).
+ * reads (mirrors duplication-fix.content.test.ts).
  */
 import { describe, expect, it } from "bun:test";
 import { existsSync, readFileSync } from "node:fs";

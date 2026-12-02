@@ -2529,7 +2529,7 @@ export const PatrolFindingSchema = z
   .object({
     id: z.string().openapi({ example: "clxpf1234567890" }),
     accountId: z.string().openapi({ example: "default" }),
-    cronId: z.string().openapi({ example: "consolidation-patrol" }),
+    cronId: z.string().openapi({ example: "duplication-patrol" }),
     repo: z.string().openapi({ example: "org/repo" }),
     fingerprint: z.string().openapi({ example: "dup-3f9a1c" }),
     status: PATROL_FINDING_STATUS,
@@ -2563,7 +2563,7 @@ export type PatrolFinding = z.infer<typeof PatrolFindingSchema>;
 /** Request body for POST /patrol-findings/batch. */
 export const UpsertPatrolFindingsBodySchema = z
   .object({
-    cronId: z.string().openapi({ example: "consolidation-patrol" }),
+    cronId: z.string().openapi({ example: "duplication-patrol" }),
     repo: z.string().openapi({
       example: "org/repo",
       description: "Repository in `owner/repo` form — anything else is 400.",
@@ -2599,7 +2599,7 @@ export const UpsertPatrolFindingsResponseSchema = z
 /** Query params for GET /patrol-findings */
 export const PatrolFindingListQuerySchema = z
   .object({
-    cronId: z.string().optional().openapi({ example: "consolidation-patrol" }),
+    cronId: z.string().optional().openapi({ example: "duplication-patrol" }),
     repo: z.string().optional().openapi({ example: "org/repo" }),
     status: z.string().optional().openapi({ example: "tracking" }),
     limit: z

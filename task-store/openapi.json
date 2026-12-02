@@ -4654,7 +4654,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "consolidation-patrol"
+              "example": "duplication-patrol"
             },
             "required": false,
             "name": "cronId",
@@ -9285,7 +9285,7 @@
           },
           "cronId": {
             "type": "string",
-            "example": "consolidation-patrol"
+            "example": "duplication-patrol"
           },
           "repo": {
             "type": "string",
@@ -9402,7 +9402,7 @@
         "properties": {
           "cronId": {
             "type": "string",
-            "example": "consolidation-patrol"
+            "example": "duplication-patrol"
           },
           "repo": {
             "type": "string",

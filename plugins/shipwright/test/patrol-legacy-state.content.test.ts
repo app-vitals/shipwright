@@ -1,7 +1,7 @@
 /**
  * Patrol legacy-state sweep content test — PCR-6.1
  *
- * The four patrols (entropy, error, security, consolidation) moved their state into the task
+ * The four patrols (entropy, error, security, duplication) moved their state into the task
  * store. The old agent-local files (`state/*-patrol-*.json`, `state/consolidation-ledger.json`)
  * are read exactly once per repo, by the import path in `scripts/cron-run-recorder.ts`.
  *

@@ -73,7 +73,7 @@ The model is open and versioned (catalogue version 1). The source of truth is [`
 | Level | Check | Title | Owner |
 |---|---|---|---|
 | 5 | `owner-crons-running` | Every owning cron enabled for the repo and its latest run ok | operator |
-| 5 | `no-stale-consolidation-pattern` | No consolidation pattern ready for over 30 days | consolidation |
+| 5 | `no-stale-duplication-pattern` | No duplication pattern ready for over 30 days | duplication |
 
 ## Owners
 
@@ -82,5 +82,5 @@ The model is open and versioned (catalogue version 1). The source of truth is [`
 - **test-readiness** — unit, CI test and smoke/e2e layers, speed budget
 - **environments** — lockfile, pinned tool versions, preview environment, observability, staged/canary deploy
 - **security** — branch protection, CODEOWNERS, secret scanning, dependency automation, security findings
-- **consolidation** — long-ready consolidation patterns
+- **duplication** — long-ready duplication patterns
 - **operator** — enabling the owning crons for the repo

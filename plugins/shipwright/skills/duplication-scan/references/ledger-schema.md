@@ -1,7 +1,7 @@
-# Consolidation Ledger Schema
+# Duplication Ledger Schema
 
-`consolidation-scan` persists candidate patterns in the task store as `PatrolFinding`
-rows keyed by `(cronId = consolidation-patrol, repo, fingerprint)`. The store owns
+`duplication-scan` persists candidate patterns in the task store as `PatrolFinding`
+rows keyed by `(cronId = duplication-patrol, repo, fingerprint)`. The store owns
 `status`, `firstSeen`, `lastSeen`, `occurrenceCount` and the append-only `history`
 (one entry per upsert); the scan owns the `detail` object described below. There is
 no agent-local ledger file: the retired legacy ledger is only read once, through
@@ -61,7 +61,7 @@ run:
 
 1. `occurrence_count >= 3`
 2. `consecutive_stable_runs >= 2`
-3. It is not currently suppressed by `.claude/shipwright/consolidation-decisions.md`
+3. It is not currently suppressed by `docs/duplication-decisions.md`
    (or a matching suppression's revisit condition has been met)
 
 All three conditions are re-evaluated fresh on every run — a candidate is never

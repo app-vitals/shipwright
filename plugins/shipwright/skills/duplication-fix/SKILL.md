@@ -1,26 +1,26 @@
 ---
-name: consolidation-fix
-description: Read a repo's ready_to_propose consolidation patterns from the task store (PatrolFinding) and queue them as routed task-store tasks (auto, review or plan), one task per pattern, each carrying a strangler-fig (build -> coexist -> eliminate) execution plan. Requires --repo org/repo and consolidation-scan to have run first.
+name: duplication-fix
+description: Read a repo's ready_to_propose duplication patterns from the task store (PatrolFinding) and queue them as routed task-store tasks (auto, review or plan), one task per pattern, each carrying a strangler-fig (build -> coexist -> eliminate) execution plan. Requires --repo org/repo and duplication-scan to have run first.
 ---
 
-# Consolidation Fix
+# Duplication Fix
 
 Read one repo's `ready_to_propose` patterns from the task store's `PatrolFinding`
-ledger (written by `consolidation-scan`) and queue focused, human-reviewable tasks for
+ledger (written by `duplication-scan`) and queue focused, human-reviewable tasks for
 them. Each task proposes a canonical shape for one stabilized duplication pattern plus
 a strangler-fig execution plan broken into small, separate PR-sized steps — never a
 single sweeping diff. Findings are never turned into direct PRs; they always become
 task-store tasks. Each is routed one of three ways (auto, review or plan — Step 7),
 following the routing contract in `docs/task-store.md` ("Finding routing").
 
-This is the `consolidation-scan` counterpart that mirrors `entropy-fix`'s
+This is the `duplication-scan` counterpart that mirrors `entropy-fix`'s
 relationship to `entropy-scan` — same dedup mechanism, same task-store fields, same
-queue-only contract. The two patrols (entropy and consolidation) remain fully
-decoupled: this skill never promotes a consolidation finding into an entropy-scan
+queue-only contract. The two patrols (entropy and duplication) remain fully
+decoupled: this skill never promotes a duplication finding into an entropy-scan
 rule, and it never asks entropy-fix to do anything. That graduation/promotion
 mechanism is explicitly out of scope.
 
-**Prerequisites:** Run `/consolidation-scan --repo org/repo` first so the repo has
+**Prerequisites:** Run `/duplication-scan --repo org/repo` first so the repo has
 `ready_to_propose` findings in the store.
 
 > **Task store setup:** This skill pushes findings to the Shipwright task store. If
@@ -36,7 +36,7 @@ this usage error and stop without reading or writing anything:
 
 ```
 --repo is required.
-Usage: /shipwright:consolidation-fix --repo org/repo [--dry-run] [--pattern fingerprint]
+Usage: /shipwright:duplication-fix --repo org/repo [--dry-run] [--pattern fingerprint]
 ```
 
 Derive `repo-slug` from it: the last path segment, lowercased — e.g.
@@ -61,12 +61,12 @@ Flags:
    `nextCursor` until it is `null` — never proceed with a partial page:
    ```bash
    curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
-     "$SHIPWRIGHT_TASK_STORE_URL/patrol-findings?cronId=consolidation-patrol&repo={url-encoded-repo}&status=ready_to_propose&limit=200" | jq .
+     "$SHIPWRIGHT_TASK_STORE_URL/patrol-findings?cronId=duplication-patrol&repo={url-encoded-repo}&status=ready_to_propose&limit=200" | jq .
    ```
 2. If there are none, print:
    ```
-   No ready_to_propose consolidation patterns for {repo}. Nothing to queue.
-   Run /consolidation-scan --repo {repo} again in future weeks to let more candidates stabilize.
+   No ready_to_propose duplication patterns for {repo}. Nothing to queue.
+   Run /duplication-scan --repo {repo} again in future weeks to let more candidates stabilize.
    ```
    Record the run (Step 10) with `outcome: no_op` and stop.
 
@@ -75,7 +75,7 @@ Flags:
 ## Step 2: Filter to `ready_to_propose` Entries Only
 
 1. Every finding returned by Step 1 is, by construction, already
-   `status: ready_to_propose` — `consolidation-scan` only sets that status once the
+   `status: ready_to_propose` — `duplication-scan` only sets that status once the
    promotion gate is met, and `tracking` findings are never fetched. Do not
    re-derive or re-check `occurrence_count`/`consecutive_stable_runs` thresholds here.
 2. If `--pattern` was passed, filter to only the finding whose `fingerprint`
@@ -96,24 +96,25 @@ Flags:
 
 ---
 
-## Step 3: Cross-Check consolidation-decisions.md (Once More Before Queueing)
+## Step 3: Cross-Check duplication-decisions.md (Once More Before Queueing)
 
-Even though `consolidation-scan` already checks the decisions registry before
+Even though `duplication-scan` already checks the decisions registry before
 promoting a candidate to `ready_to_propose` (its Step 7), the registry can change
 between when the finding was promoted and when this skill runs — a human may have
-reviewed a prior `consolidation-fix` PR and added a new accepted-debt entry since.
+reviewed a prior `duplication-fix` PR and added a new accepted-debt entry since.
 Never trust the stored promotion decision as still current; re-check live.
 
 See `references/decisions-registry.md` for the shared decisions-registry pattern this
 mirrors.
 
-1. Check for `.claude/shipwright/consolidation-decisions.md` in the project root.
+1. Check for `docs/duplication-decisions.md` in the project root. This is the only
+   registry path: never read or write a decisions file under `.claude/shipwright/`.
 2. **If it does not exist**, treat this as "no suppressions configured" — the same
-   graceful no-op `consolidation-scan` uses. Print: "No consolidation-decisions.md
+   graceful no-op `duplication-scan` uses. Print: "No duplication-decisions.md
    found — no suppressions configured." and continue to Step 4 with an empty
    suppression list. This is expected and not an error.
 3. **If it exists**, load and parse it the same generic, defensive way
-   `consolidation-scan`'s Step 1 does: read each `###` entry for its **Pattern**,
+   `duplication-scan`'s Step 1 does: read each `###` entry for its **Pattern**,
    **Decision**, **Rationale**, and **Revisit** fields where present, but do not
    hardcode assumptions about the registry's exact heading/field layout beyond
    those four fields — skip any entry you can't confidently interpret rather than
@@ -126,10 +127,10 @@ mirrors.
      triggering event has occurred), the candidate is no longer suppressed —
      continue queueing it normally.
    - Otherwise, **skip this candidate** — do not queue a task for it. Print:
-     `Skipping {fingerprint} — accepted as debt per consolidation-decisions.md ("{pattern name}")`.
+     `Skipping {fingerprint} — accepted as debt per duplication-decisions.md ("{pattern name}")`.
 5. This is a judgment-based match, not exact string equality — read both
    descriptions and decide whether they describe the same duplication, the same
-   comparison style Step 3 of `consolidation-scan` uses when surveying.
+   comparison style Step 3 of `duplication-scan` uses when surveying.
 6. For each entry that survives the decisions-registry check above, also run it
    through the pre-filing verification checklist —
    `references/pre-filing-verification.md` (relative to the plugin root) — before it
@@ -166,12 +167,12 @@ the task store:
 
 ```
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-CONSOLIDATION FIX — DRY RUN
+DUPLICATION FIX — DRY RUN
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
 Would queue {N} tasks:
 
-  1. consolidation-{fingerprint-or-slug}-{repo-slug}-{YYYY-Www}
+  1. duplication-{fingerprint-or-slug}-{repo-slug}-{YYYY-Www}
      Pattern: {pattern description}
      Occurrences: {count} sites across {list of unique file paths}
      Canonical shape: {one-line summary of proposed canonical shape}
@@ -222,12 +223,12 @@ set (below) from a page that fails this check.
 
 Parse both `.tasks` arrays. From the combined results, collect tasks where:
 - `source == "shipwright"`, OR
-- `title` starts with `"Consolidation:"` (this skill's title-prefix, mirroring
+- `title` starts with `"Duplication:"` (this skill's title-prefix, mirroring
   entropy-fix's `"Entropy fix:"` prefix)
 
 Extract the fingerprint (or pattern slug) from existing tasks by parsing the `id`
-field (format: `consolidation-{fingerprint-or-slug}-{repo-slug}-{YYYY-Www}`) or from
-the `branch` field (format: `fix/consolidation-{fingerprint-or-slug}-{repo-slug}-{yyyy-www}`). Build a
+field (format: `duplication-{fingerprint-or-slug}-{repo-slug}-{YYYY-Www}`) or from
+the `branch` field (format: `fix/duplication-{fingerprint-or-slug}-{repo-slug}-{yyyy-www}`). Build a
 set of "already active" fingerprints/slugs.
 
 For each `ready_to_propose` candidate: if its fingerprint (or slug) is in the
@@ -245,7 +246,7 @@ For each candidate that survives Steps 3 and 5, draft the canonical-shape propos
 and its execution plan before building the task JSON in Step 8.
 
 1. **Canonical-shape proposal.** Start from the finding's `detail.proposed_shape`
-   (written by `consolidation-scan`) and firm it up into a
+   (written by `duplication-scan`) and firm it up into a
    concrete interface/implementation sketch: what the single shared implementation
    looks like, where it should live (an existing shared module/service if one
    already fits, or a clearly-named new one), and its call signature.
@@ -286,7 +287,7 @@ Every finding is routed one of three ways, per the finding-routing contract in
 heuristic below — no rigid file-count or line-count threshold alone forces a route,
 beyond the "~5 call sites" guidance stated explicitly here. Judge each candidate on
 its own facts, at runtime, using the same reading-comparison approach
-`consolidation-scan` uses to compare shapes.
+`duplication-scan` uses to compare shapes.
 
 The deciding question is size: **a single-PR fix routes to auto or review; a
 strangler-fig plan spanning several PRs routes to plan.**
@@ -330,11 +331,11 @@ values from Setup and Step 5. Common fields:
 
 ```json
 {
-  "id": "consolidation-{fingerprint-or-slug}-{repo-slug}-{YYYY-Www}",
-  "title": "Consolidation: {pattern description}",
-  "source": "consolidation-fix",
+  "id": "duplication-{fingerprint-or-slug}-{repo-slug}-{YYYY-Www}",
+  "title": "Duplication: {pattern description}",
+  "source": "duplication-fix",
   "originKind": "cron",
-  "originRef": "consolidation-patrol",
+  "originRef": "duplication-patrol",
   "repo": "<the --repo value>",
   "branch": "fix/{task-id-lowercased}",
   "layer": "Shared",
@@ -364,11 +365,11 @@ The `description` field must give the executor enough context
 to execute the whole migration without re-reading the finding:
 
 ```
-Consolidation patrol finding: {fingerprint} — {pattern description}
+Duplication patrol finding: {fingerprint} — {pattern description}
 
 Occurrences ({count} total):
 - {file_path}:{line_range} — {brief note on this instance}
-{Include the full occurrence list from the finding. If there are more than 20, include the first 20 and append: "(+N more — re-run /consolidation-scan to see all)"}
+{Include the full occurrence list from the finding. If there are more than 20, include the first 20 and append: "(+N more — re-run /duplication-scan to see all)"}
 
 Proposed canonical shape:
 {the firmed-up canonical-shape proposal from Step 6.1}
@@ -392,7 +393,7 @@ The `{YYYY-Www}` suffix in the task ID uses ISO week format, same convention as
 - Year: 4-digit year
 - `W`: literal `W`
 - Week number: 2-digit zero-padded ISO week number (01–53)
-- Example: `consolidation-a1b2c3d4-shipwright-2026-W29`
+- Example: `duplication-a1b2c3d4-shipwright-2026-W29`
 
 `fingerprint-or-slug`: prefer a short prefix of the finding's fingerprint hash (e.g.
 first 8 hex chars) for uniqueness; `short-description`: lowercase, hyphens, max 5
@@ -402,7 +403,7 @@ words from the pattern description.
 
 ## Step 9: Write and Append
 
-1. Write all task objects to `/tmp/consolidation-tasks-{unix-timestamp}.json` as a
+1. Write all task objects to `/tmp/duplication-tasks-{unix-timestamp}.json` as a
    JSON array.
 2. Run:
    ```bash
@@ -410,7 +411,7 @@ words from the pattern description.
      -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
      -H "Content-Type: application/json" \
      "$SHIPWRIGHT_TASK_STORE_URL/tasks/bulk" \
-     --data-binary @/tmp/consolidation-tasks-{unix-timestamp}.json | jq .
+     --data-binary @/tmp/duplication-tasks-{unix-timestamp}.json | jq .
    ```
 3. Delete the temp file after appending.
 
@@ -424,23 +425,23 @@ Record exactly one run with the recorder (not under `--dry-run`). Write a result
 
 ```bash
 bun ${CLAUDE_PLUGIN_ROOT}/scripts/cron-run-recorder.ts record \
-  --cron consolidation-patrol --repo {org/repo} --commit {HEAD sha} \
-  --result /tmp/consolidation-fix-result-{ts}.json
+  --cron duplication-patrol --repo {org/repo} --commit {HEAD sha} \
+  --result /tmp/duplication-fix-result-{ts}.json
 ```
 
 The `auto`, `review` and `plan` metrics count the three routes separately. Then print:
 
 ```
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-CONSOLIDATION FIX — QUEUED — {org/repo}
+DUPLICATION FIX — QUEUED — {org/repo}
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
   QUEUED     {N} tasks   ({A} auto, {R} review, {P} plan)
   SKIPPED    {N} candidates (already active)
-  SUPPRESSED {N} candidates (accepted as debt per consolidation-decisions.md)
+  SUPPRESSED {N} candidates (accepted as debt per duplication-decisions.md)
 
 Tasks queued:
-  consolidation-{fingerprint-or-slug}-{repo-slug}-{YYYY-Www} — {pattern description}  [route: {auto|review|plan}]
+  duplication-{fingerprint-or-slug}-{repo-slug}-{YYYY-Www} — {pattern description}  [route: {auto|review|plan}]
   ...
 
 {If any skipped:}
@@ -449,7 +450,7 @@ Skipped (already active):
 
 {If any suppressed:}
 Suppressed (accepted as debt):
-  {fingerprint} — {consolidation-decisions.md entry name}
+  {fingerprint} — {duplication-decisions.md entry name}
 
 Auto tasks run through the normal dev loop; review tasks wait for a human to unblock
 them; plan tasks wait for a human to run /shipwright:prd or /shipwright:plan-session.
@@ -488,22 +489,22 @@ Stop after printing — this is the sole final output.
   the task store already supports for any other task — `id`, `title`, `source`,
   `repo`, `branch`, `layer`, `kind`, `status`, `blockedReason`, `hitl`,
   `description`, `originKind`, `originRef`. This skill introduces no new fields.
-- **Cross-check consolidation-decisions.md live, every run** — never trust that a
+- **Cross-check duplication-decisions.md live, every run** — never trust that a
   `ready_to_propose` finding is still un-suppressed; a human may have
   added a new accepted-debt entry since the finding was promoted (Step 3).
-- **This skill does not re-run consolidation-scan.** It only reads the findings the
-  last scan stored; if they are stale, re-run `/consolidation-scan --repo ...`
+- **This skill does not re-run duplication-scan.** It only reads the findings the
+  last scan stored; if they are stale, re-run `/duplication-scan --repo ...`
   separately first — this skill never triggers that itself.
 - **No graduation/promotion to entropy-scan.** Entropy patrol (`entropy-scan`/
-  `entropy-fix`) and consolidation patrol (`consolidation-scan`/`consolidation-fix`)
+  `entropy-fix`) and duplication patrol (`duplication-scan`/`duplication-fix`)
   stay fully decoupled by explicit decision — this skill never writes an
   entropy-scan rule, principles.md entry, or any cross-system reference. If a
-  consolidation pattern seems worth graduating into a named entropy rule someday,
+  duplication pattern seems worth graduating into a named entropy rule someday,
   that requires a separate, deliberate decision outside this skill's scope.
 - **No cascade** — only queue what is in the store's current `ready_to_propose`
   findings. Do not re-scan during a run.
 - **`hitl: true` only on the plan route** — review tasks are created blocked with a
   `needs-review:` reason, auto tasks are plain pending dev tasks.
 - **Findings are not edited here** — a queued task only means a fix is scheduled.
-  `consolidation-scan` owns finding status; this skill never rewrites it.
+  `duplication-scan` owns finding status; this skill never rewrites it.
 - **`--repo org/repo` is required**; no agent-local state is read or written.

@@ -234,7 +234,7 @@ export const BULK_TX_PER_TASK_TIMEOUT_MS = 100;
  * budget (and therefore how long one call can hold a pool connection) at
  * `WEBHOOK_TX_TIMEOUT_MS + MAX_BULK_TASKS * BULK_TX_PER_TASK_TIMEOUT_MS` —
  * without it, `bulkTxTimeoutMs()` would scale without limit. Sized well
- * above any real caller: the plan/entropy/error/security/consolidation-fix
+ * above any real caller: the plan/entropy/error/security/duplication-fix
  * skills that POST /tasks/bulk file tens of tasks per call, not hundreds.
  * Over the cap is a caller error, so it's a clean 400 rather than a
  * transaction left to time out.

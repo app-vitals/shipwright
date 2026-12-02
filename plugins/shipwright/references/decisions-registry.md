@@ -1,8 +1,8 @@
 # Decisions Registry Pattern
 
 A generic description of the **decisions registry** pattern shared by two independent
-patrol pipelines in this plugin: consolidation patrol (`consolidation-scan` /
-`consolidation-fix`) and the test-readiness pipeline (`test-inventory` / `test-fix`). This
+patrol pipelines in this plugin: duplication patrol (`duplication-scan` /
+`duplication-fix`) and the test-readiness pipeline (`test-inventory` / `test-fix`). This
 doc describes the pattern's shape once, abstracted from either concrete instance, so both
 pipelines can point here instead of re-explaining the same mechanics twice. It does not
 replace either instance's own full documentation — see "Concrete instances" below for where
@@ -33,7 +33,7 @@ Each decision is one `###` heading with four fixed fields, always in this order:
 
 - **Pattern / Item** — the first field: a description of what this entry covers, concrete
   enough that a later automated pass can match a current candidate against it. The field is
-  named `Pattern` in the consolidation instance (a duplication pattern), `Item` in the
+  named `Pattern` in the duplication instance (a duplication pattern), `Item` in the
   test-readiness instance (an ambiguous coverage item) — same role, different name, because the instances describe
   different kinds of things.
 - **Decision** — the explicit call: accept as debt, resolve at a given layer, reject a
@@ -84,9 +84,9 @@ This pattern currently has two concrete instances in this plugin. Each instance'
 entry-format documentation, ownership detail, and worked examples live with the instance
 itself — this doc only describes the shared shape, not either instance's complete detail.
 
-- **`.claude/shipwright/consolidation-decisions.md`** — consumed by `consolidation-scan`
-  (Step 1: loads it as a suppression list) and `consolidation-fix` (Step 3: cross-checks it
-  once more before queueing). Full documentation: `docs/consolidation.md`'s "## The
+- **`docs/duplication-decisions.md`** — consumed by `duplication-scan`
+  (Step 1: loads it as a suppression list) and `duplication-fix` (Step 3: cross-checks it
+  once more before queueing). Full documentation: `docs/duplication.md`'s "## The
   decisions registry" section.
 - **`.claude/shipwright/test-readiness-decisions.md`** — consumed by `test-inventory`
   (Step 0: loads it as a decisions list) and `test-fix` (Step 4.5: cross-checks it once more

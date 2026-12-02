@@ -56,7 +56,7 @@ contract: the same shape whether the backend is GitHub Issues, Jira, or the loca
 > - **`plan-session`** sets it to the real planning doc path that produced the task, e.g.
 >   `planning/{session}/PLAN.md`.
 > - **Automated `-fix` skills** set it to their own skill name as a literal string —
->   `entropy-fix`, `error-fix`, `security-fix`, `consolidation-fix`, `test-fix`. This
+>   `entropy-fix`, `error-fix`, `security-fix`, `duplication-fix`, `test-fix`. This
 >   replaced an older generic `"shipwright"` literal used for the same purpose.
 > - **Legacy/manual values** still appear in older or hand-created records: a generic
 >   backend tracking ref (e.g. `gh:owner/repo#123`), a manually-set string, or a value

@@ -1,9 +1,9 @@
 /**
- * consolidation-decisions.md content tests — CVG-1.2
+ * duplication-decisions.md content tests — CVG-1.2
  *
- * Verifies the repo-tracked consolidation-decisions registry
- * (.claude/shipwright/consolidation-decisions.md) exists, documents its own
- * entry format, explains who maintains it and how `consolidation-scan`
+ * Verifies the repo-tracked duplication-decisions registry
+ * (docs/duplication-decisions.md) exists, documents its own
+ * entry format, explains who maintains it and how `duplication-scan`
  * consumes it, and carries a real seeded entry: shipwright's own decision
  * not to build an abstraction layer over Claude Code.
  *
@@ -17,7 +17,7 @@ import { join, resolve } from "node:path";
 // plugins/shipwright/test/ → repo root
 const repoRoot = resolve(import.meta.dir, "..", "..", "..");
 
-const registryPath = join(repoRoot, ".claude", "shipwright", "consolidation-decisions.md");
+const registryPath = join(repoRoot, "docs", "duplication-decisions.md");
 
 function readRegistry(): string {
   return readFileSync(registryPath, "utf8");
@@ -37,35 +37,35 @@ function entryBlock(content: string, headingSubstring: string): string {
 
 // ── File exists ─────────────────────────────────────────────────────────────
 
-describe("consolidation-decisions.md — file", () => {
-  it(".claude/shipwright/consolidation-decisions.md exists", () => {
+describe("duplication-decisions.md — file", () => {
+  it("docs/duplication-decisions.md exists", () => {
     expect(existsSync(registryPath)).toBe(true);
   });
 });
 
 // ── Top-of-file doc-comment explains maintenance and consumption ────────────
 
-describe("consolidation-decisions.md — top-of-file doc-comment", () => {
+describe("duplication-decisions.md — top-of-file doc-comment", () => {
   it("explains humans edit this file", () => {
     expect(readRegistry().toLowerCase()).toContain("human");
   });
 
-  it("mentions review of consolidation-fix PRs as an editing occasion", () => {
-    expect(readRegistry().toLowerCase()).toContain("consolidation-fix");
+  it("mentions review of duplication-fix PRs as an editing occasion", () => {
+    expect(readRegistry().toLowerCase()).toContain("duplication-fix");
   });
 
-  it("explains consolidation-scan consumes/reads this file", () => {
-    expect(readRegistry()).toContain("consolidation-scan");
+  it("explains duplication-scan consumes/reads this file", () => {
+    expect(readRegistry()).toContain("duplication-scan");
   });
 
-  it("mentions the suppression list consolidation-scan builds from this file", () => {
+  it("mentions the suppression list duplication-scan builds from this file", () => {
     expect(readRegistry().toLowerCase()).toContain("suppression");
   });
 });
 
 // ── Documented entry format ──────────────────────────────────────────────────
 
-describe("consolidation-decisions.md — documented entry format", () => {
+describe("duplication-decisions.md — documented entry format", () => {
   const requiredFields = ["**Pattern:**", "**Decision:**", "**Rationale:**", "**Revisit:**"];
 
   for (const field of requiredFields) {
@@ -77,7 +77,7 @@ describe("consolidation-decisions.md — documented entry format", () => {
 
 // ── Seeded entry: Claude Code non-abstraction decision ──────────────────────
 
-describe("consolidation-decisions.md — seeded Claude Code non-abstraction entry", () => {
+describe("duplication-decisions.md — seeded Claude Code non-abstraction entry", () => {
   it("mentions Claude Code", () => {
     expect(readRegistry()).toContain("Claude Code");
   });

@@ -47,10 +47,10 @@ export const SYSTEM_CRON_DOCS: Readonly<Record<string, SystemCronDoc>> = {
       "Scans a repo for leaked secrets, vulnerable dependencies and images, and risky patterns, then queues fix tasks.",
     docsAnchor: "security-patrol",
   },
-  "consolidation-patrol": {
+  "duplication-patrol": {
     summary:
-      "Finds emerging duplicate code patterns in a repo and queues tasks to consolidate them step by step.",
-    docsAnchor: "consolidation-patrol",
+      "Finds the same logic written in more than one place and proposes merging it.",
+    docsAnchor: "duplication-patrol",
   },
   "error-patrol": {
     summary:

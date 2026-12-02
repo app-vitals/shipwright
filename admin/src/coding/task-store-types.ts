@@ -6149,7 +6149,7 @@ export interface components {
       id: string;
       /** @example default */
       accountId: string;
-      /** @example consolidation-patrol */
+      /** @example duplication-patrol */
       cronId: string;
       /** @example org/repo */
       repo: string;
@@ -6207,7 +6207,7 @@ export interface components {
       occurrenceCount: number;
     };
     UpsertPatrolFindingsBody: {
-      /** @example consolidation-patrol */
+      /** @example duplication-patrol */
       cronId: string;
       /**
        * @description Repository in `owner/repo` form — anything else is 400.

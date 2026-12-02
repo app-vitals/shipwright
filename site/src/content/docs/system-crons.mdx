@@ -87,17 +87,17 @@ Scans a repo for leaked secrets, vulnerable dependencies and images, and risky p
 
 **Outcomes:** Ran: findings recorded and fix tasks queued. No-op: no open findings. Failed: a scanner or the routing step errored; findings already recorded are kept.
 
-<h2 id="consolidation-patrol">Consolidation patrol</h2>
+<h2 id="duplication-patrol">Duplication patrol</h2>
 
-Finds emerging duplicate code patterns in a repo and queues tasks to consolidate them step by step.
+Finds the same logic written in more than one place and proposes merging it.
 
 **Schedule:** Mondays at 05:00 UTC.
 
-**Produces:** A report at `docs/patrols/consolidation.md` (docs PR on material change), tracked pattern candidates, and tasks that each carry a step-by-step migration plan.
+**Produces:** A report at `docs/patrols/duplication.md` (docs PR on material change), tracked pattern candidates, and tasks that each carry a step-by-step migration plan.
 
 **Outcomes:** Ran: patterns found and tasks queued. No-op: no candidate is ready to propose. Failed: the scan or routing errored.
 
-**Learn more:** [Consolidation](https://github.com/app-vitals/shipwright/blob/main/docs/consolidation.md).
+**Learn more:** [Duplication](https://github.com/app-vitals/shipwright/blob/main/docs/duplication.md).
 
 <h2 id="error-patrol">Error patrol</h2>
 

@@ -4,7 +4,7 @@
 
 ## Overview
 
-`docs/consolidation.md`-style patrol crons work by pairing a cheap precheck script with a full-check command dispatched only when the precheck finds something worth doing. Repo-wide docs freshness is no longer an agent cron: the admin system-cron scheduler queues one `/shipwright:research-docs --auto --repo {repo}` task per repo (see [`docs/agent-ops.md`](./agent-ops.md#multi-repo-scoping-via-resolvescopedrepos)), and the skill's own sync-anchor gate decides whether anything changed. The **site-docs-freshness** mechanism (SDR track) answers the same question at a finer grain: for the `site/` marketing pages specifically, which *individual page* has drifted from the source files it's documenting, tracked with its own last-synced anchor rather than one shared repo-wide anchor.
+`docs/duplication.md`-style patrol crons work by pairing a cheap precheck script with a full-check command dispatched only when the precheck finds something worth doing. Repo-wide docs freshness is no longer an agent cron: the admin system-cron scheduler queues one `/shipwright:research-docs --auto --repo {repo}` task per repo (see [`docs/agent-ops.md`](./agent-ops.md#multi-repo-scoping-via-resolvescopedrepos)), and the skill's own sync-anchor gate decides whether anything changed. The **site-docs-freshness** mechanism (SDR track) answers the same question at a finer grain: for the `site/` marketing pages specifically, which *individual page* has drifted from the source files it's documenting, tracked with its own last-synced anchor rather than one shared repo-wide anchor.
 
 ## The source map: `site/docs-source-map.json`
 

@@ -4,19 +4,48 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Breaking: the duplicate-code patrol is renamed to `duplication-patrol` _(RDY-6.1)_
+
+**Version**: 1.505.0 (RDY-6.1)
+
+**Who this affects**: every deployment that enabled the duplicate-code patrol system cron, and
+anyone invoking its commands by name.
+
+- The system cron id is now `duplication-patrol` (display name "Duplication patrol": finds the
+  same logic written in more than one place and proposes merging it).
+- The skills and commands are now `/shipwright:duplication-scan` and
+  `/shipwright:duplication-fix`. The old names are removed, with no forwarding stubs: a task queued
+  before the upgrade that names an old command must be re-queued.
+- The per-repo patrol doc is now `docs/patrols/duplication.md`, and queued task ids and branches
+  use the `duplication-` prefix.
+- The decisions registry moves out of `.claude/` to `docs/duplication-decisions.md`. Both skills
+  read and write only that path and never read the old `.claude/shipwright/consolidation-decisions.md`.
+  In every repo the patrol scans, move that file's entries to `docs/duplication-decisions.md`.
+- **No data is backfilled.** A one-time task-store migration
+  (`20261202000000_retire_consolidation_patrol`) deletes the old cron definition and every row keyed
+  on the old id: claimed trigger slots, recorded runs and tracked findings. Pattern tracking
+  restarts from zero; the Rule of Three re-accumulates occurrences on the next runs.
+- **Enable and scope the new cron.** The task store seeds `duplication-patrol` **disabled** at boot,
+  like every new system cron, even if the old one was enabled. Enable it and set its repo scope on
+  the admin system-crons settings page.
+- The legacy one-time import shape (`--legacy-shape consolidation-ledger`, reading
+  `state/consolidation-ledger.json`) keeps its name.
+
+---
+
 ## Behavior: the four patrol crons become admin system crons _(PCR-6.1)_
 
 **Version**: next (PCR-6.1)
 
-**Who this affects**: every coding agent. The entropy, error, security and consolidation patrols no
-longer run as per-agent crons.
+**Who this affects**: every coding agent. The entropy, error, security and duplicate-code
+(then "consolidation") patrols no longer run as per-agent crons.
 
-- `entropy-patrol-maintenance`, `error-patrol-maintenance`, `security-patrol-maintenance` and
-  `consolidation-patrol-maintenance` are removed from the coding specialty defaults, and
-  `reconcileSystemCrons()` deletes the four seeded rows from existing coding agents on the next
-  reconcile. The other crons (including `learn-dream`) are untouched.
-- The `check-patrol-scope.ts`, `check-error-patrol.ts` and `check-consolidation-patrol.ts`
-  prechecks are deleted.
+- `entropy-patrol-maintenance`, `error-patrol-maintenance`, `security-patrol-maintenance` and the
+  duplicate-code patrol's `-patrol-maintenance` cron are removed from the coding specialty
+  defaults, and `reconcileSystemCrons()` deletes the four seeded rows from existing coding agents on
+  the next reconcile. The other crons (including `learn-dream`) are untouched.
+- The `check-patrol-scope.ts` and `check-error-patrol.ts` prechecks, and the duplicate-code
+  patrol's precheck, are deleted.
 - The patrols are now admin system crons that queue one task per repo. They ship disabled: enable
   them on the admin system-crons settings page.
 - Legacy agent-local ledgers (`state/*-patrol-*.json`, `state/consolidation-ledger.json`) are
@@ -442,7 +471,7 @@ in a single transaction, and any failure rolls the entire batch back.
   Callers that relied on "post the batch, let dupes be skipped" as a cheap upsert must now
   de-duplicate before posting. Callers posting more than 500 tasks must chunk.
   The in-repo callers (`plan-session`, `entropy-fix`, `error-fix`, `security-fix`,
-  `consolidation-fix`, `test-fix`, `research-docs`) already treat a non-2xx `/tasks/bulk`
+  `duplication-fix`, `test-fix`, `research-docs`) already treat a non-2xx `/tasks/bulk`
   response as "log the body and stop; the rerun is idempotent", so they needed no changes.
 - **Deploy order**: no ordering constraint — the change is confined to the task-store service.
 

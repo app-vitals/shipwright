@@ -3,7 +3,7 @@
  * plugins/shipwright/scripts/check-patrol-docs.ts
  *
  * Local pre-commit check for docs/patrols/<patrol>.md, called by the entropy
- * and consolidation skills before they commit a patrol doc. No task-store API:
+ * and duplication skills before they commit a patrol doc. No task-store API:
  * the agent reads and writes repo files locally.
  *
  * Two jobs:

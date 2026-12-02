@@ -127,14 +127,14 @@ export const DEFAULT_SYSTEM_CRONS: readonly CreateSystemCronInput[] = [
       "/shipwright:security-scan --repo {repo}\n/shipwright:security-fix --repo {repo}",
   },
   {
-    id: "consolidation-patrol",
-    name: "Consolidation patrol",
+    id: "duplication-patrol",
+    name: "Duplication patrol",
     schedule: "0 5 * * 1",
     timezone: "UTC",
     enabled: false,
-    titleTemplate: "Consolidation patrol: {repo}",
+    titleTemplate: "Duplication patrol: {repo}",
     descriptionTemplate:
-      "/shipwright:consolidation-scan --repo {repo}\n/shipwright:consolidation-fix --repo {repo}",
+      "/shipwright:duplication-scan --repo {repo}\n/shipwright:duplication-fix --repo {repo}",
   },
   {
     id: "error-patrol",

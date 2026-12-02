@@ -1,22 +1,22 @@
 /**
- * consolidation-fix content tests — CVG-1.3
+ * duplication-fix content tests — CVG-1.3
  *
- * Verifies plugins/shipwright/skills/consolidation-fix/SKILL.md and its thin
- * command wrapper (commands/consolidation-fix.md) exist and document the
+ * Verifies plugins/shipwright/skills/duplication-fix/SKILL.md and its thin
+ * command wrapper (commands/duplication-fix.md) exist and document the
  * required behavior:
  *   - Reads PatrolFinding rows from the store, acts only on ready_to_propose entries
  *     (never `tracking`)
- *   - Cross-checks .claude/shipwright/consolidation-decisions.md before queueing
+ *   - Cross-checks docs/duplication-decisions.md before queueing
  *   - Dedupes against pending/in-progress task-store tasks using the exact same
  *     query/filter mechanism entropy-fix already uses
- *   - Queued task titles carry a "Consolidation:" prefix so the dedup filter can
+ *   - Queued task titles carry a "Duplication:" prefix so the dedup filter can
  *     match them
  *   - Queued task descriptions include a strangler-fig (build -> coexist ->
  *     eliminate) execution plan broken into small PR-sized steps
  *   - hitl classification is a per-finding judgment call, not a blanket value
  *
  * Content-assertion only: existsSync/readFileSync, no I/O beyond local file
- * reads (mirrors consolidation-decisions.content.test.ts / entropy-fix's own
+ * reads (mirrors duplication-decisions.content.test.ts / entropy-fix's own
  * content coverage in plugin-absorption.content.test.ts).
  */
 import { describe, expect, it } from "bun:test";
@@ -30,8 +30,8 @@ function pluginPath(...parts: string[]): string {
   return join(pluginRoot, ...parts);
 }
 
-const skillPath = pluginPath("skills", "consolidation-fix", "SKILL.md");
-const commandPath = pluginPath("commands", "consolidation-fix.md");
+const skillPath = pluginPath("skills", "duplication-fix", "SKILL.md");
+const commandPath = pluginPath("commands", "duplication-fix.md");
 
 function readSkill(): string {
   return readFileSync(skillPath, "utf8");
@@ -39,19 +39,19 @@ function readSkill(): string {
 
 // ── Files exist ──────────────────────────────────────────────────────────────
 
-describe("consolidation-fix — files exist", () => {
-  it("skills/consolidation-fix/SKILL.md exists", () => {
+describe("duplication-fix — files exist", () => {
+  it("skills/duplication-fix/SKILL.md exists", () => {
     expect(existsSync(skillPath)).toBe(true);
   });
 
-  it("commands/consolidation-fix.md exists", () => {
+  it("commands/duplication-fix.md exists", () => {
     expect(existsSync(commandPath)).toBe(true);
   });
 });
 
-// ── Reads consolidation-report.md, only ready_to_propose entries ────────────
+// ── Reads the task store (not a report file), only ready_to_propose entries ────────────
 
-describe("consolidation-fix — reads PatrolFinding rows, ready_to_propose only", () => {
+describe("duplication-fix — reads PatrolFinding rows, ready_to_propose only", () => {
   it("reads findings from the store's PatrolFinding ledger", () => {
     expect(readSkill()).toContain("PatrolFinding");
   });
@@ -65,12 +65,12 @@ describe("consolidation-fix — reads PatrolFinding rows, ready_to_propose only"
   });
 });
 
-// ── Cross-checks consolidation-decisions.md before queueing ─────────────────
+// ── Cross-checks duplication-decisions.md before queueing ─────────────────
 
-describe("consolidation-fix — cross-checks consolidation-decisions.md", () => {
-  it("mentions .claude/shipwright/consolidation-decisions.md", () => {
+describe("duplication-fix — cross-checks duplication-decisions.md", () => {
+  it("mentions docs/duplication-decisions.md", () => {
     expect(readSkill()).toContain(
-      ".claude/shipwright/consolidation-decisions.md",
+      "docs/duplication-decisions.md",
     );
   });
 
@@ -89,7 +89,7 @@ describe("consolidation-fix — cross-checks consolidation-decisions.md", () => 
 
 // ── Dedup mechanism mirrors entropy-fix exactly ──────────────────────────────
 
-describe("consolidation-fix — dedup mechanism mirrors entropy-fix", () => {
+describe("duplication-fix — dedup mechanism mirrors entropy-fix", () => {
   it("documents the GET /tasks?status=pending query", () => {
     expect(readSkill()).toContain("/tasks?status=pending");
   });
@@ -115,7 +115,7 @@ describe("consolidation-fix — dedup mechanism mirrors entropy-fix", () => {
 
 // ── Dedup query is pagination-safe (task-store /tasks pagination gap) ──────
 
-describe("consolidation-fix — dedup query is pagination-safe", () => {
+describe("duplication-fix — dedup query is pagination-safe", () => {
   it("raises the dedup query limit well above the API's default page size", () => {
     expect(readSkill()).toContain("limit=1000");
   });
@@ -145,17 +145,17 @@ describe("consolidation-fix — dedup query is pagination-safe", () => {
   });
 });
 
-// ── "Consolidation:" title prefix ────────────────────────────────────────────
+// ── "Duplication:" title prefix ────────────────────────────────────────────
 
-describe("consolidation-fix — queued task titles use a 'Consolidation:' prefix", () => {
-  it('documents "Consolidation:" as the task title prefix', () => {
-    expect(readSkill()).toContain("Consolidation:");
+describe("duplication-fix — queued task titles use a 'Duplication:' prefix", () => {
+  it('documents "Duplication:" as the task title prefix', () => {
+    expect(readSkill()).toContain("Duplication:");
   });
 });
 
 // ── Strangler-fig execution plan ─────────────────────────────────────────────
 
-describe("consolidation-fix — strangler-fig execution plan", () => {
+describe("duplication-fix — strangler-fig execution plan", () => {
   it('mentions "strangler-fig" by name', () => {
     expect(readSkill().toLowerCase()).toContain("strangler-fig");
   });
@@ -186,7 +186,7 @@ describe("consolidation-fix — strangler-fig execution plan", () => {
 
 // ── hitl classification is per-finding judgment ──────────────────────────────
 
-describe("consolidation-fix — per-finding hitl classification", () => {
+describe("duplication-fix — per-finding hitl classification", () => {
   it('contains a "hitl" field in the task JSON section', () => {
     expect(readSkill()).toContain('"hitl"');
   });
@@ -218,7 +218,7 @@ describe("consolidation-fix — per-finding hitl classification", () => {
 
 // ── Constraints: queue-only, no PR creation, no code changes ────────────────
 
-describe("consolidation-fix — constraints", () => {
+describe("duplication-fix — constraints", () => {
   it("documents that this skill queues tasks only (no PR creation)", () => {
     const lower = readSkill().toLowerCase();
     expect(lower).toContain("no pr creation");
@@ -229,16 +229,16 @@ describe("consolidation-fix — constraints", () => {
     expect(lower.includes("no code changes")).toBe(true);
   });
 
-  it("documents that it does not re-run consolidation-scan itself", () => {
+  it("documents that it does not re-run duplication-scan itself", () => {
     const lower = readSkill().toLowerCase();
-    expect(lower).toContain("consolidation-scan");
+    expect(lower).toContain("duplication-scan");
     expect(lower).toContain("does not re-run");
   });
 });
 
 // ── Cites the shared decisions-registry reference doc (DRU-1.1) ─────────────
 
-describe("consolidation-fix — cites the shared decisions-registry reference doc", () => {
+describe("duplication-fix — cites the shared decisions-registry reference doc", () => {
   it("Step 3 cites references/decisions-registry.md", () => {
     expect(readSkill()).toContain("references/decisions-registry.md");
   });
@@ -246,18 +246,18 @@ describe("consolidation-fix — cites the shared decisions-registry reference do
 
 // ── Command wrapper ──────────────────────────────────────────────────────────
 
-describe("consolidation-fix — command wrapper", () => {
+describe("duplication-fix — command wrapper", () => {
   function readCommand(): string {
     return readFileSync(commandPath, "utf8");
   }
 
-  it("frontmatter names the consolidation-fix skill", () => {
-    expect(readCommand()).toContain("consolidation-fix");
+  it("frontmatter names the duplication-fix skill", () => {
+    expect(readCommand()).toContain("duplication-fix");
   });
 
-  it("body invokes the consolidation-fix skill", () => {
+  it("body invokes the duplication-fix skill", () => {
     const lower = readCommand().toLowerCase();
     expect(lower).toContain("invoke");
-    expect(lower).toContain("consolidation-fix");
+    expect(lower).toContain("duplication-fix");
   });
 });

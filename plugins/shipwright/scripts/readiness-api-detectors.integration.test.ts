@@ -16,7 +16,7 @@ import {
   detectDocsFresh,
   detectNoCriticalSecurityFindings,
   detectNoHighEntropyFindings,
-  detectNoStaleConsolidationPattern,
+  detectNoStaleDuplicationPattern,
   detectOwnerCronsRunning,
   detectTestSuiteSpeedBudget,
   type PatrolFinding,
@@ -211,17 +211,17 @@ describe("no-high-entropy-findings", () => {
   });
 });
 
-describe("no-stale-consolidation-pattern 30-day boundary", () => {
+describe("no-stale-duplication-pattern 30-day boundary", () => {
   // fixture pattern ready since 2026-10-29T05:00:00Z
   test("passes at exactly 30 days", async () => {
-    const r = await detectNoStaleConsolidationPattern(
+    const r = await detectNoStaleDuplicationPattern(
       REPO,
       depsFor(baseData(), at("2026-11-28T05:00:00.000Z")),
     );
     expect(r.result).toBe("pass");
   });
   test("fails one ms past 30 days", async () => {
-    const r = await detectNoStaleConsolidationPattern(
+    const r = await detectNoStaleDuplicationPattern(
       REPO,
       depsFor(baseData(), at("2026-11-28T05:00:00.001Z")),
     );
@@ -231,12 +231,12 @@ describe("no-stale-consolidation-pattern 30-day boundary", () => {
     test(`counts an unparseable readySince (${JSON.stringify(bad)}) as stale`, async () => {
       const d = baseData();
       for (const f of d.findings) {
-        if (f.cronId !== "consolidation-patrol") continue;
+        if (f.cronId !== "duplication-patrol") continue;
         f.firstSeen = bad;
         f.history = f.history.map((h) => ({ ...h, at: bad }));
       }
       // At exactly 30 days the well-formed fixture passes; only the bad date fails it.
-      const r = await detectNoStaleConsolidationPattern(
+      const r = await detectNoStaleDuplicationPattern(
         REPO,
         depsFor(d, at("2026-11-28T05:00:00.000Z")),
       );

@@ -20,7 +20,7 @@
  *
  * Not covered (need GitHub API / task store, not a checkout): default-branch-protected,
  * docs-fresh, no-critical-security-findings, no-high-entropy-findings,
- * test-suite-speed-budget, owner-crons-running, no-stale-consolidation-pattern.
+ * test-suite-speed-budget, owner-crons-running, no-stale-duplication-pattern.
  */
 import type { CheckResult } from "./readiness-catalogue.ts";
 

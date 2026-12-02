@@ -103,7 +103,7 @@ child row's `enabled` toggle (via `resolveLoopPhaseToggles`), and if true, dispa
 directly as part of the loop's own run. Re-enabling `shipwright-loop` is what restores real
 dispatch — not the phase cron's own schedule kicking back in.
 
-By contrast, the maintenance crons — `learn-dream`, and the entropy/error/security/consolidation patrol crons —
+By contrast, the maintenance crons — `learn-dream`, and the entropy/error/security/duplication patrol crons —
 are **standalone**. Each is fully self-contained: its own `preCheck` does its own discovery (e.g.
 querying Sentry for unresolved errors), with no dependency on
 `shipwright-loop` at all.

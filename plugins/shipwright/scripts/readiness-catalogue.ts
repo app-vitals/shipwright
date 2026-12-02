@@ -30,7 +30,7 @@ export const READINESS_OWNERS = [
   "test-readiness",
   "environments",
   "security",
-  "consolidation",
+  "duplication",
   "operator",
 ] as const;
 
@@ -117,9 +117,9 @@ export const READINESS_CATALOGUE: readonly ReadinessCheck[] = [
   ),
   check(
     5,
-    "no-stale-consolidation-pattern",
-    "No consolidation pattern ready for over 30 days",
-    "consolidation",
+    "no-stale-duplication-pattern",
+    "No duplication pattern ready for over 30 days",
+    "duplication",
   ),
 ];
 

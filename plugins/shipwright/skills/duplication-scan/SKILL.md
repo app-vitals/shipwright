@@ -1,9 +1,9 @@
 ---
-name: consolidation-scan
-description: "Discover emerging duplicate/similar code patterns in one repo via judgment-driven comparison, track them across runs in the task store's PatrolFinding ledger, and list only stabilized open patterns in docs/patrols/consolidation.md. Requires --repo org/repo. Report only — no code changes."
+name: duplication-scan
+description: "Discover emerging duplicate/similar code patterns in one repo via judgment-driven comparison, track them across runs in the task store's PatrolFinding ledger, and list only stabilized open patterns in docs/patrols/duplication.md. Requires --repo org/repo. Report only — no code changes."
 ---
 
-# Consolidation Scan
+# Duplication Scan
 
 Survey the codebase for **emerging, unnamed** duplicate or near-duplicate logic —
 the same responsibility implemented independently in two or more places — weight
@@ -14,7 +14,7 @@ multiple weekly runs in the task store's `PatrolFinding` ledger before proposing
 **Scope note — how this differs from `entropy-scan`:** `entropy-scan` is stateless
 and deterministic — it checks a fixed set of *named* rules from `references/principles.md`,
 each with an explicit `**Detection:**` instruction, and every run stands alone.
-`consolidation-scan` is the opposite shape: there is no named rule to check against.
+`duplication-scan` is the opposite shape: there is no named rule to check against.
 It relies on judgment — an LLM reading and comparing the *purpose and structure* of
 code across files and services — to notice duplication that a deterministic checker
 can't name in advance. Because a single pass of judgment-driven comparison is noisy
@@ -31,22 +31,22 @@ independently-written retry-with-backoff implementations).
 ## Setup: Parse Arguments
 
 `--repo org/repo` is **required**. This skill scans exactly one repo per run (the
-`consolidation-patrol` system cron queues one task per repo). If `--repo` is missing
+`duplication-patrol` system cron queues one task per repo). If `--repo` is missing
 or not in `org/repo` form, print this usage error and stop without scanning:
 
 ```
 --repo is required.
-Usage: /shipwright:consolidation-scan --repo org/repo [--summary] [--dry-run]
+Usage: /shipwright:duplication-scan --repo org/repo [--summary] [--dry-run]
 ```
 
 Work in a worktree of that repo (never edit the `repos/` checkout directly) and run
 the survey against it. Note the checked-out commit (`git rev-parse HEAD`) — it is
 recorded with the run. The cron id used with the recorder below is
-`consolidation-patrol`. See the system-cron contract in `docs/task-store.md`.
+`duplication-patrol`. See the system-cron contract in `docs/task-store.md`.
 
 Flags:
 
-- `--summary` — print counts to stdout; skip writing `docs/patrols/consolidation.md`
+- `--summary` — print counts to stdout; skip writing `docs/patrols/duplication.md`
   (findings and the run record are still written)
 - `--dry-run` — run the full scan (survey, churn-weighting, fingerprinting, counter
   updates) but write **nothing**: no findings upsert, no run record, no docs file, no
@@ -59,12 +59,13 @@ Flags:
 
 See `references/decisions-registry.md` for the shared decisions-registry pattern this
 mirrors — the generic entry schema, ownership, and consumption contract that
-`.claude/shipwright/consolidation-decisions.md` is one concrete instance of.
+`docs/duplication-decisions.md` is one concrete instance of.
 
-1. Check for `.claude/shipwright/consolidation-decisions.md` in the project root.
+1. Check for `docs/duplication-decisions.md` in the project root. This is the only
+   registry path: never read or write a decisions file under `.claude/shipwright/`.
 2. **If it does not exist**, treat this as "no suppressions configured" — the same
    graceful no-op `entropy-scan` uses for a missing `.claude/shipwright/principles.md`
-   override. Print: "No consolidation-decisions.md found — no suppressions configured."
+   override. Print: "No duplication-decisions.md found — no suppressions configured."
    and continue to Step 2 with an empty suppression list. This is expected on every
    run until a sibling task adds that file — it is not an error.
 3. **If it exists**, load it and parse its entries. The exact field format is defined
@@ -79,7 +80,7 @@ mirrors — the generic entry schema, ownership, and consumption contract that
 4. Build an in-memory suppression list: one entry per parsed accepted-debt pattern,
    holding at least its description and revisit condition (if any).
 5. Print the count of loaded suppressions, e.g. "Loaded 3 accepted-debt entries from
-   consolidation-decisions.md."
+   duplication-decisions.md."
 
 This suppression list is consulted twice later: once loosely during the survey (Step
 3, to avoid wasting effort re-describing a pattern already accepted as debt) and once
@@ -90,12 +91,12 @@ authoritatively before promotion (Step 7, which is the actual gate).
 ## Step 2: Load the Ledger (PatrolFinding) and Import Legacy State Once
 
 The ledger lives in the task store as `PatrolFinding` rows keyed by
-`(cronId = consolidation-patrol, repo, fingerprint)`. Read prior state through the
+`(cronId = duplication-patrol, repo, fingerprint)`. Read prior state through the
 cron-run recorder:
 
 ```bash
 bun ${CLAUDE_PLUGIN_ROOT}/scripts/cron-run-recorder.ts prior \
-  --cron consolidation-patrol --repo {org/repo} \
+  --cron duplication-patrol --repo {org/repo} \
   --legacy-shape consolidation-ledger
 ```
 
@@ -110,7 +111,7 @@ ledger (`state/consolidation-ledger.json`). When the store has no prior run for 
 repo and the legacy file holds candidates for it, the recorder returns them under
 `imported`, already filtered to this repo (other repos' entries are ignored). Treat
 `imported.findings` as the prior ledger for this run, and log
-`Imported {N} legacy consolidation candidates for {repo}`. The recorder posts them
+`Imported {N} legacy duplication candidates for {repo}`. The recorder posts them
 to the store and deletes the legacy file only after the `record` call in Step 8
 succeeds, so a failed run leaves the file in place for a retry. After the import, no
 step of this skill reads or writes that file again.
@@ -142,7 +143,7 @@ SonarQube CPD, or a diff-based similarity tool. Instead:
    pattern is any responsibility you observe implemented **independently in 2 or
    more places** — independently meaning neither implementation calls or extends the
    other; if both call a shared helper, that's not duplication, it's already
-   consolidated.
+   shared.
 3. For each candidate, record:
    - A one-to-two sentence **pattern description** (the responsibility being
      duplicated, written generically enough to still apply if a third instance
@@ -309,7 +310,7 @@ For every candidate (new or matched) after Step 6's updates, evaluate promotion:
 
 Skip all of this under `--dry-run` (print what would be written instead).
 
-### 8a. Write `docs/patrols/consolidation.md` (readable only)
+### 8a. Write `docs/patrols/duplication.md` (readable only)
 
 Build the file from the patterns that are open after Step 7 — the `ready_to_propose`
 findings only. Tracking-but-not-yet-stable patterns stay in the store and never appear
@@ -325,26 +326,26 @@ becomes a pointer line to the fix tasks).
 Validate and detect material change against the repo's current file:
 
 ```bash
-bun ${CLAUDE_PLUGIN_ROOT}/scripts/check-patrol-docs.ts {candidate.md} docs/patrols/consolidation.md
+bun ${CLAUDE_PLUGIN_ROOT}/scripts/check-patrol-docs.ts {candidate.md} docs/patrols/duplication.md
 ```
 
 It prints `{ violations, materiallyChanged }` and exits non-zero on violations. If
 there are violations, fix the candidate and re-run; never commit a file that fails.
 If `materiallyChanged` is false (including a timestamp-only change or a pure
 reorder), **write nothing and open no PR** — the unchanged file opens no PR. When it
-is true, commit the file on a docs branch (`docs/consolidation-patrol-{YYYYMMDD}`)
+is true, commit the file on a docs branch (`docs/duplication-patrol-{YYYYMMDD}`)
 in the repo's worktree and open a docs PR (first run `gh label create shipwright --description "Opened by a Shipwright agent" --color 4F8EF7 --force`, then `gh pr create ... --label shipwright`), using the same docs-PR
 path as `/shipwright:test-readiness` (reuse an existing open docs PR for the patrol
 rather than opening a second one). The file is skipped under `--summary`.
 
 ### 8b. Record the run and upsert the findings
 
-Write a result file (e.g. `/tmp/consolidation-result-{ts}.json`) and post it:
+Write a result file (e.g. `/tmp/duplication-result-{ts}.json`) and post it:
 
 ```bash
 bun ${CLAUDE_PLUGIN_ROOT}/scripts/cron-run-recorder.ts record \
-  --cron consolidation-patrol --repo {org/repo} --commit {HEAD sha} \
-  --result /tmp/consolidation-result-{ts}.json \
+  --cron duplication-patrol --repo {org/repo} --commit {HEAD sha} \
+  --result /tmp/duplication-result-{ts}.json \
   --legacy-shape consolidation-ledger
 ```
 
@@ -375,7 +376,7 @@ Always print a summary to stdout after the scan:
 
 ```
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
-CONSOLIDATION SCAN COMPLETE — {org/repo}
+DUPLICATION SCAN COMPLETE — {org/repo}
 ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━
 
   New candidates tracked this run:   {N}
@@ -383,7 +384,7 @@ CONSOLIDATION SCAN COMPLETE — {org/repo}
   Total tracked, not yet ready:      {N}   (status: tracking, in the store)
   Suppressed by decisions registry:  {N}
 
-{docs PR opened: "  Docs PR: {url}" | no material change: "  docs/patrols/consolidation.md unchanged — no PR."}
+{docs PR opened: "  Docs PR: {url}" | no material change: "  docs/patrols/duplication.md unchanged — no PR."}
 {If zero candidates are ready: "  ✓ No candidates ready to propose yet — {N} still accumulating stability."}
 
 {If --dry-run: "Dry run — nothing written."}
@@ -398,7 +399,7 @@ CONSOLIDATION SCAN COMPLETE — {org/repo}
 
 - **`--repo org/repo` is required.** One repo per run; missing flag is a usage error.
 - **No code changes.** This skill reads and reports only. The only things it writes
-  are `docs/patrols/consolidation.md` (via a docs PR, only on material change) and,
+  are `docs/patrols/duplication.md` (via a docs PR, only on material change) and,
   through the recorder, the task store's findings and run record. Nothing is
   written in `--dry-run` mode.
 - **No agent-local state.** The ledger is the store's `PatrolFinding` rows. The
@@ -408,16 +409,16 @@ CONSOLIDATION SCAN COMPLETE — {org/repo}
   commit, branch, or stage anything. `git log` calls are read-only history
   inspection for churn-weighting.
 - **No task-store task writes.** This skill never queues tasks — that is the
-  `consolidation-fix` skill's job. It only writes findings and the run record.
+  `duplication-fix` skill's job. It only writes findings and the run record.
 - **Not a clone detector.** Never substitute a token/AST similarity tool or a diff-
   based heuristic for the judgment-driven comparison in Step 3.
 - **Multiple runs before proposing, always.** Never list a pattern in
-  `docs/patrols/consolidation.md` on its first observed occurrence — the
+  `docs/patrols/duplication.md` on its first observed occurrence — the
   `occurrence_count >= 3 AND consecutive_stable_runs >= 2` gate in Step 7 is not
   optional and does not have a "confidence override."
 - **The decisions registry is authoritative and always re-checked live.** Never
   cache a past suppression decision — re-evaluate it every run against the current
-  `.claude/shipwright/consolidation-decisions.md`.
+  `docs/duplication-decisions.md`.
 - **Missing decisions file is not an error.** Scan normally with an empty
   suppression list.
 - **Never silently drop a prior finding.** A candidate not observed in this run's
