@@ -286,7 +286,8 @@ export const detectFormatterConfigured: Detector = (r) =>
 /** Hook files per accepted form: Lefthook, pre-commit framework, husky/hooks directories. */
 const HOOK_CONFIG_FILE =
   /^(\.pre-commit-config\.ya?ml|\.?lefthook(-local)?\.ya?ml|\.huskyrc(\.[a-z]+)?)$/;
-const HOOK_DIR_FILE = /^(\.husky|\.githooks|\.git-hooks)\/(?!_\/)[^/]+$/;
+/** Only the pre-commit script counts; pre-push, commit-msg etc. do not run at commit time. */
+const HOOK_DIR_FILE = /^(\.husky|\.githooks|\.git-hooks)\/pre-commit$/;
 const HOOK_PKG_KEYS = [
   "lint-staged",
   "simple-git-hooks",
@@ -294,8 +295,13 @@ const HOOK_PKG_KEYS = [
   "lefthook",
 ] as const;
 
+/**
+ * Named lint/format tools, or a generic `lint`/`fmt`/`format` task invoked through a
+ * runner (`bun run lint`, `make fmt`). Bare `lint`/`fmt`/`format` words are not enough:
+ * they appear in unrelated hook ids (`pretty-format-json`), flags (`--format json`) and paths.
+ */
 const HOOK_LINT_FORMAT =
-  /\b(lint|eslint|oxlint|biome|prettier|dprint|golangci-lint|gofmt|goimports|clippy|rustfmt|cargo\s+fmt|ruff|flake8|pylint|black|isort|autopep8|yapf|rubocop|checkstyle|detekt|spotless|ktlint|ktfmt|google-java-format|(?:npm|yarn|pnpm|bun)\s+(?:run\s+)?(?:fmt|format)|fmt|format)\b/i;
+  /\b(eslint|oxlint|biome|prettier|dprint|golangci-lint|gofmt|goimports|clippy|rustfmt|cargo\s+fmt|ruff|flake8|pylint|black|isort|autopep8|yapf|rubocop|checkstyle|detekt|spotless|ktlint|ktfmt|google-java-format|(?:(?:npm|yarn|pnpm|bun)\s+(?:run\s+)?|make\s+|just\s+)(?:lint|fmt|format))\b/i;
 
 const dropComments = (t: string): string => t.replace(/^[ \t]*#.*$/gm, "");
 

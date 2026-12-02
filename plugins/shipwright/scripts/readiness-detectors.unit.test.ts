@@ -466,6 +466,47 @@ describe("pre-commit hooks meet the standard", () => {
       }),
     ).toBe("pass");
   });
+  test("bare lint/format words in hook ids, flags or paths do not count", () => {
+    expect(
+      run("pre-commit-configured", {
+        ".pre-commit-config.yaml":
+          "repos:\n  - repo: x\n    hooks:\n      - id: pretty-format-json\n      - id: gitleaks\n",
+      }),
+    ).toBe("fail");
+    expect(
+      run("pre-commit-configured", {
+        ".husky/pre-commit":
+          "gitleaks detect --report-format json\n./scripts/lint.sh\n",
+      }),
+    ).toBe("fail");
+  });
+  test("generic lint/format tasks through a runner count", () => {
+    for (const cmd of [
+      "bun run lint",
+      "npm run format",
+      "make fmt",
+      "cargo fmt --check",
+    ])
+      expect(
+        run("pre-commit-configured", {
+          ".husky/pre-commit": `${cmd}\ngitleaks protect --staged`,
+        }),
+      ).toBe("pass");
+  });
+  test("only the pre-commit script in a hooks directory counts", () => {
+    const out = reasonFor({
+      ".husky/pre-commit": "bun test\n",
+      ".husky/pre-push": "eslint .\ngitleaks protect --staged\n",
+    });
+    expect(out.result).toBe("fail");
+    expect(out.reason).toContain("lint or format");
+    expect(
+      reasonFor({ ".githooks/commit-msg": "eslint .\ngitleaks detect" }),
+    ).toEqual({
+      result: "fail",
+      reason: "no pre-commit hook configuration found",
+    });
+  });
   test("bare lint-staged name, commented-out scanner and package scripts do not count", () => {
     expect(
       run("pre-commit-configured", {
