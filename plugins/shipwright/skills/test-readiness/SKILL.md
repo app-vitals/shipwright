@@ -174,6 +174,32 @@ blocks the phases: a non-zero exit, a `not_reporting` result or any other
 failure is logged and the run continues to Step 2. The artifact contract is in
 `plugins/shipwright/references/coverage-output.md`.
 
+### Step 1.6: Measure suite and coverage metrics
+
+Measure four run-record metrics: `suite_wall_seconds`, `suite_budget_seconds`,
+`clean_checkout_pass` and `coverage_gate_pass`. This never blocks the phases: any
+failure here is logged, the metrics are omitted from the run record, and the run
+continues to Step 2.
+
+1. **Fresh checkout** — clone (or `git worktree add` a detached copy of) the repo's `HEAD`
+   into a temp directory. Run the repo's documented install + test command (from its
+   README / CLAUDE.md) there, timing it. `suite_wall_seconds` is the elapsed wall time;
+   `clean_checkout_pass` is true when the command exits 0. Remove the temp checkout after.
+2. **Budget** — `suite_budget_seconds` defaults to 900 (the 15 min Full-PR-pipeline
+   budget in `skills/speed-budgets/SKILL.md`).
+3. **Coverage gate** — run `check-coverage-gate.ts` with its defaults (90% line / 80% branch)
+   on the coverage reader's result; `coverage_gate_pass` is 1 for verdict `READY`, else 0
+   (a missing verdict is 0).
+4. **Assemble** — pass the results to the assembler; it prints the four finite numbers:
+
+```bash
+bun run "${CLAUDE_PLUGIN_ROOT}/scripts/test-readiness-metrics.ts" \
+  '{"suiteWallSeconds":312,"cleanCheckoutPassed":true,"coverageGateVerdict":"READY"}'
+```
+
+An unmeasured wall time makes the assembler exit non-zero; omit all four metrics then
+rather than recording a guess. Keep the output for Step 5.
+
 ### Step 2: Determine the starting phase
 
 If `--full` is set, start at phase 1. Otherwise check mtime of each phase
@@ -415,7 +441,8 @@ The result file is `{ "outcome": "ok" | "no_op" | "failed", "metrics": {...} }`:
 - `metrics`: numbers only — `phases_run`, `phases_failed`, the phases' own counts
   (`rows_added`, `rows_removed`, `rows_reverified`, bucket counts, roadmap task counts), test-fix's
   `queued`, `auto`, `review`, `plan`, `skipped`, `flagged`, `suppressed`, `held`, and `docs_pr` (1 if a
-  docs PR was opened or updated). Without `--publish`, phase 5 is a dry run and the queue counts
+  docs PR was opened or updated), and the four Step 1.6 suite metrics `suite_wall_seconds`,
+  `suite_budget_seconds`, `clean_checkout_pass` and `coverage_gate_pass`. Without `--publish`, phase 5 is a dry run and the queue counts
   are 0.
 
 A failed run is still recorded with the metrics gathered so far (a failed phase, or the
