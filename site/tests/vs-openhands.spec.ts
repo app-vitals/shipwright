@@ -90,7 +90,7 @@ test("'where OpenHands is ahead' passage covers model/agent flexibility, VCS bre
   // VCS breadth, phrased conservatively per the source material.
   expect(text).toMatch(/GitLab/);
   expect(text).toMatch(/Bitbucket/);
-  expect(text).toMatch(/Azure Repos/);
+  expect(text).toMatch(/Azure DevOps/);
   // Managed hosting.
   expect(text.toLowerCase()).toMatch(/managed hosting/);
   // Benchmark publishing — generic, no name or number (NEVER-PRINT).
@@ -110,7 +110,7 @@ test("every OpenHands claim carries a citation link, and the page shows a verifi
   page,
 }) => {
   await page.goto("/vs/openhands");
-  await expect(page.getByText(/facts verified as of November 2, 2026/i)).toBeVisible();
+  await expect(page.getByText(/facts verified as of December 2, 2026/i)).toBeVisible();
   await expect(
     page.locator('a[href*="openhands.dev"]').first(),
   ).toBeVisible();

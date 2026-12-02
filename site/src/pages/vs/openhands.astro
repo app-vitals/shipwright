@@ -23,13 +23,19 @@
 // gate by default" instead of "never". An uncited Software Factory merge-hold
 // claim was dropped; add it back only with a primary source in `src`.
 // The QA page's "tests are CI's job" still holds.
+//
+// 2026-12-02 re-verification: the Software Factory guide's watchdog merges
+// only on passing acceptance statuses and Actions runs, so "never a gate" was
+// false and is now cited. "100+ providers" (uncited) became the LiteLLM wording
+// from the LLM docs; VCS hosts are cited to pages that name them; the policy
+// row says RBAC, SSO and multi-user organizations are commercial.
 import BaseLayout from "../../layouts/BaseLayout.astro";
 import ChooseWhenGrid from "../../components/ChooseWhenGrid.astro";
 import ComparisonTable from "../../components/ComparisonTable.astro";
 import TryItCta from "../../components/TryItCta.astro";
 import { escapeHtml } from "../../lib/html-escape";
 
-const verifiedDate = "November 2, 2026";
+const verifiedDate = "December 2, 2026";
 
 // Sources — the 8 primary URLs fetched and verified for this page.
 const src = {
@@ -42,6 +48,11 @@ const src = {
   canvas: "https://www.openhands.dev/blog/introducing-agent-canvas",
   agentProfiles:
     "https://docs.openhands.dev/openhands/usage/agent-canvas/agent-profiles",
+  softwareFactory:
+    "https://docs.openhands.dev/openhands/usage/use-cases/software-factory",
+  llms: "https://docs.openhands.dev/openhands/usage/llms/llms",
+  issueToPr:
+    "https://docs.openhands.dev/openhands/usage/agent-canvas/prebuilt/issue-to-pr",
 };
 
 const comparisonRows = [
@@ -62,10 +73,10 @@ const comparisonRows = [
     dimension: "Models",
     shipwright: "Claude Code, tuned end to end.",
     openhands:
-      "Agnostic (100+ providers), plus ACP support that lets it launch and drive Claude Code, Codex, or Gemini CLI directly as a subprocess agent.",
+      "Agnostic (any LiteLLM provider), plus ACP support that lets it launch and drive Claude Code, Codex, or Gemini CLI directly as a subprocess agent.",
     citation: null,
     citations: [
-      { label: "agnostic", url: src.site },
+      { label: "agnostic", url: src.llms },
       { label: "ACP", url: src.acp },
     ],
   },
@@ -87,7 +98,7 @@ const comparisonRows = [
     dimension: "Policy controls",
     shipwright: "Per-repo, per-skill.",
     openhands:
-      "Per-agent profiles in the open-source core scope each agent's tools, MCP servers and secrets. Role-based access control (RBAC) and Keycloak-based multi-user management are part of their commercial offering only.",
+      "Per-agent profiles in the open-source core scope each agent's tools, MCP servers and secrets. Role-based access control (RBAC), SSO and multi-user organizations are part of their commercial offering only.",
     citation: null,
     citations: [
       { label: "agent profiles", url: src.agentProfiles },
@@ -224,15 +235,15 @@ const dimensionRows = comparisonRows.map((row) => {
     </p>
     <p class="mt-4 max-w-2xl">
       Where OpenHands is ahead, plainly. Model and agent flexibility is
-      OpenHands' clearest strength: it supports 100+ providers, and its ACP
+      OpenHands' clearest strength: it supports <a href={src.llms}>any LLM provider LiteLLM supports</a>, and its ACP
       (Agent Client Protocol) integration goes further than most — instead of
       calling an LLM directly, OpenHands can spawn <a href={src.acp}>Claude
       Code, Codex, or Gemini CLI as an external subprocess agent</a> and
       relay each turn to it, so you can literally drive Claude Code from
       inside OpenHands. Its VCS reach is also broader today: OpenHands
-      connects to <a href={src.automations}>GitHub, GitLab, and Bitbucket</a>{" "}
-      out of the box, with <a href={src.site}>broader reach including Azure
-      Repos</a>. It also offers a managed hosting option for teams that don't
+      connects to <a href={src.issueToPr}>GitHub, GitLab, and Bitbucket</a>{" "}
+      out of the box, with <a href={src.automations}>broader reach including Azure
+      DevOps</a>. It also offers a managed hosting option for teams that don't
       want to run any infrastructure themselves, and OpenHands' team{" "}
       <a href={src.site}>publishes their own agentic-coding benchmark
       results</a>; Shipwright does not. If model breadth, VCS coverage,
@@ -248,7 +259,10 @@ const dimensionRows = comparisonRows.map((row) => {
         configure yourself — and by OpenHands' own documentation, "the QA
         agent does not run the test suite" (that's CI's job), nor does it run
         linters, formatters, or type-checkers. It is a supplementary,
-        discretionary layer, never an enforced pre-merge gate.{" "}
+        discretionary layer. OpenHands' separate{" "}
+        <a href={src.softwareFactory}>Software Factory recipe</a> can hold a
+        merge on passing tests, but you assemble it yourself from four
+        automations, and it never writes the test first.{" "}
         <a href={src.qa}>Source: docs.openhands.dev QA-changes use case</a>.
         In Shipwright, tests are not a layer you opt into: every task ships
         its tests, written before the implementation, and CI must be green
@@ -283,8 +297,8 @@ const dimensionRows = comparisonRows.map((row) => {
           label: "Choose OpenHands when",
           labelColor: "var(--sw-color-support-patriot-bright)",
           items: [
-            { text: "You need maximum model and agent flexibility — 100+ providers, or ACP support to drive Claude Code, Codex, or Gemini CLI directly." },
-            { text: "Your team spans GitHub, GitLab, and Bitbucket today, and you want that VCS breadth (with wider reach including Azure Repos) out of the box." },
+            { text: "You need maximum model and agent flexibility (any LiteLLM provider), or ACP support to drive Claude Code, Codex, or Gemini CLI directly." },
+            { text: "Your team spans GitHub, GitLab, and Bitbucket today, and you want that VCS breadth (with wider reach including Azure DevOps) out of the box." },
             { text: "You want a managed hosting option and don't want to run any infrastructure yourself." },
             { text: "You want the most mature open-source agent ecosystem available right now, with published benchmark results to evaluate against." },
           ],
@@ -295,7 +309,7 @@ const dimensionRows = comparisonRows.map((row) => {
           items: [
             { text: "You want tests written first and enforced as a merge gate on every task, not a discretionary QA agent you invoke manually." },
             { text: "You want plan approval as the default path on every task, not an extra step you have to configure." },
-            { text: "You have committed to Claude Code and want a pipeline tuned for it, not averaged across 100+ providers." },
+            { text: "You have committed to Claude Code and want a pipeline tuned for it, not averaged across every provider LiteLLM supports." },
             { text: "You want the whole harness — control plane included — running on infrastructure you own, MIT throughout, with nothing behind a separate commercial offering." },
           ],
         },
