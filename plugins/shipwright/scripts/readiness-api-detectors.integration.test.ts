@@ -21,6 +21,8 @@ import {
   detectNoUntriagedError2d,
   detectNoUntriagedError7d,
   detectTestSuiteSpeedBudget,
+  detectSuitePassesCleanCheckout,
+  detectCoverageAtGateTarget,
   type PatrolFinding,
   runApiDetectors,
   type SystemCron,
@@ -190,30 +192,54 @@ describe("no-critical-security-findings", () => {
 });
 
 describe("test-suite-speed-budget", () => {
-  test("passes within budget, fails over it", async () => {
+  const latest = (d: ReturnType<typeof baseData>) =>
+    d.runs.find((r) => r.cronId === "test-readiness") as CronRun;
+  test("passes at budget, fails one second over", async () => {
     const d = baseData();
+    const run = latest(d);
+    run.metrics.suite_wall_seconds = 900;
     expect((await detectTestSuiteSpeedBudget(REPO, depsFor(d))).result).toBe(
       "pass",
     );
-    const run = d.runs.find((r) => r.cronId === "test-readiness") as CronRun;
-    run.metrics.suiteWallSeconds = 901;
+    run.metrics.suite_wall_seconds = 901;
     expect((await detectTestSuiteSpeedBudget(REPO, depsFor(d))).result).toBe(
       "fail",
-    );
-    run.metrics.suiteWallSeconds = 900;
-    expect((await detectTestSuiteSpeedBudget(REPO, depsFor(d))).result).toBe(
-      "pass",
     );
   });
-  test("fails when the run recorded no duration", async () => {
+  test("fails with the not-recorded reason when the metric is absent", async () => {
     const d = baseData();
-    const run = d.runs.find((r) => r.cronId === "test-readiness") as CronRun;
-    run.metrics = {};
-    expect((await detectTestSuiteSpeedBudget(REPO, depsFor(d))).result).toBe(
-      "fail",
-    );
+    latest(d).metrics = {};
+    const r = await detectTestSuiteSpeedBudget(REPO, depsFor(d));
+    expect(r.result).toBe("fail");
+    expect(r.reason).toContain("has not recorded this yet");
   });
 });
+
+for (const [name, fn, metric] of [
+  ["suite-passes-clean-checkout", detectSuitePassesCleanCheckout, "clean_checkout_pass"],
+  ["coverage-at-gate-target", detectCoverageAtGateTarget, "coverage_gate_pass"],
+] as const) {
+  describe(name, () => {
+    const setup = (v?: number) => {
+      const d = baseData();
+      const run = d.runs.find((r) => r.cronId === "test-readiness") as CronRun;
+      if (v === undefined) delete run.metrics[metric];
+      else run.metrics[metric] = v;
+      return d;
+    };
+    test("passes on 1", async () => {
+      expect((await fn(REPO, depsFor(setup(1)))).result).toBe("pass");
+    });
+    test("fails on 0", async () => {
+      expect((await fn(REPO, depsFor(setup(0)))).result).toBe("fail");
+    });
+    test("fails with the not-recorded reason when absent", async () => {
+      const r = await fn(REPO, depsFor(setup()));
+      expect(r.result).toBe("fail");
+      expect(r.reason).toContain("has not recorded this yet");
+    });
+  });
+}
 
 describe("no-high-entropy-findings", () => {
   test("passes at zero, fails above, fails without a run", async () => {
@@ -273,7 +299,7 @@ describe("unreachable sources", () => {
       REPO,
       depsFor(baseData(), at(NOW), true),
     );
-    expect(results.length).toBe(9);
+    expect(results.length).toBe(11);
     for (const r of results) {
       expect(r.result).toBe("unknown");
       expect(r.reason).toContain("unreachable");
