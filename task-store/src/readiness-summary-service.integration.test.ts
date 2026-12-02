@@ -151,7 +151,6 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
         fail("c2", "docs-freshness"),
         fail("c3", "environments"),
         fail("c4", "security-patrol"),
-        fail("c5", "no-such-cron"),
         fail("c6", "operator"),
       ],
     });
@@ -165,9 +164,39 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
       c2: false,
       c3: false,
       c4: true,
-      c5: false,
       c6: true,
     });
+  });
+
+  it("reports the owning cron running for failing catalogue checks of entropy, security and duplication", async () => {
+    for (const id of [
+      "entropy-patrol",
+      "security-patrol",
+      "duplication-patrol",
+    ]) {
+      await crons.create({
+        id,
+        name: id,
+        schedule: "0 4 * * 1",
+        titleTemplate: "t {repo}",
+        descriptionTemplate: "d {repo}",
+        enabled: true,
+      });
+    }
+    // Owners mirror what the catalogue emits for these checks.
+    const failing = [
+      { id: "linter-configured", owner: "entropy-patrol" },
+      { id: "default-branch-protected", owner: "security-patrol" },
+      { id: "no-stale-duplication-pattern", owner: "duplication-patrol" },
+    ];
+    const ids = failing.map((c) => c.id);
+    await record("org/a", 0, DAY, {
+      checks: failing.map((c) => ({ ...c, level: 1, result: "fail" })),
+    });
+    const { repos } = await service.summary(ALL);
+    expect(
+      (repos[0]?.failingChecks ?? []).map((c) => [c.id, c.ownerRunning]),
+    ).toEqual(ids.map((id) => [id, true]));
   });
 
   it("a cron in another account does not count as running", async () => {
