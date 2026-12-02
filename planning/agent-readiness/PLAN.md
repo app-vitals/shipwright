@@ -192,7 +192,7 @@ Not carried: spec Success Criteria and the phase 3 to 5 sequencing statements (p
 | RDY-12.3 | ci: add the scheduled dependency scan workflow to this repo | Shared | haiku | 2 | 12.2 |
 | RDY-12.4 | feat: security-scan reads the dependency scan artifact | CLI | sonnet | 4 | 12.2 |
 | RDY-12.5 | feat: route the missing-scan posture finding in security-fix | CLI | haiku | 2 | 12.4 |
-| RDY-12.6 | refactor: remove security-scan's own dependency lockfile scan | CLI | sonnet | 3 | 12.3, 12.4 |
+| RDY-12.6 | refactor: remove security-scan's own dependency lockfile scan | CLI | sonnet | 3 | 12.3, 12.4, 12.5 |
 
 ### Dependency Map
 
@@ -205,7 +205,7 @@ Not carried: spec Success Criteria and the phase 3 to 5 sequencing statements (p
         ├─ RDY-12.3: scan workflow in this repo
         └─ RDY-12.4: security-scan reads the artifact
               ├─ RDY-12.5: security-fix routes the missing-scan finding
-              └─ (12.3 + 12.4) ── RDY-12.6: remove the checkout scan
+              └─ (12.3 + 12.4 + 12.5) ── RDY-12.6: remove the checkout scan
 ```
 
 | Task | Depends on | Blocks | HITL |
@@ -216,8 +216,8 @@ Not carried: spec Success Criteria and the phase 3 to 5 sequencing statements (p
 | RDY-12.2 | — | 12.3, 12.4 | |
 | RDY-12.3 | 12.2 | 12.6 | |
 | RDY-12.4 | 12.2 | 12.5, 12.6 | |
-| RDY-12.5 | 12.4 | — | |
-| RDY-12.6 | 12.3, 12.4 | — | |
+| RDY-12.5 | 12.4 | 12.6 | |
+| RDY-12.6 | 12.3, 12.4, 12.5 | — | |
 
 HITL scan: no tasks require human steps. The new workflow uses no repository secrets. All tasks are `Safe to deploy standalone: yes` (12.6 once its dependencies have merged).
 
