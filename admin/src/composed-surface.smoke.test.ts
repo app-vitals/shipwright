@@ -27,7 +27,7 @@ import {
   renderSurfacePages,
   SURFACE_PAGES,
 } from "./composed-surface.fixtures.ts";
-import { LEGACY_PREFS_DELEGATE } from "./prefs-delegate.ts";
+import { PREFS_DELEGATE } from "./prefs-delegate.ts";
 
 type Contribution = ReturnType<typeof codingContribution>;
 
@@ -195,7 +195,7 @@ describe("settings sidebar parity between platform and coding pages (SNC-1.1)", 
     accountMember: {
       findUnique: async () => ({ id: "mem_admin", email: "admin@example.com" }),
     },
-    [LEGACY_PREFS_DELEGATE]: {
+    [PREFS_DELEGATE]: {
       findFirst: async () => ({
         memberId: "mem_admin",
         autoFollowSessions: true,
