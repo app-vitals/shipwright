@@ -33,4 +33,22 @@ describe("agent-readiness SKILL.md", () => {
   it("links the system-cron contract exemptions", () => {
     expect(skill).toContain("docs/task-store.md");
   });
+
+  it("passes the task id and slot to the scorer", () => {
+    expect(skill).toContain("--task <task-id>");
+    expect(skill).toContain("--scheduled-for <slot>");
+    expect(skill).toContain("SC-agent-readiness-{slot}");
+  });
+
+  it("records run metrics and no_op for unscoped repos", () => {
+    for (const m of ["level", "checks_passing", "checks_failing", "checks_unknown"])
+      expect(skill).toContain(`\`${m}\``);
+    expect(skill).toContain("no_op");
+  });
+
+  it("writes one fixed-format note on the task", () => {
+    expect(skill).toContain(
+      "agent-readiness: level {level}, {passing} passing, {failing} failing, {unknown} unknown",
+    );
+  });
 });
