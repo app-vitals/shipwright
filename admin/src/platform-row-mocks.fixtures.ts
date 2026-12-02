@@ -14,6 +14,7 @@ import type {
   AgentCronJob,
   AgentMember,
   AgentPlugin,
+  AgentToken,
   AgentTool,
 } from "@app-vitals/agent-admin/prisma/client/client.ts";
 
@@ -56,6 +57,24 @@ export function agentToolRow(
     createdAt: new Date(),
     ...overrides,
   } as AgentTool;
+}
+
+export function agentTokenRow(
+  overrides: RowOverrides<AgentToken> = {},
+): AgentToken {
+  // Built as a non-fresh object so it compiles whether or not the pinned
+  // AgentToken declares `kind` yet (no excess-property error, no missing key).
+  const row = {
+    id: "tok1",
+    agentId: "a1",
+    token: "hash",
+    label: null,
+    kind: "runtime",
+    createdAt: new Date(),
+    revokedAt: null,
+    ...overrides,
+  };
+  return row as AgentToken;
 }
 
 export function agentPluginRow(
