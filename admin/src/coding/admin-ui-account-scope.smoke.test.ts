@@ -25,6 +25,7 @@ import { sign } from "hono/jwt";
 import {
   agentMemberRow,
   agentPluginRow,
+  agentTokenRow,
   agentToolRow,
 } from "../platform-row-mocks.fixtures.ts";
 import {
@@ -212,14 +213,7 @@ function makeMockDeps(overrides?: Partial<CodingMockDeps>): CodingMockDeps {
     agentTokenService: {
       listForAgent: async () => [],
       create: async () => ({
-        token: {
-          id: "t1",
-          label: null,
-          createdAt: new Date(),
-          revokedAt: null,
-          agentId: NEW_AGENT_ID,
-          token: "hash",
-        },
+        token: agentTokenRow({ id: "t1", agentId: NEW_AGENT_ID }),
         rawToken: "sw_raw123456",
       }),
       revoke: async () => {

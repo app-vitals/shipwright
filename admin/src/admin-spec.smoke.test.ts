@@ -35,6 +35,7 @@ import {
   agentCronJobRow,
   agentMemberRow,
   agentPluginRow,
+  agentTokenRow,
   agentToolRow,
 } from "./platform-row-mocks.fixtures.ts";
 
@@ -224,25 +225,11 @@ function buildSpecApp() {
     },
     agentTokenService: {
       create: async () => ({
-        token: {
-          id: "tok1",
-          agentId: "a1",
-          token: "hash",
-          label: null,
-          createdAt: new Date(),
-          revokedAt: null,
-        },
+        token: agentTokenRow(),
         rawToken: "raw",
       }),
       listForAgent: async () => [],
-      revoke: async () => ({
-        id: "tok1",
-        agentId: "a1",
-        token: "hash",
-        label: null,
-        createdAt: new Date(),
-        revokedAt: new Date(),
-      }),
+      revoke: async () => agentTokenRow({ revokedAt: new Date() }),
       validate: async () => null,
     },
     agentPluginService: {
