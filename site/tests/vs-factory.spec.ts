@@ -99,8 +99,8 @@ test("every Factory claim carries a citation link, and the page shows a verified
 // comparisonRows: a future edit that silently drops a citation from any of
 // these rows will fail this test.
 const CITED_ROWS: Record<string, number> = {
-  // Cites both the Missions announcement and the Factory Private launch.
-  Deployment: 2,
+  // Cites the Factory Private launch, network-and-deployment docs, and airgapped docs.
+  Deployment: 3,
   Models: 1,
   "Plan approval": 1,
   "Tests-first": 1,
