@@ -157,12 +157,12 @@ duplication. Each pair follows the same shape: a <code>-scan</code> command that
 <td>Read the error-patrol ledger, check each linked task’s current status via the task store, and resolve the corresponding Sentry issue once its gating task has reached <code>deployed</code>/<code>done</code>. Wraps the <a href="/docs/agent-skills#error-resolve"><code>error-resolve</code> skill</a>.</td>
 </tr>
 <tr>
-<td><code>/shipwright:consolidation-scan</code></td>
-<td>Discover emerging duplicate/similar code patterns via judgment-driven comparison and track them across runs. Report only — no code changes. Wraps the <a href="/docs/agent-skills#consolidation-scan"><code>consolidation-scan</code> skill</a>.</td>
+<td><code>/shipwright:duplication-scan</code></td>
+<td>Discover emerging duplicate/similar code patterns via judgment-driven comparison and track them across runs. Report only — no code changes. Wraps the <a href="/docs/agent-skills#duplication-scan"><code>duplication-scan</code> skill</a>.</td>
 </tr>
 <tr>
-<td><code>/shipwright:consolidation-fix</code></td>
-<td>Read <code>consolidation-report.md</code> and queue <code>ready_to_propose</code> duplication patterns as task-store tasks, one task per pattern, with a strangler-fig execution plan and per-finding HITL classification. Requires <code>/consolidation-scan</code> first. Wraps the <a href="/docs/agent-skills#consolidation-fix"><code>consolidation-fix</code> skill</a>.</td>
+<td><code>/shipwright:duplication-fix</code></td>
+<td>Read a repo’s <code>ready_to_propose</code> duplication patterns from the task store and queue them as tasks, one task per pattern, with a strangler-fig execution plan and per-finding HITL classification. Requires <code>/duplication-scan</code> first. Wraps the <a href="/docs/agent-skills#duplication-fix"><code>duplication-fix</code> skill</a>.</td>
 </tr>
 </tbody>
 </table>

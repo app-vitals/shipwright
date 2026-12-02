@@ -61,12 +61,12 @@ doing), or <strong>failed</strong> (it errored and is recorded as such).</p>
 <p><strong>Schedule:</strong> Mondays at 06:00 UTC.</p>
 <p><strong>Produces:</strong> Findings recorded in the task store across three tiers (secrets and dependencies, container and image vulnerabilities, workflow and code patterns), then one fix task per rule group. Credential rotation findings are always routed to a human.</p>
 <p><strong>Outcomes:</strong> Ran: findings recorded and fix tasks queued. No-op: no open findings. Failed: a scanner or the routing step errored; findings already recorded are kept.</p>
-<h2 id="consolidation-patrol">Consolidation patrol</h2>
-<p>Finds emerging duplicate code patterns in a repo and queues tasks to consolidate them step by step.</p>
+<h2 id="duplication-patrol">Duplication patrol</h2>
+<p>Finds the same logic written in more than one place and proposes merging it.</p>
 <p><strong>Schedule:</strong> Mondays at 05:00 UTC.</p>
-<p><strong>Produces:</strong> A report at <code>docs/patrols/consolidation.md</code> (docs PR on material change), tracked pattern candidates, and tasks that each carry a step-by-step migration plan.</p>
+<p><strong>Produces:</strong> A report at <code>docs/patrols/duplication.md</code> (docs PR on material change), tracked pattern candidates, and tasks that each carry a step-by-step migration plan.</p>
 <p><strong>Outcomes:</strong> Ran: patterns found and tasks queued. No-op: no candidate is ready to propose. Failed: the scan or routing errored.</p>
-<p><strong>Learn more:</strong> <a href="https://github.com/app-vitals/shipwright/blob/main/docs/consolidation.md">Consolidation</a>.</p>
+<p><strong>Learn more:</strong> <a href="https://github.com/app-vitals/shipwright/blob/main/docs/duplication.md">Duplication</a>.</p>
 <h2 id="error-patrol">Error patrol</h2>
 <p>Finds new or regressed Sentry errors for a repo, queues fix tasks, and resolves issues once fixes are deployed.</p>
 <p><strong>Schedule:</strong> Daily at 04:00 UTC.</p>

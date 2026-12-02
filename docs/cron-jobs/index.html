@@ -100,7 +100,7 @@ all. The only way a pipeline cron dispatches is indirectly: <code>shipwright-loo
 child row’s <code>enabled</code> toggle (via <code>resolveLoopPhaseToggles</code>), and if true, dispatches that phase
 directly as part of the loop’s own run. Re-enabling <code>shipwright-loop</code> is what restores real
 dispatch — not the phase cron’s own schedule kicking back in.</p>
-<p>By contrast, the maintenance crons — <code>learn-dream</code>, and the entropy/error/security/consolidation patrol crons —
+<p>By contrast, the maintenance crons — <code>learn-dream</code>, and the entropy/error/security/duplication patrol crons —
 are <strong>standalone</strong>. Each is fully self-contained: its own <code>preCheck</code> does its own discovery (e.g.
 querying Sentry for unresolved errors), with no dependency on
 <code>shipwright-loop</code> at all.</p>
