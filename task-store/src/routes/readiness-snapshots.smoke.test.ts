@@ -277,7 +277,12 @@ const scopeFor =
 
 const CHECKS = [
   { id: "readme-present", level: 1, result: "pass", owner: "docs-freshness" },
-  { id: "linter-configured", level: 1, result: "fail", owner: "entropy" },
+  {
+    id: "linter-configured",
+    level: 1,
+    result: "fail",
+    owner: "entropy-patrol",
+  },
   { id: "preview-environment", level: 3, result: "n/a", owner: "environments" },
 ];
 

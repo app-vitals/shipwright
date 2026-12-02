@@ -26,11 +26,11 @@ export const READINESS_LEVELS: Record<ReadinessLevel, string> = {
 
 export const READINESS_OWNERS = [
   "docs-freshness",
-  "entropy",
+  "entropy-patrol",
   "test-readiness",
   "environments",
-  "security",
-  "duplication",
+  "security-patrol",
+  "duplication-patrol",
   "operator",
 ] as const;
 
@@ -54,20 +54,40 @@ const check = (
 
 export const READINESS_CATALOGUE: readonly ReadinessCheck[] = [
   check(1, "readme-present", "README present", "docs-freshness"),
-  check(1, "linter-configured", "Linter configured", "entropy"),
+  check(1, "linter-configured", "Linter configured", "entropy-patrol"),
   check(
     1,
     "type-checker-configured",
     "Type checker configured (where the language has one)",
-    "entropy",
+    "entropy-patrol",
   ),
   check(1, "unit-tests-exist", "Unit tests exist", "test-readiness"),
 
-  check(2, "agent-instructions-present", "AGENTS.md or CLAUDE.md present", "docs-freshness"),
-  check(2, "build-test-documented", "Build and test commands documented", "docs-freshness"),
-  check(2, "dependencies-pinned", "Dependencies pinned (lockfile)", "environments"),
-  check(2, "formatter-configured", "Formatter configured", "entropy"),
-  check(2, "pre-commit-configured", "Pre-commit hooks configured", "entropy"),
+  check(
+    2,
+    "agent-instructions-present",
+    "AGENTS.md or CLAUDE.md present",
+    "docs-freshness",
+  ),
+  check(
+    2,
+    "build-test-documented",
+    "Build and test commands documented",
+    "docs-freshness",
+  ),
+  check(
+    2,
+    "dependencies-pinned",
+    "Dependencies pinned (lockfile)",
+    "environments",
+  ),
+  check(2, "formatter-configured", "Formatter configured", "entropy-patrol"),
+  check(
+    2,
+    "pre-commit-configured",
+    "Pre-commit hooks configured",
+    "entropy-patrol",
+  ),
   check(
     2,
     "tool-versions-pinned",
@@ -78,24 +98,49 @@ export const READINESS_CATALOGUE: readonly ReadinessCheck[] = [
     2,
     "default-branch-protected",
     "Default branch protected and requires CI",
-    "security",
+    "security-patrol",
   ),
-  check(2, "codeowners-present", "CODEOWNERS present", "security"),
+  check(2, "codeowners-present", "CODEOWNERS present", "security-patrol"),
 
-  check(3, "ci-runs-lint-typecheck", "CI runs lint and type check", "entropy"),
+  check(
+    3,
+    "ci-runs-lint-typecheck",
+    "CI runs lint and type check",
+    "entropy-patrol",
+  ),
   check(3, "ci-runs-tests", "CI runs tests", "test-readiness"),
-  check(3, "smoke-e2e-layer-exists", "Smoke or end-to-end test layer exists", "test-readiness"),
+  check(
+    3,
+    "smoke-e2e-layer-exists",
+    "Smoke or end-to-end test layer exists",
+    "test-readiness",
+  ),
   check(
     3,
     "docs-fresh",
     "Docs fresh (last docs-freshness run ok within 30 days)",
     "docs-freshness",
   ),
-  check(3, "secret-scanning-ci", "Secret scanning in CI", "security"),
-  check(3, "dependency-automation", "Dependency update/scan automation", "security"),
-  check(3, "no-critical-security-findings", "No open critical security findings", "security"),
+  check(3, "secret-scanning-ci", "Secret scanning in CI", "security-patrol"),
+  check(
+    3,
+    "dependency-automation",
+    "Dependency update/scan automation",
+    "security-patrol",
+  ),
+  check(
+    3,
+    "no-critical-security-findings",
+    "No open critical security findings",
+    "security-patrol",
+  ),
   check(3, "structured-logging", "Structured logging", "environments"),
-  check(3, "error-tracking-configured", "Error tracking configured", "environments"),
+  check(
+    3,
+    "error-tracking-configured",
+    "Error tracking configured",
+    "environments",
+  ),
   check(
     3,
     "preview-environment",
@@ -103,10 +148,30 @@ export const READINESS_CATALOGUE: readonly ReadinessCheck[] = [
     "environments",
   ),
 
-  check(4, "test-suite-speed-budget", "Test suite within its speed budget", "test-readiness"),
-  check(4, "no-high-entropy-findings", "No high-severity entropy findings open", "entropy"),
-  check(4, "large-files-within-limit", "Source files over 500 lines ≤ 5%", "entropy"),
-  check(4, "tracing-metrics-instrumented", "Tracing and metrics instrumented", "environments"),
+  check(
+    4,
+    "test-suite-speed-budget",
+    "Test suite within its speed budget",
+    "test-readiness",
+  ),
+  check(
+    4,
+    "no-high-entropy-findings",
+    "No high-severity entropy findings open",
+    "entropy-patrol",
+  ),
+  check(
+    4,
+    "large-files-within-limit",
+    "Source files over 500 lines ≤ 5%",
+    "entropy-patrol",
+  ),
+  check(
+    4,
+    "tracing-metrics-instrumented",
+    "Tracing and metrics instrumented",
+    "environments",
+  ),
   check(4, "staged-canary-deploy", "Staged or canary deploy", "environments"),
 
   check(
@@ -119,7 +184,7 @@ export const READINESS_CATALOGUE: readonly ReadinessCheck[] = [
     5,
     "no-stale-duplication-pattern",
     "No duplication pattern ready for over 30 days",
-    "duplication",
+    "duplication-patrol",
   ),
 ];
 

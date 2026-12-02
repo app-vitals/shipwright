@@ -26,8 +26,8 @@ The model is open and versioned (catalogue version 1). The source of truth is [`
 | Level | Check | Title | Owner |
 |---|---|---|---|
 | 1 | `readme-present` | README present | docs-freshness |
-| 1 | `linter-configured` | Linter configured | entropy |
-| 1 | `type-checker-configured` | Type checker configured (where the language has one) | entropy |
+| 1 | `linter-configured` | Linter configured | entropy-patrol |
+| 1 | `type-checker-configured` | Type checker configured (where the language has one) | entropy-patrol |
 | 1 | `unit-tests-exist` | Unit tests exist | test-readiness |
 
 ### Level 2 — Reproducible
@@ -37,23 +37,23 @@ The model is open and versioned (catalogue version 1). The source of truth is [`
 | 2 | `agent-instructions-present` | AGENTS.md or CLAUDE.md present | docs-freshness |
 | 2 | `build-test-documented` | Build and test commands documented | docs-freshness |
 | 2 | `dependencies-pinned` | Dependencies pinned (lockfile) | environments |
-| 2 | `formatter-configured` | Formatter configured | entropy |
-| 2 | `pre-commit-configured` | Pre-commit hooks configured | entropy |
+| 2 | `formatter-configured` | Formatter configured | entropy-patrol |
+| 2 | `pre-commit-configured` | Pre-commit hooks configured | entropy-patrol |
 | 2 | `tool-versions-pinned` | Tool versions pinned (tool-version file, container or devcontainer) | environments |
-| 2 | `default-branch-protected` | Default branch protected and requires CI | security |
-| 2 | `codeowners-present` | CODEOWNERS present | security |
+| 2 | `default-branch-protected` | Default branch protected and requires CI | security-patrol |
+| 2 | `codeowners-present` | CODEOWNERS present | security-patrol |
 
 ### Level 3 — Agent-ready
 
 | Level | Check | Title | Owner |
 |---|---|---|---|
-| 3 | `ci-runs-lint-typecheck` | CI runs lint and type check | entropy |
+| 3 | `ci-runs-lint-typecheck` | CI runs lint and type check | entropy-patrol |
 | 3 | `ci-runs-tests` | CI runs tests | test-readiness |
 | 3 | `smoke-e2e-layer-exists` | Smoke or end-to-end test layer exists | test-readiness |
 | 3 | `docs-fresh` | Docs fresh (last docs-freshness run ok within 30 days) | docs-freshness |
-| 3 | `secret-scanning-ci` | Secret scanning in CI | security |
-| 3 | `dependency-automation` | Dependency update/scan automation | security |
-| 3 | `no-critical-security-findings` | No open critical security findings | security |
+| 3 | `secret-scanning-ci` | Secret scanning in CI | security-patrol |
+| 3 | `dependency-automation` | Dependency update/scan automation | security-patrol |
+| 3 | `no-critical-security-findings` | No open critical security findings | security-patrol |
 | 3 | `structured-logging` | Structured logging | environments |
 | 3 | `error-tracking-configured` | Error tracking configured | environments |
 | 3 | `preview-environment` | Preview environment: the stack comes up from a PR's own source, locally and in CI, and the smoke/e2e layer runs against it | environments |
@@ -63,8 +63,8 @@ The model is open and versioned (catalogue version 1). The source of truth is [`
 | Level | Check | Title | Owner |
 |---|---|---|---|
 | 4 | `test-suite-speed-budget` | Test suite within its speed budget | test-readiness |
-| 4 | `no-high-entropy-findings` | No high-severity entropy findings open | entropy |
-| 4 | `large-files-within-limit` | Source files over 500 lines ≤ 5% | entropy |
+| 4 | `no-high-entropy-findings` | No high-severity entropy findings open | entropy-patrol |
+| 4 | `large-files-within-limit` | Source files over 500 lines ≤ 5% | entropy-patrol |
 | 4 | `tracing-metrics-instrumented` | Tracing and metrics instrumented | environments |
 | 4 | `staged-canary-deploy` | Staged or canary deploy | environments |
 
@@ -73,14 +73,14 @@ The model is open and versioned (catalogue version 1). The source of truth is [`
 | Level | Check | Title | Owner |
 |---|---|---|---|
 | 5 | `owner-crons-running` | Every owning cron enabled for the repo and its latest run ok | operator |
-| 5 | `no-stale-duplication-pattern` | No duplication pattern ready for over 30 days | duplication |
+| 5 | `no-stale-duplication-pattern` | No duplication pattern ready for over 30 days | duplication-patrol |
 
 ## Owners
 
 - **docs-freshness** — README, agent instructions, documented commands, docs freshness
-- **entropy** — linter, formatter, type checker, pre-commit, CI lint/type, code-health findings
+- **entropy-patrol** — linter, formatter, type checker, pre-commit, CI lint/type, code-health findings
 - **test-readiness** — unit, CI test and smoke/e2e layers, speed budget
 - **environments** — lockfile, pinned tool versions, preview environment, observability, staged/canary deploy
-- **security** — branch protection, CODEOWNERS, secret scanning, dependency automation, security findings
-- **duplication** — long-ready duplication patterns
+- **security-patrol** — branch protection, CODEOWNERS, secret scanning, dependency automation, security findings
+- **duplication-patrol** — long-ready duplication patterns
 - **operator** — enabling the owning crons for the repo
