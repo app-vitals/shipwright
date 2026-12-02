@@ -337,8 +337,11 @@ does not scan the checkout's lockfiles itself. The rule, fingerprint
 in the store dedupe. A repo with no `dependency-scan.yml` gets no `osv-cve` findings until its
 add-the-workflow task merges; Step 5's `posture-cve-scan-missing` queues that task.
 
-1. **Find the latest successful run.** Skip this step quietly if the repo has no
-   `dependency-scan.yml` (Step 5 handles the posture side):
+1. **Find the latest successful run.** If the repo has no `dependency-scan.yml`, this step
+   is **skipped, not empty**: count it in `tools_skipped`, name it in the Step 9 skipped list
+   (`dependency-scan artifact: no workflow`), produce no entries, and keep every existing
+   `osv-cve` finding — never resolve one because the workflow is missing (Step 5's
+   `posture-cve-scan-missing` handles the posture side):
    ```bash
    gh run list --repo "$REPO" --workflow dependency-scan.yml --status success --limit 1 \
      --json databaseId,createdAt,conclusion
@@ -558,7 +561,7 @@ cron. Classify each Step 6 record by its `fingerprint`:
 - **Unchanged**: `open` and the count has not grown. Reflected only in summary counts.
 - **Resolved**: stored `open` but absent from this run (a finding that became suppressed
   lands here too; so does an `image-cve` record whose CVEs have all vanished from a later
-  `image-scan-report`, but not when Step 3.6 was skipped; an `osv-cve` entry seen only via the dependency-scan artifact is likewise kept when Step 3.7 was skipped). Re-send it with `status: "resolved"` so the next run can detect a regression.
+  `image-scan-report`, but not when Step 3.6 was skipped; an `osv-cve` entry seen only via the dependency-scan artifact is likewise kept when Step 3.7 was skipped, including when the repo has no `dependency-scan.yml`). Re-send it with `status: "resolved"` so the next run can detect a regression.
 
 ### One-time legacy import (the only place the legacy state files are touched)
 
@@ -618,7 +621,7 @@ Tools run: {N} / 6 incl. image-scan and dependency-scan artifacts (skipped: {lis
 - **No code changes.** This skill reads, runs read-only scanners, and records to the task
   store only. It writes **no finding to any repo path** — no report file, nothing under the
   project tree. The only local files are transient tool artifacts staged under `$TOOLS_DIR` /
-  a temp dir (`gitleaks-report.json`, `osv-report.json`, `grype-report.json`,
+  a temp dir (`gitleaks-report.json`, `grype-report.json`,
   `sbom.cyclonedx.json`, `zizmor-report.json`, the downloaded `image-scan-report` artifact
   (`$TOOLS_DIR/image-scan-report/`) and `dependency-scan-report` artifact (`$TOOLS_DIR/dependency-scan-report/`), never in the repo, the Step 8 result file), never committed.
 - **Findings live in the store.** All finding detail is held in `PatrolFinding`; the

@@ -731,6 +731,20 @@ describe("SKILL.md — Step 3.7 dependency-scan artifact (osv-cve)", () => {
     expect(s).toContain("must\n   **not** resolve");
   });
 
+  it("treats a repo with no dependency-scan.yml as a counted skip that keeps existing osv-cve findings", () => {
+    const s = section();
+    expect(s).not.toContain("Skip this step quietly");
+    expect(s).toContain("is **skipped, not empty**: count it in `tools_skipped`");
+    expect(s).toContain("`dependency-scan artifact: no workflow`");
+    expect(s).toContain("keep every existing\n   `osv-cve` finding");
+    const step7 = content.slice(content.indexOf("## Step 7"), content.indexOf("## Step 8"));
+    expect(step7).toContain("including when the repo has no `dependency-scan.yml`");
+  });
+
+  it("no longer lists osv-report.json as a transient file the skill writes itself", () => {
+    expect(content).not.toContain("`gitleaks-report.json`, `osv-report.json`");
+  });
+
   it("has no checkout osv-scanner scan: no download, no run, no exclusion plumbing", () => {
     expect(content).not.toContain("### 3.2 osv-scanner");
     expect(content).not.toContain("osv-scanner_linux_amd64");
