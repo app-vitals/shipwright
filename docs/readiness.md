@@ -25,7 +25,7 @@ Level 3 remains the floor every repo aims for. Each cron also has its own level,
 
 ## Checks
 
-Catalogue version 2 lists 42 checks: 5, 9, 12, 8 and 8 at Levels 1 to 5. A check whose detector has not shipped yet returns `n/a` with the reason "detector not yet available", so adding a check never lowers a level. A check that reads data produced by its owning cron returns `n/a` when that cron is off; the seven "self-maintaining" checks are the exception and fail when their cron is off.
+Catalogue version 2 lists 42 checks: 5, 9, 12, 8 and 8 at Levels 1 to 5. A check whose detector has not shipped yet returns `n/a` with the reason "detector not yet available", so adding a check never lowers a level.
 
 ### Level 1 — Can an agent find its way around?
 
