@@ -106,7 +106,7 @@ describe("GET /admin/settings/system-crons", () => {
     expect(html).toContain(">Settings</a>");
   });
 
-  it("renders each card as a closed <details> with the toggle form inside the summary", async () => {
+  it("renders each card as a closed <details> with only name, tooltip and badge in the summary", async () => {
     const app = createCodingTestApp({
       ...makeCodingMockDeps(),
       ...makeStore([makeCron(), makeCron({ id: "docs-sweep", name: "Docs" })]),
@@ -124,10 +124,11 @@ describe("GET /admin/settings/system-crons", () => {
     const summary = html.slice(start, summaryEnd);
     expect(summary).toContain("Dependency audit");
     expect(summary).toContain("Enabled");
-    expect(summary).toContain(`${PATH}/dep-audit/disable`);
+    expect(summary).not.toContain(`${PATH}/dep-audit/disable`);
+    expect(summary).not.toContain("<form");
     const body = html.slice(summaryEnd, html.indexOf("</details>", start));
     expect(body).toContain("Title template");
-    expect(body).not.toContain(`${PATH}/dep-audit/disable`);
+    expect(body).toContain(`${PATH}/dep-audit/disable`);
   });
 
   it("shows the banner linking to GitHub enterprise settings when the lookup App is missing", async () => {
