@@ -16,7 +16,10 @@ import {
   detectDocsFresh,
   detectNoCriticalSecurityFindings,
   detectNoHighEntropyFindings,
+  detectNoHighSecurityFindingStale,
   detectNoStaleDuplicationPattern,
+  detectNoUntriagedError2d,
+  detectNoUntriagedError7d,
   detectTestSuiteSpeedBudget,
   detectSuitePassesCleanCheckout,
   detectCoverageAtGateTarget,
@@ -296,12 +299,84 @@ describe("unreachable sources", () => {
       REPO,
       depsFor(baseData(), at(NOW), true),
     );
-    expect(results.length).toBe(8);
+    expect(results.length).toBe(11);
     for (const r of results) {
       expect(r.result).toBe("unknown");
       expect(r.reason).toContain("unreachable");
     }
     const byId = Object.fromEntries(results.map((r) => [r.id, r]));
     expect(byId["docs-fresh"]?.result).toBe("unknown");
+  });
+});
+
+describe("untriaged-error detectors (error-patrol, 8-day-old untriaged fixture)", () => {
+  // err-old first seen 2026-11-20 -> 8 days at NOW; err-linked has a task.
+  test("fails 7d and 2d for an 8-day-old finding with no task", async () => {
+    const d = depsFor(baseData());
+    expect((await detectNoUntriagedError7d(REPO, d)).result).toBe("fail");
+    expect((await detectNoUntriagedError2d(REPO, d)).result).toBe("fail");
+  });
+  test("passes once the finding has a linked task", async () => {
+    const data = baseData();
+    for (const f of data.findings) {
+      if (f.fingerprint === "err-old") f.taskId = "clx-fix-2";
+    }
+    const d = depsFor(data);
+    expect((await detectNoUntriagedError7d(REPO, d)).result).toBe("pass");
+    expect((await detectNoUntriagedError2d(REPO, d)).result).toBe("pass");
+  });
+  test("7d boundary is exclusive at exactly 7 days; 2d already fails", async () => {
+    const d = depsFor(baseData(), at("2026-11-27T00:00:00.000Z"));
+    expect((await detectNoUntriagedError7d(REPO, d)).result).toBe("pass");
+    expect((await detectNoUntriagedError2d(REPO, d)).result).toBe("fail");
+  });
+  test("fails when no error-patrol run is recorded", async () => {
+    const data = baseData();
+    data.runs = data.runs.filter((r) => r.cronId !== "error-patrol");
+    const r = await detectNoUntriagedError7d(REPO, depsFor(data));
+    expect(r.result).toBe("fail");
+    expect(r.reason).toContain("no error-patrol run");
+  });
+  test("is unknown when the store is unreachable", async () => {
+    const r = await detectNoUntriagedError2d(
+      REPO,
+      depsFor(baseData(), at(NOW), true),
+    );
+    expect(r.result).toBe("unknown");
+  });
+});
+
+describe("no-high-security-finding-stale 30-day boundary", () => {
+  // sec-1 (high) first seen 2026-11-10T06:00Z; sec-2 is critical (ignored).
+  test("fails at 31 days", async () => {
+    const r = await detectNoHighSecurityFindingStale(
+      REPO,
+      depsFor(baseData(), at("2026-12-11T06:00:00.000Z")),
+    );
+    expect(r.result).toBe("fail");
+  });
+  test("passes at 29 days and at exactly 30", async () => {
+    for (const iso of ["2026-12-09T06:00:00.000Z", "2026-12-10T06:00:00.000Z"]) {
+      const r = await detectNoHighSecurityFindingStale(
+        REPO,
+        depsFor(baseData(), at(iso)),
+      );
+      expect(r.result).toBe("pass");
+    }
+  });
+  test("ignores old non-high findings", async () => {
+    const r = await detectNoHighSecurityFindingStale(
+      REPO,
+      depsFor(baseData(), at("2027-06-01T00:00:00.000Z")),
+    );
+    // sec-1 (high) is long stale by then, so drop it to isolate the critical one
+    expect(r.result).toBe("fail");
+    const data = baseData();
+    data.findings = data.findings.filter((f) => f.fingerprint !== "sec-1");
+    const r2 = await detectNoHighSecurityFindingStale(
+      REPO,
+      depsFor(data, at("2027-06-01T00:00:00.000Z")),
+    );
+    expect(r2.result).toBe("pass");
   });
 });
