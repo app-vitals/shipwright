@@ -1658,8 +1658,8 @@ function waitingTaskReason(
   return "Needs human via /shipwright:hitl";
 }
 
-/** Copyable slash-command hint for the row's kind — no clipboard JS, just
- * plain selectable text in a <code> span. */
+/** Copyable slash-command hint for the row's kind, rendered in a <code> span
+ * next to a Copy button (see the delegated handler in the session page script). */
 function waitingTaskHint(entry: SessionWaitingTask): string {
   return entry.kind === "hitl"
     ? `/shipwright:hitl ${entry.task.id}`
@@ -1675,6 +1675,7 @@ function renderNeedsYouPanel(
       const { task, kind } = entry;
       const reason = waitingTaskReason(entry, prsByTaskId);
       const since = task.updatedAt ?? null;
+      const hint = waitingTaskHint(entry);
       const prLink =
         task.prUrl != null
           ? `<a href="${escapeHtml(task.prUrl)}" target="_blank" rel="noopener" style="color:var(--vos-brand, #6366f1);text-decoration:none">PR</a>`
@@ -1685,7 +1686,7 @@ function renderNeedsYouPanel(
         <td style="font-size:12px">${since ? escapeHtml(since) : '<span style="color:var(--vos-text-faint, #9ca3af)">—</span>'}</td>
         <td class="mono" style="font-size:11px"><a href="/admin/tasks/${escapeHtml(task.id)}" style="color:var(--vos-brand, #6366f1);text-decoration:none">${escapeHtml(task.id)}</a></td>
         <td style="font-size:12px">${prLink}</td>
-        <td class="mono" style="font-size:11px"><code>${escapeHtml(waitingTaskHint(entry))}</code></td>
+        <td class="mono" style="font-size:11px"><code>${escapeHtml(hint)}</code> <button type="button" class="btn btn-secondary needs-you-copy-btn" style="padding:2px 8px;font-size:11px;margin-left:6px" data-copy="${escapeHtml(hint)}">Copy</button></td>
       </tr>`;
     })
     .join("\n");
@@ -2475,6 +2476,34 @@ export function renderSessionDetailPage(
     ${depsSection}
   </div>
   <script>
+  (function() {
+    function fallbackCopy(text) {
+      var ta = document.createElement('textarea');
+      ta.value = text;
+      ta.setAttribute('readonly', '');
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      var ok = false;
+      try { ok = document.execCommand('copy'); } catch (e) { ok = false; }
+      document.body.removeChild(ta);
+      return ok ? Promise.resolve() : Promise.reject(new Error('copy failed'));
+    }
+    document.addEventListener('click', function(e) {
+      var target = e.target;
+      var copyBtn = target && target.closest ? target.closest('.needs-you-copy-btn') : null;
+      if (!copyBtn) return;
+      var text = copyBtn.getAttribute('data-copy') || '';
+      var copy = navigator.clipboard && navigator.clipboard.writeText
+        ? navigator.clipboard.writeText(text).catch(function() { return fallbackCopy(text); })
+        : fallbackCopy(text);
+      copy.then(function() {
+        copyBtn.textContent = 'Copied';
+        setTimeout(function() { copyBtn.textContent = 'Copy'; }, 1500);
+      }).catch(function() {});
+    });
+  })();
   (function() {
     var btn = document.getElementById('session-follow-btn');
     if (!btn) return;

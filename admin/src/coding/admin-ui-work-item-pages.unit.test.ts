@@ -5416,6 +5416,65 @@ describe("renderSessionDetailPage — Needs-you panel + header state badge", () 
     expect(html).toContain("/shipwright:unblock TASK-PR-BLOCKED");
   });
 
+  test("each Needs-you row renders a Copy button whose data-copy holds the exact command, plus the delegated handler script", () => {
+    const tasks: TaskItem[] = [
+      {
+        id: "TASK-B",
+        title: "b",
+        status: "blocked",
+        session: SESSION_ID,
+        updatedAt: "2026-05-01T00:00:00.000Z",
+      },
+      {
+        id: "TASK-H",
+        title: "h",
+        status: "in_progress",
+        session: SESSION_ID,
+        hitl: true,
+        updatedAt: "2026-05-02T00:00:00.000Z",
+      },
+      {
+        id: 'TASK-P"<x>',
+        title: "p",
+        status: "pr_open",
+        session: SESSION_ID,
+        pr: 9,
+        updatedAt: "2026-05-04T00:00:00.000Z",
+      },
+    ];
+    const prsByTaskId: Record<string, PrListItem> = {
+      'TASK-P"<x>': {
+        id: "pr-9",
+        repo: "example-org/example-repo",
+        prNumber: 9,
+        staged: false,
+        state: "open",
+        reviewState: "in_review",
+        patchCycles: 0,
+        reviewCycles: 0,
+        blocked: true,
+        blockedReason: "CI",
+      },
+    };
+    const html = renderSessionDetailPage(
+      SESSION_ID,
+      tasks,
+      USER_NAME,
+      false,
+      "/admin/tasks",
+      prsByTaskId,
+    );
+    expect(html).toContain('data-copy="/shipwright:unblock TASK-B"');
+    expect(html).toContain('data-copy="/shipwright:hitl TASK-H"');
+    expect(html).toContain(
+      'data-copy="/shipwright:unblock TASK-P&quot;&lt;x&gt;"',
+    );
+    expect(html.match(/needs-you-copy-btn" style/g)?.length).toBe(3);
+    expect(html).toContain("closest('.needs-you-copy-btn')");
+    expect(html).toContain("execCommand('copy')");
+    expect(html).toContain("'Copied'");
+  });
+
   test("a non-waiting session (active/closed only) renders no Needs-you panel and no Waiting header state", () => {
     const activeTask: TaskItem = {
       id: "TASK-ACTIVE",

@@ -261,6 +261,7 @@ describe("admin UI — session detail page", () => {
     expect(html).toContain("2026-09-01T00:00:00.000Z");
     expect(html).toContain('href="/admin/tasks/task-blocked"');
     expect(html).toContain("/shipwright:unblock task-blocked");
+    expect(html).toContain('data-copy="/shipwright:unblock task-blocked"');
     // Header state badge
     expect(html).toContain("Waiting");
     expect(html).toContain("Waiting since");
