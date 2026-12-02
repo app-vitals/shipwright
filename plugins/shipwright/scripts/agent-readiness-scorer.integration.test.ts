@@ -20,6 +20,7 @@ import {
   dirReader,
   ghSettingsClient,
   runScorer,
+  slotFromTaskId,
   scoreRepo,
   taskStoreClients,
 } from "./agent-readiness-scorer.ts";
@@ -292,6 +293,7 @@ describe("runScorer", () => {
       detectorDeps: detectorDeps(fetchFn),
       recorderDeps: recorderDeps(fetchFn),
     });
+    if (!score) throw new Error("expected a score");
     expect(snapshotFiles(root)).toEqual(before);
 
     const posts = calls.filter((c) => c.method === "POST");
@@ -320,8 +322,64 @@ describe("runScorer", () => {
       repo: REPO,
       commitSha: SHA,
       outcome: "ok",
-      metrics: {},
+      metrics: {
+        level: score.level,
+        checks_passing: score.passing,
+        checks_failing: score.failing,
+        checks_unknown: score.unknown,
+      },
     });
+    for (const v of Object.values(run?.metrics as Record<string, number>)) {
+      expect(Number.isFinite(v)).toBe(true);
+    }
+  });
+
+  test("links the run to its task and slot", async () => {
+    const { calls, fetchFn } = recorded();
+    const taskId = `SC-agent-readiness-20261128T000000Z-acme-${REPO.split("/")[1]}`;
+    await runScorer({
+      repo: REPO,
+      commitSha: SHA,
+      reader: dirReader(root),
+      detectorDeps: detectorDeps(fetchFn),
+      recorderDeps: recorderDeps(fetchFn),
+      taskId,
+      scheduledFor: slotFromTaskId(taskId),
+    });
+    const run = calls.find((c) => c.path === "/cron-runs")?.body;
+    expect(run).toMatchObject({
+      taskId,
+      scheduledFor: "2026-11-28T00:00:00Z",
+    });
+  });
+
+  test("records no_op and posts no snapshot for a repo no owning cron covers", async () => {
+    const { calls, fetchFn } = recorded();
+    const score = await runScorer({
+      repo: "acme/unscoped",
+      commitSha: SHA,
+      reader: dirReader(root),
+      detectorDeps: {
+        ...detectorDeps(fetchFn),
+        systemCrons: {
+          list: async () => [
+            {
+              id: "security-patrol",
+              enabled: true,
+              repoScope: "selected",
+              repos: ["acme/widgets"],
+            },
+            // agent-readiness itself does not count as an owner.
+            { id: "agent-readiness", enabled: true, repoScope: "all", repos: [] },
+          ],
+        },
+      },
+      recorderDeps: recorderDeps(fetchFn),
+    });
+    expect(score).toBeNull();
+    const posts = calls.filter((c) => c.method === "POST");
+    expect(posts.map((p) => p.path)).toEqual(["/cron-runs"]);
+    expect(posts[0].body).toMatchObject({ outcome: "no_op", metrics: {} });
   });
 
   test("records a failed run when the snapshot post is rejected", async () => {
@@ -418,6 +476,7 @@ describe("check reasons and unknown results", () => {
       detectorDeps: detectors,
       recorderDeps: { ...recorderFor(rec.fetchFn), clock: clk },
     });
+    if (!score) throw new Error("expected a score");
     const snap = rec.calls.find(
       (c) => c.path === "/readiness-snapshots" && c.method === "POST",
     )?.body;

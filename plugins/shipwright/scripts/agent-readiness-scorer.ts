@@ -6,7 +6,9 @@
  * detector (readiness-detectors.ts) and every GitHub / task-store detector
  * (readiness-api-detectors.ts) for one repo, computes the level with
  * computeLevel (readiness-catalogue.ts), posts one ReadinessSnapshot and
- * records one RepoCronRun (cron-run-recorder.ts; outcome ok, metrics {}).
+ * records one RepoCronRun (cron-run-recorder.ts; outcome ok, metrics level / checks_passing /
+ * checks_failing / checks_unknown). A repo no owning cron is enabled for is not
+ * scored: the run is recorded `no_op` and no snapshot is posted.
  *
  * No model judgment, no clock reads (injected), no repo writes, no tasks: the
  * only side effects are the two task-store POSTs. Detection failures never
@@ -19,7 +21,8 @@
  *   agent-readiness-scorer.ts --repo org/repo --root DIR [--commit SHA]
  *     --root is a checkout of the repo; --commit defaults to `git rev-parse HEAD`
  *     in it. Needs SHIPWRIGHT_TASK_STORE_URL / SHIPWRIGHT_TASK_STORE_TOKEN and an
- *     authenticated `gh` CLI. Prints {level, passing, failing} JSON.
+ *     authenticated `gh` CLI. [--task ID] [--scheduled-for ISO] Prints {level, passing, failing,
+ *     unknown} JSON, or {outcome: "no_op"}.
  */
 
 import { spawnSync } from "node:child_process";
@@ -29,6 +32,7 @@ import { type Clock, SystemClock } from "./clock.ts";
 import {
   buildProductionDeps as buildRecorderDeps,
   type RecorderDeps,
+  type WorkResult,
   runWithRecorder,
 } from "./cron-run-recorder.ts";
 import {
@@ -37,6 +41,7 @@ import {
   type CronRun,
   type DetectorDeps,
   type GitHubSettingsClient,
+  OWNER_CRON_IDS,
   type PatrolFinding,
   type PatrolFindingStatus,
   runApiDetectors,
@@ -84,7 +89,31 @@ export interface Score {
   level: 0 | ReadinessLevel;
   passing: number;
   failing: number;
+  /** Checks whose source could not be read (before the 7-day carry-forward). */
+  unknown: number;
   checks: ScoredCheck[];
+}
+
+/** SC task ids are `SC-{cronId}-{YYYYMMDDTHHMMSSZ}-{owner}-{repo}`. */
+export function slotFromTaskId(taskId: string): string | undefined {
+  const m = new RegExp(`^SC-${CRON_ID}-(\\d{8}T\\d{6}Z)-`).exec(taskId);
+  if (!m) return undefined;
+  const t = m[1];
+  return `${t.slice(0, 4)}-${t.slice(4, 6)}-${t.slice(6, 8)}T${t.slice(9, 11)}:${t.slice(11, 13)}:${t.slice(13, 15)}Z`;
+}
+
+/** True when some owning cron is enabled for the repo (this cron does not count). */
+export async function isRepoScoped(
+  repo: string,
+  deps: DetectorDeps,
+): Promise<boolean> {
+  const crons = await deps.systemCrons.list();
+  return crons.some(
+    (c) =>
+      (OWNER_CRON_IDS as readonly string[]).includes(c.id) &&
+      c.enabled &&
+      (c.repoScope === "all" || c.repos.includes(repo)),
+  );
 }
 
 // ─── Reader ───────────────────────────────────────────────────────────────────
@@ -169,6 +198,7 @@ export async function scoreRepo(
     level: computeLevel(Object.fromEntries(effective.map((e) => [e.id, e.r]))),
     passing: effective.filter((e) => e.r === "pass").length,
     failing: effective.filter((e) => e.r === "fail").length,
+    unknown: checks.filter((c) => c.result === "unknown").length,
     checks,
   };
 }
@@ -206,10 +236,15 @@ export interface RunScorerOptions {
   scheduledFor?: string;
 }
 
-/** Score, POST one snapshot, record one run (`failed` + rethrow on error). */
-export async function runScorer(opts: RunScorerOptions): Promise<Score> {
+/**
+ * Score, POST one snapshot, record one run (`failed` + rethrow on error).
+ * A repo no owning cron is enabled for is not scored: the run is `no_op`,
+ * no snapshot is posted, and `null` is returned.
+ */
+export async function runScorer(opts: RunScorerOptions): Promise<Score | null> {
   const { recorderDeps: deps } = opts;
   let score: Score | undefined;
+  let skipped = false;
   await runWithRecorder(
     {
       cronId: CRON_ID,
@@ -218,7 +253,11 @@ export async function runScorer(opts: RunScorerOptions): Promise<Score> {
       taskId: opts.taskId,
       scheduledFor: opts.scheduledFor,
     },
-    async () => {
+    async (): Promise<WorkResult> => {
+      if (!(await isRepoScoped(opts.repo, opts.detectorDeps))) {
+        skipped = true;
+        return { outcome: "no_op", metrics: {} };
+      }
       score = await scoreRepo(
         opts.repo,
         opts.reader,
@@ -245,10 +284,19 @@ export async function runScorer(opts: RunScorerOptions): Promise<Score> {
       if (!res.ok) {
         throw new Error(`POST /readiness-snapshots failed: HTTP ${res.status}`);
       }
-      return { outcome: "ok", metrics: {} };
+      return {
+        outcome: "ok",
+        metrics: {
+          level: score.level,
+          checks_passing: score.passing,
+          checks_failing: score.failing,
+          checks_unknown: score.unknown,
+        },
+      };
     },
     deps,
   );
+  if (skipped) return null;
   if (!score) throw new Error("scorer produced no score");
   return score;
 }
@@ -413,21 +461,28 @@ if (import.meta.main) {
       throw new Error("could not resolve commit SHA; pass --commit");
     const clock = SystemClock();
     const recorderDeps = buildRecorderDeps(clock);
+    const taskId = flag("task");
     const score = await runScorer({
       repo,
       commitSha,
       reader: dirReader(root),
       detectorDeps: buildDetectorDeps(recorderDeps, clock),
       recorderDeps,
-      taskId: flag("task"),
-      scheduledFor: flag("scheduled-for"),
+      taskId,
+      scheduledFor:
+        flag("scheduled-for") ?? (taskId ? slotFromTaskId(taskId) : undefined),
     });
     console.log(
-      JSON.stringify({
-        level: score.level,
-        passing: score.passing,
-        failing: score.failing,
-      }),
+      JSON.stringify(
+        score
+          ? {
+              level: score.level,
+              passing: score.passing,
+              failing: score.failing,
+              unknown: score.unknown,
+            }
+          : { outcome: "no_op" },
+      ),
     );
   })().catch((e: unknown) => {
     process.stderr.write(`error: ${String(e)}\n`);
