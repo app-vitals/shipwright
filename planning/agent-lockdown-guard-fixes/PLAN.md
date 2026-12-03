@@ -25,7 +25,7 @@ The skip-streak auto-block (`recordSkip`, `computeSkipStreak`, threshold 3) and 
 
 No new endpoint and no new runtime mechanism. Reuse the existing streak, auto-block and `/unblock`.
 
-- **System-cron reads:** drop the blanket admin guard on the three GET routes (list, last-trigger, triggers); keep admin-only on create, patch, enable, disable and fire. Agent tokens already resolve to their own account via `resolveAccountScope`.
+- **System-cron reads:** drop the blanket admin guard on the three GET routes (list, last-trigger, triggers); keep admin-only on create, patch, enable, disable and fire. Agent tokens already resolve to their own account via `resolveAccountScope`. The guard is a single `app.use("*", ...)` (`task-store/src/routes/system-crons.ts:314`), so it becomes per-route middleware on the five mutating routes. Update the "admin-only" OpenAPI summaries on list, last-trigger and triggers, the 403 description (line 66), and the header comments (`system-crons.ts:7`, `task-store/src/app.ts:23`). Regenerate `task-store/openapi.json` and `docs/mcp-tools.md` (derived from them).
 - **Fail loudly, not gracefully:** the scorer must not swallow access errors. A 401/403 aborts the run so the task is blocked and the failure is seen.
 - **dev-task progress:** snapshot task state (`status`, `pr`, `branch`, `claimedBy`) before and after a whole dispatch (including auto-resumes). Unchanged means `recordSkip` with a shared no-progress reason instead of `resetSkip`. The stale-claim reaper uses the same reason string so the two no longer alternate.
 - **Skill step:** dev-task blocks the task with a reason when a required call fails in a way a retry will not fix, in the shape of `escalation-pattern.md`. Applies to slash-command (`SC-*`) tasks too.
@@ -55,7 +55,7 @@ No new endpoint and no new runtime mechanism. Reuse the existing streak, auto-bl
 
 - 1.1 widens read access only; safe to deploy standalone: yes.
 - 1.2 changes scorer behavior from swallowing to failing; no consumers beyond the readiness run: yes.
-- 2.2/2.3 change the reaper's recorded skip reason string. Consumers that match the old string (`task-store/src/task-service.ts`, `docs/task-store-pr-tracking.md`, the unblock command's reason matching) are updated in the same PR (atomic update).
+- 2.2/2.3 change the reaper's recorded skip reason string. Consumers that match the old string are updated in the same PR (atomic update): `task-store/src/stale-claim-reaper.ts` (`STALE_CLAIM_REAP_REASON`, currently an unexported const at line 50), `stale-claim-reaper.unit.test.ts`, `stale-claim-reaper.integration.test.ts`, and `docs/task-store-pr-tracking.md:86`. `task-store/src/task-service.ts:136` only mentions the string in a comment (update the comment); `commands/unblock.md` does not match on it. Existing rows with `lastSkipReason=stale_claim_timeout` restart their streak at 1 after the change. The reaper lives in `task-store` and the orchestrator in `agent`, which do not import each other, so the shared reason is a literal in both, pinned equal by a content test (or exported from a package both already depend on).
 - 2.1 and 3.1 are additive: yes.
 
 ## Not carried
