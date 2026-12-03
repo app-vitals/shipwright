@@ -3,10 +3,11 @@
  *
  * PR label reconciler (sibling of pr-census.ts). Every open PR linked to a
  * task-store task (join on repo + pr, any originKind including none) gets the
- * `shipwright` label; PRs whose task was opened by a cron job
- * (`originKind === "cron"` with a non-empty `originRef`) also get a
- * `cron:<originRef>` label so humans can see which cron job opened it. PRs with
- * no linked task are left untouched.
+ * `shipwright` label; PRs whose task was opened by a registered system cron
+ * (`originKind === "cron"` and `originRef` is a system-cron id) also get a
+ * `cron:<originRef>` label so humans can see which cron job opened it. Any
+ * other `cron:*` label on a task-linked PR (e.g. a leaked cuid) is removed.
+ * PRs with no linked task are left untouched.
  *
  * Per repo: each needed label is upserted once (`gh label create --force` with
  * an explicit colour, only when at least one PR needs it), then one
@@ -44,8 +45,16 @@ export interface CronLabelTarget {
   labels: LabelSpec[];
 }
 
+/** One PR to strip stale `cron:*` labels from. */
+export interface CronLabelRemoval {
+  prNumber: number;
+  names: string[];
+}
+
 export interface PrCronLabelsDeps {
   getScopedRepos: () => string[];
+  /** Ids of registered system crons (task-store `GET /system-crons`). */
+  listSystemCronIds: () => Promise<string[]>;
   ghJson: <T>(args: string[], owner: string) => Promise<T>;
   /** All task-store tasks for a repo with a non-null `pr`. */
   listTasksWithPr: (repo: string) => Promise<CronLabelTaskRecord[]>;
@@ -58,6 +67,12 @@ export interface PrCronLabelsDeps {
   ) => Promise<void>;
   /** `gh pr edit <pr> --add-label <a,b> --repo <repo>`. */
   addLabel: (repo: string, prNumber: number, names: string[]) => Promise<void>;
+  /** `gh pr edit <pr> --remove-label <a,b> --repo <repo>`. */
+  removeLabel: (
+    repo: string,
+    prNumber: number,
+    names: string[],
+  ) => Promise<void>;
 }
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -80,34 +95,75 @@ export function cronLabelName(originRef: string): string {
   return `${CRON_LABEL_PREFIX}${originRef}`.slice(0, MAX_LABEL_LENGTH);
 }
 
-/**
- * Select open PRs that need labels. Any PR linked to a task needs
- * `shipwright`; a cron-originated task with a non-empty originRef also needs
- * `cron:<originRef>`. Labels the PR already carries are omitted, and PRs with
- * nothing missing (or no linked task) are skipped.
- */
-export function selectPrsToLabel(
-  prs: GhOpenPr[],
+function indexTasksByPr(
   tasks: CronLabelTaskRecord[],
-): CronLabelTarget[] {
+): Map<number, CronLabelTaskRecord> {
   const tasksByPr = new Map<number, CronLabelTaskRecord>();
   for (const task of tasks) {
     if (task.pr !== null && task.pr !== undefined) {
       tasksByPr.set(task.pr, task);
     }
   }
+  return tasksByPr;
+}
+
+/** The task's cron originRef when it qualifies for a `cron:` label, else null. */
+function qualifyingCronRef(
+  task: CronLabelTaskRecord,
+  systemCronIds: ReadonlySet<string>,
+): string | null {
+  const ref = task.originRef;
+  return task.originKind === "cron" &&
+    typeof ref === "string" &&
+    systemCronIds.has(ref)
+    ? ref
+    : null;
+}
+
+/**
+ * Select task-linked open PRs carrying a `cron:*` label their task does not
+ * qualify for. A qualifying label is kept; PRs with no linked task are skipped.
+ */
+export function selectLabelsToRemove(
+  prs: GhOpenPr[],
+  tasks: CronLabelTaskRecord[],
+  systemCronIds: ReadonlySet<string>,
+): CronLabelRemoval[] {
+  const tasksByPr = indexTasksByPr(tasks);
+  const removals: CronLabelRemoval[] = [];
+  for (const pr of prs) {
+    const task = tasksByPr.get(pr.number);
+    if (!task) continue;
+    const ref = qualifyingCronRef(task, systemCronIds);
+    const keep = ref === null ? null : cronLabelName(ref);
+    const names = (pr.labels ?? [])
+      .map((l) => l.name)
+      .filter((n) => n.startsWith(CRON_LABEL_PREFIX) && n !== keep);
+    if (names.length > 0) removals.push({ prNumber: pr.number, names });
+  }
+  return removals;
+}
+
+/**
+ * Select open PRs that need labels. Any PR linked to a task needs
+ * `shipwright`; a task opened by a system cron also needs
+ * `cron:<originRef>`. Labels the PR already carries are omitted, and PRs with
+ * nothing missing (or no linked task) are skipped.
+ */
+export function selectPrsToLabel(
+  prs: GhOpenPr[],
+  tasks: CronLabelTaskRecord[],
+  systemCronIds: ReadonlySet<string>,
+): CronLabelTarget[] {
+  const tasksByPr = indexTasksByPr(tasks);
 
   const targets: CronLabelTarget[] = [];
   for (const pr of prs) {
     const task = tasksByPr.get(pr.number);
     if (!task) continue;
     const wanted: LabelSpec[] = [SHIPWRIGHT_LABEL];
-    const originRef = task.originRef;
-    if (
-      task.originKind === "cron" &&
-      typeof originRef === "string" &&
-      originRef.length > 0
-    ) {
+    const originRef = qualifyingCronRef(task, systemCronIds);
+    if (originRef !== null) {
       wanted.push({
         name: cronLabelName(originRef),
         description: `Opened by the Shipwright ${originRef} cron job`,
@@ -130,6 +186,7 @@ function errMsg(err: unknown): string {
 async function processRepo(
   deps: PrCronLabelsDeps,
   repo: string,
+  systemCronIds: ReadonlySet<string>,
 ): Promise<void> {
   const tasks = await deps.listTasksWithPr(repo);
   if (tasks.length === 0) return;
@@ -150,7 +207,18 @@ async function processRepo(
     ownerOfRepo(repo),
   );
 
-  const targets = selectPrsToLabel(prs, tasks);
+  for (const removal of selectLabelsToRemove(prs, tasks, systemCronIds)) {
+    try {
+      await deps.removeLabel(repo, removal.prNumber, removal.names);
+    } catch (err) {
+      console.warn(
+        `[pr-cron-labels] failed to remove ${removal.names.join(",")} from ${repo}#${removal.prNumber}:`,
+        errMsg(err),
+      );
+    }
+  }
+
+  const targets = selectPrsToLabel(prs, tasks, systemCronIds);
 
   // Upsert each needed label once per repo; labels that fail to upsert are
   // not applied.
@@ -195,9 +263,18 @@ export async function runPrCronLabels(deps: PrCronLabelsDeps): Promise<void> {
     );
     return;
   }
+  // Without the registry we cannot tell which labels qualify; skip the sweep
+  // rather than strip or add labels blindly.
+  let systemCronIds: Set<string>;
+  try {
+    systemCronIds = new Set(await deps.listSystemCronIds());
+  } catch (err) {
+    console.warn("[pr-cron-labels] failed to list system crons:", errMsg(err));
+    return;
+  }
   for (const repo of repos) {
     try {
-      await processRepo(deps, repo);
+      await processRepo(deps, repo, systemCronIds);
     } catch (err) {
       console.warn(`[pr-cron-labels] failed to process ${repo}:`, errMsg(err));
     }
@@ -237,6 +314,14 @@ export function buildProductionDeps(opts: {
   return {
     getScopedRepos: opts.getScopedRepos,
     ghJson: opts.ghJson,
+    listSystemCronIds: async () => {
+      const res = await doFetch(`${baseUrl}/system-crons`, { headers });
+      if (!res.ok) {
+        throw new Error(`task-store GET /system-crons → ${res.status}`);
+      }
+      const data = (await res.json()) as { systemCrons?: { id: string }[] };
+      return (data.systemCrons ?? []).map((c) => c.id);
+    },
     listTasksWithPr: async (repo) => {
       const tasks: CronLabelTaskRecord[] = [];
       let cursor: string | null = null;
@@ -286,6 +371,19 @@ export function buildProductionDeps(opts: {
           "edit",
           String(prNumber),
           "--add-label",
+          names.join(","),
+          "--repo",
+          repo,
+        ],
+        ownerOfRepo(repo),
+      ),
+    removeLabel: (repo, prNumber, names) =>
+      opts.ghRun(
+        [
+          "pr",
+          "edit",
+          String(prNumber),
+          "--remove-label",
           names.join(","),
           "--repo",
           repo,
