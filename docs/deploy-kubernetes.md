@@ -171,6 +171,26 @@ admin:
 
 ---
 
+## Metrics pod resources and probes
+
+The metrics dashboard pod defaults to `100m`/`128Mi` requests and `1000m`/`512Mi`
+limits (`metrics.resources`), so a slow dashboard request is not CPU-throttled into
+a failed probe. Probe timings are chart values; the probe path
+(`<metrics.provider.basePath>/health`) and port (`3460`) stay set by the template.
+
+| Value | Default |
+|-------|---------|
+| `metrics.livenessProbe.initialDelaySeconds` | `10` |
+| `metrics.livenessProbe.periodSeconds` | `15` |
+| `metrics.livenessProbe.timeoutSeconds` | `5` |
+| `metrics.livenessProbe.failureThreshold` | `6` |
+| `metrics.readinessProbe.initialDelaySeconds` | `5` |
+| `metrics.readinessProbe.periodSeconds` | `10` |
+| `metrics.readinessProbe.timeoutSeconds` | `5` |
+| `metrics.readinessProbe.failureThreshold` | `3` |
+
+---
+
 ## Optional add-ons
 
 Beyond the core deploy concerns above, the chart supports several optional,

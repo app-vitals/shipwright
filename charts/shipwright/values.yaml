@@ -375,14 +375,29 @@ metrics:
     type: ClusterIP
     port: 3460
   replicas: 1
-  # -- Compute resources for the metrics container. Small-cluster defaults.
+  # -- Compute resources for the metrics container. Sized so a slow dashboard
+  # request (CPU burst while aggregating) is not throttled into a probe failure.
   resources:
     requests:
-      cpu: 50m
-      memory: 64Mi
+      cpu: 100m
+      memory: 128Mi
     limits:
-      cpu: 250m
-      memory: 256Mi
+      cpu: 1000m
+      memory: 512Mi
+  # -- Liveness probe timings for the metrics container. The probe path
+  # (`<provider.basePath>/health`) and port (3460) are set by the template.
+  livenessProbe:
+    initialDelaySeconds: 10
+    periodSeconds: 15
+    timeoutSeconds: 5
+    failureThreshold: 6
+  # -- Readiness probe timings for the metrics container. Path and port are
+  # set by the template.
+  readinessProbe:
+    initialDelaySeconds: 5
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 3
   # -- ServiceAccount for the metrics workload.
   serviceAccount:
     # -- Whether a ServiceAccount is created for the metrics workload.
