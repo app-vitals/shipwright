@@ -1,9 +1,9 @@
 # Default values for the shipwright chart.
-# This is a YAML-formatted file. Minikube-friendly defaults throughout.
+# This is a YAML-formatted file. Defaults are sized for a small cluster.
 #
 # With defaults, `helm template` renders admin + metrics + the bundled PostgreSQL.
 # task-store, chat and agent provisioning are opt-in (see their `enabled` flags);
-# examples/values-minikube.yaml turns the whole stack on.
+# examples/values-preview.yaml turns the whole stack on (throwaway clusters only).
 #
 # NOTE: agents are NOT a Deployment in this chart. The admin service provisions
 # agent workloads at runtime via the Kubernetes API when
@@ -42,7 +42,7 @@ fullnameOverride: ""
 networking:
   # -- How services are exposed:
   #    "ClusterIP" | "NodePort" | "LoadBalancer" | "ingress" | "gateway".
-  # Minikube-friendly default is ClusterIP (reach via `minikube service` / port-forward).
+  # The default is ClusterIP (reach a service with `kubectl port-forward`).
   # Set to "ingress" to render an Ingress (templates/ingress.yaml) routing the admin
   # UI/API at "/" and the metrics dashboard at "/dashboard"; the Services keep their
   # own ClusterIP type (admin.service.type / metrics.service.type).
@@ -52,17 +52,17 @@ networking:
   type: ClusterIP
   # -- Ingress settings (used ONLY when networking.type=ingress).
   ingress:
-    # -- IngressClass to use: "nginx" for the Minikube/NGINX ingress addon,
+    # -- IngressClass to use: "nginx" for the NGINX ingress controller,
     # "alb" for the AWS Load Balancer Controller on EKS, etc.
     className: nginx
-    # -- Host the Ingress answers for. Minikube-friendly default; for the NGINX
-    # addon add it to /etc/hosts pointing at `minikube ip`.
+    # -- Host the Ingress answers for. The default is a placeholder for a
+    # locally-resolved name: map it to your ingress controller in /etc/hosts.
     host: shipwright.local
     # -- Extra annotations for the Ingress (controller-specific). For ALB, e.g.
     # alb.ingress.kubernetes.io/scheme, /target-type; for NGINX, rewrite/ssl rules.
     annotations: {}
     # -- Which ingress controller flavor networking.ingress.className targets:
-    # "nginx" (the Minikube/NGINX addon default) or "traefik". Feeds
+    # "nginx" (the default) or "traefik". Feeds
     # shipwright.bundled.* / shipwright.validate helper checks, and
     # templates/ingress.yaml gates the nginx-specific ssl-redirect annotation
     # on this being "nginx" (CNH-3.1). Kept independent from `className` (a
@@ -133,7 +133,7 @@ tls:
   #      watches the Ingress and creates/manages the Certificate — this way
   #      TLS works on first install regardless of cert-manager readiness.
   #    Has no effect for any other networking.type. Disabled by default
-  #    (Minikube = plain HTTP, no cert-manager installed).
+  #    (plain HTTP, no cert-manager required).
   certManager:
     enabled: false
     # -- Reference to the cert-manager Issuer/ClusterIssuer that signs the cert.
@@ -225,11 +225,11 @@ admin:
     tag: admin-v1.370.0
     pullPolicy: ""    # defaults to top-level imagePullPolicy when empty
   service:
-    # -- Service type for the admin service. ClusterIP is Minikube-friendly.
+    # -- Service type for the admin service. ClusterIP is the default.
     type: ClusterIP
     port: 3001
   replicas: 1
-  # -- Compute resources for the admin container. Minikube-friendly defaults.
+  # -- Compute resources for the admin container. Small-cluster defaults.
   resources:
     requests:
       cpu: 50m
@@ -371,11 +371,11 @@ metrics:
     tag: metrics-v1.204.0
     pullPolicy: ""    # defaults to top-level imagePullPolicy when empty
   service:
-    # -- Service type for the metrics service. ClusterIP is Minikube-friendly.
+    # -- Service type for the metrics service. ClusterIP is the default.
     type: ClusterIP
     port: 3460
   replicas: 1
-  # -- Compute resources for the metrics container. Minikube-friendly defaults.
+  # -- Compute resources for the metrics container. Small-cluster defaults.
   resources:
     requests:
       cpu: 50m
@@ -753,7 +753,7 @@ auth:
   # -- Admin auth mode:
   #    "open"   — dev auth, NO OAuth (ADMIN_DEV_AUTH=true). Working UI, but
   #               INSECURE: anyone who can reach the service is authenticated.
-  #               Minikube/dev default. Do NOT expose publicly.
+  #               The dev default. Do NOT expose publicly.
   #    "google" — real Google OAuth (NODE_ENV=production). Requires
   #               auth.google.{clientId,clientSecret,allowedEmails}.
   #    "okta"   — Okta OIDC env wiring only (NODE_ENV=production). Requires
@@ -845,10 +845,10 @@ postgresql:
     password: ""
     # -- Source credentials from an existing Secret instead of the values above.
     existingSecret: ""
-  # -- Minikube-friendly primary defaults: modest resources, small/toggleable storage.
+  # -- Small-cluster primary defaults: modest resources, small/toggleable storage.
   primary:
     persistence:
-      # -- Toggle persistence off for ephemeral Minikube runs, or size it small.
+      # -- Toggle persistence off for throwaway clusters, or size it small.
       enabled: true
       size: 1Gi
     resources:
@@ -880,8 +880,8 @@ postgresql:
       scriptsConfigMap: '{{ printf "%s-metrics-initdb" .Release.Name }}'
 
 # -- Optional bundled ingress-nginx subchart (CNH-6.1). Off by default — bring
-# your own ingress controller (e.g. the Minikube NGINX addon, or a
-# cluster-managed one) unless you opt in here. Only one bundled ingress
+# your own ingress controller (e.g. one your cluster
+# already manages) unless you opt in here. Only one bundled ingress
 # controller subchart (ingress-nginx OR traefik) should be enabled at a time;
 # enabling both fails the render (templates/_validation.tpl).
 ingress-nginx:
@@ -986,7 +986,7 @@ taskStore:
     tag: task-store-v1.266.0
     pullPolicy: ""    # defaults to top-level imagePullPolicy when empty
   service:
-    # -- Service type for the task-store service. ClusterIP is Minikube-friendly.
+    # -- Service type for the task-store service. ClusterIP is the default.
     type: ClusterIP
     port: 3000
   # -- Opt-in external route for the task-store API. Default OFF — the task-store
@@ -1003,7 +1003,7 @@ taskStore:
     # shadowed.
     pathPrefix: /task-store
   replicas: 1
-  # -- Compute resources for the task-store container. Minikube-friendly defaults.
+  # -- Compute resources for the task-store container. Small-cluster defaults.
   resources:
     requests:
       cpu: 50m
@@ -1022,7 +1022,7 @@ taskStore:
   #     PostgreSQL gets a separate `name` database (created by the initdb
   #     ConfigMap on a fresh volume, or by the post-install/upgrade bootstrap Job
   #     otherwise) and the chart assembles DATABASE_URL_SHIPWRIGHT_TASK_STORE into
-  #     its own Secret. This is what examples/values-minikube.yaml opts into.
+  #     its own Secret. This is what examples/values-preview.yaml opts into.
   #
   #   existingSecret: "" + postgresql.enabled=false — rejected at render time.
   database:
@@ -1113,11 +1113,11 @@ mcpServer:
     tag: mcp-server-v0.35.0
     pullPolicy: ""    # defaults to top-level imagePullPolicy when empty
   service:
-    # -- Service type for the mcp-server service. ClusterIP is Minikube-friendly.
+    # -- Service type for the mcp-server service. ClusterIP is the default.
     type: ClusterIP
     port: 3010
   replicas: 1
-  # -- Compute resources for the mcp-server container. Minikube-friendly defaults.
+  # -- Compute resources for the mcp-server container. Small-cluster defaults.
   resources:
     requests:
       cpu: 50m
@@ -1168,11 +1168,11 @@ chat:
     tag: 1.73.0
     pullPolicy: ""    # defaults to top-level imagePullPolicy when empty
   service:
-    # -- Service type for the chat service. ClusterIP is Minikube-friendly.
+    # -- Service type for the chat service. ClusterIP is the default.
     type: ClusterIP
     port: 3000
   replicas: 1
-  # -- Compute resources for the chat container. Minikube-friendly defaults.
+  # -- Compute resources for the chat container. Small-cluster defaults.
   resources:
     requests:
       cpu: 50m

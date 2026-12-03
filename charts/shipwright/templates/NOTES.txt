@@ -188,7 +188,7 @@ believe TLS is "done".
   ============================================================================
 {{- end }}
 
-Minikube tip: with networking.type=ClusterIP, reach a service via
+Tip: with networking.type=ClusterIP, reach a service via
   kubectl port-forward svc/<service> <localPort>:<servicePort> -n {{ .Release.Namespace }}
 
 Image registry note: if the pinned Bitnami PostgreSQL digest becomes unavailable,

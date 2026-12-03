@@ -127,7 +127,7 @@ helm install my-release shipwright/shipwright --namespace shipwright --create-na
 
 See [`docs/deploy-kubernetes.md`](./docs/deploy-kubernetes.md) for the Kubernetes deployment guide and [`docs/deploy-kubernetes-providers.md`](./docs/deploy-kubernetes-providers.md) for end-to-end per-provider walkthroughs (GKE / EKS / Traefik / cloud-native), and [`docs/helm-repo.md`](./docs/helm-repo.md) for the published-repo flow and how publishing is triggered.
 
-**No Kubernetes cluster?** You do not need one to try Shipwright: use the [one-prompt Docker trial](#try-it-in-one-prompt) above. The Minikube path (`task minikube:*`) is **deprecated** in its favor and will be removed in a later release.
+**No Kubernetes cluster?** You do not need one to try Shipwright: use the [one-prompt Docker trial](#try-it-in-one-prompt) above.
 
 ## Get Shipwright in your Slack
 

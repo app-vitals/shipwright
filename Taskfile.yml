@@ -289,26 +289,6 @@ tasks:
         fi
         ./scripts/check-downstream-compat.sh "$WRAPPER" $DOWNSTREAM_COMPAT_ARGS
 
-  minikube:up:
-    desc: "DEPRECATED (use the shipwright-local Docker image, docs/local-image.md). Bring the FULL Shipwright stack up on Minikube (admin + metrics + task-store + chat + PostgreSQL + agent provisioning). Requires minikube + helm + kubectl."
-    cmds:
-      - bun run scripts/minikube.ts
-
-  minikube:down:
-    desc: "DEPRECATED (see minikube:up). Tear down the Minikube stack: helm uninstall, then minikube delete."
-    cmds:
-      - bun run scripts/minikube.ts --down
-
-  minikube:cloud-native:
-    desc: "DEPRECATED (see minikube:up). Bring the Shipwright stack up on Minikube using the bundled ingress-nginx + cert-manager profile (HTTPS via a selfsigned cert). Requires minikube + helm + kubectl."
-    cmds:
-      - bun run scripts/minikube.ts --profile cloud-native-nginx
-
-  minikube:cloud-native:traefik:
-    desc: "DEPRECATED (see minikube:up). Bring the Shipwright stack up on Minikube using the bundled Traefik profile (plain HTTP, no TLS). Requires minikube + helm + kubectl."
-    cmds:
-      - bun run scripts/minikube.ts --profile cloud-native-traefik
-
   preview:up:
     desc: "Install the preview profile onto an existing kube context (usage: task preview:up -- --context <ctx> --chart <dir> [--host <h>] [--env-out <file>]). Requires helm + kubectl."
     cmds:

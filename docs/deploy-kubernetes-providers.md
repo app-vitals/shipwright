@@ -1,7 +1,7 @@
 # Kubernetes Deployment: Provider Guides
 
-> Five end-to-end walkthroughs for deploying the `shipwright` Helm chart to a
-> specific target: Minikube (local), GKE (Gateway API + cert-manager), EKS (ALB
+> Four end-to-end walkthroughs for deploying the `shipwright` Helm chart to a
+> specific target: GKE (Gateway API + cert-manager), EKS (ALB
 > ingress + cert-manager), Traefik (ingress + cert-manager, any cluster), and
 > cloud-native (any cluster, no pre-installed ingress controller or cert-manager
 > required). For the core concerns shared by all of them — the networking model,
@@ -19,102 +19,16 @@
 
 ---
 
-## Minikube (local)
+## No cluster? Use the local image
 
-> **Deprecated.** To try Shipwright without a Kubernetes cluster, use the
-> all-in-one Docker image instead: one container, no cluster, helm or kubectl.
-> See [`local-image.md`](./local-image.md). The `task minikube:*` commands still
-> work and print a deprecation notice; they stay for testing the Helm chart
-> itself and will be removed in a later release.
+To try Shipwright without a Kubernetes cluster, run the all-in-one Docker image:
+one container, no cluster, helm or kubectl. See [`local-image.md`](./local-image.md).
+The Minikube path this guide used to carry (`task minikube:*` and the
+`values-minikube*.yaml` examples) has been removed in its favor.
 
-The **full stack** — admin, metrics, task-store, chat, bundled PostgreSQL, and
-runtime agent provisioning — with **no hand-created Secrets**. The chart assembles
-every database connection string for you. The MCP server is disabled by default; enable
-it with `mcpServer.enabled=true` if needed.
+---
 
-Three profiles are available, selected via a `--profile` flag to the underlying `scripts/minikube.ts` script:
-
-| Profile | Command | TLS | Ingress | Values file |
-|---------|---------|-----|---------|-------------|
-| **addon** (default) | `task minikube:up` | Plain HTTP | minikube's built-in `ingress` addon | `examples/values-minikube.yaml` |
-| **cloud-native-nginx** | `task minikube:cloud-native` | HTTPS (selfsigned cert-manager) | Bundled ingress-nginx subchart | `examples/values-minikube-cloud-native-nginx.yaml` |
-| **cloud-native-traefik** | `task minikube:cloud-native:traefik` | Plain HTTP | Bundled Traefik subchart | `examples/values-minikube-cloud-native-traefik.yaml` |
-
-Each profile is idempotent — repeat `task minikube:up` (or the cloud-native variants) reuses an already-running VM and port-forward; `task minikube:down` tears down all three the same way (VM, helm release, port-forward).
-
-### One command
-
-From the repo root, pick a profile:
-
-**Default (addon):**
-```bash
-task minikube:up
-```
-
-**Cloud-native with HTTPS:**
-```bash
-task minikube:cloud-native
-```
-
-**Cloud-native with Traefik (HTTP):**
-```bash
-task minikube:cloud-native:traefik
-```
-
-Each task handles the key ordering constraints that otherwise fail confusingly:
-VM sizing (only settable at `minikube start`), the ingress controller setup (addon profiles enable the minikube `ingress` addon; cloud-native profiles bundle the controller via a helm subchart), waiting for the controller to be ready (addon profile waits for the webhook pod, cloud-native profiles wait on the controller Deployment after install), `helm dependency build` (all optional subcharts — PostgreSQL, ingress-nginx, Traefik, cert-manager — are pinned in `Chart.lock`), and the `/etc/hosts` entry (only possible once there's a routable address to point it at). It then waits on each Deployment individually and runs `helm test`.
-
-With the `docker` driver (the default on macOS/Colima), `minikube ip` returns
-an address on a Docker-internal network the host can't route to at all, so the
-script starts a background `kubectl port-forward` to the ingress controller Service. The port-forward binds to a local port (`8080` for addon and cloud-native-traefik; both `8080` and `8443` for cloud-native-nginx which also terminates HTTPS), and `/etc/hosts` is pointed at `127.0.0.1`. The port-forward's PID is tracked in
-`state/minikube-port-forward.pid` so repeat task runs reuse an already-running forwarder rather than starting duplicates; `task minikube:down` tears it down automatically.
-
-Tear down with `task minikube:down` (stops the port-forward, then helm
-uninstall, then minikube delete).
-
-### By hand
-
-The `task minikube:*` commands automate these steps. To run them manually, follow the addon profile example below, or substitute the cloud-native values file and ingress setup steps (see the script source in `scripts/minikube.ts` for the exact cloud-native ingress controller wait commands).
-
-**Addon profile (default):**
-```bash
-minikube start --cpus=4 --memory=8192 --disk-size=40g
-minikube addons enable ingress
-kubectl wait --namespace ingress-nginx --for=condition=ready pod \
-  --selector=app.kubernetes.io/component=controller --timeout=120s
-helm dependency build charts/shipwright
-helm upgrade --install shipwright charts/shipwright \
-  --namespace shipwright --create-namespace \
-  -f charts/shipwright/examples/values-minikube.yaml --wait
-kubectl port-forward --namespace ingress-nginx svc/ingress-nginx-controller 8080:80 &
-echo "127.0.0.1 shipwright.local" | sudo tee -a /etc/hosts
-```
-
-**Cloud-native-nginx profile (HTTPS):**
-```bash
-minikube start --cpus=4 --memory=8192 --disk-size=40g
-helm dependency build charts/shipwright
-helm upgrade --install shipwright charts/shipwright \
-  --namespace shipwright --create-namespace \
-  -f charts/shipwright/examples/values-minikube-cloud-native-nginx.yaml --wait
-kubectl rollout status deployment/shipwright-ingress-nginx-controller \
-  --namespace shipwright --timeout=5m
-kubectl port-forward --namespace shipwright svc/shipwright-ingress-nginx-controller 8080:80 8443:443 &
-echo "127.0.0.1 shipwright.local" | sudo tee -a /etc/hosts
-```
-
-**Cloud-native-traefik profile (HTTP):**
-```bash
-minikube start --cpus=4 --memory=8192 --disk-size=40g
-helm dependency build charts/shipwright
-helm upgrade --install shipwright charts/shipwright \
-  --namespace shipwright --create-namespace \
-  -f charts/shipwright/examples/values-minikube-cloud-native-traefik.yaml --wait
-kubectl rollout status deployment/shipwright-traefik \
-  --namespace shipwright --timeout=5m
-kubectl port-forward --namespace shipwright svc/shipwright-traefik 8080:80 &
-echo "127.0.0.1 shipwright.local" | sudo tee -a /etc/hosts
-```
+## Common to every target
 
 ### Sizing
 
@@ -124,13 +38,13 @@ raised from a 1Gi default that left no room for a build step's scratch space
 and caused mid-run evictions; tool caches are pinned to the PVC, so this
 budget only covers genuinely transient writes. Everything else is small.
 
-| VM size | Good for |
+| Node capacity | Good for |
 |---|---|
-| `--cpus=4 --memory=8192` | Floor — the platform plus **one** agent |
-| `--cpus=6 --memory=12288` | Comfortable — an agent doing real work, or two idle agents |
+| 4 CPU / 8Gi | Floor — the platform plus **one** agent |
+| 6 CPU / 12Gi | Comfortable — an agent doing real work, or two idle agents |
 | Below 4 CPU / 6Gi | The agent pod schedules and then thrashes. Don't. |
 
-`--disk-size=40g` covers the agent image plus the PVCs, not RAM.
+Allow about 40Gi of node disk for the agent image plus the PVCs.
 
 ### What the chart generates for you
 
@@ -162,38 +76,27 @@ the metrics dashboard is wired via `metrics.provider.taskStoreToken.existingSecr
 The bearer registry for `/metrics/*` (`METRICS_API_KEYS`, `name:token:scope` tuples) is wired via
 `metrics.apiKeys.existingSecret` / `existingSecretKey`; point it at the Secret the admin's
 `SHIPWRIGHT_ADMIN_API_KEYS` comes from so the same bearer works on both services (unset: session cookies only).
-The Minikube example values file below leaves the task-store token unset (see
-its comments) since the chart has no equivalent seed-token wiring for
-task-store yet — the metrics dashboard falls back to admin-only data until
-that Secret is created and referenced by hand.
+The chart has no seed-token wiring for the task-store token yet, so the
+metrics dashboard falls back to admin-only data until that Secret is created
+and referenced by hand.
 
 ### Reaching the services
 
-The Ingress routes `/dashboard` to metrics, `/task-store` to the task store, and
-`/` (catch-all) to admin. The metrics app mounts its whole router under
-`provider.basePath` (`/dashboard` in the Minikube example values) and its own
-dashboard route is itself named `/dashboard`, so the two compose — the
-browsable URL is `/dashboard/dashboard`, not `/dashboard`.
+With `networking.type=ingress`, the Ingress routes `/dashboard` to metrics,
+`/task-store` to the task store, and `/` (catch-all) to admin. The metrics app
+mounts its whole router under `provider.basePath` (`/dashboard` in the example
+values files) and its own dashboard route is itself named `/dashboard`, so the
+two compose — the browsable URL is `/dashboard/dashboard`, not `/dashboard`.
 
-**Addon and cloud-native-traefik profiles (HTTP):**
-- Admin UI/API: `http://shipwright.local/`
-- Metrics dashboard: `http://shipwright.local/dashboard/dashboard`
-- Task store: `http://shipwright.local/task-store/health`
+On your ingress host:
 
-**Cloud-native-nginx profile (HTTPS):**
-- Admin UI/API: `https://shipwright.local:8443/`
-- Metrics dashboard: `https://shipwright.local:8443/dashboard/dashboard`
-- Task store: `https://shipwright.local:8443/task-store/health`
+- Admin UI/API: `/`
+- Metrics dashboard: `/dashboard/dashboard`
+- Task store: `/task-store/health`
 
-The task doesn't print this whole list — the console root (`/`)
-redirects to a Google sign-in page the Minikube profile never configures, a
-dead end for a fresh stack. Instead it prints and auto-opens exactly one link,
-`/admin/dev-login` (via `buildAccessUrls()` in `scripts/minikube.ts`), which
-mints a dev session outright and lands on `/admin/agents`; every other surface
-above is reachable from the console once you're signed in. If `/etc/hosts`
-isn't mapped yet it prints the `echo … | sudo tee -a /etc/hosts` line instead
-of opening the browser. (For cloud-native-nginx with HTTPS, the script also
-prints a kubectl command to check the cert-manager Issuer and Certificate status.)
+With `auth.mode=open` the console root (`/`) redirects to a Google sign-in page
+that mode never configures. Open `/admin/dev-login` instead: it mints a dev
+session and lands on `/admin/agents`.
 
 Or port-forward instead (works with the default `networking.type=ClusterIP`):
 
@@ -207,7 +110,7 @@ kubectl port-forward svc/shipwright-chat       3002:3000 -n shipwright
 ### Creating your first agent
 
 **The chart creates no agents.** Agents are provisioned at runtime by the admin
-service, so make one at `http://shipwright.local/admin/agents/new`:
+service, so make one at `/admin/agents/new` in the admin console:
 
 - Pick **Provisioned in-cluster** for the runtime — the admin service creates the
   agent's Deployment, Secret, and PVC for you. (The option is disabled unless
@@ -225,23 +128,21 @@ three radio options (Skip, Personal Access Token, or Create GitHub App). You can
 connect either one at creation time, skip both and connect them later from the agent's
 detail page, or mix and match — it is your choice. An agent with no Slack or GitHub
 tokens boots in offline mode and is driven from the admin console's **Chat** tab
-(`http://shipwright.local/admin/chat`).
+(`/admin/chat`).
 
-### TLS and security
+### Open auth mode and the PostgreSQL password
 
-None — Minikube runs plain HTTP (`tls.certManager.enabled=false`, the default).
+> ⚠️ `auth.mode=open` sets `ADMIN_DEV_AUTH=true` (plus `NODE_ENV=development`,
+> overriding the image's baked-in production default): **anyone who can reach the
+> admin service is treated as authenticated.** Never expose such an install
+> publicly. For real access control use `auth.mode=google` (see the GKE section).
 
-> ⚠️ The Minikube profile sets `auth.mode=open`, which sets `ADMIN_DEV_AUTH=true`
-> (plus `NODE_ENV=development`, overriding the image's baked-in production default):
-> **anyone who can reach the admin service is treated as authenticated.** It also
-> sets a known literal PostgreSQL password. Never expose this install publicly.
-> For real access control use `auth.mode=google` (see the GKE section).
-
-The profile sets `postgresql.auth.password` explicitly rather than letting Bitnami
-generate one. That is deliberate: a generated password is only readable via
-`lookup`, which cannot resolve on the **first** install (the Secret does not exist
-yet), so the assembled connection strings would carry an empty password. For
-anything persistent, use `postgresql.auth.existingSecret` instead.
+Set `postgresql.auth.password` explicitly, or use
+`postgresql.auth.existingSecret`, rather than letting Bitnami generate one. A
+generated password is only readable via `lookup`, which cannot resolve on the
+**first** install (the Secret does not exist yet), so the assembled connection
+strings would carry an empty password. For anything persistent, use
+`postgresql.auth.existingSecret`.
 
 ---
 
@@ -320,7 +221,7 @@ external address once provisioned, then reach:
 - Metrics dashboard: `https://shipwright.example.com/dashboard/dashboard`
   (the metrics app mounts its whole router under `provider.basePath` and its
   own dashboard route is itself named `/dashboard`, so the two compose — see
-  the Minikube [Reaching the services](#reaching-the-services) note)
+  the [Reaching the services](#reaching-the-services) note)
 
 ### TLS
 
@@ -443,7 +344,7 @@ Point your DNS record at the ALB's DNS name once provisioned, then reach:
 
 - Admin UI/API: `https://shipwright.example.com/`
 - Metrics dashboard: `https://shipwright.example.com/dashboard/dashboard`
-  (see the Minikube [Reaching the services](#reaching-the-services) note on
+  (see the [Reaching the services](#reaching-the-services) note on
   why the path is doubled)
 
 ### TLS
@@ -579,7 +480,7 @@ provisioned, then reach:
 
 - Admin UI/API: `https://shipwright.example.com/`
 - Metrics dashboard: `https://shipwright.example.com/dashboard/dashboard`
-  (see the Minikube [Reaching the services](#reaching-the-services) note on
+  (see the [Reaching the services](#reaching-the-services) note on
   why the path is doubled)
 
 ### TLS
@@ -637,9 +538,7 @@ can now be left empty instead, since the chart auto-derives it from the
 ingress/gateway host. See [Bundled ingress
 controllers and cert-manager](./deploy-kubernetes-addons.md#bundled-ingress-controllers-and-cert-manager-optional)
 in the main deployment guide for the full values reference (per-subchart toggles, the CRD-bootstrap
-hook, and the mutual-exclusion rule between `ingress-nginx` and `traefik`),
-and [Minikube (local)](#minikube-local) for a dev-tuned variant of this same
-profile (`task minikube:cloud-native` / `task minikube:cloud-native:traefik`).
+hook, and the mutual-exclusion rule between `ingress-nginx` and `traefik`).
 
 ## Preview (throwaway CI clusters)
 

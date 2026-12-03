@@ -295,7 +295,7 @@ empty-password DSN unless postgresql.auth.password was set by hand.
 CAVEAT (branch 3 on first install): the "<release>-postgresql" Secret does not
 exist yet during `helm install`, so an auto-generated password still resolves to
 "" on the very first render. Set postgresql.auth.password (or
-auth.existingSecret) for a single-shot install — examples/values-minikube.yaml
+auth.existingSecret) for a single-shot install — examples/values-preview.yaml
 does exactly that.
 */}}
 {{- define "shipwright.postgresql.password" -}}

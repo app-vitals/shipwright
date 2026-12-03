@@ -22,7 +22,7 @@ setDefaultTimeout(120_000);
 const ROOT = join(import.meta.dir, "..");
 const SCRIPT = join(import.meta.dir, "chart-render-parity.ts");
 const CHART = join(ROOT, "charts/shipwright");
-const VALUES = join(CHART, "ci/minikube-values.yaml");
+const VALUES = join(CHART, "ci/kind-values.yaml");
 
 let tmp: string;
 let copy: string;
@@ -59,8 +59,11 @@ beforeAll(() => {
   // (CHM-3.4). Unpack the vendored tarball in the copy so tests can edit its
   // templates; helm renders an unpacked charts/<name>/ dir identically.
   const charts = join(copy, "charts");
-  const lib = readdirSync(charts).find((f) => /^agent-platform-.*\.tgz$/.test(f));
-  if (!lib) throw new Error("agent-platform library tarball missing from charts/");
+  const lib = readdirSync(charts).find((f) =>
+    /^agent-platform-.*\.tgz$/.test(f),
+  );
+  if (!lib)
+    throw new Error("agent-platform library tarball missing from charts/");
   const untar = Bun.spawnSync(["tar", "-xzf", join(charts, lib), "-C", charts]);
   if (untar.exitCode !== 0) throw new Error(untar.stderr.toString());
   rmSync(join(charts, lib));
@@ -68,7 +71,7 @@ beforeAll(() => {
   writeFileSync(names, "ServiceAccount//shipwright-admin\n");
   // Enables the cert-manager bootstrap ConfigMap, which embeds a rendered Issuer
   // (with its own helm.sh/chart label) as a string in data.10-issuer.yaml. Values
-  // files render independently, so this is minikube's values (ingress networking, which cert-manager requires) plus the overrides.
+  // files render independently, so this is the kind values (ingress networking, which cert-manager requires) plus the overrides.
   bootstrapValues = join(tmp, "bootstrap-values.yaml");
   writeFileSync(
     bootstrapValues,

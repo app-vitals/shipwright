@@ -4,7 +4,7 @@ description: >-
   Shipwright Harness — the open-source autonomous delivery agent for Claude Code.
   This chart packages the Shipwright services (admin, metrics, task-store, chat)
   plus runtime agent provisioning and an optional bundled PostgreSQL, for
-  Kubernetes (Minikube-friendly defaults).
+  Kubernetes (defaults sized for a small cluster).
 type: application
 # Chart version FLOOR (MAJOR.MINOR.0). The published version is derived at
 # publish time by chart-release.yml: MAJOR.MINOR from here, patch = highest

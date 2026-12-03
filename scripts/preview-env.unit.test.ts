@@ -9,7 +9,7 @@ import { describe, expect, it } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { Command } from "./minikube.ts";
+import type { Command } from "./command-runner.ts";
 import {
   buildPortForwardArgv,
   buildPreviewCommands,
@@ -47,7 +47,7 @@ function indexOf(cmds: Command[], pattern: RegExp): number {
 }
 
 describe("buildPreviewCommands", () => {
-  it("never emits a kind or minikube command", () => {
+  it("never emits a cluster-lifecycle command", () => {
     const cmds = buildPreviewCommands(OPTS, secrets());
     expect(cmds.some((c) => c.kind !== "kubectl" && c.kind !== "helm")).toBe(
       false,

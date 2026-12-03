@@ -9,19 +9,19 @@ As you read on, you'll run into two categorically different systems. The **deliv
 ## Contents
 
 - **[Quickstart](./quickstart.md)** — prerequisites, plugin install, local task store, and a first plan → build → review PR on your own repo; the metrics dashboard and full dev stack are optional extras.
-- **[Local all-in-one image](./local-image.md)** — the preferred way to try Shipwright without Kubernetes: one Docker container, one Claude Code prompt. Replaces the deprecated Minikube path.
+- **[Local all-in-one image](./local-image.md)** — the preferred way to try Shipwright without Kubernetes: one Docker container, one Claude Code prompt.
 - **[Architecture](./architecture.md)** — the four-artifact design (plugin → metrics → agent → task-store), supporting surfaces, and workspace layout.
 - **[Testing](./testing.md)** — the five-layer test model (unit / integration / smoke / e2e / content), run commands, speed budgets, and the isolation contract.
 - **[Metrics dashboard](./metrics.md)** — the provider-agnostic metrics service (fixtures / task-store): JSON endpoints, dashboard, auth, and environment.
 - **[Shipwright agent](./agent.md)** — the autonomous runner: runtime + admin APIs, data model, and environment.
-- **[Deploying to Kubernetes](./deploy-kubernetes.md)** — the Helm chart's auth modes, with companion docs for the [networking model](./deploy-kubernetes-networking.md) and [agent provisioning model](./deploy-kubernetes-provisioning.md); see [Cloud provider guides](./deploy-kubernetes-providers.md) for the Minikube, GKE (Gateway API + cert-manager), EKS (ALB), Traefik, and cloud-native walkthroughs, and [Optional add-ons](./deploy-kubernetes-addons.md) for agent voice (STT/TTS), Web Push notifications, bring-your-own-PostgreSQL, and the bundled ingress-controller/cert-manager subcharts.
+- **[Deploying to Kubernetes](./deploy-kubernetes.md)** — the Helm chart's auth modes, with companion docs for the [networking model](./deploy-kubernetes-networking.md) and [agent provisioning model](./deploy-kubernetes-provisioning.md); see [Cloud provider guides](./deploy-kubernetes-providers.md) for the GKE (Gateway API + cert-manager), EKS (ALB), Traefik, and cloud-native walkthroughs, and [Optional add-ons](./deploy-kubernetes-addons.md) for agent voice (STT/TTS), Web Push notifications, bring-your-own-PostgreSQL, and the bundled ingress-controller/cert-manager subcharts.
 - **[Anthropic usage by agent (IT runbook)](./platform/anthropic-usage-by-agent.md)** — split the Anthropic usage report by per-agent service account (perAgent identity mode) and map each `svac_…` ID to its agent name and owner.
 - **[Self-serve provisioning](./platform/self-serve.md)** — Accounts, open signup setting and tenant pod restrictions, Google sign-in and invites, quota and trials, roles, tenant isolation model and known limits.
 - **[Multi-org GitHub App](./platform/github-multi-org.md)** — one App installed on several orgs: discovery, per-owner token routing, setup, status card, troubleshooting.
 - **[Enterprise GitHub apps](./platform/github-enterprise-apps.md)** — optional installer and lookup Apps: permissions, setup, isolation exception, key storage, admin settings page.
 - **[Test system](./test-readiness/test-system.md)** — the full authoritative test blueprint (source for [Testing](./testing.md)).
 - **[Platform manifest](./platform-manifest.md)** — pointer: the platform lives in app-vitals/agent and the copy-paste-readiness gate moved with it; how Shipwright consumes it.
-- **[Local cross-repo development](./local-platform-development.md)** — link a local app-vitals/agent checkout into Shipwright (`bun link`) for `task dev`, minikube, hitl and seed-dev-agent
+- **[Local cross-repo development](./local-platform-development.md)** — link a local app-vitals/agent checkout into Shipwright (`bun link`) for `task dev`, hitl and seed-dev-agent
 - **[Release gate runbook](./release-gate.md)** — the cross-repo release chain a RELEASE GATE task waits on, `scripts/check-platform-pin.sh` behavior and stages, watch list and failure playbook.
 - **[Review risk rating](./review-risk-rating.md)** — how `/shipwright:review` scores a PR Low/Medium/High: factor categories, the points-to-level threshold table, the raise-only subagent merge rule, APPROVE-only posting, and the exclusion of author-based signals.
 - **[Finding suppressions](./suppressions.md)** — `.shipwright/suppressions.yml`: match keys, `false_positive` vs `accepted_risk` expiry, which scan/fix skills honor it, and the hitl proposal flow.
