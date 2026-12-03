@@ -132,9 +132,18 @@ interface SkipStreakResult {
 }
 
 /**
+ * The single skip reason for "a dispatch or claim ended with no progress":
+ * recorded by StaleClaimReaper on a reap and by the agent's dev-task
+ * no-progress path (agent/src/coding/loop-orchestrator.ts keeps a
+ * parity-tested copy). Sharing it lets alternating reaps and no-progress
+ * dispatches build one streak and auto-block at SKIP_BLOCK_THRESHOLD.
+ */
+export const NO_PROGRESS_SKIP_REASON = "dispatch:no-progress";
+
+/**
  * SRB-1.1: pure, reason-aware skip-streak computation shared by
  * TaskService.recordSkip() and StaleClaimReaper.reap() (with reason
- * "stale_claim_timeout") so both apply identical semantics rather than
+ * NO_PROGRESS_SKIP_REASON) so both apply identical semantics rather than
  * duplicating the increment/reset/threshold logic.
  *
  * When `reason` matches `current.lastSkipReason`, the streak continues:

@@ -410,7 +410,7 @@ describe("StaleClaimReaper", () => {
     // status/claimedBy/claimedAt/startedAt changed from the claim-reset, and
     // skipCount/lastSkippedAt/lastSkipReason changed from the SRB-1.1
     // skip-tracking follow-up update (this task started with skipCount:0,
-    // lastSkipReason:null, so the reap's stale_claim_timeout reason starts a
+    // lastSkipReason:null, so the reap's dispatch:no-progress reason starts a
     // new streak at 1); heartbeatAt is excluded from the audit trail
     // (matches computeTaskTransitionDiff's TASK_AUDITED_FIELDS allowlist),
     // so exactly 7 rows are expected.
@@ -448,7 +448,7 @@ describe("StaleClaimReaper", () => {
     expect(byField.skipCount.newValue).toBe("1");
 
     expect(byField.lastSkipReason.oldValue).toBeNull();
-    expect(byField.lastSkipReason.newValue).toBe("stale_claim_timeout");
+    expect(byField.lastSkipReason.newValue).toBe("dispatch:no-progress");
 
     expect(byField.heartbeatAt).toBeUndefined();
 
@@ -710,7 +710,7 @@ describe("StaleClaimReaper", () => {
 
   // ─── SRB-1.1: reap() feeds the reason-aware skip-streak counter ───────────
 
-  test("reap() of a never-skipped task starts a stale_claim_timeout streak at skipCount=1 via a literal write (reset branch)", async () => {
+  test("reap() of a never-skipped task starts a dispatch:no-progress streak at skipCount=1 via a literal write (reset branch)", async () => {
     const prisma = makePrismaDouble(0, [fakeStaleTask({ id: "task-1" })]);
     const reaper = new StaleClaimReaper(prisma as never, clock);
 
@@ -720,16 +720,16 @@ describe("StaleClaimReaper", () => {
     // New streak → plain assignment, so the literal 1 is correct here.
     expect(prisma._taskUpdateCalls[0]?.data.skipCount).toBe(1);
     expect(prisma._taskUpdateCalls[0]?.data.lastSkipReason).toBe(
-      "stale_claim_timeout",
+      "dispatch:no-progress",
     );
   });
 
-  test("reap() of a task already mid-stale_claim_timeout-streak increments skipCount via the atomic { increment: 1 } (no lost-update race)", async () => {
+  test("reap() of a task already mid-no-progress-streak increments skipCount via the atomic { increment: 1 } (no lost-update race)", async () => {
     const prisma = makePrismaDouble(0, [
       fakeStaleTask({
         id: "task-1",
         skipCount: 1,
-        lastSkipReason: "stale_claim_timeout",
+        lastSkipReason: "dispatch:no-progress",
       }),
     ]);
     const reaper = new StaleClaimReaper(prisma as never, clock);
@@ -744,7 +744,7 @@ describe("StaleClaimReaper", () => {
       increment: 1,
     });
     expect(prisma._taskUpdateCalls[0]?.data.lastSkipReason).toBe(
-      "stale_claim_timeout",
+      "dispatch:no-progress",
     );
     expect(prisma._taskUpdateCalls[0]?.data.status).toBeUndefined();
   });
@@ -763,16 +763,16 @@ describe("StaleClaimReaper", () => {
 
     expect(prisma._taskUpdateCalls[0]?.data.skipCount).toBe(1);
     expect(prisma._taskUpdateCalls[0]?.data.lastSkipReason).toBe(
-      "stale_claim_timeout",
+      "dispatch:no-progress",
     );
   });
 
-  test("a THIRD consecutive reap with the same stale_claim_timeout streak auto-blocks: status:'blocked', hitl:true, blockedReason names the count+reason", async () => {
+  test("a THIRD consecutive reap with the same dispatch:no-progress streak auto-blocks: status:'blocked', hitl:true, blockedReason names the count+reason", async () => {
     const prisma = makePrismaDouble(0, [
       fakeStaleTask({
         id: "task-1",
         skipCount: 2,
-        lastSkipReason: "stale_claim_timeout",
+        lastSkipReason: "dispatch:no-progress",
       }),
     ]);
     const reaper = new StaleClaimReaper(prisma as never, clock);
@@ -786,7 +786,7 @@ describe("StaleClaimReaper", () => {
     expect(data?.status).toBe("blocked");
     expect(data?.hitl).toBe(true);
     expect(data?.blockedReason).toContain("3");
-    expect(data?.blockedReason).toContain("stale_claim_timeout");
+    expect(data?.blockedReason).toContain("dispatch:no-progress");
   });
 
   test("reap() sets lastSkippedAt to the reap's own clock timestamp", async () => {
@@ -805,7 +805,7 @@ describe("StaleClaimReaper", () => {
       fakeStaleTask({
         id: "task-a",
         skipCount: 2,
-        lastSkipReason: "stale_claim_timeout",
+        lastSkipReason: "dispatch:no-progress",
       }),
       fakeStaleTask({ id: "task-b", skipCount: 0, lastSkipReason: null }),
     ]);
@@ -816,7 +816,7 @@ describe("StaleClaimReaper", () => {
     const byId = Object.fromEntries(
       prisma._taskUpdateCalls.map((c) => [c.id, c.data]),
     );
-    // task-a's 3rd consecutive stale_claim_timeout reap crosses the threshold
+    // task-a's 3rd consecutive dispatch:no-progress reap crosses the threshold
     // — continue branch, so the column write is the atomic increment.
     expect(byId["task-a"]?.skipCount).toEqual({ increment: 1 });
     expect(byId["task-a"]?.status).toBe("blocked");

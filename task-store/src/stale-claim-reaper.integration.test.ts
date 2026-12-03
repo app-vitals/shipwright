@@ -14,6 +14,7 @@ import { FixedClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { StaleClaimReaper } from "./stale-claim-reaper.ts";
+import { NO_PROGRESS_SKIP_REASON, TaskService } from "./task-service.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 
@@ -87,10 +88,10 @@ describeOrSkip("StaleClaimReaper Task reaping (integration)", () => {
     expect(row?.heartbeatAt).toBeNull();
     expect(row?.startedAt).toBeNull();
     // SRB-1.1: the reap also feeds the reason-aware skip-streak counter with
-    // the fixed reason "stale_claim_timeout" — this task's first-ever skip
+    // the fixed reason "dispatch:no-progress" — this task's first-ever skip
     // starts a new streak at 1, well under SKIP_BLOCK_THRESHOLD.
     expect(row?.skipCount).toBe(1);
-    expect(row?.lastSkipReason).toBe("stale_claim_timeout");
+    expect(row?.lastSkipReason).toBe("dispatch:no-progress");
     expect(row?.lastSkippedAt).toBe(NOW.toISOString());
 
     // The fresh control is untouched.
@@ -109,7 +110,7 @@ describeOrSkip("StaleClaimReaper Task reaping (integration)", () => {
     // from the claim-reset, and skipCount/lastSkippedAt/lastSkipReason are
     // audited fields that changed from the SRB-1.1 skip-tracking follow-up
     // (this task had never been skipped before, so its first
-    // stale_claim_timeout reap starts a new streak); heartbeatAt is excluded
+    // dispatch:no-progress reap starts a new streak); heartbeatAt is excluded
     // from the audit trail (matches computeTaskTransitionDiff's
     // TASK_AUDITED_FIELDS allowlist and every other TaskEvent-writing call
     // site in this codebase — see claim()'s TCS-1.1 integration test for the
@@ -147,7 +148,7 @@ describeOrSkip("StaleClaimReaper Task reaping (integration)", () => {
     expect(byField.skipCount.newValue).toBe("1");
 
     expect(byField.lastSkipReason.oldValue).toBeNull();
-    expect(byField.lastSkipReason.newValue).toBe("stale_claim_timeout");
+    expect(byField.lastSkipReason.newValue).toBe("dispatch:no-progress");
 
     // No heartbeatAt row, even though heartbeatAt was nulled on the Task row.
     expect(byField.heartbeatAt).toBeUndefined();
@@ -196,12 +197,12 @@ describeOrSkip("StaleClaimReaper Task reaping (integration)", () => {
 
     const reaper = new StaleClaimReaper(prisma, FixedClock(NOW));
 
-    // First reap: starts the stale_claim_timeout streak at 1, back to pending.
+    // First reap: starts the dispatch:no-progress streak at 1, back to pending.
     expect(await reaper.reap()).toBe(1);
     let row = await prisma.task.findUnique({ where: { id: task.id } });
     expect(row?.status).toBe("pending");
     expect(row?.skipCount).toBe(1);
-    expect(row?.lastSkipReason).toBe("stale_claim_timeout");
+    expect(row?.lastSkipReason).toBe("dispatch:no-progress");
 
     // Simulate a second claim that also times out (a real agent re-claims
     // the pending task, then never heartbeats): flip back to in_progress
@@ -220,7 +221,7 @@ describeOrSkip("StaleClaimReaper Task reaping (integration)", () => {
     row = await prisma.task.findUnique({ where: { id: task.id } });
     expect(row?.status).toBe("pending");
     expect(row?.skipCount).toBe(2);
-    expect(row?.lastSkipReason).toBe("stale_claim_timeout");
+    expect(row?.lastSkipReason).toBe("dispatch:no-progress");
 
     // Third consecutive stale claim, same reason — crosses the threshold.
     await prisma.task.update({
@@ -239,7 +240,47 @@ describeOrSkip("StaleClaimReaper Task reaping (integration)", () => {
     expect(row?.status).toBe("blocked");
     expect(row?.hitl).toBe(true);
     expect(row?.blockedReason).toContain("3");
-    expect(row?.blockedReason).toContain("stale_claim_timeout");
+    expect(row?.blockedReason).toContain("dispatch:no-progress");
+  });
+
+  it("alternating reaps and no-progress dispatch skips share one streak and auto-block at 3", async () => {
+    const task = await prisma.task.create({
+      data: {
+        title: "alternating-no-progress-task",
+        status: "in_progress",
+        claimedBy: "agent-stale",
+        claimedAt: STALE,
+        heartbeatAt: STALE,
+        startedAt: STALE,
+      },
+    });
+    const reaper = new StaleClaimReaper(prisma, FixedClock(NOW));
+    const service = new TaskService(prisma);
+
+    // 1: reap
+    expect(await reaper.reap()).toBe(1);
+    // 2: a no-progress dispatch (what the loop records) continues the streak
+    await service.recordSkip(task.id, NO_PROGRESS_SKIP_REASON);
+    let row = await prisma.task.findUnique({ where: { id: task.id } });
+    expect(row?.skipCount).toBe(2);
+    expect(row?.status).toBe("pending");
+
+    // 3: another reap crosses the threshold
+    await prisma.task.update({
+      where: { id: task.id },
+      data: {
+        status: "in_progress",
+        claimedBy: "agent-stale-2",
+        claimedAt: STALE,
+        heartbeatAt: STALE,
+        startedAt: STALE,
+      },
+    });
+    expect(await reaper.reap()).toBe(1);
+    row = await prisma.task.findUnique({ where: { id: task.id } });
+    expect(row?.skipCount).toBe(3);
+    expect(row?.status).toBe("blocked");
+    expect(row?.blockedReason).toContain(NO_PROGRESS_SKIP_REASON);
   });
 });
 

@@ -21,7 +21,7 @@
 import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import type { Prisma, PrismaClient, Task } from "./index.ts";
-import { computeSkipStreak } from "./task-service.ts";
+import { computeSkipStreak, NO_PROGRESS_SKIP_REASON } from "./task-service.ts";
 import { writeTaskEvents } from "./task-transition-diff.ts";
 
 /**
@@ -36,18 +36,6 @@ interface ReapedTaskRow {
   heartbeatAt: Task["heartbeatAt"];
   startedAt: Task["startedAt"];
 }
-
-/**
- * SRB-1.1: the fixed skip reason a stale-claim reap feeds into the shared
- * reason-aware skip-streak counter (computeSkipStreak(), also used by
- * TaskService.recordSkip()) — a timed-out claim is a distinct failure mode
- * from a dispatch's own [skip-reason:...] marker, so it gets its own,
- * never-overlapping reason string. Three consecutive reaps of the same task
- * (no intervening real progress or differently-reasoned skip) now auto-block
- * it, exactly like three consecutive recordSkip() calls with a matching
- * reason.
- */
-const STALE_CLAIM_REAP_REASON = "stale_claim_timeout";
 
 export class StaleClaimReaper {
   /** The resolved claim TTL (ms), read once at construction. Exposed so
@@ -79,7 +67,7 @@ export class StaleClaimReaper {
    * `UPDATE ... RETURNING` the same rows (captures the claim-reset "after"),
    * then — per reaped row — feed the same reason-aware skip-streak counter
    * recordSkip() uses (SRB-1.1) via the shared `computeSkipStreak()` helper
-   * with the fixed reason `STALE_CLAIM_REAP_REASON`, applying its result
+   * with the fixed reason `NO_PROGRESS_SKIP_REASON`, applying its result
    * (skipCount/lastSkippedAt/lastSkipReason, and status/hitl/blockedReason
    * when it crosses the threshold) with a small per-row `tx.task.update()`.
    * A task reaped three times in a row (no intervening real progress or
@@ -142,7 +130,7 @@ export class StaleClaimReaper {
           : ({ ...returned } as Task);
 
         // SRB-1.1: feed the same reason-aware skip-streak counter
-        // recordSkip() uses, with the fixed reason STALE_CLAIM_REAP_REASON.
+        // recordSkip() uses, with the fixed reason NO_PROGRESS_SKIP_REASON.
         // A small follow-up update (not folded into the bulk RETURNING
         // UPDATE above) since each row's next skipCount/lastSkipReason/
         // status depends on that row's own prior streak state — reap
@@ -158,7 +146,7 @@ export class StaleClaimReaper {
             skipCount: before?.skipCount ?? 0,
             lastSkipReason: before?.lastSkipReason ?? null,
           },
-          STALE_CLAIM_REAP_REASON,
+          NO_PROGRESS_SKIP_REASON,
         );
         const skipData: Prisma.TaskUpdateInput = {
           skipCount: streak.skipCountUpdate,
