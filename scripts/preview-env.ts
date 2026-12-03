@@ -427,7 +427,18 @@ export function readMetricsBasePath(valuesYaml: string): string {
   const values = Bun.YAML.parse(valuesYaml) as {
     metrics?: { provider?: { basePath?: string } };
   };
-  return (values.metrics?.provider?.basePath ?? "").replace(/\/+$/, "");
+  const basePath = (values.metrics?.provider?.basePath ?? "").replace(
+    /\/+$/,
+    "",
+  );
+  // The value comes from the PR's values profile and lands in the preview env
+  // file, so only plain URL path segments are allowed.
+  if (!/^(\/[A-Za-z0-9._~-]+)*$/.test(basePath)) {
+    throw new Error(
+      `metrics.provider.basePath must be URL path segments (e.g. /dashboard); got ${JSON.stringify(basePath)}`,
+    );
+  }
+  return basePath;
 }
 
 /** Environment the deployed-target canary suite reads. */
