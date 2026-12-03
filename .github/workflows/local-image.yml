@@ -1,0 +1,131 @@
+name: Local Image
+
+# Builds and publishes the all-in-one local trial image (local/Dockerfile):
+# PostgreSQL, admin, metrics, task-store, chat and the agent runtime in one
+# container, so a newcomer can try Shipwright with nothing but Docker. See
+# docs/local-image.md.
+#
+# MANUAL ONLY. This is deliberately not part of the release pipeline: nothing
+# triggers it except a person pressing "Run workflow".
+#
+# There is no version input. The image is versioned with the published Helm
+# chart: the run resolves the newest chart version from the chart repository,
+# builds the services from the chart-<version> tag and uses the agent and chat
+# images that chart pins, then pushes shipwright-local:<version> and :latest.
+# A run for a version that is already published builds and pushes nothing.
+#
+# The Dockerfile, entrypoint and smoke test come from the ref the workflow is
+# run on; only the service source comes from the chart tag.
+#
+# Tests: local-image.content.test.ts (repo root) and
+# scripts/local-image-resolve.unit.test.ts.
+on:
+  workflow_dispatch: {}
+
+# Least privilege at the workflow level; the job widens to packages:write.
+permissions:
+  contents: read
+
+# One publish at a time, and never cancel one that is mid-push.
+concurrency:
+  group: local-image
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/app-vitals/shipwright-local
+  # Directory, inside the build context, the chart tag's source is exported to.
+  SOURCE_DIR: .local-image-src
+
+jobs:
+  publish:
+    name: build, smoke-test and publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      packages: write # docker/login-action push to GHCR
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.5"
+
+      - name: Resolve the current chart version and its pinned images
+        id: resolve
+        run: |
+          set -euo pipefail
+          bun scripts/local-image-resolve.ts | tee -a "$GITHUB_OUTPUT"
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Check whether this version is already published
+        id: exists
+        env:
+          VERSION: ${{ steps.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          if docker manifest inspect "$IMAGE:$VERSION" >/dev/null 2>&1; then
+            echo "published=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::$IMAGE:$VERSION is already published; nothing to do."
+          else
+            echo "published=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Export the chart tag's source
+        if: steps.exists.outputs.published != 'true'
+        env:
+          CHART_TAG: ${{ steps.resolve.outputs.chart_tag }}
+        run: |
+          set -euo pipefail
+          git fetch --no-tags --depth=1 origin "refs/tags/$CHART_TAG:refs/tags/$CHART_TAG"
+          mkdir -p "$SOURCE_DIR"
+          git archive "$CHART_TAG" | tar -x -C "$SOURCE_DIR"
+
+      - name: Free runner disk space
+        if: steps.exists.outputs.published != 'true'
+        run: |
+          # The agent base image plus the flattened copy need more room than a
+          # stock runner has free.
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/lib/android /opt/hostedtoolcache/CodeQL
+          docker image prune -af >/dev/null
+          df -h /
+
+      - name: Build
+        if: steps.exists.outputs.published != 'true'
+        env:
+          VERSION: ${{ steps.resolve.outputs.version }}
+          AGENT_IMAGE: ${{ steps.resolve.outputs.agent_image }}
+          CHAT_IMAGE: ${{ steps.resolve.outputs.chat_image }}
+        run: |
+          set -euo pipefail
+          docker build --platform linux/amd64 -f local/Dockerfile \
+            --build-arg SOURCE_DIR="$SOURCE_DIR" \
+            --build-arg LOCAL_IMAGE_VERSION="$VERSION" \
+            --build-arg AGENT_IMAGE="$AGENT_IMAGE" \
+            --build-arg CHAT_IMAGE="$CHAT_IMAGE" \
+            -t "$IMAGE:$VERSION" .
+
+      - name: Smoke test
+        if: steps.exists.outputs.published != 'true'
+        env:
+          VERSION: ${{ steps.resolve.outputs.version }}
+        run: ./local/smoke.sh "$IMAGE:$VERSION"
+
+      - name: Push
+        if: steps.exists.outputs.published != 'true'
+        env:
+          VERSION: ${{ steps.resolve.outputs.version }}
+        run: |
+          set -euo pipefail
+          docker push "$IMAGE:$VERSION"
+          docker tag "$IMAGE:$VERSION" "$IMAGE:latest"
+          docker push "$IMAGE:latest"
+          echo "Published \`$IMAGE:$VERSION\` (also \`:latest\`)." >> "$GITHUB_STEP_SUMMARY"
