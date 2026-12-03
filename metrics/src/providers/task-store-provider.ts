@@ -56,6 +56,15 @@ import type {
   SystemCronMetrics,
   SystemCronMetricsRow,
 } from "../metrics-provider.ts";
+import {
+  ACCOUNT_SCOPE,
+  deriveSubset,
+  isSupersetRead,
+  type ReadFilter,
+  readKey,
+  type WindowedRead,
+  windowedReadKey,
+} from "./task-store-reads.ts";
 
 const DASHBOARD_TZ = "America/Los_Angeles";
 
@@ -223,8 +232,8 @@ export class TaskStoreProvider implements MetricsProvider {
    * @param repo - optional `org/repo` scope. When set (public mode), every
    *   task/PR read is filtered to this repo. When omitted, all repos are
    *   included (the authenticated default).
-   * @param cacheTtlMs - TTL (ms) for the coalescing cache backing tasks()/
-   *   prs() reads. Defaults to 60000ms (the server passes
+   * @param cacheTtlMs - TTL (ms) for the coalescing cache backing every
+   *   task-store read. Defaults to 60000ms (the server passes
    *   SHIPWRIGHT_METRICS_CACHE_TTL_MS). 0 disables retention while concurrent
    *   reads still share one in-flight fetch.
    */
@@ -298,7 +307,10 @@ export class TaskStoreProvider implements MetricsProvider {
   async readiness(): Promise<ReadinessSummaryRecord> {
     // Fleet-wide, read with the service's own account-wide token — like
     // systemCrons(), the repo scope of a public provider is not applied.
-    return this.taskStore.getReadinessSummary();
+    return this.cache.get(
+      readKey({ kind: "readiness", scope: ACCOUNT_SCOPE }),
+      () => this.taskStore.getReadinessSummary(),
+    );
   }
 
   async systemCrons(range: QueryDateRange): Promise<SystemCronMetrics> {
@@ -307,24 +319,41 @@ export class TaskStoreProvider implements MetricsProvider {
     const nowMs = now.getTime();
 
     const [defs, prs] = await Promise.all([
-      this.taskStore.listSystemCrons(),
-      this.taskStore.listPrsUpdatedSince(win.from),
+      this.cache.get(
+        readKey({ kind: "systemCrons", scope: ACCOUNT_SCOPE }),
+        () => this.taskStore.listSystemCrons(),
+      ),
+      this.prsUpdatedSince(win.from),
     ]);
     const prByKey = new Map<string, PrRecord>();
     for (const p of prs) prByKey.set(`${p.repo}#${p.prNumber}`, p);
     const prFor = (t: TaskRecord) =>
       t.repo && t.pr != null ? prByKey.get(`${t.repo}#${t.pr}`) : undefined;
 
-    const perCron = await Promise.all(
-      defs.map(async (def) => ({
-        def,
-        tasks: await this.taskStore.listCronTasks({
-          originRef: def.id,
-          createdFrom: win.from,
-          createdTo: win.to,
-        }),
-      })),
+    // One cache entry for the whole fan-out (one listCronTasks per cron), so
+    // a fleet with many crons doesn't crowd the window reads out of the
+    // bounded cache.
+    const originRefs = defs.map((d) => d.id);
+    const cronTasks = await this.cache.get(
+      readKey({
+        kind: "cronTasks",
+        originRefs,
+        createdFrom: win.from,
+        createdTo: win.to,
+        scope: ACCOUNT_SCOPE,
+      }),
+      () =>
+        Promise.all(
+          originRefs.map((originRef) =>
+            this.taskStore.listCronTasks({
+              originRef,
+              createdFrom: win.from,
+              createdTo: win.to,
+            }),
+          ),
+        ),
     );
+    const perCron = defs.map((def, i) => ({ def, tasks: cronTasks[i] }));
 
     const repos = new Set<string>();
     const crons: SystemCronMetricsRow[] = perCron.map(({ def, tasks }) => {
@@ -399,30 +428,86 @@ export class TaskStoreProvider implements MetricsProvider {
     };
   }
 
-  // ─ Task reads ─
+  // ─ Task-store reads ─
   //
-  // Routed through a single-flight + short-TTL CoalescingCache: nearly every
-  // MetricQuery kind calls tasks(win) and/or prs(win) independently, so one
-  // dashboard load fans out many concurrent identical reads against the same
-  // window. Each key embeds `win` and `repo` (so different windows/provider
-  // scopes never collide — a fresh CoalescingCache instance per
-  // TaskStoreProvider also guards against any cross-instance bleed) plus a
-  // "tasks"/"prs" discriminant, since a bare `JSON.stringify({ win, repo })`
-  // would otherwise produce the identical key for both reads and let a
-  // pending listPrs() call be satisfied with a cached listTasks() result (or
-  // vice versa).
+  // Every task-store read goes through a single-flight, TTL-bounded
+  // CoalescingCache: nearly every MetricQuery kind calls tasks(win) and/or
+  // prs(win) independently, so one dashboard load would otherwise fan out many
+  // identical reads against the same window. Keys come from
+  // task-store-reads.ts and name the query shape, window and repo scope, so
+  // different windows, filters or scopes (the public provider's repo, or the
+  // account-wide reads) never share an entry; each provider instance also owns
+  // its own cache. A narrower windowed read (e.g. merged PRs only) is derived
+  // from the same window's unfiltered read once isSupersetRead() confirms
+  // that read's server filter covers it.
 
-  private tasks(win: { from: string; to: string }): Promise<TaskRecord[]> {
-    const key = JSON.stringify({ kind: "tasks", win, repo: this.repo });
-    return this.cache.get(key, () =>
-      this.taskStore.listTasks({ ...win, repo: this.repo }),
+  private windowedRead(
+    resource: WindowedRead["resource"],
+    win: { from: string; to: string },
+    filter: ReadFilter = {},
+  ): WindowedRead {
+    return {
+      resource,
+      window: { from: win.from, to: win.to },
+      repo: this.repo ?? null,
+      filter,
+    };
+  }
+
+  /** Fetches `read` from the task store, sharing any cached/in-flight copy. */
+  private fetchWindowed(
+    read: WindowedRead,
+  ): Promise<TaskRecord[] | PrRecord[]> {
+    const params = {
+      ...read.window,
+      ...read.filter,
+      repo: read.repo ?? undefined,
+    };
+    return this.cache.get<TaskRecord[] | PrRecord[]>(
+      windowedReadKey(read),
+      () =>
+        read.resource === "tasks"
+          ? this.taskStore.listTasks(params)
+          : this.taskStore.listPrs(params),
     );
   }
 
-  private prs(win: { from: string; to: string }): Promise<PrRecord[]> {
-    const key = JSON.stringify({ kind: "prs", win, repo: this.repo });
-    return this.cache.get(key, () =>
-      this.taskStore.listPrs({ ...win, repo: this.repo }),
+  /**
+   * Answers `read` from its window's unfiltered read when that read is a
+   * proven superset; otherwise issues `read` under its own key.
+   */
+  private async readWindowed<T extends TaskRecord | PrRecord>(
+    read: WindowedRead,
+  ): Promise<T[]> {
+    const base = { ...read, filter: {} };
+    if (
+      windowedReadKey(base) !== windowedReadKey(read) &&
+      isSupersetRead(base, read)
+    ) {
+      return deriveSubset((await this.fetchWindowed(base)) as T[], read);
+    }
+    return (await this.fetchWindowed(read)) as T[];
+  }
+
+  private tasks(win: { from: string; to: string }): Promise<TaskRecord[]> {
+    return this.readWindowed<TaskRecord>(this.windowedRead("tasks", win));
+  }
+
+  private prs(
+    win: { from: string; to: string },
+    filter: ReadFilter = {},
+  ): Promise<PrRecord[]> {
+    return this.readWindowed<PrRecord>(this.windowedRead("prs", win, filter));
+  }
+
+  /**
+   * Raw GET /prs?updatedSince= read (no repo scope, no client windowing),
+   * shared by systemCrons() and the summary's zero-PR diagnostic.
+   */
+  private prsUpdatedSince(since: string): Promise<PrRecord[]> {
+    return this.cache.get(
+      readKey({ kind: "prsUpdatedSince", since, scope: ACCOUNT_SCOPE }),
+      () => this.taskStore.listPrsUpdatedSince(since),
     );
   }
 
@@ -547,8 +632,7 @@ export class TaskStoreProvider implements MetricsProvider {
   ): Promise<void> {
     let prsPreWindow: number | null = null;
     try {
-      prsPreWindow = (await this.taskStore.listPrsUpdatedSince(win.from))
-        .length;
+      prsPreWindow = (await this.prsUpdatedSince(win.from)).length;
     } catch {
       // diagnostic only
     }
@@ -855,25 +939,43 @@ export class TaskStoreProvider implements MetricsProvider {
   }): Promise<MetricTable> {
     const nowMs = this.clock.now().getTime();
     const toMs = new Date(win.to).getTime();
+    const scope = this.repo ?? null;
     const [latest, rawHistory] = await Promise.all([
-      this.taskStore.listLatestCoverage({ repo: this.repo }),
-      this.taskStore.listCoverageHistory({ repo: this.repo, since: win.from }),
+      this.cache.get(readKey({ kind: "coverageLatest", scope }), () =>
+        this.taskStore.listLatestCoverage({ repo: this.repo }),
+      ),
+      this.cache.get(
+        readKey({ kind: "coverageHistory", since: win.from, scope }),
+        () =>
+          this.taskStore.listCoverageHistory({
+            repo: this.repo,
+            since: win.from,
+          }),
+      ),
     ]);
     // The client only supports a lower bound; enforce the upper bound here.
     const history = rawHistory.filter(
       (h) => new Date(h.measuredAt).getTime() <= toMs,
     );
 
+    const snaps = [...latest].sort((a, b) => a.repo.localeCompare(b.repo));
+    // Two newest are enough to find the snapshot before `snap` (history is
+    // newest first and may include `snap` itself). One cache entry covers the
+    // per-repo fan-out so it can't crowd the window reads out of the cache.
+    const repos = snaps.map((s) => s.repo);
+    const recentByRepo = await this.cache.get(
+      readKey({ kind: "coverageRecent", repos, limit: 2, scope }),
+      () =>
+        Promise.all(
+          repos.map((repo) =>
+            this.taskStore.listCoverageHistory({ repo, limit: 2 }),
+          ),
+        ),
+    );
+
     const rows: unknown[][] = [];
-    for (const snap of [...latest].sort((a, b) =>
-      a.repo.localeCompare(b.repo),
-    )) {
-      // Two newest are enough to find the snapshot before `snap` (history is
-      // newest first and may include `snap` itself).
-      const recent = await this.taskStore.listCoverageHistory({
-        repo: snap.repo,
-        limit: 2,
-      });
+    for (const [i, snap] of snaps.entries()) {
+      const recent = recentByRepo[i];
       const previous = recent.find((s) => s.commitSha !== snap.commitSha);
       const delta = previous
         ? Math.round((snap.linesPct - previous.linesPct) * 100) / 100
@@ -931,8 +1033,9 @@ export class TaskStoreProvider implements MetricsProvider {
 
   /**
    * Merged PRs grouped by repo × origin × time bucket (POM-2.1), plus
-   * commits-per-PR sums for the same grouping (CPP-1.3). Calls listPrs with
-   * state:"merged" (server-side filter — excludes open/closed) and buckets
+   * commits-per-PR sums for the same grouping (CPP-1.3). Reads the window's PRs
+   * narrowed to state:"merged" (derived from the cached unfiltered window
+   * read — the same rows the server-side state filter returns) and buckets
    * each row's mergedAt into a day or week period. A null/unrecognized origin
    * normalizes to "unknown"; a row missing both repo and mergedAt is skipped
    * (shouldn't happen for a real merged-state row, but keeps the grouping
@@ -955,11 +1058,7 @@ export class TaskStoreProvider implements MetricsProvider {
     win: { from: string; to: string },
     groupBy: "day" | "week",
   ): Promise<MetricTable> {
-    const prs = await this.taskStore.listPrs({
-      ...win,
-      state: "merged",
-      repo: this.repo,
-    });
+    const prs = await this.prs(win, { state: "merged" });
 
     const bucket = groupBy === "week" ? weekBucket : dayBucket;
 
@@ -1309,10 +1408,9 @@ export class TaskStoreProvider implements MetricsProvider {
     if (windows.size === 0) return table(columns, []);
 
     const all = [...windows.values()];
-    const prs = await this.taskStore.listPrs({
+    const prs = await this.prs({
       from: all.reduce((m, w) => (w.from < m ? w.from : m), all[0].from),
       to: all.reduce((m, w) => (w.to > m ? w.to : m), all[0].to),
-      repo: this.repo,
     });
 
     const avg = (xs: number[]) =>

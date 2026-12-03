@@ -2,6 +2,9 @@
  * metrics/src/providers/task-store-recorded.ts
  * Recorded test doubles for the TaskStoreProvider's two upstream clients.
  *
+ * CallCountingTaskStoreClient decorates any task-store client with a per-call
+ * log so tests can assert how many upstream reads a provider issued.
+ *
  * RecordedTaskStoreClient + RecordedAdminMetricsClient replay cassette data
  * deterministically (mirrors createFixturePostHogClient). They make no network
  * calls. The task-store double applies the same from/to window filtering a real
@@ -140,6 +143,80 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
       )
       .sort((a, b) => b.measuredAt.localeCompare(a.measuredAt));
     return params.limit === undefined ? rows : rows.slice(0, params.limit);
+  }
+}
+
+// ─── Call-counting decorator ─────────────────────────────────────────────────
+
+type TaskStoreMethod = {
+  [K in keyof TaskStoreClient]: TaskStoreClient[K] extends (
+    ...args: never[]
+  ) => unknown
+    ? K
+    : never;
+}[keyof TaskStoreClient];
+
+/**
+ * Decorates any TaskStoreClient (typically a RecordedTaskStoreClient) and
+ * records every upstream read — method name plus params — so tests can assert
+ * how many requests a provider actually issued, with no global mocking.
+ */
+export class CallCountingTaskStoreClient implements TaskStoreClient {
+  readonly calls: Array<{ method: TaskStoreMethod; params: unknown }> = [];
+
+  constructor(private readonly inner: TaskStoreClient) {}
+
+  /** Number of calls made to `method` so far. */
+  count(method: TaskStoreMethod): number {
+    return this.calls.filter((c) => c.method === method).length;
+  }
+
+  private record(method: TaskStoreMethod, params: unknown): void {
+    this.calls.push({ method, params });
+  }
+
+  listTasks(params: Parameters<TaskStoreClient["listTasks"]>[0]) {
+    this.record("listTasks", params);
+    return this.inner.listTasks(params);
+  }
+
+  listPrs(params: Parameters<TaskStoreClient["listPrs"]>[0]) {
+    this.record("listPrs", params);
+    return this.inner.listPrs(params);
+  }
+
+  listSystemCrons() {
+    this.record("listSystemCrons", undefined);
+    return this.inner.listSystemCrons();
+  }
+
+  listCronTasks(query: CronTaskQuery) {
+    this.record("listCronTasks", query);
+    return this.inner.listCronTasks(query);
+  }
+
+  listPrsUpdatedSince(since: string) {
+    this.record("listPrsUpdatedSince", since);
+    return this.inner.listPrsUpdatedSince(since);
+  }
+
+  listLatestCoverage(
+    params: Parameters<TaskStoreClient["listLatestCoverage"]>[0],
+  ) {
+    this.record("listLatestCoverage", params);
+    return this.inner.listLatestCoverage(params);
+  }
+
+  listCoverageHistory(
+    params: Parameters<TaskStoreClient["listCoverageHistory"]>[0],
+  ) {
+    this.record("listCoverageHistory", params);
+    return this.inner.listCoverageHistory(params);
+  }
+
+  getReadinessSummary() {
+    this.record("getReadinessSummary", undefined);
+    return this.inner.getReadinessSummary();
   }
 }
 
