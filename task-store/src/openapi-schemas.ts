@@ -48,7 +48,7 @@ const nextCursorField = z.string().nullable().openapi({
 });
 const ORIGIN_KIND_DESCRIPTION = `Typed origin of the task: one of ${ORIGIN_KINDS.join(", ")}. Writes and the \`?originKind=\` filter share this one list; any other value is 400.`;
 const DEPENDENCIES_DESCRIPTION =
-  "Dependency task ids. An entry is `ID` (satisfied by any closed status) or `ID@released` / `ID@deployed` (satisfied only at exactly that status, or done/cancelled; no ordering between deployed and released). Any other `@` suffix (e.g. `ID@merged`, `ID@`) is rejected with 400 on create, PATCH, bulk and session plan POST, and task ids may not contain `@`.";
+  "Dependency task ids. An entry is `ID` (satisfied by any closed status) or `ID@released` / `ID@deployed` (satisfied when the dependency has the matching releasedAt / deployedAt timestamp at a closed status, or is done/cancelled). Any other `@` suffix (e.g. `ID@merged`, `ID@`) is rejected with 400 on create, PATCH, bulk and session plan POST, and task ids may not contain `@`.";
 
 // ─── Common ───────────────────────────────────────────────────────────────────
 

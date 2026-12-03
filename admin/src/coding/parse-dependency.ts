@@ -27,3 +27,27 @@ export function parseDependency(entry: string): ParsedDependency {
   }
   return { id: entry, gate: null };
 }
+
+/** The minimal dependency shape a flagged edge is judged on. */
+export interface EdgeGateTask {
+  status: string;
+  releasedAt?: string | null;
+  deployedAt?: string | null;
+}
+
+const GATE_CLOSED_STATUSES = ["released", "deployed", "done", "merged"];
+
+/**
+ * Mirror of task-store's isFlaggedEdgeSatisfied(): `@released` is gated on
+ * `releasedAt`, `@deployed` on `deployedAt`, status only has to be closed.
+ * `done` / `cancelled` and a status exactly equal to the gate always satisfy.
+ */
+export function isFlaggedEdgeSatisfied(
+  gate: DependencyGate,
+  dep: EdgeGateTask,
+): boolean {
+  if (dep.status === "cancelled" || dep.status === "done") return true;
+  if (dep.status === gate) return true;
+  if (!GATE_CLOSED_STATUSES.includes(dep.status)) return false;
+  return Boolean(gate === "released" ? dep.releasedAt : dep.deployedAt);
+}

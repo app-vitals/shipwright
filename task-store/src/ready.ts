@@ -12,8 +12,8 @@
  *     dependency-satisfied rules below
  *
  * Dependency entries are parsed with parseDependency() (dependency.ts): a
- * flagged entry `ID@released|deployed` is satisfied only when the dep's status
- * is exactly the flag, or done/cancelled — rules 1-3 below do not apply to it.
+ * flagged entry `ID@released|deployed` is gated on the dep's releasedAt /
+ * deployedAt (isFlaggedEdgeSatisfied) — rules 1-3 below do not apply to it.
  *
  * Dependency-satisfied rules (unflagged entries):
  *   1. dep.status ∈ CLOSED_STATUSES (statuses.ts: merged, done, deployed,
@@ -61,6 +61,9 @@ export interface ReadyTaskLike {
   kind?: string | null;
   /** Reason recorded when status is 'blocked'. */
   blockedReason?: string | null;
+  /** Edge-gate timestamps (`@released` / `@deployed` dependencies). */
+  releasedAt?: string | null;
+  deployedAt?: string | null;
   /** ISO timestamp when claimed. */
   claimedAt?: string | null;
   /** ISO timestamp of last heartbeat (liveness check). */
@@ -122,11 +125,10 @@ export async function resolveReadyTasks<T extends ReadyTaskLike>(
         break;
       }
 
-      // Flagged edge (`ID@released|deployed`): exact status (or
-      // done/cancelled) only — bypasses the rules below, including same-branch
+      // Flagged edge (`ID@released|deployed`): timestamp-gated (see dependency.ts) — bypasses the rules below, including same-branch
       // bundling and the cross-branch pr_open merged check.
       if (gate) {
-        if (isFlaggedEdgeSatisfied(gate, dep.status)) continue;
+        if (isFlaggedEdgeSatisfied(gate, dep)) continue;
         ready = false;
         break;
       }

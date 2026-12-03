@@ -102,9 +102,13 @@ describeOrSkip("PATCH /tasks/by-pr (MPD-1.2, integration)", () => {
           where: { taskId: id },
         });
         const byField = Object.fromEntries(events.map((e) => [e.field, e]));
-        expect(Object.keys(byField).sort()).toEqual(
-          ["status", stampField].sort(),
-        );
+        // Skipping `released` stamps releasedAt alongside deployedAt.
+        const stamped =
+          status === "deployed"
+            ? ["status", stampField, "releasedAt"]
+            : ["status", stampField];
+        expect(Object.keys(byField).sort()).toEqual(stamped.sort());
+        if (status === "deployed") expect(row?.releasedAt).toBe(at);
         expect(byField.status.oldValue).toBe("merged");
         expect(byField.status.newValue).toBe(status);
         expect(byField[stampField].newValue).toBe(at);

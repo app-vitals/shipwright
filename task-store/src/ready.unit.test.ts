@@ -544,6 +544,8 @@ describe("resolveReadyTasks flagged dependency edges", () => {
       sameBranch?: boolean;
       pr?: number | null;
       merged?: boolean;
+      releasedAt?: string | null;
+      deployedAt?: string | null;
     } = {},
   ) => {
     const branch = opts.sameBranch ? "feat/x" : "feat/other";
@@ -553,6 +555,8 @@ describe("resolveReadyTasks flagged dependency edges", () => {
       status: depStatus,
       branch,
       pr: opts.pr ?? null,
+      releasedAt: opts.releasedAt ?? null,
+      deployedAt: opts.deployedAt ?? null,
     });
     const res = await resolveReadyTasks(
       [task, dep],
@@ -562,17 +566,24 @@ describe("resolveReadyTasks flagged dependency edges", () => {
     return res.some((t) => t.id === "A");
   };
 
-  it("B@released is not ready at merged/deployed/pr_open, ready at released/done/cancelled", async () => {
+  const T = "2026-01-01T00:00:00.000Z";
+
+  it("B@released is gated on releasedAt, not on the exact status", async () => {
     for (const s of ["merged", "deployed", "pr_open", "approved", "pending"])
       expect(await ready("B@released", s)).toBe(false);
-    for (const s of ["released", "done", "cancelled"])
+    for (const s of ["merged", "released", "deployed"])
+      expect(await ready("B@released", s, { releasedAt: T })).toBe(true);
+    for (const s of ["done", "cancelled"])
       expect(await ready("B@released", s)).toBe(true);
   });
 
-  it("B@deployed is not ready at merged/released/pr_open, ready at deployed/done/cancelled", async () => {
+  it("B@deployed is gated on deployedAt", async () => {
     for (const s of ["merged", "released", "pr_open"])
-      expect(await ready("B@deployed", s)).toBe(false);
-    for (const s of ["deployed", "done", "cancelled"])
+      expect(await ready("B@deployed", s, { releasedAt: T })).toBe(false);
+    expect(
+      await ready("B@deployed", "deployed", { releasedAt: T, deployedAt: T }),
+    ).toBe(true);
+    for (const s of ["done", "cancelled"])
       expect(await ready("B@deployed", s)).toBe(true);
   });
 

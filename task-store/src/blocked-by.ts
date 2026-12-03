@@ -94,11 +94,11 @@ export function computeBlockedBy(
         continue;
       }
 
-      // 0. Flagged edge (`ID@released|deployed`): exact status (or
-      // done/cancelled) only — bypasses the CLOSED_STATUSES and same-branch
+      // 0. Flagged edge (`ID@released|deployed`): timestamp-gated (see
+      // dependency.ts) — bypasses the CLOSED_STATUSES and same-branch
       // bundling rules below.
       if (gate) {
-        if (!isFlaggedEdgeSatisfied(gate, dep.status)) {
+        if (!isFlaggedEdgeSatisfied(gate, dep)) {
           blocks.push({ type: "dependency", id: depId, status: dep.status });
         }
         continue;

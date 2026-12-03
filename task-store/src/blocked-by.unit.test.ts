@@ -261,32 +261,46 @@ describe("computeBlockedBy", () => {
 describe("computeBlockedBy flagged dependency edges", () => {
   const dep = (status: string, extra: Partial<ReadyTaskLike> = {}) =>
     makeTask({ id: "B", status, ...extra });
-  const blockedFor = (entry: string, depStatus: string) =>
+  const blockedFor = (
+    entry: string,
+    depStatus: string,
+    stamps: Partial<ReadyTaskLike> = {},
+  ) =>
     computeBlockedBy(makeTask({ id: "A", dependencies: [entry] }), [
-      dep(depStatus),
+      dep(depStatus, stamps),
     ]);
+  const T = "2026-01-01T00:00:00.000Z";
 
-  it("B@released blocks at merged/deployed/pr_open and reports the bare id", () => {
-    for (const s of ["pending", "pr_open", "merged", "deployed"]) {
+  it("B@released blocks without releasedAt and reports the bare id", () => {
+    for (const s of ["pending", "pr_open", "merged"]) {
       expect(blockedFor("B@released", s)).toEqual([
         { type: "dependency", id: "B", status: s },
       ]);
     }
+    expect(blockedFor("B@released", "merged", { deployedAt: T })).toEqual([
+      { type: "dependency", id: "B", status: "merged" },
+    ]);
   });
 
-  it("B@released clears at released, done, cancelled", () => {
-    for (const s of ["released", "done", "cancelled"]) {
+  it("B@released clears on releasedAt at any closed status, and at done/cancelled", () => {
+    for (const s of ["merged", "released", "deployed"]) {
+      expect(blockedFor("B@released", s, { releasedAt: T })).toEqual([]);
+    }
+    for (const s of ["done", "cancelled"]) {
       expect(blockedFor("B@released", s)).toEqual([]);
     }
   });
 
-  it("B@deployed blocks at merged/released/pr_open and clears at deployed/done/cancelled", () => {
+  it("B@deployed gates on deployedAt: a released task with no deployedAt blocks", () => {
     for (const s of ["pr_open", "merged", "released"]) {
-      expect(blockedFor("B@deployed", s)).toEqual([
+      expect(blockedFor("B@deployed", s, { releasedAt: T })).toEqual([
         { type: "dependency", id: "B", status: s },
       ]);
     }
-    for (const s of ["deployed", "done", "cancelled"]) {
+    expect(
+      blockedFor("B@deployed", "deployed", { releasedAt: T, deployedAt: T }),
+    ).toEqual([]);
+    for (const s of ["done", "cancelled"]) {
       expect(blockedFor("B@deployed", s)).toEqual([]);
     }
   });
