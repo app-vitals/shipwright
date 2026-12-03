@@ -224,17 +224,16 @@ export class TaskStoreProvider implements MetricsProvider {
    *   task/PR read is filtered to this repo. When omitted, all repos are
    *   included (the authenticated default).
    * @param cacheTtlMs - TTL (ms) for the coalescing cache backing tasks()/
-   *   prs() reads. Defaults to 5000ms — comfortably covers one dashboard
-   *   page-load's burst of concurrent query() calls (the dashboard
-   *   auto-refreshes every 60s, so this never spans two refresh cycles) while
-   *   configurable for tests.
+   *   prs() reads. Defaults to 60000ms (the server passes
+   *   SHIPWRIGHT_METRICS_CACHE_TTL_MS). 0 disables retention while concurrent
+   *   reads still share one in-flight fetch.
    */
   constructor(
     private readonly taskStore: TaskStoreClient,
     private readonly admin: AdminMetricsClient,
     private readonly clock: Clock = SystemClock(),
     private readonly repo?: string,
-    cacheTtlMs = 5000,
+    cacheTtlMs = 60_000,
   ) {
     this.cache = new CoalescingCache(this.clock, cacheTtlMs);
   }
