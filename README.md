@@ -64,6 +64,17 @@ You get PostgreSQL, the admin console, the metrics dashboard, the task store, th
 
 > **Local trial only.** Sign-in is off, so the ports are published on `127.0.0.1` only. Never expose them to a network. No Claude Code? Run the `docker run` command yourself and open <http://localhost:3001/admin/dev-login>. Details: [`docs/local-image.md`](./docs/local-image.md).
 
+### Which path is for me?
+
+| I want to… | Use | Needs |
+|---|---|---|
+| **See Shipwright running** — the admin console, an agent to chat with, the dashboard | [Try it in one prompt](#try-it-in-one-prompt) (above) | Docker |
+| **Use it in my own Claude Code**, on my own repo, and get a reviewed pull request | [Install the plugin](#install-the-plugin), then the [Quickstart](#quickstart) | Claude Code, Docker, gh, git, Bun |
+| **Run it for a team** as an always-on agent | [Deploy to Kubernetes](#deploy-to-kubernetes) | A Kubernetes cluster, Helm |
+| **Work on Shipwright itself** | The [full dev stack](#optional-metrics-dashboard-and-full-dev-stack) | A clone, Bun, go-task, tmux, PostgreSQL |
+
+New here? Start with the first row. It takes one paste and nothing to configure.
+
 **Coming from _How to Build Your Own Software Factory_?** This is the factory the lessons are built on:
 
 - [Lesson 1: Plan, Execute, Loop](https://www.youtube.com/watch?v=c4qi_zu3vZI) → [`/shipwright:plan-session`](./plugins/shipwright/commands/plan-session.md) + [`/shipwright:dev-task`](./plugins/shipwright/commands/dev-task.md), the loop the agent runs on a schedule.
@@ -101,9 +112,9 @@ Shipwright turns a feature idea into shipped, reviewed code through a sequence o
 - **Review** the PR with policy-controlled, inline feedback.
 - **Ship** the merged change.
 
-## Install
+## Install the plugin
 
-Run these one at a time inside Claude Code (pasting both together fails silently):
+The plugin is how you use Shipwright inside your own Claude Code session. Run these one at a time inside Claude Code (pasting both together fails silently):
 
 ```text
 /plugin marketplace add app-vitals/shipwright
@@ -118,7 +129,9 @@ Requires [Claude Code](https://www.anthropic.com/claude-code). Point it at your 
 ⭐ **If the approach makes sense to you, star the repo** — it's how we gauge whether to keep
 investing in the open-source track.
 
-**Deploying the services to Kubernetes?** The `shipwright` Helm chart is published to a Helm repo on each chart version bump:
+## Deploy to Kubernetes
+
+For running Shipwright as an always-on agent for a team. The `shipwright` Helm chart is published to a Helm repo on each chart version bump:
 
 ```bash
 helm repo add shipwright https://app-vitals.github.io/shipwright
@@ -138,7 +151,7 @@ The Shipwright agent runs as a Slack app — DMs, `@mentions`, and cron notifica
 
 ## Quickstart
 
-From nothing to a **reviewed pull request on your own repo**. Prerequisites: [Claude Code](https://www.anthropic.com/claude-code), [Docker](https://docs.docker.com/get-docker/), [gh](https://cli.github.com) (authenticated), [git](https://git-scm.com/downloads), and [Bun](https://bun.sh) (runs the `/shipwright:review` helper scripts).
+The plugin path, end to end: from nothing to a **reviewed pull request on your own repo**. (To just see the stack running first, use the [one-prompt trial](#try-it-in-one-prompt).) Prerequisites: [Claude Code](https://www.anthropic.com/claude-code), [Docker](https://docs.docker.com/get-docker/), [gh](https://cli.github.com) (authenticated), [git](https://git-scm.com/downloads), and [Bun](https://bun.sh) (runs the `/shipwright:review` helper scripts).
 
 1. **Start the local task store** (in your terminal), then run the `source` line it prints in the shell you will launch Claude Code from:
 
@@ -180,6 +193,8 @@ From nothing to a **reviewed pull request on your own repo**. Prerequisites: [Cl
 That is a planned, built, and reviewed PR. The full walkthrough, timings, and what CI does not cover are in [`docs/quickstart.md`](./docs/quickstart.md).
 
 ### Optional: metrics dashboard and full dev stack
+
+Both of these run Shipwright **from a clone of this repository** and are meant for contributors. To try the full stack without a clone, use the [one-prompt trial](#try-it-in-one-prompt).
 
 Want to see the **metrics dashboard** locally? It runs **offline by default** (fixtures-backed, no accounts, no database): `./scripts/quickstart.sh` from a clone, then open `http://localhost:3460/dashboard`. Needs [Bun](https://bun.sh) and [go-task](https://taskfile.dev/installation/).
 

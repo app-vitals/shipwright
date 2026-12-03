@@ -108,6 +108,64 @@ describe("README.md leads with the local trial", () => {
   });
 });
 
+describe("README.md tells a newcomer which path to take", () => {
+  const readme = read("README.md");
+  const start = readme.indexOf("### Which path is for me?");
+  const chooser = readme.slice(start, readme.indexOf("\n**Coming from", start));
+
+  /** GitHub's heading-to-anchor rule, for the plain headings this README uses. */
+  const anchorOf = (heading: string) =>
+    heading
+      .toLowerCase()
+      .replace(/[^a-z0-9 -]/g, "")
+      .trim()
+      .replace(/ /g, "-");
+  const anchors = new Set(
+    (readme.match(/^#{2,3} .*$/gm) ?? []).map((h) =>
+      anchorOf(h.replace(/^#+ /, "")),
+    ),
+  );
+
+  it("has the chooser inside the one-prompt section, before any other path", () => {
+    expect(start).toBeGreaterThan(readme.indexOf("## Try it in one prompt"));
+    expect(start).toBeLessThan(readme.indexOf("## Install the plugin"));
+  });
+
+  it("offers the four paths, with the Docker trial first", () => {
+    const rows = chooser.split("\n").filter((l) => l.startsWith("| **"));
+    expect(rows.length).toBe(4);
+    expect(rows[0]).toContain("(#try-it-in-one-prompt)");
+    expect(rows[1]).toContain("(#install-the-plugin)");
+    expect(rows[1]).toContain("(#quickstart)");
+    expect(rows[2]).toContain("(#deploy-to-kubernetes)");
+    expect(rows[3]).toContain(
+      "(#optional-metrics-dashboard-and-full-dev-stack)",
+    );
+  });
+
+  it("links only to headings that exist", () => {
+    const links = [...chooser.matchAll(/\]\(#([^)]+)\)/g)].map((m) => m[1]);
+    expect(links.length).toBeGreaterThan(0);
+    for (const link of links) {
+      expect({ link, exists: anchors.has(link as string) }).toEqual({
+        link,
+        exists: true,
+      });
+    }
+  });
+
+  it("gives the plugin and Kubernetes paths their own headings", () => {
+    const plugin = readme.indexOf("## Install the plugin");
+    const k8s = readme.indexOf("## Deploy to Kubernetes");
+    expect(plugin).toBeGreaterThan(-1);
+    expect(k8s).toBeGreaterThan(plugin);
+    expect(readme.slice(plugin, k8s)).not.toContain("helm ");
+    expect(readme.slice(k8s, readme.indexOf("\n## ", k8s + 1))).toContain(
+      "helm repo add shipwright",
+    );
+  });
+});
+
 describe("the Minikube path stays removed", () => {
   it("has no `task minikube:*` tasks", () => {
     const taskfile = Bun.YAML.parse(read("Taskfile.yml")) as {
