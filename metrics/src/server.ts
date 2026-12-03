@@ -29,6 +29,7 @@ import { createMetricsApp, createPublicMetricsApp } from "./api.ts";
 import { HttpAccountsClient } from "./lib/accounts-client.ts";
 import { parseApiKeys } from "./lib/api-auth.ts";
 import {
+  getCacheTtlMs,
   getPublicMode,
   getPublicRepo,
   loadEnv,
@@ -49,6 +50,16 @@ const sentryClient = process.env.SENTRY_DSN ? Sentry : undefined;
 
 // Fail fast if PUBLIC_MODE=true but PUBLIC_REPO is unset.
 validatePublicModeEnv();
+
+// Fail fast on an invalid SHIPWRIGHT_METRICS_CACHE_TTL_MS.
+const cacheTtlMs = (() => {
+  try {
+    return getCacheTtlMs();
+  } catch (err) {
+    console.error(`[metrics-api] FATAL: ${(err as Error).message}`);
+    process.exit(1);
+  }
+})();
 
 const mode = selectProviderMode(process.env);
 
@@ -127,7 +138,13 @@ if (mode === "fixtures") {
     process.env.METRICS_INTERNAL_API_KEY ?? "",
   );
   deps = {
-    provider: new TaskStoreProvider(taskStoreClient, adminMetricsClient),
+    provider: new TaskStoreProvider(
+      taskStoreClient,
+      adminMetricsClient,
+      undefined,
+      undefined,
+      cacheTtlMs,
+    ),
     sessionSecret: process.env.SHIPWRIGHT_SESSION_SECRET ?? "",
     requireOwnerRole: process.env.METRICS_REQUIRE_OWNER_ROLE === "true",
     dashboardToken: process.env.METRICS_DASHBOARD_TOKEN,
@@ -142,6 +159,7 @@ if (mode === "fixtures") {
       adminMetricsClient,
       undefined,
       getPublicRepo(),
+      cacheTtlMs,
     );
   }
   console.log(

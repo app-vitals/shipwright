@@ -71,3 +71,25 @@ export function validatePublicModeEnv(): void {
     );
   }
 }
+
+/** Default retention (ms) for the metrics read cache. */
+export const DEFAULT_CACHE_TTL_MS = 60_000;
+
+/**
+ * Read SHIPWRIGHT_METRICS_CACHE_TTL_MS — post-resolution retention (ms) for
+ * the metrics read cache. Unset/empty → 60000. 0 → no retention (concurrent
+ * reads still share one in-flight fetch). Throws on anything that is not a
+ * non-negative integer so a typo fails startup instead of silently changing
+ * caching behaviour.
+ */
+export function getCacheTtlMs(): number {
+  const raw = process.env.SHIPWRIGHT_METRICS_CACHE_TTL_MS;
+  if (raw === undefined || raw.trim() === "") return DEFAULT_CACHE_TTL_MS;
+  const trimmed = raw.trim();
+  if (!/^\d+$/.test(trimmed) || !Number.isSafeInteger(Number(trimmed))) {
+    throw new Error(
+      `Invalid SHIPWRIGHT_METRICS_CACHE_TTL_MS: "${raw}" — must be a non-negative integer number of milliseconds (0 disables retention; default ${DEFAULT_CACHE_TTL_MS}).`,
+    );
+  }
+  return Number(trimmed);
+}

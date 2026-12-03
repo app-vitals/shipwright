@@ -120,6 +120,11 @@ spec:
             - name: METRICS_OFFLINE
               value: "true"
             {{- end }}
+            {{- if not (kindIs "invalid" .Values.metrics.provider.cacheTtlMs) }}
+            # Read-cache retention; omitted (app default 60000) when null. 0 is valid.
+            - name: SHIPWRIGHT_METRICS_CACHE_TTL_MS
+              value: {{ .Values.metrics.provider.cacheTtlMs | int | toString | quote }}
+            {{- end }}
             {{- if .Values.metrics.provider.internalKey.existingSecret }}
             - name: METRICS_INTERNAL_API_KEY
               valueFrom:

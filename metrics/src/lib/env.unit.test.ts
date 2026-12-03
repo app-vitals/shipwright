@@ -6,7 +6,12 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { validateRequiredEnv } from "./env.ts";
 
-import { getPublicMode, getPublicRepo, validatePublicModeEnv } from "./env.ts";
+import {
+  getCacheTtlMs,
+  getPublicMode,
+  getPublicRepo,
+  validatePublicModeEnv,
+} from "./env.ts";
 
 describe("validateRequiredEnv", () => {
   const TEST_VAR_A = "METRICS_TEST_REQUIRED_VAR_A";
@@ -168,5 +173,35 @@ describe("validatePublicModeEnv", () => {
       message = (e as Error).message;
     }
     expect(message).toContain("SHIPWRIGHT_METRICS_PUBLIC_REPO");
+  });
+});
+
+describe("getCacheTtlMs", () => {
+  const VAR = "SHIPWRIGHT_METRICS_CACHE_TTL_MS";
+  beforeEach(() => {
+    delete process.env[VAR];
+  });
+  afterEach(() => {
+    delete process.env[VAR];
+  });
+
+  it("defaults to 60000 when unset or empty", () => {
+    expect(getCacheTtlMs()).toBe(60_000);
+    process.env[VAR] = "";
+    expect(getCacheTtlMs()).toBe(60_000);
+  });
+
+  it("parses valid non-negative integers including 0", () => {
+    process.env[VAR] = "0";
+    expect(getCacheTtlMs()).toBe(0);
+    process.env[VAR] = "1500";
+    expect(getCacheTtlMs()).toBe(1500);
+  });
+
+  it("throws a clear error naming the variable for invalid values", () => {
+    for (const bad of ["abc", "-1", "1.5", "10s", "NaN", "Infinity"]) {
+      process.env[VAR] = bad;
+      expect(() => getCacheTtlMs()).toThrow(VAR);
+    }
   });
 });

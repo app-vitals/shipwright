@@ -465,6 +465,12 @@ metrics:
     # Injects fixture data instead of connecting to the task-store + admin APIs.
     # Use in CI or local development when no live services are available.
     offline: false
+    # -- Retention (ms) of resolved task/PR reads in the metrics read cache
+    # (SHIPWRIGHT_METRICS_CACHE_TTL_MS). Leave null to omit the env var and use
+    # the app default (60000). 0 retains nothing after resolution (concurrent
+    # reads still share one fetch) — use it where freshly written tasks must be
+    # reflected immediately, e.g. the preview canary.
+    cacheTtlMs: null
     # -- Internal API key shared between metrics and admin services.
     # Set existingSecret to inject METRICS_INTERNAL_API_KEY via secretKeyRef.
     internalKey:
