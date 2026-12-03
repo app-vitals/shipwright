@@ -1,4 +1,4 @@
-<!DOCTYPE html><html lang="en" data-astro-cid-ccykbmgk><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="Astro v7.4.13"><title>Getting Started — Shipwright Harness</title><meta name="description" content="Go from zero to a running local metrics dashboard in a single Claude Code prompt."><link rel="canonical" href="https://shipwrightharness.com/docs/getting-started/"><link rel="icon" type="image/svg+xml" href="/shipwright-icon.svg"><link rel="icon" type="image/png" href="/shipwright-icon.png"><link rel="apple-touch-icon" href="/shipwright-icon.png"><meta property="og:type" content="website"><meta property="og:url" content="https://shipwrightharness.com/docs/getting-started/"><meta property="og:title" content="Getting Started — Shipwright Harness"><meta property="og:description" content="Go from zero to a running local metrics dashboard in a single Claude Code prompt."><meta property="og:site_name" content="Shipwright Harness"><meta property="og:image" content="https://shipwrightharness.com/og-default-1280x640.png"><meta property="og:image:width" content="1280"><meta property="og:image:height" content="640"><!-- Google Analytics 4 --><!-- Google tag (gtag.js) — GA4 --><script async src="https://www.googletagmanager.com/gtag/js?id=G-WS5TVR713J"></script><script>(function(){const GA_MEASUREMENT_ID = "G-WS5TVR713J";
+<!DOCTYPE html><html lang="en" data-astro-cid-ccykbmgk><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1.0"><meta name="generator" content="Astro v7.4.13"><title>Getting Started — Shipwright Harness</title><meta name="description" content="Go from zero to the full Shipwright stack running on your own machine in a single Claude Code prompt. The only prerequisite is Docker."><link rel="canonical" href="https://shipwrightharness.com/docs/getting-started/"><link rel="icon" type="image/svg+xml" href="/shipwright-icon.svg"><link rel="icon" type="image/png" href="/shipwright-icon.png"><link rel="apple-touch-icon" href="/shipwright-icon.png"><meta property="og:type" content="website"><meta property="og:url" content="https://shipwrightharness.com/docs/getting-started/"><meta property="og:title" content="Getting Started — Shipwright Harness"><meta property="og:description" content="Go from zero to the full Shipwright stack running on your own machine in a single Claude Code prompt. The only prerequisite is Docker."><meta property="og:site_name" content="Shipwright Harness"><meta property="og:image" content="https://shipwrightharness.com/og-default-1280x640.png"><meta property="og:image:width" content="1280"><meta property="og:image:height" content="640"><!-- Google Analytics 4 --><!-- Google tag (gtag.js) — GA4 --><script async src="https://www.googletagmanager.com/gtag/js?id=G-WS5TVR713J"></script><script>(function(){const GA_MEASUREMENT_ID = "G-WS5TVR713J";
 
   // Skip analytics on localhost / dev to avoid polluting production data.
   if (
@@ -20,50 +20,118 @@
       });
     </script><link rel="stylesheet" href="/_astro/SiteHeader.C5_kXrbu.css"><style>#docs-sidebar-toggle[data-astro-cid-ccykbmgk],.docs-sidebar-overlay[data-astro-cid-ccykbmgk]{display:none}@media (width<=767px){.docs-sidebar[data-astro-cid-ccykbmgk]{z-index:50;background:var(--sw-color-bg-raised);border-right:1px solid var(--sw-color-border-muted);width:280px;height:100vh;padding:1.5rem;transition:transform .25s;position:fixed;top:0;left:0;overflow-y:auto;transform:translate(-100%)}#docs-sidebar-toggle[data-astro-cid-ccykbmgk]:checked~.docs-layout[data-astro-cid-ccykbmgk] .docs-sidebar[data-astro-cid-ccykbmgk]{transform:translate(0)}#docs-sidebar-toggle[data-astro-cid-ccykbmgk]:checked~.docs-sidebar-overlay[data-astro-cid-ccykbmgk]{z-index:40;background:color-mix(in srgb, var(--sw-color-bg-base) 65%, transparent);display:block;position:fixed;inset:0}.docs-mobile-menu-btn[data-astro-cid-ccykbmgk],.docs-mobile-close-btn[data-astro-cid-ccykbmgk]{display:flex}}@media (width>=768px){.docs-mobile-menu-btn[data-astro-cid-ccykbmgk],.docs-mobile-close-btn[data-astro-cid-ccykbmgk]{display:none}.docs-sidebar[data-astro-cid-ccykbmgk]{height:fit-content;max-height:calc(100vh - 3rem);position:sticky;top:1.5rem;overflow-y:auto}}.docs-layout[data-astro-cid-ccykbmgk]{grid-template-columns:1fr;gap:0;min-height:calc(100vh - 80px);display:grid}@media (width>=768px){.docs-layout[data-astro-cid-ccykbmgk]{grid-template-columns:260px 1fr 220px;align-items:start;gap:2rem}}.docs-sidebar-link[data-astro-cid-ccykbmgk]{border-radius:var(--sw-radius-sm);font-size:var(--sw-text-small-size);color:var(--sw-color-text-editorial);padding:.3rem .75rem;text-decoration:none;transition:background .15s,color .15s;display:block}.docs-sidebar-link[data-astro-cid-ccykbmgk]:hover,.docs-sidebar-link[data-astro-cid-ccykbmgk][aria-current=page]{background:var(--sw-color-bg-overlay);color:var(--sw-color-text-heading)}.docs-sidebar-link[data-astro-cid-ccykbmgk][aria-current=page]{color:var(--sw-color-brand-default);font-weight:500}.docs-toc-link[data-astro-cid-ccykbmgk]{font-size:var(--sw-text-small-size);color:var(--sw-color-text-editorial);padding:.2rem 0;line-height:1.4;text-decoration:none;display:block}.docs-toc-link[data-astro-cid-ccykbmgk]:hover{color:var(--sw-color-text-heading)}.docs-toc-link[data-astro-cid-ccykbmgk].depth-3{font-size:var(--sw-text-label-size);color:var(--sw-color-text-muted);padding-left:.75rem}.docs-prevnext[data-astro-cid-ccykbmgk]{border-top:1px solid var(--sw-color-border-subtle);flex-wrap:wrap;justify-content:space-between;gap:1rem;margin-top:2rem;padding-top:2rem;display:flex}.docs-prevnext[data-astro-cid-ccykbmgk] a[data-astro-cid-ccykbmgk]{border-radius:var(--sw-radius-md);border:1px solid var(--sw-color-border-muted);background:var(--sw-color-bg-raised);color:var(--sw-color-text-body);font-size:var(--sw-text-small-size);align-items:center;gap:.4rem;padding:.6rem 1rem;text-decoration:none;transition:border-color .15s,color .15s;display:inline-flex}.docs-prevnext[data-astro-cid-ccykbmgk] a[data-astro-cid-ccykbmgk]:hover{border-color:var(--sw-color-brand-default);color:var(--sw-color-brand-default)}
 </style></head><body class="min-h-screen" data-astro-cid-ccykbmgk><!-- Glow orb (decorative) --><div class="sw-orb sw-orb-brand" aria-hidden="true" style="top: -12rem; left: 50%; width: 42rem; height: 42rem; transform: translateX(-50%);" data-astro-cid-ccykbmgk></div><!-- Site header --><header class="sw-container relative z-10 flex items-center justify-between py-6"><a href="/" class="flex items-center gap-3" aria-label="Shipwright Harness — home"><img src="/shipwright-icon.svg" alt="" width="36" height="36" class="rounded-lg"><span class="text-lg" style="font-family: var(--sw-font-display); font-weight: 700; letter-spacing: -0.01em; color: var(--sw-color-text-heading);">Shipwright <span style="color: var(--sw-color-brand-default);">Harness</span></span></a><nav class="hidden md:flex items-center gap-6" aria-label="Primary"><a href="/docs/introduction" class="sw-label">Docs</a><a href="/compare" class="sw-label">Compare</a><a href="/vs/devin" class="sw-label">vs Devin</a><a href="/agent-model" class="sw-label">Agent Model</a><a href="/story" class="sw-label">Story</a><a href="https://github.com/app-vitals/shipwright?utm_source=shipwrightharness.com&amp;utm_medium=site&amp;utm_campaign=star_cta&amp;utm_content=nav_header" class="sw-label">GitHub ↗</a><a href="https://vitals-os.com/cal/book/discovery" class="sw-btn sw-btn-secondary">Book a call</a></nav></header><!-- Main docs layout --><div class="sw-container relative z-10 pb-20" data-astro-cid-ccykbmgk><!-- Mobile: hamburger button --><div class="docs-mobile-menu-btn py-4" data-astro-cid-ccykbmgk><label for="docs-sidebar-toggle" class="sw-btn sw-btn-secondary" style="cursor: pointer; font-size: var(--sw-text-small-size); padding: 0.4rem 0.75rem;" aria-label="Open navigation" data-astro-cid-ccykbmgk>☰ Menu</label></div><!-- CSS-only mobile sidebar toggle (placed before docs-layout for correct sibling selector) --><input type="checkbox" id="docs-sidebar-toggle" aria-hidden="true" data-astro-cid-ccykbmgk><!-- Overlay (click to close) --><label for="docs-sidebar-toggle" class="docs-sidebar-overlay" aria-hidden="true" data-astro-cid-ccykbmgk></label><div class="docs-layout" data-astro-cid-ccykbmgk><!-- Sidebar --><aside class="docs-sidebar" data-astro-cid-ccykbmgk><!-- Mobile-only nav links (hidden on desktop) --><nav class="md:hidden" aria-label="Mobile top navigation" style="margin-bottom: 1.5rem; padding-bottom: 1rem; border-bottom: 1px solid var(--sw-color-border-subtle);" data-astro-cid-ccykbmgk><ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 0.5rem;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="/docs/introduction" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Docs</a></li><li data-astro-cid-ccykbmgk><a href="/compare" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Compare</a></li><li data-astro-cid-ccykbmgk><a href="/vs/devin" class="docs-sidebar-link" data-astro-cid-ccykbmgk>vs Devin</a></li><li data-astro-cid-ccykbmgk><a href="/agent-model" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Agent Model</a></li><li data-astro-cid-ccykbmgk><a href="/story" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Story</a></li><li data-astro-cid-ccykbmgk><a href="https://github.com/app-vitals/shipwright?utm_source=shipwrightharness.com&amp;utm_medium=site&amp;utm_campaign=star_cta&amp;utm_content=docs_sidebar" class="docs-sidebar-link" data-astro-cid-ccykbmgk>GitHub ↗</a></li><li data-astro-cid-ccykbmgk><a href="https://vitals-os.com/cal/book/discovery" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Book a call</a></li></ul></nav><!-- Pagefind search widget --><div id="search" style="margin-bottom: 1.5rem;" data-astro-cid-ccykbmgk></div><!-- Mobile close button --><div class="docs-mobile-close-btn" style="justify-content: flex-end; margin-bottom: 1rem;" data-astro-cid-ccykbmgk><label for="docs-sidebar-toggle" style="cursor: pointer; color: var(--sw-color-text-editorial); font-size: var(--sw-text-small-size);" aria-label="Close navigation" data-astro-cid-ccykbmgk>✕ Close</label></div><nav aria-label="Docs navigation" data-astro-cid-ccykbmgk><div style="margin-bottom: 1.5rem;" data-astro-cid-ccykbmgk><p class="sw-label" style="margin-bottom: 0.5rem; padding-left: 0.75rem;" data-astro-cid-ccykbmgk>Getting Started</p><ul style="list-style: none; margin: 0; padding: 0;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="/docs/introduction" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Introduction</a></li><li data-astro-cid-ccykbmgk><a href="/docs/getting-started" class="docs-sidebar-link" aria-current="page" data-astro-cid-ccykbmgk>Getting Started</a></li></ul></div><div style="margin-bottom: 1.5rem;" data-astro-cid-ccykbmgk><p class="sw-label" style="margin-bottom: 0.5rem; padding-left: 0.75rem;" data-astro-cid-ccykbmgk>Plugin</p><ul style="list-style: none; margin: 0; padding: 0;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="/docs/the-plugin" class="docs-sidebar-link" data-astro-cid-ccykbmgk>The Plugin</a></li><li data-astro-cid-ccykbmgk><a href="/docs/running-locally" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Running Locally</a></li><li data-astro-cid-ccykbmgk><a href="/docs/agent-skills" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Agent Skills</a></li><li data-astro-cid-ccykbmgk><a href="/docs/commands-reference" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Commands Reference</a></li></ul></div><div style="margin-bottom: 1.5rem;" data-astro-cid-ccykbmgk><p class="sw-label" style="margin-bottom: 0.5rem; padding-left: 0.75rem;" data-astro-cid-ccykbmgk>Agent</p><ul style="list-style: none; margin: 0; padding: 0;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="/docs/the-agent" class="docs-sidebar-link" data-astro-cid-ccykbmgk>The Agent</a></li><li data-astro-cid-ccykbmgk><a href="/docs/configuring-autonomy" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Configuring Autonomy</a></li></ul></div><div style="margin-bottom: 1.5rem;" data-astro-cid-ccykbmgk><p class="sw-label" style="margin-bottom: 0.5rem; padding-left: 0.75rem;" data-astro-cid-ccykbmgk>Operations</p><ul style="list-style: none; margin: 0; padding: 0;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="/docs/deploying-to-cloud" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Deploying to Cloud</a></li><li data-astro-cid-ccykbmgk><a href="/docs/slack-integration" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Slack Integration</a></li><li data-astro-cid-ccykbmgk><a href="/docs/day-to-day-operations" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Day-to-Day Operations</a></li><li data-astro-cid-ccykbmgk><a href="/docs/admin-console" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Admin Console</a></li><li data-astro-cid-ccykbmgk><a href="/docs/cron-jobs" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Cron Jobs</a></li><li data-astro-cid-ccykbmgk><a href="/docs/system-crons" class="docs-sidebar-link" data-astro-cid-ccykbmgk>System Crons</a></li><li data-astro-cid-ccykbmgk><a href="/docs/the-shipwright-loop" class="docs-sidebar-link" data-astro-cid-ccykbmgk>The Shipwright Loop</a></li><li data-astro-cid-ccykbmgk><a href="/docs/security" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Security</a></li></ul></div><div style="margin-bottom: 1.5rem;" data-astro-cid-ccykbmgk><p class="sw-label" style="margin-bottom: 0.5rem; padding-left: 0.75rem;" data-astro-cid-ccykbmgk>Reference</p><ul style="list-style: none; margin: 0; padding: 0;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="/docs/reference" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Configuration Reference</a></li><li data-astro-cid-ccykbmgk><a href="/docs/task-store-api" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Task Store API</a></li><li data-astro-cid-ccykbmgk><a href="/docs/prs-api" class="docs-sidebar-link" data-astro-cid-ccykbmgk>PRs API</a></li><li data-astro-cid-ccykbmgk><a href="/agent-model" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Agent Model</a></li><li data-astro-cid-ccykbmgk><a href="/service-architecture" class="docs-sidebar-link" data-astro-cid-ccykbmgk>Service Architecture</a></li></ul></div></nav></aside><!-- Main content --><main class="sw-prose" style="min-width: 0;" data-pagefind-body data-astro-cid-ccykbmgk><h1 id="getting-started">Getting Started</h1>
-<p>This guide takes you from zero to a running Shipwright Harness setup — including the local metrics
-dashboard — in a single Claude Code prompt. No cloud account or secrets needed.</p>
+<p>This guide takes you from zero to the full Shipwright Harness stack running on your own machine,
+with an agent you can chat with, in a single Claude Code prompt. No Kubernetes, no clone and no
+database to set up.</p>
 <h2 id="prerequisites">Prerequisites</h2>
-<p>Make sure you have these tools installed before you begin:</p>
 <ul>
-<li><strong>Claude Code</strong> — the AI coding assistant this plugin runs inside</li>
-<li><strong>git</strong> — to clone the repository</li>
-<li><strong>Bun</strong> — the JavaScript runtime used by all Shipwright services</li>
-<li><strong>go-task</strong> (<code>task</code>) — the task runner used for local dev commands</li>
+<li><strong>Claude Code</strong>, the AI coding assistant you paste the prompt into</li>
+<li><strong>Docker</strong>, running (Docker Desktop, Colima or Docker Engine)</li>
+<li>A Claude credential for the agent: a Claude Code OAuth token or an Anthropic API key</li>
 </ul>
 <h2 id="the-one-prompt-setup">The one-prompt setup</h2>
 <p>Paste this into Claude Code and it will handle the rest:</p>
-<pre class="astro-code css-variables" style="background-color:var(--astro-code-background);color:var(--astro-code-foreground);overflow-x:auto" tabindex="0" data-language="text"><code><span class="line"><span>Set up Shipwright Harness locally and open the metrics dashboard.</span></span>
-<span class="line"><span>1. In a terminal, run: git clone https://github.com/app-vitals/shipwright.git &amp;&amp; cd shipwright &amp;&amp; ./scripts/quickstart.sh</span></span>
-<span class="line"><span>2. Inside this Claude Code session, install the plugin: /plugin marketplace add app-vitals/shipwright then /plugin install shipwright@shipwright</span></span>
-<span class="line"><span>3. Open the dashboard in your browser: http://localhost:3460/dashboard</span></span></code></pre>
-<p>That’s it. Claude Code will run the commands, install the plugin, and let you know when the dashboard
-is ready.</p>
+<pre class="astro-code css-variables" style="background-color:var(--astro-code-background);color:var(--astro-code-foreground);overflow-x:auto" tabindex="0" data-language="text"><code><span class="line"><span>Set up Shipwright Harness on this machine with Docker, then walk me through it.</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>1. Check that Docker is running:</span></span>
+<span class="line"><span>     docker info</span></span>
+<span class="line"><span>   If Docker is missing or not running, stop and tell me how to install or</span></span>
+<span class="line"><span>   start it. Do not install it for me.</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>2. Start Shipwright. If a container named shipwright-local already exists,</span></span>
+<span class="line"><span>   run &quot;docker start shipwright-local&quot; instead.</span></span>
+<span class="line"><span>     docker run -d --name shipwright-local --platform linux/amd64 \</span></span>
+<span class="line"><span>       -v shipwright-local-data:/data \</span></span>
+<span class="line"><span>       -p 127.0.0.1:3001:3001 -p 127.0.0.1:3460:3460 \</span></span>
+<span class="line"><span>       -p 127.0.0.1:3002:3002 -p 127.0.0.1:3003:3003 \</span></span>
+<span class="line"><span>       ghcr.io/app-vitals/shipwright-local:latest</span></span>
+<span class="line"><span>   The first run downloads about 1.3 GB, so tell me it can take a few minutes.</span></span>
+<span class="line"><span>   If a port is already in use, tell me which one and stop.</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>3. Wait until http://localhost:3001/health/ready answers. Allow 3 minutes.</span></span>
+<span class="line"><span>   If it never answers, show me the output of:</span></span>
+<span class="line"><span>     docker logs --tail 40 shipwright-local</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>4. Open http://localhost:3001/admin/dev-login in my browser</span></span>
+<span class="line"><span>   (macOS: open, Linux: xdg-open, Windows: start).</span></span>
+<span class="line"><span></span></span>
+<span class="line"><span>5. Then tell me, as a short list:</span></span>
+<span class="line"><span>   - I am signed in as a local admin. Authentication is off, so this is only</span></span>
+<span class="line"><span>     for trying Shipwright on my own machine.</span></span>
+<span class="line"><span>   - Next, create an agent at http://localhost:3001/admin/agents/new and fill</span></span>
+<span class="line"><span>     in the Claude Code OAuth Token or Anthropic API Key field. I will type</span></span>
+<span class="line"><span>     the key into the browser myself. Never ask me to paste a key into this</span></span>
+<span class="line"><span>     conversation.</span></span>
+<span class="line"><span>   - The agent starts by itself a few seconds later. Talk to it in the Chat tab.</span></span>
+<span class="line"><span>   - The metrics dashboard is at http://localhost:3460/dashboard.</span></span>
+<span class="line"><span>   - To stop it: docker stop shipwright-local</span></span>
+<span class="line"><span>   - To remove it and its data:</span></span>
+<span class="line"><span>     docker rm -f shipwright-local &amp;&amp; docker volume rm shipwright-local-data</span></span></code></pre>
+<p>Claude Code starts the container, waits for it, opens the admin console in your browser and tells
+you what to do next.</p>
+<blockquote>
+<p><strong>Local trial only.</strong> The container runs with sign-in <strong>off</strong>, which is why its ports are
+published on <code>127.0.0.1</code> only. Never expose them to a network. For a real deployment use the
+Helm chart: see <a href="/docs/deploying-to-cloud">Deploying to Cloud</a>.</p>
+</blockquote>
 <h2 id="what-the-setup-does">What the setup does</h2>
-<p>When you run the one-prompt setup, three things happen in sequence:</p>
 <ol>
 <li>
-<p><strong>Clone and quickstart</strong> — <code>scripts/quickstart.sh</code> checks your prerequisites, runs <code>task setup</code>
-(installs all workspace dependencies), then starts the dev server with <code>task dev</code>. The metrics
-dashboard launches at <code>http://localhost:3460/dashboard</code> in offline fixtures mode — no secrets
-required.</p>
+<p><strong>One container</strong> — <code>shipwright-local</code> holds PostgreSQL, the admin console, the metrics
+dashboard, the task store, the chat service and the agent runtime. Its data lives on the
+<code>shipwright-local-data</code> Docker volume, so it survives a restart.</p>
 </li>
 <li>
-<p><strong>Plugin install</strong> — <code>/plugin marketplace add app-vitals/shipwright</code> then <code>/plugin install shipwright@shipwright</code> load the Shipwright
-plugin into your Claude Code session. The plugin provides the full delivery-loop commands:
-<code>/shipwright:plan-session</code>, <code>/shipwright:dev-task</code>, <code>/shipwright:review</code>, <code>/shipwright:patch</code>,
-and <code>/shipwright:merge</code>.</p>
+<p><strong>You create the agent</strong> — no agent exists until you make one at
+<code>http://localhost:3001/admin/agents/new</code>. Its runtime starts by itself a few seconds later and
+stops when you delete the agent.</p>
 </li>
 <li>
-<p><strong>Dashboard</strong> — the metrics dashboard shows cycle time, first-time-quality, and task throughput.
-In fixtures mode it loads sample data so you can explore the UI immediately.</p>
+<p><strong>You chat with it</strong> — the admin console’s <strong>Chat</strong> tab talks to the agent. No Slack or GitHub
+connection is needed to try it; both are optional on the New Agent form.</p>
 </li>
 </ol>
-<h2 id="manual-setup">Manual setup</h2>
-<p>If you prefer to run the steps yourself, or want a metrics-only mode or the full multi-service
-dev stack, see <a href="/docs/running-locally">Running Locally</a> — it covers the same clone/quickstart/
-plugin-install flow (Option A) plus <code>task dev</code> (Option B) and <code>task stack</code> (Option C).</p>
+<table>
+<thead>
+<tr>
+<th>Port</th>
+<th>What</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>3001</td>
+<td>Admin console and API</td>
+</tr>
+<tr>
+<td>3460</td>
+<td>Metrics dashboard (<code>/dashboard</code>)</td>
+</tr>
+<tr>
+<td>3002</td>
+<td>Task-store API</td>
+</tr>
+<tr>
+<td>3003</td>
+<td>Chat service API</td>
+</tr>
+</tbody>
+</table>
+<p>The image is built for amd64. On Apple Silicon it runs under emulation, which works but is slower.</p>
+<h2 id="without-claude-code">Without Claude Code</h2>
+<p>Run the <code>docker run</code> command from step 2 yourself, wait a minute, then open
+<code>http://localhost:3001/admin/dev-login</code>.</p>
+<h2 id="other-ways-to-run-it">Other ways to run it</h2>
+<ul>
+<li><strong>The plugin only</strong> — install it into Claude Code and take a task from plan to reviewed pull
+request on your own repository. See <a href="/docs/the-plugin">The Plugin</a>.</li>
+<li><strong>From source</strong> — the metrics-only mode and the full multi-service dev stack for contributors
+are in <a href="/docs/running-locally">Running Locally</a>.</li>
+<li><strong>On Kubernetes</strong> — the Helm chart is the supported way to deploy. See
+<a href="/docs/deploying-to-cloud">Deploying to Cloud</a>.</li>
+</ul>
 <h2 id="next-steps">Next steps</h2>
-<p>Once you have the local setup running, you can:</p>
+<p>Once the local stack is running, you can:</p>
 <ul>
 <li><strong>Point at a real repository</strong> — open any repo in Claude Code and use <code>/shipwright:plan-session</code>
 to generate a task queue from your product spec.</li>
@@ -76,4 +144,4 @@ See <a href="/docs/the-plugin">The Plugin</a> for the full reference.</li>
 triage, and HITL escalations.</li>
 </ul><!-- Prev/next navigation --><div class="docs-prevnext" data-astro-cid-ccykbmgk><a href="/docs/introduction" data-nav="prev" data-astro-cid-ccykbmgk>← Previous</a><a href="/docs/the-plugin" data-nav="next" data-astro-cid-ccykbmgk>Next →</a></div><!-- Star CTA (STAR-1.1) — desktop-visible star ask. The sidebar's
                GitHub link above only renders in the mobile-only nav, so
-               desktop docs readers otherwise never see a GitHub/star link. --><div class="docs-star-cta" style="margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1px solid var(--sw-color-border-subtle);" data-astro-cid-ccykbmgk><p data-astro-cid-ccykbmgk>Finding Shipwright useful? <a href="https://github.com/app-vitals/shipwright?utm_source=shipwrightharness.com&amp;utm_medium=site&amp;utm_campaign=star_cta&amp;utm_content=docs" class="sw-btn sw-btn-secondary" data-astro-cid-ccykbmgk>Star us on GitHub ↗</a></p></div></main><!-- TOC (on-page, static) --><aside style="min-width: 0;" data-astro-cid-ccykbmgk><nav aria-label="On this page" data-astro-cid-ccykbmgk><p class="sw-label" style="margin-bottom: 0.75rem;" data-astro-cid-ccykbmgk>On this page</p><ul style="list-style: none; margin: 0; padding: 0;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="#prerequisites" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Prerequisites</a></li><li data-astro-cid-ccykbmgk><a href="#the-one-prompt-setup" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>The one-prompt setup</a></li><li data-astro-cid-ccykbmgk><a href="#what-the-setup-does" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>What the setup does</a></li><li data-astro-cid-ccykbmgk><a href="#manual-setup" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Manual setup</a></li><li data-astro-cid-ccykbmgk><a href="#next-steps" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Next steps</a></li></ul></nav></aside></div></div><!-- Footer --><footer class="sw-container relative z-10 py-12"><div class="flex flex-col gap-6 pt-8 sm:flex-row sm:items-center sm:justify-between" style="border-top: 1px solid var(--sw-color-border-subtle);"><p class="sw-label flex items-center gap-2"><img src="/shipwright-icon.svg" alt="" width="20" height="20" class="rounded">Shipwright Harness by <a href="https://app-vitals.com/">App Vitals</a> · MIT-licensed · © 2026</p><nav class="flex flex-wrap gap-x-6 gap-y-2 text-sm" aria-label="Footer"><a href="/story">Story</a><a href="https://github.com/app-vitals/shipwright?utm_source=shipwrightharness.com&amp;utm_medium=site&amp;utm_campaign=star_cta&amp;utm_content=nav_footer">GitHub</a><a href="https://github.com/app-vitals/shipwright/blob/main/LICENSE">MIT License</a><a href="https://claude.com/claude-code">Claude Code</a><a href="https://github.com/app-vitals/shipwright/discussions">GitHub Discussions</a><a href="/crew/">Crew</a><a href="/vs/devin">vs Devin</a><a href="https://vitals-os.com/cal/book/discovery">Book a call</a></nav></div></footer></body></html>
+               desktop docs readers otherwise never see a GitHub/star link. --><div class="docs-star-cta" style="margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1px solid var(--sw-color-border-subtle);" data-astro-cid-ccykbmgk><p data-astro-cid-ccykbmgk>Finding Shipwright useful? <a href="https://github.com/app-vitals/shipwright?utm_source=shipwrightharness.com&amp;utm_medium=site&amp;utm_campaign=star_cta&amp;utm_content=docs" class="sw-btn sw-btn-secondary" data-astro-cid-ccykbmgk>Star us on GitHub ↗</a></p></div></main><!-- TOC (on-page, static) --><aside style="min-width: 0;" data-astro-cid-ccykbmgk><nav aria-label="On this page" data-astro-cid-ccykbmgk><p class="sw-label" style="margin-bottom: 0.75rem;" data-astro-cid-ccykbmgk>On this page</p><ul style="list-style: none; margin: 0; padding: 0;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="#prerequisites" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Prerequisites</a></li><li data-astro-cid-ccykbmgk><a href="#the-one-prompt-setup" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>The one-prompt setup</a></li><li data-astro-cid-ccykbmgk><a href="#what-the-setup-does" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>What the setup does</a></li><li data-astro-cid-ccykbmgk><a href="#without-claude-code" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Without Claude Code</a></li><li data-astro-cid-ccykbmgk><a href="#other-ways-to-run-it" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Other ways to run it</a></li><li data-astro-cid-ccykbmgk><a href="#next-steps" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Next steps</a></li></ul></nav></aside></div></div><!-- Footer --><footer class="sw-container relative z-10 py-12"><div class="flex flex-col gap-6 pt-8 sm:flex-row sm:items-center sm:justify-between" style="border-top: 1px solid var(--sw-color-border-subtle);"><p class="sw-label flex items-center gap-2"><img src="/shipwright-icon.svg" alt="" width="20" height="20" class="rounded">Shipwright Harness by <a href="https://app-vitals.com/">App Vitals</a> · MIT-licensed · © 2026</p><nav class="flex flex-wrap gap-x-6 gap-y-2 text-sm" aria-label="Footer"><a href="/story">Story</a><a href="https://github.com/app-vitals/shipwright?utm_source=shipwrightharness.com&amp;utm_medium=site&amp;utm_campaign=star_cta&amp;utm_content=nav_footer">GitHub</a><a href="https://github.com/app-vitals/shipwright/blob/main/LICENSE">MIT License</a><a href="https://claude.com/claude-code">Claude Code</a><a href="https://github.com/app-vitals/shipwright/discussions">GitHub Discussions</a><a href="/crew/">Crew</a><a href="/vs/devin">vs Devin</a><a href="https://vitals-os.com/cal/book/discovery">Book a call</a></nav></div></footer></body></html>
