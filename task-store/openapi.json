@@ -4750,7 +4750,7 @@
         "tags": [
           "System Crons"
         ],
-        "summary": "List system-cron definitions — admin-only",
+        "summary": "List system-cron definitions",
         "description": "Returns `{ systemCrons }`, ordered by id. `?enabled=true|false` filters by enabled state; `?accountId=` narrows to one account (omitted: every account).",
         "parameters": [
           {
@@ -4787,16 +4787,6 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/SystemCronListResponse"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden — system-cron routes are admin-only",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -4854,7 +4844,7 @@
             }
           },
           "403": {
-            "description": "Forbidden — system-cron routes are admin-only",
+            "description": "Forbidden — system-cron write routes are admin-only",
             "content": {
               "application/json": {
                 "schema": {
@@ -4937,7 +4927,7 @@
             }
           },
           "403": {
-            "description": "Forbidden — system-cron routes are admin-only",
+            "description": "Forbidden — system-cron write routes are admin-only",
             "content": {
               "application/json": {
                 "schema": {
@@ -5000,7 +4990,7 @@
             }
           },
           "403": {
-            "description": "Forbidden — system-cron routes are admin-only",
+            "description": "Forbidden — system-cron write routes are admin-only",
             "content": {
               "application/json": {
                 "schema": {
@@ -5063,7 +5053,7 @@
             }
           },
           "403": {
-            "description": "Forbidden — system-cron routes are admin-only",
+            "description": "Forbidden — system-cron write routes are admin-only",
             "content": {
               "application/json": {
                 "schema": {
@@ -5156,7 +5146,7 @@
             }
           },
           "403": {
-            "description": "Forbidden — system-cron routes are admin-only",
+            "description": "Forbidden — system-cron write routes are admin-only",
             "content": {
               "application/json": {
                 "schema": {
@@ -5193,7 +5183,7 @@
         "tags": [
           "System Crons"
         ],
-        "summary": "Most recent claimed slot of a system cron — admin-only",
+        "summary": "Most recent claimed slot of a system cron",
         "description": "Returns `{ scheduledFor }`: the max claimed `scheduledFor` (whole-second UTC ISO) across the definition's triggers, or `null` when it has never fired. Read-only; used by the scheduler's catch-up.",
         "parameters": [
           {
@@ -5228,16 +5218,6 @@
               }
             }
           },
-          "403": {
-            "description": "Forbidden — system-cron routes are admin-only",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
           "404": {
             "description": "Not found — no such definition, or it is outside the ?accountId= scope",
             "content": {
@@ -5256,7 +5236,7 @@
         "tags": [
           "System Crons"
         ],
-        "summary": "Recent claimed slots of a system cron — admin-only",
+        "summary": "Recent claimed slots of a system cron",
         "description": "Returns `{ triggers, nextCursor }`: the definition's claimed slots newest first (by `scheduledFor`, `createdAt` desc tie-break), each `{ scheduledFor, claimedAt, taskCount }`. `claimedAt` is when the slot was claimed. `?limit=` is 1-50 (default 5); out-of-range or non-integer values are `400`. Read-only; skipped ticks are not recorded. `nextCursor` is an opaque cursor — pass it back as `?cursor=` for the next page; `null` on the last page; a malformed cursor is a `400`.",
         "parameters": [
           {
@@ -5317,16 +5297,6 @@
           },
           "400": {
             "description": "Bad request — invalid or missing fields",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Forbidden — system-cron routes are admin-only",
             "content": {
               "application/json": {
                 "schema": {
