@@ -119,6 +119,14 @@ follow-ups are never trimmed. Format: [handoff.md](../references/dev-task/handof
 
 **Proof:** `DONE: {id}` block printed after a 2xx PATCH.
 
+## Non-retryable failures
+
+If a required call fails non-retryably (a persistent 401/403 or other 4xx a retry cannot fix), PATCH
+`status: blocked` with a `blockedReason` naming the endpoint and status, release the claim, and stop;
+never leave the task `in_progress` with only a prose explanation. Applies to SC-* system-cron tasks
+too. Retryable failures (timeouts, 408/429, 5xx) are retried, not blocked. Mechanics:
+[non-retryable-failures.md](../references/dev-task/non-retryable-failures.md).
+
 ## Intentionally Dropped
 
 See [dropped-details.md](../references/dev-task/dropped-details.md) for what was cut and why.

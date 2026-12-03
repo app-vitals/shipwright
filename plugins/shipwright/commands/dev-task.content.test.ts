@@ -770,6 +770,40 @@ describe("dev-task references — missing-branch block reason (DBH-1.1)", () => 
   });
 });
 
+describe("dev-task — non-retryable failure block step", () => {
+  const ref = () =>
+    readFileSync(join(REFERENCES_DIR, "non-retryable-failures.md"), "utf-8");
+
+  it("dev-task.md has the section and links the mechanics reference", () => {
+    const cmd = readFileSync(DEV_TASK_MD_PATH, "utf-8");
+    const section = cmd.split("## Non-retryable failures")[1]?.split("\n## ")[0];
+    expect(section).toContain("status: blocked");
+    expect(section).toContain("blockedReason");
+    expect(section).toContain("release the claim");
+    expect(section).toContain("non-retryable-failures.md");
+  });
+
+  it("states the blockedReason contract: endpoint and status, then release and stop", () => {
+    const r = ref();
+    expect(r).toContain('status:"blocked"');
+    expect(r).toContain("{METHOD} {endpoint} returned {status}");
+    expect(r).toContain("/tasks/{id}/release");
+    expect(r).toMatch(/Do not continue to later steps/);
+  });
+
+  it("distinguishes non-retryable from retryable failures", () => {
+    const r = ref();
+    expect(r).toMatch(/\*\*Non-retryable\*\*[\s\S]*`401`[\s\S]*`403`/);
+    expect(r).toMatch(/\*\*Retryable\*\*[\s\S]*`429`[\s\S]*`5xx`/);
+  });
+
+  it("covers SC-* slash-command tasks", () => {
+    const r = ref();
+    expect(r).toContain("SC-*");
+    expect(r).toMatch(/command, not a spec/);
+  });
+});
+
 describe("commands carry no onboarding preflight section", () => {
   for (const cmd of ["dev-task", "plan-session", "review", "review-lean"]) {
     it(`${cmd}.md has no preflight section`, () => {
