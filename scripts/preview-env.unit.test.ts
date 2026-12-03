@@ -261,6 +261,35 @@ describe("metrics base path", () => {
     expect(readMetricsBasePath("metrics:\n  provider: {}\n")).toBe("");
   });
 
+  it("accepts plain path segments and empty values", () => {
+    for (const ok of ["", "/", "/a/b-c_d.e~f", "/dashboard//"]) {
+      expect(() =>
+        readMetricsBasePath(`metrics:\n  provider:\n    basePath: "${ok}"\n`),
+      ).not.toThrow();
+    }
+  });
+
+  it("rejects shell metacharacters, whitespace, quotes and newlines", () => {
+    const bad = [
+      "/a b",
+      "/a;rm -rf x",
+      "/$(id)",
+      "/a`id`",
+      "/a'b",
+      '/a\\"b',
+      "dashboard",
+      "/a\\nB=1",
+      "/a&b",
+    ];
+    for (const value of bad) {
+      expect(() =>
+        readMetricsBasePath(
+          `metrics:\n  provider:\n    basePath: "${value}"\n`,
+        ),
+      ).toThrow(/metrics\.provider\.basePath/);
+    }
+  });
+
   it("matches the committed preview values profile", () => {
     const yaml = readFileSync(
       "charts/shipwright/examples/values-preview.yaml",
