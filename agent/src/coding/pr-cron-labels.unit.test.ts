@@ -6,8 +6,14 @@ import {
   type GhOpenPr,
   type PrCronLabelsDeps,
   runPrCronLabels,
+  selectLabelsToRemove,
   selectPrsToLabel,
 } from "./pr-cron-labels.ts";
+
+const LONG_REF = "a".repeat(80);
+const SYS = new Set(["nightly", "security-patrol", LONG_REF]);
+const select = (prs: GhOpenPr[], tasks: CronLabelTaskRecord[]) =>
+  selectPrsToLabel(prs, tasks, SYS);
 
 const cronTask = (pr: number, ref = "nightly"): CronLabelTaskRecord => ({
   pr,
@@ -23,7 +29,7 @@ const SW = {
 
 describe("selectPrsToLabel", () => {
   test("labels a cron-originated PR", () => {
-    expect(selectPrsToLabel([{ number: 1 }], [cronTask(1)])).toEqual([
+    expect(select([{ number: 1 }], [cronTask(1)])).toEqual([
       {
         prNumber: 1,
         labels: [
@@ -45,7 +51,7 @@ describe("selectPrsToLabel", () => {
       { pr: 3 },
     ];
     expect(
-      selectPrsToLabel([{ number: 1 }, { number: 2 }, { number: 3 }], tasks),
+      select([{ number: 1 }, { number: 2 }, { number: 3 }], tasks),
     ).toEqual([
       { prNumber: 1, labels: [SW] },
       { prNumber: 2, labels: [SW] },
@@ -55,13 +61,13 @@ describe("selectPrsToLabel", () => {
 
   test("cron task lacking only the cron label gets just that label", () => {
     const prs: GhOpenPr[] = [{ number: 1, labels: [{ name: "shipwright" }] }];
-    const [t] = selectPrsToLabel(prs, [cronTask(1)]);
+    const [t] = select(prs, [cronTask(1)]);
     expect(t?.labels.map((l) => l.name)).toEqual(["cron:nightly"]);
   });
 
   test("empty or missing originRef gets shipwright only", () => {
     expect(
-      selectPrsToLabel(
+      select(
         [{ number: 1 }, { number: 2 }, { number: 3 }],
         [
           { pr: 1, originKind: "cron", originRef: "" },
@@ -78,21 +84,19 @@ describe("selectPrsToLabel", () => {
 
   test("skips already-labelled PR", () => {
     const prs: GhOpenPr[] = [{ number: 1, labels: [{ name: "cron:nightly" }] }];
-    expect(selectPrsToLabel(prs, [cronTask(1)])).toEqual([
-      { prNumber: 1, labels: [SW] },
-    ]);
+    expect(select(prs, [cronTask(1)])).toEqual([{ prNumber: 1, labels: [SW] }]);
   });
 
   test("skips PR already carrying every label", () => {
     const prs: GhOpenPr[] = [
       { number: 1, labels: [{ name: "cron:nightly" }, { name: "shipwright" }] },
     ];
-    expect(selectPrsToLabel(prs, [cronTask(1)])).toEqual([]);
+    expect(select(prs, [cronTask(1)])).toEqual([]);
   });
 
   test("truncates label to 50 chars", () => {
-    const ref = "a".repeat(80);
-    const [t] = selectPrsToLabel([{ number: 1 }], [cronTask(1, ref)]);
+    const ref = LONG_REF;
+    const [t] = select([{ number: 1 }], [cronTask(1, ref)]);
     const cron = t?.labels[1];
     expect(cron?.name).toBe(`cron:${"a".repeat(45)}`);
     expect(cron?.name.length).toBe(50);
@@ -100,18 +104,18 @@ describe("selectPrsToLabel", () => {
   });
 
   test("a truncated label already on the PR is skipped", () => {
-    const ref = "a".repeat(80);
+    const ref = LONG_REF;
     const prs: GhOpenPr[] = [
       {
         number: 1,
         labels: [{ name: `cron:${"a".repeat(45)}` }, { name: "shipwright" }],
       },
     ];
-    expect(selectPrsToLabel(prs, [cronTask(1, ref)])).toEqual([]);
+    expect(select(prs, [cronTask(1, ref)])).toEqual([]);
   });
 
   test("skips PR with no linked task", () => {
-    expect(selectPrsToLabel([{ number: 9 }], [cronTask(1)])).toEqual([]);
+    expect(select([{ number: 9 }], [cronTask(1)])).toEqual([]);
   });
 });
 
@@ -124,6 +128,7 @@ function makeDeps(
   const calls: string[] = [];
   const deps: PrCronLabelsDeps = {
     getScopedRepos: () => ["o/a", "o/b"],
+    listSystemCronIds: async () => [...SYS],
     ghJson: (async (args: string[]) => {
       const repo = args[args.indexOf("--repo") + 1] as string;
       calls.push(`gh:${repo}`);
@@ -136,10 +141,98 @@ function makeDeps(
     addLabel: async (repo, pr, names) => {
       calls.push(`add:${repo}#${pr}:${names.join(",")}`);
     },
+    removeLabel: async (repo, pr, names) => {
+      calls.push(`remove:${repo}#${pr}:${names.join(",")}`);
+    },
     ...overrides,
   };
   return { deps, calls };
 }
+
+describe("system-cron-only labels", () => {
+  test("cron-origin task with a non-system ref gets shipwright only", () => {
+    expect(
+      select([{ number: 1 }], [cronTask(1, "cmx7b217p00p701reclrw9h0l")]),
+    ).toEqual([{ prNumber: 1, labels: [SW] }]);
+  });
+
+  test("selectLabelsToRemove strips cuid labels from document/null-origin PRs", () => {
+    const cuid = "cron:cmx7b217p00p701reclrw9h0l";
+    const prs: GhOpenPr[] = [
+      { number: 1, labels: [{ name: cuid }, { name: "shipwright" }] },
+      { number: 2, labels: [{ name: cuid }] },
+    ];
+    const tasks = [
+      { pr: 1, originKind: "document", originRef: "cmx7b217p00p701reclrw9h0l" },
+      { pr: 2, originKind: null, originRef: null },
+    ];
+    expect(selectLabelsToRemove(prs, tasks, SYS)).toEqual([
+      { prNumber: 1, names: [cuid] },
+      { prNumber: 2, names: [cuid] },
+    ]);
+  });
+
+  test("selectLabelsToRemove keeps a qualifying label, drops a mismatched one", () => {
+    const prs: GhOpenPr[] = [
+      { number: 1, labels: [{ name: "cron:security-patrol" }] },
+      { number: 2, labels: [{ name: "cron:security-patrol" }] },
+    ];
+    expect(
+      selectLabelsToRemove(
+        prs,
+        [cronTask(1, "security-patrol"), cronTask(2, "nightly")],
+        SYS,
+      ),
+    ).toEqual([{ prNumber: 2, names: ["cron:security-patrol"] }]);
+  });
+
+  test("selectLabelsToRemove leaves unlinked PRs alone", () => {
+    expect(
+      selectLabelsToRemove(
+        [{ number: 9, labels: [{ name: "cron:zzz" }] }],
+        [],
+        SYS,
+      ),
+    ).toEqual([]);
+  });
+
+  test("sweep removes a leaked label, and a removal failure does not abort", async () => {
+    const { deps, calls } = makeDeps({
+      getScopedRepos: () => ["o/a"],
+      prs: {
+        "o/a": [
+          {
+            number: 1,
+            labels: [{ name: "cron:leak" }, { name: "shipwright" }],
+          },
+          {
+            number: 2,
+            labels: [{ name: "cron:leak" }, { name: "shipwright" }],
+          },
+        ],
+      },
+      tasks: { "o/a": [{ pr: 1 }, { pr: 2 }] },
+      removeLabel: async (_r, pr, names) => {
+        if (pr === 1) throw new Error("nope");
+        calls.push(`remove:${pr}:${names.join(",")}`);
+      },
+    });
+    await runPrCronLabels(deps);
+    expect(calls).toContain("remove:2:cron:leak");
+  });
+
+  test("registry failure skips the sweep without touching labels", async () => {
+    const { deps, calls } = makeDeps({
+      listSystemCronIds: async () => {
+        throw new Error("down");
+      },
+      prs: { "o/a": [{ number: 1, labels: [{ name: "cron:x" }] }] },
+      tasks: { "o/a": [{ pr: 1 }] },
+    });
+    await runPrCronLabels(deps);
+    expect(calls).toEqual([]);
+  });
+});
 
 describe("runPrCronLabels", () => {
   test("creates each label once per repo then applies per PR", async () => {
@@ -337,5 +430,46 @@ describe("buildProductionDeps", () => {
       "--repo",
       "o/r",
     ]);
+  });
+
+  test("removeLabel shells out via ghRun with --remove-label", async () => {
+    const calls: string[][] = [];
+    const deps = buildProductionDeps({
+      ghJson: async () => [] as never,
+      ghRun: async (args) => {
+        calls.push(args);
+      },
+      getScopedRepos: () => [],
+    });
+    await deps.removeLabel("o/r", 7, ["cron:a", "cron:b"]);
+    expect(calls[0]).toEqual([
+      "pr",
+      "edit",
+      "7",
+      "--remove-label",
+      "cron:a,cron:b",
+      "--repo",
+      "o/r",
+    ]);
+  });
+
+  test("listSystemCronIds reads ids from GET /system-crons", async () => {
+    const deps = buildProductionDeps({
+      ghJson: async () => [] as never,
+      ghRun: async () => {},
+      getScopedRepos: () => [],
+      fetchFn: () => json({ systemCrons: [{ id: "a" }, { id: "b" }] }),
+    });
+    expect(await deps.listSystemCronIds()).toEqual(["a", "b"]);
+  });
+
+  test("listSystemCronIds throws on a non-2xx response", async () => {
+    const deps = buildProductionDeps({
+      ghJson: async () => [] as never,
+      ghRun: async () => {},
+      getScopedRepos: () => [],
+      fetchFn: () => Promise.resolve(new Response("", { status: 403 })),
+    });
+    await expect(deps.listSystemCronIds()).rejects.toThrow("403");
   });
 });
