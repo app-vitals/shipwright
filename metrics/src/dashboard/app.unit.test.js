@@ -744,10 +744,11 @@ describe("createLoadSupervisor", () => {
   });
 });
 
-function makeHarness({ visibility = "visible" } = {}) {
+function makeHarness({ visibility = "visible", getArgs } = {}) {
   const h = {
     visibility,
     requests: [],
+    loadArgs: [],
     timeouts: new Map(),
     intervals: new Map(),
     nextId: 1,
@@ -756,8 +757,9 @@ function makeHarness({ visibility = "visible" } = {}) {
     gates: [],
   };
   const supervisor = createLoadSupervisor({
-    runLoad: (signal) => {
+    runLoad: (signal, ...args) => {
       h.requests.push(signal);
+      h.loadArgs.push(args);
       const g = deferred();
       h.gates.push(g);
       return g.promise;
@@ -782,6 +784,7 @@ function makeHarness({ visibility = "visible" } = {}) {
     },
     clearTicker: (id) => h.intervals.delete(id),
     onCountdown: (n) => h.countdowns.push(n),
+    ...(getArgs ? { getArgs } : {}),
   });
   h.fireTimeout = () => {
     const [[id, t]] = [...h.timeouts];
@@ -870,5 +873,28 @@ describe("createRefreshScheduler", () => {
     expect(h.requests.length).toBe(2);
     expect(h.requests[0].aborted).toBe(true);
     expect(h.requests[1].aborted).toBe(false);
+  });
+
+  test("timer ticks and tab-visible reloads forward the live current range to runLoad", async () => {
+    let currentRange = "today";
+    const h = makeHarness({ getArgs: () => [currentRange] });
+    const first = h.scheduler.loadNow(currentRange);
+    h.gates[0].resolve("x");
+    await first;
+
+    // Range changes after the timer was armed; the tick must use the new one.
+    currentRange = "7d";
+    h.fireTimeout();
+    expect(h.requests.length).toBe(2);
+    h.gates[1].resolve("y");
+    await Promise.resolve();
+    await Promise.resolve();
+
+    h.visibility = "hidden";
+    h.scheduler.onVisibilityChange();
+    currentRange = "30d";
+    h.visibility = "visible";
+    h.scheduler.onVisibilityChange();
+    expect(h.loadArgs).toEqual([["today"], ["7d"], ["30d"]]);
   });
 });

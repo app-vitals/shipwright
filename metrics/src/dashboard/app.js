@@ -299,6 +299,9 @@
    *   flight or the tab is hidden.
    * - `onVisibilityChange()` stops timer + countdown when hidden and starts
    *   exactly one fresh load when visible.
+   *
+   * `getArgs()` supplies the load arguments (e.g. the live current range) for
+   * loads the scheduler starts on its own — timer ticks and tab-visible.
    */
   function createRefreshScheduler({
     supervisor,
@@ -309,6 +312,7 @@
     setTicker,
     clearTicker,
     onCountdown,
+    getArgs = () => [],
   }) {
     let timer = null;
     let ticker = null;
@@ -348,12 +352,12 @@
     function tick() {
       timer = null;
       if (isHidden() || supervisor.isInFlight()) return;
-      loadNow();
+      loadNow(...getArgs());
     }
 
     function onVisibilityChange() {
       if (isHidden()) stopTimers();
-      else loadNow();
+      else loadNow(...getArgs());
     }
 
     return { loadNow, tick, onVisibilityChange, schedule, stop: stopTimers };
@@ -2098,6 +2102,7 @@
       const el = document.getElementById("refresh-countdown");
       if (el) el.textContent = `${n}s`;
     },
+    getArgs: () => [currentRange],
   });
 
   // Start a fresh load of the current range, superseding any in-flight one.
