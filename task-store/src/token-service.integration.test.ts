@@ -71,3 +71,34 @@ describeOrSkip("TaskTokenService.seed() (integration)", () => {
     expect(tokens).toHaveLength(0);
   });
 });
+
+describeOrSkip("TaskTokenService readOnly scope (integration)", () => {
+  let prisma: PrismaClient;
+  let tokenService: TaskTokenService;
+
+  beforeEach(async () => {
+    prisma = makePrisma();
+    await prisma.taskToken.deleteMany();
+    tokenService = new TaskTokenService(prisma);
+  });
+
+  afterEach(async () => {
+    await prisma.$disconnect();
+  });
+
+  it("persists readOnly: true and validate() reports it", async () => {
+    const { rawToken, token } = await tokenService.create(
+      "ro",
+      undefined,
+      true,
+    );
+    expect(token.readOnly).toBe(true);
+    expect((await tokenService.validate(rawToken))?.readOnly).toBe(true);
+  });
+
+  it("defaults to writable when readOnly is not given", async () => {
+    const { rawToken, token } = await tokenService.create("rw");
+    expect(token.readOnly).toBe(false);
+    expect((await tokenService.validate(rawToken))?.readOnly).toBe(false);
+  });
+});

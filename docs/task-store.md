@@ -14,7 +14,7 @@ This page covers only the cross-cutting behavioral rules that don't belong to an
 
 ### Authentication
 
-Two `Bearer`-authenticated token types: **Admin** (`agentId: null`) — unrestricted, all endpoints and agents; **Agent** (`agentId` set) — scoped to its own tasks and repos. Tokens are minted via `POST /tokens` (admin only); the raw value is returned once and only its SHA-256 hash is stored.
+Two `Bearer`-authenticated token types: **Admin** (`agentId: null`) — unrestricted, all endpoints and agents; **Agent** (`agentId` set) — scoped to its own tasks and repos. Tokens are minted via `POST /tokens` (admin only); the raw value is returned once and only its SHA-256 hash is stored. Either type can also be minted read-only (`readOnly: true`), which limits it to `GET`/`HEAD`/`OPTIONS` (see [Token management](#token-management)).
 
 Agent tokens are repo-scoped via a remote scope resolver. If the resolver call fails (network error, timeout, non-2xx, malformed JSON), the agent's `repos` array is forced to `[]` as a fail-safe, and the response's `scopeDegraded` flag is set to `true` so callers can distinguish "resolver outage" from "this agent genuinely has zero repos."
 
@@ -314,6 +314,8 @@ An owner email is still accepted as input and resolved to `Session.ownerId`: `PO
 ### Token management
 
 All `/tokens` endpoints are admin-only — create, list, update (relabel/rescope), and revoke (soft-delete via `revokedAt`) scoped tokens. See the OpenAPI spec for request/response shapes.
+
+**Read-only tokens.** `POST /tokens` accepts `readOnly?: boolean` (default `false`). A token minted with `readOnly: true` can call any `GET`, `HEAD` or `OPTIONS` route (tasks, PRs, sessions, and so on) but gets `403` on every `POST`, `PATCH` and `DELETE`, including `/tokens` management. The check runs in the bearer auth middleware by HTTP method, so it also covers `POST` routes that only read. The flag is stored in `TaskToken.readOnly` (`NOT NULL DEFAULT false`), so tokens minted before it existed stay writable, and the flag is returned by `GET /tokens`. It cannot be changed after creation: mint a new token instead.
 
 ### Health
 

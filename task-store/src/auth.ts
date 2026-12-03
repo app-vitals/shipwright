@@ -31,6 +31,11 @@
  *   sentinel — never the default account. See account-scope.ts for the
  *   helper later tasks use to read it.
  *
+ * Read-only tokens:
+ *   A token minted with `readOnly: true` may only use GET, HEAD and OPTIONS;
+ *   any other method is rejected with 403 before reaching a route. Tokens
+ *   without the flag (including those minted before it existed) are unaffected.
+ *
  * Caller:
  *   A shared `Caller` (see @app-vitals/agent-lib/request-context) is also stored as `caller`,
  *   for use in logging (e.g. app.ts's onError handler). Admin tokens resolve
@@ -57,6 +62,8 @@ export type ScopeResolver = (agentId: string) => Promise<ScopeResolution>;
  * carries this accountId, so any accountId filter matches nothing.
  */
 export const NO_ACCESS_ACCOUNT_ID = "";
+
+const READ_ONLY_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);
 
 export type TaskStoreAuthEnv = {
   Variables: {
@@ -85,6 +92,8 @@ export type TaskStoreAuthEnv = {
      * NO_ACCESS_ACCOUNT_ID = scope resolution failed (scopeDegraded) — matches no rows.
      */
     accountId: string | null;
+    /** True for a read-only token; every non-GET/HEAD/OPTIONS request is rejected with 403. */
+    readOnly: boolean;
     /** Shared caller identity, derived from agentId — see @app-vitals/agent-lib/request-context. */
     caller: Caller;
   };
@@ -120,7 +129,13 @@ export function createBearerAuthMiddleware(deps: {
       });
     }
 
+    const readOnly = result.readOnly === true;
+    if (readOnly && !READ_ONLY_METHODS.has(c.req.method.toUpperCase())) {
+      return c.json({ error: "Forbidden: read-only token" }, 403);
+    }
+
     c.set("tokenId", result.id);
+    c.set("readOnly", readOnly);
     c.set("agentId", result.agentId);
     c.set(
       "caller",

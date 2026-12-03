@@ -1321,7 +1321,7 @@ export interface paths {
     put?: never;
     /**
      * Create a new token — raw value returned exactly once
-     * @description Admin-only. Body is optional: `{ label?, agentId? }`. Omitting `agentId` creates an unrestricted admin token; supplying it creates an agent-scoped token. Only the token's SHA-256 hash is persisted — the raw value is included in this response and never retrievable again.
+     * @description Admin-only. Body is optional: `{ label?, agentId?, readOnly? }`. `readOnly: true` mints a token that can only call GET routes (every POST/PATCH/DELETE returns `403`); it defaults to `false`. Omitting `agentId` creates an unrestricted admin token; supplying it creates an agent-scoped token. Only the token's SHA-256 hash is persisted — the raw value is included in this response and never retrievable again.
      */
     post: {
       parameters: {
@@ -4965,6 +4965,11 @@ export interface components {
       /** @example agent-id-123 */
       agentId?: string | null;
       /**
+       * @description true = read-only token (GET only; writes return 403)
+       * @example false
+       */
+      readOnly?: boolean;
+      /**
        * Format: date-time
        * @example 2026-01-01T00:00:00.000Z
        */
@@ -4984,6 +4989,11 @@ export interface components {
       label?: string;
       /** @example agent-id-123 */
       agentId?: string;
+      /**
+       * @description Mint a read-only token: GET/HEAD/OPTIONS only, every write returns 403. Defaults to false (writable).
+       * @example false
+       */
+      readOnly?: boolean;
     };
     PrListResponse: {
       /** @description Array of pull requests */

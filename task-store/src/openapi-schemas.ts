@@ -1012,6 +1012,10 @@ export const TaskTokenSchema = z
       .nullable()
       .optional()
       .openapi({ example: "agent-id-123" }),
+    readOnly: z.boolean().optional().openapi({
+      example: false,
+      description: "true = read-only token (GET only; writes return 403)",
+    }),
     createdAt: z
       .string()
       .datetime()

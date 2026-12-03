@@ -17,21 +17,33 @@ interface TaskTokenValidated {
   id: string;
   /** null = admin token; set = agent token scoped to this agent ID. */
   agentId: string | null;
+  /** true = read-only token: the auth middleware rejects every write with 403. */
+  readOnly?: boolean;
 }
+
+/**
+ * A token row as seen through TokenServiceLike. `readOnly` is optional so
+ * callers and test doubles that predate the column still type-check; an absent
+ * value means writable.
+ */
+export type TaskTokenRecord = Omit<TaskToken, "readOnly"> & {
+  readOnly?: boolean;
+};
 
 /** The subset of TaskTokenService the auth middleware and routes depend on. */
 export interface TokenServiceLike {
   create(
     label?: string,
     agentId?: string,
-  ): Promise<{ token: TaskToken; rawToken: string }>;
+    readOnly?: boolean,
+  ): Promise<{ token: TaskTokenRecord; rawToken: string }>;
   validate(raw: string): Promise<TaskTokenValidated | null>;
-  revoke(tokenId: string): Promise<TaskToken | null>;
-  list(): Promise<TaskToken[]>;
+  revoke(tokenId: string): Promise<TaskTokenRecord | null>;
+  list(): Promise<TaskTokenRecord[]>;
   update(
     tokenId: string,
     data: { label?: string; agentId?: string },
-  ): Promise<TaskToken | null>;
+  ): Promise<TaskTokenRecord | null>;
 }
 
 function hashToken(raw: string): string {
@@ -55,11 +67,17 @@ export class TaskTokenService implements TokenServiceLike {
   async create(
     label?: string,
     agentId?: string,
+    readOnly?: boolean,
   ): Promise<{ token: TaskToken; rawToken: string }> {
     const rawToken = generateRawToken();
     const hashed = hashToken(rawToken);
     const token = await this.prisma.taskToken.create({
-      data: { token: hashed, label: label ?? null, agentId: agentId ?? null },
+      data: {
+        token: hashed,
+        label: label ?? null,
+        agentId: agentId ?? null,
+        readOnly: readOnly ?? false,
+      },
     });
     return { token, rawToken };
   }
@@ -75,7 +93,11 @@ export class TaskTokenService implements TokenServiceLike {
       where: { token: hashed },
     });
     if (!record || record.revokedAt !== null) return null;
-    return { id: record.id, agentId: record.agentId };
+    return {
+      id: record.id,
+      agentId: record.agentId,
+      readOnly: record.readOnly,
+    };
   }
 
   /**

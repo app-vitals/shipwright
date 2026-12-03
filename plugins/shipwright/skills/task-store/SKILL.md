@@ -50,6 +50,7 @@ curl -sf -X POST "$SHIPWRIGHT_TASK_STORE_URL/tokens" \
   -d '{"label": "my-agent-name", "agentId": "<agent-id>"}' | jq .
 ```
 
+- **`readOnly`** — set `"readOnly": true` to mint a read-only token (default `false`). It can use `GET` routes (tasks, PRs, sessions) but every `POST`, `PATCH` and `DELETE` returns `403`. Use it for dashboards and other consumers that must not write. Existing tokens stay writable.
 - **`agentId`** — leave it out of the body for local or HITL use (the token stays unscoped); set it to your agent's ID to scope the token to a managed Shipwright agent.
 - The response's `rawToken` field is shown once — copy it immediately and wire it up:
   - **Local plugin / shell:** `export SHIPWRIGHT_TASK_STORE_TOKEN=<rawToken>`

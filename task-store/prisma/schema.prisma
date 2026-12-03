@@ -890,4 +890,5 @@ model TaskToken {
   agentId   String? // null = admin token; set = agent token scoped to this agent
   createdAt DateTime  @default(now())
   revokedAt DateTime?
+  readOnly  Boolean   @default(false) // true = GET/HEAD/OPTIONS only; every write gets 403
 }

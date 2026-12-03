@@ -25,6 +25,7 @@ export interface TaskStoreProvisioningClient {
   mintToken(
     label: string,
     agentId?: string,
+    readOnly?: boolean,
   ): Promise<{ id: string; rawToken: string }>;
 
   /**
@@ -73,10 +74,12 @@ export class HttpTaskStoreProvisioningClient
   async mintToken(
     label: string,
     agentId?: string,
+    readOnly?: boolean,
   ): Promise<{ id: string; rawToken: string }> {
     const tokenBody: components["schemas"]["TokenBody"] = {
       label,
       ...(agentId ? { agentId } : {}),
+      ...(readOnly ? { readOnly } : {}),
     };
     const res = await this.fetchFn(`${this.baseUrl}/tokens`, {
       method: "POST",
