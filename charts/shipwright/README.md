@@ -13,6 +13,12 @@ License: **MIT**.
 
 ## Full local stack on Minikube
 
+> **Deprecated.** To try Shipwright without a Kubernetes cluster, use the
+> all-in-one Docker image instead of Minikube. See
+> [`docs/local-image.md`](https://github.com/app-vitals/shipwright/blob/main/docs/local-image.md).
+> The `task minikube:*` commands still work and will be removed in a later
+> release.
+
 Brings up admin + metrics + task-store + chat + PostgreSQL + agent provisioning
 with **no hand-created Secrets** — the chart assembles every database
 connection string itself.

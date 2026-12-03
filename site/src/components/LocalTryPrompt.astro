@@ -1,0 +1,15 @@
+---
+// The copy-and-paste Claude Code prompt that starts the all-in-one local
+// image. `user-select: all` makes one click select the whole prompt, so it is
+// copyable without a script: the site ships no runtime JS beyond analytics.
+import { LOCAL_TRY_PROMPT } from "../consts";
+
+const { class: className = "" } = Astro.props;
+---
+
+<pre
+  class={`sw-code max-w-full text-left ${className}`.trim()}
+  style="user-select: all; -webkit-user-select: all;"
+  data-testid="local-try-prompt"
+  aria-label="Prompt to paste into Claude Code"
+  tabindex="0"><code class="whitespace-pre">{LOCAL_TRY_PROMPT}</code></pre>

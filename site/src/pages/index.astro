@@ -5,7 +5,14 @@
 // (see site/brand/MESSAGING.md D10) — only the H1/meta phrase and one linked
 // sentence may name a competitor here.
 import InstallCmd from "../components/InstallCmd.astro";
-import { BOOKING_URL, QUICKSTART_URL, REPO_URL, withUtm } from "../consts";
+import LocalTryPrompt from "../components/LocalTryPrompt.astro";
+import {
+  BOOKING_URL,
+  LOCAL_IMAGE_URL,
+  QUICKSTART_URL,
+  REPO_URL,
+  withUtm,
+} from "../consts";
 import BaseLayout from "../layouts/BaseLayout.astro";
 
 // Devin-alternative repositioning (D1): the new canonical H1/tagline
@@ -403,6 +410,29 @@ const differentiators = [
         style="border: 1px solid var(--sw-color-border-muted);"
         aria-label="Shipwright Harness intro: the open-source autonomous delivery agent for Claude Code."
       ></video>
+    </div>
+  </section>
+
+  <!-- Try it locally: the one-prompt Docker trial, directly under the hero. -->
+  <section id="try-locally" class="relative z-10 pb-16">
+    <div class="max-w-3xl mx-auto">
+      <p class="sw-label text-center">Try it in one prompt</p>
+      <h2 class="sw-h1 mt-3 text-center">
+        Run the whole stack on your laptop. All you need is Docker.
+      </h2>
+      <p class="mt-5 text-center">
+        Paste this into Claude Code. It starts Shipwright in one container,
+        opens the admin console in your browser and tells you what to do next.
+        No Kubernetes, no clone, no database to set up.
+      </p>
+      <LocalTryPrompt class="mt-6 text-sm" />
+      <p class="mt-3 text-center text-sm" style="color: var(--sw-color-text-muted);">
+        Click the prompt to select all of it, then copy. For a local trial
+        only: sign-in is off, so it listens on localhost.{" "}
+        <a href={withUtm(LOCAL_IMAGE_URL, "try_locally", "local_image")}>
+          What is in the image
+        </a>
+      </p>
     </div>
   </section>
 

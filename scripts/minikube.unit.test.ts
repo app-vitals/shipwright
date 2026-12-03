@@ -22,6 +22,7 @@ import {
   ingressHostResolves,
   openInBrowser,
   DEPLOYMENTS,
+  DEPRECATION_NOTICE,
   missingBinaries,
   PROFILES,
   runCommands,
@@ -296,7 +297,10 @@ describe("buildMinikubeCommands — cloud-native profiles", () => {
   });
 
   it("still resolves chart dependencies BEFORE the install for both cloud-native profiles", () => {
-    for (const profile of ["cloud-native-nginx", "cloud-native-traefik"] as const) {
+    for (const profile of [
+      "cloud-native-nginx",
+      "cloud-native-traefik",
+    ] as const) {
       const cmds = buildMinikubeCommands({ profile });
       expect(indexOf(cmds, /helm dependency build/)).toBeLessThan(
         indexOf(cmds, /helm upgrade --install/),
@@ -334,11 +338,18 @@ describe("buildMinikubeCommands — cloud-native profiles", () => {
     // admin/metrics to a local pullPolicy: Never image, side-loaded via `kind
     // load docker-image` in CI — a step this script never performs for a real
     // minikube VM, which would hang the rollout wait.
-    for (const profile of ["cloud-native-nginx", "cloud-native-traefik"] as const) {
-      expect(PROFILES[profile].valuesFile).not.toContain("charts/shipwright/ci/");
-      expect(PROFILES[profile].valuesFile.startsWith(
-        "charts/shipwright/examples/values-minikube-",
-      )).toBe(true);
+    for (const profile of [
+      "cloud-native-nginx",
+      "cloud-native-traefik",
+    ] as const) {
+      expect(PROFILES[profile].valuesFile).not.toContain(
+        "charts/shipwright/ci/",
+      );
+      expect(
+        PROFILES[profile].valuesFile.startsWith(
+          "charts/shipwright/examples/values-minikube-",
+        ),
+      ).toBe(true);
     }
   });
 
@@ -580,15 +591,13 @@ describe("hostsEntryPresent", () => {
 
 describe("ingressHostResolves", () => {
   it("returns true when the injected reader finds the host mapped", () => {
-    expect(
-      ingressHostResolves(() => "127.0.0.1 shipwright.local\n"),
-    ).toBe(true);
+    expect(ingressHostResolves(() => "127.0.0.1 shipwright.local\n")).toBe(
+      true,
+    );
   });
 
   it("returns false when the injected reader finds no mapping", () => {
-    expect(
-      ingressHostResolves(() => "127.0.0.1 localhost\n"),
-    ).toBe(false);
+    expect(ingressHostResolves(() => "127.0.0.1 localhost\n")).toBe(false);
   });
 
   it("returns false (not throw) when the injected reader fails", () => {
@@ -669,5 +678,27 @@ describe("runCommands", () => {
       }),
     ).toThrow("boom");
     expect(ran.some((a) => a.join(" ").includes("helm upgrade"))).toBe(false);
+  });
+});
+
+describe("DEPRECATION_NOTICE", () => {
+  it("says the Minikube path is deprecated and names the replacement", () => {
+    expect(DEPRECATION_NOTICE).toContain("DEPRECATED");
+    expect(DEPRECATION_NOTICE).toContain("docs/local-image.md");
+    expect(DEPRECATION_NOTICE).toContain(
+      "ghcr.io/app-vitals/shipwright-local:latest",
+    );
+  });
+
+  it("offers a replacement command that publishes ports on loopback only", () => {
+    const ports = DEPRECATION_NOTICE.match(/-p \S+/g) ?? [];
+    expect(ports.length).toBe(4);
+    for (const port of ports) expect(port).toMatch(/^-p 127\.0\.0\.1:/);
+  });
+
+  it("prefixes every line so it reads as script output", () => {
+    for (const line of DEPRECATION_NOTICE.split("\n")) {
+      expect(line.startsWith("[minikube] ")).toBe(true);
+    }
   });
 });

@@ -4,10 +4,55 @@
 
 > **Local trial only.** The admin console runs with authentication **off**. Publish the ports on `127.0.0.1` as shown below and never expose them to a network. For a real deployment use the [Helm chart](./helm-repo.md).
 
-## Run it
+## Run it with one prompt
+
+Paste this into [Claude Code](https://www.anthropic.com/claude-code). It starts the container, waits for it, opens the admin console in your browser and tells you what to do next:
+
+```text
+Set up Shipwright Harness on this machine with Docker, then walk me through it.
+
+1. Check that Docker is running:
+     docker info
+   If Docker is missing or not running, stop and tell me how to install or
+   start it. Do not install it for me.
+
+2. Start Shipwright. If a container named shipwright-local already exists,
+   run "docker start shipwright-local" instead.
+     docker run -d --name shipwright-local --platform linux/amd64 \
+       -v shipwright-local-data:/data \
+       -p 127.0.0.1:3001:3001 -p 127.0.0.1:3460:3460 \
+       -p 127.0.0.1:3002:3002 -p 127.0.0.1:3003:3003 \
+       ghcr.io/app-vitals/shipwright-local:latest
+   The first run downloads about 1.3 GB, so tell me it can take a few minutes.
+   If a port is already in use, tell me which one and stop.
+
+3. Wait until http://localhost:3001/health/ready answers. Allow 3 minutes.
+   If it never answers, show me the output of:
+     docker logs --tail 40 shipwright-local
+
+4. Open http://localhost:3001/admin/dev-login in my browser
+   (macOS: open, Linux: xdg-open, Windows: start).
+
+5. Then tell me, as a short list:
+   - I am signed in as a local admin. Authentication is off, so this is only
+     for trying Shipwright on my own machine.
+   - Next, create an agent at http://localhost:3001/admin/agents/new and fill
+     in the Claude Code OAuth Token or Anthropic API Key field. I will type
+     the key into the browser myself. Never ask me to paste a key into this
+     conversation.
+   - The agent starts by itself a few seconds later. Talk to it in the Chat tab.
+   - The metrics dashboard is at http://localhost:3460/dashboard.
+   - To stop it: docker stop shipwright-local
+   - To remove it and its data:
+     docker rm -f shipwright-local && docker volume rm shipwright-local-data
+```
+
+The same prompt is in the README and on [shipwrightharness.com](https://shipwrightharness.com/docs/getting-started). Its source of truth is `LOCAL_TRY_PROMPT_LINES` in `site/src/consts.ts`; `local-quickstart.content.test.ts` fails when a copy drifts.
+
+## Run it by hand
 
 ```bash
-docker run -d --name shipwright-local \
+docker run -d --name shipwright-local --platform linux/amd64 \
   -v shipwright-local-data:/data \
   -p 127.0.0.1:3001:3001 -p 127.0.0.1:3460:3460 \
   -p 127.0.0.1:3002:3002 -p 127.0.0.1:3003:3003 \
@@ -17,7 +62,7 @@ docker run -d --name shipwright-local \
 Then:
 
 1. Open <http://localhost:3001/admin/dev-login>. It signs you in as a local admin.
-2. Create an agent at <http://localhost:3001/admin/agents/new> and give it a model credential (`ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`) under its environment variables.
+2. Create an agent at <http://localhost:3001/admin/agents/new> and fill in the **Claude Code OAuth Token** or **Anthropic API Key** field. Slack and GitHub are optional.
 3. Chat with it in the **Chat** tab.
 
 The agent's runtime starts by itself a few seconds after you create the agent, and stops when you delete it. No agent exists until you create one.
@@ -38,7 +83,7 @@ docker rm -f shipwright-local && docker volume rm shipwright-local-data
 ## What it is not
 
 - **Not secured.** Authentication is off and one admin API key is shared by every agent in the container.
-- **amd64 only.** On Apple Silicon it runs under emulation, which works but is slower.
+- **amd64 only.** On Apple Silicon it runs under emulation, which works but is slower. `--platform linux/amd64` in the run command is what makes Docker accept the image on an arm64 machine.
 - **Not a deployment.** There is no Kubernetes provisioning; agents run as processes inside the container. The task store's MCP server is not included.
 
 ## Versions

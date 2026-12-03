@@ -9,6 +9,7 @@ As you read on, you'll run into two categorically different systems. The **deliv
 ## Contents
 
 - **[Quickstart](./quickstart.md)** — prerequisites, plugin install, local task store, and a first plan → build → review PR on your own repo; the metrics dashboard and full dev stack are optional extras.
+- **[Local all-in-one image](./local-image.md)** — the preferred way to try Shipwright without Kubernetes: one Docker container, one Claude Code prompt. Replaces the deprecated Minikube path.
 - **[Architecture](./architecture.md)** — the four-artifact design (plugin → metrics → agent → task-store), supporting surfaces, and workspace layout.
 - **[Testing](./testing.md)** — the five-layer test model (unit / integration / smoke / e2e / content), run commands, speed budgets, and the isolation contract.
 - **[Metrics dashboard](./metrics.md)** — the provider-agnostic metrics service (fixtures / task-store): JSON endpoints, dashboard, auth, and environment.

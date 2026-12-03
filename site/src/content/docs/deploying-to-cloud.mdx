@@ -23,6 +23,9 @@ Help me deploy Shipwright to Kubernetes using Helm. I'm targeting [Minikube / GK
 
 Claude Code will walk through the right prerequisites, values, and install commands for your target.
 
+> **No Kubernetes cluster?** You do not need one to try Shipwright. The Docker image in
+> [Getting Started](/docs/getting-started) runs the whole stack in one container.
+
 ### What you need
 
 - **Kubernetes cluster** — Minikube (local), GKE, or EKS
@@ -44,7 +47,12 @@ dashboard at `/dashboard` on a single host:
 
 `ingress` and `gateway` are mutually exclusive — only one is ever rendered.
 
-## Minikube (local)
+## Minikube (local) — deprecated
+
+> **Deprecated for trying Shipwright.** If you do not have a Kubernetes cluster, do not set up
+> Minikube: run the Docker image from [Getting Started](/docs/getting-started) instead. It is one
+> container and one Claude Code prompt. This section stays for people testing the Helm chart
+> itself and will be removed in a later release.
 
 A quick local deployment over plain HTTP using the Minikube nginx ingress addon. PostgreSQL is
 bundled, so no external database is required.

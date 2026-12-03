@@ -1,5 +1,9 @@
 import { expect, test } from "@playwright/test";
-import { BOOKING_URL, INSTALL_CMD_LINES } from "../src/consts";
+import {
+  BOOKING_URL,
+  INSTALL_CMD_LINES,
+  LOCAL_TRY_PROMPT,
+} from "../src/consts";
 import {
   expectBannedPhrasesAbsent,
   expectNoDollarFigures,
@@ -121,12 +125,12 @@ test("JSON-LD links Shipwright to App Vitals (brand disambiguation)", async ({
 
 test("head wires og:image:alt and twitter:image:alt", async ({ page }) => {
   await page.goto("/");
-  await expect(
-    page.locator('head meta[property="og:image:alt"]'),
-  ).toHaveCount(1);
-  await expect(
-    page.locator('head meta[name="twitter:image:alt"]'),
-  ).toHaveCount(1);
+  await expect(page.locator('head meta[property="og:image:alt"]')).toHaveCount(
+    1,
+  );
+  await expect(page.locator('head meta[name="twitter:image:alt"]')).toHaveCount(
+    1,
+  );
 });
 
 // SWW-2.1: Hero. The hero contains the eyebrow, brand tagline, and a two-path CTA
@@ -149,6 +153,29 @@ test("hero features the intro video as its centerpiece", async ({ page }) => {
 
 // DVN-4.1: the "Own it" section links prominently to the two comparison
 // pages once they exist (avoids a dead-link window in production).
+test("the one-prompt local trial sits directly under the hero", async ({
+  page,
+}) => {
+  await page.goto("/");
+  // Second section on the page: nothing but the hero comes before it.
+  const section = page.locator("section").nth(1);
+  await expect(section).toHaveAttribute("id", "try-locally");
+  await expect(section.getByRole("heading", { level: 2 })).toContainText(
+    /Docker/,
+  );
+  const prompt = section.getByTestId("local-try-prompt");
+  await expect(prompt).toBeVisible();
+  // The whole prompt is rendered, line breaks included, so a copy is usable.
+  expect(await prompt.locator("code").textContent()).toBe(LOCAL_TRY_PROMPT);
+  // One click selects all of it: the page ships no script to copy with.
+  expect(await prompt.evaluate((el) => getComputedStyle(el).userSelect)).toBe(
+    "all",
+  );
+  await expect(
+    section.getByRole("link", { name: /in the image/i }),
+  ).toHaveAttribute("href", /docs\/local-image\.md/);
+});
+
 test("'Own it' section links to /vs/devin and /self-hosted", async ({
   page,
 }) => {
@@ -175,9 +202,10 @@ test("primary nav includes a vs Devin link", async ({ page }) => {
 test("footer includes a vs Devin link", async ({ page }) => {
   await page.goto("/");
   const footer = page.getByRole("navigation", { name: "Footer" });
-  await expect(
-    footer.getByRole("link", { name: /vs Devin/i }),
-  ).toHaveAttribute("href", "/vs/devin");
+  await expect(footer.getByRole("link", { name: /vs Devin/i })).toHaveAttribute(
+    "href",
+    "/vs/devin",
+  );
 });
 
 test("page does NOT contain the string 'Autonomous programming, installed'", async ({
@@ -259,9 +287,10 @@ test("header shows the brand lockup (ship mark + wordmark) linking home", async 
 test("header nav surfaces the Docs link", async ({ page }) => {
   await page.goto("/");
   const nav = page.locator("header nav");
-  await expect(
-    nav.getByRole("link", { name: /Docs/i }),
-  ).toHaveAttribute("href", "/docs/introduction");
+  await expect(nav.getByRole("link", { name: /Docs/i })).toHaveAttribute(
+    "href",
+    "/docs/introduction",
+  );
 });
 
 test("mobile hamburger toggle is present", async ({ page }) => {
@@ -298,7 +327,9 @@ test("two-ways section presents both the plugin and the cloud agent pillars", as
   await expect(section.getByText(/cron/i).first()).toBeVisible();
 });
 
-test("metrics section renders real proof-dashboard figures", async ({ page }) => {
+test("metrics section renders real proof-dashboard figures", async ({
+  page,
+}) => {
   await page.goto("/");
   // The metrics panel lives behind the "Metrics" tab.
   await page.locator('label[for="sw-tab-metrics"]').click();
@@ -312,16 +343,16 @@ test("metrics section renders real proof-dashboard figures", async ({ page }) =>
   // Headline metric names appear.
   await expect(section.getByText(/cycle time/i).first()).toBeVisible();
   await expect(section.getByText(/ship-it rate/i).first()).toBeVisible();
-  await expect(section.getByText(/shipwright prs merged/i).first()).toBeVisible();
+  await expect(
+    section.getByText(/shipwright prs merged/i).first(),
+  ).toBeVisible();
   // The figures are sourced from the public proof dashboard, not illustrative.
   await expect(section.getByText(/Real figures for this repo/i)).toBeVisible();
   // The removed estimationAccuracy field's card must not linger anywhere.
   await expect(page.getByText(/estimation accuracy/i)).toHaveCount(0);
 });
 
-test("crons section documents the default scheduled jobs", async ({
-  page,
-}) => {
+test("crons section documents the default scheduled jobs", async ({ page }) => {
   await page.goto("/");
   // The crons panel lives behind the "Ships on a schedule" tab.
   await page.locator('label[for="sw-tab-crons"]').click();
@@ -392,7 +423,12 @@ test("differentiators names no competitors except a single linked Devin mention"
   const section = page.locator("#differentiators");
   const text = (await section.textContent())?.toLowerCase() ?? "";
   // These competitors remain fully banned from the section.
-  for (const competitor of ["cursor", "copilot", "windsurf", "github copilot"]) {
+  for (const competitor of [
+    "cursor",
+    "copilot",
+    "windsurf",
+    "github copilot",
+  ]) {
     expect(text).not.toContain(competitor);
   }
   // "devin" gets a narrow exception: at most one mention, and only as part of
@@ -614,9 +650,7 @@ test("default page title is the brand + category SEO string", async ({
 
 test("og:title meta content matches the default title", async ({ page }) => {
   await page.goto("/");
-  await expect(
-    page.locator('head meta[property="og:title"]'),
-  ).toHaveAttribute(
+  await expect(page.locator('head meta[property="og:title"]')).toHaveAttribute(
     "content",
     "Shipwright by App Vitals — Open Source Delivery Agent for Claude Code",
   );
