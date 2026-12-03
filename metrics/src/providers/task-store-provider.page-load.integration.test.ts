@@ -402,7 +402,23 @@ describe("TaskStoreProvider — projected vs full records", () => {
   test("every metric kind is identical from projected and full records", async () => {
     const full = build(false);
     const projected = build(true);
-    for (const q of DASHBOARD_KINDS) {
+    const allKinds: MetricQuery[] = [
+      ...DASHBOARD_KINDS,
+      { kind: "queueFunnel", range: RANGE },
+      { kind: "queueCycleStarted", range: RANGE },
+      { kind: "queueCycleMerged", range: RANGE },
+      { kind: "prOutcomes", range: RANGE },
+    ];
+    // Every MetricQuery kind is covered (a new kind must be added above).
+    const covered = new Set(allKinds.map((q) => q.kind));
+    const source = await Bun.file(
+      new URL("../metrics-provider.ts", import.meta.url),
+    ).text();
+    const declared = [...source.matchAll(/\{\s*kind:\s*"(\w+)"/g)].map(
+      (m) => m[1],
+    );
+    for (const k of declared) expect(covered.has(k as never)).toBe(true);
+    for (const q of allKinds) {
       const a = await full.query(q);
       const b = await projected.query(q);
       expect({ kind: q.kind, ...b }).toEqual({ kind: q.kind, ...a });
