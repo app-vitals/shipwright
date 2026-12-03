@@ -36,6 +36,7 @@ import {
   runWithRecorder,
 } from "./cron-run-recorder.ts";
 import {
+  AccessError,
   type BranchInfo,
   type BranchRule,
   type CronRun,
@@ -126,21 +127,17 @@ export async function isRepoScoped(
   );
 }
 
-/** Owner crons that are off for the repo; empty when the cron list is unreadable. */
+/** Owner crons that are off for the repo. Errors (incl. 401/403) propagate. */
 async function cronsOffFor(
   repo: string,
   deps: DetectorDeps,
 ): Promise<Set<string>> {
-  try {
-    const on = new Set(
-      (await deps.systemCrons.list())
-        .filter((c) => cronOnFor(c, repo))
-        .map((c) => c.id),
-    );
-    return new Set(OWNER_CRON_IDS.filter((id) => !on.has(id)));
-  } catch {
-    return new Set();
-  }
+  const on = new Set(
+    (await deps.systemCrons.list())
+      .filter((c) => cronOnFor(c, repo))
+      .map((c) => c.id),
+  );
+  return new Set(OWNER_CRON_IDS.filter((id) => !on.has(id)));
 }
 
 // ─── Reader ───────────────────────────────────────────────────────────────────
@@ -253,12 +250,16 @@ async function fetchPreviousChecks(
       `${deps.baseUrl}/readiness-snapshots/latest?repo=${encodeURIComponent(repo)}`,
       { headers: { Authorization: `Bearer ${deps.token}` } },
     );
+    if (res.status === 401 || res.status === 403) {
+      throw new AccessError("GET /readiness-snapshots/latest", res.status);
+    }
     if (!res.ok) return [];
     const body = (await res.json()) as {
       snapshots?: { checks?: PreviousCheck[] }[];
     };
     return body.snapshots?.[0]?.checks ?? [];
-  } catch {
+  } catch (e) {
+    if (e instanceof AccessError) throw e;
     return [];
   }
 }
@@ -321,6 +322,9 @@ export async function runScorer(opts: RunScorerOptions): Promise<Score | null> {
           measuredAt: deps.clock.now().toISOString(),
         }),
       });
+      if (res.status === 401 || res.status === 403) {
+        throw new AccessError("POST /readiness-snapshots", res.status);
+      }
       if (!res.ok) {
         throw new Error(`POST /readiness-snapshots failed: HTTP ${res.status}`);
       }
@@ -367,6 +371,9 @@ export function taskStoreClients(conn: StoreConn): {
   const q = (cronId: string, repo: string) =>
     `cronId=${encodeURIComponent(cronId)}&repo=${encodeURIComponent(repo)}`;
   const ok = async <T>(res: Response, what: string): Promise<T> => {
+    if (res.status === 401 || res.status === 403) {
+      throw new AccessError(what, res.status);
+    }
     if (!res.ok) throw new Error(`${what} failed: HTTP ${res.status}`);
     return (await res.json()) as T;
   };

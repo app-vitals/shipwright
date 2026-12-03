@@ -532,6 +532,73 @@ describe("runScorer", () => {
     const run = rec.calls.find((c) => c.path === "/cron-runs");
     expect(run?.body?.outcome).toBe("failed");
   });
+
+  describe("access failures abort the run", () => {
+  for (const status of [401, 403]) {
+    test(`HTTP ${status} from GET /system-crons fails the run, naming endpoint and status`, async () => {
+      const rec = recorded();
+      const denied = (async (
+        url: string | URL | Request,
+        init?: RequestInit,
+      ) => {
+        if (new URL(String(url)).pathname === "/system-crons") {
+          return new Response("{}", { status });
+        }
+        return rec.fetchFn(url, init);
+      }) as unknown as typeof fetch;
+      await expect(
+        runScorer({
+          repo: REPO,
+          commitSha: SHA,
+          reader: dirReader(root),
+          detectorDeps: detectorDeps(denied),
+          recorderDeps: recorderDeps(rec.fetchFn),
+        }),
+      ).rejects.toThrow(new RegExp(`GET /system-crons.*HTTP ${status}`));
+      expect(rec.calls.some((c) => c.path === "/readiness-snapshots")).toBe(
+        false,
+      );
+    });
+  }
+
+  test("a 403 from a detector's task-store read is not downgraded to unknown", async () => {
+    const rec = recorded();
+    const denied = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (new URL(String(url)).pathname === "/patrol-findings") {
+        return new Response("{}", { status: 403 });
+      }
+      return rec.fetchFn(url, init);
+    }) as unknown as typeof fetch;
+    await expect(
+      runScorer({
+        repo: REPO,
+        commitSha: SHA,
+        reader: dirReader(root),
+        detectorDeps: detectorDeps(denied),
+        recorderDeps: recorderDeps(rec.fetchFn),
+      }),
+    ).rejects.toThrow(/HTTP 403/);
+  });
+
+  test("a non-access error (500) from GET /system-crons still fails the run without being swallowed", async () => {
+    const rec = recorded();
+    const broken = (async (url: string | URL | Request, init?: RequestInit) => {
+      if (new URL(String(url)).pathname === "/system-crons") {
+        return new Response("{}", { status: 500 });
+      }
+      return rec.fetchFn(url, init);
+    }) as unknown as typeof fetch;
+    await expect(
+      runScorer({
+        repo: REPO,
+        commitSha: SHA,
+        reader: dirReader(root),
+        detectorDeps: detectorDeps(broken),
+        recorderDeps: recorderDeps(rec.fetchFn),
+      }),
+    ).rejects.toThrow(/HTTP 500/);
+  });
+});
 });
 
 describe("check reasons and unknown results", () => {

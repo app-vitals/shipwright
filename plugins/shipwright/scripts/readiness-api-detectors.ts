@@ -196,7 +196,18 @@ const unknown = (id: string, reason: string): DetectorResult => ({
 const msg = (e: unknown): string =>
   e instanceof Error ? e.message : String(e);
 
-/** Runs a detector body, converting any throw into an `unknown` result. */
+/** A 401/403 from the task store: access is broken, so the run must abort. */
+export class AccessError extends Error {
+  constructor(
+    readonly what: string,
+    readonly status: number,
+  ) {
+    super(`${what} failed: HTTP ${status} (task-store access denied)`);
+    this.name = "AccessError";
+  }
+}
+
+/** Runs a detector body, converting any throw but an AccessError into `unknown`. */
 async function guarded(
   id: string,
   body: () => Promise<DetectorResult>,
@@ -204,6 +215,7 @@ async function guarded(
   try {
     return await body();
   } catch (e) {
+    if (e instanceof AccessError) throw e;
     return unknown(id, `source unreachable: ${msg(e)}`);
   }
 }
