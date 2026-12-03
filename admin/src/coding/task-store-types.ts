@@ -1488,7 +1488,7 @@ export interface paths {
     };
     /**
      * List pull requests
-     * @description Returns `{ prs, total, limit, nextCursor }`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400. Keyset order is (createdAt, id); `?blocked=true` wraps an internal offset in the cursor. `?ready=true` returns only unclaimed PRs (`claimedBy IS NULL`); `?blocked=true` returns PRs where `pr.blocked===true` OR a linked task has `status='blocked'` (resolved live via `(Task.repo, Task.pr)`, so a PR shared by several bundled tasks is blocked if any one of them is). `repo`/`org` are repeatable query params combined via AND; `sort` orders by `createdAt` (`asc` default). Agent tokens only see PRs in their configured repos (ANDed with `repo`/`org`); `repos: []` means zero access and returns an empty list (`total: 0`), never all PRs. Admin tokens see all.
+     * @description Returns `{ prs, total, limit, nextCursor }`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400. Keyset order is (createdAt, id); `?blocked=true` wraps an internal offset in the cursor. `?fields=a,b` projects each record to exactly `id` plus the named fields (unknown field: 400; `limit` up to 1000 only with `fields`) — see the `fields` parameter; it composes with `?ready` and `?blocked` and leaves cursors unchanged. `?ready=true` returns only unclaimed PRs (`claimedBy IS NULL`); `?blocked=true` returns PRs where `pr.blocked===true` OR a linked task has `status='blocked'` (resolved live via `(Task.repo, Task.pr)`, so a PR shared by several bundled tasks is blocked if any one of them is). `repo`/`org` are repeatable query params combined via AND; `sort` orders by `createdAt` (`asc` default). Agent tokens only see PRs in their configured repos (ANDed with `repo`/`org`); `repos: []` means zero access and returns an empty list (`total: 0`), never all PRs. Admin tokens see all.
      */
     get: {
       parameters: {
@@ -1511,6 +1511,8 @@ export interface paths {
           ready?: "true" | "false";
           /** @description When true, return only PRs considered blocked: pr.blocked===true OR (linked task exists AND task.status==='blocked'). Task.hitl is not consulted — post-redesign, Type A tasks (the only ones that keep hitl:true) never have a linked PR. Composable with other filters (e.g. state=open). */
           blocked?: "true" | "false";
+          /** @description Comma-separated field projection. Each record then carries exactly `id` plus the named fields (any PullRequest column, or the `findings` / `events` relations); the response envelope is unchanged. Stored columns are projected at the database query, and the findings/events joins are skipped unless named. An unknown field is a 400 naming it. With `fields`, `limit` may be up to 1000 (a larger value is a 400); without it, behavior is unchanged. The keyset cursor (including the `?blocked=true` offset cursor) behaves identically with or without `fields`. */
+          fields?: string;
           /** @description Order results by createdAt. Default is ascending (asc), preserving current behavior for existing callers. Unrelated to claim-next's own deterministic ordering. */
           sort?: "asc" | "desc";
           /** @description Only return PRs with updatedAt >= this ISO timestamp. A conservative pre-filter, not a precise sync anchor. */

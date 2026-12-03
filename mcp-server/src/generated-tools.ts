@@ -666,9 +666,15 @@ export const generatedTools: GeneratedTool[] = [
               },
             },
           ],
+          example: "org/repo",
           description:
             "Filter by repo. Repeatable (?repo=a&repo=b) to match any of several repos.",
-          example: "org/repo",
+        },
+        repos: {
+          type: "string",
+          example: "org/a,org/b",
+          description:
+            "Admin tokens only: comma-separated repos restricting the list (and its total) to PRs in those repos. An empty value returns no PRs; absent is unrestricted. Ignored for agent tokens (their own repo scope wins).",
         },
         org: {
           anyOf: [
@@ -682,14 +688,14 @@ export const generatedTools: GeneratedTool[] = [
               },
             },
           ],
+          example: "org",
           description:
             "Filter by org — matches repos whose 'org/repo' starts with '<org>/'. Repeatable (?org=a&org=b) to match any of several orgs. Composable with repo (AND).",
-          example: "org",
         },
         prNumber: {
           type: "string",
-          description: "PR number (parsed as integer)",
           example: "42",
+          description: "PR number (parsed as integer)",
         },
         state: {
           type: "string",
@@ -704,46 +710,57 @@ export const generatedTools: GeneratedTool[] = [
         staged: {
           type: "string",
           enum: ["true", "false"],
-          description: "Filter by staged flag",
           example: "false",
+          description: "Filter by staged flag",
         },
         limit: {
           type: "string",
-          description: "Max records to return",
           example: "50",
+          description: "Max records to return",
         },
         ready: {
           type: "string",
           enum: ["true", "false"],
+          example: "true",
           description:
             "When true, return only unclaimed PRs (claimedBy IS NULL) — mirrors /tasks?ready=true. Composable with other filters (repo, state, reviewState); does not itself apply state/reviewState eligibility rules the way claim-next does.",
-          example: "true",
         },
         blocked: {
           type: "string",
           enum: ["true", "false"],
+          example: "true",
           description:
             "When true, return only PRs considered blocked: pr.blocked===true OR (linked task exists AND task.status==='blocked'). Task.hitl is not consulted — post-redesign, Type A tasks (the only ones that keep hitl:true) never have a linked PR. Composable with other filters (e.g. state=open).",
-          example: "true",
+        },
+        fields: {
+          type: "string",
+          example: "state,reviewState",
+          description:
+            "Comma-separated field projection. Each record then carries exactly `id` plus the named fields (any PullRequest column, or the `findings` / `events` relations); the response envelope is unchanged. Stored columns are projected at the database query, and the findings/events joins are skipped unless named. An unknown field is a 400 naming it. With `fields`, `limit` may be up to 1000 (a larger value is a 400); without it, behavior is unchanged. The keyset cursor (including the `?blocked=true` offset cursor) behaves identically with or without `fields`.",
         },
         sort: {
           type: "string",
           enum: ["asc", "desc"],
+          example: "asc",
           description:
             "Order results by createdAt. Default is ascending (asc), preserving current behavior for existing callers. Unrelated to claim-next's own deterministic ordering.",
-          example: "asc",
         },
         updatedSince: {
           type: "string",
+          example: "2026-01-01T00:00:00.000Z",
           description:
             "Only return PRs with updatedAt >= this ISO timestamp. A conservative pre-filter, not a precise sync anchor.",
-          example: "2026-01-01T00:00:00.000Z",
         },
         origin: {
           type: "string",
+          example: "shipwright,ci",
           description:
             "Comma-separated list of PrOrigin values (shipwright, ci, dependency_bot, human, unknown). Matches rows whose origin is any of the given values.",
-          example: "shipwright,ci",
+        },
+        cursor: {
+          type: "string",
+          description:
+            "Opaque cursor from a previous response's `nextCursor`. Returns the next page of pull requests. A malformed cursor is a 400.",
         },
       },
       required: [],
@@ -753,6 +770,7 @@ export const generatedTools: GeneratedTool[] = [
     pathTemplate: "/prs",
     queryParams: [
       "repo",
+      "repos",
       "org",
       "prNumber",
       "state",
@@ -761,9 +779,11 @@ export const generatedTools: GeneratedTool[] = [
       "limit",
       "ready",
       "blocked",
+      "fields",
       "sort",
       "updatedSince",
       "origin",
+      "cursor",
     ],
     pathParams: [],
     hasBody: false,
