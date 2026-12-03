@@ -10,9 +10,9 @@
  * admin cannot import task-store, so admin/src/coding/parse-dependency.ts keeps
  * a mirrored copy, kept in lockstep by a parity test.
  *
- * Gate semantics: a flagged edge is satisfied only when the dependency's
- * status is exactly the flagged status, or is `done` / `cancelled`. There is
- * NO ordering between `deployed` and `released`. Unflagged entries keep the
+ * Gate semantics: `@released` is gated on the dependency's `releasedAt`,
+ * `@deployed` on its `deployedAt`, with the status only having to be closed
+ * (see isFlaggedEdgeSatisfied). Unflagged entries keep the
  * CLOSED_STATUSES rule (see blocked-by.ts / ready.ts).
  */
 
@@ -36,14 +36,34 @@ export function parseDependency(entry: string): ParsedDependency {
   return { id: entry, gate: null };
 }
 
-/** True when a flagged edge's dependency status satisfies the gate. */
+/** Statuses at which a flagged edge's timestamp is consulted. */
+const GATE_CLOSED_STATUSES = ["released", "deployed", "done", "merged"];
+
+/** The minimal dependency shape a flagged edge is judged on. */
+export interface EdgeGateTask {
+  status: string;
+  releasedAt?: string | null;
+  deployedAt?: string | null;
+}
+
+/**
+ * True when a flagged edge is satisfied. `@released` is gated on `releasedAt`
+ * and `@deployed` on `deployedAt`; the status only has to be closed
+ * (released, deployed, done or merged). A `deployed` task therefore keeps
+ * satisfying `@released` (it carries its releasedAt). Back-compat: a task
+ * whose status is exactly the gate satisfies it even if its timestamp was
+ * never stamped (rows predating the rule), and `done` / `cancelled` still
+ * satisfy every flagged edge.
+ */
 export function isFlaggedEdgeSatisfied(
   gate: DependencyGate,
-  depStatus: string,
+  dep: EdgeGateTask,
 ): boolean {
-  return (
-    depStatus === gate || depStatus === "done" || depStatus === "cancelled"
-  );
+  if (dep.status === "cancelled" || dep.status === "done") return true;
+  if (dep.status === gate) return true;
+  if (!GATE_CLOSED_STATUSES.includes(dep.status)) return false;
+  const stamp = gate === "released" ? dep.releasedAt : dep.deployedAt;
+  return Boolean(stamp);
 }
 
 /** Bare ids for a task's dependency entries (flags stripped). */

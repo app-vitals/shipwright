@@ -3339,7 +3339,7 @@ describe("TaskService.unblock() atomic guard (UNB-1.1)", () => {
     const now = "2026-08-10T12:00:00.000Z";
     const cases = [
       { to: "merged", merged: now, deployed: null, released: null },
-      { to: "deployed", merged: now, deployed: now, released: null },
+      { to: "deployed", merged: now, deployed: now, released: now },
       { to: "released", merged: now, deployed: now, released: now },
     ] as const;
     for (const c of cases) {

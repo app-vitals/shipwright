@@ -1549,7 +1549,12 @@ export class TaskService implements TaskServiceLike {
           }
           const claimed = await tx.task.updateMany({
             where: { id: before.id, status: "merged" },
-            data: { status, [stampField]: stamp },
+            data: {
+              status,
+              [stampField]: stamp,
+              // Skipping `released` stamps it too (see updateRow).
+              ...(status === "deployed" ? { releasedAt: stamp } : {}),
+            },
           });
           if (claimed.count === 0) {
             throw new ConflictError(
@@ -1636,6 +1641,26 @@ export class TaskService implements TaskServiceLike {
           throw new BadRequestError(
             "status: 'pr_open' requires a non-null pr — supply pr in this PATCH or ensure the task already has one",
           );
+        }
+
+        // Edge gates key off releasedAt/deployedAt (dependency.ts): a task
+        // that moves on to `deployed` keeps its releasedAt; one that skips
+        // `released` gets both stamped. Explicit values in the PATCH win.
+        if (
+          existing &&
+          (resultingStatus === "released" || resultingStatus === "deployed")
+        ) {
+          const stampNow = this.clock.now().toISOString();
+          if (patch.releasedAt === undefined && !existing.releasedAt) {
+            patch.releasedAt = stampNow;
+          }
+          if (
+            resultingStatus === "deployed" &&
+            patch.deployedAt === undefined &&
+            !existing.deployedAt
+          ) {
+            patch.deployedAt = stampNow;
+          }
         }
 
         const record = await tx.task.update({
@@ -2085,7 +2110,9 @@ export class TaskService implements TaskServiceLike {
       const stampDeployed = ["deployed", "released"].includes(target)
         ? now
         : null;
-      const stampReleased = target === "released" ? now : null;
+      const stampReleased = ["deployed", "released"].includes(target)
+        ? now
+        : null;
 
       const affected = await tx.$executeRaw`
         UPDATE "Task"

@@ -163,15 +163,80 @@ describeOrSkip("released task status (MPD-1.1, integration)", () => {
         where: { taskId: task.id },
       });
       const byField = Object.fromEntries(events.map((e) => [e.field, e]));
-      expect(Object.keys(byField).sort()).toEqual(
-        ["status", stampField].sort(),
-      );
+      // Skipping `released` stamps releasedAt alongside deployedAt.
+      const stamped =
+        status === "deployed"
+          ? ["status", stampField, "releasedAt"]
+          : ["status", stampField];
+      expect(Object.keys(byField).sort()).toEqual(stamped.sort());
       expect(byField.status.oldValue).toBe("merged");
       expect(byField.status.newValue).toBe(status);
       expect(byField[stampField].oldValue).toBeNull();
       expect(byField[stampField].newValue).toBe(stamp);
     },
   );
+
+  it("moving a released task to deployed keeps its releasedAt and gates edges on the timestamps", async () => {
+    const releasedAt = "2026-07-01T00:00:00.000Z";
+    const dep = await prisma.task.create({
+      data: { title: "dep", status: "released", releasedAt },
+    });
+    const atReleased = await prisma.task.create({
+      data: {
+        title: "needs-released",
+        status: "pending",
+        dependencies: [`${dep.id}@released`],
+      },
+    });
+    const atDeployed = await prisma.task.create({
+      data: {
+        title: "needs-deployed",
+        status: "pending",
+        dependencies: [`${dep.id}@deployed`],
+      },
+    });
+    const readyIds = async () => {
+      const res = await app.request("/tasks?ready=true", { headers: auth() });
+      const body = (await res.json()) as { tasks: Array<{ id: string }> };
+      return body.tasks.map((t) => t.id);
+    };
+    expect(await readyIds()).toContain(atReleased.id);
+    expect(await readyIds()).not.toContain(atDeployed.id);
+
+    const res = await app.request(`/tasks/${dep.id}`, {
+      method: "PATCH",
+      headers: auth(),
+      body: JSON.stringify({ status: "deployed" }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      releasedAt: string | null;
+      deployedAt: string | null;
+    };
+    expect(body.releasedAt).toBe(releasedAt);
+    expect(body.deployedAt).not.toBeNull();
+    const ids = await readyIds();
+    expect(ids).toContain(atReleased.id);
+    expect(ids).toContain(atDeployed.id);
+  });
+
+  it("a merged task moved straight to deployed gets both timestamps stamped", async () => {
+    const task = await prisma.task.create({
+      data: { title: "skip-released", status: "merged" },
+    });
+    const res = await app.request(`/tasks/${task.id}`, {
+      method: "PATCH",
+      headers: auth(),
+      body: JSON.stringify({ status: "deployed" }),
+    });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as {
+      releasedAt: string | null;
+      deployedAt: string | null;
+    };
+    expect(body.releasedAt).not.toBeNull();
+    expect(body.deployedAt).not.toBeNull();
+  });
 });
 
 describeOrSkip("PR merge phase (MPD-1.1, integration)", () => {
