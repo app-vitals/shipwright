@@ -112,10 +112,12 @@ export function findViolations(
   const out: Violation[] = [];
   const matchers = admin.map((a) => ({ ...a, re: patternToRegex(a.path) }));
   for (const { file, text } of files) {
-    for (const line of text.split("\n")) {
+    // Join backslash-continued lines so a multi-line `curl -X POST \` call is
+    // scanned as one logical command (method and URL on different lines).
+    for (const line of text.replace(/\\\r?\n/g, " ").split("\n")) {
       for (const m of line.matchAll(CALL_RE)) {
         const called = m[1].replace(/\/+$/, "");
-        // Method: look on the call line; absent → GET unless a body flag is present.
+        // Method: look on the logical call line; absent → GET unless a body flag is present.
         const mm = METHOD_RE.exec(line);
         const method = (
           mm?.[1] ??
@@ -172,6 +174,26 @@ describe("admin-only task-store routes are not called by plugin skills/scripts",
     expect(v).toEqual([
       {
         file: "skills/x/SKILL.md",
+        route: "POST /system-crons/:id/fire",
+        call: "/system-crons/abc/fire",
+      },
+    ]);
+  });
+
+  it("detects the method across backslash-continued curl lines", () => {
+    const admin = [{ method: "POST", path: "/system-crons/:id/fire" }];
+    const v = findViolations(
+      [
+        {
+          file: "commands/x.md",
+          text: 'curl -sf -X POST \\\n  -H "Authorization: Bearer $T" \\\n  "$SHIPWRIGHT_TASK_STORE_URL/system-crons/abc/fire"',
+        },
+      ],
+      admin,
+    );
+    expect(v).toEqual([
+      {
+        file: "commands/x.md",
         route: "POST /system-crons/:id/fire",
         call: "/system-crons/abc/fire",
       },
