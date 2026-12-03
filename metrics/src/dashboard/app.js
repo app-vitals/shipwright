@@ -7,9 +7,6 @@
   const REFRESH_INTERVAL = 60;
 
   let currentRange = "today";
-  let refreshTimer = null;
-  let countdown = REFRESH_INTERVAL;
-  let countdownTimer = null;
   let trendsChart = null;
   let lastTrendsRows = [];
   let lastTokensTrends = [];
@@ -213,24 +210,6 @@
     el.title = String(generatedAt);
   }
 
-  function startCountdown() {
-    stopCountdown();
-    countdown = REFRESH_INTERVAL;
-    _tick();
-    countdownTimer = setInterval(_tick, 1000);
-  }
-
-  function stopCountdown() {
-    clearInterval(countdownTimer);
-    countdownTimer = null;
-  }
-
-  function _tick() {
-    const el = document.getElementById("refresh-countdown");
-    if (el) el.textContent = `${countdown}s`;
-    countdown = Math.max(0, countdown - 1);
-  }
-
   // ─── Fetch ────────────────────────────────────────────────────────────────
 
   function getApiBase() {
@@ -263,8 +242,133 @@
     return results;
   }
 
-  async function fetchAll(range) {
+  /**
+   * Generation-numbered load supervisor. Pure and DOM-free: `runLoad`,
+   * `render`, `onError` and `createAbortController` are injected.
+   *
+   * `start(...args)` begins a new load: it aborts the previous load's signal,
+   * bumps the generation and calls `runLoad(signal, ...args)`. Only the
+   * latest generation may render or report an error; an older generation that
+   * resolves (or rejects) late is discarded with `{ status: "superseded" }`.
+   * Resolves `{ status: "rendered" | "error" | "superseded" }`.
+   */
+  function createLoadSupervisor({
+    runLoad,
+    render,
+    onError,
+    createAbortController = () => new AbortController(),
+  }) {
+    let generation = 0;
+    let controller = null;
+    let inFlight = false;
+
+    async function start(...args) {
+      if (controller) controller.abort();
+      const gen = ++generation;
+      const ctl = createAbortController();
+      controller = ctl;
+      inFlight = true;
+      try {
+        const data = await runLoad(ctl.signal, ...args);
+        if (gen !== generation) return { status: "superseded" };
+        render(data);
+        return { status: "rendered" };
+      } catch (err) {
+        if (gen !== generation) return { status: "superseded" };
+        onError(err);
+        return { status: "error" };
+      } finally {
+        if (gen === generation) {
+          inFlight = false;
+          controller = null;
+        }
+      }
+    }
+
+    return { start, isInFlight: () => inFlight };
+  }
+
+  /**
+   * Refresh timer + countdown + visibility policy on top of a load supervisor.
+   * Pure and DOM-free: timer, ticker and visibility inputs are injected.
+   *
+   * - `loadNow()` (range change, initial load, tab visible) starts one fresh
+   *   load that supersedes any in-flight one; the timer and countdown are
+   *   (re)armed when it settles. No-op while hidden.
+   * - `tick()` (the refresh timer firing) is skipped while a load is in
+   *   flight or the tab is hidden.
+   * - `onVisibilityChange()` stops timer + countdown when hidden and starts
+   *   exactly one fresh load when visible.
+   */
+  function createRefreshScheduler({
+    supervisor,
+    intervalSec,
+    getVisibility,
+    setTimer,
+    clearTimer,
+    setTicker,
+    clearTicker,
+    onCountdown,
+  }) {
+    let timer = null;
+    let ticker = null;
+    let countdown = intervalSec;
+
+    const isHidden = () => getVisibility() === "hidden";
+
+    function stopTimers() {
+      if (timer !== null) clearTimer(timer);
+      if (ticker !== null) clearTicker(ticker);
+      timer = null;
+      ticker = null;
+    }
+
+    function countdownTick() {
+      onCountdown(countdown);
+      countdown = Math.max(0, countdown - 1);
+    }
+
+    function schedule() {
+      stopTimers();
+      if (isHidden()) return;
+      countdown = intervalSec;
+      countdownTick();
+      ticker = setTicker(countdownTick, 1000);
+      timer = setTimer(tick, intervalSec * 1000);
+    }
+
+    async function loadNow(...args) {
+      if (isHidden()) return { status: "skipped" };
+      stopTimers();
+      const result = await supervisor.start(...args);
+      if (result.status !== "superseded") schedule();
+      return result;
+    }
+
+    function tick() {
+      timer = null;
+      if (isHidden() || supervisor.isInFlight()) return;
+      loadNow();
+    }
+
+    function onVisibilityChange() {
+      if (isHidden()) stopTimers();
+      else loadNow();
+    }
+
+    return { loadNow, tick, onVisibilityChange, schedule, stop: stopTimers };
+  }
+
+  async function fetchAll(range, signal) {
     const API_BASE = getApiBase();
+    const fetchImpl = (url) => fetch(url, { signal });
+    // An aborted (superseded) load must not swallow errors into fallbacks and
+    // keep issuing requests — rethrow so the whole load unwinds.
+    const optional = (label) => (err) => {
+      if (signal?.aborted) throw err;
+      console.error(`${label} fetch failed:`, err);
+      return null;
+    };
     const q = buildQuery(range);
     const [summary, trends, featuresRes, tokensRes, mergedPrsRes] =
       await fetchSequential(
@@ -277,73 +381,52 @@
           {
             url: `${API_BASE}/features?${q}`,
             parse: (r) => r.json(),
-            onError: (err) => {
-              console.error("Features fetch failed:", err);
-              return null;
-            },
+            onError: optional("Features"),
           },
           {
             url: `${API_BASE}/tokens?${q}`,
             parse: (r) => r.json(),
-            onError: (err) => {
-              console.error("Tokens fetch failed:", err);
-              return null;
-            },
+            onError: optional("Tokens"),
           },
           {
             url: `${API_BASE}/merged-prs?${q}&groupBy=${mergedPrsGroupByForRange(range)}`,
             parse: (r) => r.json(),
-            onError: (err) => {
-              console.error("Merged PRs fetch failed:", err);
-              return null;
-            },
+            onError: optional("Merged PRs"),
           },
         ],
-        fetch,
+        fetchImpl,
       );
     // Cost efficiency is only fetched on the public (read-only) dashboard,
     // guarded by element presence so the authenticated page never fetches it.
     const costEffEl = document.getElementById("cost-efficiency-section");
     const costEffRes = costEffEl
-      ? await fetch(`${API_BASE}/cost-efficiency?${q}`)
+      ? await fetchImpl(`${API_BASE}/cost-efficiency?${q}`)
           .then((r) => r.json())
-          .catch((err) => {
-            console.error("Cost efficiency fetch failed:", err);
-            return null;
-          })
+          .catch(optional("Cost efficiency"))
       : null;
     // Coverage by repo is authenticated-only (no public endpoint); the section
     // is omitted from the public page, so fetch only when it is present.
     const coverageEl = document.getElementById("coverage-section");
     const coverageRes = coverageEl
-      ? await fetch(`${API_BASE}/coverage?${q}`)
+      ? await fetchImpl(`${API_BASE}/coverage?${q}`)
           .then((r) => r.json())
-          .catch((err) => {
-            console.error("Coverage fetch failed:", err);
-            return null;
-          })
+          .catch(optional("Coverage"))
       : null;
     // Readiness by repo (RDY-5.1) is authenticated-only like coverage; it is
     // not date-range scoped (fixed 12-week trend) but refetched with the rest.
     const readinessEl = document.getElementById("readiness-section");
     const readinessRes = readinessEl
-      ? await fetch(`${API_BASE}/readiness`)
+      ? await fetchImpl(`${API_BASE}/readiness`)
           .then((r) => r.json())
-          .catch((err) => {
-            console.error("Readiness fetch failed:", err);
-            return null;
-          })
+          .catch(optional("Readiness"))
       : null;
     // System-cron work (SCM-8.4) is authenticated-only like coverage; refetched
     // with the selected range on every refresh / range toggle.
     const systemCronsEl = document.getElementById("system-crons-section");
     const systemCronsRes = systemCronsEl
-      ? await fetch(`${API_BASE}/system-crons?${q}`)
+      ? await fetchImpl(`${API_BASE}/system-crons?${q}`)
           .then((r) => r.json())
-          .catch((err) => {
-            console.error("System crons fetch failed:", err);
-            return null;
-          })
+          .catch(optional("System crons"))
       : null;
     return {
       summary,
@@ -1937,69 +2020,89 @@
 
   // ─── Main Refresh ─────────────────────────────────────────────────────────
 
-  async function refresh() {
-    setLoading(true);
-    try {
-      const {
-        summary,
-        trends,
-        featuresRes,
-        tokensRes,
-        mergedPrsRes,
-        coverageRes,
-        readinessRes,
-        systemCronsRes,
-        costEffRes,
-      } = await fetchAll(currentRange);
-      const firstError = summary.error || trends.error;
-      if (firstError) {
-        showError(`Metrics error: ${firstError}`);
-      } else {
-        updateKPIs(summary.data);
-        updateQuality(summary.data);
-        updateEfficiency(summary.data);
-        drawChart(trends.data?.rows ?? []);
-        lastTrendsRows = trends.data?.rows ?? [];
-        updateFreshness(summary.meta?.generatedAt);
-      }
-      if (featuresRes && !featuresRes.error) {
-        updateFeatures(featuresRes.data?.features ?? []);
-      } else {
-        if (featuresRes?.error) {
-          console.error("Features error:", featuresRes.error);
-        }
-        updateFeatures([]);
-      }
-      if (tokensRes && !tokensRes.error && tokensRes.data) {
-        lastTokensTrends = tokensRes.data.trends ?? [];
-      }
-      updateTokens(tokensRes);
-      renderTokenTrendsChart(lastTokensTrends, activeTokenSeries);
-      updateMergedPrs(mergedPrsRes);
-      if (mergedPrsRes && !mergedPrsRes.error && mergedPrsRes.data) {
-        const fleetStats = computeFleetWeightedAvgCommits(
-          mergedPrsRes.data.repos ?? [],
-        );
-        updatePRCommits(fleetStats);
-      } else {
-        updatePRCommits(null);
-      }
-      updateCoverage(coverageRes);
-      updateReadiness(readinessRes);
-      updateSystemCrons(systemCronsRes);
-      updateCostEfficiency(costEffRes);
-    } catch (err) {
-      showError(`Failed to load metrics: ${err.message}`);
-    } finally {
-      setLoading(false);
+  function renderDashboard(data) {
+    const {
+      summary,
+      trends,
+      featuresRes,
+      tokensRes,
+      mergedPrsRes,
+      coverageRes,
+      readinessRes,
+      systemCronsRes,
+      costEffRes,
+    } = data;
+    const firstError = summary.error || trends.error;
+    if (firstError) {
+      showError(`Metrics error: ${firstError}`);
+    } else {
+      updateKPIs(summary.data);
+      updateQuality(summary.data);
+      updateEfficiency(summary.data);
+      drawChart(trends.data?.rows ?? []);
+      lastTrendsRows = trends.data?.rows ?? [];
+      updateFreshness(summary.meta?.generatedAt);
     }
-    startCountdown();
-    scheduleRefresh();
+    if (featuresRes && !featuresRes.error) {
+      updateFeatures(featuresRes.data?.features ?? []);
+    } else {
+      if (featuresRes?.error) {
+        console.error("Features error:", featuresRes.error);
+      }
+      updateFeatures([]);
+    }
+    if (tokensRes && !tokensRes.error && tokensRes.data) {
+      lastTokensTrends = tokensRes.data.trends ?? [];
+    }
+    updateTokens(tokensRes);
+    renderTokenTrendsChart(lastTokensTrends, activeTokenSeries);
+    updateMergedPrs(mergedPrsRes);
+    if (mergedPrsRes && !mergedPrsRes.error && mergedPrsRes.data) {
+      const fleetStats = computeFleetWeightedAvgCommits(
+        mergedPrsRes.data.repos ?? [],
+      );
+      updatePRCommits(fleetStats);
+    } else {
+      updatePRCommits(null);
+    }
+    updateCoverage(coverageRes);
+    updateReadiness(readinessRes);
+    updateSystemCrons(systemCronsRes);
+    updateCostEfficiency(costEffRes);
   }
 
-  function scheduleRefresh() {
-    clearTimeout(refreshTimer);
-    refreshTimer = setTimeout(refresh, REFRESH_INTERVAL * 1000);
+  const loadSupervisor = createLoadSupervisor({
+    runLoad: (signal, range) => {
+      setLoading(true);
+      return fetchAll(range, signal);
+    },
+    render: (data) => {
+      setLoading(false);
+      renderDashboard(data);
+    },
+    onError: (err) => {
+      setLoading(false);
+      showError(`Failed to load metrics: ${err.message}`);
+    },
+  });
+
+  const refreshScheduler = createRefreshScheduler({
+    supervisor: loadSupervisor,
+    intervalSec: REFRESH_INTERVAL,
+    getVisibility: () => document.visibilityState,
+    setTimer: (fn, ms) => setTimeout(fn, ms),
+    clearTimer: (id) => clearTimeout(id),
+    setTicker: (fn, ms) => setInterval(fn, ms),
+    clearTicker: (id) => clearInterval(id),
+    onCountdown: (n) => {
+      const el = document.getElementById("refresh-countdown");
+      if (el) el.textContent = `${n}s`;
+    },
+  });
+
+  // Start a fresh load of the current range, superseding any in-flight one.
+  function refresh() {
+    return refreshScheduler.loadNow(currentRange);
   }
 
   // ─── Date Range Picker ────────────────────────────────────────────────────
@@ -2014,8 +2117,6 @@
         b.classList.remove("active");
       btn.classList.add("active");
       currentRange = rangeFromButton(btn);
-      stopCountdown();
-      clearTimeout(refreshTimer);
       refresh();
     });
   }
@@ -2098,6 +2199,10 @@
       initTokenTrendsToggles();
       initMergedPrsRepoSelect();
       initCoverageRepoSelect();
+      document.addEventListener("visibilitychange", () =>
+        refreshScheduler.onVisibilityChange(),
+      );
+      // A tab opened in the background loads once it first becomes visible.
       refresh();
     });
   } else {
@@ -2108,6 +2213,8 @@
     // app.unit.test.js to import and exercise directly.
     globalThis.__dashboardAppTestExports = {
       fetchSequential,
+      createLoadSupervisor,
+      createRefreshScheduler,
       computeFleetWeightedAvgCommits,
       buildCoverageTrend,
       fmtCoverageDelta,

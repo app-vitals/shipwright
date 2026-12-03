@@ -510,6 +510,39 @@ test.describe("Dashboard — date range picker", () => {
     await expect(activeBtn).toHaveText("1D");
   });
 
+  test("clicking 7D then 30D quickly settles on 30D, ignoring the late 7D response", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+
+    // Re-route summary: 7D answers slowly with its own number, 30D answers
+    // fast. If the stale 7D response were rendered it would overwrite 30D.
+    await page.route("**/metrics/summary**", async (route) => {
+      const is7d = route.request().url().includes("preset=7d");
+      if (is7d) await new Promise((r) => setTimeout(r, 1500));
+      await route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(
+          makeSummaryResponse({ tasksCompleted: is7d ? 7 : 30 }),
+        ),
+      });
+    });
+
+    await page.locator('.date-btn[data-range="7d"]').click();
+    await page.locator('.date-btn[data-range="30d"]').click();
+
+    const activeBtn = page.locator(".date-btn.active");
+    await expect(activeBtn).toHaveText("30D");
+    await expect(page.locator("#kpi-tasks")).toHaveText("30");
+    // Let the delayed 7D response arrive and confirm it is not rendered.
+    await page.waitForTimeout(2000);
+    await expect(activeBtn).toHaveText("30D");
+    await expect(page.locator("#kpi-tasks")).toHaveText("30");
+  });
+
   test("clicking 30D switches active state", async ({ page }) => {
     await mockMetricsAPIs(page);
     await injectSessionCookie(page);
