@@ -15,7 +15,7 @@
 | Promote / deepen | 0 | 0 | — |
 | Rebuild | 0 | 0 | — |
 | Delete (redundant) | 0 | 0 | — |
-| Net-new | 0 | 2 (both deferred / optional) | small each |
+| Net-new | 0 | 3 (all deferred / optional) | small each |
 
 **Test files discovered (ground truth from `git ls-files`, cross-checked against the live CI run's
 own scan report):** 219 unit + 99 integration + 76 smoke + 93 content + 1
@@ -95,7 +95,7 @@ in full where unchanged.
 | `admin/` | 60 | unit / integration / smoke / e2e | Coding extension composition, `agents-api-coding`, work-queue snapshots and merge, phase-methodology overrides, sessions (follow, alert sweeper, admin actions, documents), system-cron scheduler/pages, task-store fetchers, reconcile-open-work, composed-surface and platform-pin guards, Playwright page journeys | `admin-ui-coding.ts` and `openapi-schemas-coding.ts` are covered via the `admin-ui-*.smoke.test.ts` files and `admin-spec.smoke.test.ts`. |
 | `task-store/` | 122 | unit / integration / smoke | Task/PR/token/session/document/system-cron/coverage/cron-run/patrol-finding/readiness-snapshot/readiness-summary services and routes, ready/blocked-by rules, claim reaper, diffs, cursor codec, webhook dispatcher, OpenAPI smoke | Real-Postgres integration suites skip without `DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST`; CI sets it. |
 | `mcp-server/` | 10 | unit / integration / smoke | Tool allowlist, tool-caller proxy, MCP wire protocol, bearer auth, Streamable HTTP transport, entrypoints | `serve.ts` is covered through `main.smoke.test.ts` / `http-transport.smoke.test.ts`. |
-| `scripts/` (root) | 51 | unit / integration / smoke | Coverage gate and tool dispatch, config-docs checker, dev supervisors, HITL bootstrap, minikube, preview env/gate/hold, platform bump/guard/retry/pin, version sync, seed scripts, hidden-dir finder, doctor, quickstart, local-store, downstream-compat | `generate-task-store-spec.ts` / `generate-mcp-tools.ts` are guarded by the CI generated-artifact drift step rather than a dedicated test. |
+| `scripts/` (root) | 51 | unit / integration / smoke | Coverage gate and tool dispatch, config-docs checker, dev supervisors, HITL bootstrap, minikube, local-image resolver, preview env/gate/hold, platform bump/guard/retry/pin, version sync, seed scripts, hidden-dir finder, doctor, quickstart, local-store, downstream-compat | `generate-task-store-spec.ts` / `generate-mcp-tools.ts` are guarded by the CI generated-artifact drift step rather than a dedicated test. |
 | `plugins/shipwright/scripts/` | 44 | unit / integration | Cron prechecks, review/merge decision helpers, readiness model/detectors/scorer, environments and entropy baseline, cron-run recorder, error-patrol, suppressions, coverage parsers and summary, run-record suite metrics assembler | `coverage/exclusions.ts` is covered through `coverage-summary.unit.test.ts`. |
 | `plugins/shipwright/{commands,agents,skills,references,assets,test}/` + plugin root | 84 | content / unit / integration | Prompt-content assertions for 32 commands, 27 skills, 5 agents, references and methodology contracts; rubric wiring; CLAUDE.md guards | Layer is correct (no I/O boundary). |
 | Root `*.content.test.ts` | 21 | content | Release, preview, platform-release, chart, renovate, README, lib-pin and plugin-import guards | Pins workflow and config shape that has no runtime test. |
@@ -167,12 +167,16 @@ None.
 
 ### Net-new
 
-Both items are deferred by the blueprint and optional:
+All items are deferred and optional:
 
 - **`scripts/verify-layer-naming.ts`** — the `Bun.Glob`-based suffix-to-layer verifier called for in
   `test-system.md`; not yet created. Effort: small.
 - **Local testcontainers Postgres / `docker/docker-compose.test.yml`** — local-dev convenience only;
   CI already uses a `services:` container. Effort: medium, low priority.
+- **`local/smoke.sh` in a PR-time gate** — the all-in-one local trial image (`local/Dockerfile`,
+  `local/entrypoint.sh`) is boot-probed by `local/smoke.sh` only inside the manual `local-image.yml`
+  publish workflow; `scripts/local-image-resolve.ts` is unit-tested but the image boot is not. Shell
+  layer, optional (dev-only trial surface, not shipped to production). Effort: medium, low priority.
 
 ## Risk callouts
 

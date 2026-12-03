@@ -115,11 +115,12 @@ Fully green run. `bun test` step 43.97s; 9,873 tests across 489 files (9,866 pas
   `error-patrol`, `environments-scan`, `entropy-baseline`, `check-patrol-docs`, and the
   `repo-cron-run` / `patrol-finding` / `readiness-snapshot` / `readiness-summary` services and routes, `view-scope`, `owner-display`,
   `ab-verdict`, `open-docs-pr`, `pr-cron-labels`, `check-private-terms`, `task-data-move` (+ `move-task-data` CLI) and the new task-store helpers (`owner-types`, `session-slug`, `task-close-out`,
-  `document-derived`, `cron-session`, `session-owner`, `merge-patch`, `gh-auth-guard`, `error-patrol/cluster`) each have paired tests at their prescribed layer.
+  `document-derived`, `cron-session`, `local-image-resolve`, `readiness-unknown`, `session-owner`, `merge-patch`, `gh-auth-guard`, `error-patrol/cluster`) each have paired tests at their prescribed layer.
 - **Infra gap: none that blocks.** Runner config (`bunfig.toml`), CI (`.github/`),
   `scripts/check-coverage.ts` and `Taskfile.yml` match `test-system.md`'s documented shape.
-  `speed-baseline.md` is current and two deferred, optional items remain
-  (`scripts/verify-layer-naming.ts`, local testcontainers Postgres); none is minted as a task.
+  `speed-baseline.md` is current and three deferred, optional items remain
+  (`scripts/verify-layer-naming.ts`, local testcontainers Postgres, a PR-time `local/smoke.sh` boot probe
+  for the all-in-one local trial image); none is minted as a task.
   `test-system.md` records one design note — a shared exec interface imported by production
   `agent/` code must come from `@app-vitals/agent-lib` or live in `agent/src/coding/` (not the
   root `scripts/`), because `agent/Dockerfile` does not copy `scripts/`; no task.
