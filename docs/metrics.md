@@ -302,11 +302,23 @@ The `/public/*` endpoints require **no authentication**. Access is controlled by
 | `metrics/src/dashboard/` | Server-rendered dashboard (`dashboard-page.ts`, `app.js`, `styles.css`, `index.html`). |
 | `metrics/src/lib/` | Shared closure: accounts client, api-auth, session middleware, env, errors, clock. |
 
+## Shared read cache
+
+Every task-store read the provider makes goes through one `CoalescingCache` (`metrics/src/lib/coalescing-cache.ts`) owned by each `TaskStoreProvider` instance (`metrics/src/providers/task-store-provider.ts`). Keys (`metrics/src/providers/task-store-reads.ts`) name the query shape, window and repo scope.
+
+- **Shared in-flight download.** Concurrent identical reads share one promise, so the dashboard's parallel `/metrics/*` calls for one range (summary, trends, features, tokens, merged PRs, plus the authenticated coverage, readiness and system-crons calls) share one task list and one PR list download per window instead of fanning out.
+- **Retention.** A resolved read is kept for `SHIPWRIGHT_METRICS_CACHE_TTL_MS` (default `60000`), counted from the moment it resolves. Data served from the cache can therefore be up to 60 seconds older than the task store. The dashboard auto-refreshes every 60 seconds (`REFRESH_INTERVAL` in `app.js`), so a refresh can be served from data as old as one interval.
+- **Failures are not cached.** A rejected read is evicted at once, so the next request re-fetches.
+- **Derived reads.** A narrower read on the same window and scope (e.g. merged PRs) is answered from the cached unfiltered window read when `isSupersetRead()` confirms it covers the filter.
+- **Bounds.** At most 16 entries; expired entries are swept on writes and settled entries are evicted LRU. In-flight reads are never evicted.
+
+The dashboard fetches its sections concurrently (`fetchConcurrent` in `app.js`) because of this sharing: the parallel calls do not multiply task-store traffic.
+
 ## Testing
 
 Unit + integration + smoke layers (`cd metrics && bun test`). Integration tests for the task-store backend inject `RecordedTaskStoreClient` + `RecordedAdminMetricsClient` doubles (from `metrics/src/providers/task-store-recorded.ts`) over canned cassettes and a fixed clock — pre-recorded sample results, no network calls; smoke tests drive the Hono app via `app.request()`. The suite stays fully offline with no external service URLs configured.
 
-The dashboard client (`metrics/src/dashboard/app.js`) is a plain browser `<script>` (not an ES module) that largely handles DOM manipulation and chart rendering — untestable in-process without browser globals. Its pure, injectable-fetch logic (`fetchSequential`) is extracted and unit-tested via a test-only export (`metrics/src/dashboard/app.unit.test.js`), while the bulk of `app.js` remains excluded from coverage as its code paths require a real browser. E2E Playwright tests cover the full dashboard UI (`metrics/e2e/dashboard.e2e.ts`).
+The dashboard client (`metrics/src/dashboard/app.js`) is a plain browser `<script>` (not an ES module) that largely handles DOM manipulation and chart rendering — untestable in-process without browser globals. Its pure, injectable-fetch logic (`fetchConcurrent`) is extracted and unit-tested via a test-only export (`metrics/src/dashboard/app.unit.test.js`), while the bulk of `app.js` remains excluded from coverage as its code paths require a real browser. E2E Playwright tests cover the full dashboard UI (`metrics/e2e/dashboard.e2e.ts`).
 
 E2E layer (`task e2e` → `cd metrics && bunx playwright test`): Playwright Chromium headless tests against a real running Bun server (`metrics/e2e/test-server.ts`). Session cookies are signed with a pinned test secret (`e2e-test-session-secret-32b`). Test file: `metrics/e2e/dashboard.e2e.ts`. Config: `metrics/playwright.config.ts`.
 
