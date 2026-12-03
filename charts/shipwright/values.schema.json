@@ -370,6 +370,7 @@
                 "basePath": { "type": "string" },
                 "requireOwnerRole": { "type": "boolean" },
                 "offline": { "type": "boolean" },
+                "cacheTtlMs": { "type": ["integer", "null"], "minimum": 0 },
                 "internalKey": {
                   "type": "object",
                   "additionalProperties": false,

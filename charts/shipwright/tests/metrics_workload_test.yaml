@@ -347,6 +347,37 @@ tests:
             name: METRICS_REQUIRE_OWNER_ROLE
             value: "true"
 
+  - it: injects SHIPWRIGHT_METRICS_CACHE_TTL_MS when cacheTtlMs is set
+    template: templates/metrics-deployment.yaml
+    set:
+      metrics.provider.cacheTtlMs: 15000
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_METRICS_CACHE_TTL_MS
+            value: "15000"
+
+  - it: injects SHIPWRIGHT_METRICS_CACHE_TTL_MS=0 when cacheTtlMs is 0 (retention disabled)
+    template: templates/metrics-deployment.yaml
+    set:
+      metrics.provider.cacheTtlMs: 0
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_METRICS_CACHE_TTL_MS
+            value: "0"
+
+  - it: omits SHIPWRIGHT_METRICS_CACHE_TTL_MS when cacheTtlMs is null (default)
+    template: templates/metrics-deployment.yaml
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_METRICS_CACHE_TTL_MS
+          any: true
+
   - it: injects METRICS_INTERNAL_API_KEY via secretKeyRef when internalKey.existingSecret is set
     template: templates/metrics-deployment.yaml
     release:

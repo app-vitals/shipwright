@@ -105,6 +105,9 @@ metrics:
     taskStoreToken:
       existingSecret: shipwright-preview-metrics
       key: METRICS_TASK_STORE_TOKEN
+    # No read-cache retention: the canary asserts a freshly created task is
+    # reflected within its 30s poll window, which the 60s default would exceed.
+    cacheTtlMs: 0
 
 taskStore:
   enabled: true
