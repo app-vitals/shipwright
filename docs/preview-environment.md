@@ -31,6 +31,8 @@ All of this is done in the repository's settings in a browser. Until it is done 
 4. **Restrict deployment branches** to the default branch (Deployment branches and tags → Selected branches). This keeps a workflow edited on another branch from reading the secret.
 5. **Add the `PREVIEW_PASSWORD` environment secret** to the `preview` environment (not a repository secret). It is the shared password reviewers hand out.
 
+**Public repositories: allow `pull_request_target`.** The label-triggered preview workflow runs on the `pull_request_target` event, so on a public repository it only starts if the repository's Actions policy lets that event run. If the policy blocks it, labelling a PR does nothing. Check Settings → Actions → General. GitHub documents the [`pull_request_target` event and its default policy](https://docs.github.com/en/actions/writing-workflows/choosing-when-your-workflow-runs/events-that-trigger-workflows#pull_request_target).
+
 The job token cannot read environment protection rules, so the workflow cannot verify steps 3 and 4. It prints a warning on every run; keep them correct yourself.
 
 ## Requesting and ending a preview
