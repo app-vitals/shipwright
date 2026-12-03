@@ -15,6 +15,55 @@ By [App Vitals](https://app-vitals.com) · [shipwrightharness.com](https://shipw
   <em>Plan → build → review — a real run of the <a href="./docs/quickstart.md">quickstart</a>, sped up.</em>
 </p>
 
+## Try it in one prompt
+
+**The fastest way to try Shipwright: one container on your own machine. All you need is [Docker](https://docs.docker.com/get-docker/) and [Claude Code](https://www.anthropic.com/claude-code).** No Kubernetes, no clone, no database to set up.
+
+Paste this into Claude Code. It starts the whole stack, opens the admin console in your browser and tells you what to do next:
+
+```text
+Set up Shipwright Harness on this machine with Docker, then walk me through it.
+
+1. Check that Docker is running:
+     docker info
+   If Docker is missing or not running, stop and tell me how to install or
+   start it. Do not install it for me.
+
+2. Start Shipwright. If a container named shipwright-local already exists,
+   run "docker start shipwright-local" instead.
+     docker run -d --name shipwright-local --platform linux/amd64 \
+       -v shipwright-local-data:/data \
+       -p 127.0.0.1:3001:3001 -p 127.0.0.1:3460:3460 \
+       -p 127.0.0.1:3002:3002 -p 127.0.0.1:3003:3003 \
+       ghcr.io/app-vitals/shipwright-local:latest
+   The first run downloads about 1.3 GB, so tell me it can take a few minutes.
+   If a port is already in use, tell me which one and stop.
+
+3. Wait until http://localhost:3001/health/ready answers. Allow 3 minutes.
+   If it never answers, show me the output of:
+     docker logs --tail 40 shipwright-local
+
+4. Open http://localhost:3001/admin/dev-login in my browser
+   (macOS: open, Linux: xdg-open, Windows: start).
+
+5. Then tell me, as a short list:
+   - I am signed in as a local admin. Authentication is off, so this is only
+     for trying Shipwright on my own machine.
+   - Next, create an agent at http://localhost:3001/admin/agents/new and fill
+     in the Claude Code OAuth Token or Anthropic API Key field. I will type
+     the key into the browser myself. Never ask me to paste a key into this
+     conversation.
+   - The agent starts by itself a few seconds later. Talk to it in the Chat tab.
+   - The metrics dashboard is at http://localhost:3460/dashboard.
+   - To stop it: docker stop shipwright-local
+   - To remove it and its data:
+     docker rm -f shipwright-local && docker volume rm shipwright-local-data
+```
+
+You get PostgreSQL, the admin console, the metrics dashboard, the task store, the chat service and the agent runtime in a single container. Create an agent in the console, give it a Claude credential, and chat with it.
+
+> **Local trial only.** Sign-in is off, so the ports are published on `127.0.0.1` only. Never expose them to a network. No Claude Code? Run the `docker run` command yourself and open <http://localhost:3001/admin/dev-login>. Details: [`docs/local-image.md`](./docs/local-image.md).
+
 **Coming from _How to Build Your Own Software Factory_?** This is the factory the lessons are built on:
 
 - [Lesson 1: Plan, Execute, Loop](https://www.youtube.com/watch?v=c4qi_zu3vZI) → [`/shipwright:plan-session`](./plugins/shipwright/commands/plan-session.md) + [`/shipwright:dev-task`](./plugins/shipwright/commands/dev-task.md), the loop the agent runs on a schedule.
@@ -76,7 +125,9 @@ helm repo add shipwright https://app-vitals.github.io/shipwright
 helm install my-release shipwright/shipwright --namespace shipwright --create-namespace
 ```
 
-See [`docs/deploy-kubernetes.md`](./docs/deploy-kubernetes.md) for the Kubernetes deployment guide and [`docs/deploy-kubernetes-providers.md`](./docs/deploy-kubernetes-providers.md) for end-to-end per-provider walkthroughs (Minikube / GKE / EKS / Traefik / cloud-native), and [`docs/helm-repo.md`](./docs/helm-repo.md) for the published-repo flow and how publishing is triggered.
+See [`docs/deploy-kubernetes.md`](./docs/deploy-kubernetes.md) for the Kubernetes deployment guide and [`docs/deploy-kubernetes-providers.md`](./docs/deploy-kubernetes-providers.md) for end-to-end per-provider walkthroughs (GKE / EKS / Traefik / cloud-native), and [`docs/helm-repo.md`](./docs/helm-repo.md) for the published-repo flow and how publishing is triggered.
+
+**No Kubernetes cluster?** You do not need one to try Shipwright: use the [one-prompt Docker trial](#try-it-in-one-prompt) above. The Minikube path (`task minikube:*`) is **deprecated** in its favor and will be removed in a later release.
 
 ## Get Shipwright in your Slack
 

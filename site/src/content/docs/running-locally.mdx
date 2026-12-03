@@ -1,6 +1,6 @@
 ---
 title: Running Locally
-description: Spin up the full Shipwright dev stack — metrics dashboard, admin service, task store, and agent — with a single command.
+description: Run Shipwright from a clone of the repository — the metrics-only mode and the full dev stack. To just try it, use the Docker image in Getting Started.
 section: Plugin
 order: 1
 prev: "/docs/the-plugin"
@@ -12,11 +12,15 @@ next: "/docs/agent-skills"
 > **New here?** Read [The Agent](/docs/the-agent) first if you want the concept explained
 > before running the stack.
 
-Shipwright has two local run modes: a lightweight metrics-only mode (`task dev`) that requires no
-secrets, and a full six-pane dev stack (`task stack`) that brings up every service together. Both
-are driven by the `task` command runner.
+> **Just want to try Shipwright?** Use the Docker image instead of anything on this page: one
+> container, one Claude Code prompt, no clone. See [Getting Started](/docs/getting-started).
 
-## Option A — Quickstart (recommended for first run)
+This page is for working on Shipwright from a clone of the repository. There are two source run
+modes: a lightweight metrics-only mode (`task dev`) that requires no secrets, and a full six-pane
+dev stack (`task stack`) that brings up every service together. Both are driven by the `task`
+command runner.
+
+## Option A — Quickstart script (metrics dashboard from source)
 
 Ask Claude Code:
 

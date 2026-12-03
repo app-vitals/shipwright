@@ -8,6 +8,11 @@ import { parseFlags } from "@app-vitals/agent-lib/cli-flags";
  *
  * Run via `task minikube:up` / `task minikube:down`.
  *
+ * DEPRECATED as the way to try Shipwright without a cluster: the all-in-one
+ * `shipwright-local` Docker image (docs/local-image.md) replaces it. The script
+ * still works and prints DEPRECATION_NOTICE on every run; it stays for testing
+ * the Helm chart itself until it is removed.
+ *
  * WHY A SCRIPT: the sequence has five ordering constraints that are easy to get
  * wrong and produce confusing failures rather than clear errors:
  *
@@ -35,6 +40,21 @@ import { parseFlags } from "@app-vitals/agent-lib/cli-flags";
 // ---------------------------------------------------------------------------
 // Constants
 // ---------------------------------------------------------------------------
+
+/**
+ * Printed at the start of every run. The Minikube path is deprecated in favor
+ * of the all-in-one Docker image, which needs no cluster, helm or kubectl.
+ */
+export const DEPRECATION_NOTICE = [
+  "[minikube] DEPRECATED: `task minikube:*` will be removed in a later release.",
+  "[minikube] To try Shipwright without a Kubernetes cluster, run the all-in-one",
+  "[minikube] Docker image instead. See docs/local-image.md:",
+  "[minikube]   docker run -d --name shipwright-local --platform linux/amd64 \\",
+  "[minikube]     -v shipwright-local-data:/data \\",
+  "[minikube]     -p 127.0.0.1:3001:3001 -p 127.0.0.1:3460:3460 \\",
+  "[minikube]     -p 127.0.0.1:3002:3002 -p 127.0.0.1:3003:3003 \\",
+  "[minikube]     ghcr.io/app-vitals/shipwright-local:latest",
+].join("\n");
 
 const RELEASE = "shipwright";
 export const NAMESPACE = "shipwright";
@@ -696,6 +716,7 @@ function isKnownProfile(name: string): name is Profile {
 }
 
 async function main(): Promise<void> {
+  console.warn(`${DEPRECATION_NOTICE}\n`);
   const down = process.argv.includes("--down");
 
   const profileArg = parseProfileArg(process.argv);

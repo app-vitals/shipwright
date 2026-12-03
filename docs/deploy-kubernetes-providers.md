@@ -21,6 +21,12 @@
 
 ## Minikube (local)
 
+> **Deprecated.** To try Shipwright without a Kubernetes cluster, use the
+> all-in-one Docker image instead: one container, no cluster, helm or kubectl.
+> See [`local-image.md`](./local-image.md). The `task minikube:*` commands still
+> work and print a deprecation notice; they stay for testing the Helm chart
+> itself and will be removed in a later release.
+
 The **full stack** — admin, metrics, task-store, chat, bundled PostgreSQL, and
 runtime agent provisioning — with **no hand-created Secrets**. The chart assembles
 every database connection string for you. The MCP server is disabled by default; enable

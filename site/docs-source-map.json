@@ -40,7 +40,7 @@
     "docs/helm-repo.md"
   ],
   "getting-started.mdx": [
-    "docs/quickstart.md"
+    "docs/local-image.md"
   ],
   "introduction.mdx": [
     "docs/architecture.md",

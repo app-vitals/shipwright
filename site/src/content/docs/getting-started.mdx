@@ -1,6 +1,6 @@
 ---
 title: Getting Started
-description: Go from zero to a running local metrics dashboard in a single Claude Code prompt.
+description: Go from zero to the full Shipwright stack running on your own machine in a single Claude Code prompt. The only prerequisite is Docker.
 section: Getting Started
 order: 1
 prev: "/docs/introduction"
@@ -9,58 +9,105 @@ next: "/docs/the-plugin"
 
 # Getting Started
 
-This guide takes you from zero to a running Shipwright Harness setup — including the local metrics
-dashboard — in a single Claude Code prompt. No cloud account or secrets needed.
+This guide takes you from zero to the full Shipwright Harness stack running on your own machine,
+with an agent you can chat with, in a single Claude Code prompt. No Kubernetes, no clone and no
+database to set up.
 
 ## Prerequisites
 
-Make sure you have these tools installed before you begin:
-
-- **Claude Code** — the AI coding assistant this plugin runs inside
-- **git** — to clone the repository
-- **Bun** — the JavaScript runtime used by all Shipwright services
-- **go-task** (`task`) — the task runner used for local dev commands
+- **Claude Code**, the AI coding assistant you paste the prompt into
+- **Docker**, running (Docker Desktop, Colima or Docker Engine)
+- A Claude credential for the agent: a Claude Code OAuth token or an Anthropic API key
 
 ## The one-prompt setup
 
 Paste this into Claude Code and it will handle the rest:
 
 ```text
-Set up Shipwright Harness locally and open the metrics dashboard.
-1. In a terminal, run: git clone https://github.com/app-vitals/shipwright.git && cd shipwright && ./scripts/quickstart.sh
-2. Inside this Claude Code session, install the plugin: /plugin marketplace add app-vitals/shipwright then /plugin install shipwright@shipwright
-3. Open the dashboard in your browser: http://localhost:3460/dashboard
+Set up Shipwright Harness on this machine with Docker, then walk me through it.
+
+1. Check that Docker is running:
+     docker info
+   If Docker is missing or not running, stop and tell me how to install or
+   start it. Do not install it for me.
+
+2. Start Shipwright. If a container named shipwright-local already exists,
+   run "docker start shipwright-local" instead.
+     docker run -d --name shipwright-local --platform linux/amd64 \
+       -v shipwright-local-data:/data \
+       -p 127.0.0.1:3001:3001 -p 127.0.0.1:3460:3460 \
+       -p 127.0.0.1:3002:3002 -p 127.0.0.1:3003:3003 \
+       ghcr.io/app-vitals/shipwright-local:latest
+   The first run downloads about 1.3 GB, so tell me it can take a few minutes.
+   If a port is already in use, tell me which one and stop.
+
+3. Wait until http://localhost:3001/health/ready answers. Allow 3 minutes.
+   If it never answers, show me the output of:
+     docker logs --tail 40 shipwright-local
+
+4. Open http://localhost:3001/admin/dev-login in my browser
+   (macOS: open, Linux: xdg-open, Windows: start).
+
+5. Then tell me, as a short list:
+   - I am signed in as a local admin. Authentication is off, so this is only
+     for trying Shipwright on my own machine.
+   - Next, create an agent at http://localhost:3001/admin/agents/new and fill
+     in the Claude Code OAuth Token or Anthropic API Key field. I will type
+     the key into the browser myself. Never ask me to paste a key into this
+     conversation.
+   - The agent starts by itself a few seconds later. Talk to it in the Chat tab.
+   - The metrics dashboard is at http://localhost:3460/dashboard.
+   - To stop it: docker stop shipwright-local
+   - To remove it and its data:
+     docker rm -f shipwright-local && docker volume rm shipwright-local-data
 ```
 
-That's it. Claude Code will run the commands, install the plugin, and let you know when the dashboard
-is ready.
+Claude Code starts the container, waits for it, opens the admin console in your browser and tells
+you what to do next.
+
+> **Local trial only.** The container runs with sign-in **off**, which is why its ports are
+> published on `127.0.0.1` only. Never expose them to a network. For a real deployment use the
+> Helm chart: see [Deploying to Cloud](/docs/deploying-to-cloud).
 
 ## What the setup does
 
-When you run the one-prompt setup, three things happen in sequence:
+1. **One container** — `shipwright-local` holds PostgreSQL, the admin console, the metrics
+   dashboard, the task store, the chat service and the agent runtime. Its data lives on the
+   `shipwright-local-data` Docker volume, so it survives a restart.
 
-1. **Clone and quickstart** — `scripts/quickstart.sh` checks your prerequisites, runs `task setup`
-   (installs all workspace dependencies), then starts the dev server with `task dev`. The metrics
-   dashboard launches at `http://localhost:3460/dashboard` in offline fixtures mode — no secrets
-   required.
+2. **You create the agent** — no agent exists until you make one at
+   `http://localhost:3001/admin/agents/new`. Its runtime starts by itself a few seconds later and
+   stops when you delete the agent.
 
-2. **Plugin install** — `/plugin marketplace add app-vitals/shipwright` then `/plugin install shipwright@shipwright` load the Shipwright
-   plugin into your Claude Code session. The plugin provides the full delivery-loop commands:
-   `/shipwright:plan-session`, `/shipwright:dev-task`, `/shipwright:review`, `/shipwright:patch`,
-   and `/shipwright:merge`.
+3. **You chat with it** — the admin console's **Chat** tab talks to the agent. No Slack or GitHub
+   connection is needed to try it; both are optional on the New Agent form.
 
-3. **Dashboard** — the metrics dashboard shows cycle time, first-time-quality, and task throughput.
-   In fixtures mode it loads sample data so you can explore the UI immediately.
+| Port | What |
+|------|------|
+| 3001 | Admin console and API |
+| 3460 | Metrics dashboard (`/dashboard`) |
+| 3002 | Task-store API |
+| 3003 | Chat service API |
 
-## Manual setup
+The image is built for amd64. On Apple Silicon it runs under emulation, which works but is slower.
 
-If you prefer to run the steps yourself, or want a metrics-only mode or the full multi-service
-dev stack, see [Running Locally](/docs/running-locally) — it covers the same clone/quickstart/
-plugin-install flow (Option A) plus `task dev` (Option B) and `task stack` (Option C).
+## Without Claude Code
+
+Run the `docker run` command from step 2 yourself, wait a minute, then open
+`http://localhost:3001/admin/dev-login`.
+
+## Other ways to run it
+
+- **The plugin only** — install it into Claude Code and take a task from plan to reviewed pull
+  request on your own repository. See [The Plugin](/docs/the-plugin).
+- **From source** — the metrics-only mode and the full multi-service dev stack for contributors
+  are in [Running Locally](/docs/running-locally).
+- **On Kubernetes** — the Helm chart is the supported way to deploy. See
+  [Deploying to Cloud](/docs/deploying-to-cloud).
 
 ## Next steps
 
-Once you have the local setup running, you can:
+Once the local stack is running, you can:
 
 - **Point at a real repository** — open any repo in Claude Code and use `/shipwright:plan-session`
   to generate a task queue from your product spec.
