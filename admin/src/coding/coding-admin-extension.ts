@@ -34,6 +34,7 @@
  * degraded. With this extension absent the admin is the bare platform.
  */
 
+import { fileURLToPath } from "node:url";
 import {
   DEFAULT_PORT,
   resolvePublicRepo,
@@ -281,6 +282,14 @@ function phaseMethodologyService(
   return service;
 }
 
+/** Shipwright's own PWA icon set (admin/pwa-assets/icons), served at /admin/icons/*. */
+export const CODING_PWA_ASSETS_DIR = fileURLToPath(
+  new URL("../../pwa-assets", import.meta.url),
+);
+
+/** Same-origin path of the header logo (the Shipwright icon). */
+export const CODING_HEADER_LOGO_URL = "/admin/icons/icon-192.png";
+
 export const codingAdminExtension: AdminExtension = {
   name: "coding",
   serviceIntegrations: (env) => [taskStoreServiceIntegration(env)],
@@ -288,6 +297,8 @@ export const codingAdminExtension: AdminExtension = {
     ui: {
       agentDetailErrorMessages: CODING_AGENT_DETAIL_ERROR_MESSAGES,
       queueActivityLinks: true,
+      pwaAssetsDir: CODING_PWA_ASSETS_DIR,
+      headerLogoUrl: CODING_HEADER_LOGO_URL,
     },
     agentPhaseMethodologyService: phaseMethodologyService(ctx),
     ...openWorkService(ctx.env),

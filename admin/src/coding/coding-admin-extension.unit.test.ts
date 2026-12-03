@@ -7,6 +7,8 @@ import {
 } from "@app-vitals/agent-admin/admin-extension";
 import { toolsTokenDecision } from "@app-vitals/agent-admin/tools-token-policy";
 import {
+  CODING_HEADER_LOGO_URL,
+  CODING_PWA_ASSETS_DIR,
   CODING_TOOLS_TOKEN_POLICY,
   codingAdminExtension,
   taskStoreFetchers,
@@ -128,6 +130,8 @@ describe("codingAdminExtension", () => {
     expect(resolved.uiDeps).toEqual({
       agentDetailErrorMessages: { invalid_phase: "Invalid pipeline phase." },
       queueActivityLinks: true,
+      pwaAssetsDir: CODING_PWA_ASSETS_DIR,
+      headerLogoUrl: CODING_HEADER_LOGO_URL,
     });
   });
 
