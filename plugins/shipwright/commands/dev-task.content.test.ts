@@ -817,21 +817,12 @@ describe("dev-task — shipwright label on PR creation", () => {
     expect(section).toContain("--label shipwright");
   });
 
-  it("upserts the cron label (8B5CF6, --force, 50-char cap) before gh pr create and passes it as a second --label", () => {
+  it("does not create or pass a cron label (the reconciler owns it)", () => {
     const section = content.slice(content.indexOf("## Push and PR"));
-    const cronIdx = section.indexOf('gh label create "cron:<originRef>"');
-    const prIdx = section.indexOf("gh pr create");
-    expect(cronIdx).toBeGreaterThan(-1);
-    expect(prIdx).toBeLessThan(cronIdx + 1000);
-    expect(section).toContain("8B5CF6");
-    expect(section).toContain("Opened by the Shipwright <originRef> cron job");
-    expect(section).toContain("truncated to 50 chars");
-    expect(section).toContain('--label shipwright --label "cron:<originRef>"');
-  });
-
-  it("gives non-cron tasks only the shipwright label", () => {
-    const section = content.slice(content.indexOf("## Push and PR"));
-    expect(section).toContain("originKind");
-    expect(section).toContain("get only `--label shipwright`");
+    expect(section).not.toContain('gh label create "cron:');
+    expect(section).not.toContain("8B5CF6");
+    expect(section).not.toContain('--label "cron:');
+    expect(content).not.toContain("--label cron:<originRef>");
+    expect(section).toContain("--label shipwright");
   });
 });

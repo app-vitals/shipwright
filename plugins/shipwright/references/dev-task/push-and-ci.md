@@ -7,7 +7,7 @@ Pre-push: `GET /verification-checks?taskId={id}&limit=1`; empty → record outco
 Existing open PR for the branch (bundled task) → push adds commits; set `pr`/`prCreatedAt` on the task; skip creation.
 Otherwise write the body to `/tmp/shipwright-pr-body-{task-id}.txt` (task id
 in the path; `/tmp` is shared across worktrees), run `gh label create shipwright --description "Opened by a Shipwright agent" --color 4F8EF7 --force` (idempotent upsert), then `gh pr create --title ... --body-file ... --label shipwright`, then remove the file.
-**Cron origin:** when the task has `originKind == "cron"` and a non-empty `originRef`, also upsert the cron label first — `gh label create "cron:<originRef>" --description "Opened by the Shipwright <originRef> cron job" --color 8B5CF6 --force` (name truncated to 50 chars, matching `cronLabelName` in `agent/src/coding/pr-cron-labels.ts`) — and pass it as a second label: `gh pr create ... --label shipwright --label "cron:<originRef>"`. Tasks with no cron origin (originKind null/other, or empty originRef) get only `--label shipwright`. The reconciler stays as the backstop. No heredocs in
+Do not add a `cron:<id>` label — the agent PR reconciler is the only cron labeler. No heredocs in
 the command string (they defeat permission glob matching).
 
 Body layout (skimmable, no narrative of the agent's process): a bottom line first (1-2 lines: what changed and why), then
