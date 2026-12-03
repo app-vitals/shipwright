@@ -107,6 +107,12 @@ export const generatedTools: GeneratedTool[] = [
           type: "string",
           example: "50",
         },
+        fields: {
+          type: "string",
+          example: "status,repo",
+          description:
+            "Comma-separated field projection. Each record then carries exactly `id` plus the named fields (any Task column, or the derived `blockedBy`, `owner`, `ownerId`, `ownerType`); the response envelope is unchanged. Stored columns are projected at the database query and derived fields are computed only when named. An unknown field is a 400 naming it. With `fields`, `limit` may be up to 1000 (a larger value is a 400); without it, behavior is unchanged. The keyset cursor behaves identically with or without `fields`.",
+        },
         ready: {
           type: "string",
           enum: ["true", "false"],
@@ -153,6 +159,7 @@ export const generatedTools: GeneratedTool[] = [
       "branch",
       "pr",
       "limit",
+      "fields",
       "ready",
       "hitl",
       "kind",
