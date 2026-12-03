@@ -120,7 +120,7 @@ internet-reachable EKS deployment.</p>
 issuing TLS via a <code>ClusterIssuer</code>. The chart also renders an HTTP→HTTPS redirect route so plaintext
 requests never reach a service.</p>
 <h3 id="other-targets">Other targets</h3>
-<p>Plain <code>Ingress</code> is also supported with nginx (Minikube, bare-metal) or Traefik, and the chart can
+<p>Plain <code>Ingress</code> is also supported with nginx (bare-metal) or Traefik, and the chart can
 optionally bundle PostgreSQL (Bitnami subchart), ingress-nginx, Traefik, and cert-manager as
 dependencies — all off by default, so a production install can bring its own database and ingress
 controller instead.</p>
