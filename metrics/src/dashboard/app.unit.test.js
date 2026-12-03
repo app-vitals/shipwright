@@ -11,6 +11,8 @@
 import { beforeAll, describe, expect, test } from "bun:test";
 
 let fetchSequential;
+let createLoadSupervisor;
+let createRefreshScheduler;
 let computeFleetWeightedAvgCommits;
 let buildCoverageTrend;
 let fmtCoverageDelta;
@@ -28,6 +30,8 @@ beforeAll(async () => {
   await import("./app.js");
   ({
     fetchSequential,
+    createLoadSupervisor,
+    createRefreshScheduler,
     computeFleetWeightedAvgCommits,
     buildCoverageTrend,
     fmtCoverageDelta,
@@ -666,5 +670,231 @@ describe("readiness formatters (RDY-5.1)", () => {
     ]);
     expect(t.labels).toEqual(["2026-06-01", "2026-06-08"]);
     expect(t.data).toEqual([null, 50]);
+  });
+});
+
+// ─── Load supersede + visibility-aware refresh (metrics-page-load-2.1) ───────
+
+function deferred() {
+  let resolve;
+  const promise = new Promise((r) => {
+    resolve = r;
+  });
+  return { promise, resolve };
+}
+
+describe("createLoadSupervisor", () => {
+  test("load A then B before A resolves: only B renders and A's requests got an abort signal", async () => {
+    const gates = { A: deferred(), B: deferred() };
+    const signals = {};
+    const rendered = [];
+    const supervisor = createLoadSupervisor({
+      runLoad: (signal, tag) => {
+        signals[tag] = signal;
+        return gates[tag].promise;
+      },
+      render: (data) => rendered.push(data),
+      onError: () => {},
+    });
+
+    const a = supervisor.start("A");
+    const b = supervisor.start("B");
+    expect(signals.A.aborted).toBe(true);
+    expect(signals.B.aborted).toBe(false);
+
+    gates.B.resolve("data-B");
+    gates.A.resolve("data-A"); // A resolves late, after B
+    const [resA, resB] = await Promise.all([a, b]);
+
+    expect(rendered).toEqual(["data-B"]);
+    expect(resA.status).toBe("superseded");
+    expect(resB.status).toBe("rendered");
+  });
+
+  test("a superseded load's rejection is not reported", async () => {
+    const errors = [];
+    const gate = deferred();
+    const supervisor = createLoadSupervisor({
+      runLoad: (_s, tag) => (tag === "A" ? gate.promise : Promise.resolve(1)),
+      render: () => {},
+      onError: (e) => errors.push(e),
+    });
+    const a = supervisor.start("A");
+    await supervisor.start("B");
+    gate.resolve(Promise.reject(new Error("aborted")));
+    await a.catch(() => {});
+    expect(errors).toEqual([]);
+  });
+
+  test("reports isInFlight while a load is pending and reports current-load errors", async () => {
+    const gate = deferred();
+    const errors = [];
+    const supervisor = createLoadSupervisor({
+      runLoad: () => gate.promise.then(() => Promise.reject(new Error("boom"))),
+      render: () => {},
+      onError: (e) => errors.push(e.message),
+    });
+    const p = supervisor.start();
+    expect(supervisor.isInFlight()).toBe(true);
+    gate.resolve();
+    const res = await p;
+    expect(res.status).toBe("error");
+    expect(errors).toEqual(["boom"]);
+    expect(supervisor.isInFlight()).toBe(false);
+  });
+});
+
+function makeHarness({ visibility = "visible", getArgs } = {}) {
+  const h = {
+    visibility,
+    requests: [],
+    loadArgs: [],
+    timeouts: new Map(),
+    intervals: new Map(),
+    nextId: 1,
+    countdowns: [],
+    rendered: [],
+    gates: [],
+  };
+  const supervisor = createLoadSupervisor({
+    runLoad: (signal, ...args) => {
+      h.requests.push(signal);
+      h.loadArgs.push(args);
+      const g = deferred();
+      h.gates.push(g);
+      return g.promise;
+    },
+    render: (d) => h.rendered.push(d),
+    onError: () => {},
+  });
+  h.scheduler = createRefreshScheduler({
+    supervisor,
+    intervalSec: 60,
+    getVisibility: () => h.visibility,
+    setTimer: (fn, ms) => {
+      const id = h.nextId++;
+      h.timeouts.set(id, { fn, ms });
+      return id;
+    },
+    clearTimer: (id) => h.timeouts.delete(id),
+    setTicker: (fn, ms) => {
+      const id = h.nextId++;
+      h.intervals.set(id, { fn, ms });
+      return id;
+    },
+    clearTicker: (id) => h.intervals.delete(id),
+    onCountdown: (n) => h.countdowns.push(n),
+    ...(getArgs ? { getArgs } : {}),
+  });
+  h.fireTimeout = () => {
+    const [[id, t]] = [...h.timeouts];
+    h.timeouts.delete(id);
+    t.fn();
+  };
+  return h;
+}
+
+describe("createRefreshScheduler", () => {
+  test("a refresh tick during an in-flight load starts no new requests", async () => {
+    const h = makeHarness();
+    const first = h.scheduler.loadNow();
+    expect(h.requests.length).toBe(1);
+    h.scheduler.tick();
+    h.scheduler.tick();
+    expect(h.requests.length).toBe(1);
+    h.gates[0].resolve("x");
+    await first;
+    // Settling re-arms exactly one 60s timer.
+    expect([...h.timeouts.values()].map((t) => t.ms)).toEqual([60000]);
+  });
+
+  test("a tick when idle starts one load; the timer re-arms after it settles", async () => {
+    const h = makeHarness();
+    const first = h.scheduler.loadNow();
+    h.gates[0].resolve("x");
+    await first;
+    h.fireTimeout();
+    expect(h.requests.length).toBe(2);
+    h.gates[1].resolve("y");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(h.timeouts.size).toBe(1);
+  });
+
+  test("no requests while hidden; exactly one load on transition to visible", async () => {
+    const h = makeHarness({ visibility: "hidden" });
+    h.scheduler.loadNow();
+    h.scheduler.tick();
+    h.scheduler.onVisibilityChange();
+    expect(h.requests.length).toBe(0);
+    expect(h.timeouts.size).toBe(0);
+    expect(h.intervals.size).toBe(0);
+
+    h.visibility = "visible";
+    h.scheduler.onVisibilityChange();
+    expect(h.requests.length).toBe(1);
+    h.gates[0].resolve("x");
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(h.requests.length).toBe(1);
+    expect(h.timeouts.size).toBe(1); // timer resumed
+    expect(h.intervals.size).toBe(1); // countdown resumed
+  });
+
+  test("becoming hidden stops the timer and countdown", async () => {
+    const h = makeHarness();
+    const p = h.scheduler.loadNow();
+    h.gates[0].resolve("x");
+    await p;
+    expect(h.timeouts.size).toBe(1);
+    expect(h.intervals.size).toBe(1);
+    h.visibility = "hidden";
+    h.scheduler.onVisibilityChange();
+    expect(h.timeouts.size).toBe(0);
+    expect(h.intervals.size).toBe(0);
+  });
+
+  test("countdown starts at the interval and counts down each second", async () => {
+    const h = makeHarness();
+    const p = h.scheduler.loadNow();
+    h.gates[0].resolve("x");
+    await p;
+    const [[, tick]] = [...h.intervals];
+    expect(tick.ms).toBe(1000);
+    tick.fn();
+    tick.fn();
+    expect(h.countdowns).toEqual([60, 59, 58]);
+  });
+
+  test("a range change (loadNow) mid-load supersedes the previous load", async () => {
+    const h = makeHarness();
+    h.scheduler.loadNow();
+    h.scheduler.loadNow();
+    expect(h.requests.length).toBe(2);
+    expect(h.requests[0].aborted).toBe(true);
+    expect(h.requests[1].aborted).toBe(false);
+  });
+
+  test("timer ticks and tab-visible reloads forward the live current range to runLoad", async () => {
+    let currentRange = "today";
+    const h = makeHarness({ getArgs: () => [currentRange] });
+    const first = h.scheduler.loadNow(currentRange);
+    h.gates[0].resolve("x");
+    await first;
+
+    // Range changes after the timer was armed; the tick must use the new one.
+    currentRange = "7d";
+    h.fireTimeout();
+    expect(h.requests.length).toBe(2);
+    h.gates[1].resolve("y");
+    await Promise.resolve();
+    await Promise.resolve();
+
+    h.visibility = "hidden";
+    h.scheduler.onVisibilityChange();
+    currentRange = "30d";
+    h.visibility = "visible";
+    h.scheduler.onVisibilityChange();
+    expect(h.loadArgs).toEqual([["today"], ["7d"], ["30d"]]);
   });
 });
