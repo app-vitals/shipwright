@@ -1456,30 +1456,52 @@ export class TaskStoreProvider implements MetricsProvider {
     from: string;
     to: string;
   }): Promise<CronRunTokenStats> {
-    return this.admin.cronRunTokenStats(win).catch((e) => {
-      if (e instanceof AdminMetricsClientError) {
-        console.error(
-          `[metrics] cronRunTokenStats failed: ${e.message}; falling back to zero aggregates`,
-        );
-        return ZERO_CRON_STATS;
-      }
-      throw e;
-    });
+    // The fetch is cached; the fallback sits outside the cache so a failed
+    // read is never retained as zero aggregates.
+    return this.cache
+      .get(
+        readKey({
+          kind: "cronRunTokenStats",
+          from: win.from,
+          to: win.to,
+          scope: ACCOUNT_SCOPE,
+        }),
+        () => this.admin.cronRunTokenStats(win),
+      )
+      .catch((e) => {
+        if (e instanceof AdminMetricsClientError) {
+          console.error(
+            `[metrics] cronRunTokenStats failed: ${e.message}; falling back to zero aggregates`,
+          );
+          return ZERO_CRON_STATS;
+        }
+        throw e;
+      });
   }
 
   private async safeChatStats(win: {
     from: string;
     to: string;
   }): Promise<ChatTokenStats> {
-    return this.admin.chatTokenStats(win).catch((e) => {
-      if (e instanceof AdminMetricsClientError) {
-        console.error(
-          `[metrics] chatTokenStats failed: ${e.message}; falling back to zero aggregates`,
-        );
-        return ZERO_CHAT_STATS;
-      }
-      throw e;
-    });
+    return this.cache
+      .get(
+        readKey({
+          kind: "chatTokenStats",
+          from: win.from,
+          to: win.to,
+          scope: ACCOUNT_SCOPE,
+        }),
+        () => this.admin.chatTokenStats(win),
+      )
+      .catch((e) => {
+        if (e instanceof AdminMetricsClientError) {
+          console.error(
+            `[metrics] chatTokenStats failed: ${e.message}; falling back to zero aggregates`,
+          );
+          return ZERO_CHAT_STATS;
+        }
+        throw e;
+      });
   }
 
   // ─ Cost efficiency ─
