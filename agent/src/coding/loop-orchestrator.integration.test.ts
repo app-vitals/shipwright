@@ -39,6 +39,7 @@ import type { CronJobLike } from "./loop-cron-classifier.ts";
 import {
   createLoopOrchestrator,
   DISPATCH_ERROR_SKIP_REASON,
+  NO_PROGRESS_SKIP_REASON,
 } from "./loop-orchestrator.ts";
 import { createPatchStateSnapshotter } from "./patch-outcome-check.ts";
 import type { WorkQueueReporter } from "./work-queue-reporter.ts";
@@ -2314,5 +2315,82 @@ describe("loop-orchestrator + patch outcome check (PHS-3.1)", () => {
       },
     });
     expect(patches).toHaveLength(0);
+  });
+});
+
+describe("loop-orchestrator + dev-task no-progress auto-block", () => {
+  // Mirrors task-store's reason-aware skip streak (computeSkipStreak,
+  // SKIP_BLOCK_THRESHOLD = 3) — duplicated since agent/ and task-store/ are
+  // separate deployables.
+  test("three consecutive no-progress dev-task dispatches block the task; a changed state resets the streak", async () => {
+    const noop: WorkQueueReporter = { async reportSnapshot() {} };
+    const store = {
+      status: "in_progress",
+      pr: null as number | null,
+      branch: "feat/x",
+      claimedBy: "agent-1",
+      skipCount: 0,
+      lastSkipReason: null as string | null,
+      blocked: false,
+    };
+    const recordSkip = async (_t: string, _id: string, reason?: string) => {
+      store.skipCount =
+        store.lastSkipReason === reason ? store.skipCount + 1 : 1;
+      store.lastSkipReason = reason ?? null;
+      if (store.skipCount >= 3) store.status = "blocked";
+    };
+    const resetSkip = async () => {
+      store.skipCount = 0;
+      store.lastSkipReason = null;
+    };
+    const reporter = {
+      async createRun() {
+        return "run";
+      },
+      async completeRun() {},
+      async skipRun() {},
+      async recordProgress() {},
+      async recordSessionId() {},
+    } as unknown as CronRunReporter;
+
+    const dispatchOnce = async () => {
+      let served = false;
+      const loop = createLoopOrchestrator({
+        getDevTaskCandidates: async () =>
+          store.status === "blocked" || served
+            ? []
+            : [task("NP-9.1", "2026-01-01T00:00:00Z")],
+        getReviewCandidates: async () => [],
+        getPatchCandidates: async () => [],
+        claimTask: async () => {
+          served = true;
+          return true;
+        },
+        claimPr: async (p) => ({ id: p.id, commitSha: p.commitSha }),
+        recordSkip,
+        resetSkip,
+        getTaskState: async () => null,
+        getTaskProgress: async () => ({
+          status: store.status,
+          pr: store.pr,
+          branch: store.branch,
+          claimedBy: store.claimedBy,
+        }),
+        runner: async () => ({ result: "done" }),
+        cronRunReporter: reporter,
+        workQueueReporter: noop,
+        loopCronId: "shipwright-loop",
+        clock: FixedClock(new Date("2026-07-20T00:00:00Z")),
+      });
+      await loop([job("shipwright-dev-task", true)]);
+    };
+
+    await dispatchOnce();
+    await dispatchOnce();
+    expect(store.status).toBe("in_progress");
+    expect(store.skipCount).toBe(2);
+    await dispatchOnce();
+    expect(store.status).toBe("blocked");
+    expect(store.lastSkipReason).toBe(NO_PROGRESS_SKIP_REASON);
   });
 });

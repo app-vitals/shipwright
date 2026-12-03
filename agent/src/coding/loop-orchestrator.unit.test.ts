@@ -35,6 +35,7 @@ import {
   createLoopOrchestrator,
   createLoopOrchestratorGetter,
   DISPATCH_ERROR_SKIP_REASON,
+  NO_PROGRESS_SKIP_REASON,
   formatPreClaimMarker,
   type LoopOrchestratorDeps,
   type LoopOrchestratorProductionOptions,
@@ -457,8 +458,7 @@ function expectDispatchedCommands(
 
 interface MakeDepsOptions {
   devTaskCandidates?:
-    | WorkTaskCandidate[]
-    | (() => Promise<WorkTaskCandidate[]>);
+    WorkTaskCandidate[] | (() => Promise<WorkTaskCandidate[]>);
   // PDR-4.1 autonomous plan-session phase pool. Defaults to empty, and the
   // phase itself is gated behind both the shipwright-plan toggle and
   // SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED, so existing tests that
@@ -473,6 +473,7 @@ interface MakeDepsOptions {
   // Defaults to a stub that always resolves null ("gone" → never resume), so
   // existing tests that don't pass it are unaffected.
   getTaskState?: LoopOrchestratorDeps["getTaskState"];
+  getTaskProgress?: LoopOrchestratorDeps["getTaskProgress"];
   // DTW-1.3: this agent's claim identity, and the per-dispatch session-key
   // cleanup hook. Both undefined by default (ownership gate skipped, no
   // cleanup), so existing tests are unaffected.
@@ -608,6 +609,7 @@ function makeDeps(options: MakeDepsOptions = {}): LoopOrchestratorDeps {
     recordSkip: options.recordSkip ?? (async () => {}),
     resetSkip: options.resetSkip ?? (async () => {}),
     getTaskState: options.getTaskState ?? (async () => null),
+    getTaskProgress: options.getTaskProgress,
     getPrProgress: options.getPrProgress,
     patchOutcome: options.patchOutcome,
     getPrState: options.getPrState,
@@ -2311,7 +2313,118 @@ describe("createLoopOrchestrator", () => {
     });
   });
 
-  test("a normal completed task dispatch calls resetSkip('task', <task-id>), not recordSkip", async () => {
+  describe("dev-task no-progress detection", () => {
+    type Snap = {
+      status: string;
+      pr: number | null;
+      branch: string | null;
+      claimedBy: string | null;
+    };
+    const base: Snap = {
+      status: "in_progress",
+      pr: null,
+      branch: "feat/x",
+      claimedBy: "agent-1",
+    };
+
+    async function run(opts: {
+      snapshots: Array<Snap | null | Error>;
+      resume?: boolean;
+    }) {
+      const consumed = new Set<string>();
+      const { reporter } = makeRecordingReporter();
+      const { recordSkip, resetSkip, recordCalls, resetCalls } =
+        makeRecordingSkipTracker();
+      const devTaskCandidates = [task("NP-1.1", "2026-01-01T00:00:00Z")];
+      const { runner } = makeDrainingRunner(
+        { devTask: devTaskCandidates },
+        consumed,
+      );
+      let i = 0;
+      let stateCalls = 0;
+      const deps = makeDeps({
+        devTaskCandidates,
+        runner,
+        reporter,
+        consumed,
+        recordSkip,
+        resetSkip,
+        getTaskProgress: async () => {
+          const s = opts.snapshots[i++] ?? null;
+          if (s instanceof Error) throw s;
+          return s;
+        },
+        // Resume once (still in_progress, ours), then stop.
+        ...(opts.resume
+          ? {
+              agentId: "agent-1",
+              getTaskState: async () =>
+                ++stateCalls === 1
+                  ? { status: "in_progress", claimedBy: "agent-1" }
+                  : null,
+            }
+          : {}),
+      });
+      await createLoopOrchestrator(deps)([job("shipwright-dev-task", true)]);
+      return { recordCalls, resetCalls };
+    }
+
+    test("unchanged task state records the no-progress reason, not resetSkip", async () => {
+      const { recordCalls, resetCalls } = await run({
+        snapshots: [base, { ...base }],
+      });
+      expect(recordCalls).toEqual([
+        {
+          itemType: "task",
+          recordId: "NP-1.1",
+          reason: NO_PROGRESS_SKIP_REASON,
+        },
+      ]);
+      expect(resetCalls).toEqual([]);
+    });
+
+    test.each([
+      ["status", { status: "pr_open" }],
+      ["pr", { pr: 12 }],
+      ["branch", { branch: "feat/y" }],
+      ["claimedBy", { claimedBy: null }],
+    ])("a changed %s takes resetSkip", async (_n, change) => {
+      const { recordCalls, resetCalls } = await run({
+        snapshots: [base, { ...base, ...change }],
+      });
+      expect(resetCalls).toEqual([{ itemType: "task", recordId: "NP-1.1" }]);
+      expect(recordCalls).toEqual([]);
+    });
+
+    test("with an auto-resume, unchanged state still counts exactly once", async () => {
+      const { recordCalls, resetCalls } = await run({
+        snapshots: [base, { ...base }],
+        resume: true,
+      });
+      expect(recordCalls).toHaveLength(1);
+      expect(recordCalls[0]?.reason).toBe(NO_PROGRESS_SKIP_REASON);
+      expect(resetCalls).toEqual([]);
+    });
+
+    test("with an auto-resume, a change across the whole dispatch takes resetSkip once", async () => {
+      const { recordCalls, resetCalls } = await run({
+        snapshots: [base, { ...base, pr: 7, status: "pr_open" }],
+        resume: true,
+      });
+      expect(resetCalls).toHaveLength(1);
+      expect(recordCalls).toEqual([]);
+    });
+
+    test("an unreadable snapshot fails closed to resetSkip", async () => {
+      const a = await run({ snapshots: [base, null] });
+      expect(a.resetCalls).toHaveLength(1);
+      const b = await run({ snapshots: [new Error("503"), base] });
+      expect(b.resetCalls).toHaveLength(1);
+      expect(b.recordCalls).toEqual([]);
+    });
+  });
+
+  test("a completed task dispatch with no progress probe wired fails closed to resetSkip('task', <task-id>)", async () => {
     const consumed = new Set<string>();
     const { reporter, completes } = makeRecordingReporter();
     const { recordSkip, resetSkip, recordCalls, resetCalls } =
