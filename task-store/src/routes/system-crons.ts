@@ -4,9 +4,12 @@
  * (SCR-1.1).
  *
  * Returns an OpenAPIHono sub-app mounted at /system-crons by app.ts. Auth is
- * applied by the parent app. Every route here is admin-only — system crons are
- * a platform-level scheduler concern, and /fire creates unassigned tasks in
- * arbitrary repos, so agent tokens get 403 (mirrors PATCH /sessions/:slug).
+ * applied by the parent app. The three GET routes (list, last-trigger,
+ * triggers) are readable by agent tokens, scoped to the agent's own account
+ * via resolveAccountScope. Every write route (create, patch, enable, disable,
+ * fire) is admin-only — system crons are a platform-level scheduler concern,
+ * and /fire creates unassigned tasks in arbitrary repos, so agent tokens get
+ * 403 on those (mirrors PATCH /sessions/:slug).
  *
  * Account scope: admin tokens are unrestricted unless they pass ?accountId=,
  * which narrows list results and makes the single-definition routes 404 a
@@ -63,7 +66,7 @@ const TAGS = ["System Crons"];
 
 const forbidden = {
   content: { "application/json": { schema: ErrorSchema } },
-  description: "Forbidden — system-cron routes are admin-only",
+  description: "Forbidden — system-cron write routes are admin-only",
 };
 const notFound = {
   content: { "application/json": { schema: ErrorSchema } },
@@ -85,7 +88,7 @@ const listRoute = createRoute({
   method: "get",
   path: "/",
   tags: TAGS,
-  summary: "List system-cron definitions — admin-only",
+  summary: "List system-cron definitions",
   description:
     "Returns `{ systemCrons }`, ordered by id. `?enabled=true|false` filters by enabled state; `?accountId=` narrows to one account (omitted: every account).",
   request: { query: SystemCronListQuerySchema },
@@ -96,7 +99,6 @@ const listRoute = createRoute({
       },
       description: "System-cron definitions",
     },
-    403: forbidden,
   },
 });
 
@@ -218,7 +220,7 @@ const lastTriggerRoute = createRoute({
   method: "get",
   path: "/{id}/last-trigger",
   tags: TAGS,
-  summary: "Most recent claimed slot of a system cron — admin-only",
+  summary: "Most recent claimed slot of a system cron",
   description:
     "Returns `{ scheduledFor }`: the max claimed `scheduledFor` (whole-second UTC ISO) across the definition's triggers, or `null` when it has never fired. Read-only; used by the scheduler's catch-up.",
   request: {
@@ -232,7 +234,6 @@ const lastTriggerRoute = createRoute({
       },
       description: "Last claimed slot (or null)",
     },
-    403: forbidden,
     404: notFound,
   },
 });
@@ -241,7 +242,7 @@ const triggersRoute = createRoute({
   method: "get",
   path: "/{id}/triggers",
   tags: TAGS,
-  summary: "Recent claimed slots of a system cron — admin-only",
+  summary: "Recent claimed slots of a system cron",
   description:
     "Returns `{ triggers, nextCursor }`: the definition's claimed slots newest first (by `scheduledFor`, `createdAt` desc tie-break), each `{ scheduledFor, claimedAt, taskCount }`. `claimedAt` is when the slot was claimed. `?limit=` is 1-50 (default 5); out-of-range or non-integer values are `400`. Read-only; skipped ticks are not recorded. `nextCursor` is an opaque cursor — pass it back as `?cursor=` for the next page; `null` on the last page; a malformed cursor is a `400`.",
   request: {
@@ -256,7 +257,6 @@ const triggersRoute = createRoute({
       description: "Recent claimed slots, newest first",
     },
     400: badRequest,
-    403: forbidden,
     404: notFound,
   },
 });
@@ -310,9 +310,10 @@ export function createSystemCronsRoutes(
 ): OpenAPIHono<TaskStoreAuthEnv> {
   const app = new OpenAPIHono<TaskStoreAuthEnv>();
 
-  // Admin gate runs before body validation so agent tokens always get 403.
+  // Admin gate for writes runs before body validation so agent tokens always
+  // get 403. GET routes (list, last-trigger, triggers) are open to agents.
   app.use("*", async (c, next) => {
-    requireAdmin(c);
+    if (c.req.method !== "GET") requireAdmin(c);
     await next();
   });
 

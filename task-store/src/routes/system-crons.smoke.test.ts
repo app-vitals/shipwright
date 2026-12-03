@@ -161,18 +161,15 @@ describe("/system-crons auth", () => {
     expect(res.status).toBe(401);
   });
 
-  it("403s agent tokens on every route", async () => {
+  it("403s agent tokens on every write route", async () => {
     const service = fakeService();
     const app = makeApp(service);
     const cases: Array<[string, string, unknown]> = [
-      ["GET", "/system-crons", undefined],
       ["POST", "/system-crons", { ...DEF }],
       ["PATCH", "/system-crons/dep-audit", { name: "x" }],
       ["POST", "/system-crons/dep-audit/enable", undefined],
       ["POST", "/system-crons/dep-audit/disable", undefined],
       ["POST", "/system-crons/dep-audit/fire", FIRE_BODY],
-      ["GET", "/system-crons/dep-audit/last-trigger", undefined],
-      ["GET", "/system-crons/dep-audit/triggers", undefined],
     ];
     for (const [method, path, body] of cases) {
       const res = await app.request(
@@ -181,6 +178,28 @@ describe("/system-crons auth", () => {
       expect(res.status).toBe(403);
     }
     expect(service.calls).toHaveLength(0);
+  });
+
+  it("lets agent tokens read the three GET routes, account-scoped", async () => {
+    const service = fakeService();
+    const app = makeApp(service);
+    for (const path of [
+      "/system-crons?accountId=other-acct",
+      "/system-crons/dep-audit/last-trigger?accountId=other-acct",
+      "/system-crons/dep-audit/triggers?accountId=other-acct",
+    ]) {
+      const res = await app.request(req(path, { token: AGENT_TOKEN }));
+      expect(res.status).toBe(200);
+    }
+    expect(service.calls).toHaveLength(3);
+    // Agent reads are pinned to the token's resolved account, never the
+    // client-supplied ?accountId=.
+    expect(service.calls[0].args[0]).toEqual({
+      accountId: "default",
+      enabled: undefined,
+    });
+    expect(service.calls[1].args[1]).toBe("default");
+    expect(service.calls[2].args[2]).toBe("default");
   });
 });
 

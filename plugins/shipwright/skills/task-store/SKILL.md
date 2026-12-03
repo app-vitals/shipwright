@@ -241,6 +241,8 @@ rule is skipped with a warning and the task is created with no session. A `PATCH
 
 Fix skills create follow-on tasks one of three ways. Full contract: [docs/task-store.md](../../../../docs/task-store.md) ("Finding routing" and "System-cron contract").
 
+**System-cron reads.** Agent tokens may call `GET /system-crons`, `/system-crons/:id/last-trigger` and `/system-crons/:id/triggers` (account-scoped to the agent). Create, patch, enable, disable and fire are admin-only (`403` for agent tokens).
+
 | Route | How to create it |
 |---|---|
 | **auto** | `kind: "dev"`, `status: "pending"`, `hitl: false`. Agents execute it. |
