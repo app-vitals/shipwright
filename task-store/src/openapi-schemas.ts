@@ -1096,6 +1096,11 @@ export const TaskListQuerySchema = z.object({
     description:
       "Opaque keyset cursor from a previous response's `nextCursor`. Returns rows after that (createdAt, id) position. A malformed cursor is a 400. Paginated list only.",
   }),
+  fields: z.string().optional().openapi({
+    example: "status,repo",
+    description:
+      "Comma-separated field projection. Each record then carries exactly `id` plus the named fields (any Task column, or the derived `blockedBy`, `owner`, `ownerId`, `ownerType`); the response envelope is unchanged. Stored columns are projected at the database query and derived fields are computed only when named. An unknown field is a 400 naming it. With `fields`, `limit` may be up to 1000 (a larger value is a 400); without it, behavior is unchanged. The keyset cursor behaves identically with or without `fields`.",
+  }),
   ready: z.enum(["true", "false"]).optional().openapi({ example: "true" }),
   accountId: z.string().optional().openapi({
     example: "default",
@@ -1505,6 +1510,11 @@ export const PrListQuerySchema = z
       example: "true",
       description:
         "When true, return only PRs considered blocked: pr.blocked===true OR (linked task exists AND task.status==='blocked'). Task.hitl is not consulted — post-redesign, Type A tasks (the only ones that keep hitl:true) never have a linked PR. Composable with other filters (e.g. state=open).",
+    }),
+    fields: z.string().optional().openapi({
+      example: "state,reviewState",
+      description:
+        "Comma-separated field projection. Each record then carries exactly `id` plus the named fields (any PullRequest column, or the `findings` / `events` relations); the response envelope is unchanged. Stored columns are projected at the database query, and the findings/events joins are skipped unless named. An unknown field is a 400 naming it. With `fields`, `limit` may be up to 1000 (a larger value is a 400); without it, behavior is unchanged. The keyset cursor (including the `?blocked=true` offset cursor) behaves identically with or without `fields`.",
     }),
     sort: z.enum(["asc", "desc"]).optional().openapi({
       example: "asc",

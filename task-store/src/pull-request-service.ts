@@ -50,6 +50,7 @@ import {
   encodeOffsetCursor,
   keyCursorWhere,
 } from "./lib/cursor.ts";
+import type { FieldsProjection } from "./lib/fields-projection.ts";
 import { buildRepoOrgWhere } from "./lib/repo-org-filter.ts";
 import { deriveOrigin } from "./pr-origin-derivation.ts";
 import { computePrTransitionDiff } from "./pr-transition-diff.ts";
@@ -261,6 +262,14 @@ export interface PullRequestListFilters {
    * branch would be dead code.
    */
   blocked?: boolean;
+  /**
+   * Parsed `?fields=` projection (lib/fields-projection.ts). When set, the
+   * page query selects only the needed columns (and skips the findings/events
+   * joins unless requested). Rows still carry the keyset sort fields; the
+   * route strips them from the output. With `blocked`, the columns the
+   * blocked predicate needs are selected internally as well.
+   */
+  fields?: FieldsProjection;
   /**
    * Order results by createdAt. Defaults to "asc", preserving current
    * behavior for every existing caller. Unrelated to claimNext()'s own
@@ -544,11 +553,22 @@ export class PullRequestService implements PullRequestServiceLike {
       // single batched Task lookup, then paginate the filtered set — total
       // must reflect the post-filter count, not the raw Prisma count, or
       // pagination would be wrong.
-      const candidates = await this.prisma.pullRequest.findMany({
+      const candidates = (await this.prisma.pullRequest.findMany({
         where,
         orderBy,
-        include: { findings: true, events: true },
-      });
+        ...(filters.fields
+          ? {
+              // The blocked filter needs these regardless of what was asked for.
+              select: {
+                ...(filters.fields.select as Prisma.PullRequestSelect),
+                accountId: true,
+                repo: true,
+                prNumber: true,
+                blocked: true,
+              },
+            }
+          : { include: { findings: true, events: true } }),
+      } as Prisma.PullRequestFindManyArgs)) as unknown as PullRequest[];
 
       // Over-fetch on accountId × repo × prNumber (a cheap cross-product pre-filter,
       // since Prisma can't express "any of these (repo, pr) pairs" without
@@ -610,12 +630,18 @@ export class PullRequestService implements PullRequestServiceLike {
         where: pageWhere,
         orderBy,
         take: limit + 1,
-        include: { findings: true, events: true },
-      }),
+        // Projection pushes down to the query; cursor sort fields are always
+        // part of `select` (see parseFields).
+        ...(filters.fields
+          ? { select: filters.fields.select as Prisma.PullRequestSelect }
+          : { include: { findings: true, events: true } }),
+      } as Prisma.PullRequestFindManyArgs),
       this.prisma.pullRequest.count({ where }),
     ]);
     const hasMore = fetched.length > limit;
-    const prs = hasMore ? fetched.slice(0, limit) : fetched;
+    const prs = (hasMore
+      ? fetched.slice(0, limit)
+      : fetched) as unknown as PullRequest[];
     const last = prs[prs.length - 1];
     const nextCursor =
       hasMore && last

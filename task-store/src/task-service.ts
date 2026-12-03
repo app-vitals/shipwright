@@ -56,6 +56,7 @@ import {
 } from "./session-owner.ts";
 import { isJsonObject, mergePatch } from "./merge-patch.ts";
 import { SessionService } from "./session-service.ts";
+import type { FieldsProjection } from "./lib/fields-projection.ts";
 import { CLOSED_STATUSES, OPEN_STATUSES, type TaskColumn } from "./statuses.ts";
 
 export type { TaskColumn };
@@ -536,6 +537,13 @@ export interface TaskListFilters {
   column?: TaskColumn;
   limit?: number;
   /**
+   * Parsed `?fields=` projection (lib/fields-projection.ts). When set, the page
+   * query selects only the needed columns and derived fields (blockedBy,
+   * owner*) are computed only when requested. Rows come back with the keyset
+   * sort fields still present; the route strips them from the output.
+   */
+  fields?: FieldsProjection;
+  /**
    * Opaque keyset cursor (see lib/cursor.ts): return rows strictly after the
    * encoded (createdAt, id) position in the current sort order. Malformed →
    * BadRequestError.
@@ -843,9 +851,13 @@ export class TaskService implements TaskServiceLike {
     // id — mirroring get()'s `where: { id: { in: task.dependencies } }`
     // pattern — instead of always pulling every row in the table.
     // Fetch limit+1 rows to learn whether another page exists.
+    const fields = filters.fields;
     const [fetched, total] = await this.prisma.$transaction([
       this.prisma.task.findMany({
         where: pageWhere,
+        // Projection pushes down to the query; cursor sort fields are always
+        // part of `select` (see parseFields).
+        ...(fields ? { select: fields.select as Prisma.TaskSelect } : {}),
         orderBy: [{ createdAt: sort }, { id: sort }],
         take: limit + 1,
       }),
@@ -858,6 +870,39 @@ export class TaskService implements TaskServiceLike {
       hasMore && last
         ? encodeCursor({ createdAt: last.createdAt, id: last.id })
         : null;
+
+    if (fields) {
+      // Derived fields are computed only when requested. Rows carry just the
+      // selected columns, hence the cast back to the full row type.
+      let rows = pageTasks as unknown as (Task & Partial<SessionOwner>)[];
+      if (
+        fields.derived.has("owner") ||
+        fields.derived.has("ownerId") ||
+        fields.derived.has("ownerType")
+      ) {
+        rows = await withSessionOwners(this.prisma, rows);
+      }
+      if (fields.derived.has("blockedBy")) {
+        const projDepIds = [
+          ...new Set(rows.flatMap((t) => dependencyIds(t.dependencies))),
+        ];
+        const projDeps = projDepIds.length
+          ? await this.prisma.task.findMany({
+              where: { id: { in: projDepIds } },
+            })
+          : [];
+        rows = rows.map((t) => ({
+          ...t,
+          blockedBy: computeBlockedBy(t, sameAccount(projDeps, t.accountId)),
+        })) as typeof rows;
+      }
+      return {
+        tasks: rows as unknown as TaskWithBlockedBy[],
+        total,
+        limit,
+        nextCursor,
+      };
+    }
 
     const depIds = [
       ...new Set(pageTasks.flatMap((t: Task) => dependencyIds(t.dependencies))),

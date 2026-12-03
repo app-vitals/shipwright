@@ -14,7 +14,7 @@
  * Admin tokens (agentId null) have no restrictions.
  *
  * Routes:
- *   GET    /prs               list (?repo, ?org, ?prNumber, ?state, ?reviewState, ?staged, ?ready, ?blocked, ?sort)
+ *   GET    /prs               list (?repo, ?org, ?prNumber, ?state, ?reviewState, ?staged, ?ready, ?blocked, ?fields, ?sort)
  *                              — ?repo and ?org accept repeated query params (e.g. ?repo=a&repo=b)
  *   POST   /prs/claim         atomic claim (201 new, 200 update, 409 conflict)
  *   POST   /prs/claim-next    atomic find-and-claim oldest eligible PR (200+{pr,phase} or 204)
@@ -50,7 +50,13 @@ import type {
   PrState,
   PullRequest,
 } from "../index.ts";
-import { PrOrigin, PrPhase } from "../index.ts";
+import { Prisma, PrOrigin, PrPhase } from "../index.ts";
+import {
+  assertProjectedLimit,
+  type FieldsSpec,
+  parseFieldsParam,
+  projectRecord,
+} from "../lib/fields-projection.ts";
 import {
   CensusBodySchema,
   CensusCursorQuerySchema,
@@ -141,6 +147,24 @@ function boolOrUndefined(value: unknown): boolean | undefined {
   return typeof value === "boolean" ? value : undefined;
 }
 
+/**
+ * `?fields=` catalogue for GET /prs: every PullRequest column (derived from the
+ * Prisma enum so it cannot drift) plus the `findings` and `events` relations
+ * the unprojected list embeds. Cursor sort fields (createdAt, id) are always
+ * selected so keyset pagination works whether or not they are requested.
+ */
+export const PR_FIELDS_SPEC: FieldsSpec = {
+  stored: [
+    ...Object.values(Prisma.PullRequestScalarFieldEnum),
+    "findings",
+    "events",
+  ],
+  derived: {},
+  always: ["id"],
+  sortFields: ["createdAt", "id"],
+  maxLimit: 1000,
+};
+
 // ─── Route definitions ────────────────────────────────────────────────────────
 
 const listRoute = createRoute({
@@ -149,7 +173,7 @@ const listRoute = createRoute({
   tags: ["PRs"],
   summary: "List pull requests",
   description:
-    "Returns `{ prs, total, limit, nextCursor }`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400. Keyset order is (createdAt, id); `?blocked=true` wraps an internal offset in the cursor. `?ready=true` returns only unclaimed PRs (`claimedBy IS NULL`); `?blocked=true` returns PRs where `pr.blocked===true` OR a linked task has `status='blocked'` (resolved live via `(Task.repo, Task.pr)`, so a PR shared by several bundled tasks is blocked if any one of them is). `repo`/`org` are repeatable query params combined via AND; `sort` orders by `createdAt` (`asc` default). Agent tokens only see PRs in their configured repos (ANDed with `repo`/`org`); `repos: []` means zero access and returns an empty list (`total: 0`), never all PRs. Admin tokens see all.",
+    "Returns `{ prs, total, limit, nextCursor }`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400. Keyset order is (createdAt, id); `?blocked=true` wraps an internal offset in the cursor. `?fields=a,b` projects each record to exactly `id` plus the named fields (unknown field: 400; `limit` up to 1000 only with `fields`) — see the `fields` parameter; it composes with `?ready` and `?blocked` and leaves cursors unchanged. `?ready=true` returns only unclaimed PRs (`claimedBy IS NULL`); `?blocked=true` returns PRs where `pr.blocked===true` OR a linked task has `status='blocked'` (resolved live via `(Task.repo, Task.pr)`, so a PR shared by several bundled tasks is blocked if any one of them is). `repo`/`org` are repeatable query params combined via AND; `sort` orders by `createdAt` (`asc` default). Agent tokens only see PRs in their configured repos (ANDed with `repo`/`org`); `repos: []` means zero access and returns an empty list (`total: 0`), never all PRs. Admin tokens see all.",
   request: {
     query: PrListQuerySchema,
   },
@@ -601,6 +625,8 @@ export function createPrsRoutes(
     const limitRaw = c.req.query("limit");
     const cursor = c.req.query("cursor");
     const prNumberRaw = c.req.query("prNumber");
+    const fields = parseFieldsParam(c.req.query("fields"), PR_FIELDS_SPEC);
+    if (fields) assertProjectedLimit(limitRaw, PR_FIELDS_SPEC);
 
     const stagedRaw = c.req.query("staged");
     const staged =
@@ -633,13 +659,23 @@ export function createPrsRoutes(
       sort,
       origin,
       cursor,
+      fields,
       limit:
         limitRaw !== undefined
           ? Number.parseInt(limitRaw, 10) || undefined
           : undefined,
       updatedSince: c.req.query("updatedSince"),
     });
-    return c.json({ ...result, nextCursor: result.nextCursor ?? null }, 200);
+    return c.json(
+      {
+        ...result,
+        prs: fields
+          ? result.prs.map((p) => projectRecord(p, fields))
+          : result.prs,
+        nextCursor: result.nextCursor ?? null,
+      },
+      200,
+    );
   });
 
   // ─── Claim (atomic) — must be before /:id to avoid param capture ───────────

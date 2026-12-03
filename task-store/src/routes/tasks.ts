@@ -28,7 +28,7 @@
  *     identical whether the id is taken in its own account or another.
  *
  * Routes:
- *   GET    /tasks               list (?status, ?state=open|closed, ?session, ?assignee, ?owner, ?ownerId, ?originKind=document|skill|cron|human, ?originRef, ?createdFrom, ?createdTo, ?pr, ?branch, ?hitl=true|false, ?kind=dev|prd|initiative|idea, ?column=planning|ideas|queued|in_progress|blocked, ?limit, ?cursor, ?sort, ?ready=true)
+ *   GET    /tasks               list (?status, ?state=open|closed, ?session, ?assignee, ?owner, ?ownerId, ?originKind=document|skill|cron|human, ?originRef, ?createdFrom, ?createdTo, ?pr, ?branch, ?hitl=true|false, ?kind=dev|prd|initiative|idea, ?column=planning|ideas|queued|in_progress|blocked, ?fields, ?limit, ?cursor, ?sort, ?ready=true)
  *                              returns { tasks, total, limit, nextCursor, scopeDegraded } — scopeDegraded
  *                              nextCursor is an opaque keyset cursor (createdAt,id) for the next
  *                              page, null on the last page (and always null for ?ready/?state=blocked);
@@ -90,6 +90,13 @@ import {
   NotFoundError,
 } from "../errors.ts";
 import type { Prisma, TaskKind } from "../index.ts";
+import {
+  assertProjectedLimit,
+  type FieldsProjection,
+  type FieldsSpec,
+  parseFieldsParam,
+  projectRecord,
+} from "../lib/fields-projection.ts";
 import { rejectUnknownQuery } from "../lib/reject-unknown-query.ts";
 import {
   ACCOUNT_CHOICE_RESPONSES,
@@ -507,6 +514,40 @@ async function requireOwnership(
   return task;
 }
 
+/**
+ * `?fields=` catalogue for GET /tasks: every Task column plus the derived
+ * `blockedBy` and session-owner fields. Cursor sort fields (createdAt, id) are
+ * always selected so keyset pagination works whether or not they are requested.
+ */
+export const TASK_FIELDS_SPEC: FieldsSpec = {
+  stored: [...TASK_PATCH_FIELDS],
+  derived: {
+    blockedBy: [
+      "accountId",
+      "status",
+      "hitl",
+      "blockedReason",
+      "dependencies",
+      "branch",
+    ],
+    owner: ["accountId", "session"],
+    ownerId: ["accountId", "session"],
+    ownerType: ["accountId", "session"],
+  },
+  always: ["id"],
+  sortFields: ["createdAt", "id"],
+  maxLimit: 1000,
+};
+
+function projectTasks<T extends object>(
+  tasks: T[],
+  projection: FieldsProjection | undefined,
+): T[] {
+  return projection
+    ? (tasks.map((t) => projectRecord(t, projection)) as T[])
+    : tasks;
+}
+
 // ─── Route definitions ────────────────────────────────────────────────────────
 
 const listRoute = createRoute({
@@ -515,7 +556,7 @@ const listRoute = createRoute({
   tags: ["tasks"],
   summary: "List tasks",
   description:
-    "Returns `{ tasks, total, limit, nextCursor, scopeDegraded }`. `nextCursor` is an opaque keyset cursor (the last row's createdAt + id) — pass it back as `?cursor=` to fetch the next page with stable ordering (createdAt, id; reversed for `sort=desc`); it is `null` on the last page. Unknown query params (including `?offset`) are a 400, and a malformed cursor is a 400. `?ready=true` / `?state=blocked` responses always have `nextCursor: null`. `?ready=true` (or `?state=ready`) is an unpaginated convenience endpoint that computes over the whole dependency graph and returns only tasks that are `pending`, non-HITL, non-autonomous-plan-session, free of a fresh same-branch in-progress sibling, and fully dependency-satisfied — always oldest-first. `?state=blocked` similarly walks the whole graph to compute each task's `blockedBy` entries. Agent tokens with repo scope see the OR union of tasks assigned to them and unassigned pool tasks in their scoped repos; agent tokens without repo scope see only their own assigned tasks; admin tokens see everything matching the filters. Every result is additionally limited to the caller's account: agent tokens only ever see their own account's tasks (a client-supplied `?accountId=` is ignored), and admin tokens see all accounts unless `?accountId=` narrows them to one. Ready/blocked dependency resolution never crosses accounts — a dependency id that only exists in another account is unresolved.",
+    "Returns `{ tasks, total, limit, nextCursor, scopeDegraded }`. `nextCursor` is an opaque keyset cursor (the last row's createdAt + id) — pass it back as `?cursor=` to fetch the next page with stable ordering (createdAt, id; reversed for `sort=desc`); it is `null` on the last page. Unknown query params (including `?offset`) are a 400, and a malformed cursor is a 400. `?fields=a,b` projects each record to exactly `id` plus the named fields (unknown field: 400; `limit` up to 1000 only with `fields`) — see the `fields` parameter. `?ready=true` / `?state=blocked` responses always have `nextCursor: null`. `?ready=true` (or `?state=ready`) is an unpaginated convenience endpoint that computes over the whole dependency graph and returns only tasks that are `pending`, non-HITL, non-autonomous-plan-session, free of a fresh same-branch in-progress sibling, and fully dependency-satisfied — always oldest-first. `?state=blocked` similarly walks the whole graph to compute each task's `blockedBy` entries. Agent tokens with repo scope see the OR union of tasks assigned to them and unassigned pool tasks in their scoped repos; agent tokens without repo scope see only their own assigned tasks; admin tokens see everything matching the filters. Every result is additionally limited to the caller's account: agent tokens only ever see their own account's tasks (a client-supplied `?accountId=` is ignored), and admin tokens see all accounts unless `?accountId=` narrows them to one. Ready/blocked dependency resolution never crosses accounts — a dependency id that only exists in another account is unresolved.",
   request: {
     query: TaskListQuerySchema,
   },
@@ -1098,6 +1139,8 @@ export function createTasksRoutes(
     const accountId = resolveAccountScope(c);
     // ACM-7.6: admin-only ?repos= narrowing (agent tokens: undefined).
     const narrowedRepos = adminReposNarrowing(c);
+    const fields = parseFieldsParam(c.req.query("fields"), TASK_FIELDS_SPEC);
+    if (fields) assertProjectedLimit(c.req.query("limit"), TASK_FIELDS_SPEC);
     const stateRaw = c.req.query("state");
     const prRaw = c.req.query("pr");
     const hitl =
@@ -1149,7 +1192,10 @@ export function createTasksRoutes(
         },
         accountId,
       );
-      const tasks = narrowToRepos(readyAll, narrowedRepos);
+      const tasks = projectTasks(
+        narrowToRepos(readyAll, narrowedRepos),
+        fields,
+      );
       return c.json(
         { tasks, total: tasks.length, nextCursor: null, scopeDegraded },
         200,
@@ -1180,7 +1226,10 @@ export function createTasksRoutes(
         },
         accountId,
       );
-      const tasks = narrowToRepos(blockedAll, narrowedRepos);
+      const tasks = projectTasks(
+        narrowToRepos(blockedAll, narrowedRepos),
+        fields,
+      );
       return c.json(
         { tasks, total: tasks.length, nextCursor: null, scopeDegraded },
         200,
@@ -1250,6 +1299,7 @@ export function createTasksRoutes(
       hitl,
       kind,
       column,
+      fields,
       limit:
         limitRaw !== undefined
           ? Number.parseInt(limitRaw, 10) || undefined
@@ -1276,7 +1326,12 @@ export function createTasksRoutes(
         : { assignee: agentId ?? c.req.query("assignee") }),
     });
     return c.json(
-      { ...result, nextCursor: result.nextCursor ?? null, scopeDegraded },
+      {
+        ...result,
+        tasks: projectTasks(result.tasks, fields),
+        nextCursor: result.nextCursor ?? null,
+        scopeDegraded,
+      },
       200,
     );
   });
