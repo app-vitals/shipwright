@@ -125,6 +125,15 @@ describe("local/Dockerfile", () => {
     expect(dockerfile).toMatch(/^EXPOSE 3001 3460 3002 3003$/m);
   });
 
+  it("links the coding workspace templates where the runtime looks", () => {
+    expect(dockerfile).toContain(
+      "ln -sfn /app/agent/workspace /app/agent-types/coding/templates",
+    );
+    expect(dockerfile).toContain(
+      'test -s "/app/agent/workspace/$f.md.template"',
+    );
+  });
+
   it("says authentication is off", () => {
     expect(dockerfile).toContain("authentication is off");
     expect(dockerfile).toContain("127.0.0.1");
@@ -147,7 +156,62 @@ describe("local/entrypoint.sh", () => {
     expect(entrypoint).toContain("Authentication is OFF");
   });
 
+  it("gives each agent its own scoped runtime key, never the wildcard one", () => {
+    expect(entrypoint).toContain("/agents/$id/tokens");
+    expect(entrypoint).toContain(
+      'SHIPWRIGHT_AGENT_API_KEY="$AGENT_RUNTIME_KEY"',
+    );
+    expect(entrypoint).not.toContain(
+      'SHIPWRIGHT_AGENT_API_KEY="$AGENT_API_KEY"',
+    );
+  });
+
+  it("gives each agent task-store access with its own token", () => {
+    expect(entrypoint).toContain(
+      'SHIPWRIGHT_TASK_STORE_URL="http://127.0.0.1:$TASK_STORE_PORT"',
+    );
+    expect(entrypoint).toContain(
+      'SHIPWRIGHT_TASK_STORE_TOKEN="$AGENT_TASK_STORE_TOKEN"',
+    );
+    expect(entrypoint).not.toContain(
+      'SHIPWRIGHT_TASK_STORE_TOKEN="$TASK_STORE_TOKEN"',
+    );
+  });
+
+  it("tops up an agent.env written by an older image", () => {
+    expect(entrypoint).toContain('grep -q "^$name=" "$file"');
+    for (const name of [
+      "AGENT_RUNTIME_KEY",
+      "AGENT_CHAT_TOKEN",
+      "AGENT_TASK_STORE_TOKEN",
+    ]) {
+      expect(entrypoint).toContain(
+        `ensure_agent_credential "$env_file" ${name}`,
+      );
+    }
+  });
+
   it("does not treat an unreachable admin as every agent deleted", () => {
     expect(entrypoint).toContain('if ids="$(fetch_agent_ids)"; then');
+  });
+});
+
+describe("local/smoke.sh", () => {
+  const smoke = read("local/smoke.sh");
+
+  it("creates a coding agent and checks its workspace", () => {
+    expect(smoke).toContain('"specialty":"coding"');
+    expect(smoke).toContain("shipwright:plan-session");
+  });
+
+  it("checks the agent's own runtime key and task-store token", () => {
+    expect(smoke).toContain("$AGENT_RUNTIME_KEY");
+    expect(smoke).toContain("$AGENT_TASK_STORE_TOKEN");
+    expect(smoke).toContain('[ "$(code agents)" = "403" ]');
+  });
+
+  it("fails on the startup warnings the image is meant to prevent", () => {
+    expect(smoke).toContain("could not resolve workspace templates");
+    expect(smoke).toContain("baked-marketplaces returned 403");
   });
 });

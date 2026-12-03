@@ -2,9 +2,10 @@
 # Smoke test for the Shipwright local all-in-one image (local/Dockerfile).
 #
 # Boots the image on a throwaway volume and checks the path a newcomer takes:
-# every service answers, a task can be created and read back, an agent created
-# through the admin API starts by itself, survives a container restart, and is
-# stopped when it is deleted. Needs only Docker and curl; uses no model
+# every service answers, a task can be created and read back, a coding agent
+# created through the admin API starts by itself with the coding workspace and
+# its own scoped credentials, survives a container restart, and is stopped when
+# it is deleted. Needs only Docker and curl; uses no model
 # credentials, so it never sends a chat message.
 #
 # Usage: local/smoke.sh <image>
@@ -87,11 +88,28 @@ rm -f "$jar"
 
 step "creating an agent through the admin API"
 agent="$(curl -fsS -X POST "$ADMIN/agents" -H "Authorization: Bearer $ADMIN_KEY" \
-  -H 'Content-Type: application/json' -d '{"name":"smoke","specialty":"specialist"}')" \
+  -H 'Content-Type: application/json' -d '{"name":"smoke","specialty":"coding"}')" \
   || fail "agent create failed"
 agent_id="$(printf '%s' "$agent" | sed -n 's/.*"id"[[:space:]]*:[[:space:]]*"\([A-Za-z0-9_-]*\)".*/\1/p' | head -n1)"
 [ -n "$agent_id" ] || fail "agent create returned no id"
 wait_for 180 "agent $agent_id started by itself" agent_healthy
+
+step "checking the agent got the coding workspace and its own credentials"
+agent_dir="/data/agents/$agent_id"
+in_container() { docker exec -e AGENT_DIR="$agent_dir" -e AGENT_ID="$agent_id" "$NAME" bash -c "$1"; }
+wait_for 60 "coding workspace rendered" \
+  in_container 'grep -q "shipwright:plan-session" "$AGENT_DIR/agent-home/workspace/SPECIALTY.md"'
+# A scoped runtime key reads its own agent and nothing else.
+in_container '. "$AGENT_DIR/agent.env"
+  code() { curl -s -o /dev/null -w "%{http_code}" -H "Authorization: Bearer $AGENT_RUNTIME_KEY" "http://127.0.0.1:3001/$1"; }
+  [ "$(code "agents/$AGENT_ID/config")" = "200" ] && [ "$(code agents)" = "403" ]' \
+  || fail "the agent's runtime key is not scoped to that agent"
+in_container '. "$AGENT_DIR/agent.env"
+  curl -fsS -o /dev/null -H "Authorization: Bearer $AGENT_TASK_STORE_TOKEN" "http://127.0.0.1:3002/tasks?limit=1"' \
+  || fail "the agent's task-store token was rejected"
+if docker logs "$NAME" 2>&1 | grep -E "could not resolve workspace templates|baked-marketplaces returned 403"; then
+  fail "the agent logged a startup problem the image is meant to prevent"
+fi
 
 step "restarting the container"
 docker restart "$NAME" >/dev/null
