@@ -148,6 +148,25 @@ tasks:
     cmds:
       - ./scripts/local-store.sh {{.CLI_ARGS}}
 
+  local:image:
+    desc: Build the all-in-one local trial image (local/Dockerfile) from this checkout as shipwright-local:dev, with the agent and chat images the newest published chart pins. See docs/local-image.md.
+    cmds:
+      - |
+        set -euo pipefail
+        resolved="$(bun scripts/local-image-resolve.ts)"
+        agent_image="$(printf '%s\n' "$resolved" | sed -n 's/^agent_image=//p')"
+        chat_image="$(printf '%s\n' "$resolved" | sed -n 's/^chat_image=//p')"
+        docker build --platform linux/amd64 -f local/Dockerfile \
+          --build-arg LOCAL_IMAGE_VERSION=dev \
+          --build-arg AGENT_IMAGE="$agent_image" \
+          --build-arg CHAT_IMAGE="$chat_image" \
+          -t shipwright-local:dev .
+
+  local:smoke:
+    desc: Smoke-test a local all-in-one image on a throwaway volume (default shipwright-local:dev; pass `-- <image>` for another).
+    cmds:
+      - ./local/smoke.sh {{.CLI_ARGS | default "shipwright-local:dev"}}
+
   db:provision:task-store:
     desc: Create the task-store database (idempotent — safe to re-run)
     cmds:

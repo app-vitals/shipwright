@@ -10,13 +10,13 @@
         "@app-vitals/agent-runtime": "1.120.0",
         "@prisma/client": "^7.0.0",
         "@shipwright/admin": "workspace:*",
+        "prisma": "^7.0.0",
       },
       "devDependencies": {
         "@biomejs/biome": "^2.5.13",
         "@playwright/test": "^1.49.0",
         "openapi-fetch": "^0.17.0",
         "openapi-typescript": "^7",
-        "prisma": "^7.0.0",
         "typescript": "^7.0.0",
       },
     },
@@ -28,11 +28,11 @@
         "@app-vitals/agent-lib": "1.120.0",
         "@hono/zod-openapi": "^1.0.0",
         "hono": "^4.13.23",
+        "prisma": "^7.10.0",
       },
       "devDependencies": {
         "@playwright/test": "^1.49.0",
         "bun-types": "^1.3.14",
-        "prisma": "^7.10.0",
         "typescript": "*",
       },
     },
@@ -118,13 +118,13 @@
         "@sentry/hono": "^10.63.0",
         "hono": "^4.13.23",
         "pg": "^8.16.3",
+        "prisma": "^7.10.0",
         "zod": "^4.6.7",
       },
       "devDependencies": {
         "@shipwright/admin": "workspace:*",
         "@types/pg": "^8.15.6",
         "bun-types": "^1.3.14",
-        "prisma": "^7.10.0",
         "typescript": "*",
       },
     },
@@ -158,7 +158,7 @@
 
     "@apm-js-collab/code-transformer-bundler-plugins": ["@apm-js-collab/code-transformer-bundler-plugins@0.7.4", "", { "dependencies": { "@apm-js-collab/code-transformer": "^0.18.1", "es-module-lexer": "^2.1.0", "magic-string": "^0.30.21", "module-details-from-path": "^1.0.4" } }, "sha512-nAfOeZPSUAQvJa1iFT/5oCrTm5YQhMMrfCNthNnaXHZiOQhu1KGuLoIx7HtbAi3wfwaBYLaICPIeenIaEwcXIg=="],
 
-    "@app-vitals/agent-admin": ["@app-vitals/agent-admin@1.120.0", "", { "dependencies": { "@anthropic-ai/sdk": "0.137.0", "@app-vitals/agent-lib": "1.120.0", "@hono/zod-openapi": "^1.0.0", "@prisma/adapter-pg": "^7.10.0", "@prisma/client": "^7.10.0", "@sentry/bun": "^10.63.0", "@sentry/hono": "^10.63.0", "@slack/web-api": "^8.1.0", "hono": "^4.13.1", "pg": "^8.16.3", "zod": "^4" }, "hasInstallScript": true }, "sha512-KVn94W3ETV+9Xl4draRkyeNaJBlw0HExwqrN1JWHHP1oejGrlIMG6lWEY63orEJJIBm41j9mfhVgFRBppTxDJA=="],
+    "@app-vitals/agent-admin": ["@app-vitals/agent-admin@1.120.0", "", { "dependencies": { "@anthropic-ai/sdk": "0.137.0", "@app-vitals/agent-lib": "1.120.0", "@hono/zod-openapi": "^1.0.0", "@prisma/adapter-pg": "^7.10.0", "@prisma/client": "^7.10.0", "@sentry/bun": "^10.63.0", "@sentry/hono": "^10.63.0", "@slack/web-api": "^8.1.0", "hono": "^4.13.1", "pg": "^8.16.3", "zod": "^4" } }, "sha512-KVn94W3ETV+9Xl4draRkyeNaJBlw0HExwqrN1JWHHP1oejGrlIMG6lWEY63orEJJIBm41j9mfhVgFRBppTxDJA=="],
 
     "@app-vitals/agent-lib": ["@app-vitals/agent-lib@1.120.0", "", { "dependencies": { "@sentry/bun": "^10.63.0" } }, "sha512-3poQT/LepyJ+zyttp6MvFDmo/dlOZQevojGSjwRMXAgyhwYF+0heA91WX3jzfS3wLn1BhK51EgbgGVuYHmkEWQ=="],
 
