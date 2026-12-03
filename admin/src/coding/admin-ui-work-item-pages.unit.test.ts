@@ -4571,7 +4571,8 @@ describe("renderTasksPage — readOnly suppresses internal /admin/ links", () =>
     expect(html).toContain("agent-x");
     expect(html).toContain("Blocked:");
     expect(html).toContain("TASK-dep");
-    expect(html).not.toContain("/admin/");
+    // Static layout assets (/admin/icons/) are allowed; navigation links are not.
+    expect(html).not.toMatch(/\/admin\/(?!icons\/)/);
   });
 });
 
