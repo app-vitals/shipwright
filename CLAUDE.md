@@ -231,6 +231,7 @@ To load additional context into a session, add `@docs/filename.md` entries here 
 - **docs/platform/anthropic-usage-by-agent.md** — IT runbook: split the Anthropic usage report by per-agent service account and map each `svac_…` ID to its agent name and owner
 - **docs/deploy-kubernetes-addons.md** — optional Kubernetes deploy add-ons: agent voice (STT/TTS), Web Push notifications, bringing your own PostgreSQL, and bundled ingress-controllers/cert-manager
 - **docs/helm-repo.md** — installing the published `shipwright` Helm chart, how chart publishing and version bumps are automated
+- **docs/local-image.md** — the all-in-one local trial image (`shipwright-local`): one container with PostgreSQL, admin, metrics, task-store, chat and the agent runtime, authentication off; how to run it, how it is versioned with the Helm chart, the manual `Local Image` publish workflow, and `task local:image` / `task local:smoke`
 - **docs/quickstart.md** — local onboarding: metrics-only quickstart and the full dev stack (`task stack`)
 - **docs/test-readiness/test-system.md** — the authoritative test blueprint: layer matrix, boundary rules, per-component budgets, CI pipeline shape, and the full isolation contract
 - **docs/test-readiness/naming.md** — file-suffix → layer naming convention and the `bunfig.toml` runner-exclusion config (e2e + reserved canary suffix), gating M1 rename tasks

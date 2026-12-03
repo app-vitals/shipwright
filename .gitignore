@@ -62,3 +62,6 @@ Thumbs.db
 
 # --- ux plugin output (reports and screenshots; may contain live data) ---
 .ux/
+
+# --- Chart-tag source export used by the Local Image workflow (local/Dockerfile SOURCE_DIR) ---
+.local-image-src/
