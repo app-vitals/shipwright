@@ -1,5 +1,5 @@
 /**
- * Content guard for the one-prompt local trial and the Minikube deprecation.
+ * Content guard for the one-prompt local trial, which replaced the Minikube path.
  *
  * The prompt a newcomer pastes into Claude Code is repeated in the README,
  * docs/local-image.md and the site's Getting Started page. Its source of truth
@@ -9,7 +9,8 @@
  * to the constant and pins the safety properties of the prompt itself.
  *
  * It also keeps the local image ahead of every other install path in the
- * README, and keeps the Minikube path marked deprecated wherever it is offered.
+ * README, and keeps the removed Minikube path (tasks, script, values files and
+ * walkthroughs) from coming back.
  */
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -101,45 +102,69 @@ describe("README.md leads with the local trial", () => {
     expect(section).toContain("(./docs/local-image.md)");
   });
 
-  it("marks Minikube deprecated and points at the local trial instead", () => {
-    expect(readme).toMatch(/Minikube path[^\n]*\*\*deprecated\*\*/);
+  it("points people without a cluster at the local trial", () => {
+    expect(readme).toMatch(/\*\*No Kubernetes cluster\?\*\*/);
     expect(readme).toContain("(#try-it-in-one-prompt)");
   });
 });
 
-describe("Minikube is marked deprecated wherever it is offered", () => {
-  it("in every `task minikube:*` description", () => {
+describe("the Minikube path stays removed", () => {
+  it("has no `task minikube:*` tasks", () => {
     const taskfile = Bun.YAML.parse(read("Taskfile.yml")) as {
-      tasks: Record<string, { desc?: string }>;
+      tasks: Record<string, unknown>;
     };
     const names = Object.keys(taskfile.tasks).filter((n) =>
-      n.startsWith("minikube:"),
+      /minikube/i.test(n),
     );
-    expect(names.length).toBeGreaterThan(0);
-    for (const name of names) {
-      expect({ name, desc: taskfile.tasks[name]?.desc ?? "" }).toEqual({
-        name,
-        desc: expect.stringMatching(/^DEPRECATED/),
+    expect(names).toEqual([]);
+  });
+
+  it("has no Minikube script or values files", () => {
+    const leftovers = [
+      ...new Bun.Glob("scripts/*minikube*").scanSync(ROOT),
+      ...new Bun.Glob("charts/shipwright/**/*minikube*").scanSync(ROOT),
+    ];
+    expect(leftovers).toEqual([]);
+  });
+
+  it("is not offered as a target anywhere a newcomer reads", () => {
+    for (const path of [
+      "README.md",
+      "charts/shipwright/README.md",
+      "charts/shipwright/values.yaml",
+      "charts/shipwright/templates/NOTES.txt",
+      "docs/deploy-kubernetes.md",
+      "docs/local-image.md",
+      "site/src/content/docs/deploying-to-cloud.mdx",
+      "site/src/content/docs/getting-started.mdx",
+      "site/src/content/docs/running-locally.mdx",
+      "site/src/pages/index.astro",
+      "site/src/pages/compare.astro",
+    ]) {
+      expect({ path, mentions: /minikube/i.test(read(path)) }).toEqual({
+        path,
+        mentions: false,
       });
     }
   });
 
-  it("in the Minikube section of each guide", () => {
-    const sections: [string, string][] = [
-      ["docs/deploy-kubernetes-providers.md", "## Minikube (local)"],
-      ["charts/shipwright/README.md", "## Full local stack on Minikube"],
-      [
-        "site/src/content/docs/deploying-to-cloud.mdx",
-        "## Minikube (local) — deprecated",
-      ],
-    ];
-    for (const [path, heading] of sections) {
-      const text = read(path);
-      const start = text.indexOf(heading);
-      expect({ path, found: start > -1 }).toEqual({ path, found: true });
-      const lead = text.slice(start, start + 600);
-      expect(lead).toMatch(/\*\*Deprecated/);
-      expect(lead).toMatch(/Docker image/);
+  it("the provider guide says where the Minikube path went", () => {
+    const guide = read("docs/deploy-kubernetes-providers.md");
+    expect(guide).not.toMatch(/^## Minikube/m);
+    const note = guide.slice(
+      guide.indexOf("## No cluster? Use the local image"),
+    );
+    expect(note.slice(0, 500)).toContain("(./local-image.md)");
+  });
+
+  it("no doc links to an anchor in the removed section", () => {
+    const docs = [...new Bun.Glob("docs/*.md").scanSync(ROOT)].sort();
+    expect(docs.length).toBeGreaterThan(0);
+    for (const path of docs) {
+      expect({ path, dead: /#minikube-local/.test(read(path)) }).toEqual({
+        path,
+        dead: false,
+      });
     }
   });
 });

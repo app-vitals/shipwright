@@ -8,7 +8,7 @@
 > [`deploy-kubernetes-networking.md`](./deploy-kubernetes-networking.md). For agent
 > runtime provisioning (RBAC, the provisioner env contract, provisioning values) —
 > see [`deploy-kubernetes-provisioning.md`](./deploy-kubernetes-provisioning.md). For
-> the five end-to-end provider walkthroughs — Minikube (local), GKE (Gateway API +
+> the four end-to-end provider walkthroughs — GKE (Gateway API +
 > cert-manager), EKS (ALB + cert-manager), Traefik (ingress + cert-manager), and
 > cloud-native (any cluster) — see
 > [`deploy-kubernetes-providers.md`](./deploy-kubernetes-providers.md). For optional
@@ -20,7 +20,7 @@ published to a Helm repo on every service release and chart change (see
 [`helm-repo.md`](./helm-repo.md)). It packages the admin (port **3001**), metrics
 (port **3460**), agent (port **3000**), task-store (port **3000**), optional chat
 (port **3000**), and optional MCP server (port **3010**) services plus optional bundled
-dependencies (PostgreSQL, ingress-nginx, Traefik, cert-manager), with Minikube-friendly defaults
+dependencies (PostgreSQL, ingress-nginx, Traefik, cert-manager), with defaults sized for a small cluster
 throughout. Task-store, chat, MCP server, and all bundled dependencies are disabled by default;
 the agent is provisioned dynamically when `agent.provisioning.enabled=true` is set.
 
@@ -28,7 +28,7 @@ This guide covers authentication modes directly, and points to companion docs fo
 the rest of the cross-cutting concerns shared by every deployment target:
 
 - [Networking model](#networking-model) — `networking.type` modes, exposing the task-store externally, and the opt-in chat/MCP server services live in a companion doc
-- [Cloud provider guides](#cloud-provider-guides) — Minikube (local), GKE, EKS, Traefik, and cloud-native walkthroughs live in a companion doc
+- [Cloud provider guides](#cloud-provider-guides) — GKE, EKS, Traefik, and cloud-native walkthroughs live in a companion doc
 - [Agent runtime provisioning model](#agent-runtime-provisioning-model) — RBAC, the provisioner env contract, and provisioning values live in a companion doc
 - [Authentication modes](#authentication-modes)
 - [Optional add-ons](#optional-add-ons) — agent voice, Web Push, bringing your own PostgreSQL, and bundled ingress/cert-manager live in a companion doc
@@ -51,7 +51,7 @@ doc: [`deploy-kubernetes-networking.md`](./deploy-kubernetes-networking.md).
 
 ## Cloud provider guides
 
-Five end-to-end deployment walkthroughs — covering Minikube (local), GKE
+Four end-to-end deployment walkthroughs — covering GKE
 (Gateway API + cert-manager), EKS (ALB ingress + cert-manager), Traefik
 (ingress + cert-manager, any cluster), and cloud-native (any cluster, no
 pre-installed ingress controller or cert-manager required) — live in a
@@ -82,7 +82,7 @@ The admin service's `auth.mode` selects how users authenticate to the admin UI.
 
 Sets `ADMIN_DEV_AUTH=true` and `NODE_ENV=development`: a working UI with **no
 real authentication**. Anyone who can reach the service is authenticated. This is
-the Minikube/dev default. The explicit `NODE_ENV=development` matters — the admin
+the dev default. The explicit `NODE_ENV=development` matters — the admin
 image bakes `NODE_ENV=production`, which hard-blocks the dev-auth path unless the
 deployment overrides it.
 

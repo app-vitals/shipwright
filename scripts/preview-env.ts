@@ -12,7 +12,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseFlags } from "@app-vitals/agent-lib/cli-flags";
-import { type Command, type ExecFn, runCommands } from "./minikube.ts";
+import { type Command, type ExecFn, runCommands } from "./command-runner.ts";
 import {
   GATE_SECRET_KEY,
   GATE_SECRET_NAME,
@@ -26,7 +26,7 @@ import {
  *
  * Run via `task preview:up`.
  *
- * Unlike scripts/minikube.ts this never creates or deletes a cluster: the
+ * This never creates or deletes a cluster: the
  * caller owns the cluster and its images (the five preview images are built
  * and side-loaded before this runs). The ordering constraints are:
  *
@@ -44,7 +44,7 @@ import {
  * them to files in a private temp directory, the commands reference those
  * files via `--from-file`, and the directory is removed afterwards.
  *
- * Architecture (mirrors scripts/minikube.ts): a PURE builder returns the
+ * Architecture (see scripts/command-runner.ts): a PURE builder returns the
  * command list and a thin driver runs it through an INJECTED exec.
  */
 
@@ -536,7 +536,7 @@ function main(): void {
       },
       secrets,
     );
-    runCommands(cmds, realExec as ExecFn);
+    runCommands(cmds, realExec as ExecFn, "preview");
   });
 
   startPortForwards(context);

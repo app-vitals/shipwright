@@ -15,7 +15,7 @@ served at `/` and the metrics dashboard at `/dashboard`, on a single host:
 | `ClusterIP` | Services only; reach via `kubectl port-forward` | Default; any cluster |
 | `NodePort` | NodePort Services | Bare-metal / kind |
 | `LoadBalancer` | LoadBalancer Services | Cloud L4 LB |
-| `ingress` | An `Ingress` routing `/dashboard` → metrics, `/` → admin | Minikube (nginx), EKS (ALB), or any cluster with Traefik |
+| `ingress` | An `Ingress` routing `/dashboard` → metrics, `/` → admin | NGINX ingress, EKS (ALB), or any cluster with Traefik |
 | `gateway` | A Gateway API `Gateway` + `HTTPRoute`s | GKE (managed L7) |
 
 `ingress` and `gateway` are mutually exclusive — only one of the two is ever
@@ -205,8 +205,8 @@ resolver with `cat /etc/resolv.conf` in any pod (the `nameserver` line) and set
 
 > **CNI requirement:** a NetworkPolicy is only enforced if the cluster's CNI
 > implements it. Without enforcement the resource is accepted and silently does
-> nothing. The default `kindnet` (kind) and the stock minikube CNI do **not**
-> enforce NetworkPolicy (minikube needs `--cni=calico` or similar); GKE needs
+> nothing. The default `kindnet` (kind) does **not**
+> enforce NetworkPolicy; GKE needs
 > network policy enforcement (or Dataplane V2) enabled on the cluster; EKS needs
 > the VPC CNI network policy feature or Calico/Cilium. Verify enforcement
 > before enabling tenants.

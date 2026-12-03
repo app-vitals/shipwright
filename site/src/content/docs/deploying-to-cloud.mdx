@@ -1,6 +1,6 @@
 ---
 title: Deploying to Cloud
-description: Deploy Shipwright to Kubernetes with the official Helm chart — Minikube, GKE (Gateway API), and EKS (ALB) targets covered end to end.
+description: Deploy Shipwright to Kubernetes with the official Helm chart — GKE (Gateway API) and EKS (ALB) targets covered end to end.
 section: Operations
 order: 0
 prev: "/docs/configuring-autonomy"
@@ -10,15 +10,15 @@ next: "/docs/slack-integration"
 # Deploying to Cloud
 
 Run Shipwright as a persistent autonomous agent in your cloud. The official Helm chart packages all
-four services (admin, metrics, agent, task-store) with Minikube-friendly defaults and production
-configurations for GKE and EKS.
+four services (admin, metrics, agent, task-store) with production configurations for GKE
+and EKS.
 
 ## Prerequisites
 
 Ask Claude Code:
 
 ```text
-Help me deploy Shipwright to Kubernetes using Helm. I'm targeting [Minikube / GKE / EKS].
+Help me deploy Shipwright to Kubernetes using Helm. I'm targeting [GKE / EKS].
 ```
 
 Claude Code will walk through the right prerequisites, values, and install commands for your target.
@@ -28,7 +28,7 @@ Claude Code will walk through the right prerequisites, values, and install comma
 
 ### What you need
 
-- **Kubernetes cluster** — Minikube (local), GKE, or EKS
+- **Kubernetes cluster** — GKE, EKS, or any conformant cluster
 - **Helm 3** — `brew install helm` / `apt install helm`
 - **kubectl** configured to point at your cluster
 
@@ -42,92 +42,10 @@ dashboard at `/dashboard` on a single host:
 | `ClusterIP` | Services only; reach via `kubectl port-forward` | Default; any cluster |
 | `NodePort` | NodePort Services | Bare-metal / kind |
 | `LoadBalancer` | LoadBalancer Services | Cloud L4 LB |
-| `ingress` | An `Ingress` routing `/dashboard` → metrics, `/` → admin | Minikube (nginx), EKS (ALB) |
+| `ingress` | An `Ingress` routing `/dashboard` → metrics, `/` → admin | NGINX ingress, EKS (ALB) |
 | `gateway` | A Gateway API `Gateway` + `HTTPRoute`s | GKE (managed L7) |
 
 `ingress` and `gateway` are mutually exclusive — only one is ever rendered.
-
-## Minikube (local) — deprecated
-
-> **Deprecated for trying Shipwright.** If you do not have a Kubernetes cluster, do not set up
-> Minikube: run the Docker image from [Getting Started](/docs/getting-started) instead. It is one
-> container and one Claude Code prompt. This section stays for people testing the Helm chart
-> itself and will be removed in a later release.
-
-A quick local deployment over plain HTTP using the Minikube nginx ingress addon. PostgreSQL is
-bundled, so no external database is required.
-
-### Setup
-
-```bash
-minikube start
-minikube addons enable ingress      # installs the nginx ingress controller
-```
-
-### Install
-
-```bash
-helm dependency build charts/shipwright    # resolve the pinned PostgreSQL subchart
-helm install shipwright charts/shipwright \
-  --namespace shipwright --create-namespace \
-  --set networking.type=ingress \
-  --set networking.ingress.className=nginx \
-  --set networking.ingress.host=shipwright.local
-```
-
-Or from the published Helm repo:
-
-```bash
-helm repo add shipwright https://app-vitals.github.io/shipwright
-helm install shipwright shipwright/shipwright \
-  --namespace shipwright --create-namespace \
-  --set networking.type=ingress \
-  --set networking.ingress.className=nginx \
-  --set networking.ingress.host=shipwright.local
-```
-
-### Reach the services
-
-Point the Minikube IP at the local hostname:
-
-```bash
-echo "$(minikube ip) shipwright.local" | sudo tee -a /etc/hosts
-```
-
-Then:
-
-| Service | URL |
-|---------|-----|
-| Admin UI/API | `http://shipwright.local/` |
-| Metrics dashboard | `http://shipwright.local/dashboard` |
-
-Or skip the ingress and port-forward directly:
-
-```bash
-kubectl port-forward svc/shipwright-admin   3001:3001 -n shipwright
-kubectl port-forward svc/shipwright-metrics 3460:3460 -n shipwright
-```
-
-### Key values
-
-```yaml
-networking:
-  type: ingress
-  ingress:
-    className: nginx
-    host: shipwright.local
-tls:
-  certManager:
-    enabled: false        # Minikube = plain HTTP
-auth:
-  mode: open              # dev auth — no real authentication; local use only
-postgresql:
-  enabled: true           # bundled PostgreSQL (default)
-```
-
-> **Security:** `auth.mode=open` performs no authentication — anyone who can reach the admin
-> service is treated as a logged-in user. Use it only on a local cluster or behind a private
-> network you fully control.
 
 ## GKE (Gateway API + cert-manager)
 

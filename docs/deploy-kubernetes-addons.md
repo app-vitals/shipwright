@@ -459,8 +459,6 @@ Example value files are provided:
 - [`examples/values-cloud-native.yaml`](../charts/shipwright/examples/values-cloud-native.yaml) — production-oriented: bundles ingress-nginx + cert-manager with `letsencrypt-prod`, uses `shipwright.local` with a selfsigned cert, and sets `admin.appBaseUrl: https://shipwright.local:8443` explicitly (could be left empty to auto-derive `https://shipwright.local` instead, since the port is non-default)
 - [`examples/values-cloud-native-traefik.yaml`](../charts/shipwright/examples/values-cloud-native-traefik.yaml) — production-oriented: bundles Traefik + cert-manager with `letsencrypt-prod`, uses `shipwright.example.com`, and sets `admin.appBaseUrl: https://shipwright.example.com` explicitly (equivalent to leaving it empty and letting the chart auto-derive)
 
-**Note:** the Minikube task `task minikube:cloud-native` and `task minikube:cloud-native:traefik` use simplified versions (`charts/shipwright/examples/values-minikube-cloud-native-nginx.yaml` and `charts/shipwright/examples/values-minikube-cloud-native-traefik.yaml`) tuned for local development with self-signed certs and without OAuth/OIDC setup — see [Minikube (local)](./deploy-kubernetes-providers.md#minikube-local) in the provider guides for details.
-
 ---
 
 ## AWS pod security groups (EKS, optional)
@@ -592,7 +590,7 @@ Tenant agent pods (agents with an account, when `selfServe.enabled=true`) should
 only to DNS, the Shipwright admin/task-store/chat pods, and the public internet
 (excluding `10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`),
 with ingress only from the admin pods. It is only enforced on a CNI that
-supports NetworkPolicy (not default kindnet/minikube; GKE needs it enabled).
+supports NetworkPolicy (not default kindnet; GKE needs it enabled).
 See [Tenant agent NetworkPolicy](./deploy-kubernetes-networking.md#tenant-agent-networkpolicy-self-serve-opt-in)
 for the exact rules.
 

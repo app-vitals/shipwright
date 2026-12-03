@@ -256,9 +256,11 @@ test("key headings visible in deploying-to-cloud page", async ({ page }) => {
   // Networking model heading must be present
   const networkingHeading = page.locator("h2", { hasText: /networking model/i });
   await expect(networkingHeading).toBeVisible();
-  // Minikube heading must be present
-  const minikubeHeading = page.locator("h2", { hasText: /minikube/i });
-  await expect(minikubeHeading).toBeVisible();
+  // A provider walkthrough heading must be present
+  const gkeHeading = page.locator("h2", { hasText: /GKE/ });
+  await expect(gkeHeading).toBeVisible();
+  // The Minikube walkthrough is gone: the Docker image replaced it.
+  await expect(page.locator("h2", { hasText: /minikube/i })).toHaveCount(0);
 });
 
 test("GET /docs/slack-integration returns 200", async ({ page }) => {

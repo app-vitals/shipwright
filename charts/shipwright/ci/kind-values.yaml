@@ -1,4 +1,4 @@
-# ct-discovered values variant: small/local (minikube / kind).
+# ct-discovered values variant: small/local (kind).
 # Keeps the install lightweight so `ct install` on a single-node kind cluster
 # can pull, schedule, and pass `helm test` quickly. Storage is ephemeral.
 networking:

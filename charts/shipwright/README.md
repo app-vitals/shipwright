@@ -3,7 +3,7 @@
 Deploys **Shipwright Harness** — the open-source autonomous delivery agent for
 Claude Code — onto Kubernetes. The chart packages the Shipwright services
 (admin, metrics, task-store, chat), runtime agent provisioning, and an optional
-bundled PostgreSQL, with Minikube-friendly defaults.
+bundled PostgreSQL, with defaults sized for a small cluster.
 
 > **Agents are not a Deployment in this chart.** The admin service provisions
 > agent workloads at runtime via the Kubernetes API (`agent.provisioning.enabled`),
@@ -11,48 +11,22 @@ bundled PostgreSQL, with Minikube-friendly defaults.
 
 License: **MIT**.
 
-## Full local stack on Minikube
+## No Kubernetes cluster?
 
-> **Deprecated.** To try Shipwright without a Kubernetes cluster, use the
-> all-in-one Docker image instead of Minikube. See
-> [`docs/local-image.md`](https://github.com/app-vitals/shipwright/blob/main/docs/local-image.md).
-> The `task minikube:*` commands still work and will be removed in a later
-> release.
-
-Brings up admin + metrics + task-store + chat + PostgreSQL + agent provisioning
-with **no hand-created Secrets** — the chart assembles every database
-connection string itself.
-
-From the repo root:
-
-```bash
-task minikube:up      # handles VM sizing, ingress addon, dependency build, rollout waits
-task minikube:down    # helm uninstall, then minikube delete
-```
-
-Or by hand:
-
-```bash
-minikube start --cpus=4 --memory=8192 --disk-size=40g
-minikube addons enable ingress
-helm dependency build charts/shipwright
-helm upgrade --install shipwright charts/shipwright \
-  --namespace shipwright --create-namespace \
-  -f charts/shipwright/examples/values-minikube.yaml --wait
-echo "$(minikube ip) shipwright.local" | sudo tee -a /etc/hosts
-```
+You do not need one to try Shipwright. The all-in-one Docker image runs the
+whole stack in a single container with one command. See
+[`docs/local-image.md`](https://github.com/app-vitals/shipwright/blob/main/docs/local-image.md).
+This chart is for deploying to a real cluster.
 
 **Sizing.** The agent pod dominates: 500m CPU / 2Gi memory requests, 8Gi limit.
-`--cpus=4 --memory=8192` is the floor for the platform plus one agent;
-`--cpus=6 --memory=12288` is comfortable for an agent doing real work. Below
-4 CPU / 6Gi the agent pod schedules and then thrashes.
+A node with 4 CPU / 8Gi is the floor for the platform plus one agent; 6 CPU /
+12Gi is comfortable for an agent doing real work. Below 4 CPU / 6Gi the agent
+pod schedules and then thrashes.
 
-Then create your first agent at `http://shipwright.local/admin/agents/new` and
-set its Claude credential (`ANTHROPIC_API_KEY` or `CLAUDE_CODE_OAUTH_TOKEN`)
-there — the chart does not provision a deployment-wide credential.
-
-> ⚠️ The Minikube profile sets `auth.mode=open` (no authentication at all) and a
-> known literal PostgreSQL password. Local use only.
+After the install, create your first agent in the admin console at
+`/admin/agents/new` and set its Claude credential (`ANTHROPIC_API_KEY` or
+`CLAUDE_CODE_OAUTH_TOKEN`) there — the chart does not provision a
+deployment-wide credential.
 
 ## Helm Repository
 
@@ -99,7 +73,7 @@ pin. **Changing the chart needs no version bump, CHANGELOG entry or
 `artifacthub.io/changes` edit.** `CHANGELOG.md` is historical (last entry
 1.32.313).
 
-## Quick start (Minikube)
+## Quick start
 
 ```bash
 # Resolve the pinned PostgreSQL subchart and write Chart.lock + charts/*.tgz
@@ -129,7 +103,7 @@ environment, set `postgresql.auth.existingSecret` to a pre-created Secret (or se
 | `global.storageClass` | `""` | Global StorageClass for PVCs. |
 | `imagePullPolicy` | `IfNotPresent` | Default pull policy for shipwright service images. |
 | `nameOverride` / `fullnameOverride` | `""` | Naming overrides. |
-| `networking.type` | `ClusterIP` | Service exposure: `ClusterIP` \| `NodePort` \| `LoadBalancer`. ClusterIP is the Minikube-friendly default. |
+| `networking.type` | `ClusterIP` | Service exposure: `ClusterIP` \| `NodePort` \| `LoadBalancer`. ClusterIP is the default. |
 | `serviceAccount.create` | `true` | Whether to create a ServiceAccount. |
 | `serviceAccount.name` | `""` | ServiceAccount name (generated if empty). |
 | `serviceAccount.annotations` | `{}` | Annotations for the ServiceAccount. |
@@ -216,9 +190,9 @@ environment, set `postgresql.auth.existingSecret` to a pre-created Secret (or se
 | `postgresql.auth.username` | `shipwright` | Default application user. |
 | `postgresql.auth.password` | `shipwright` | Default password — **change for any non-throwaway env**, or use `existingSecret`. |
 | `postgresql.auth.existingSecret` | `""` | Source DB credentials from a pre-created Secret. |
-| `postgresql.primary.persistence.enabled` | `true` | Toggle PostgreSQL persistence (set `false` for ephemeral Minikube). |
+| `postgresql.primary.persistence.enabled` | `true` | Toggle PostgreSQL persistence (set `false` for throwaway clusters). |
 | `postgresql.primary.persistence.size` | `1Gi` | PostgreSQL PVC size. |
-| `postgresql.primary.resources` | `100m/128Mi → 500m/512Mi` | Modest Minikube-friendly resource requests/limits. |
+| `postgresql.primary.resources` | `100m/128Mi → 500m/512Mi` | Modest small-cluster resource requests/limits. |
 | `ingress-nginx.enabled` | `false` | Deploy the bundled ingress-nginx subchart as the cluster's ingress controller. Mutually exclusive with `traefik.enabled`. |
 | `traefik.enabled` | `false` | Deploy the bundled Traefik subchart as the cluster's ingress controller. Mutually exclusive with `ingress-nginx.enabled`. Independent of `networking.ingress.controller: traefik` (set both to fully bundle and use Traefik). |
 | `cert-manager.enabled` | `false` | Deploy the bundled cert-manager subchart (controller + CRDs). Pairs with `tls.certManager.enabled` for the chart's own Issuer/Certificate wiring. |

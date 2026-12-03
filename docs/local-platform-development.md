@@ -32,7 +32,6 @@ Rules of thumb:
 | `task hitl` (`scripts/hitl.ts`) | `agent-runtime` (`claude`, `setup`), `agent-admin` (Prisma client, `prisma.config.ts`), `agent-lib` | Edits are live; the admin it boots is `admin/src/main.ts` on top of the linked `agent-admin`. |
 | `scripts/seed-dev-agent.ts` | `agent-admin` (`prisma-client`), `agent-lib` | Edits are live; regenerate the Prisma client first if the schema changed. |
 | `task stack` (tmux; agent in Docker) | Host processes use the link. The agent container is built from `agent/Dockerfile`, which starts `FROM ghcr.io/app-vitals/agent:${PLATFORM_VERSION}`. The `chat-svc` pane runs the platform's `chat/src/main.ts` (or the `agent-chat` image). | The container does **not** see the link. Build the platform image locally first (below). The chat pane reads the platform checkout directly (next section). |
-| `task minikube:*` | Images pulled by the chart (`ghcr.io/app-vitals/shipwright-*`) | The link does not apply. Load locally built images (below). |
 
 ### Running chat (`task stack`)
 
@@ -54,7 +53,7 @@ The chat service is hosted in the platform repo, not in this one. The `chat-svc`
 
 Either way chat uses its own dedicated database, `shipwright_chat_dev` on the local Postgres (`DATABASE_URL_SHIPWRIGHT_CHAT`), and runs `prisma migrate deploy` itself on boot, so `task stack` has no chat migration preflight. `scripts/seed-chat-tokens.ts` (run from the agent pane once you have created an agent) inserts the dev admin and agent tokens into that database's `ChatToken` table over plain SQL and waits for chat's boot migration to create it, so it works with either source. Shipwright CI no longer creates or migrates a chat database; chat's own tests run in the platform repo.
 
-For Minikube the chart's `chat` workload still defaults to `ghcr.io/app-vitals/shipwright-chat`; to run the platform build, side-load or point `chat.image.repository`/`chat.image.tag` at the `agent-chat` image (section 3 describes the same approach for the agent image).
+
 
 ## 3. Running a local platform image
 
@@ -68,7 +67,7 @@ docker build -f runtime/Dockerfile -t ghcr.io/app-vitals/agent:<PLATFORM_VERSION
 task stack          # or: docker build -f agent/Dockerfile -t shipwright-agent:ci .
 ```
 
-`<PLATFORM_VERSION>` is the `ARG PLATFORM_VERSION` default in `agent/Dockerfile`. Do not pass `--pull`, or Docker fetches the published image over your local tag. For Minikube, build the Shipwright image the same way and side-load it (`minikube image load <image>`), then set the chart's `agent.image.repository` and `agent.image.tag` values to it.
+`<PLATFORM_VERSION>` is the `ARG PLATFORM_VERSION` default in `agent/Dockerfile`. Do not pass `--pull`, or Docker fetches the published image over your local tag.
 
 The admin image does not use the platform admin image: `admin/Dockerfile` installs `@app-vitals/agent-admin` from `bun.lock` and layers `admin/src/main.ts` on it.
 
