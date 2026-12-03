@@ -70,6 +70,13 @@ COPY --from=deps /app/admin/node_modules ./admin/node_modules
 # Copy entire monorepo source
 COPY . .
 
+# PWA icon guard: the admin serves its favicon, header logo and home-screen
+# icons from admin/pwa-assets/icons (copied above with the repo source). Fail
+# the build if the set is missing instead of shipping 404ing icon routes.
+RUN for f in icon-192 icon-512 icon-maskable-192 icon-maskable-512 apple-touch-icon favicon-32; do \
+      test -s "admin/pwa-assets/icons/$f.png" || { echo "missing admin/pwa-assets/icons/$f.png" >&2; exit 1; }; \
+    done
+
 # Lib resolution guard (AGR-4.1): resolve every @app-vitals/agent-lib/* and
 # import of the service from the final filesystem, so an image
 # missing the registry package fails here instead of crash-looping at
