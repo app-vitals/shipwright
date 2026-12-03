@@ -126,6 +126,9 @@ environment, set `postgresql.auth.existingSecret` to a pre-created Secret (or se
 | `metrics.image.tag` | pinned per release | Metrics image tag, rewritten on every chart release. |
 | `metrics.service.port` | `3460` | Metrics service port. |
 | `metrics.replicas` | `1` | Metrics replica count. |
+| `metrics.resources` | `100m`/`128Mi` requests, `1000m`/`512Mi` limits | Metrics container resources. |
+| `metrics.livenessProbe.*` | `initialDelaySeconds: 10`, `periodSeconds: 15`, `timeoutSeconds: 5`, `failureThreshold: 6` | Liveness probe timings (path and port are set by the template). |
+| `metrics.readinessProbe.*` | `initialDelaySeconds: 5`, `periodSeconds: 10`, `timeoutSeconds: 5`, `failureThreshold: 3` | Readiness probe timings (path and port are set by the template). |
 | `metrics.sessionSecret.existingSecret` | `""` | Source the metrics `SHIPWRIGHT_SESSION_SECRET` from a pre-created Secret. Point at the admin's Secret so admin-minted dashboard JWTs validate (a mismatch 401s the dashboard). Empty = chart-generated. |
 | `agent.enabled` | `true` | Toggle the agent service (port **3000**). |
 | `agent.image.repository` | `ghcr.io/app-vitals/shipwright-agent` | Agent image repo (fully-qualified GHCR default). |
