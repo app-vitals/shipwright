@@ -24,11 +24,14 @@ import {
   type FetchLike,
   inWindow,
   matchesRepo,
+  PR_RECORD_FIELDS,
   type PrRecord,
   prAnchor,
+  projectRows,
   type ReadinessSummaryRecord,
   type SystemCronRecord,
   type TaskRecord,
+  TASK_RECORD_FIELDS,
   type TaskStoreClient,
   taskAnchor,
 } from "../lib/task-store-client.ts";
@@ -62,7 +65,20 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     private readonly cronTasks: TaskRecord[] = [],
     /** Canned GET /readiness/summary body (RDY-5.1). */
     private readonly readiness: ReadinessSummaryRecord = EMPTY_READINESS,
+    /**
+     * Honor the `fields` projection the live client requests: rows are cut
+     * down to the TaskRecord/PrRecord keys. `false` serves full-width rows.
+     */
+    private readonly projected: boolean = true,
   ) {}
+
+  private projectTasks(rows: TaskRecord[]): TaskRecord[] {
+    return this.projected ? projectRows(rows, TASK_RECORD_FIELDS) : rows;
+  }
+
+  private projectPrs(rows: PrRecord[]): PrRecord[] {
+    return this.projected ? projectRows(rows, PR_RECORD_FIELDS) : rows;
+  }
 
   async getReadinessSummary(): Promise<ReadinessSummaryRecord> {
     return this.readiness;
@@ -75,16 +91,18 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
   async listCronTasks(query: CronTaskQuery): Promise<TaskRecord[]> {
     const from = Date.parse(query.createdFrom);
     const to = Date.parse(query.createdTo);
-    return [...this.tasks, ...this.cronTasks].filter((t) => {
-      if (t.originKind !== "cron" || t.originRef !== query.originRef)
-        return false;
-      const created = t.createdAt ? Date.parse(t.createdAt) : Number.NaN;
-      return created >= from && created <= to;
-    });
+    return this.projectTasks(
+      [...this.tasks, ...this.cronTasks].filter((t) => {
+        if (t.originKind !== "cron" || t.originRef !== query.originRef)
+          return false;
+        const created = t.createdAt ? Date.parse(t.createdAt) : Number.NaN;
+        return created >= from && created <= to;
+      }),
+    );
   }
 
   async listPrsUpdatedSince(_since: string): Promise<PrRecord[]> {
-    return this.prs;
+    return this.projectPrs(this.prs);
   }
 
   async listTasks(params: {
@@ -93,11 +111,13 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     status?: string;
     repo?: string;
   }): Promise<TaskRecord[]> {
-    return this.tasks.filter((t) => {
-      if (params.status && t.status !== params.status) return false;
-      if (!matchesRepo(t.repo, params.repo)) return false;
-      return inWindow(taskAnchor(t), params);
-    });
+    return this.projectTasks(
+      this.tasks.filter((t) => {
+        if (params.status && t.status !== params.status) return false;
+        if (!matchesRepo(t.repo, params.repo)) return false;
+        return inWindow(taskAnchor(t), params);
+      }),
+    );
   }
 
   async listPrs(params: {
@@ -107,13 +127,15 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     repo?: string;
     state?: string;
   }): Promise<PrRecord[]> {
-    return this.prs.filter((p) => {
-      if (params.reviewState && p.reviewState !== params.reviewState)
-        return false;
-      if (params.state && p.state !== params.state) return false;
-      if (!matchesRepo(p.repo, params.repo)) return false;
-      return inWindow(prAnchor(p), params);
-    });
+    return this.projectPrs(
+      this.prs.filter((p) => {
+        if (params.reviewState && p.reviewState !== params.reviewState)
+          return false;
+        if (params.state && p.state !== params.state) return false;
+        if (!matchesRepo(p.repo, params.repo)) return false;
+        return inWindow(prAnchor(p), params);
+      }),
+    );
   }
 
   async listLatestCoverage(params: {

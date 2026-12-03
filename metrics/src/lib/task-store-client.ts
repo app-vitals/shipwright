@@ -112,6 +112,87 @@ export type PrRecord = Pick<PullRequestSchema, "mergedAt"> &
       >
   >;
 
+// ─── Projection field lists ──────────────────────────────────────────────────
+//
+// The window reads request exactly the keys of TaskRecord/PrRecord via the task
+// store's `?fields=` projection. Each object below is checked with `satisfies
+// Record<keyof ...>`, so adding a key to the record type without listing it
+// here (or listing an unknown key) is a compile error; the field list is
+// derived from the object's keys.
+
+const TASK_RECORD_KEYS = {
+  id: true,
+  status: true,
+  session: true,
+  layer: true,
+  repo: true,
+  hours: true,
+  complexity: true,
+  startedAt: true,
+  completedAt: true,
+  mergedAt: true,
+  prCreatedAt: true,
+  ciFixAttempts: true,
+  simplifyTotal: true,
+  model: true,
+  effortLevel: true,
+  coverageDelta: true,
+  simplifyDry: true,
+  simplifyDeadCode: true,
+  simplifyNaming: true,
+  simplifyComplexity: true,
+  simplifyConsistency: true,
+  pr: true,
+  source: true,
+  originKind: true,
+  originRef: true,
+  createdAt: true,
+} satisfies Record<keyof TaskRecord, true>;
+
+const PR_RECORD_KEYS = {
+  id: true,
+  repo: true,
+  reviewState: true,
+  createdAt: true,
+  mergedAt: true,
+  reviewCycles: true,
+  patchCycles: true,
+  prNumber: true,
+  state: true,
+  origin: true,
+  authorLogin: true,
+  headRef: true,
+  title: true,
+  commitCount: true,
+  commitsDocsRefresh: true,
+  commitsReviewPatch: true,
+  commitsCiFix: true,
+  commitsImplementation: true,
+} satisfies Record<keyof PrRecord, true>;
+
+/** Every TaskRecord key, in declaration order — the `fields` for task reads. */
+export const TASK_RECORD_FIELDS = Object.keys(
+  TASK_RECORD_KEYS,
+) as (keyof typeof TASK_RECORD_KEYS)[];
+
+/** Every PrRecord key, in declaration order — the `fields` for PR reads. */
+export const PR_RECORD_FIELDS = Object.keys(
+  PR_RECORD_KEYS,
+) as (keyof typeof PR_RECORD_KEYS)[];
+
+/** Keep only `fields` on each row (what the store's `?fields=` returns). */
+export function projectRows<T extends object>(
+  rows: readonly T[],
+  fields: readonly string[],
+): T[] {
+  return rows.map((row) => {
+    const src = row as Record<string, unknown>;
+    const out: Record<string, unknown> = {};
+    for (const f of fields) if (f in src) out[f] = src[f];
+    return out as T;
+  });
+}
+
 /**
  * Slim coverage snapshot record (CVT-3.1) — only the fields the metrics
  * coverage query reads from GET /coverage-snapshots[/latest]. The percentages
@@ -304,8 +385,8 @@ export function inWindow(
 
 // ─── HTTP implementation ──────────────────────────────────────────────────────
 
-/** Page size requested per list call when paginating the live store. */
-const PAGE_SIZE = 200;
+/** Page size requested per projected list call (the store's projected max). */
+export const PAGE_LIMIT = 1000;
 
 /**
  * Envelope shape returned by the paginated `/tasks` and `/prs` list routes,
@@ -379,7 +460,7 @@ export class HttpTaskStoreClient implements TaskStoreClient {
    *
    * The live store defaults to a server `limit` (50) and truncates silently, so
    * a single request drops every record beyond that page. This requests
-   * `PAGE_SIZE` rows at a time and follows the opaque `nextCursor` until it is
+   * `PAGE_LIMIT` rows at a time and follows the opaque `nextCursor` until it is
    * null (the only completeness signal).
    */
   private async fetchAllPages<T>(
@@ -387,6 +468,13 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     dataKey: "tasks" | "prs" | "snapshots",
     baseParams: Record<string, string | undefined>,
   ): Promise<T[]> {
+    // Window reads (tasks/prs) are projected; coverage snapshots are not.
+    const fields =
+      dataKey === "tasks"
+        ? TASK_RECORD_FIELDS.join(",")
+        : dataKey === "prs"
+          ? PR_RECORD_FIELDS.join(",")
+          : undefined;
     const all: T[] = [];
     let cursor: string | null = null;
     // Hard cap on iterations as a belt-and-suspenders guard against a server
@@ -394,7 +482,8 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     for (let guard = 0; guard < 10_000; guard++) {
       const params: Record<string, string | undefined> = {
         ...baseParams,
-        limit: String(PAGE_SIZE),
+        limit: String(PAGE_LIMIT),
+        fields,
         cursor: cursor ?? undefined,
       };
       const res = await this.fetch<PageEnvelope<T>>(

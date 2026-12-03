@@ -357,3 +357,58 @@ describe("TaskStoreProvider — reads that used to bypass the cache", () => {
     expect(store.count("getReadinessSummary")).toBe(1);
   });
 });
+
+describe("TaskStoreProvider — projected vs full records", () => {
+  // Full-width rows carry columns the dashboard never reads; the projected
+  // double strips them. Every metric kind must be identical either way.
+  const withExtras = <T extends object>(rows: T[]): T[] =>
+    rows.map((r, i) => ({
+      ...r,
+      title: `row ${i}`,
+      hitl: false,
+      description: "unprojected column",
+      accountId: "acct-1",
+    }));
+  const build = (projected: boolean) => {
+    const store = new RecordedTaskStoreClient(
+      withExtras(TASKS),
+      withExtras(PRS),
+      COVERAGE,
+      SYSTEM_CRONS,
+      [],
+      undefined,
+      projected,
+    );
+    return new TaskStoreProvider(
+      store,
+      new RecordedAdminMetricsClient(CRON_STATS, CHAT_STATS),
+      FixedClock(NOW),
+    );
+  };
+
+  test("the projecting double strips non-requested columns", async () => {
+    const store = new RecordedTaskStoreClient(
+      withExtras(TASKS),
+      withExtras(PRS),
+    );
+    const [t] = await store.listTasks({});
+    const [p] = await store.listPrs({});
+    expect("title" in t).toBe(false);
+    expect("description" in t).toBe(false);
+    expect("accountId" in p).toBe(false);
+    expect(t.id).toBe("AB-1.1");
+  });
+
+  test("every metric kind is identical from projected and full records", async () => {
+    const full = build(false);
+    const projected = build(true);
+    for (const q of DASHBOARD_KINDS) {
+      const a = await full.query(q);
+      const b = await projected.query(q);
+      expect({ kind: q.kind, ...b }).toEqual({ kind: q.kind, ...a });
+    }
+    expect(await projected.systemCrons(RANGE)).toEqual(
+      await full.systemCrons(RANGE),
+    );
+  });
+});
