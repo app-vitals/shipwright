@@ -1,7 +1,7 @@
 /**
  * metrics/src/dashboard/app.unit.test.js
- * Unit tests for the pure fetch-sequencing helper extracted from app.js
- * (fetchSequential). app.js is a plain browser `<script>` (not an ES module,
+ * Unit tests for the pure fetch-concurrency helper extracted from app.js
+ * (fetchConcurrent). app.js is a plain browser `<script>` (not an ES module,
  * no DOM globals touched outside DOMContentLoaded) — importing it for its
  * side effect exposes the pure helper on `globalThis.__dashboardAppTestExports`
  * only when `window` is undefined (i.e. under bun:test), so this file needs
@@ -10,7 +10,7 @@
 
 import { beforeAll, describe, expect, test } from "bun:test";
 
-let fetchSequential;
+let fetchConcurrent;
 let createLoadSupervisor;
 let createRefreshScheduler;
 let computeFleetWeightedAvgCommits;
@@ -29,7 +29,7 @@ let buildReadinessTrend;
 beforeAll(async () => {
   await import("./app.js");
   ({
-    fetchSequential,
+    fetchConcurrent,
     createLoadSupervisor,
     createRefreshScheduler,
     computeFleetWeightedAvgCommits,
@@ -47,22 +47,15 @@ beforeAll(async () => {
   } = globalThis.__dashboardAppTestExports);
 });
 
-describe("fetchSequential", () => {
-  test("issues requests strictly sequentially — the 2nd request isn't issued until the 1st settles", async () => {
+describe("fetchConcurrent", () => {
+  test("issues every request before any of them settles", async () => {
     const callOrder = [];
-    let resolveFirst;
-    const firstPromise = new Promise((resolve) => {
-      resolveFirst = resolve;
-    });
-
+    const gates = { "/one": deferred(), "/two": deferred(), "/three": deferred() };
     const fakeFetch = (url) => {
       callOrder.push(url);
-      if (url === "/one") {
-        return firstPromise.then(() => ({
-          json: async () => ({ id: "one" }),
-        }));
-      }
-      return Promise.resolve({ json: async () => ({ id: url }) });
+      return gates[url].promise.then(() => ({
+        json: async () => ({ id: url }),
+      }));
     };
 
     const entries = [
@@ -71,22 +64,42 @@ describe("fetchSequential", () => {
       { url: "/three", parse: (r) => r.json() },
     ];
 
-    const resultPromise = fetchSequential(entries, fakeFetch);
+    const resultPromise = fetchConcurrent(entries, fakeFetch);
 
-    // Only the first request should have been issued so far — the second
-    // must not fire until the first request's promise settles.
+    // All three requests are in flight before any of them has resolved.
     await Promise.resolve();
-    await Promise.resolve();
-    expect(callOrder).toEqual(["/one"]);
-
-    resolveFirst();
-    const results = await resultPromise;
-
     expect(callOrder).toEqual(["/one", "/two", "/three"]);
-    expect(results).toEqual([{ id: "one" }, { id: "/two" }, { id: "/three" }]);
+
+    gates["/one"].resolve();
+    gates["/two"].resolve();
+    gates["/three"].resolve();
+    await resultPromise;
   });
 
-  test("a per-entry onError fallback (e.g. to null) does not abort subsequent requests", async () => {
+  test("results come back in entry order even when requests settle out of order", async () => {
+    const gates = { "/a": deferred(), "/b": deferred(), "/c": deferred() };
+    const fakeFetch = (url) =>
+      gates[url].promise.then(() => ({ json: async () => ({ id: url }) }));
+
+    const entries = [
+      { url: "/a", parse: (r) => r.json() },
+      { url: "/b", parse: (r) => r.json() },
+      { url: "/c", parse: (r) => r.json() },
+    ];
+
+    const resultPromise = fetchConcurrent(entries, fakeFetch);
+    gates["/c"].resolve();
+    gates["/a"].resolve();
+    gates["/b"].resolve();
+
+    expect(await resultPromise).toEqual([
+      { id: "/a" },
+      { id: "/b" },
+      { id: "/c" },
+    ]);
+  });
+
+  test("a per-entry onError fallback (e.g. to null) does not affect other entries", async () => {
     const callOrder = [];
     const fakeFetch = (url) => {
       callOrder.push(url);
@@ -110,7 +123,7 @@ describe("fetchSequential", () => {
       { url: "/after", parse: (r) => r.json() },
     ];
 
-    const results = await fetchSequential(entries, fakeFetch);
+    const results = await fetchConcurrent(entries, fakeFetch);
 
     expect(callOrder).toEqual(["/before", "/fails", "/after"]);
     expect(results).toEqual([{ ok: "/before" }, null, { ok: "/after" }]);
@@ -127,12 +140,12 @@ describe("fetchSequential", () => {
 
     const entries = [{ url: "/summary", parse: (r) => r.json() }];
 
-    await expect(fetchSequential(entries, fakeFetch)).rejects.toThrow(
+    await expect(fetchConcurrent(entries, fakeFetch)).rejects.toThrow(
       "summary down",
     );
   });
 
-  test("a rejection with no onError still stops later entries from being issued (propagates immediately)", async () => {
+  test("a rejection with no onError rejects the batch, while sibling requests were still issued", async () => {
     const callOrder = [];
     const fakeFetch = (url) => {
       callOrder.push(url);
@@ -145,10 +158,10 @@ describe("fetchSequential", () => {
       { url: "/trends", parse: (r) => r.json() },
     ];
 
-    await expect(fetchSequential(entries, fakeFetch)).rejects.toThrow(
+    await expect(fetchConcurrent(entries, fakeFetch)).rejects.toThrow(
       "summary down",
     );
-    expect(callOrder).toEqual(["/summary"]);
+    expect(callOrder).toEqual(["/summary", "/trends"]);
   });
 
   test("parse errors also route through onError when provided", async () => {
@@ -171,9 +184,10 @@ describe("fetchSequential", () => {
       },
     ];
 
-    const results = await fetchSequential(entries, fakeFetch);
+    const results = await fetchConcurrent(entries, fakeFetch);
     expect(results).toEqual([null]);
     expect(errors).toHaveLength(1);
+    expect(errors[0].message).toBe("bad json");
   });
 
   test("empty entries resolves to an empty array without calling fetch", async () => {
@@ -183,7 +197,7 @@ describe("fetchSequential", () => {
       return Promise.resolve({ json: async () => ({}) });
     };
 
-    const results = await fetchSequential([], fakeFetch);
+    const results = await fetchConcurrent([], fakeFetch);
     expect(results).toEqual([]);
     expect(called).toBe(false);
   });

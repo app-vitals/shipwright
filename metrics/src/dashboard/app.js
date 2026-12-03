@@ -217,29 +217,29 @@
   }
 
   /**
-   * Runs an ordered list of `{ url, parse, onError? }` entries one at a time —
-   * the next entry's `fetchImpl` call isn't issued until the previous entry's
-   * promise (fetch + parse) has settled. Pure and DOM-free: takes an
-   * injectable `fetchImpl` so it's unit-testable without browser globals.
+   * Issues every `{ url, parse, onError? }` entry at once and resolves to the
+   * results in entry order. Pure and DOM-free: takes an injectable `fetchImpl`
+   * so it's unit-testable without browser globals.
    *
    * Per-entry error handling: if `onError` is provided, a rejection from
    * either `fetchImpl(url)` or `parse(response)` is passed to it and its
    * return value becomes that entry's result (e.g. fall back to null).
-   * Without `onError`, a rejection propagates immediately and aborts any
-   * remaining entries — matching a plain `await` with no `.catch()`.
+   * Without `onError`, a rejection rejects the batch (Promise.all semantics);
+   * sibling requests are not cancelled here — abort them via the signal that
+   * `fetchImpl` closes over.
    */
-  async function fetchSequential(entries, fetchImpl) {
-    const results = [];
-    for (const { url, parse, onError } of entries) {
-      try {
-        const response = await fetchImpl(url);
-        results.push(await parse(response));
-      } catch (err) {
-        if (!onError) throw err;
-        results.push(onError(err));
-      }
-    }
-    return results;
+  function fetchConcurrent(entries, fetchImpl) {
+    return Promise.all(
+      entries.map(async ({ url, parse, onError }) => {
+        try {
+          const response = await fetchImpl(url);
+          return await parse(response);
+        } catch (err) {
+          if (!onError) throw err;
+          return onError(err);
+        }
+      }),
+    );
   }
 
   /**
@@ -374,74 +374,71 @@
       return null;
     };
     const q = buildQuery(range);
-    const [summary, trends, featuresRes, tokensRes, mergedPrsRes] =
-      await fetchSequential(
-        [
-          { url: `${API_BASE}/summary?${q}`, parse: (r) => r.json() },
-          {
-            url: `${API_BASE}/trends?${q}&groupBy=${groupByForRange(range)}`,
-            parse: (r) => r.json(),
-          },
-          {
-            url: `${API_BASE}/features?${q}`,
-            parse: (r) => r.json(),
-            onError: optional("Features"),
-          },
-          {
-            url: `${API_BASE}/tokens?${q}`,
-            parse: (r) => r.json(),
-            onError: optional("Tokens"),
-          },
-          {
-            url: `${API_BASE}/merged-prs?${q}&groupBy=${mergedPrsGroupByForRange(range)}`,
-            parse: (r) => r.json(),
-            onError: optional("Merged PRs"),
-          },
-        ],
-        fetchImpl,
-      );
-    // Cost efficiency is only fetched on the public (read-only) dashboard,
-    // guarded by element presence so the authenticated page never fetches it.
-    const costEffEl = document.getElementById("cost-efficiency-section");
-    const costEffRes = costEffEl
-      ? await fetchImpl(`${API_BASE}/cost-efficiency?${q}`)
-          .then((r) => r.json())
-          .catch(optional("Cost efficiency"))
-      : null;
-    // Coverage by repo is authenticated-only (no public endpoint); the section
-    // is omitted from the public page, so fetch only when it is present.
-    const coverageEl = document.getElementById("coverage-section");
-    const coverageRes = coverageEl
-      ? await fetchImpl(`${API_BASE}/coverage?${q}`)
-          .then((r) => r.json())
-          .catch(optional("Coverage"))
-      : null;
-    // Readiness by repo (RDY-5.1) is authenticated-only like coverage; it is
-    // not date-range scoped (fixed 12-week trend) but refetched with the rest.
-    const readinessEl = document.getElementById("readiness-section");
-    const readinessRes = readinessEl
-      ? await fetchImpl(`${API_BASE}/readiness`)
-          .then((r) => r.json())
-          .catch(optional("Readiness"))
-      : null;
-    // System-cron work (SCM-8.4) is authenticated-only like coverage; refetched
-    // with the selected range on every refresh / range toggle.
-    const systemCronsEl = document.getElementById("system-crons-section");
-    const systemCronsRes = systemCronsEl
-      ? await fetchImpl(`${API_BASE}/system-crons?${q}`)
-          .then((r) => r.json())
-          .catch(optional("System crons"))
-      : null;
+    const entry = (url, onError) => ({
+      url,
+      parse: (r) => r.json(),
+      ...(onError ? { onError: optional(onError) } : {}),
+    });
+    // Conditional sections: each is fetched only when its DOM element is on
+    // the page, so a page never issues requests for sections it doesn't show.
+    //  - Cost efficiency is public (read-only) only.
+    //  - Coverage by repo and system-cron work (SCM-8.4) are authenticated-only
+    //    and range-scoped; readiness (RDY-5.1) is authenticated-only, not
+    //    range-scoped (fixed 12-week trend), but refetched with the rest.
+    const sectionSpecs = {
+      costEffRes: {
+        elId: "cost-efficiency-section",
+        entry: entry(`${API_BASE}/cost-efficiency?${q}`, "Cost efficiency"),
+      },
+      coverageRes: {
+        elId: "coverage-section",
+        entry: entry(`${API_BASE}/coverage?${q}`, "Coverage"),
+      },
+      readinessRes: {
+        elId: "readiness-section",
+        entry: entry(`${API_BASE}/readiness`, "Readiness"),
+      },
+      systemCronsRes: {
+        elId: "system-crons-section",
+        entry: entry(`${API_BASE}/system-crons?${q}`, "System crons"),
+      },
+    };
+    const presentSections = Object.keys(sectionSpecs).filter(
+      (key) => document.getElementById(sectionSpecs[key].elId),
+    );
+    // One concurrent batch: the core reads first, then the present sections.
+    // Every read shares the server-side read cache's in-flight download, so
+    // issuing them together costs no more than issuing them one by one.
+    const results = await fetchConcurrent(
+      [
+        entry(`${API_BASE}/summary?${q}`),
+        entry(`${API_BASE}/trends?${q}&groupBy=${groupByForRange(range)}`),
+        entry(`${API_BASE}/features?${q}`, "Features"),
+        entry(`${API_BASE}/tokens?${q}`, "Tokens"),
+        entry(
+          `${API_BASE}/merged-prs?${q}&groupBy=${mergedPrsGroupByForRange(range)}`,
+          "Merged PRs",
+        ),
+        ...presentSections.map((key) => sectionSpecs[key].entry),
+      ],
+      fetchImpl,
+    );
+    const [summary, trends, featuresRes, tokensRes, mergedPrsRes, ...rest] =
+      results;
+    // Absent sections resolve to null, matching the previous behaviour.
+    const sectionRes = Object.fromEntries(
+      Object.keys(sectionSpecs).map((key) => [key, null]),
+    );
+    presentSections.forEach((key, i) => {
+      sectionRes[key] = rest[i];
+    });
     return {
       summary,
       trends,
       featuresRes,
       tokensRes,
       mergedPrsRes,
-      coverageRes,
-      readinessRes,
-      systemCronsRes,
-      costEffRes,
+      ...sectionRes,
     };
   }
 
@@ -2192,7 +2189,7 @@
   // ─── Boot ─────────────────────────────────────────────────────────────────
 
   // Guarded so this file can be `import`-ed under bun:test (no DOM globals)
-  // purely to reach the pure fetchSequential helper below — see the test-only
+  // purely to reach the pure fetchConcurrent helper below — see the test-only
   // export block at the bottom of this IIFE.
   if (typeof window !== "undefined") {
     document.addEventListener("DOMContentLoaded", () => {
@@ -2214,10 +2211,10 @@
     // Test-only escape hatch: app.js is loaded as a plain (non-module)
     // browser <script>, so it can't use `export`. Under bun:test there's no
     // `window`, so instead of booting the dashboard we expose the pure,
-    // DOM-free fetchSequential helper on globalThis for
+    // DOM-free fetchConcurrent helper on globalThis for
     // app.unit.test.js to import and exercise directly.
     globalThis.__dashboardAppTestExports = {
-      fetchSequential,
+      fetchConcurrent,
       createLoadSupervisor,
       createRefreshScheduler,
       computeFleetWeightedAvgCommits,
