@@ -314,6 +314,8 @@ An owner email is still accepted as input and resolved to `Session.ownerId`: `PO
 
 All `/tokens` endpoints are admin-only — create, list, update (relabel/rescope), and revoke (soft-delete via `revokedAt`) scoped tokens. See the OpenAPI spec for request/response shapes.
 
+**Read-only tokens.** `POST /tokens` accepts `readOnly?: boolean` (default `false`). A token minted with `readOnly: true` can call any `GET`, `HEAD` or `OPTIONS` route (tasks, PRs, sessions, and so on) but gets `403` on every `POST`, `PATCH` and `DELETE`, including `/tokens` management. The check runs in the bearer auth middleware by HTTP method, so it also covers `POST` routes that only read. The flag is stored in `TaskToken.readOnly` (`NOT NULL DEFAULT false`), so tokens minted before it existed stay writable, and the flag is returned by `GET /tokens`. It cannot be changed after creation: mint a new token instead.
+
 ### Health
 
 `GET /health` (liveness — process-alive only) and `GET /health/ready` (readiness — database-aware, used by the Kubernetes `readinessProbe`) require no authentication.

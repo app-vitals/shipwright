@@ -28,6 +28,11 @@ const TokenBodySchema = z
   .object({
     label: z.string().optional().openapi({ example: "ci-runner" }),
     agentId: z.string().optional().openapi({ example: "agent-id-123" }),
+    readOnly: z.boolean().optional().openapi({
+      example: false,
+      description:
+        "Mint a read-only token: GET/HEAD/OPTIONS only, every write returns 403. Defaults to false (writable).",
+    }),
   })
   .openapi("TokenBody");
 
@@ -63,7 +68,7 @@ const createTokenRoute = createRoute({
   tags: ["tokens"],
   summary: "Create a new token — raw value returned exactly once",
   description:
-    "Admin-only. Body is optional: `{ label?, agentId? }`. Omitting `agentId` creates an unrestricted admin token; supplying it creates an agent-scoped token. Only the token's SHA-256 hash is persisted — the raw value is included in this response and never retrievable again.",
+    "Admin-only. Body is optional: `{ label?, agentId?, readOnly? }`. `readOnly: true` mints a token that can only call GET routes (every POST/PATCH/DELETE returns `403`); it defaults to `false`. Omitting `agentId` creates an unrestricted admin token; supplying it creates an agent-scoped token. Only the token's SHA-256 hash is persisted — the raw value is included in this response and never retrievable again.",
   security: [{ bearerAuth: [] }],
   request: {
     body: {
@@ -170,20 +175,27 @@ export function createTokensRoutes(
   app.openapi(createTokenRoute, async (c) => {
     let label: string | undefined;
     let agentId: string | undefined;
+    let readOnly: boolean | undefined;
     try {
       const body = (await c.req.json()) as {
         label?: unknown;
         agentId?: unknown;
+        readOnly?: unknown;
       };
       if (typeof body.label === "string") label = body.label;
       if (typeof body.agentId === "string") agentId = body.agentId;
+      if (typeof body.readOnly === "boolean") readOnly = body.readOnly;
       // Note: `repos` field is intentionally not validated here — repo-scoped
       // tokens are not yet persisted (no TaskToken.repos column). The field is
       // silently ignored until persistence is implemented.
     } catch (_err) {
       // No body / invalid JSON → create an unlabeled admin token.
     }
-    const { token, rawToken } = await tokenService.create(label, agentId);
+    const { token, rawToken } = await tokenService.create(
+      label,
+      agentId,
+      readOnly,
+    );
     // The raw token is returned exactly once, here.
     return c.json({ ...token, rawToken }, 201);
   });
