@@ -150,10 +150,15 @@ wait_http metrics "http://127.0.0.1:$METRICS_PORT/health"
 
 # --- agents: started automatically when created in the admin console ---------
 # Nothing is provisioned up front. A watcher polls the admin for agents; for
-# each new one it mints a chat token and starts an agent runtime in this
-# container, and it stops the runtime of an agent that has been deleted. Each
-# agent gets its own home, state directory and health port, and is supervised
-# separately so an agent exit never takes the stack down.
+# each new one it mints the agent's own credentials and starts an agent runtime
+# in this container, and it stops the runtime of an agent that has been deleted.
+# Each agent gets its own home, state directory and health port, and is
+# supervised separately so an agent exit never takes the stack down.
+#
+# The credentials are what the Kubernetes provisioner would hand a pod: a
+# runtime key for the admin API scoped to that one agent, a chat token and a
+# task-store token. The wildcard AGENT_API_KEY stays with this script (it lists
+# agents and mints those credentials) and is never given to an agent.
 
 # Prints one agent id per line. Fails when the admin could not be read, so a
 # caller can tell "no agents" from "admin unreachable".
@@ -187,27 +192,53 @@ json_string_field() { # json_string_field <field>; reads JSON on stdin
   ' 2>/dev/null
 }
 
-prepare_agent() { # prepare_agent <id>; writes $AGENTS_DIR/<id>/agent.env once
-  local id="$1" dir="$AGENTS_DIR/$1" resp token slot
-  [ -s "$dir/agent.env" ] && return 0
-  resp="$(curl -fsS -X POST "http://127.0.0.1:$CHAT_PORT/tokens" \
-    -H "Authorization: Bearer $CHAT_ADMIN_TOKEN" -H 'Content-Type: application/json' \
-    -d "{\"label\":\"local-agent\",\"agentId\":\"$id\"}")" || return 1
-  token="$(printf '%s' "$resp" | json_string_field rawToken)" || return 1
-  # agent.env files are never removed, so the count only grows and every agent
-  # keeps a distinct port across restarts.
-  slot="$(find "$AGENTS_DIR" -mindepth 2 -maxdepth 2 -name agent.env | wc -l)"
-  mkdir -p "$dir/home" "$dir/agent-home"
-  # Seed the agent's HOME from the image's so its shell and tool setup carry over.
-  cp -a /home/bun/. "$dir/home/" 2>/dev/null || true
-  chown -R 1000:1000 "$dir"
+# mint_token <url> <bearer> <json body>; prints the raw token of the response.
+mint_token() {
+  local resp
+  resp="$(curl -fsS -X POST "$1" -H "Authorization: Bearer $2" \
+    -H 'Content-Type: application/json' -d "$3")" || return 1
+  printf '%s' "$resp" | json_string_field rawToken
+}
+
+# ensure_agent_credential <env file> <NAME> <url> <bearer> <json body>
+# Appends NAME=<minted token> to the env file unless NAME is already there, so
+# an agent.env written by an older image gains the credentials it lacks.
+ensure_agent_credential() {
+  local file="$1" name="$2" token
+  grep -q "^$name=" "$file" 2>/dev/null && return 0
+  token="$(mint_token "$3" "$4" "$5")" || return 1
   (
     umask 077
-    {
-      echo "AGENT_CHAT_TOKEN=$token"
-      echo "AGENT_HEALTH_PORT=$((AGENT_HEALTH_PORT_BASE + slot))"
-    } >"$dir/agent.env"
+    echo "$name=$token" >>"$file"
   )
+}
+
+prepare_agent() { # prepare_agent <id>; brings $AGENTS_DIR/<id>/agent.env up to date
+  local id="$1" dir="$AGENTS_DIR/$1" env_file="$AGENTS_DIR/$1/agent.env" slot
+  if [ ! -d "$dir/home" ]; then
+    mkdir -p "$dir/home" "$dir/agent-home"
+    # Seed the agent's HOME from the image's so its shell and tool setup carry over.
+    cp -a /home/bun/. "$dir/home/" 2>/dev/null || true
+    chown -R 1000:1000 "$dir"
+  fi
+  if ! grep -q '^AGENT_HEALTH_PORT=' "$env_file" 2>/dev/null; then
+    # agent.env files are never removed, so the count only grows and every
+    # agent keeps a distinct port across restarts.
+    slot="$(find "$AGENTS_DIR" -mindepth 2 -maxdepth 2 -name agent.env | wc -l)"
+    (
+      umask 077
+      echo "AGENT_HEALTH_PORT=$((AGENT_HEALTH_PORT_BASE + slot))" >>"$env_file"
+    )
+  fi
+  ensure_agent_credential "$env_file" AGENT_RUNTIME_KEY \
+    "http://127.0.0.1:$ADMIN_PORT/agents/$id/tokens" "$AGENT_API_KEY" \
+    '{"label":"local-runtime"}' || return 1
+  ensure_agent_credential "$env_file" AGENT_CHAT_TOKEN \
+    "http://127.0.0.1:$CHAT_PORT/tokens" "$CHAT_ADMIN_TOKEN" \
+    "{\"label\":\"local-agent\",\"agentId\":\"$id\"}" || return 1
+  ensure_agent_credential "$env_file" AGENT_TASK_STORE_TOKEN \
+    "http://127.0.0.1:$TASK_STORE_PORT/tokens" "$TASK_STORE_TOKEN" \
+    "{\"label\":\"local-agent\",\"agentId\":\"$id\"}" || return 1
 }
 
 run_agent() { # run_agent <id>; restarts the runtime until the agent is deleted
@@ -223,13 +254,15 @@ run_agent() { # run_agent <id>; restarts the runtime until the agent is deleted
       exec setsid setpriv --reuid=1000 --regid=1000 --clear-groups env HOME="$dir/home" \
         SHIPWRIGHT_AGENT_ID="$id" \
         SHIPWRIGHT_API_URL="http://127.0.0.1:$ADMIN_PORT" \
-        SHIPWRIGHT_AGENT_API_KEY="$AGENT_API_KEY" \
+        SHIPWRIGHT_AGENT_API_KEY="$AGENT_RUNTIME_KEY" \
         SHIPWRIGHT_HEALTH_PORT="$AGENT_HEALTH_PORT" \
         AGENT_HOME="$dir/agent-home" \
         SHIPWRIGHT_REPO_DIR="$dir/agent-home/workspace/repos" \
         SHIPWRIGHT_WORKTREE_DIR="$dir/agent-home/workspace/worktrees" \
         SHIPWRIGHT_CHAT_SERVICE_URL="http://127.0.0.1:$CHAT_PORT" \
         SHIPWRIGHT_CHAT_SERVICE_TOKEN="$AGENT_CHAT_TOKEN" \
+        SHIPWRIGHT_TASK_STORE_URL="http://127.0.0.1:$TASK_STORE_PORT" \
+        SHIPWRIGHT_TASK_STORE_TOKEN="$AGENT_TASK_STORE_TOKEN" \
         bun run /app/runtime/entrypoint-main.ts
     ) > >(sed -u "s/^/[$tag] /") 2>&1 &
     pid=$!

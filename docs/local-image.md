@@ -82,7 +82,7 @@ docker rm -f shipwright-local && docker volume rm shipwright-local-data
 
 ## What it is not
 
-- **Not secured.** Authentication is off and one admin API key is shared by every agent in the container.
+- **Not secured.** Authentication is off: anyone who can reach the admin port is an admin. Each agent does get its own scoped credentials (an admin runtime key, a chat token and a task-store token), as it would on Kubernetes.
 - **amd64 only.** On Apple Silicon it runs under emulation, which works but is slower. `--platform linux/amd64` in the run command is what makes Docker accept the image on an arm64 machine.
 - **Not a deployment.** There is no Kubernetes provisioning; agents run as processes inside the container. The task store's MCP server is not included.
 

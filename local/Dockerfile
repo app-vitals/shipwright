@@ -72,6 +72,18 @@ RUN apt-get update \
 RUN mkdir -p /srv /data \
     && export -p | grep -vE '^export (PWD|OLDPWD|SHLVL|HOSTNAME|_|LOCAL_IMAGE_VERSION)=' > /srv/agent-base.env \
     && echo "${LOCAL_IMAGE_VERSION}" > /srv/VERSION
+# The runtime looks for a specialty's workspace templates under
+# /app/agent-types/<specialty>/templates. The agent image ships the coding set at
+# /app/agent/workspace instead, so a Coding Agent would silently fall back to the
+# generic specialist workspace, without the Shipwright plan/build/review
+# instructions. Link the coding set where the runtime looks, and fail the build
+# if the base image stops shipping it.
+RUN for f in CLAUDE SOUL IDENTITY SPECIALTY; do \
+      test -s "/app/agent/workspace/$f.md.template" \
+        || { echo "ERROR: agent image has no coding template $f.md.template" >&2; exit 1; }; \
+    done \
+    && mkdir -p /app/agent-types/coding \
+    && ln -sfn /app/agent/workspace /app/agent-types/coding/templates
 COPY --from=services /srv/shipwright /srv/shipwright
 COPY --from=chat /app /srv/chat
 COPY local/entrypoint.sh /usr/local/bin/shipwright-local
