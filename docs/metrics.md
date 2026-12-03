@@ -115,15 +115,16 @@ Authenticated only — there is deliberately no `/public/metrics/readiness` (it 
   "data": {
     "percentAtOrAboveFloor": 50,   // % of non-stale repos at Level 3+; null when none
     "repoCount": 2,                // non-stale repos behind the percentage
-    "staleCount": 1,               // repos whose latest snapshot is over 7 days old
+    "staleCount": 1,               // repos whose latest snapshot is over 7 days old or was recorded under an older catalogue version
     "levelDistribution": { "0": 0, "1": 0, "2": 1, "3": 0, "4": 1, "5": 0 },
     "repos": [
       {
         "repo": "org/repo",
         "level": 2,
         "failingChecks": [
-          { "id": "preview-env", "level": 3, "owner": "environments-scan", "ownerRunning": false }
+          { "id": "preview-environment", "level": 3, "owner": "environments", "ownerRunning": false }
         ],
+        "cronLevels": { "environments": 2, "docs-freshness": 4 },   // level per system cron id; null when stale
         "scoredAt": "2026-06-18T12:00:00.000Z",
         "stale": false
       }
