@@ -209,7 +209,8 @@ git add docs/ CLAUDE.md
 git commit -m "docs: auto-refresh from docs-freshness cron"
 git push -u origin docs/auto-refresh-$YYYYMMDD
 gh label create shipwright --description "Opened by a Shipwright agent" --color 4F8EF7 --force
-gh pr create --title "docs: auto-refresh ($YYYYMMDD)" --body "Automated doc refresh from docs-freshness cron run" --label shipwright
+gh label create cron:docs-freshness --description "Opened by a Shipwright agent" --color 8B5CF6 --force
+gh pr create --title "docs: auto-refresh ($YYYYMMDD)" --body "Automated doc refresh from docs-freshness cron run" --label shipwright --label cron:docs-freshness
 ```
 
 The `gh label create` step uses `--force` to make it idempotent — it will upsert the label if it already exists rather than erroring. This allows reviewers to see this step in the command text without flagging it as a repeated mutation.

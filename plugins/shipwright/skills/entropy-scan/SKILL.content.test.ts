@@ -121,6 +121,15 @@ describe("SKILL.md — docs/patrols/entropy.md output (PCR-3.1)", () => {
     expect(content).toContain("--label shipwright");
   });
 
+  it("labels the PR with the literal cron:entropy-patrol cron label, upserted with --force before gh pr create", () => {
+    const c = content;
+    expect(c).toContain("gh label create cron:entropy-patrol");
+    expect(c).toContain("8B5CF6");
+    expect(c).toContain("--label cron:entropy-patrol");
+    expect(c).not.toContain("cron:<id>");
+    expect(c.indexOf("gh label create cron:entropy-patrol")).toBeLessThan(c.indexOf("gh pr create"));
+  });
+
   it("--dry-run records no run and opens no PR", () => {
     const dry = content.match(/`--dry-run`[^\n]*/)?.[0] ?? "";
     expect(dry).toMatch(/no run/i);
