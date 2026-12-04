@@ -206,18 +206,28 @@ describeOrSkip("SessionFollowService (integration)", () => {
   });
 
   it("unfollow() with accountId also removes a legacy (account-less) follow and alert state", async () => {
+    // The legacy (userEmail, sessionSlug) unique index forbids a legacy row
+    // and another account's row for the same user and slug, so the
+    // other-account rows that must survive sit on a different user (same
+    // slug) and on a different slug (same user).
     await service.follow("dave@example.com", "sess-1");
-    await prisma.sessionAlertState.create({
-      data: { userEmail: "dave@example.com", sessionSlug: "sess-1" },
-    });
-    await service.follow("dave@example.com", "sess-1", "acc-b");
-    await prisma.sessionAlertState.create({
-      data: {
-        userEmail: "dave@example.com",
+    await service.follow("erin@example.com", "sess-1", "acc-b");
+    await service.follow("dave@example.com", "sess-2", "acc-b");
+    for (const data of [
+      { userEmail: "dave@example.com", sessionSlug: "sess-1" },
+      {
+        userEmail: "erin@example.com",
         sessionSlug: "sess-1",
         accountId: "acc-b",
       },
-    });
+      {
+        userEmail: "dave@example.com",
+        sessionSlug: "sess-2",
+        accountId: "acc-b",
+      },
+    ]) {
+      await prisma.sessionAlertState.create({ data });
+    }
     expect(
       isFollowingSession(
         await service.listByUser("dave@example.com"),
@@ -235,10 +245,22 @@ describeOrSkip("SessionFollowService (integration)", () => {
         "acc-a",
       ),
     ).toBe(false);
-    const follows = await prisma.sessionFollow.findMany();
-    expect(follows.map((r) => r.accountId)).toEqual(["acc-b"]);
-    const alerts = await prisma.sessionAlertState.findMany();
-    expect(alerts.map((r) => r.accountId)).toEqual(["acc-b"]);
+    const remaining = (
+      rows: Array<{
+        userEmail: string;
+        sessionSlug: string;
+        accountId: string | null;
+      }>,
+    ) =>
+      rows.map((r) => `${r.userEmail}/${r.sessionSlug}/${r.accountId}`).sort();
+    const expected = [
+      "dave@example.com/sess-2/acc-b",
+      "erin@example.com/sess-1/acc-b",
+    ];
+    expect(remaining(await prisma.sessionFollow.findMany())).toEqual(expected);
+    expect(remaining(await prisma.sessionAlertState.findMany())).toEqual(
+      expected,
+    );
   });
 
   it("two accounts sharing a slug keep independent follow and alert state", async () => {
