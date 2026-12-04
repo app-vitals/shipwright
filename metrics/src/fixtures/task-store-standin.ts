@@ -19,6 +19,7 @@ export const STANDIN_DAYS = 90;
 export const STANDIN_MAX_LIMIT = 1_000;
 export const STANDIN_DEFAULT_LIMIT = 50;
 export const STANDIN_TOKEN = "standin-token";
+export const STANDIN_DEFAULT_SEED = 20260101;
 
 /** Rows as stored: the slim record plus the `updatedAt` the store filters on. */
 export type StandInTask = TaskRecord & { updatedAt: string };
@@ -296,7 +297,7 @@ function listRoute(
 export function startTaskStoreStandIn(opts: StandInOptions = {}): StandIn {
   const token = opts.token ?? STANDIN_TOKEN;
   const dataset = generateDataset(
-    opts.seed ?? 20260101,
+    opts.seed ?? STANDIN_DEFAULT_SEED,
     opts.anchor ?? new Date().toISOString(),
   );
   const counts: StandInRequestCounts = { tasks: 0, prs: 0, total: 0 };

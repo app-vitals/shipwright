@@ -124,8 +124,16 @@ function sum(values: Array<number | null>): number {
   return values.reduce<number>((a, b) => a + (b ?? 0), 0);
 }
 
+// One shared formatter: toLocaleDateString builds a new Intl formatter on every
+// call, which dominates bucketing thousands of rows.
+const DAY_FORMAT = new Intl.DateTimeFormat("en-CA", {
+  timeZone: DASHBOARD_TZ,
+});
+
 function dayBucket(ts: string): string {
-  return new Date(ts).toLocaleDateString("en-CA", { timeZone: DASHBOARD_TZ });
+  const d = new Date(ts);
+  // Same result toLocaleDateString gave for an unparseable timestamp.
+  return Number.isNaN(d.getTime()) ? "Invalid Date" : DAY_FORMAT.format(d);
 }
 
 /**
@@ -673,18 +681,37 @@ export class TaskStoreProvider implements MetricsProvider {
     const [tasks, prs] = await Promise.all([this.tasks(win), this.prs(win)]);
     const completed = tasks.filter(isCompleted);
 
-    const periods = new Set<string>();
+    // Bucket every row once: dayBucket formats a timezone date per call, so
+    // re-bucketing all rows for each period is O(periods x rows) and takes
+    // minutes on a 90-day window.
+    const completedByDay = new Map<string, TaskRecord[]>();
+    const startedByDay = new Map<string, TaskRecord[]>();
+    const blockedByDay = new Map<string, TaskRecord[]>();
+    const prsByDay = new Map<string, PrRecord[]>();
+    const push = <T>(m: Map<string, T[]>, k: string, v: T) => {
+      const arr = m.get(k);
+      if (arr) arr.push(v);
+      else m.set(k, [v]);
+    };
     for (const t of completed) {
       const ts = completionTs(t);
-      if (ts) periods.add(dayBucket(ts));
+      if (ts) push(completedByDay, dayBucket(ts), t);
     }
     for (const t of tasks) {
-      if (t.startedAt) periods.add(dayBucket(t.startedAt));
+      if (!t.startedAt) continue;
+      const day = dayBucket(t.startedAt);
+      push(startedByDay, day, t);
+      if (t.status === BLOCKED_STATUS) push(blockedByDay, day, t);
     }
     for (const p of prs) {
       const ts = p.mergedAt ?? p.createdAt;
-      if (ts) periods.add(dayBucket(ts));
+      if (ts) push(prsByDay, dayBucket(ts), p);
     }
+    const periods = new Set<string>([
+      ...completedByDay.keys(),
+      ...startedByDay.keys(),
+      ...prsByDay.keys(),
+    ]);
 
     const columns = [
       "period",
@@ -715,25 +742,10 @@ export class TaskStoreProvider implements MetricsProvider {
       "avg_coverage_delta",
     ];
 
-    const completedOn = (p: string) =>
-      completed.filter((t) => {
-        const ts = completionTs(t);
-        return ts ? dayBucket(ts) === p : false;
-      });
-    const startedOn = (p: string) =>
-      tasks.filter((t) => t.startedAt && dayBucket(t.startedAt) === p);
-    const blockedOn = (p: string) =>
-      tasks.filter(
-        (t) =>
-          t.status === BLOCKED_STATUS &&
-          t.startedAt &&
-          dayBucket(t.startedAt) === p,
-      );
-    const prsOn = (p: string) =>
-      prs.filter((pr) => {
-        const ts = pr.mergedAt ?? pr.createdAt;
-        return ts ? dayBucket(ts) === p : false;
-      });
+    const completedOn = (p: string) => completedByDay.get(p) ?? [];
+    const startedOn = (p: string) => startedByDay.get(p) ?? [];
+    const blockedOn = (p: string) => blockedByDay.get(p) ?? [];
+    const prsOn = (p: string) => prsByDay.get(p) ?? [];
 
     const rows = [...periods].sort().map((p) => {
       const c = completedOn(p);

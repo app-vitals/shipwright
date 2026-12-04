@@ -49,7 +49,11 @@ const budgetPort = Number.parseInt(
   process.env.METRICS_E2E_BUDGET_PORT ?? "3462",
   10,
 );
-const standIn = startTaskStoreStandIn();
+// METRICS_E2E_BUDGET_ANCHOR pins the data set's "now" so the budget spec can
+// regenerate the identical data set and derive exact expected page counts.
+const standIn = startTaskStoreStandIn({
+  anchor: process.env.METRICS_E2E_BUDGET_ANCHOR,
+});
 const zero: TokenAggregate = {
   input: 0,
   output: 0,
