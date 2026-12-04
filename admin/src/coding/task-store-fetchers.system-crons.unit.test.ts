@@ -41,6 +41,22 @@ describe("system-cron fetchers", () => {
     expect(calls[0]?.auth).toBe("Bearer tok");
   });
 
+  it("every system-cron fetcher forwards the account as ?accountId=", async () => {
+    const { fetchers, calls } = make(200, {
+      systemCrons: [],
+      triggers: [],
+      runs: [],
+    });
+    await fetchers.fetchSystemCrons("acct-a");
+    await fetchers.fetchSystemCronTriggers("c1", 5, "acct-a");
+    await fetchers.fetchLatestCronRunsByRepo("c1", "acct-a");
+    await fetchers.patchSystemCron("c1", {}, "acct-a");
+    await fetchers.setSystemCronEnabled("c1", true, "acct-a");
+    expect(calls).toHaveLength(5);
+    for (const c of calls)
+      expect(c.url.searchParams.get("accountId")).toBe("acct-a");
+  });
+
   it("fetchSystemCronTriggers encodes the id and sends limit", async () => {
     const { fetchers, calls } = make(200, { triggers: [] });
     await fetchers.fetchSystemCronTriggers<unknown>("a/b", 5);
