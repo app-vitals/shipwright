@@ -561,13 +561,24 @@ export function createCodingAdminUIApp(
   // rendering an empty merged view with no agent to switch to.
 
   app.get("/admin/queue-activity", requireAuth, async (c) => {
-    const agents = await resolveAccessibleAgents(
+    const accessibleAgents = await resolveAccessibleAgents(
       c.var.userEmail,
       c.var.isAdmin,
     );
-    if (agents.length === 0) {
+    if (accessibleAgents.length === 0) {
       return c.redirect("/admin/agents", 302);
     }
+    // account-consistency-2.5: admins may narrow to one account's agents.
+    const scopeView = await resolveTaskReadView(c.var.isAdmin, c.var.userEmail);
+    const accountSel = await resolveAccountSelection(
+      scopeView,
+      new URL(c.req.url).searchParams,
+    );
+    if (accountSel.error) return accountSel.error;
+    const { selectedAccountId, accountChoices } = accountSel;
+    const agents = selectedAccountId
+      ? accessibleAgents.filter((a) => a.accountId === selectedAccountId)
+      : accessibleAgents;
 
     const agentIds = agents.map((a) => a.id);
 
@@ -633,6 +644,14 @@ export function createCodingAdminUIApp(
         outcomes,
         userName: c.var.userEmail,
         timezone: tzOf(c),
+        selectedAccountId,
+        accountSelectorHtml: renderAccountSelector({
+          viewScope: scopeView,
+          accounts: accountChoices,
+          selectedAccountId,
+          action: "/admin/queue-activity",
+          params: new URL(c.req.url).searchParams,
+        }),
       }),
     );
   });
@@ -647,6 +666,17 @@ export function createCodingAdminUIApp(
       !(await assertAgentAccess(agentId, c.var.userEmail, c.var.isAdmin))
     ) {
       return new Response("Not found", { status: 404 });
+    }
+    // account-consistency-2.5: the per-agent page honours the same scope.
+    const scopeView = await resolveTaskReadView(c.var.isAdmin, c.var.userEmail);
+    const accountSel = await resolveAccountSelection(
+      scopeView,
+      new URL(c.req.url).searchParams,
+    );
+    if (accountSel.error) return accountSel.error;
+    const { selectedAccountId, accountChoices } = accountSel;
+    if (selectedAccountId && agent.accountId !== selectedAccountId) {
+      return new Response("Agent not found in this account", { status: 404 });
     }
 
     const cronId = c.req.query("cronId") || undefined;
@@ -671,7 +701,18 @@ export function createCodingAdminUIApp(
     return html(
       renderQueueActivityPage({
         agent: { id: agent.id, name: agent.name },
-        agents: accessibleAgents.map((a) => ({ id: a.id, name: a.name })),
+        agents: (selectedAccountId
+          ? accessibleAgents.filter((a) => a.accountId === selectedAccountId)
+          : accessibleAgents
+        ).map((a) => ({ id: a.id, name: a.name })),
+        selectedAccountId,
+        accountSelectorHtml: renderAccountSelector({
+          viewScope: scopeView,
+          accounts: accountChoices,
+          selectedAccountId,
+          action: `/admin/agents/${agentId}/queue-activity`,
+          params: new URL(c.req.url).searchParams,
+        }),
         snapshot: snapshot
           ? {
               computedAt: snapshot.computedAt,

@@ -17,6 +17,7 @@ import {
   renderAdminToolbar,
 } from "@app-vitals/agent-admin/admin-ui-styles";
 import type { ModelBreakdownEntry } from "@app-vitals/agent-admin/openapi-schemas";
+import { ACCOUNT_PARAM, withAccountParam } from "./account-selector.ts";
 import { agentLink, taskLink } from "./admin-ui-work-item-pages.ts";
 import {
   annotateEligibility,
@@ -308,6 +309,19 @@ function renderPaginationBar(opts: {
 // the two pages complete a round trip through the same dropdown component.
 const ALL_AGENTS_SENTINEL = "__all__";
 
+/** Hidden `account` input that keeps a form on the admin's selected account. */
+function accountHiddenInput(accountId: string | null): string {
+  return accountId
+    ? `<input type="hidden" name="${ACCOUNT_PARAM}" value="${escapeHtml(accountId)}">`
+    : "";
+}
+
+/** `path` with the selected account (if any) as its only query param. */
+function accountPath(path: string, accountId: string | null): string {
+  const qs = withAccountParam(new URLSearchParams(), accountId).toString();
+  return qs ? `${path}?${qs}` : path;
+}
+
 /**
  * GET form navigating to /admin/agents/{selected-id}/queue-activity (or
  * /admin/queue-activity for the "All agents" sentinel) on change, matching
@@ -324,6 +338,8 @@ function renderAgentSelector(opts: {
   agents: AgentOption[];
   selectedValue: string;
   formAction: string;
+  /** account-consistency-2.5: carried to the destination page as `?account=`. */
+  accountId?: string | null;
 }): string {
   const { agents, selectedValue, formAction } = opts;
   const agentSelectorOptions = agents
@@ -334,6 +350,7 @@ function renderAgentSelector(opts: {
     .join("\n");
   const allAgentsSelected = selectedValue === ALL_AGENTS_SENTINEL;
   return `<form method="GET" action="${escapeHtml(formAction)}" style="margin:0">
+      ${accountHiddenInput(opts.accountId ?? null)}
       <select name="agentId" class="form-input" style="font-size:12px;padding:4px 8px" aria-label="Switch agent" onchange="if (this.value === '${ALL_AGENTS_SENTINEL}') { this.form.action = '/admin/queue-activity'; } else { this.form.action = '/admin/agents/' + this.value + '/queue-activity'; } this.form.submit()">
         <option value="${ALL_AGENTS_SENTINEL}"${allAgentsSelected ? " selected" : ""}>All agents</option>
         ${agentSelectorOptions}
@@ -518,8 +535,13 @@ export function renderQueueActivityPage(opts: {
   userName: string;
   timezone?: string;
   now?: Date;
+  /** account-consistency-2.5: pre-rendered admin account selector. */
+  accountSelectorHtml?: string;
+  /** account-consistency-2.5: the admin's selected account, kept on links/forms. */
+  selectedAccountId?: string | null;
 }): string {
   const { agent, snapshot, crons, runs, filters, pagination, userName } = opts;
+  const selectedAccountId = opts.selectedAccountId ?? null;
   const accessibleAgents = opts.agents ?? [agent];
   const timezone = opts.timezone ?? "America/Los_Angeles";
   const now = opts.now ?? new Date();
@@ -529,6 +551,7 @@ export function renderQueueActivityPage(opts: {
     agents: accessibleAgents,
     selectedValue: agent.id,
     formAction: `/admin/agents/${agent.id}/queue-activity`,
+    accountId: selectedAccountId,
   });
 
   // ─── Upcoming (work queue snapshot) ─────────────────────────────────────
@@ -670,7 +693,7 @@ export function renderQueueActivityPage(opts: {
     if (filters.cronId) params.set("cronId", filters.cronId);
     appendOutcomeParams(params, selectedOutcomes);
     if (p > 1) params.set("page", String(p));
-    const qs = params.toString();
+    const qs = withAccountParam(params, selectedAccountId).toString();
     return `/admin/agents/${escapeHtml(agent.id)}/queue-activity${qs ? `?${qs}` : ""}`;
   };
 
@@ -694,6 +717,7 @@ export function renderQueueActivityPage(opts: {
     <div class="page-header" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
       <a href="/admin/agents/${escapeHtml(agent.id)}" style="color:var(--vos-text-muted, #6b7280);font-size:13px;text-decoration:none">← ${escapeHtml(agent.name)}</a>
       <h1 class="page-title" style="margin:0;flex:1">Queue &amp; Activity — ${escapeHtml(agent.name)}</h1>
+      ${opts.accountSelectorHtml ?? ""}
       ${agentSelectorHtml}
     </div>
 
@@ -703,6 +727,7 @@ export function renderQueueActivityPage(opts: {
     <h2 class="section-title" style="font-size:14px;margin:24px 0 8px">Past</h2>
     <div class="card" style="margin-bottom:16px">
       <form method="GET" action="/admin/agents/${escapeHtml(agent.id)}/queue-activity" style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
+        ${accountHiddenInput(selectedAccountId)}
         <div class="form-group" style="margin-bottom:0">
           <label class="form-label" style="font-size:11px">Cron</label>
           <select name="cronId" class="form-input" style="font-size:12px;padding:4px 8px">
@@ -717,7 +742,7 @@ export function renderQueueActivityPage(opts: {
           </select>
         </div>
         <button type="submit" class="btn btn-secondary" style="font-size:12px;padding:4px 12px">Filter</button>
-        <a href="/admin/agents/${escapeHtml(agent.id)}/queue-activity" class="btn btn-secondary" style="font-size:12px;padding:4px 12px">Reset</a>
+        <a href="${escapeHtml(accountPath(`/admin/agents/${agent.id}/queue-activity`, selectedAccountId))}" class="btn btn-secondary" style="font-size:12px;padding:4px 12px">Reset</a>
       </form>
     </div>
 
@@ -837,7 +862,12 @@ export function renderMergedQueueActivityPage(opts: {
   outcomes?: string[];
   timezone?: string;
   now?: Date;
+  /** account-consistency-2.5: pre-rendered admin account selector. */
+  accountSelectorHtml?: string;
+  /** account-consistency-2.5: the admin's selected account, kept on links/forms. */
+  selectedAccountId?: string | null;
 }): string {
+  const selectedAccountId = opts.selectedAccountId ?? null;
   const {
     agents,
     agentNames,
@@ -853,12 +883,18 @@ export function renderMergedQueueActivityPage(opts: {
   const outcomeOptions = renderOutcomeOptions(selectedOutcomes);
 
   // Each table's pagination keeps the filter and the other table's page.
-  const upcomingPreserve = new URLSearchParams();
+  const upcomingPreserve = withAccountParam(
+    new URLSearchParams(),
+    selectedAccountId,
+  );
   appendOutcomeParams(upcomingPreserve, selectedOutcomes);
   if (runsPagination.page > 1) {
     upcomingPreserve.set("page", String(runsPagination.page));
   }
-  const pastPreserve = new URLSearchParams();
+  const pastPreserve = withAccountParam(
+    new URLSearchParams(),
+    selectedAccountId,
+  );
   appendOutcomeParams(pastPreserve, selectedOutcomes);
   if (workQueuePagination.page > 1) {
     pastPreserve.set("queuePage", String(workQueuePagination.page));
@@ -869,6 +905,7 @@ export function renderMergedQueueActivityPage(opts: {
     agents,
     selectedValue: ALL_AGENTS_SENTINEL,
     formAction: "/admin/queue-activity",
+    accountId: selectedAccountId,
   });
 
   // ─── Upcoming (merged work queue) ───────────────────────────────────────
@@ -953,6 +990,7 @@ export function renderMergedQueueActivityPage(opts: {
     <div class="page-header" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
       <a href="/admin/agents" style="color:var(--vos-text-muted, #6b7280);font-size:13px;text-decoration:none">← Agents</a>
       <h1 class="page-title" style="margin:0;flex:1">Queue &amp; Activity — All Agents</h1>
+      ${opts.accountSelectorHtml ?? ""}
       ${agentSelectorHtml}
     </div>
 
@@ -962,6 +1000,7 @@ export function renderMergedQueueActivityPage(opts: {
     <h2 class="section-title" style="font-size:14px;margin:24px 0 8px">Past</h2>
     <div class="card" style="margin-bottom:16px">
       <form method="GET" action="/admin/queue-activity" style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
+        ${accountHiddenInput(selectedAccountId)}
         <div class="form-group" style="margin-bottom:0">
           <label class="form-label" style="font-size:11px">Outcome</label>
           <select name="outcome" multiple size="4" class="form-input" style="font-size:12px;padding:4px 8px">
@@ -969,7 +1008,7 @@ export function renderMergedQueueActivityPage(opts: {
           </select>
         </div>
         <button type="submit" class="btn btn-secondary" style="font-size:12px;padding:4px 12px">Filter</button>
-        <a href="/admin/queue-activity" class="btn btn-secondary" style="font-size:12px;padding:4px 12px">Reset</a>
+        <a href="${escapeHtml(accountPath("/admin/queue-activity", selectedAccountId))}" class="btn btn-secondary" style="font-size:12px;padding:4px 12px">Reset</a>
       </form>
     </div>
     <div class="card">
