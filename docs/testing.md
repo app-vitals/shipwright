@@ -72,7 +72,7 @@ A unit test over 200 ms is a suspected hidden integration test (audit its import
 
 ### Dashboard load-time budgets
 
-`metrics/e2e/page-load-budget.e2e.ts` (run by `task e2e`, as the `page-load-budget` Playwright project) loads `/dashboard` in Chromium at 1D, 7D, 30D and 90D against the seeded task-store stand-in (`metrics/src/fixtures/task-store-standin.ts`: 4,000 tasks / 11,000 PRs over 90 days, served over real HTTP behind the real `HttpTaskStoreClient`; the "budget server" in `metrics/e2e/test-server.ts`). Each test boots its own server so a retry is a cold load, and prints one line per range (`[page-load-budget] 7D: 1031 ms (budget 3000 ms); stand-in list requests: ...`).
+`metrics/e2e/page-load-budget.e2e.ts` (run by `task e2e`, as the `page-load-budget` Playwright project) loads `/dashboard` in Chromium at 1D, 7D, 30D and 90D against the seeded task-store stand-in (`metrics/src/fixtures/task-store-standin.ts`: 4,000 tasks / 11,000 PRs over 90 days, served over real HTTP behind the real `HttpTaskStoreClient`; the "budget server" in `metrics/e2e/test-server.ts`). Each test boots its own server so a retry is a cold load, and prints one line per range (`[page-load-budget] <range>: <ms> ms (budget <ms> ms); stand-in list requests: ...`).
 
 | Range | Ceiling |
 |---|---|
@@ -81,9 +81,9 @@ A unit test over 200 ms is a suspected hidden integration test (audit its import
 | 90D | 8 s |
 
 - **What is timed:** `performance.now()` (ms since navigation start) at the first animation frame where the four KPI cards have left their skeleton state and the Merged PRs by repo section is `data-state=loaded`. The page starts directly on the range under test (an init script moves the `.active` button before the app reads it), so each number is one cold navigation. Chart.js (a CDN script) is stubbed, so chart drawing and third-party latency are not measured; sections that read endpoints the stand-in does not serve (coverage, readiness, system crons) are blocked and are outside the budget.
-- **Request count (exact):** after the page settles, the stand-in's `GET /__standin/requests` must equal one windowed task read plus one windowed PR read at the client's 1,000-row projected page size: `ceil(rows / 1000)` requests per resource, minimum 1, where `rows` is the number of stand-in rows with `updatedAt >= window.from` (the `updatedSince` pre-filter). The spec regenerates the identical data set (same seed, the anchor pinned through `METRICS_E2E_BUDGET_ANCHOR`) and derives the expected counts for each range; it never hard-codes them. Currently that is tasks/PRs = 1/1 (1D, 7D), 2/4 (30D) and 4/11 (90D). Reverting the client to 200-row pages gives 7/19 for 30D and fails the assertion.
+- **Request count (exact):** after the page settles, the stand-in's `GET /__standin/requests` must equal one windowed task read plus one windowed PR read at the client's 1,000-row projected page size: `ceil(rows / 1000)` requests per resource, minimum 1, where `rows` is the number of stand-in rows with `updatedAt >= window.from` (the `updatedSince` pre-filter). The spec regenerates the identical data set (same seed, the anchor pinned through `METRICS_E2E_BUDGET_ANCHOR`) and derives the expected counts for each range; it never hard-codes them. Reverting the client to 200-row pages multiplies the counts on the wider ranges and fails the assertion.
 - **Isolation from the functional suite:** wall-clock ceilings are sensitive to CPU contention, so the `page-load-budget` project depends on the `chromium` project and runs after it, alone. It uses ports 3471-3473 so it never collides with `dashboard.e2e.ts` (3461-3463).
-- **Suite budget:** the whole `task e2e` run (56 tests) takes about 2m15s locally, inside the E2E suite target of <5 min; each budget test is about 4-6 s including server boot, well under the per-test 95p of 30 s.
+- **Suite budget:** the whole `task e2e` run must stay inside the E2E suite target above (<5 min); each budget test boots one server and loads one page, well under the per-test 95p.
 
 ## Test isolation contract (hard rules)
 
