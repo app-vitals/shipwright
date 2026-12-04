@@ -19,6 +19,17 @@ export default defineConfig({
   projects: [
     {
       name: "chromium",
+      testIgnore: "**/page-load-budget.e2e.ts",
+      use: { browserName: "chromium" },
+    },
+    // Load-time budgets are wall-clock assertions, so this project runs alone,
+    // after the functional project has finished: CPU contention from sibling
+    // workers would otherwise eat into the ceilings. It boots its own server
+    // on separate ports (3471-3473).
+    {
+      name: "page-load-budget",
+      testMatch: "**/page-load-budget.e2e.ts",
+      dependencies: ["chromium"],
       use: { browserName: "chromium" },
     },
   ],
