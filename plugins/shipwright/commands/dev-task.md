@@ -94,7 +94,7 @@ record `agent_error` and continue. Do not push from here.
 ## Step 9: Push & PR
 
 Confirm verification outcomes were recorded (record them if not; never block the push), push, then reuse
-the branch's open PR or create one via `gh label create shipwright ... --force` then `gh pr create --body-file ... --label shipwright` (task id in the temp path). Failure
+the branch's open PR or create one via `gh pr create --body-file ...` (task id in the temp path; the `shipwright` label is applied by the agent PR reconciler from the task record). Failure
 cleanup: [push-and-ci.md](../references/dev-task/push-and-ci.md). The PR body is bottom-line-first with
 reviewer-relevant bullets and no narrative of your process (layout in push-and-ci.md).
 
