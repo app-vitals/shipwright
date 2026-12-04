@@ -2893,7 +2893,12 @@ export function renderPrDetailPage(
   timezone = "America/Los_Angeles",
   linkedTasks: TaskItem[] = [],
   verificationChecks: VerificationCheckItem[] = [],
+  /** account-consistency-2.3: admin's account selection, kept on the back link. */
+  selectedAccountId: string | null = null,
 ): string {
+  const backQs = selectedAccountId
+    ? `?${ACCOUNT_PARAM}=${encodeURIComponent(selectedAccountId)}`
+    : "";
   function field(
     label: string,
     value: string | null | undefined,
@@ -3005,7 +3010,7 @@ export function renderPrDetailPage(
     body: `${renderAdminToolbar(userName, "/admin/prs")}
   <div class="vos-page vos-page-wide">
     <div class="page-header" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
-      <a href="/admin/prs" style="color:var(--vos-text-muted, #6b7280);font-size:13px;text-decoration:none">← PRs</a>
+      <a href="/admin/prs${escapeHtml(backQs)}" style="color:var(--vos-text-muted, #6b7280);font-size:13px;text-decoration:none">← PRs</a>
       <h1 class="page-title" style="margin:0;flex:1">${escapeHtml(pr.repo)} #${escapeHtml(String(pr.prNumber))}</h1>
       <span class="badge badge-gray">${escapeHtml(pr.state)}</span>
     </div>

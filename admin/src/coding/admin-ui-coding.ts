@@ -1984,6 +1984,7 @@ export function createCodingAdminUIApp(
       }
     }
 
+    const accountParam = c.req.query(ACCOUNT_PARAM) ?? null;
     return html(
       renderPrDetailPage(
         pr,
@@ -1992,6 +1993,7 @@ export function createCodingAdminUIApp(
         tzOf(c),
         linkedTasks,
         verificationChecks,
+        view.kind === "all" && accountParam !== ALL_ACCOUNTS ? accountParam : null,
       ),
     );
   });

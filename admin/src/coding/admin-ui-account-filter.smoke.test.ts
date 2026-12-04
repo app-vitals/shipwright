@@ -104,6 +104,8 @@ describe("admin Tasks/PRs account filter (account-consistency-2.3)", () => {
             nextCursor: opts.nextCursor,
           };
         },
+        fetchTaskStorePrById: async (id: string) =>
+          PRS.find((p) => p.id === id) ?? null,
         fetchTaskStorePrs: async (_p: URLSearchParams, accountId?: string) => {
           prCalls.push(accountId);
           const prs = PRS.filter(
@@ -229,6 +231,16 @@ describe("admin Tasks/PRs account filter (account-consistency-2.3)", () => {
       );
     });
 
+    it("keeps the selection on the PR detail back link", async () => {
+      const { get } = build();
+      const html = await (await get("/admin/prs/pr-b?account=acme-b")).text();
+      expect(html).toContain('href="/admin/prs?account=acme-b"');
+      const plain = await (await get("/admin/prs/pr-b")).text();
+      expect(plain).toContain('href="/admin/prs"');
+      const all = await (await get("/admin/prs/pr-b?account=all")).text();
+      expect(all).toContain('href="/admin/prs"');
+    });
+
     it("rejects an unknown account with 400", async () => {
       expect((await build().get("/admin/prs?account=nope")).status).toBe(400);
     });
@@ -247,7 +259,7 @@ describe("admin Tasks/PRs account filter (account-consistency-2.3)", () => {
           "/admin/prs",
         ]) {
           const res = await get(path, who());
-          if (res.status !== 200) continue; // member may be repo-scoped
+          expect(res.status).toBe(200);
           const html = await res.text();
           expect(html).not.toContain('data-testid="account-selector"');
           expect(html).not.toContain("col-account");
