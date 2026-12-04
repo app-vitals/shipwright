@@ -152,6 +152,11 @@ function hashOf(name: string): string {
  * UserPrefs (ALTER TABLE ... RENAME, no data copy, no rows lost). Shipwright
  * reads the table through the platform service and the session-alert sweeper,
  * which admin-user-timezone-3.1 updates to the new name.
+ * 20261203000000 (account-consistency-3.1, app-vitals/agent#446) adds a
+ * nullable accountId plus unique indexes to SessionFollow and
+ * SessionAlertState, backfills it from AccountMember (UPDATE ... FROM, only
+ * rows where accountId IS NULL) and logs the remaining NULL count. Removes
+ * nothing; old shipwright code reads only the existing key.
  */
 const REVIEWED_REMOVALS = new Set([
   "20261030000000_drop_agent_type_name",
@@ -160,6 +165,7 @@ const REVIEWED_REMOVALS = new Set([
   "20261129000000_drop_cron_run_transcripts",
   "20261130000000_drop_email_key_columns",
   "20261201000000_rename_user_notification_prefs_to_user_prefs",
+  "20261203000000_add_account_id_to_session_follow_and_alert_state",
 ]);
 
 const shipped = readdirSync(MIGRATIONS_DIR)
