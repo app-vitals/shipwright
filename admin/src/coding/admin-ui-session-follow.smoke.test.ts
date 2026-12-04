@@ -451,6 +451,45 @@ describe("POST /admin/sessions/:slug/unfollow", () => {
     ]);
   });
 
+  it("an admin's all-accounts unfollow is keyed on the session's own account, as follow is", async () => {
+    const fetched: Array<string | undefined> = [];
+    const { app, sessionFollowService } = buildApp({
+      isAdmin: true,
+      fetchTaskStoreSession: async (_slug, accountId) => {
+        fetched.push(accountId);
+        return { agentIds: [], repos: [], accountId: "acct-c" };
+      },
+    });
+
+    const res = await req(app, "/admin/sessions/s/unfollow?account=all", {
+      isAdmin: true,
+    });
+
+    expect(res.status).toBe(200);
+    expect(fetched).toEqual([undefined]);
+    expect(sessionFollowService.unfollowCalls).toEqual([
+      { userEmail: DEFAULT_EMAIL, sessionSlug: "s", accountId: "acct-c" },
+    ]);
+  });
+
+  it("an admin's all-accounts unfollow of an unresolvable session falls back to the legacy-only unfollow", async () => {
+    const { app, sessionFollowService } = buildApp({
+      isAdmin: true,
+      fetchTaskStoreSession: async () => {
+        throw new Error("task store down");
+      },
+    });
+
+    const res = await req(app, "/admin/sessions/s/unfollow", {
+      isAdmin: true,
+    });
+
+    expect(res.status).toBe(200);
+    expect(sessionFollowService.unfollowCalls).toEqual([
+      { userEmail: DEFAULT_EMAIL, sessionSlug: "s" },
+    ]);
+  });
+
   it("unfollow-clears-alert-state (member): a member can unfollow any slug for themselves, no visibility gate", async () => {
     const { app, sessionFollowService } = buildApp({ isAdmin: false });
 

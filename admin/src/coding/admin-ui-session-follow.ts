@@ -134,6 +134,23 @@ async function adminSessionAccess(
   return { accountId: session.accountId ?? selectedAccountId };
 }
 
+/**
+ * The account an admin's unfollow is keyed on. A selected account keys it
+ * directly. With "all accounts" (no selection) the session's own account is
+ * resolved, the same way follow keys the row, so the unfollow removes the
+ * follow the admin made; an unfollow without an account only removes the
+ * legacy account-less row. Never fails: a session that cannot be resolved
+ * falls back to that legacy-only unfollow.
+ */
+async function adminUnfollowAccount(
+  slug: string,
+  selectedAccountId: string | undefined,
+  deps: SessionFollowRoutesDeps,
+): Promise<string | undefined> {
+  if (selectedAccountId) return selectedAccountId;
+  return (await adminSessionAccess(slug, undefined, deps))?.accountId;
+}
+
 /** The page's selected account: `?accountId=` (detail/list links) or `?account=`. */
 function requestedAccount(c: Context): string | undefined {
   return c.req.query("accountId") ?? c.req.query(ACCOUNT_PARAM);
@@ -189,7 +206,11 @@ export function registerSessionFollowRoutes(
     // Removing your own follow needs no visibility proof, but it is still
     // keyed on account + slug so another account's same-slug follow stays.
     const accountId = c.var.isAdmin
-      ? selectedAccount(requestedAccount(c))
+      ? await adminUnfollowAccount(
+          slug,
+          selectedAccount(requestedAccount(c)),
+          deps,
+        )
       : await callerAccountId(userEmail, deps);
     await deps.sessionFollowService.unfollow(userEmail, slug, accountId);
     return c.json({ sessionSlug: slug, following: false }, 200);

@@ -103,7 +103,9 @@ function makeFakeSessionFollowService(
           !(
             f.userEmail === userEmail &&
             f.sessionSlug === sessionSlug &&
-            (accountId === undefined || f.accountId === accountId)
+            // Mirrors the service: an account's rows plus legacy rows, or
+            // legacy (account-less) rows alone when no account is given.
+            (!f.accountId || f.accountId === accountId)
           ),
       );
     },
@@ -431,6 +433,29 @@ describe("POST /admin/settings/notifications/unfollow", () => {
     const after = await (await app.request(NOTIFICATION_SETTINGS_PATH)).text();
     expect(after).not.toContain('name="accountId" value="acct-a"');
     expect(after).toContain('name="accountId" value="acct-b"');
+  });
+
+  it("unfollowing a legacy account-less row leaves another account's same-slug follow", async () => {
+    const service = makeFakeSessionFollowService([
+      makeFollowRow({ sessionSlug: "shared" }),
+      makeFollowRow({ sessionSlug: "shared", accountId: "acct-a" }),
+    ]);
+    const app = buildApp({ sessionFollowService: service });
+
+    // The legacy row's form carries no accountId.
+    const page = await (await app.request(NOTIFICATION_SETTINGS_PATH)).text();
+    expect(page.split('name="sessionSlug" value="shared"').length - 1).toBe(2);
+
+    const { body, headers } = formBody({ sessionSlug: "shared" });
+    await app.request(`${NOTIFICATION_SETTINGS_PATH}/unfollow`, {
+      method: "POST",
+      body,
+      headers,
+    });
+
+    const after = await (await app.request(NOTIFICATION_SETTINGS_PATH)).text();
+    expect(after.split('name="sessionSlug" value="shared"').length - 1).toBe(1);
+    expect(after).toContain('name="accountId" value="acct-a"');
   });
 
   it("is a no-op when unfollowing a session not currently followed", async () => {

@@ -30,12 +30,14 @@ export type { UserPrefsPatch };
 // tests (and any future callers) can use a plain object double instead of a
 // real client.
 /**
- * Rows unfollow() deletes: the user's rows for a slug, narrowed (when an
- * account is given) to that account's row plus any legacy row with no account.
+ * Rows unfollow() deletes: the user's rows for a slug, narrowed to that
+ * account's row plus any legacy row with no account when an account is given,
+ * or to the legacy row with no account alone when none is.
  */
 export interface UnfollowWhere {
   userEmail: string;
   sessionSlug: string;
+  accountId?: null;
   OR?: Array<{ accountId: string | null }>;
 }
 
@@ -202,8 +204,10 @@ export class SessionFollowService {
    * idempotent here too. When `accountId` is given, that account's rows and
    * any legacy row with no account are deleted — the legacy row still counts
    * as following the account's session (isFollowingSession and the sweeper
-   * both match it), so leaving it would make the unfollow a no-op. Other
-   * accounts' rows for the same slug are untouched.
+   * both match it), so leaving it would make the unfollow a no-op. When
+   * `accountId` is omitted, only the legacy row with no account is deleted.
+   * Either way, other accounts' rows for the same slug are untouched — a
+   * caller that means a specific account must name it.
    */
   async unfollow(
     userEmail: string,
@@ -216,7 +220,7 @@ export class SessionFollowService {
           sessionSlug,
           OR: [{ accountId }, { accountId: null }],
         }
-      : { userEmail, sessionSlug };
+      : { userEmail, sessionSlug, accountId: null };
     await Promise.all([
       this.prisma.sessionFollow.deleteMany({ where }),
       this.prisma.sessionAlertState.deleteMany({ where }),
