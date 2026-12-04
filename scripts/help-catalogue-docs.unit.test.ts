@@ -1,0 +1,112 @@
+/**
+ * scripts/help-catalogue-docs.unit.test.ts
+ *
+ * Drift guard between the admin help catalogue and the Shipwright-group
+ * sections (`<h3 id>`) of the glossary page. Platform-group entries (`<h4 id>`)
+ * are intentionally not checked here. The page is read as text, never imported.
+ */
+
+import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import {
+  HELP_CATALOGUE,
+  type HelpEntry,
+  lookupHelp,
+} from "../admin/src/coding/help-catalogue";
+import {
+  checkSectionDrift,
+  parseSections,
+  type Section,
+} from "./docs-drift-checker";
+
+const PAGE_PATH = join(
+  import.meta.dirname,
+  "..",
+  "site",
+  "src",
+  "content",
+  "docs",
+  "admin-console-glossary.mdx",
+);
+
+/** Returns drift problems, each naming the offending id; empty when in sync. */
+export function checkHelpCatalogue(
+  catalogue: Readonly<Record<string, HelpEntry>>,
+  sections: readonly Section[],
+): string[] {
+  const ids = new Set([
+    ...Object.keys(catalogue),
+    ...sections.map((s) => s.anchor),
+  ]);
+  return checkSectionDrift(ids, catalogue, sections, {
+    noEntry: (id) => `section '#${id}' has no catalogue entry`,
+    noSection: (id, anchor) =>
+      `catalogue entry '${id}' has no glossary section '#${anchor}'`,
+    summaryDiffers: (id) =>
+      `section '#${id}' first paragraph differs from the catalogue summary`,
+  });
+}
+
+describe("help catalogue shape", () => {
+  test("every summary is non-empty, <=280 chars, and anchor equals id", () => {
+    for (const [id, entry] of Object.entries(HELP_CATALOGUE)) {
+      expect(entry.summary.length).toBeGreaterThan(0);
+      expect(entry.summary.length).toBeLessThanOrEqual(280);
+      expect(entry.anchor).toBe(id);
+    }
+  });
+
+  test("unknown ids and prototype keys return nothing", () => {
+    expect(lookupHelp("no-such-id")).toBeUndefined();
+    expect(lookupHelp("constructor")).toBeUndefined();
+    expect(lookupHelp("__proto__")).toBeUndefined();
+    expect(lookupHelp("notifications")?.anchor).toBe("notifications");
+  });
+});
+
+describe("real glossary page", () => {
+  test("Shipwright sections are in sync with the catalogue", () => {
+    const sections = parseSections(readFileSync(PAGE_PATH, "utf8"), 3);
+    expect(sections.length).toBeGreaterThan(0);
+    expect(checkHelpCatalogue(HELP_CATALOGUE, sections)).toEqual([]);
+  });
+});
+
+describe("checkHelpCatalogue drift detection (fixtures)", () => {
+  const cat = { a: { summary: "Does A.", anchor: "a" } };
+  const good: Section[] = [{ anchor: "a", firstParagraph: "Does A." }];
+
+  test("in-sync fixture passes", () => {
+    expect(checkHelpCatalogue(cat, good)).toEqual([]);
+  });
+
+  test("(a) catalogue entry without a glossary section fails, naming the id", () => {
+    expect(checkHelpCatalogue(cat, [])).toEqual([
+      "catalogue entry 'a' has no glossary section '#a'",
+    ]);
+  });
+
+  test("(b) first paragraph differing from the summary fails, naming the id", () => {
+    const drifted = [{ anchor: "a", firstParagraph: "Something else." }];
+    expect(checkHelpCatalogue(cat, drifted)).toEqual([
+      "section '#a' first paragraph differs from the catalogue summary",
+    ]);
+  });
+
+  test("(c) Shipwright section without a catalogue entry fails, naming the id", () => {
+    const extra = [...good, { anchor: "ghost", firstParagraph: "x" }];
+    expect(checkHelpCatalogue(cat, extra)).toEqual([
+      "section '#ghost' has no catalogue entry",
+    ]);
+  });
+});
+
+describe("parseSections level handling", () => {
+  test("h3 parsing ignores h4 platform entries", () => {
+    const mdx = '<h3 id="x">X</h3>\n\nFirst.\n\n<h4 id="y">Y</h4>\n\nOther.\n';
+    expect(parseSections(mdx, 3)).toEqual([
+      { anchor: "x", firstParagraph: "First." },
+    ]);
+  });
+});

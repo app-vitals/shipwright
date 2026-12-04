@@ -12,11 +12,16 @@
  * root `bun test` scan.
  */
 
+import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, test } from "bun:test";
 import { SYSTEM_CRON_DOCS } from "../admin/src/coding/system-cron-docs";
 import { DEFAULT_SYSTEM_CRONS } from "../task-store/src/system-cron-service";
+import {
+  checkSectionDrift,
+  parseSections,
+  type Section,
+} from "./docs-drift-checker";
 
 const PAGE_PATH = join(
   import.meta.dirname,
@@ -28,52 +33,25 @@ const PAGE_PATH = join(
   "system-crons.mdx",
 );
 
-interface Section {
-  anchor: string;
-  firstParagraph: string;
-}
-
-/** Split the page into `<h2 id="...">` sections with their first paragraph. */
-export function parseSections(mdx: string): Section[] {
-  const body = mdx.replace(/^---\n[\s\S]*?\n---\n/, "");
-  const parts = body.split(/^<h2 id="([^"]+)">.*<\/h2>\s*$/m);
-  const sections: Section[] = [];
-  for (let i = 1; i < parts.length; i += 2) {
-    const firstParagraph = (parts[i + 1] ?? "")
-      .trim()
-      .split(/\n\s*\n/)[0]
-      .replace(/\s*\n\s*/g, " ")
-      .trim();
-    sections.push({ anchor: parts[i], firstParagraph });
-  }
-  return sections;
-}
-
 /** Returns a list of human-readable drift problems; empty when in sync. */
 export function checkSystemCronDocs(
   cronIds: readonly string[],
   catalogue: Readonly<Record<string, { summary: string; docsAnchor: string }>>,
   sections: readonly Section[],
 ): string[] {
-  const problems: string[] = [];
-  const anchors = new Map(sections.map((s) => [s.anchor, s]));
+  const normalised = Object.fromEntries(
+    Object.entries(catalogue).map(([id, d]) => [
+      id,
+      { summary: d.summary, anchor: d.docsAnchor },
+    ]),
+  );
+  const problems = checkSectionDrift(cronIds, normalised, sections, {
+    noEntry: (id) => `cron '${id}' has no catalogue entry`,
+    noSection: (id, anchor) => `cron '${id}' has no page section '#${anchor}'`,
+    summaryDiffers: (_id, anchor) =>
+      `section '#${anchor}' first paragraph differs from catalogue summary`,
+  });
   const ids = new Set(cronIds);
-
-  for (const id of cronIds) {
-    if (!Object.hasOwn(catalogue, id)) {
-      problems.push(`cron '${id}' has no catalogue entry`);
-      continue;
-    }
-    const { summary, docsAnchor } = catalogue[id];
-    const section = anchors.get(docsAnchor);
-    if (!section) {
-      problems.push(`cron '${id}' has no page section '#${docsAnchor}'`);
-    } else if (section.firstParagraph !== summary) {
-      problems.push(
-        `section '#${docsAnchor}' first paragraph differs from catalogue summary`,
-      );
-    }
-  }
   for (const id of Object.keys(catalogue)) {
     if (!ids.has(id))
       problems.push(`catalogue entry '${id}' matches no default cron`);
