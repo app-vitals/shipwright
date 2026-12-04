@@ -45,6 +45,13 @@ import { AGENT_PHASES } from "@app-vitals/agent-admin/openapi-schemas";
 import type { PushService } from "@app-vitals/agent-admin/push-service";
 import { type Context, Hono } from "hono";
 import {
+  ACCOUNT_PARAM,
+  AccountSelectionError,
+  ALL_ACCOUNTS,
+  renderAccountSelector,
+  resolveSelectedAccount,
+} from "./account-selector.ts";
+import {
   buildMergedWorkQueueRows,
   renderMergedQueueActivityPage,
   renderQueueActivityPage,
@@ -85,14 +92,6 @@ import {
   type TaskItem,
   type TaskKindFilter,
 } from "./admin-ui-work-item-pages.ts";
-import {
-  ACCOUNT_PARAM,
-  ALL_ACCOUNTS,
-  AccountSelectionError,
-  renderAccountSelector,
-  resolveSelectedAccount,
-} from "./account-selector.ts";
-import { AccountChoiceRequiredError } from "./task-store-fetchers.ts";
 import type { AgentPhaseMethodologyService } from "./agent-phase-methodology.ts";
 import type { AgentWorkQueueService } from "./agent-work-queue.ts";
 import { type CursorState, parseCursorState } from "./cursor-paging.ts";
@@ -120,6 +119,7 @@ import {
   type SessionForVisibility,
 } from "./session-scope.ts";
 import type { ShipwrightLoopJobService } from "./shipwright-loop-jobs.ts";
+import { AccountChoiceRequiredError } from "./task-store-fetchers.ts";
 import { fetchRecentVerificationChecks } from "./verification-checks.ts";
 import {
   type RoleViewScope,
@@ -1399,6 +1399,9 @@ export function createCodingAdminUIApp(
     principalLookup,
     fetchTaskStoreSessions,
     fetchDistinctTaskValues,
+    listAccounts: listAccounts
+      ? async () => (await fetchAccountChoices()) ?? []
+      : undefined,
     timezone,
     html,
   });
@@ -1457,6 +1460,7 @@ export function createCodingAdminUIApp(
           agentIds: view.agentIds,
           repos: view.repos,
           repoOnly: true,
+          accountId: view.accountId ?? null,
         })
       ) {
         return { visible: false, tasks, degraded };

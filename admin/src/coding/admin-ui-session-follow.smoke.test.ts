@@ -105,6 +105,7 @@ function buildApp(
     sessionFollowService?: FakeSessionFollowService;
     agentMemberService?: Pick<AgentMemberService, "listByEmail">;
     agentService?: Pick<AgentService, "listByIds">;
+    callerScopeResolver?: SessionFollowRoutesDeps["callerScopeResolver"];
     fetchTaskStoreSession?: (
       slug: string,
     ) => Promise<SessionForVisibility | null>;
@@ -118,6 +119,7 @@ function buildApp(
     agentMemberService:
       overrides.agentMemberService ?? makeFakeAgentMemberService({}),
     agentService: overrides.agentService ?? makeFakeAgentService({}),
+    callerScopeResolver: overrides.callerScopeResolver,
     fetchTaskStoreSession: overrides.fetchTaskStoreSession,
   };
   const app = new Hono<AdminUIEnv>();
@@ -193,6 +195,30 @@ describe("POST /admin/sessions/:slug/follow", () => {
     });
 
     const res = await req(app, "/admin/sessions/invisible-slug/follow", {
+      isAdmin: false,
+    });
+
+    expect(res.status).toBe(404);
+    expect(sessionFollowService.followCalls).toEqual([]);
+  });
+
+  it("member-follow-other-account-404: a member cannot follow another account's session sharing a repo", async () => {
+    const { app, sessionFollowService } = buildApp({
+      callerScopeResolver: async () => ({
+        kind: "scoped",
+        accountId: "acct-a",
+        agentIds: ["agent-1"],
+        role: "member",
+      }),
+      agentService: makeFakeAgentService({ "agent-1": ["some/repo"] }),
+      fetchTaskStoreSession: async () => ({
+        agentIds: [],
+        repos: ["some/repo"],
+        accountId: "acct-b",
+      }),
+    });
+
+    const res = await req(app, "/admin/sessions/shared-slug/follow", {
       isAdmin: false,
     });
 

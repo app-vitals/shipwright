@@ -763,14 +763,21 @@ export class SessionAlertSweeper {
       const callerScope = await this.deps.callerScopeResolver(key, isAdmin);
       const accountId = accountIdFromCallerScope(callerScope);
       const agentIds = agentIdScopeFromCallerScope(callerScope);
+      // A member sees sessions by repo only, within their account (same rule
+      // as the Sessions list); other account users are account-wide.
+      const isMember =
+        callerScope.kind === "scoped" && callerScope.role === "member";
       const agents =
-        accountId !== null || agentIds === "all" || agentIds.length === 0
+        (accountId !== null && !isMember) ||
+        agentIds === "all" ||
+        agentIds.length === 0
           ? []
           : await this.deps.agentService.listByIds(agentIds);
       const scope: VisibilityScope = {
         agentIds,
         repos: agents.flatMap((agent) => agent.repos ?? []),
         accountId,
+        ...(isMember ? { repoOnly: true } : {}),
       };
       cache.set(key, scope);
       return scope;

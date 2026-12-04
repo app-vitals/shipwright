@@ -12,6 +12,7 @@
 
 import { describe, expect, it } from "bun:test";
 import type { AdminUIEnv } from "@app-vitals/agent-admin/admin-ui";
+import type { CallerScopeResolver } from "@app-vitals/agent-admin/caller-scope";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import { agentMemberRow } from "../platform-row-mocks.fixtures.ts";
@@ -1231,5 +1232,98 @@ describe("GET /admin/sessions — per-user timezone", () => {
     const html = await res.text();
     // 2026-01-01T00:00Z is 4:00 PM on Dec 31 in Los Angeles.
     expect(html).toContain("12/31/2025, 4:00:00 PM");
+  });
+});
+
+// ─── account-consistency-2.4: account scoping with a shared repo string ─────
+
+describe("GET /admin/sessions — account scoping (account-consistency-2.4)", () => {
+  const ACCOUNTS = [
+    { id: "acct-a", name: "Acct A" },
+    { id: "acct-b", name: "Acct B" },
+  ];
+  const SESSIONS = [
+    makeSession({
+      slug: "s-a",
+      title: "Session in A",
+      repos: ["org/shared"],
+      accountId: "acct-a",
+    }),
+    makeSession({
+      slug: "s-b",
+      title: "Session in B",
+      repos: ["org/shared"],
+      accountId: "acct-b",
+    }),
+  ];
+  const memberResolver: CallerScopeResolver = async () => ({
+    kind: "scoped",
+    accountId: "acct-a",
+    agentIds: ["agent-a"],
+    role: "member",
+  });
+
+  function build() {
+    const seen: Array<{ accountId?: string; params: URLSearchParams }> = [];
+    const app = buildApp({
+      callerScopeResolver: memberResolver,
+      agentService: makeAgentService([
+        { id: "agent-a", repos: ["org/shared"] },
+      ]),
+      listAccounts: async () => ACCOUNTS,
+      fetchTaskStoreSessions: async (params, accountId) => {
+        seen.push({ accountId, params });
+        // A store that ignores account (worst case) must still not leak.
+        return { sessions: SESSIONS, total: SESSIONS.length, limit: 50 };
+      },
+    });
+    return { app, seen };
+  }
+
+  it("a member never sees another account's session sharing a repo, and never fetches unscoped", async () => {
+    const { app, seen } = build();
+    const res = await app.request("/admin/sessions", {
+      headers: { "x-test-is-admin": "false" },
+    });
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain("Session in A");
+    expect(html).not.toContain("Session in B");
+    expect(seen.length).toBeGreaterThan(0);
+    for (const call of seen) {
+      expect(call.accountId).toBe("acct-a");
+      expect(call.params.get("repos")).toBe("org/shared");
+    }
+    expect(html).not.toContain('data-testid="account-selector"');
+  });
+
+  it("a member asking for another account gets 403", async () => {
+    const { app } = build();
+    const res = await app.request("/admin/sessions?account=acct-b", {
+      headers: { "x-test-is-admin": "false" },
+    });
+    expect(res.status).toBe(403);
+  });
+
+  it("an admin filters by account via the selector, carried through links and forms", async () => {
+    const { app, seen } = build();
+    const res = await app.request("/admin/sessions?account=acct-b&q=x");
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain('data-testid="account-selector"');
+    expect(html).toContain('<option value="acct-b" selected>Acct B</option>');
+    expect(html).toContain('name="account" value="acct-b"');
+    expect(html).toContain("account=acct-b");
+    expect(seen.every((s) => s.accountId === "acct-b")).toBe(true);
+  });
+
+  it("an admin with no selection fetches every account; unknown account is 400", async () => {
+    const { app, seen } = build();
+    const res = await app.request("/admin/sessions");
+    expect(res.status).toBe(200);
+    expect(seen.every((s) => s.accountId === undefined)).toBe(true);
+    expect((await app.request("/admin/sessions?account=nope")).status).toBe(
+      400,
+    );
   });
 });
