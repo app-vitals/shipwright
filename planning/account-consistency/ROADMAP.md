@@ -63,11 +63,8 @@ Admin UI:
 - The per-agent queue page answers 404 for a missing agent and 403 for an
   inaccessible one, which leaks existence.
 
-Preparation for phases 2 and 3:
-- Inventory every admin-token caller (scripts, plugin scripts, the metrics service
-  token, seeds) and make each pass an explicit account. This must land before phase 3
-  turns the fallback into an error, and the inventory result feeds phase 3.
-- Platform, additive: expose the caller's account id and role on the user record;
+Preparation for phases 2 and 3 (platform, additive):
+- Platform: expose the caller's account id and role on the user record;
   add an `accountId` filter to the cron-run and chat-token stats endpoints and to the
   agent list.
 
@@ -97,7 +94,9 @@ Pre-flight (needs prod access; a human step):
 - List agents whose account is still null.
 - List the deployment-wide (null-account) template, Slack config token and GitHub
   Enterprise app rows.
-- Take the admin-token caller inventory from phase 1.
+- Inventory every admin-token caller (scripts, local bootstrap, provisioning client,
+  the metrics service token, seeds) and move each to an explicit account. This is
+  discovered during phase 3 planning, not queued as an investigation task.
 
 Work:
 - Admin-token writes with no resolvable account fail with 422 (PR claim and census,
