@@ -270,6 +270,51 @@ describe("account-scoped visibility (SSP-6.8)", () => {
     ).toBe(true);
   });
 
+  it("a repo-only member never sees another account's session sharing a repo", () => {
+    const scope = makeScope({
+      agentIds: ["a1"],
+      repos: ["org/shared"],
+      accountId: "acct-a",
+      repoOnly: true,
+    });
+    expect(
+      isSessionVisible(
+        makeSession({ repos: ["org/shared"], accountId: "acct-b" }),
+        scope,
+      ),
+    ).toBe(false);
+    expect(
+      isSessionVisible(makeSession({ repos: ["org/shared"] }), scope),
+    ).toBe(false);
+    expect(
+      isSessionVisible(
+        makeSession({ repos: ["org/shared"], accountId: "acct-a" }),
+        scope,
+      ),
+    ).toBe(true);
+  });
+
+  it("a repo-only member still needs every repo in scope, within their account", () => {
+    const scope = makeScope({
+      agentIds: ["a1"],
+      repos: ["org/shared"],
+      accountId: "acct-a",
+      repoOnly: true,
+    });
+    expect(
+      isSessionVisible(
+        makeSession({
+          repos: ["org/shared", "org/other"],
+          accountId: "acct-a",
+        }),
+        scope,
+      ),
+    ).toBe(false);
+    expect(
+      isSessionVisible(makeSession({ repos: [], accountId: "acct-a" }), scope),
+    ).toBe(false);
+  });
+
   it("a null accountId keeps the membership rule (no account)", () => {
     const scope = makeScope({ agentIds: ["a1"], accountId: null });
     expect(

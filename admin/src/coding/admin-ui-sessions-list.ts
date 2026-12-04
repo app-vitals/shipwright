@@ -32,6 +32,15 @@ import {
 } from "@app-vitals/agent-admin/caller-scope";
 import type { Hono, MiddlewareHandler } from "hono";
 import {
+  ACCOUNT_PARAM,
+  AccountSelectionError,
+  ALL_ACCOUNTS,
+  renderAccountSelector,
+  resolveSelectedAccount,
+  type SelectableAccount,
+  withAccountParam,
+} from "./account-selector.ts";
+import {
   renderRepoOrgFilterFields,
   resolveAgentNameFilterAndPaginate,
 } from "./admin-ui-work-item-pages.ts";
@@ -59,6 +68,7 @@ import {
   isSessionVisible,
   type VisibilityScope,
 } from "./session-scope.ts";
+import type { RoleViewScope } from "./view-scope.ts";
 
 const SESSIONS_LIST_PATH = "/admin/sessions";
 
@@ -150,6 +160,8 @@ export interface SessionsListDeps {
     repos: string[];
     orgs: string[];
   }>;
+  /** account-consistency-2.4: the accounts an admin can pick from. */
+  listAccounts?: () => Promise<SelectableAccount[]>;
   /**
    * IANA timezone name for date/time display. Defaults to
    * "America/Los_Angeles" when absent (mirrors every other admin page).
@@ -217,8 +229,14 @@ export async function resolveVisibilityScope(
   // Fails closed: a failed repo lookup is an empty repo set (no sessions).
   const agents = await agentService.listByIds(agentIdScope).catch(() => []);
   const repos = [...new Set(agents.flatMap((a) => a.repos ?? []))];
-  // ACM-7.8: a member sees sessions by repo only.
-  return { agentIds: agentIdScope, repos, repoOnly: true };
+  // ACM-7.8: a member sees sessions by repo only, within their own account —
+  // another account can reuse the same repo string.
+  return {
+    agentIds: agentIdScope,
+    repos,
+    repoOnly: true,
+    ...(accountId !== null ? { accountId } : {}),
+  };
 }
 
 // ─── Rendering ────────────────────────────────────────────────────────────────
@@ -381,6 +399,9 @@ function renderSessionsListPage(
   userId: string | null = null,
   /** ACM-3.3: ownerId -> email from the page's one batch lookup. */
   ownerEmails: Record<string, string> = {},
+  /** account-consistency-2.4: admin account selector + current selection. */
+  accountSelectorHtml = "",
+  selectedAccountId: string | null = null,
 ): string {
   const degradedHtml = degraded
     ? `<div class="alert alert-warning">Task store unavailable — data shown may be stale or empty.</div>`
@@ -409,7 +430,7 @@ function renderSessionsListPage(
     const archived = overrides.archived ?? filters.archived;
     if (archived) params.set("archived", "true");
     applyCursorState(params, overrides.cursorState ?? null);
-    const qs = params.toString();
+    const qs = withAccountParam(params, selectedAccountId).toString();
     return `${SESSIONS_LIST_PATH}${qs ? `?${qs}` : ""}`;
   };
 
@@ -456,6 +477,7 @@ function renderSessionsListPage(
     </div>
     <input type="hidden" name="owner" value="${escapeHtml(filters.ownerView.mode === "all" ? "all" : filters.ownerView.owner)}" />
     ${filters.archived ? '<input type="hidden" name="archived" value="true" />' : ""}
+    ${selectedAccountId ? `<input type="hidden" name="${ACCOUNT_PARAM}" value="${escapeHtml(selectedAccountId)}" />` : ""}
     <button type="submit" class="btn btn-primary" style="font-size:12px">Filter</button>
     ${archivedToggle}
     ${suggestions?.agents?.length ? `<datalist id="agents-list">${suggestions.agents.map((a) => `<option value="${escapeHtml(a)}">`).join("")}</datalist>` : ""}
@@ -521,6 +543,7 @@ function renderSessionsListPage(
       <h1 class="page-title">Sessions</h1>
     </div>
     ${degradedHtml}
+    ${accountSelectorHtml}
     ${ownerSwitch}
     ${filterForm}
     ${sectionsHtml}
@@ -605,9 +628,47 @@ export function registerSessionsListRoutes(
       deps.agentService,
     );
 
-    // SSP-6.8: an account user's sessions are filtered server-side.
-    const accountId =
+    // SSP-6.8: an account-bound caller's sessions are filtered server-side by
+    // account. Only an owner (no repoOnly) is account-wide: a member is also
+    // narrowed by repo, client-side and via `?repos=`.
+    const isAccountUser =
+      typeof scope.accountId === "string" && !scope.repoOnly;
+    const pinnedAccountId =
       typeof scope.accountId === "string" ? scope.accountId : undefined;
+
+    // account-consistency-2.4: admins may narrow the list to one account;
+    // owners/members are pinned, and a mismatched `?account=` is a 403.
+    let selectedAccountId: string | null = null;
+    let accountChoices: SelectableAccount[] = [];
+    const viewScope: RoleViewScope = isAdmin
+      ? { kind: "all" }
+      : pinnedAccountId
+        ? { kind: "account", accountId: pinnedAccountId, agentIds: [] }
+        : { kind: "none" };
+    if (isAdmin && deps.listAccounts) {
+      try {
+        accountChoices = await deps.listAccounts();
+      } catch {
+        const requested = c.req.query(ACCOUNT_PARAM);
+        if (requested && requested !== ALL_ACCOUNTS)
+          return new Response("Account lookup unavailable", { status: 503 });
+      }
+    }
+    try {
+      const selection = resolveSelectedAccount(
+        viewScope,
+        new URL(c.req.url).searchParams,
+        accountChoices,
+      );
+      if (isAdmin) selectedAccountId = selection.accountId;
+    } catch (err) {
+      if (err instanceof AccountSelectionError)
+        return new Response(err.message, { status: err.status });
+      throw err;
+    }
+    const accountId = isAdmin
+      ? (selectedAccountId ?? undefined)
+      : pinnedAccountId;
 
     // PLU-5.1: Mine / All. With no `?owner=`, default to Mine only when the
     // signed-in user actually owns a session (one cheap limit=1 probe,
@@ -618,7 +679,7 @@ export function registerSessionsListRoutes(
       userId &&
       deps.fetchTaskStoreSessions &&
       !(
-        accountId === undefined &&
+        !isAccountUser &&
         scope.agentIds !== "all" &&
         scope.agentIds.length === 0
       )
@@ -651,7 +712,7 @@ export function registerSessionsListRoutes(
     // without ever calling the task store, rendering an empty page rather
     // than an error (AC2).
     if (
-      accountId === undefined &&
+      !isAccountUser &&
       scope.agentIds !== "all" &&
       scope.agentIds.length === 0
     ) {
@@ -741,7 +802,7 @@ export function registerSessionsListRoutes(
     // An account user's page is already exactly their account's rows
     // (server-side), so the pagination summary stays accurate for them; the
     // isSessionVisible pass below is defense in depth.
-    const scoped = scope.agentIds !== "all" && accountId === undefined;
+    const scoped = scope.agentIds !== "all" && !isAccountUser;
     if (scope.agentIds !== "all") {
       sessions = sessions.filter((s) =>
         isSessionVisible(
@@ -798,7 +859,7 @@ export function registerSessionsListRoutes(
             orgs: scope.repoOnly ? [] : distinctValues.orgs,
             repos: scope.repoOnly ? scope.repos : distinctValues.repos,
             // An account user or member is only offered their own agents' names.
-            agents: (accountId !== undefined || scope.repoOnly
+            agents: (isAccountUser || scope.repoOnly
               ? await deps.agentService
                   .listByIds(scope.agentIds === "all" ? [] : scope.agentIds)
                   .catch(() => [])
@@ -830,6 +891,14 @@ export function registerSessionsListRoutes(
         isAdmin,
         userId,
         ownerEmails,
+        renderAccountSelector({
+          viewScope,
+          accounts: accountChoices,
+          selectedAccountId,
+          action: SESSIONS_LIST_PATH,
+          params: new URL(c.req.url).searchParams,
+        }),
+        selectedAccountId,
       ),
     );
   });
