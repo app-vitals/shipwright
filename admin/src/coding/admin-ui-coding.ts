@@ -541,13 +541,21 @@ export function createCodingAdminUIApp(
   // rendering an empty merged view with no agent to switch to.
 
   app.get("/admin/queue-activity", requireAuth, async (c) => {
-    const agents = await resolveAccessibleAgents(
+    const accessibleAgents = await resolveAccessibleAgents(
       c.var.userEmail,
       c.var.isAdmin,
     );
-    if (agents.length === 0) {
+    if (accessibleAgents.length === 0) {
       return c.redirect("/admin/agents", 302);
     }
+    // account-consistency-2.5: admins may narrow to one account's agents.
+    const scopeView = await resolveTaskReadView(c.var.isAdmin, c.var.userEmail);
+    const accountScope = await resolveAccountScope(c, scopeView);
+    if (accountScope instanceof Response) return accountScope;
+    const { selectedAccountId, accountChoices } = accountScope;
+    const agents = selectedAccountId
+      ? accessibleAgents.filter((a) => a.accountId === selectedAccountId)
+      : accessibleAgents;
 
     const agentIds = agents.map((a) => a.id);
 
@@ -613,6 +621,14 @@ export function createCodingAdminUIApp(
         outcomes,
         userName: c.var.userEmail,
         timezone: tzOf(c),
+        selectedAccountId,
+        accountSelectorHtml: renderAccountSelector({
+          viewScope: scopeView,
+          accounts: accountChoices,
+          selectedAccountId,
+          action: "/admin/queue-activity",
+          params: new URL(c.req.url).searchParams,
+        }),
       }),
     );
   });
@@ -625,6 +641,14 @@ export function createCodingAdminUIApp(
     }
     if (!(await assertAgentAccess(agentId, c.var.userEmail, c.var.isAdmin))) {
       return new Response("Forbidden", { status: 403 });
+    }
+    // account-consistency-2.5: the per-agent page honours the same scope.
+    const scopeView = await resolveTaskReadView(c.var.isAdmin, c.var.userEmail);
+    const accountScope = await resolveAccountScope(c, scopeView);
+    if (accountScope instanceof Response) return accountScope;
+    const { selectedAccountId, accountChoices } = accountScope;
+    if (selectedAccountId && agent.accountId !== selectedAccountId) {
+      return new Response("Agent not found in this account", { status: 404 });
     }
 
     const cronId = c.req.query("cronId") || undefined;
@@ -649,7 +673,18 @@ export function createCodingAdminUIApp(
     return html(
       renderQueueActivityPage({
         agent: { id: agent.id, name: agent.name },
-        agents: accessibleAgents.map((a) => ({ id: a.id, name: a.name })),
+        agents: (selectedAccountId
+          ? accessibleAgents.filter((a) => a.accountId === selectedAccountId)
+          : accessibleAgents
+        ).map((a) => ({ id: a.id, name: a.name })),
+        selectedAccountId,
+        accountSelectorHtml: renderAccountSelector({
+          viewScope: scopeView,
+          accounts: accountChoices,
+          selectedAccountId,
+          action: `/admin/agents/${agentId}/queue-activity`,
+          params: new URL(c.req.url).searchParams,
+        }),
         snapshot: snapshot
           ? {
               computedAt: snapshot.computedAt,
@@ -811,15 +846,19 @@ export function createCodingAdminUIApp(
     return (await fetchAccountChoices()) ?? [];
   }
 
-  // ─── Tasks page ───────────────────────────────────────────────────────────
-
-  app.get("/admin/tasks", requireAuth, async (c) => {
-    const scopeView = await resolveTaskReadView(c.var.isAdmin, c.var.userEmail);
-    if (scopeView.kind === "none")
-      return new Response("Forbidden", { status: 403 });
-    // account-consistency-2.1: admins may narrow the page to one account;
-    // owners/members are pinned, and a mismatched `?account=` is a 403.
-    let selectedAccountId: string | null = null;
+  /**
+   * account-consistency-2.1/2.5: resolve `?account=` for an account-scoped
+   * page. Admins narrow to one account (null = every account); owners and
+   * members are pinned, so a mismatched value is a 403 and never narrows.
+   * Returns the error Response to send when the selection is invalid.
+   */
+  async function resolveAccountScope(
+    c: { req: { query(name: string): string | undefined; url: string } },
+    scopeView: TaskReadViewScope,
+  ): Promise<
+    | Response
+    | { selectedAccountId: string | null; accountChoices: QuickAddAccount[] }
+  > {
     const fetchedAccounts =
       scopeView.kind === "all" ? await fetchAccountChoices() : [];
     const requestedAccount = c.req.query(ACCOUNT_PARAM);
@@ -838,12 +877,29 @@ export function createCodingAdminUIApp(
         new URL(c.req.url).searchParams,
         accountChoices,
       );
-      if (scopeView.kind === "all") selectedAccountId = selection.accountId;
+      return {
+        selectedAccountId:
+          scopeView.kind === "all" ? selection.accountId : null,
+        accountChoices,
+      };
     } catch (err) {
       if (err instanceof AccountSelectionError)
         return new Response(err.message, { status: err.status });
       throw err;
     }
+  }
+
+  // ─── Tasks page ───────────────────────────────────────────────────────────
+
+  app.get("/admin/tasks", requireAuth, async (c) => {
+    const scopeView = await resolveTaskReadView(c.var.isAdmin, c.var.userEmail);
+    if (scopeView.kind === "none")
+      return new Response("Forbidden", { status: 403 });
+    // account-consistency-2.1: admins may narrow the page to one account;
+    // owners/members are pinned, and a mismatched `?account=` is a 403.
+    const accountScope = await resolveAccountScope(c, scopeView);
+    if (accountScope instanceof Response) return accountScope;
+    const { selectedAccountId, accountChoices } = accountScope;
     const ts = selectedAccountId
       ? scopedTaskStore(selectedAccountId)
       : storeForView(scopeView);
