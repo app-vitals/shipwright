@@ -86,6 +86,8 @@ import {
   type TaskKindFilter,
 } from "./admin-ui-work-item-pages.ts";
 import {
+  ACCOUNT_PARAM,
+  ALL_ACCOUNTS,
   AccountSelectionError,
   renderAccountSelector,
   resolveSelectedAccount,
@@ -791,14 +793,22 @@ export function createCodingAdminUIApp(
 
   const NOT_FOUND = () => new Response("Not Found", { status: 404 });
 
-  /** multi-account-3.2: the quick-add Account choices; [] on any failure. */
-  async function quickAddAccountChoices(): Promise<QuickAddAccount[]> {
+  /**
+   * The account choices, or null when the lookup failed (as opposed to an
+   * empty list), so callers validating `?account=` can tell the two apart.
+   */
+  async function fetchAccountChoices(): Promise<QuickAddAccount[] | null> {
     if (!listAccounts) return [];
     try {
       return (await listAccounts()).map((a) => ({ id: a.id, name: a.name }));
     } catch {
-      return [];
+      return null;
     }
+  }
+
+  /** multi-account-3.2: the quick-add Account choices; [] on any failure. */
+  async function quickAddAccountChoices(): Promise<QuickAddAccount[]> {
+    return (await fetchAccountChoices()) ?? [];
   }
 
   // ─── Tasks page ───────────────────────────────────────────────────────────
@@ -810,8 +820,18 @@ export function createCodingAdminUIApp(
     // account-consistency-2.1: admins may narrow the page to one account;
     // owners/members are pinned, and a mismatched `?account=` is a 403.
     let selectedAccountId: string | null = null;
-    const accountChoices: QuickAddAccount[] =
-      scopeView.kind === "all" ? await quickAddAccountChoices() : [];
+    const fetchedAccounts =
+      scopeView.kind === "all" ? await fetchAccountChoices() : [];
+    const requestedAccount = c.req.query(ACCOUNT_PARAM);
+    // A failed account lookup must not turn a valid `?account=<id>` into a
+    // misleading 400 "Unknown account" — report the outage instead.
+    if (
+      fetchedAccounts === null &&
+      requestedAccount &&
+      requestedAccount !== ALL_ACCOUNTS
+    )
+      return new Response("Account lookup unavailable", { status: 503 });
+    const accountChoices: QuickAddAccount[] = fetchedAccounts ?? [];
     try {
       const selection = resolveSelectedAccount(
         scopeView,
@@ -1057,11 +1077,9 @@ export function createCodingAdminUIApp(
         : undefined;
     // multi-account-3.2: admins choose the quick-add account when there are
     // several (account users always create in their own account).
-    const quickAddAccounts =
-      scopeView.kind === "all" ? await quickAddAccountChoices() : [];
     const pageSuggestions =
-      quickAddAccounts.length > 1
-        ? { ...suggestions, accounts: quickAddAccounts }
+      accountChoices.length > 1
+        ? { ...suggestions, accounts: accountChoices }
         : suggestions;
 
     return html(

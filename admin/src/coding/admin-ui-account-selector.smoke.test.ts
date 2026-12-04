@@ -92,6 +92,38 @@ describe("admin UI account selector (account-consistency-2.1)", () => {
     expect((await get("/admin/tasks?account=nope")).status).toBe(400);
   });
 
+  describe("when the account lookup fails", () => {
+    function buildFailing() {
+      let calls = 0;
+      const app = createCodingTestApp(
+        makeCodingMockDeps({
+          listAccounts: async () => {
+            calls++;
+            throw new Error("accounts service down");
+          },
+          fetchTaskStoreTasks: async () => ({ tasks: [], total: 0, limit: 50 }),
+        }),
+      );
+      const get = (path: string) =>
+        app.request(path, { headers: { Cookie: `admin_session=${cookie}` } });
+      return { get, calls: () => calls };
+    }
+
+    it("returns 503 (not 400) for an explicit ?account=<id>", async () => {
+      const { get } = buildFailing();
+      const res = await get("/admin/tasks?account=acme-b");
+      expect(res.status).toBe(503);
+    });
+
+    it("still renders the all-accounts page without ?account=", async () => {
+      const { get, calls } = buildFailing();
+      expect((await get("/admin/tasks")).status).toBe(200);
+      expect((await get("/admin/tasks?account=all")).status).toBe(200);
+      // One lookup per request — the quick-add choices reuse it.
+      expect(calls()).toBe(2);
+    });
+  });
+
   it("keeps the selected account on the table view's links and filter form", async () => {
     const { get } = build();
     const html = await (
