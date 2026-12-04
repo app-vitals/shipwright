@@ -36,17 +36,17 @@ Stage-3 promotion remains `done` (`test-t-083-shipwright`).
 
 | Layer | Existing tests | Inventory items | Coverage gap |
 |---|---|---|---|
-| Unit | 219 `.unit.test.ts` | Dominant category-1 surface (decision/classification logic, mutable-box refs, parsing/validation, coverage-gate tooling, readiness model and detectors, suppressions) | None |
-| Integration | 99 `.integration.test.ts` | Every category-2/5 service-boundary and external-integration item, including the cron-run, patrol-finding, readiness-snapshot and readiness-summary services | None (`coverage-snapshot-service` integration suite now present) |
-| Smoke | 76 `.smoke.test.ts` | Every category-3 HTTP route across metrics, task-store, mcp-server and the admin coding extension, plus the image-contract smoke | None |
-| E2E | 30 `site/tests/*.spec.ts` + 10 `{admin,metrics,preview}/e2e/*.e2e.ts` (incl. 4 opt-in real-stack specs in `admin/e2e/real/`) | 4 of 5 identified journeys are browser-driven or partially so (journey #5, HITL bootstrap, is integration-composed, not E2E) | None |
-| Content | 93 `.content.test.ts` | `plugins/shipwright/{commands,agents,skills,references,test}/*` plus root-level content tests | None |
+| Unit | 242 `.unit.test.ts` | Dominant category-1 surface (decision/classification logic, mutable-box refs, parsing/validation, coverage-gate tooling, readiness model and detectors, suppressions) | None |
+| Integration | 105 `.integration.test.ts` | Every category-2/5 service-boundary and external-integration item, including the cron-run, patrol-finding, readiness-snapshot and readiness-summary services | None (`coverage-snapshot-service` integration suite now present) |
+| Smoke | 86 `.smoke.test.ts` | Every category-3 HTTP route across metrics, task-store, mcp-server and the admin coding extension, plus the image-contract smoke | None |
+| E2E | 30 `site/tests/*.spec.ts` + 12 `{admin,metrics,preview}/e2e/*.e2e.ts` (incl. 4 opt-in real-stack specs in `admin/e2e/real/`) | 4 of 5 identified journeys are browser-driven or partially so (journey #5, HITL bootstrap, is integration-composed, not E2E) | None |
+| Content | 99 `.content.test.ts` | `plugins/shipwright/{commands,agents,skills,references,test}/*` plus root-level content tests | None |
 | Shell (unofficial 6th layer) | 4 `test-*.sh` bash suites (`test-chart-release.sh`, `test-library-pin.sh`, `test-check-chart-drift.sh`, `test-helm-repos.sh`) + `whisper/test_ci_run.py` | `.github/workflows/lib/*.sh`, `.github/actions/helm-repos/helm-repos.sh`, Whisper CI-run picker | None (`scripts/bump-chart.sh` now has `bump-chart.unit.test.ts`) |
 | Compile-time-only (unformalized) | 1 `*.check.ts` (`task-store/src/blocked-by-type-parity.check.ts`) | Admin/task-store `BlockedByEntry` parity | None — wired into CI's `typecheck` step; only a taxonomy question open (see Open risks) |
 
-**Total (recount via `git ls-files`): 488 `bun test`-scanned files** (219 unit + 99 integration + 76 smoke + 93 content + 1 `*.behavior.test.ts`), plus 6 opt-in `preview/canary/*.canary.test.ts` suites outside the default scan, **+ 30 site E2E + 10 admin/metrics/preview E2E = 535 test files** (including one hidden-directory content test).
+**Total (recount via `git ls-files`): 534 `bun test`-scanned files** (242 unit + 105 integration + 86 smoke + 99 content + 1 `*.behavior.test.ts` + 1 unsuffixed `error-patrol/cluster.test.ts`), plus 6 opt-in `preview/canary/*.canary.test.ts` suites outside the default scan, **+ 30 site E2E + 12 admin/metrics/preview E2E + 1 hidden-directory content test = 583 test files**.
 
-**`## Features` section in `test-inventory.md`: 28 features, 100% covered (28/28).** Coverage tracking (CVT) closed: `task-store/src/coverage-snapshot-service.integration.test.ts` now exists.
+**`## Features` section in `test-inventory.md`: 28 features, 100% covered (28/28).**
 
 ### Local-runnable status
 
@@ -64,13 +64,13 @@ staging/production GitHub Environments, no deploy→canary→promote pipeline. S
 
 ### Speed status (Tier 1 aggregate vs. budget; Tier 2 not triggered)
 
-**Tier 1 — aggregate (CI, [run 46584481343](https://github.com/app-vitals/shipwright/actions/runs/46584481343) @ `a98304c0a`):**
+**Tier 1 — aggregate (CI, [run 47285004972](https://github.com/app-vitals/shipwright/actions/runs/47285004972) @ `7137670fa`):**
 
 | Aggregate wall-clock | Budget | Ratio |
 |---|---|---|
-| about 2m49s (`lint / typecheck / test`) | <15 min (Full PR pipeline) | ~19% of budget |
+| about 2m54s (`lint / typecheck / test`) | <15 min (Full PR pipeline) | ~19% of budget |
 
-Fully green run. `bun test` step 43.97s; 9,873 tests across 489 files (9,866 pass, 7 skip, 0 fail).
+Fully green run. `bun test` run 39.78s; 10,579 tests across 534 files (10,572 pass, 7 skip, 0 fail).
 
 **Tier 2 triggered:** no — ~19% of budget, far below the >7.5 min sustained-twice escalation trigger. No per-layer p95 table is populated (no fabricated numbers).
 
@@ -115,7 +115,7 @@ Fully green run. `bun test` step 43.97s; 9,873 tests across 489 files (9,866 pas
   `error-patrol`, `environments-scan`, `entropy-baseline`, `check-patrol-docs`, and the
   `repo-cron-run` / `patrol-finding` / `readiness-snapshot` / `readiness-summary` services and routes, `view-scope`, `owner-display`,
   `ab-verdict`, `open-docs-pr`, `pr-cron-labels`, `check-private-terms`, `task-data-move` (+ `move-task-data` CLI) and the new task-store helpers (`owner-types`, `session-slug`, `task-close-out`,
-  `document-derived`, `cron-session`, `local-image-resolve`, `readiness-unknown`, `session-owner`, `merge-patch`, `gh-auth-guard`, `error-patrol/cluster`) each have paired tests at their prescribed layer.
+  `document-derived`, `cron-session`, `local-image-resolve`, `readiness-unknown`, `session-owner`, `merge-patch`, `gh-auth-guard`, `error-patrol/cluster`), `account-selector`, the `fields-projection` helper behind `GET /tasks` / `GET /prs` `?fields=`, the metrics `task-store-reads` provider keys and page-load budget, `platform-bump-defer`, `run-with-env-file` and the plugin `admin-route-contract` guard each have paired tests at their prescribed layer.
 - **Infra gap: none that blocks.** Runner config (`bunfig.toml`), CI (`.github/`),
   `scripts/check-coverage.ts` and `Taskfile.yml` match `test-system.md`'s documented shape.
   `speed-baseline.md` is current and three deferred, optional items remain
@@ -131,7 +131,7 @@ Fully green run. `bun test` step 43.97s; 9,873 tests across 489 files (9,866 pas
 
 | Aggregate wall-clock | Budget | Ratio / time-to-close |
 |---|---|---|
-| about 2m49s | <15 min (Full PR pipeline) | ~19% of budget — no time-to-close concern |
+| about 2m54s | <15 min (Full PR pipeline) | ~19% of budget — no time-to-close concern |
 
 **Tier 2 — per-layer ratio (conditional on Tier 2 having triggered):**
 

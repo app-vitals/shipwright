@@ -11,32 +11,32 @@
 
 | Bucket | Test count | Infra count | Effort |
 |---|---|---|---|
-| Reuse as-is | 535 (of 535 test files) | 8 | — |
+| Reuse as-is | 583 (of 583 test files) | 8 | — |
 | Promote / deepen | 0 | 0 | — |
 | Rebuild | 0 | 0 | — |
 | Delete (redundant) | 0 | 0 | — |
 | Net-new | 0 | 3 (all deferred / optional) | small each |
 
 **Test files discovered (ground truth from `git ls-files`, cross-checked against the live CI run's
-own scan report):** 219 unit + 99 integration + 76 smoke + 93 content + 1
-`*.behavior.test.ts` = **488 `bun test`-scanned files**, plus 6 `*.canary.test.ts` (preview suite,
-excluded from the default walk), 30 `site/tests/*.spec.ts` and 10 Playwright `*.e2e.ts`
-(6 fake-data specs in `admin/e2e/` and `metrics/e2e/`, plus 4 real-stack specs in `admin/e2e/real/`;
-and one hidden-directory content test run via `find-hidden-dir-tests.ts`) = **535 test files**,
+own scan report):** 242 unit + 105 integration + 86 smoke + 99 content + 1
+`*.behavior.test.ts` + 1 unsuffixed (`error-patrol/cluster.test.ts`) = **534 `bun test`-scanned
+files**, plus 6 `*.canary.test.ts` (preview suite, excluded from the default walk), 30
+`site/tests/*.spec.ts` and 12 Playwright `*.e2e.ts` (5 fake-data specs in `admin/e2e/` and
+`metrics/e2e/`, 4 real-stack specs in `admin/e2e/real/`, 3 preview specs in `preview/e2e/`; and
+one hidden-directory content test run via `find-hidden-dir-tests.ts`) = **583 test files**,
 plus 4 bash assertion suites (`.github/workflows/test-*.sh`) and 1 Python suite
 (`whisper/test_ci_run.py`) outside the Bun runner.
 
 **Headline finding:** the suite is healthy and correctly layered. Rebuild, Delete and Promote are
-empty. Both items carried by the previous audit are resolved: `admin-ui-session-detail.smoke.test.ts`
-no longer overrides `globalThis.fetch`, and the `bump-chart.sh` and `cutover-validate.ts` gaps now
-have tests (`scripts/bump-chart.unit.test.ts`, `agent/scripts/cutover-validate.integration.test.ts`).
-The previously open Net-new item, a real-Postgres integration suite for
-`task-store/src/coverage-snapshot-service.ts`, now exists
-(`coverage-snapshot-service.integration.test.ts`) and is Reuse. New since the last audit and all
-Reuse: `pr-cron-labels.unit`, `check-private-terms.{unit,integration}`, `task-data-move.{unit,integration}` (plus its CLI `move-task-data.ts`, exercised through the planner/applier suites). Earlier additions, also Reuse: `cron-session.unit`, `merge-patch.unit`, `gh-auth-guard.unit`, `error-patrol/cluster.test`,
-`tasks.session-owner.integration`, `session-alert-sweeper.integration` and the opt-in
-`admin/e2e/real/*.e2e.ts` journeys. The `agent-owned-tasks` unit and integration files were
-deleted together with the code they covered (session is now the only owner).
+empty, and the only Net-new items are the three deferred, optional infrastructure items below.
+Layer checks on the newest tests held: `task-store/src/lib/fields-projection.unit.test.ts`,
+`tasks.fields.*` and `prs.fields.*` split cleanly into projection rules (unit), a real-Postgres
+keyset walk (integration) and the `?fields=` wire contract (smoke); the metrics page-load work
+splits into pure cache-key derivation (`task-store-reads.unit`), a call-counting provider test
+(`task-store-provider.page-load.integration`), a subprocess boot check
+(`server-cache-ttl.smoke`) and the Playwright budget spec (`page-load-budget.e2e`);
+`admin/src/coding/account-selector.unit.test.ts` owns account resolution while the
+`admin-ui-*account*.smoke.test.ts` files own the page wiring.
 
 ## Isolation contract audit
 
@@ -90,18 +90,18 @@ in full where unchanged.
 
 | Cluster | Test files | Layer(s) | Functional unit | Notes |
 |---|---|---|---|---|
-| `metrics/` | 40 | unit / integration / smoke / e2e | Formatters, provider selection, HTTP clients, `/metrics/*` routes (incl. coverage and system-crons endpoints), coalescing cache, auth gate, dashboard pages | `lib/session-middleware.ts` is covered indirectly through `api.auth-gate.integration.test.ts` (JWT cookie paths). |
-| `agent/` | 31 (src + scripts + `contract/`) | unit / integration / smoke | Work selection, `check-*` candidate providers, loop orchestrator, reconcilers, PR census/backfill, claim heartbeat, import-boundary and boot-order guards, CLI scripts, base-image contract smoke | `agent/src/coding/extension.ts` is exercised through `index.boot-order.unit.test.ts` and the real-boot smoke test. |
-| `admin/` | 60 | unit / integration / smoke / e2e | Coding extension composition, `agents-api-coding`, work-queue snapshots and merge, phase-methodology overrides, sessions (follow, alert sweeper, admin actions, documents), system-cron scheduler/pages, task-store fetchers, reconcile-open-work, composed-surface and platform-pin guards, Playwright page journeys | `admin-ui-coding.ts` and `openapi-schemas-coding.ts` are covered via the `admin-ui-*.smoke.test.ts` files and `admin-spec.smoke.test.ts`. |
-| `task-store/` | 122 | unit / integration / smoke | Task/PR/token/session/document/system-cron/coverage/cron-run/patrol-finding/readiness-snapshot/readiness-summary services and routes, ready/blocked-by rules, claim reaper, diffs, cursor codec, webhook dispatcher, OpenAPI smoke | Real-Postgres integration suites skip without `DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST`; CI sets it. |
+| `metrics/` | 46 | unit / integration / smoke / e2e | Formatters, provider selection, HTTP clients, `/metrics/*` routes (incl. coverage and system-crons endpoints), coalescing cache, provider read keys and page-load call budget, auth gate, dashboard pages | `lib/session-middleware.ts` is covered indirectly through `api.auth-gate.integration.test.ts` (JWT cookie paths). |
+| `agent/` | 35 (src + scripts + `contract/`) | unit / integration / smoke | Work selection, `check-*` candidate providers, loop orchestrator, reconcilers, PR census/backfill, claim heartbeat, import-boundary and boot-order guards, CLI scripts, base-image contract smoke | `agent/src/coding/extension.ts` is exercised through `index.boot-order.unit.test.ts` and the real-boot smoke test. |
+| `admin/` | 69 | unit / integration / smoke / e2e | Coding extension composition, `agents-api-coding`, work-queue snapshots and merge, phase-methodology overrides, sessions (follow, alert sweeper, admin actions, documents), account selector and account filters, system-cron scheduler/pages, task-store fetchers, reconcile-open-work, composed-surface and platform-pin guards, Playwright page journeys | `admin-ui-coding.ts` and `openapi-schemas-coding.ts` are covered via the `admin-ui-*.smoke.test.ts` files and `admin-spec.smoke.test.ts`. |
+| `task-store/` | 146 | unit / integration / smoke | Task/PR/token/session/document/system-cron/coverage/cron-run/patrol-finding/readiness-snapshot/readiness-summary services and routes, ready/blocked-by rules, claim reaper, diffs, cursor codec, `fields` projection, webhook dispatcher, OpenAPI smoke | Real-Postgres integration suites skip without `DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST`; CI sets it. |
 | `mcp-server/` | 10 | unit / integration / smoke | Tool allowlist, tool-caller proxy, MCP wire protocol, bearer auth, Streamable HTTP transport, entrypoints | `serve.ts` is covered through `main.smoke.test.ts` / `http-transport.smoke.test.ts`. |
-| `scripts/` (root) | 51 | unit / integration / smoke | Coverage gate and tool dispatch, config-docs checker, dev supervisors, HITL bootstrap, command runner, local-image resolver, preview env/gate/hold, platform bump/guard/retry/pin, version sync, seed scripts, hidden-dir finder, doctor, quickstart, local-store, downstream-compat | `generate-task-store-spec.ts` / `generate-mcp-tools.ts` are guarded by the CI generated-artifact drift step rather than a dedicated test. |
-| `plugins/shipwright/scripts/` | 44 | unit / integration | Cron prechecks, review/merge decision helpers, readiness model/detectors/scorer, environments and entropy baseline, cron-run recorder, error-patrol, suppressions, coverage parsers and summary, run-record suite metrics assembler | `coverage/exclusions.ts` is covered through `coverage-summary.unit.test.ts`. |
-| `plugins/shipwright/{commands,agents,skills,references,assets,test}/` + plugin root | 84 | content / unit / integration | Prompt-content assertions for 32 commands, 27 skills, 5 agents, references and methodology contracts; rubric wiring; CLAUDE.md guards | Layer is correct (no I/O boundary). |
-| Root `*.content.test.ts` | 21 | content | Release, preview, platform-release, chart, renovate, README, lib-pin and plugin-import guards | Pins workflow and config shape that has no runtime test. |
+| `scripts/` (root) | 54 | unit / integration / smoke | Coverage gate and tool dispatch, config-docs checker, dev supervisors, HITL bootstrap, command runner, local-image resolver, preview env/gate/hold, platform bump/guard/defer/retry/pin, env-file runner, version sync, seed scripts, hidden-dir finder, doctor, quickstart, local-store, downstream-compat | `generate-task-store-spec.ts` / `generate-mcp-tools.ts` are guarded by the CI generated-artifact drift step rather than a dedicated test. |
+| `plugins/shipwright/scripts/` | 51 | unit / integration | Cron prechecks, review/merge decision helpers, readiness model/detectors/scorer, environments and entropy baseline, cron-run recorder, error-patrol, suppressions, coverage parsers and summary, run-record suite metrics assembler, admin-route contract guard | `coverage/exclusions.ts` is covered through `coverage-summary.unit.test.ts`. |
+| `plugins/shipwright/{commands,agents,skills,references,assets,test}/` + plugin root | 88 | content / unit / integration | Prompt-content assertions for 32 commands, 27 skills, 5 agents, references and methodology contracts; rubric wiring; CLAUDE.md guards | Layer is correct (no I/O boundary). |
+| Root `*.content.test.ts` | 27 | content | Release, preview, platform-release, chart, renovate, README, lib-pin and plugin-import guards | Pins workflow and config shape that has no runtime test. |
 | `site/tests/*.spec.ts` | 30 | e2e | Marketing pages, docs pages, compare pages, CTA flows | Excluded from `bun test` by `bunfig.toml`. |
 | `site/brand/`, `brand/` | 5 | unit | Hex-color lint, CSS token generation, brand-token parity | |
-| `admin/e2e/`, `metrics/e2e/` | 3 | e2e | Admin login and agents pages, metrics dashboard | Run in the `e2e` / `admin-e2e` CI jobs. |
+| `admin/e2e/`, `metrics/e2e/` | 5 | e2e | Admin login, agents and quick-add-account pages, metrics dashboard, dashboard page-load budgets | Run in the `e2e` / `admin-e2e` CI jobs; `page-load-budget` runs as its own Playwright project against the seeded `task-store-standin.ts` fixture. |
 | `admin/e2e/real/` | 4 specs + harness | e2e (opt-in) | Owner / admin / member access and member tasks against the real admin + task store on Postgres | `task e2e:admin:real`; outside the default suite, like `preview/e2e/`. |
 | `preview/canary/*.canary.test.ts`, `preview/e2e/*.e2e.ts` | 12 (6 canary, 3 e2e, 3 support/unit) | smoke (canary suffix) / e2e | Deployed preview stack checks | Opt-in via `task preview:canary` / `task preview:e2e`; not a deploy gate under `deploy_model: direct`. |
 | Shell and Python suites | 5 (`test-chart-release.sh`, `test-check-chart-drift.sh`, `test-library-pin.sh`, `test-helm-repos.sh`, `whisper/test_ci_run.py`) | shell / unit | Chart-tag logic, library pin, helm-repos retry, Whisper CI-run picker | Unofficial shell layer; first three run in the `ci` job. |
@@ -123,7 +123,7 @@ None. See Delete (redundant assertion) analysis above.
 
 ### Net-new
 
-None. The `coverage-snapshot-service` integration suite landed since the last audit.
+None.
 
 The `blocked-by-type-parity.check.ts` compile-time guard is intentionally test-less (enforced by
 `task typecheck`) and is not a Net-new item. No new user journeys.
@@ -155,7 +155,7 @@ The `blocked-by-type-parity.check.ts` compile-time guard is intentionally test-l
 
 ### Promote / deepen
 
-None. `docs/test-readiness/speed-baseline.md`'s Tier 1 aggregate was re-pulled from the run cited below.
+None.
 
 ### Rebuild
 
@@ -198,15 +198,15 @@ platform packages' own behavior is no longer exercised in this repo's CI.
 
 ### Tier 1 - aggregate (CI)
 
-- **Run:** [46584481343](https://github.com/app-vitals/shipwright/actions/runs/46584481343) (CI on `main`, commit `a98304c0a`). All 8 jobs `success` (`gh run view --json jobs` + `--log`).
-- **Job wall-clock:** about 2m49s (`lint / typecheck / test`); full workflow about 4m56s including both e2e jobs; `bun test` step 43.97s.
-- **Tests:** 9,873 tests across 489 files (9,866 pass, 7 skip, 0 fail).
-- **Coverage:** `line_coverage_pct` 91.49% (37818/41334, [run 46584481343](https://github.com/app-vitals/shipwright/actions/runs/46584481343) @ `a98304c0a`), `function_coverage_pct` 89.04% (2907/3265), `branch_coverage_pct` `null` (lcov carries no branch data). `feature_coverage_pct` 100% (28/28), as reported in `docs/test-readiness/test-inventory.md`.
-- **vs. budget:** about 2m49s of the <15 min Full-PR-pipeline budget, roughly 19%. Tier 2 trigger (aggregate above 7.5 min sustained across 2 measurements) not approached; no per-layer numbers fabricated.
+- **Run:** [47285004972](https://github.com/app-vitals/shipwright/actions/runs/47285004972) (CI on `main`, commit `7137670fa`). All 8 jobs `success` (`gh run view --json jobs` + `--log`).
+- **Job wall-clock:** about 2m54s (`lint / typecheck / test`); full workflow about 4m47s including both e2e jobs; `bun test` run 39.78s.
+- **Tests:** 10,579 tests across 534 files (10,572 pass, 7 skip, 0 fail).
+- **Coverage:** `line_coverage_pct` 91.59% (38363/41886), `function_coverage_pct` 89.15% (2958/3318), from the latest recorded snapshot (main CI run [46818628325](https://github.com/app-vitals/shipwright/actions/runs/46818628325) @ `92bc4122a`); `branch_coverage_pct` `null` (lcov carries no branch data). `feature_coverage_pct` 100% (28/28), as reported in `docs/test-readiness/test-inventory.md`.
+- **vs. budget:** about 2m54s of the <15 min Full-PR-pipeline budget, roughly 19%. Tier 2 trigger (aggregate above 7.5 min sustained across 2 measurements) not approached; no per-layer numbers fabricated.
 
 ### Tier 2 - per-layer breakdown (conditional)
 
-- **Tier 2 triggered:** no (about 14% of budget, far below the 50% trigger). No per-layer numbers fabricated.
+- **Tier 2 triggered:** no (about 19% of budget, far below the 50% trigger). No per-layer numbers fabricated.
 
 ## Next step
 
