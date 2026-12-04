@@ -289,6 +289,73 @@
   }
 
   /**
+   * Staged-loading supervisor for the below-the-fold sections. Pure and
+   * DOM-free: `fetchSection(key, signal, ...args)`, `render(key, data)`,
+   * `onError(key, err)` and `onState(key, state)` are injected.
+   *
+   * Each section key gets its own `createLoadSupervisor`, so every section has
+   * an independent generation + abort signal: a response for a superseded
+   * range is discarded, and a failure (or a throwing render) is reported only
+   * for that key — it never touches another section.
+   *
+   * - `ensureLoaded(key, ...args)` loads a section the first time it is asked
+   *   for; later calls are no-ops.
+   * - `reloadLoaded(...args)` refetches only sections already requested
+   *   (refresh / range change); never-seen sections stay untouched.
+   * - `retry(key, ...args)` refetches a section regardless (error recovery).
+   * States passed to `onState`: "loading" | "loaded" | "error".
+   */
+  function createSectionLoader({
+    fetchSection,
+    render,
+    onError,
+    onState = () => {},
+    createAbortController,
+  }) {
+    const supervisors = new Map();
+    const requested = new Set();
+
+    function supervisorFor(key) {
+      let sup = supervisors.get(key);
+      if (!sup) {
+        sup = createLoadSupervisor({
+          runLoad: (signal, ...args) => {
+            onState(key, "loading");
+            return fetchSection(key, signal, ...args);
+          },
+          render: (data) => {
+            // Mark loaded first so the section is laid out (not a
+            // placeholder) by the time its renderer sizes charts.
+            onState(key, "loaded");
+            render(key, data);
+          },
+          onError: (err) => {
+            onState(key, "error");
+            onError(key, err);
+          },
+          ...(createAbortController ? { createAbortController } : {}),
+        });
+        supervisors.set(key, sup);
+      }
+      return sup;
+    }
+
+    function start(key, args) {
+      requested.add(key);
+      return supervisorFor(key).start(...args);
+    }
+
+    return {
+      ensureLoaded: (key, ...args) =>
+        requested.has(key) ? undefined : start(key, args),
+      reloadLoaded: (...args) =>
+        Promise.all([...requested].map((key) => start(key, args))),
+      retry: (key, ...args) => start(key, args),
+      isRequested: (key) => requested.has(key),
+    };
+  }
+
+  /**
    * Refresh timer + countdown + visibility policy on top of a load supervisor.
    * Pure and DOM-free: timer, ticker and visibility inputs are injected.
    *
@@ -363,83 +430,166 @@
     return { loadNow, tick, onVisibilityChange, schedule, stop: stopTimers };
   }
 
+  // Parses a metrics response, treating an API error body as a failure so the
+  // caller can show a per-section error instead of an empty-looking panel.
+  async function parseMetricsResponse(response) {
+    const body = await response.json();
+    if (body?.error) throw new Error(String(body.error));
+    if (response.ok === false) {
+      throw new Error(`HTTP ${response.status}`);
+    }
+    return body;
+  }
+
+  // Summary KPIs and trends: the only data fetched on page load and on every
+  // refresh. Every other section is staged (see SECTION_REGISTRY below).
   async function fetchAll(range, signal) {
     const API_BASE = getApiBase();
     const fetchImpl = (url) => fetch(url, { signal });
-    // An aborted (superseded) load must not swallow errors into fallbacks and
-    // keep issuing requests — rethrow so the whole load unwinds.
-    const optional = (label) => (err) => {
-      if (signal?.aborted) throw err;
-      console.error(`${label} fetch failed:`, err);
-      return null;
-    };
     const q = buildQuery(range);
-    const entry = (url, onError) => ({
-      url,
-      parse: (r) => r.json(),
-      ...(onError ? { onError: optional(onError) } : {}),
-    });
-    // Conditional sections: each is fetched only when its DOM element is on
-    // the page, so a page never issues requests for sections it doesn't show.
-    //  - Cost efficiency is public (read-only) only.
-    //  - Coverage by repo and system-cron work (SCM-8.4) are authenticated-only
-    //    and range-scoped; readiness (RDY-5.1) is authenticated-only, not
-    //    range-scoped (fixed 12-week trend), but refetched with the rest.
-    const sectionSpecs = {
-      costEffRes: {
-        elId: "cost-efficiency-section",
-        entry: entry(`${API_BASE}/cost-efficiency?${q}`, "Cost efficiency"),
-      },
-      coverageRes: {
-        elId: "coverage-section",
-        entry: entry(`${API_BASE}/coverage?${q}`, "Coverage"),
-      },
-      readinessRes: {
-        elId: "readiness-section",
-        entry: entry(`${API_BASE}/readiness`, "Readiness"),
-      },
-      systemCronsRes: {
-        elId: "system-crons-section",
-        entry: entry(`${API_BASE}/system-crons?${q}`, "System crons"),
-      },
-    };
-    const presentSections = Object.keys(sectionSpecs).filter(
-      (key) => document.getElementById(sectionSpecs[key].elId),
-    );
-    // One concurrent batch: the core reads first, then the present sections.
-    // Every read shares the server-side read cache's in-flight download, so
-    // issuing them together costs no more than issuing them one by one.
-    const results = await fetchConcurrent(
+    const entry = (url) => ({ url, parse: (r) => r.json() });
+    const [summary, trends] = await fetchConcurrent(
       [
         entry(`${API_BASE}/summary?${q}`),
         entry(`${API_BASE}/trends?${q}&groupBy=${groupByForRange(range)}`),
-        entry(`${API_BASE}/features?${q}`, "Features"),
-        entry(`${API_BASE}/tokens?${q}`, "Tokens"),
-        entry(
-          `${API_BASE}/merged-prs?${q}&groupBy=${mergedPrsGroupByForRange(range)}`,
-          "Merged PRs",
-        ),
-        ...presentSections.map((key) => sectionSpecs[key].entry),
       ],
       fetchImpl,
     );
-    const [summary, trends, featuresRes, tokensRes, mergedPrsRes, ...rest] =
-      results;
-    // Absent sections resolve to null, matching the previous behaviour.
-    const sectionRes = Object.fromEntries(
-      Object.keys(sectionSpecs).map((key) => [key, null]),
+    return { summary, trends };
+  }
+
+  // ─── Staged section loading ───────────────────────────────────────────────
+  //
+  // Every section below the fold loads the first time it is within one
+  // viewport height of visible. Each entry: `elId` is the section element
+  // (carries data-section / data-state and the placeholder + error UI),
+  // `triggerIds` are the elements observed (defaults to elId), `path(q, range)`
+  // is the endpoint and `render(res)` fills the section. A section whose
+  // element isn't on the page (e.g. coverage on the public dashboard) is
+  // never requested.
+
+  const SECTION_REGISTRY = {
+    features: {
+      elId: "features-section",
+      path: (q) => `/features?${q}`,
+      render: (res) => updateFeatures(res.data?.features ?? []),
+    },
+    tokens: {
+      elId: "token-section",
+      path: (q) => `/tokens?${q}`,
+      render: (res) => {
+        if (res.data) lastTokensTrends = res.data.trends ?? [];
+        updateTokens(res);
+        renderTokenTrendsChart(lastTokensTrends, activeTokenSeries);
+      },
+    },
+    mergedPrs: {
+      elId: "merged-prs-section",
+      // The Pipeline Quality "commits per PR" stats derive from this feed.
+      triggerIds: ["merged-prs-section", "pipeline-quality-section"],
+      path: (q, range) =>
+        `/merged-prs?${q}&groupBy=${mergedPrsGroupByForRange(range)}`,
+      render: (res) => {
+        updateMergedPrs(res);
+        updatePRCommits(
+          res.data
+            ? computeFleetWeightedAvgCommits(res.data.repos ?? [])
+            : null,
+        );
+      },
+    },
+    coverage: {
+      elId: "coverage-section",
+      path: (q) => `/coverage?${q}`,
+      render: (res) => updateCoverage(res),
+    },
+    readiness: {
+      elId: "readiness-section",
+      // Not range-scoped (fixed 12-week trend) but refetched with the rest.
+      path: () => "/readiness",
+      render: (res) => updateReadiness(res),
+    },
+    systemCrons: {
+      elId: "system-crons-section",
+      path: (q) => `/system-crons?${q}`,
+      render: (res) => updateSystemCrons(res),
+    },
+    costEfficiency: {
+      elId: "cost-efficiency-section",
+      path: (q) => `/cost-efficiency?${q}`,
+      render: (res) => updateCostEfficiency(res),
+    },
+  };
+
+  function sectionEl(key) {
+    return document.getElementById(SECTION_REGISTRY[key].elId);
+  }
+
+  function setSectionState(key, state) {
+    const el = sectionEl(key);
+    if (!el) return;
+    // A background refresh of a loaded section keeps showing its content; only
+    // the first load (or a retry after an error) shows the placeholder.
+    if (state === "loading" && el.dataset.state === "loaded") return;
+    el.dataset.state = state;
+    const error = el.querySelector("[data-section-error]");
+    if (error) error.hidden = state !== "error";
+    el.setAttribute("aria-busy", state === "loading" ? "true" : "false");
+  }
+
+  function fetchSection(key, signal, range) {
+    const q = buildQuery(range);
+    const url = `${getApiBase()}${SECTION_REGISTRY[key].path(q, range)}`;
+    return fetch(url, { signal }).then(parseMetricsResponse);
+  }
+
+  const sectionLoader = createSectionLoader({
+    fetchSection,
+    render: (key, res) => SECTION_REGISTRY[key].render(res),
+    onState: setSectionState,
+    onError: (key, err) => {
+      console.error(`${key} section failed to load:`, err);
+    },
+  });
+
+  function loadSection(key) {
+    return sectionLoader.ensureLoaded(key, currentRange);
+  }
+
+  function initSections() {
+    const keys = Object.keys(SECTION_REGISTRY).filter((key) => sectionEl(key));
+    const byTrigger = new Map();
+    for (const key of keys) {
+      const { elId, triggerIds = [elId] } = SECTION_REGISTRY[key];
+      for (const id of triggerIds) {
+        const el = document.getElementById(id);
+        if (el) byTrigger.set(el, key);
+      }
+      // Retry is a native <button>: Enter/Space and Tab work without extra
+      // key handling.
+      const retry = sectionEl(key).querySelector("[data-section-retry]");
+      if (retry) {
+        retry.addEventListener("click", () =>
+          sectionLoader.retry(key, currentRange),
+        );
+      }
+    }
+    if (typeof IntersectionObserver === "undefined") {
+      for (const key of keys) loadSection(key);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const e of entries) {
+          if (!e.isIntersecting) continue;
+          observer.unobserve(e.target);
+          loadSection(byTrigger.get(e.target));
+        }
+      },
+      // One viewport height of lookahead above and below.
+      { rootMargin: "100% 0px" },
     );
-    presentSections.forEach((key, i) => {
-      sectionRes[key] = rest[i];
-    });
-    return {
-      summary,
-      trends,
-      featuresRes,
-      tokensRes,
-      mergedPrsRes,
-      ...sectionRes,
-    };
+    for (const el of byTrigger.keys()) observer.observe(el);
   }
 
   // ─── Formatters ───────────────────────────────────────────────────────────
@@ -2022,17 +2172,7 @@
   // ─── Main Refresh ─────────────────────────────────────────────────────────
 
   function renderDashboard(data) {
-    const {
-      summary,
-      trends,
-      featuresRes,
-      tokensRes,
-      mergedPrsRes,
-      coverageRes,
-      readinessRes,
-      systemCronsRes,
-      costEffRes,
-    } = data;
+    const { summary, trends } = data;
     const firstError = summary.error || trends.error;
     if (firstError) {
       showError(`Metrics error: ${firstError}`);
@@ -2044,37 +2184,14 @@
       lastTrendsRows = trends.data?.rows ?? [];
       updateFreshness(summary.meta?.generatedAt);
     }
-    if (featuresRes && !featuresRes.error) {
-      updateFeatures(featuresRes.data?.features ?? []);
-    } else {
-      if (featuresRes?.error) {
-        console.error("Features error:", featuresRes.error);
-      }
-      updateFeatures([]);
-    }
-    if (tokensRes && !tokensRes.error && tokensRes.data) {
-      lastTokensTrends = tokensRes.data.trends ?? [];
-    }
-    updateTokens(tokensRes);
-    renderTokenTrendsChart(lastTokensTrends, activeTokenSeries);
-    updateMergedPrs(mergedPrsRes);
-    if (mergedPrsRes && !mergedPrsRes.error && mergedPrsRes.data) {
-      const fleetStats = computeFleetWeightedAvgCommits(
-        mergedPrsRes.data.repos ?? [],
-      );
-      updatePRCommits(fleetStats);
-    } else {
-      updatePRCommits(null);
-    }
-    updateCoverage(coverageRes);
-    updateReadiness(readinessRes);
-    updateSystemCrons(systemCronsRes);
-    updateCostEfficiency(costEffRes);
   }
 
   const loadSupervisor = createLoadSupervisor({
     runLoad: (signal, range) => {
       setLoading(true);
+      // Sections already loaded refetch alongside the core read; each is
+      // supervised on its own, so they neither block nor fail the core load.
+      sectionLoader.reloadLoaded(range);
       return fetchAll(range, signal);
     },
     render: (data) => {
@@ -2201,6 +2318,7 @@
       initTokenTrendsToggles();
       initMergedPrsRepoSelect();
       initCoverageRepoSelect();
+      initSections();
       document.addEventListener("visibilitychange", () =>
         refreshScheduler.onVisibilityChange(),
       );
@@ -2217,6 +2335,7 @@
       fetchConcurrent,
       createLoadSupervisor,
       createRefreshScheduler,
+      createSectionLoader,
       computeFleetWeightedAvgCommits,
       buildCoverageTrend,
       fmtCoverageDelta,

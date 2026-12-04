@@ -101,6 +101,25 @@ async function injectSessionCookie(page: Page): Promise<void> {
   ]);
 }
 
+/**
+ * Below-the-fold sections load when they come within one viewport height of
+ * visible (staged loading), so tests that assert on their content scroll them
+ * into view first.
+ */
+async function scrollToSection(page: Page, selector: string): Promise<void> {
+  await page.locator(selector).scrollIntoViewIfNeeded();
+}
+
+/** Records the metrics endpoint name (e.g. "features") of every API request. */
+function trackMetricsRequests(page: Page): string[] {
+  const seen: string[] = [];
+  page.on("request", (req) => {
+    const m = new URL(req.url()).pathname.match(/\/metrics\/([\w-]+)$/);
+    if (m) seen.push(m[1]);
+  });
+  return seen;
+}
+
 // ─── Mock data factories ──────────────────────────────────────────────────────
 
 function makeSummaryResponse(overrides: Record<string, unknown> = {}) {
@@ -593,6 +612,7 @@ test.describe("Dashboard — feature breakdown panel", () => {
     await mockMetricsAPIs(page, { featureRows });
     await injectSessionCookie(page);
     await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await scrollToSection(page, "#features-section");
 
     const rows = page.locator("#features-tbody tr");
     await expect(rows).toHaveCount(2);
@@ -602,6 +622,7 @@ test.describe("Dashboard — feature breakdown panel", () => {
     await mockMetricsAPIs(page, { featureRows: [] });
     await injectSessionCookie(page);
     await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await scrollToSection(page, "#features-section");
 
     const emptyMsg = page.locator("#features-empty");
     await expect(emptyMsg).toBeVisible();
@@ -622,6 +643,7 @@ test.describe("Dashboard — feature breakdown panel", () => {
     await mockMetricsAPIs(page, { featureRows });
     await injectSessionCookie(page);
     await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await scrollToSection(page, "#features-section");
 
     const rows = page.locator("#features-tbody tr");
     const firstRow = rows.nth(0);
@@ -1362,5 +1384,186 @@ test.describe("Dashboard — Readiness by repo section", () => {
       waitUntil: "networkidle",
     });
     await expect(page.locator("#readiness-section")).toHaveCount(0);
+  });
+});
+
+// ─── Dashboard — staged section loading ───────────────────────────────────────
+
+test.describe("Dashboard — staged section loading", () => {
+  // A deliberately short viewport keeps the one-viewport lookahead (rootMargin
+  // 100%) small, so only the sections at the very top count as "near".
+  const SHORT_VIEWPORT = { width: 1280, height: 120 };
+  const DEFERRED = [
+    "features",
+    "merged-prs",
+    "tokens",
+    "coverage",
+    "readiness",
+    "system-crons",
+    "cost-efficiency",
+  ];
+
+  test("before scrolling only summary and trends are requested; scrolling a section requests its endpoint once", async ({
+    page,
+  }) => {
+    await page.setViewportSize(SHORT_VIEWPORT);
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    const seen = trackMetricsRequests(page);
+    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await page.locator('.date-btn[data-range="7d"]').click();
+    await page.waitForLoadState("networkidle");
+
+    expect(seen.filter((e) => DEFERRED.includes(e))).toEqual([]);
+    expect(seen).toContain("summary");
+    expect(seen).toContain("trends");
+    await expect(page.locator("#features-section")).toHaveAttribute(
+      "data-state",
+      "idle",
+    );
+    await expect(
+      page.locator("#features-section [data-section-placeholder]"),
+    ).toBeVisible();
+
+    await scrollToSection(page, "#features-section");
+    await expect(page.locator("#features-section")).toHaveAttribute(
+      "data-state",
+      "loaded",
+    );
+    await expect(
+      page.locator("#features-section [data-section-placeholder]"),
+    ).toBeHidden();
+    expect(seen.filter((e) => e === "features")).toHaveLength(1);
+  });
+
+  test("changing the range without scrolling requests no never-seen sections", async ({
+    page,
+  }) => {
+    await page.setViewportSize(SHORT_VIEWPORT);
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    const seen = trackMetricsRequests(page);
+    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    seen.length = 0;
+
+    await page.locator('.date-btn[data-range="30d"]').click();
+    await page.locator('.date-btn[data-range="90d"]').click();
+    await page.waitForLoadState("networkidle");
+
+    expect(seen.length).toBeGreaterThan(0);
+    for (const endpoint of seen) {
+      expect(["summary", "trends"]).toContain(endpoint);
+    }
+  });
+
+  test("a range change refetches only sections that were already loaded", async ({
+    page,
+  }) => {
+    await page.setViewportSize(SHORT_VIEWPORT);
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    const seen = trackMetricsRequests(page);
+    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await scrollToSection(page, "#features-section");
+    await expect(page.locator("#features-section")).toHaveAttribute(
+      "data-state",
+      "loaded",
+    );
+    seen.length = 0;
+
+    await page.locator('.date-btn[data-range="30d"]').click();
+    await page.waitForLoadState("networkidle");
+
+    expect(seen.filter((e) => e === "features")).toHaveLength(1);
+    // Sections the page never scrolled near stay untouched.
+    for (const endpoint of ["tokens", "readiness", "system-crons"]) {
+      expect(seen).not.toContain(endpoint);
+    }
+  });
+
+  test("a failed section shows an inline error with a keyboard-operable retry, without affecting other sections", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    let failFeatures = true;
+    await page.route("**/metrics/features**", (route) => {
+      if (failFeatures) {
+        return route.fulfill({
+          status: 500,
+          contentType: "application/json",
+          body: JSON.stringify({ error: "boom" }),
+        });
+      }
+      return route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify(
+          makeFeaturesResponse([
+            {
+              prefix: "SW",
+              tasksCompleted: 10,
+              avgActualH: 3.5,
+              ciFirstPassRate: 85.0,
+              reviewShipItRate: 90.0,
+            },
+          ]),
+        ),
+      });
+    });
+    const seen = trackMetricsRequests(page);
+    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
+
+    const features = page.locator("#features-section");
+    await expect(features).toHaveAttribute("data-state", "error");
+    await expect(features.locator("[data-section-error]")).toBeVisible();
+    // Every other staged section is unaffected.
+    const others = await page
+      .locator("[data-section]:not(#features-section)")
+      .evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.state));
+    expect(others).not.toContain("error");
+
+    // Retry is reachable with Tab alone and fires on Enter.
+    failFeatures = false;
+    let focused = false;
+    for (let i = 0; i < 400 && !focused; i++) {
+      await page.keyboard.press("Tab");
+      focused = await page.evaluate(
+        () =>
+          document.activeElement?.matches(
+            "#features-section [data-section-retry]",
+          ) ?? false,
+      );
+    }
+    expect(focused).toBe(true);
+    const before = seen.filter((e) => e === "features").length;
+    await page.keyboard.press("Enter");
+
+    await expect(features).toHaveAttribute("data-state", "loaded");
+    await expect(page.locator("#features-tbody tr")).toHaveCount(1);
+    expect(seen.filter((e) => e === "features")).toHaveLength(before + 1);
+  });
+
+  test("the public dashboard stages sections the same way", async ({
+    page,
+  }) => {
+    await page.setViewportSize(SHORT_VIEWPORT);
+    await mockMetricsAPIs(page);
+    const seen = trackMetricsRequests(page);
+    await page.goto(`${BASE_URL}/public/dashboard`, {
+      waitUntil: "networkidle",
+    });
+
+    expect(seen.filter((e) => DEFERRED.includes(e))).toEqual([]);
+    expect(seen).toContain("summary");
+    expect(seen).toContain("trends");
+
+    await scrollToSection(page, "#cost-efficiency-section");
+    await expect(page.locator("#cost-efficiency-section")).toHaveAttribute(
+      "data-state",
+      "loaded",
+    );
+    expect(seen.filter((e) => e === "cost-efficiency")).toHaveLength(1);
   });
 });

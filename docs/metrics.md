@@ -241,6 +241,45 @@ A task-row match (or Shipwright label) always wins, even over a bot-looking `aut
 | GET | `/health` | Liveness check — `{ status: "ok" }`, **no auth**. |
 | GET | `/openapi.json` | OpenAPI 3.1 document for the service. |
 
+## Staged section loading
+
+The dashboard (authenticated `/dashboard` and public `/public/dashboard`) does
+not fetch every panel up front. Two things load on page load and again on every
+refresh and range change: the **summary** (KPI cards, and the Pipeline Quality
+and Efficiency panels derived from it) and **trends**. Every other section is
+staged through the `SECTION_REGISTRY` in `metrics/src/dashboard/app.js`:
+
+| Section | Endpoint |
+|---|---|
+| Merged PRs by repo (also feeds the commits-per-PR stats in Pipeline Quality) | `merged-prs` |
+| Coverage by repo, Readiness by repo, System crons (authenticated only) | `coverage`, `readiness`, `system-crons` |
+| Token usage (authenticated only) | `tokens` |
+| Cost efficiency (public only) | `cost-efficiency` |
+| Feature breakdown | `features` |
+
+- **First load on proximity.** An `IntersectionObserver` with
+  `rootMargin: "100% 0px"` requests a section the first time it is within one
+  viewport height of visible, then stops observing it. Until then the section
+  shows a "Loading..." placeholder that holds its approximate final height
+  (`--section-min-height`), so nothing below it shifts when it fills in.
+  Merged PRs sits directly under the KPI cards, so on any normal viewport it is
+  within that margin at page load and loads immediately; sections further down
+  wait for scrolling.
+- **Refresh and range change refetch only loaded sections.** Never-seen
+  sections issue no requests; they load with the then-current range when first
+  scrolled near.
+- **Per-section supervision.** `createSectionLoader` gives each section its own
+  `createLoadSupervisor`, so the generation/abort rules of the main load apply
+  per section: a response for a superseded range is aborted and discarded.
+- **Error isolation and retry.** A failed section (network error, non-2xx, an
+  API `error` body, or a throwing renderer) switches only that section to an
+  inline error with a **Retry** button; other sections and the summary/trends
+  load are unaffected. Retry is a native `<button>`, so it is reachable with Tab
+  and operable with Enter/Space.
+- Sections have `data-section` and `data-state` (`idle`, `loading`, `loaded`,
+  `error`) attributes. A background refresh of a loaded section keeps its
+  content visible rather than reverting to the placeholder.
+
 ## Auth
 
 ### Authenticated routes (`/metrics/*`)
@@ -312,7 +351,7 @@ Every task-store read the provider makes goes through one `CoalescingCache` (`me
 - **Derived reads.** A narrower read on the same window and scope (e.g. merged PRs) is answered from the cached unfiltered window read when `isSupersetRead()` confirms it covers the filter.
 - **Bounds.** At most 16 entries; expired entries are swept on writes and settled entries are evicted LRU. In-flight reads are never evicted.
 
-The dashboard fetches its sections concurrently (`fetchConcurrent` in `app.js`) because of this sharing: the parallel calls do not multiply task-store traffic.
+The dashboard fetches its summary and trends concurrently (`fetchConcurrent` in `app.js`), and each staged section loads on its own through the section loader. Because of this sharing, the parallel calls do not multiply task-store traffic.
 
 ## Testing
 
