@@ -70,6 +70,7 @@ system may require a hosted external service.
 | `gh` / `git` / `helm` / `docker` shellouts across dev and CI scripts (`scripts/hitl.ts`, `preview-env.ts`, `local-image-resolve.ts`, `local/entrypoint.sh` + `local/smoke.sh` (all-in-one local trial image; boot probed by `smoke.sh` in the manual `local-image.yml` publish workflow, not in the PR gate), `plugins/shipwright/scripts/open-docs-pr.ts`, `agent-workspace-pull.ts`, `local-store.sh`, `check-downstream-compat.sh`, `platform-bump-*.ts`) | Injected-exec double (interface + fake) for TS scripts; fake-binary-on-`PATH` harnesses for shell scripts (`local-store.unit.test.ts`, `doctor.unit.test.ts`, `check-platform-pin.unit.test.ts`). | `scripts/` injected-exec interfaces; fake-binary fixtures beside each shell test |
 | Helm chart rendering (`charts/shipwright/`, `scripts/chart-render-parity.ts`) | Real local `helm template` / `helm unittest` — no cluster needed. Kubernetes itself is never required in CI; live-cluster verification stays a manual `task preview:up` path. | `charts/shipwright/tests/*_test.yaml` |
 | Real admin + task-store stack (`admin/e2e/real/*`, `admin/playwright.real.config.ts`) | The REAL `task-store/src/main.ts` and `admin/src/main.ts` booted by `admin/e2e/real/harness.ts` against two migrated, empty Postgres DBs (`E2E_REAL_DATABASE_URL_ADMIN` / `E2E_REAL_DATABASE_URL_TASK_STORE`), seeded by `global-setup.ts`, sessions minted in `cookies.ts`; K8s provisioning, SSO, GitHub, Slack, push and chat are all off. Opt-in via `task e2e:admin:real` (`workers: 1`, shared seeded stack), outside the default `bun test` suite. | `admin/e2e/real/` |
+| Dashboard page-load budget (`metrics/e2e/page-load-budget.e2e.ts`) | Seeded loopback task-store stand-in (`metrics/src/fixtures/task-store-standin.ts`: keyset pagination, `fields` projection, `limit` ceiling) served over real HTTP behind the real `HttpTaskStoreClient`; the data set is a pure function of (seed, anchor), no artificial latency, never targets a deployed environment. Runs as its own Playwright project after the functional metrics specs so CPU contention does not skew the wall-clock ceilings (see `docs/testing.md`, Dashboard load-time budgets). | `metrics/src/fixtures/`, `metrics/e2e/test-server.ts` |
 | Deployed preview stack (`preview/canary/*`, `preview/e2e/*`) | None by design — these run against a live preview environment via `task preview:canary` / `task preview:e2e`, outside the default suite and outside `deploy_model: direct`'s deploy path. | `preview/` |
 | Platform release events (conductor `workflow_dispatch` into `bump-agent.yml`) | Synthetic event payloads against the pure validators (`scripts/platform-release-bump.ts`, `platform-bump-gate.sh`); workflow YAML shape pinned by `*.content.test.ts`. | root `*.content.test.ts` |
 
@@ -181,7 +182,7 @@ PR opened / synchronized
   ├─▶ admin-docker-build / metrics-docker-build — build validation
   ├─▶ helm (path-filtered on charts/**) — helm lint + helm-unittest
   │
-  ├─▶ e2e (needs: ci)         — Playwright, metrics dashboard journey
+  ├─▶ e2e (needs: ci)         — Playwright, metrics dashboard journey + page-load budgets
   │
   └─▶ admin-e2e (needs: ci)   — Playwright, admin UI journey (*.e2e.ts)
 
