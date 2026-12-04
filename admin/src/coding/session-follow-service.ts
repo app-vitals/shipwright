@@ -32,22 +32,30 @@ export type { UserPrefsPatch };
 export interface SessionFollowPrismaLike {
   sessionFollow: {
     upsert(args: {
-      where: {
-        userEmail_sessionSlug: { userEmail: string; sessionSlug: string };
-      };
-      create: { userEmail: string; sessionSlug: string };
+      where:
+        | {
+            userEmail_sessionSlug: { userEmail: string; sessionSlug: string };
+          }
+        | {
+            userEmail_accountId_sessionSlug: {
+              userEmail: string;
+              accountId: string;
+              sessionSlug: string;
+            };
+          };
+      create: { userEmail: string; sessionSlug: string; accountId?: string };
       update: { muted: boolean };
     }): Promise<SessionFollowRow>;
     deleteMany(args: {
-      where: { userEmail: string; sessionSlug: string };
+      where: { userEmail: string; sessionSlug: string; accountId?: string };
     }): Promise<{ count: number }>;
     findMany(args: {
-      where: { userEmail: string };
+      where: { userEmail: string; accountId?: string };
     }): Promise<SessionFollowRow[]>;
   };
   sessionAlertState: {
     deleteMany(args: {
-      where: { userEmail: string; sessionSlug: string };
+      where: { userEmail: string; sessionSlug: string; accountId?: string };
     }): Promise<{ count: number }>;
   };
 }
@@ -55,6 +63,8 @@ export interface SessionFollowPrismaLike {
 export interface SessionFollowRow {
   id: string;
   userEmail: string;
+  /** Null on legacy rows not yet scoped to an account. */
+  accountId?: string | null;
   sessionSlug: string;
   muted: boolean;
   createdAt: Date;
@@ -131,15 +141,28 @@ export class SessionFollowService {
    * Follows a session for a user. Idempotent: re-following an already-
    * followed session un-mutes it rather than erroring, since the unique
    * constraint on [userEmail, sessionSlug] means there is exactly one row
-   * per pair — upsert is the natural fit.
+   * per pair — upsert is the natural fit. When `accountId` is given the
+   * account-specific row (unique on [userEmail, accountId, sessionSlug]) is
+   * addressed instead; omitted, the legacy [userEmail, sessionSlug] key is used.
    */
   async follow(
     userEmail: string,
     sessionSlug: string,
+    accountId?: string,
   ): Promise<SessionFollowRow> {
     return this.prisma.sessionFollow.upsert({
-      where: { userEmail_sessionSlug: { userEmail, sessionSlug } },
-      create: { userEmail, sessionSlug },
+      where: accountId
+        ? {
+            userEmail_accountId_sessionSlug: {
+              userEmail,
+              accountId,
+              sessionSlug,
+            },
+          }
+        : { userEmail_sessionSlug: { userEmail, sessionSlug } },
+      create: accountId
+        ? { userEmail, sessionSlug, accountId }
+        : { userEmail, sessionSlug },
       update: { muted: false },
     });
   }
@@ -152,22 +175,34 @@ export class SessionFollowService {
    * row for this slug (if any) — a stale cooldown timestamp for a session
    * the user no longer follows shouldn't linger and affect a future re-follow;
    * deleteMany against the same [userEmail, sessionSlug] unique key is
-   * idempotent here too.
+   * idempotent here too. When `accountId` is given, only that account's rows
+   * are deleted.
    */
-  async unfollow(userEmail: string, sessionSlug: string): Promise<void> {
+  async unfollow(
+    userEmail: string,
+    sessionSlug: string,
+    accountId?: string,
+  ): Promise<void> {
+    const where = accountId
+      ? { userEmail, sessionSlug, accountId }
+      : { userEmail, sessionSlug };
     await Promise.all([
-      this.prisma.sessionFollow.deleteMany({
-        where: { userEmail, sessionSlug },
-      }),
-      this.prisma.sessionAlertState.deleteMany({
-        where: { userEmail, sessionSlug },
-      }),
+      this.prisma.sessionFollow.deleteMany({ where }),
+      this.prisma.sessionAlertState.deleteMany({ where }),
     ]);
   }
 
-  /** All sessions a user currently follows (muted or not). */
-  async listByUser(userEmail: string): Promise<SessionFollowRow[]> {
-    return this.prisma.sessionFollow.findMany({ where: { userEmail } });
+  /**
+   * All sessions a user currently follows (muted or not). When `accountId` is
+   * given, only that account's follows are returned.
+   */
+  async listByUser(
+    userEmail: string,
+    accountId?: string,
+  ): Promise<SessionFollowRow[]> {
+    return this.prisma.sessionFollow.findMany({
+      where: accountId ? { userEmail, accountId } : { userEmail },
+    });
   }
 
   /**

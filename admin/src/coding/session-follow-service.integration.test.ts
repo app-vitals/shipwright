@@ -157,6 +157,57 @@ describeOrSkip("SessionFollowService (integration)", () => {
     expect(await service.listByUser("nobody@example.com")).toEqual([]);
   });
 
+  // ─── account-aware paths ────────────────────────────────────────────────────
+
+  it("follow() with accountId keeps independent rows per account for the same user and slug", async () => {
+    const a = await service.follow("dave@example.com", "sess-1", "acc-a");
+    const b = await service.follow("dave@example.com", "sess-1", "acc-b");
+    expect(a.id).not.toBe(b.id);
+    expect(await service.listByUser("dave@example.com", "acc-a")).toHaveLength(
+      1,
+    );
+    expect(await service.listByUser("dave@example.com", "acc-b")).toHaveLength(
+      1,
+    );
+    expect(await service.listByUser("dave@example.com")).toHaveLength(2);
+  });
+
+  it("follow() with accountId is idempotent and un-mutes", async () => {
+    const first = await service.follow("dave@example.com", "sess-1", "acc-a");
+    await prisma.sessionFollow.update({
+      where: { id: first.id },
+      data: { muted: true },
+    });
+    const second = await service.follow("dave@example.com", "sess-1", "acc-a");
+    expect(second.id).toBe(first.id);
+    expect(second.muted).toBe(false);
+  });
+
+  it("unfollow() with accountId removes only that account's follow and alert state", async () => {
+    for (const accountId of ["acc-a", "acc-b"]) {
+      await service.follow("dave@example.com", "sess-1", accountId);
+      await prisma.sessionAlertState.create({
+        data: {
+          userEmail: "dave@example.com",
+          sessionSlug: "sess-1",
+          accountId,
+        },
+      });
+    }
+    await service.unfollow("dave@example.com", "sess-1", "acc-a");
+    const follows = await prisma.sessionFollow.findMany();
+    const alerts = await prisma.sessionAlertState.findMany();
+    expect(follows.map((f) => f.accountId)).toEqual(["acc-b"]);
+    expect(alerts.map((r) => r.accountId)).toEqual(["acc-b"]);
+  });
+
+  it("legacy path (no accountId) still works and leaves accountId null", async () => {
+    const row = await service.follow("dave@example.com", "sess-1");
+    expect(row.accountId ?? null).toBeNull();
+    await service.unfollow("dave@example.com", "sess-1");
+    expect(await service.listByUser("dave@example.com")).toHaveLength(0);
+  });
+
   // ─── getOrCreatePrefs (member-keyed) ────────────────────────────────────────
 
   it("getOrCreatePrefs() creates a default-valued row carrying the memberId", async () => {
