@@ -190,6 +190,7 @@ export interface SystemCronServiceLike {
   list(filters: {
     accountId: string | null;
     enabled?: boolean;
+    agentRepos?: readonly string[] | null;
   }): Promise<SystemCronDefinition[]>;
   create(
     data: CreateSystemCronInput,
@@ -213,12 +214,14 @@ export interface SystemCronServiceLike {
   lastTrigger(
     id: string,
     accountId: string | null,
+    agentRepos?: readonly string[] | null,
   ): Promise<{ scheduledFor: string | null }>;
   recentTriggers(
     id: string,
     limit: number,
     accountId: string | null,
     cursor?: string,
+    agentRepos?: readonly string[] | null,
   ): Promise<{ triggers: RecentTrigger[]; nextCursor?: string | null }>;
 }
 
@@ -228,6 +231,22 @@ export interface RecentTrigger {
   /** SystemCronTrigger.createdAt — when the slot was claimed. */
   claimedAt: string;
   taskCount: number;
+}
+
+/**
+ * Narrow a definition to an agent token's repo scope. `agentRepos` null or
+ * undefined means unrestricted (admin). A `selected` definition keeps only
+ * the in-scope repos and is hidden (null) when none remain; an `all`
+ * definition stays visible unchanged.
+ */
+export function narrowToRepoScope(
+  def: SystemCronDefinition,
+  agentRepos: readonly string[] | null | undefined,
+): SystemCronDefinition | null {
+  if (agentRepos == null || def.repoScope === "all") return def;
+  const inScope = new Set(agentRepos);
+  const repos = def.repos.filter((r) => inScope.has(r));
+  return repos.length === 0 ? null : { ...def, repos };
 }
 
 function isUniqueViolation(err: unknown): boolean {
@@ -348,13 +367,18 @@ export class SystemCronService implements SystemCronServiceLike {
   async list(filters: {
     accountId: string | null;
     enabled?: boolean;
+    agentRepos?: readonly string[] | null;
   }): Promise<SystemCronDefinition[]> {
     const where: Prisma.SystemCronDefinitionWhereInput = {};
     if (filters.accountId !== null) where.accountId = filters.accountId;
     if (filters.enabled !== undefined) where.enabled = filters.enabled;
-    return this.prisma.systemCronDefinition.findMany({
+    const defs = await this.prisma.systemCronDefinition.findMany({
       where,
       orderBy: { id: "asc" },
+    });
+    return defs.flatMap((d) => {
+      const narrowed = narrowToRepoScope(d, filters.agentRepos);
+      return narrowed ? [narrowed] : [];
     });
   }
 
@@ -565,8 +589,9 @@ export class SystemCronService implements SystemCronServiceLike {
   async lastTrigger(
     id: string,
     accountId: string | null,
+    agentRepos?: readonly string[] | null,
   ): Promise<{ scheduledFor: string | null }> {
-    await this.findScoped(id, accountId);
+    await this.findScoped(id, accountId, agentRepos);
     const latest = await this.prisma.systemCronTrigger.aggregate({
       where: { cronId: id },
       _max: { scheduledFor: true },
@@ -583,8 +608,9 @@ export class SystemCronService implements SystemCronServiceLike {
     limit: number,
     accountId: string | null,
     cursor?: string,
+    agentRepos?: readonly string[] | null,
   ): Promise<{ triggers: RecentTrigger[]; nextCursor?: string | null }> {
-    await this.findScoped(id, accountId);
+    await this.findScoped(id, accountId, agentRepos);
     // (cronId, scheduledFor) is unique, so (scheduledFor, id) is a total order
     // consistent with the newest-first listing. The cursor encodes
     // scheduledFor in the createdAt slot of the shared codec.
@@ -622,10 +648,12 @@ export class SystemCronService implements SystemCronServiceLike {
   private async findScoped(
     id: string,
     accountId: string | null,
+    agentRepos?: readonly string[] | null,
   ): Promise<SystemCronDefinition> {
-    const def = await this.prisma.systemCronDefinition.findUnique({
+    const found = await this.prisma.systemCronDefinition.findUnique({
       where: { id },
     });
+    const def = found && narrowToRepoScope(found, agentRepos);
     if (!def || (accountId !== null && def.accountId !== accountId)) {
       throw new NotFoundError(`system cron '${id}' not found`);
     }

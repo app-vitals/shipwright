@@ -11,12 +11,14 @@
 
 import { describe, expect, it } from "bun:test";
 import { createTaskStoreApp } from "../app.ts";
+import type { ScopeResolver } from "../auth.ts";
 import { ConflictError, NotFoundError } from "../errors.ts";
 import type { SystemCronDefinition } from "../index.ts";
 import type { SessionServiceLike } from "../session-service.ts";
-import type {
-  FireSystemCronResult,
-  SystemCronServiceLike,
+import {
+  type FireSystemCronResult,
+  narrowToRepoScope,
+  type SystemCronServiceLike,
 } from "../system-cron-service.ts";
 import type { TaskServiceLike } from "../task-service.ts";
 import type { TokenServiceLike } from "../token-service.ts";
@@ -65,14 +67,21 @@ function tokenService(): TokenServiceLike {
 type Call = { method: string; args: unknown[] };
 
 function fakeService(
-  opts: { fireResult?: FireSystemCronResult; fireError?: Error } = {},
+  opts: {
+    fireResult?: FireSystemCronResult;
+    fireError?: Error;
+    defs?: SystemCronDefinition[];
+  } = {},
 ): SystemCronServiceLike & { calls: Call[] } {
   const calls: Call[] = [];
   return {
     calls,
     async list(filters) {
       calls.push({ method: "list", args: [filters] });
-      return [DEF];
+      return (opts.defs ?? [DEF]).flatMap((d) => {
+        const n = narrowToRepoScope(d, filters.agentRepos);
+        return n ? [n] : [];
+      });
     },
     async create(data, accountId) {
       calls.push({ method: "create", args: [data, accountId] });
@@ -100,17 +109,21 @@ function fakeService(
         }
       );
     },
-    async lastTrigger(id, accountId) {
+    async lastTrigger(id, accountId, agentRepos) {
       calls.push({ method: "lastTrigger", args: [id, accountId] });
-      if (id !== DEF.id) throw new NotFoundError("system cron not found");
+      const def = (opts.defs ?? [DEF]).find((d) => d.id === id);
+      if (!def || !narrowToRepoScope(def, agentRepos))
+        throw new NotFoundError("system cron not found");
       return { scheduledFor: "2026-11-14T09:00:00.000Z" };
     },
-    async recentTriggers(id, limit, accountId, cursor) {
+    async recentTriggers(id, limit, accountId, cursor, agentRepos) {
       calls.push({
         method: "recentTriggers",
         args: [id, limit, accountId, cursor],
       });
-      if (id !== DEF.id) throw new NotFoundError("system cron not found");
+      const def = (opts.defs ?? [DEF]).find((d) => d.id === id);
+      if (!def || !narrowToRepoScope(def, agentRepos))
+        throw new NotFoundError("system cron not found");
       return {
         triggers: [
           {
@@ -124,8 +137,12 @@ function fakeService(
   };
 }
 
-function makeApp(service: SystemCronServiceLike) {
+function makeApp(
+  service: SystemCronServiceLike,
+  scopeResolver?: ScopeResolver,
+) {
   return createTaskStoreApp({
+    scopeResolver,
     taskService: {} as TaskServiceLike,
     tokenService: tokenService(),
     sessionService: {} as SessionServiceLike,
@@ -197,6 +214,7 @@ describe("/system-crons auth", () => {
     expect(service.calls[0].args[0]).toEqual({
       accountId: "default",
       enabled: undefined,
+      agentRepos: [],
     });
     expect(service.calls[1].args[1]).toBe("default");
     expect(service.calls[2].args[2]).toBe("default");
@@ -214,7 +232,7 @@ describe("GET /system-crons", () => {
     expect(body.systemCrons.map((d) => d.id)).toEqual(["dep-audit"]);
     expect(service.calls[0]).toEqual({
       method: "list",
-      args: [{ accountId: "acct-1", enabled: true }],
+      args: [{ accountId: "acct-1", enabled: true, agentRepos: null }],
     });
   });
 
@@ -224,6 +242,7 @@ describe("GET /system-crons", () => {
     expect(service.calls[0].args[0]).toEqual({
       accountId: null,
       enabled: undefined,
+      agentRepos: null,
     });
   });
 });
@@ -470,5 +489,73 @@ describe("POST /system-crons/:id/fire", () => {
       }),
     );
     expect(res.status).toBe(400);
+  });
+});
+
+describe("agent-token repo scope on system-cron reads", () => {
+  const BASE = { ...DEF, repoScope: "selected" };
+  const MIXED: SystemCronDefinition = {
+    ...BASE,
+    id: "mixed",
+    repos: ["acme/in-scope", "acme/secret", "other/secret"],
+  };
+  const OUTSIDE: SystemCronDefinition = {
+    ...BASE,
+    id: "outside",
+    repos: ["acme/secret"],
+  };
+  const ALL: SystemCronDefinition = { ...DEF, id: "everything" };
+  const defs = [MIXED, OUTSIDE, ALL];
+  const resolver: ScopeResolver = async () => ({
+    repos: ["acme/in-scope"],
+    accountId: null,
+  });
+
+  it("list narrows repos, omits empty intersections, keeps repoScope=all", async () => {
+    const res = await makeApp(fakeService({ defs }), resolver).request(
+      req("/system-crons", { token: AGENT_TOKEN }),
+    );
+    expect(res.status).toBe(200);
+    const { systemCrons } = (await res.json()) as {
+      systemCrons: { id: string; repos: string[] }[];
+    };
+    expect(systemCrons.map((d) => d.id)).toEqual(["mixed", "everything"]);
+    expect(systemCrons[0].repos).toEqual(["acme/in-scope"]);
+    expect(JSON.stringify(systemCrons)).not.toContain("secret");
+  });
+
+  it("last-trigger 200s for in-scope and all, 404s for no in-scope repo", async () => {
+    const app = makeApp(fakeService({ defs }), resolver);
+    const get = (id: string) =>
+      app.request(
+        req(`/system-crons/${id}/last-trigger`, { token: AGENT_TOKEN }),
+      );
+    expect((await get("mixed")).status).toBe(200);
+    expect((await get("everything")).status).toBe(200);
+    expect((await get("outside")).status).toBe(404);
+  });
+
+  it("triggers 200s for in-scope and all, 404s for no in-scope repo", async () => {
+    const app = makeApp(fakeService({ defs }), resolver);
+    const get = (id: string) =>
+      app.request(req(`/system-crons/${id}/triggers`, { token: AGENT_TOKEN }));
+    expect((await get("mixed")).status).toBe(200);
+    expect((await get("everything")).status).toBe(200);
+    expect((await get("outside")).status).toBe(404);
+  });
+
+  it("leaves admin reads unchanged (full repos, no 404)", async () => {
+    const app = makeApp(fakeService({ defs }), resolver);
+    const list = (await (await app.request(req("/system-crons"))).json()) as {
+      systemCrons: { id: string; repos: string[] }[];
+    };
+    expect(list.systemCrons.map((d) => d.id)).toEqual([
+      "mixed",
+      "outside",
+      "everything",
+    ]);
+    expect(list.systemCrons[0].repos).toHaveLength(3);
+    const res = await app.request(req("/system-crons/outside/last-trigger"));
+    expect(res.status).toBe(200);
   });
 });

@@ -6,7 +6,9 @@
  * Returns an OpenAPIHono sub-app mounted at /system-crons by app.ts. Auth is
  * applied by the parent app. The three GET routes (list, last-trigger,
  * triggers) are readable by agent tokens, scoped to the agent's own account
- * via resolveAccountScope. Every write route (create, patch, enable, disable,
+ * via resolveAccountScope and to its repo scope: a selected-scope definition
+ * is narrowed to the token's repos and hidden (list) / 404 (by id) when none
+ * remain; repoScope=all definitions stay visible. Every write route (create, patch, enable, disable,
  * fire) is admin-only — system crons are a platform-level scheduler concern,
  * and /fire creates unassigned tasks in arbitrary repos, so agent tokens get
  * 403 on those (mirrors PATCH /sessions/:slug).
@@ -61,6 +63,11 @@ import type {
   SystemCronServiceLike,
   UpdateSystemCronInput,
 } from "../system-cron-service.ts";
+
+/** The agent token's repo scope, or null for an admin token (unrestricted). */
+function agentRepoScope(c: Context<TaskStoreAuthEnv>): string[] | null {
+  return c.get("agentId") === null ? null : (c.get("repos") ?? []);
+}
 
 const TAGS = ["System Crons"];
 
@@ -322,6 +329,7 @@ export function createSystemCronsRoutes(
     const enabledRaw = c.req.query("enabled");
     const systemCrons = await service.list({
       accountId: resolveAccountScope(c),
+      agentRepos: agentRepoScope(c),
       enabled:
         enabledRaw === "true"
           ? true
@@ -396,6 +404,7 @@ export function createSystemCronsRoutes(
     const result = await service.lastTrigger(
       c.req.param("id"),
       resolveAccountScope(c),
+      agentRepoScope(c),
     );
     return c.json(result, 200);
   });
@@ -408,6 +417,7 @@ export function createSystemCronsRoutes(
       limit,
       resolveAccountScope(c),
       cursor,
+      agentRepoScope(c),
     );
     return c.json({ ...result, nextCursor: result.nextCursor ?? null }, 200);
   });
