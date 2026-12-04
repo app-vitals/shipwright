@@ -57,6 +57,10 @@ describe("the local-trial prompt", () => {
     expect(LOCAL_TRY_PROMPT).toContain("-v shipwright-local-data:/data");
   });
 
+  it("pulls on every run, so a cached :latest never pins an old version", () => {
+    expect(LOCAL_TRY_PROMPT).toContain("--pull always");
+  });
+
   it("waits for the admin service, then opens the dev login", () => {
     const ready = LOCAL_TRY_PROMPT.indexOf(
       "http://localhost:3001/health/ready",
