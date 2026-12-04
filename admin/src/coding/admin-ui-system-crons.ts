@@ -29,6 +29,13 @@ import {
 } from "@app-vitals/agent-admin/admin-ui-settings-layout";
 import { escapeHtml } from "@app-vitals/agent-admin/admin-ui-styles";
 import type { Context, Hono, MiddlewareHandler } from "hono";
+import {
+  ACCOUNT_PARAM,
+  AccountSelectionError,
+  renderAccountSelector,
+  resolveSelectedAccount,
+  type SelectableAccount,
+} from "./account-selector.ts";
 import { SYSTEM_CRONS_DOCS_URL, systemCronDocs } from "./system-cron-docs.ts";
 import { validateScopeForm, validateTemplateForm } from "./system-cron-form.ts";
 import {
@@ -122,7 +129,10 @@ function ago(at: string | number | Date | null | undefined, now: number) {
 }
 
 export interface SystemCronsFetchers {
-  fetchSystemCrons?: () => Promise<{ systemCrons: SystemCronItem[] }>;
+  /** Every fetcher is account-scoped: the page renders one account at a time. */
+  fetchSystemCrons?: (
+    accountId: string,
+  ) => Promise<{ systemCrons: SystemCronItem[] }>;
   patchSystemCron?: (
     id: string,
     patch: {
@@ -131,15 +141,22 @@ export interface SystemCronsFetchers {
       repoScope?: "all" | "selected";
       repos?: string[];
     },
+    accountId: string,
   ) => Promise<unknown>;
-  setSystemCronEnabled?: (id: string, enabled: boolean) => Promise<unknown>;
+  setSystemCronEnabled?: (
+    id: string,
+    enabled: boolean,
+    accountId: string,
+  ) => Promise<unknown>;
   fetchSystemCronTriggers?: (
     id: string,
     limit: number,
+    accountId: string,
   ) => Promise<{ triggers: SystemCronTrigger[] }>;
   /** GET /cron-runs/latest-by-repo: newest run per repo for one cron, one call. */
   fetchLatestCronRunsByRepo?: (
     cronId: string,
+    accountId: string,
   ) => Promise<{ runs: RepoRunSummary[] }>;
 }
 
@@ -156,6 +173,8 @@ export interface SystemCronsDeps extends SystemCronsFetchers {
   ) => Response | Promise<Response>;
   /** Feeds the repo checklist (CRS-1.3); absent/unconfigured → degraded checklist. */
   githubLookup?: RepositoryLookup;
+  /** The accounts the platform admin may pick from; absent → none. */
+  listAccounts?: () => Promise<SelectableAccount[]>;
 }
 
 const NOTICES: Record<string, string> = {
@@ -166,8 +185,9 @@ const NOTICES: Record<string, string> = {
 
 const ERRORS: Record<string, string> = {
   task_store_unavailable: "The task store is not configured.",
-  not_found: "That system cron no longer exists.",
+  not_found: "That system cron no longer exists in this account.",
   update_failed: "The task store rejected the update.",
+  accounts_unavailable: "Accounts could not be loaded.",
 };
 
 // ─── Rendering ────────────────────────────────────────────────────────────────
@@ -180,6 +200,10 @@ interface PageOpts {
   recentRuns?: Record<string, RecentRuns>;
   /** Latest run per repo, keyed by cron id (PCR-5.1); a missing cron entry hides the table. */
   repoHistory?: Record<string, RepoRunHistory>;
+  /** The one account this page renders; null when there is none to show. */
+  account: SelectableAccount | null;
+  /** The shared account selector (platform admins); "" otherwise. */
+  accountSelectorHtml?: string;
   degraded: boolean;
   lookupConfigured: boolean;
   notice?: string;
@@ -194,15 +218,11 @@ interface PageOpts {
     repos?: string[];
   };
   /**
-   * Repos the lookup App can see, keyed by account (CRS-2.2; `""` is the
-   * deployment-wide listing for a cron without an accountId). A missing
-   * entry means no lookup is wired.
+   * Repos the lookup App can see for the page's account (CRS-2.2). Absent
+   * means no lookup is wired.
    */
-  repoListings?: Record<string, RepoListing>;
+  repoListing?: RepoListing;
 }
-
-const accountKey = (c: Pick<SystemCronItem, "accountId">): string =>
-  c.accountId ?? "";
 
 function scopeSummary(c: SystemCronItem): string {
   if ((c.repoScope ?? "all") === "all") return "All repositories";
@@ -432,16 +452,19 @@ function renderCronCard(c: SystemCronItem, opts: PageOpts): string {
   const title = draft?.titleTemplate ?? c.titleTemplate;
   const description = draft?.descriptionTemplate ?? c.descriptionTemplate;
   const toggleLabel = c.enabled ? "Disable" : "Enable";
+  const q = opts.account
+    ? `?${ACCOUNT_PARAM}=${encodeURIComponent(opts.account.id)}`
+    : "";
   return `<details class="card" data-system-cron="${escapeHtml(c.id)}"${draft ? " open" : ""}>
     <summary class="card-title" style="display:flex;justify-content:space-between;align-items:center;gap:12px;cursor:pointer">
       <span>${escapeHtml(c.name)} ${renderCronInfo(c.id)}</span>
       <span class="badge">${c.enabled ? "Enabled" : "Disabled"}</span>
     </summary>
-    <form method="POST" action="${SYSTEM_CRONS_SETTINGS_PATH}/${id}/${c.enabled ? "disable" : "enable"}" style="margin:0 0 12px">
+    <form method="POST" action="${SYSTEM_CRONS_SETTINGS_PATH}/${id}/${c.enabled ? "disable" : "enable"}${q}" style="margin:0 0 12px">
       <button type="submit" class="btn btn-secondary" style="font-size:12px">${toggleLabel}</button>
     </form>
-    <p style="font-size:12px;color:var(--vos-text-muted, #6b7280);margin:0 0 12px">Schedule <code>${escapeHtml(c.schedule)}</code> (${escapeHtml(c.timezone)}) · Scope <span data-scope-summary>${escapeHtml(scopeSummary(c))}</span></p>
-    <form method="POST" action="${SYSTEM_CRONS_SETTINGS_PATH}/${id}">
+    <p style="font-size:12px;color:var(--vos-text-muted, #6b7280);margin:0 0 12px">Account <span data-cron-account>${escapeHtml(opts.account?.name ?? "")}</span> · Schedule <code>${escapeHtml(c.schedule)}</code> (${escapeHtml(c.timezone)}) · Scope <span data-scope-summary>${escapeHtml(scopeSummary(c))}</span></p>
+    <form method="POST" action="${SYSTEM_CRONS_SETTINGS_PATH}/${id}${q}">
       <div class="form-group">
         <label class="form-label" for="titleTemplate-${escapeHtml(c.id)}">Title template</label>
         <input id="titleTemplate-${escapeHtml(c.id)}" name="titleTemplate" type="text" class="form-input" value="${escapeHtml(title)}" />
@@ -451,11 +474,11 @@ function renderCronCard(c: SystemCronItem, opts: PageOpts): string {
         <textarea id="descriptionTemplate-${escapeHtml(c.id)}" name="descriptionTemplate" class="form-input" rows="4">${escapeHtml(description)}</textarea>
         <p style="font-size:12px;color:var(--vos-text-muted, #6b7280);margin:4px 0 0"><code>{repo}</code> is replaced with the org/repo; nothing else is evaluated.</p>
       </div>
-      ${renderScopeControl(c, draft, opts.repoListings?.[accountKey(c)])}
+      ${renderScopeControl(c, draft, opts.repoListing)}
       <button type="submit" class="btn btn-primary">Save</button>
     </form>
     ${renderRecentRuns(opts.recentRuns?.[c.id])}
-    ${opts.repoHistory?.[c.id] ? renderRepoHistory(inScopeRepos(c, opts.repoListings?.[accountKey(c)]), opts.repoHistory[c.id] as RepoRunHistory) : ""}
+    ${opts.repoHistory?.[c.id] ? renderRepoHistory(inScopeRepos(c, opts.repoListing), opts.repoHistory[c.id] as RepoRunHistory) : ""}
   </details>`;
 }
 
@@ -479,7 +502,7 @@ export function renderSystemCronsPage(opts: PageOpts): string {
     opts.crons.length === 0
       ? opts.degraded
         ? ""
-        : `<div class="card"><p class="empty-state">No system crons are defined.</p></div>`
+        : `<div class="card"><p class="empty-state">${opts.account ? "No system crons are defined for this account." : "No account is available to show."}</p></div>`
       : opts.crons.map((c) => renderCronCard(c, opts)).join("\n");
 
   return renderAdminPage({
@@ -490,7 +513,7 @@ export function renderSystemCronsPage(opts: PageOpts): string {
       nav: opts.nav,
       active: SYSTEM_CRONS_SETTINGS_PATH,
       isAdmin: true,
-      body: `${banner}${degraded}${notice}${error}${warnings}
+      body: `${opts.accountSelectorHtml ?? ""}${banner}${degraded}${notice}${error}${warnings}
     ${opts.crons.length > 0 ? CRON_INFO_STYLE : ""}${cards}${opts.crons.length > 0 ? SCOPE_SCRIPT : ""}`,
     }),
   });
@@ -523,62 +546,102 @@ export function registerSystemCronsRoutes(
     }
   }
 
+  /** Resolve the page's one account; a Response when the request must stop. */
+  async function resolveAccount(
+    c: Context<AdminUIEnv>,
+  ): Promise<
+    | { account: SelectableAccount | null; accounts: SelectableAccount[] }
+    | Response
+  > {
+    let accounts: SelectableAccount[] = [];
+    if (deps.listAccounts) {
+      try {
+        accounts = (await deps.listAccounts()).map((a) => ({
+          id: a.id,
+          name: a.name,
+        }));
+      } catch {
+        return new Response("Account lookup unavailable", { status: 503 });
+      }
+    }
+    try {
+      // requireAdmin guards every route, so the viewer is a platform admin.
+      const { accountId } = resolveSelectedAccount(
+        { kind: "all" },
+        new URL(c.req.url).searchParams,
+        accounts,
+        { requireSingle: true },
+      );
+      return {
+        account: accounts.find((a) => a.id === accountId) ?? null,
+        accounts,
+      };
+    } catch (err) {
+      if (err instanceof AccountSelectionError)
+        return new Response(err.message, { status: err.status });
+      throw err;
+    }
+  }
+
   async function renderPage(
     c: Context<AdminUIEnv>,
+    resolved: {
+      account: SelectableAccount | null;
+      accounts: SelectableAccount[];
+    },
     flash: Pick<PageOpts, "notice" | "error" | "warnings" | "draft"> & {
       status?: number;
     } = {},
   ): Promise<Response> {
+    const { account, accounts } = resolved;
     const { status, ...rest } = flash;
     let crons: SystemCronItem[] = [];
     let error = rest.error;
     const degraded = !deps.fetchSystemCrons;
-    if (deps.fetchSystemCrons) {
+    if (deps.fetchSystemCrons && account) {
       try {
-        crons = (await deps.fetchSystemCrons()).systemCrons;
+        crons = (await deps.fetchSystemCrons(account.id)).systemCrons;
       } catch {
         error ??= "Could not load system crons from the task store.";
       }
     }
+    // Defence in depth: never render a cron stamped with another account.
+    if (account)
+      crons = crons.filter(
+        (cron) => !cron.accountId || cron.accountId === account.id,
+      );
     const recentRuns: Record<string, RecentRuns> = {};
     const fetchTriggers = deps.fetchSystemCronTriggers;
     await Promise.all(
       crons.map(async (cron) => {
         try {
-          recentRuns[cron.id] = fetchTriggers
-            ? (await fetchTriggers(cron.id, RECENT_RUNS_LIMIT)).triggers
-            : null;
+          recentRuns[cron.id] =
+            fetchTriggers && account
+              ? (await fetchTriggers(cron.id, RECENT_RUNS_LIMIT, account.id))
+                  .triggers
+              : null;
         } catch {
           recentRuns[cron.id] = null;
         }
       }),
     );
-    // One listing per distinct account; each cron's checklist renders from its own.
-    const repoListings: NonNullable<PageOpts["repoListings"]> = {};
+    let repoListing: RepoListing | undefined;
     const lookup = deps.githubLookup;
-    if (lookup) {
-      await Promise.all(
-        [...new Set(crons.map((cron) => cron.accountId ?? null))].map(
-          async (accountId) => {
-            try {
-              repoListings[accountId ?? ""] = toRepoListing(
-                await lookup.listRepositories(accountId),
-              );
-            } catch {
-              repoListings[accountId ?? ""] = { state: "failed" };
-            }
-          },
-        ),
-      );
+    if (lookup && account) {
+      try {
+        repoListing = toRepoListing(await lookup.listRepositories(account.id));
+      } catch {
+        repoListing = { state: "failed" };
+      }
     }
     const repoHistory: Record<string, RepoRunHistory> = {};
     const fetchLatest = deps.fetchLatestCronRunsByRepo;
-    if (fetchLatest) {
+    if (fetchLatest && account) {
       await Promise.all(
         crons.map(async (cron) => {
           const history: RepoRunHistory = {};
           repoHistory[cron.id] = history;
-          const repos = inScopeRepos(cron, repoListings[cron.accountId ?? ""]);
+          const repos = inScopeRepos(cron, repoListing);
           // Disabled and never triggered: nothing can have run, so skip the call.
           const neverRan = !cron.enabled && recentRuns[cron.id]?.length === 0;
           if (neverRan) {
@@ -586,7 +649,7 @@ export function registerSystemCronsRoutes(
             return;
           }
           try {
-            const { runs } = await fetchLatest(cron.id);
+            const { runs } = await fetchLatest(cron.id, account.id);
             const byRepo = new Map(runs.map((r) => [r.repo, r]));
             for (const repo of repos) {
               const run = byRepo.get(repo);
@@ -607,7 +670,16 @@ export function registerSystemCronsRoutes(
         crons,
         recentRuns,
         repoHistory,
-        repoListings,
+        repoListing,
+        account,
+        accountSelectorHtml: renderAccountSelector({
+          viewScope: { kind: "all" },
+          accounts,
+          selectedAccountId: account?.id ?? null,
+          action: SYSTEM_CRONS_SETTINGS_PATH,
+          params: new URL(c.req.url).searchParams,
+          allowAll: false,
+        }),
         degraded,
         lookupConfigured: await lookupAppConfigured(c),
         ...rest,
@@ -618,19 +690,57 @@ export function registerSystemCronsRoutes(
     );
   }
 
-  const fail = (code: keyof typeof ERRORS) =>
+  const back = (accountId: string | undefined, key: string, code: string) =>
     new Response(null, {
       status: 302,
-      headers: { Location: `${SYSTEM_CRONS_SETTINGS_PATH}?error=${code}` },
+      headers: {
+        Location: `${SYSTEM_CRONS_SETTINGS_PATH}?${new URLSearchParams({
+          ...(accountId ? { [ACCOUNT_PARAM]: accountId } : {}),
+          [key]: code,
+        })}`,
+      },
     });
-  const ok = (notice: keyof typeof NOTICES) =>
-    new Response(null, {
-      status: 302,
-      headers: { Location: `${SYSTEM_CRONS_SETTINGS_PATH}?notice=${notice}` },
-    });
+  const fail = (accountId: string | undefined, code: keyof typeof ERRORS) =>
+    back(accountId, "error", code);
+  const ok = (accountId: string | undefined, notice: keyof typeof NOTICES) =>
+    back(accountId, "notice", notice);
 
-  app.get(SYSTEM_CRONS_SETTINGS_PATH, deps.requireAuth, requireAdmin, (c) =>
-    renderPage(c),
+  /**
+   * A write's account: the request must name one (the card forms always do)
+   * and the cron id must belong to it, else it is "not found" — never
+   * applied to another account's cron.
+   */
+  async function resolveWrite(
+    c: Context<AdminUIEnv>,
+    id: string,
+  ): Promise<{ accountId: string } | Response> {
+    const resolved = await resolveAccount(c);
+    if (resolved instanceof Response) return resolved;
+    if (!new URL(c.req.url).searchParams.get(ACCOUNT_PARAM))
+      return new Response("Account required", { status: 400 });
+    const accountId = resolved.account?.id;
+    if (!accountId) return new Response("Unknown account", { status: 400 });
+    if (!deps.fetchSystemCrons)
+      return fail(accountId, "task_store_unavailable");
+    try {
+      const { systemCrons } = await deps.fetchSystemCrons(accountId);
+      if (!systemCrons.some((x) => x.id === id))
+        return fail(accountId, "not_found");
+    } catch {
+      return fail(accountId, "update_failed");
+    }
+    return { accountId };
+  }
+
+  app.get(
+    SYSTEM_CRONS_SETTINGS_PATH,
+    deps.requireAuth,
+    requireAdmin,
+    async (c) => {
+      const resolved = await resolveAccount(c);
+      if (resolved instanceof Response) return resolved;
+      return renderPage(c, resolved);
+    },
   );
 
   for (const enabled of [true, false]) {
@@ -640,17 +750,24 @@ export function registerSystemCronsRoutes(
       deps.requireAuth,
       requireAdmin,
       async (c) => {
-        if (!deps.setSystemCronEnabled) return fail("task_store_unavailable");
+        const acct =
+          new URL(c.req.url).searchParams.get(ACCOUNT_PARAM) ?? undefined;
+        if (!deps.setSystemCronEnabled)
+          return fail(acct, "task_store_unavailable");
+        const id = c.req.param("id");
+        const w = await resolveWrite(c, id);
+        if (w instanceof Response) return w;
         try {
           const result = await deps.setSystemCronEnabled(
-            c.req.param("id"),
+            id,
             enabled,
+            w.accountId,
           );
-          if (result === null) return fail("not_found");
+          if (result === null) return fail(w.accountId, "not_found");
         } catch {
-          return fail("update_failed");
+          return fail(w.accountId, "update_failed");
         }
-        return ok(enabled ? "enabled" : "disabled");
+        return ok(w.accountId, enabled ? "enabled" : "disabled");
       },
     );
   }
@@ -660,8 +777,12 @@ export function registerSystemCronsRoutes(
     deps.requireAuth,
     requireAdmin,
     async (c) => {
-      if (!deps.patchSystemCron) return fail("task_store_unavailable");
+      const acct =
+        new URL(c.req.url).searchParams.get(ACCOUNT_PARAM) ?? undefined;
+      if (!deps.patchSystemCron) return fail(acct, "task_store_unavailable");
       const id = c.req.param("id");
+      const w = await resolveWrite(c, id);
+      if (w instanceof Response) return w;
       let form: FormData;
       try {
         form = await c.req.formData();
@@ -679,7 +800,9 @@ export function registerSystemCronsRoutes(
       const result = validateTemplateForm(raw);
       const scope = validateScopeForm(rawScope);
       if (!result.ok || !scope.ok) {
-        return renderPage(c, {
+        const resolved = await resolveAccount(c);
+        if (resolved instanceof Response) return resolved;
+        return renderPage(c, resolved, {
           error: [
             ...(result.ok ? [] : result.errors),
             ...(scope.ok ? [] : scope.errors),
@@ -695,15 +818,16 @@ export function registerSystemCronsRoutes(
         });
       }
       try {
-        const updated = await deps.patchSystemCron(id, {
-          ...result.value,
-          ...scope.value,
-        });
-        if (updated === null) return fail("not_found");
+        const updated = await deps.patchSystemCron(
+          id,
+          { ...result.value, ...scope.value },
+          w.accountId,
+        );
+        if (updated === null) return fail(w.accountId, "not_found");
       } catch {
-        return fail("update_failed");
+        return fail(w.accountId, "update_failed");
       }
-      return ok("saved");
+      return ok(w.accountId, "saved");
     },
   );
 }
