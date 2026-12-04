@@ -6,8 +6,15 @@
 
 import { createMetricsApp, createPublicMetricsApp } from "../src/api.ts";
 import { createFixtureTaskStoreProvider } from "../src/fixtures/task-store-fixtures.ts";
+import { startTaskStoreStandIn } from "../src/fixtures/task-store-standin.ts";
+import type {
+  AdminMetricsClient,
+  TokenAggregate,
+} from "../src/lib/admin-metrics-client.ts";
 import { parseApiKeys } from "../src/lib/api-auth.ts";
+import { HttpTaskStoreClient } from "../src/lib/task-store-client.ts";
 import { makeAccountsClientMock } from "../src/lib/test-helpers.ts";
+import { TaskStoreProvider } from "../src/providers/task-store-provider.ts";
 
 const port = Number.parseInt(process.env.METRICS_E2E_PORT ?? "3461", 10);
 const apiKeys = parseApiKeys("e2e:sk_e2e_test_key:*");
@@ -31,3 +38,54 @@ app.get("/health", (c) => c.json({ status: "ok" }, 200));
 
 Bun.serve({ port, fetch: app.fetch });
 console.log(`[metrics-e2e] Server running on :${port}`);
+
+// ─── Budget server ───────────────────────────────────────────────────────────
+// Second server for the page-load budget check: the real metrics app over the
+// real HttpTaskStoreClient, reading from the seeded stand-in (4,000 tasks /
+// 11,000 PRs over 90 days) on loopback. The stand-in counts list requests; its
+// count is exposed at /__standin/requests (and reset by POST) so a test can
+// assert page counts. Never points at a deployed task store.
+const budgetPort = Number.parseInt(
+  process.env.METRICS_E2E_BUDGET_PORT ?? "3462",
+  10,
+);
+const standIn = startTaskStoreStandIn();
+const zero: TokenAggregate = {
+  input: 0,
+  output: 0,
+  cacheRead: 0,
+  cacheCreation: 0,
+  total: 0,
+};
+const emptyAdmin: AdminMetricsClient = {
+  cronRunTokenStats: async () => ({
+    totals: zero,
+    byAgent: [],
+    byCron: [],
+    byModel: [],
+    daily: [],
+    byCronModel: [],
+    byPhase: [],
+  }),
+  chatTokenStats: async () => ({
+    totals: zero,
+    byAgent: [],
+    byModel: [],
+    daily: [],
+  }),
+};
+const budgetApp = createMetricsApp(apiKeys, noopAccountsClient, {
+  sessionSecret,
+  provider: new TaskStoreProvider(
+    new HttpTaskStoreClient(standIn.url, standIn.token),
+    emptyAdmin,
+  ),
+});
+budgetApp.get("/health", (c) => c.json({ status: "ok" }, 200));
+budgetApp.get("/__standin/requests", (c) => c.json(standIn.requestCounts()));
+budgetApp.post("/__standin/reset", (c) => {
+  standIn.resetRequestCounts();
+  return c.json({ ok: true });
+});
+Bun.serve({ port: budgetPort, fetch: budgetApp.fetch });
+console.log(`[metrics-e2e] Budget server running on :${budgetPort}`);
