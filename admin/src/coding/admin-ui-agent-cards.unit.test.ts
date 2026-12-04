@@ -5,7 +5,12 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { renderGitHubInstallationsCard } from "./admin-ui-agent-cards.ts";
+import {
+  type CodingAgentDetailCardDeps,
+  codingAgentDetailCards,
+  renderGitHubInstallationsCard,
+} from "./admin-ui-agent-cards.ts";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 
 // ─── renderGitHubInstallationsCard (MGI-4.3) ─────────────────────────────────
 
@@ -93,5 +98,57 @@ describe("renderGitHubInstallationsCard", () => {
     );
     expect(html).not.toContain("<script>x");
     expect(html).not.toContain("<b>boom");
+  });
+});
+
+// ─── verification-activity card account scope (SSP-6.8) ─────────────────────
+
+describe("codingAgentDetailCards — verification-activity account scope", () => {
+  /** Renders the verification-activity slot for a caller and returns the accountId each check fetch was scoped to. */
+  async function rollupAccountIds(
+    ctx: { isAdmin: boolean; accountId: string | null },
+  ): Promise<(string | undefined)[]> {
+    const scoped: (string | undefined)[] = [];
+    const slot = codingAgentDetailCards({
+      agentCronRunService: {
+        listForAgent: async () => ({
+          items: [{ itemType: "task", itemId: "T-1" }],
+          total: 1,
+          limit: 20,
+          offset: 0,
+        }),
+      } as unknown as CodingAgentDetailCardDeps["agentCronRunService"],
+      agentPhaseMethodologyService: { list: async () => [] },
+      fetchVerificationChecks: async (_params, accountId) => {
+        scoped.push(accountId);
+        return { checks: [], total: 0 };
+      },
+    }).find((s) => s.name === "verification-activity");
+    if (!slot) throw new Error("verification-activity slot missing");
+    await slot.render({
+      agentId: "agt-b",
+      userEmail: "someone@example.com",
+      timezone: "UTC",
+      ...ctx,
+    });
+    return scoped;
+  }
+
+  test("an admin's rollup reads only the agent's own account, not every account", async () => {
+    expect(
+      await rollupAccountIds({ isAdmin: true, accountId: "acct-b" }),
+    ).toEqual(["acct-b"]);
+  });
+
+  test("an admin's rollup for an unassigned agent reads the default account", async () => {
+    expect(
+      await rollupAccountIds({ isAdmin: true, accountId: null }),
+    ).toEqual([DEFAULT_ACCOUNT_ID]);
+  });
+
+  test("a non-admin's rollup reads the agent's own account", async () => {
+    expect(
+      await rollupAccountIds({ isAdmin: false, accountId: "acct-b" }),
+    ).toEqual(["acct-b"]);
   });
 });

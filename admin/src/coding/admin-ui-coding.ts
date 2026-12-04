@@ -38,6 +38,7 @@ import { publicNoAuthMiddleware } from "@app-vitals/agent-admin/api-auth";
 import {
   type CallerScopeResolver,
   memberOnlyCallerScopeResolver,
+  scopeCanManageAgent,
   type TaskStoreViewScope,
   taskStoreViewScope,
 } from "@app-vitals/agent-admin/caller-scope";
@@ -502,6 +503,25 @@ export function createCodingAdminUIApp(
   const { resolveAccessibleAgents, assertAgentAccess } =
     createAgentAccessChecks({ agentService, callerScopeResolver });
 
+  /**
+   * Agent management (phase methodology, ...) is limited to platform admins
+   * and the owner of the agent's own account — the same predicate the
+   * platform's agent-management routes use (scopeCanManageAgent). Members
+   * only use the agent.
+   */
+  async function assertCanManageAgent(
+    agentId: string,
+    userEmail: string,
+    isAdmin: boolean,
+  ): Promise<boolean> {
+    if (isAdmin) return true;
+    const [scope, agent] = await Promise.all([
+      callerScopeResolver(userEmail, false),
+      agentService.getDetail(agentId),
+    ]);
+    return scopeCanManageAgent(scope, agent?.accountId);
+  }
+
   // SES-6.1's service — CRUD over SessionFollow + UserNotificationPrefs.
   // Constructed here (not injected) since it needs only the same `prisma`
   // dep every other in-process service already gets. `prisma` is typed
@@ -612,12 +632,14 @@ export function createCodingAdminUIApp(
 
   app.get("/admin/agents/:id/queue-activity", requireAuth, async (c) => {
     const agentId = c.req.param("id");
+    // A missing agent and an inaccessible one get the same 404 so the page
+    // never reveals whether an agent id exists.
     const agent = await agentService.getDetail(agentId);
-    if (!agent) {
-      return new Response("Agent not found", { status: 404 });
-    }
-    if (!(await assertAgentAccess(agentId, c.var.userEmail, c.var.isAdmin))) {
-      return new Response("Forbidden", { status: 403 });
+    if (
+      !agent ||
+      !(await assertAgentAccess(agentId, c.var.userEmail, c.var.isAdmin))
+    ) {
+      return new Response("Not found", { status: 404 });
     }
 
     const cronId = c.req.query("cronId") || undefined;
@@ -671,7 +693,9 @@ export function createCodingAdminUIApp(
     async (c) => {
       const agentId = c.req.param("id");
       const phase = c.req.param("phase");
-      if (!(await assertAgentAccess(agentId, c.var.userEmail, c.var.isAdmin))) {
+      if (
+        !(await assertCanManageAgent(agentId, c.var.userEmail, c.var.isAdmin))
+      ) {
         return new Response("Forbidden", { status: 403 });
       }
       if (!(AGENT_PHASES as readonly string[]).includes(phase)) {

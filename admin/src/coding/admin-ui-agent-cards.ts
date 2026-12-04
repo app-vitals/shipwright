@@ -195,16 +195,14 @@ export function codingAgentDetailCards(
       // across this agent's recently-dispatched tasks/PRs — see
       // buildVerificationActivityRollup()'s doc comment for why this reuses
       // cron-run dispatch targets rather than a dedicated task-store query.
-      // SSP-6.8: a non-admin's rollup reads only the agent's own account, so
+      // The rollup always reads only the agent's own account (admins too), so
       // a repo#number shared with another account can't surface its checks.
       render: async (ctx) => {
         const recentRuns = await deps.agentCronRunService.listForAgent(
           ctx.agentId,
           { limit: 20 },
         );
-        const accountId = ctx.isAdmin
-          ? undefined
-          : (ctx.accountId ?? DEFAULT_ACCOUNT_ID);
+        const accountId = ctx.accountId ?? DEFAULT_ACCOUNT_ID;
         const { fetchVerificationChecks, fetchTaskStorePrs } = deps;
         const verificationActivity = await buildVerificationActivityRollup(
           recentRuns.items,
