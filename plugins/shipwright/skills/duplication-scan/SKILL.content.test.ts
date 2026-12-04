@@ -43,4 +43,13 @@ describe("duplication-scan — shipwright label on docs PR", () => {
     expect(content).toContain("Opened by a Shipwright agent");
     expect(content).toContain("--label shipwright");
   });
+
+  it("labels the PR with the literal cron:duplication-patrol cron label, upserted with --force before gh pr create", () => {
+    const c = readFileSync(join(import.meta.dir, "SKILL.md"), "utf-8");
+    expect(c).toContain("gh label create cron:duplication-patrol");
+    expect(c).toContain("8B5CF6");
+    expect(c).toContain("--label cron:duplication-patrol");
+    expect(c).not.toContain("cron:<id>");
+    expect(c.indexOf("gh label create cron:duplication-patrol")).toBeLessThan(c.indexOf("gh pr create"));
+  });
 });

@@ -346,15 +346,21 @@ gh label create shipwright \
   --description "Opened by a Shipwright agent" \
   --color 4F8EF7 \
   --force
+
+gh label create cron:test-readiness \
+  --description "Opened by a Shipwright agent" \
+  --color 8B5CF6 \
+  --force
 ```
 
-Then open the PR with the shipwright label:
+Then open the PR with the shipwright and cron:test-readiness labels:
 
 ```bash
 gh pr create \
   --title "docs: test-readiness refresh ({YYYYMMDD})" \
   --body "Automated test-readiness phase-artifact refresh" \
-  --label shipwright
+  --label shipwright \
+  --label cron:test-readiness
 ```
 
 When a phase failed, the title and body must name the failed phase and its
@@ -368,7 +374,8 @@ gh pr create \
 Completed phases: {list}
 Failed phase: {N} {name}
 Error: {error}" \
-  --label shipwright
+  --label shipwright \
+  --label cron:test-readiness
 ```
 
 **Waiting rows in the PR body.** When test-fix held any rows, add a `## Waiting on approval`
