@@ -155,4 +155,87 @@ describeOrSkip("SessionAlertSweeper (integration) — prefs by memberId", () => 
     expect(result.reminders).toBe(1);
     expect(sent).toEqual([{ emails: ["erin@example.com"], kind: "reminder" }]);
   });
+
+  // ─── Account + member repo rule ───────────────────────────────────────────
+
+  describe("account-scoped follows", () => {
+    const A: SessionForAlert = {
+      slug: "shared-slug",
+      title: "A session",
+      agentIds: ["agt_1"],
+      repos: ["org/shared"],
+      accountId: "acct-a",
+    };
+    const B: SessionForAlert = {
+      ...A,
+      title: "B session",
+      accountId: "acct-b",
+    };
+    const A_HIDDEN: SessionForAlert = {
+      ...A,
+      slug: "a-hidden",
+      title: "A hidden",
+      repos: ["org/other"],
+    };
+
+    function scopedSweeper(sessions: SessionForAlert[]) {
+      return new SessionAlertSweeper({
+        prisma: prisma as never,
+        pushService: {
+          notifySession: async (session, _level, kind) => {
+            sent.push({ emails: session.emails, kind });
+            return { delivered: session.emails.length, pruned: 0 };
+          },
+        },
+        agentMemberService: { listByEmail: async () => [] },
+        agentService: {
+          listByIds: async (ids: string[]) =>
+            ids.map((id) => ({ id, repos: ["org/shared"] })) as never,
+        },
+        callerScopeResolver: async (email) => ({
+          kind: "scoped",
+          accountId: email.startsWith("a-") ? "acct-a" : "acct-b",
+          agentIds: ["agt_1"],
+          role: "member",
+        }),
+        fetchSessions: async (state) => (state === "waiting" ? sessions : []),
+        clock: FixedClock(new Date("2026-03-03T17:00:00Z")),
+        timezone: "America/Los_Angeles",
+        log: () => {},
+      });
+    }
+
+    it("alerts each account's follower for their own session of a shared slug, and only member-visible repos", async () => {
+      for (const [userEmail, accountId, sessionSlug] of [
+        ["a-dave@example.com", "acct-a", "shared-slug"],
+        ["b-erin@example.com", "acct-b", "shared-slug"],
+        ["a-dave@example.com", "acct-a", "a-hidden"],
+      ] as const) {
+        await prisma.sessionFollow.create({
+          data: { userEmail, accountId, sessionSlug },
+        });
+      }
+
+      const result = await scopedSweeper([A, B, A_HIDDEN]).tick();
+
+      expect(result.immediate).toBe(2);
+      expect(sent.map((s) => s.emails[0]).sort()).toEqual([
+        "a-dave@example.com",
+        "b-erin@example.com",
+      ]);
+      const states = await prisma.sessionAlertState.findMany();
+      expect(
+        states
+          .map((s) => `${s.userEmail}:${s.accountId}:${s.sessionSlug}`)
+          .sort(),
+      ).toEqual([
+        "a-dave@example.com:acct-a:shared-slug",
+        "b-erin@example.com:acct-b:shared-slug",
+      ]);
+
+      // Dedup stamps hold per account on the next tick.
+      sent.length = 0;
+      expect((await scopedSweeper([A, B, A_HIDDEN]).tick()).immediate).toBe(0);
+    });
+  });
 });

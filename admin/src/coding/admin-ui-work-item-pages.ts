@@ -16,11 +16,11 @@ import {
   escapeHtml,
   renderAdminToolbar,
 } from "@app-vitals/agent-admin/admin-ui-styles";
+import { ACCOUNT_PARAM, withAccountParam } from "./account-selector.ts";
 import {
   renderVerificationChecksCard,
   type VerificationCheckItem,
 } from "./admin-ui-verification-cards.ts";
-import { ACCOUNT_PARAM, withAccountParam } from "./account-selector.ts";
 import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
 import {
   applyCursorState,
@@ -2401,7 +2401,7 @@ export function renderSessionDetailPage(
   // SESH-5.3: Follow/Unfollow button. Initial label/data-following reflect
   // the server-resolved follow state; the inline script below toggles both
   // client-side after a successful POST, with no full page reload.
-  const followButtonHtml = `<button type="button" id="session-follow-btn" class="btn btn-secondary" style="padding:5px 12px;font-size:13px" data-slug="${escapeHtml(sessionId)}" data-following="${isFollowing ? "true" : "false"}">${isFollowing ? "Following" : "Follow"}</button>`;
+  const followButtonHtml = `<button type="button" id="session-follow-btn" class="btn btn-secondary" style="padding:5px 12px;font-size:13px" data-slug="${escapeHtml(sessionId)}" data-account-query="${escapeHtml(actionsQuery)}" data-following="${isFollowing ? "true" : "false"}">${isFollowing ? "Following" : "Follow"}</button>`;
 
   const needsYouSection =
     sessionState === "waiting"
@@ -2556,8 +2556,9 @@ export function renderSessionDetailPage(
       var slug = btn.getAttribute('data-slug');
       var following = btn.getAttribute('data-following') === 'true';
       var action = following ? 'unfollow' : 'follow';
+      var accountQuery = btn.getAttribute('data-account-query') || '';
       btn.disabled = true;
-      fetch('/admin/sessions/' + encodeURIComponent(slug) + '/' + action, {
+      fetch('/admin/sessions/' + encodeURIComponent(slug) + '/' + action + accountQuery, {
         method: 'POST',
       }).then(function(r) {
         if (!r.ok) throw new Error('request failed');

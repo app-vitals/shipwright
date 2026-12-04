@@ -26,6 +26,7 @@ import {
   SessionAlertSweeper,
   type SessionForAlert,
   startedWaitingBefore,
+  type UserSessionKey,
 } from "./session-alert-sweeper.ts";
 import type {
   SessionFollowRow,
@@ -42,6 +43,7 @@ interface SeedRows {
   >;
   alertStates?: Array<{
     userEmail: string;
+    accountId?: string | null;
     sessionSlug: string;
     lastAlertedAt: Date | null;
   }>;
@@ -70,6 +72,37 @@ interface FakeStore {
 }
 
 const EPOCH = new Date("2020-01-01T00:00:00.000Z");
+
+/** accountId filter semantics: undefined = any, otherwise exact (null = legacy). */
+function accountMatches(
+  row: { accountId?: string | null },
+  accountId: string | null | undefined,
+): boolean {
+  return accountId === undefined || (row.accountId ?? null) === accountId;
+}
+
+function inAccounts(
+  row: { accountId?: string | null },
+  where: { OR?: Array<{ accountId: string | null }> },
+): boolean {
+  return !where.OR || where.OR.some((c) => accountMatches(row, c.accountId));
+}
+
+function matchesKey(
+  row: { userEmail: string; sessionSlug: string; accountId?: string | null },
+  where: UserSessionKey,
+): boolean {
+  if ("userEmail_accountId_sessionSlug" in where) {
+    const k = where.userEmail_accountId_sessionSlug;
+    return (
+      row.userEmail === k.userEmail &&
+      row.sessionSlug === k.sessionSlug &&
+      row.accountId === k.accountId
+    );
+  }
+  const k = where.userEmail_sessionSlug;
+  return row.userEmail === k.userEmail && row.sessionSlug === k.sessionSlug;
+}
 
 function fakePrisma(seed: SeedRows = {}): {
   prisma: SessionAlertPrismaLike;
@@ -116,17 +149,16 @@ function fakePrisma(seed: SeedRows = {}): {
   const prisma: SessionAlertPrismaLike = {
     sessionFollow: {
       findMany: async ({ where }) =>
-        store.follows.filter((f) => f.sessionSlug === where.sessionSlug),
+        store.follows.filter(
+          (f) => f.sessionSlug === where.sessionSlug && inAccounts(f, where),
+        ),
       upsert: async ({ where, create }) => {
-        const key = where.userEmail_sessionSlug;
-        const existing = store.follows.find(
-          (f) =>
-            f.userEmail === key.userEmail && f.sessionSlug === key.sessionSlug,
-        );
+        const existing = store.follows.find((f) => matchesKey(f, where));
         if (existing) return existing;
         const row: SessionFollowRow = {
           id: `flw_${nextId++}`,
           userEmail: create.userEmail,
+          accountId: create.accountId ?? null,
           sessionSlug: create.sessionSlug,
           muted: false,
           createdAt: EPOCH,
@@ -141,7 +173,8 @@ function fakePrisma(seed: SeedRows = {}): {
           (f) =>
             !(
               f.userEmail === where.userEmail &&
-              f.sessionSlug === where.sessionSlug
+              f.sessionSlug === where.sessionSlug &&
+              accountMatches(f, where.accountId)
             ),
         );
         return { count: before - store.follows.length };
@@ -149,13 +182,11 @@ function fakePrisma(seed: SeedRows = {}): {
     },
     sessionAlertState: {
       findMany: async ({ where }) =>
-        store.alertStates.filter((s) => s.sessionSlug === where.sessionSlug),
+        store.alertStates.filter(
+          (s) => s.sessionSlug === where.sessionSlug && inAccounts(s, where),
+        ),
       upsert: async ({ where, create, update }) => {
-        const key = where.userEmail_sessionSlug;
-        const existing = store.alertStates.find(
-          (s) =>
-            s.userEmail === key.userEmail && s.sessionSlug === key.sessionSlug,
-        );
+        const existing = store.alertStates.find((s) => matchesKey(s, where));
         if (existing) {
           existing.lastAlertedAt = update.lastAlertedAt;
           return existing;
@@ -163,6 +194,7 @@ function fakePrisma(seed: SeedRows = {}): {
         const row: SessionAlertStateRow = {
           id: `als_${nextId++}`,
           userEmail: create.userEmail,
+          accountId: create.accountId ?? null,
           sessionSlug: create.sessionSlug,
           lastAlertedAt: create.lastAlertedAt,
           createdAt: EPOCH,
@@ -177,7 +209,8 @@ function fakePrisma(seed: SeedRows = {}): {
           (s) =>
             !(
               s.userEmail === where.userEmail &&
-              s.sessionSlug === where.sessionSlug
+              s.sessionSlug === where.sessionSlug &&
+              accountMatches(s, where.accountId)
             ),
         );
         return { count: before - store.alertStates.length };
@@ -1424,9 +1457,9 @@ describe("SessionAlertSweeper — admin allowlist", () => {
   });
 });
 
-describe("SessionAlertSweeper — account-scoped followers (SSP-6.8)", () => {
-  // Account A and account B each have a waiting session; B's reuses A's slug
-  // and even A's agent id/repo, so only the accountId tells them apart.
+describe("SessionAlertSweeper — account-scoped follows and the member repo rule", () => {
+  // Two accounts reuse one slug, one agent id and one repo string, so only
+  // the accountId (and, for a member, the repo rule) tells them apart.
   const A_SESSION: SessionForAlert = {
     slug: "shared-slug",
     title: "A's session",
@@ -1441,6 +1474,13 @@ describe("SessionAlertSweeper — account-scoped followers (SSP-6.8)", () => {
     repos: ["org/shared"],
     accountId: "acct-b",
   };
+  const A_OTHER_REPO: SessionForAlert = {
+    slug: "a-other-repo",
+    title: "A, other repo",
+    agentIds: ["agt_a"],
+    repos: ["org/hidden"],
+    accountId: "acct-a",
+  };
   const B_ONLY: SessionForAlert = {
     slug: "b-only",
     title: "B only",
@@ -1448,85 +1488,256 @@ describe("SessionAlertSweeper — account-scoped followers (SSP-6.8)", () => {
     repos: ["org/shared"],
     accountId: "acct-b",
   };
+  const NOW = FixedClock(new Date("2026-03-02T17:00:00Z"));
+  const REPOS = { agt_a: ["org/shared"] };
 
-  const callerScopeResolver: CallerScopeResolver = async (email, isAdmin) =>
-    isAdmin
-      ? { kind: "all" }
-      : email === "a-user@example.com"
-        ? { kind: "scoped", accountId: "acct-a", agentIds: ["agt_a"] }
-        : { kind: "scoped", accountId: null, agentIds: [] };
+  const callerScopeResolver: CallerScopeResolver = async (email, isAdmin) => {
+    if (isAdmin) return { kind: "all" };
+    if (email === "a-member@example.com")
+      return {
+        kind: "scoped",
+        accountId: "acct-a",
+        agentIds: ["agt_a"],
+        role: "member",
+      };
+    if (email === "a-owner@example.com")
+      return {
+        kind: "scoped",
+        accountId: "acct-a",
+        agentIds: ["agt_a"],
+        role: "owner",
+      };
+    if (email === "b-owner@example.com")
+      return {
+        kind: "scoped",
+        accountId: "acct-b",
+        agentIds: ["agt_a"],
+        role: "owner",
+      };
+    return { kind: "scoped", accountId: null, agentIds: [] };
+  };
 
-  it("alerts an account user only for their own account's sessions, without pruning on a slug collision", async () => {
-    const { prisma, store } = fakePrisma({
-      follows: [
-        { userEmail: "a-user@example.com", sessionSlug: "shared-slug" },
-        { userEmail: "a-user@example.com", sessionSlug: "b-only" },
-      ],
-      prefs: [{ userEmail: "a-user@example.com", autoFollowSessions: false }],
-    });
-    const { pushService, sent } = fakePushService();
-    const sweeper = new SessionAlertSweeper({
+  function sweeperFor(
+    prisma: SessionAlertPrismaLike,
+    pushService: ReturnType<typeof fakePushService>["pushService"],
+    sessions: { waiting?: SessionForAlert[]; closed?: SessionForAlert[] },
+    extra: { adminAllowedEmails?: string[] } = {},
+  ) {
+    return new SessionAlertSweeper({
       prisma,
       pushService,
-      ...fakeScopeServices({ "a-user@example.com": ["agt_a"] }),
+      ...fakeScopeServices({}, REPOS),
       callerScopeResolver,
-      fetchSessions: fetchSessionsDouble({
-        waiting: [A_SESSION, B_SESSION, B_ONLY],
-      }),
-      clock: FixedClock(new Date("2026-03-02T17:00:00Z")),
+      fetchSessions: fetchSessionsDouble(sessions),
+      clock: NOW,
       timezone: TZ,
+      log: () => {},
+      ...extra,
+    });
+  }
+
+  it("alerts a member only for sessions whose repos are all in their agents' repos, within their account", async () => {
+    const { prisma } = fakePrisma({
+      follows: [
+        {
+          userEmail: "a-member@example.com",
+          accountId: "acct-a",
+          sessionSlug: "shared-slug",
+        },
+        {
+          userEmail: "a-member@example.com",
+          accountId: "acct-a",
+          sessionSlug: "a-other-repo",
+        },
+        {
+          userEmail: "a-member@example.com",
+          accountId: "acct-b",
+          sessionSlug: "b-only",
+        },
+      ],
+      prefs: [{ userEmail: "a-member@example.com", autoFollowSessions: false }],
+    });
+    const { pushService, sent } = fakePushService();
+    await sweeperFor(prisma, pushService, {
+      waiting: [A_SESSION, A_OTHER_REPO, B_ONLY],
+    }).tick();
+
+    // Account A's repo-hidden session and account B's session are both
+    // invisible to the member even though the agent id overlaps.
+    expect(sent.map((s) => s.title)).toEqual(["A's session"]);
+  });
+
+  it("keeps follow and alert state independent when two accounts share a slug", async () => {
+    const { prisma, store } = fakePrisma({
+      follows: [
+        {
+          userEmail: "a-owner@example.com",
+          accountId: "acct-a",
+          sessionSlug: "shared-slug",
+        },
+        {
+          userEmail: "b-owner@example.com",
+          accountId: "acct-b",
+          sessionSlug: "shared-slug",
+        },
+      ],
+      prefs: [
+        { userEmail: "a-owner@example.com", autoFollowSessions: false },
+        { userEmail: "b-owner@example.com", autoFollowSessions: false },
+      ],
+    });
+    const { pushService, sent } = fakePushService();
+    const sweeper = sweeperFor(prisma, pushService, {
+      waiting: [A_SESSION, B_SESSION],
     });
 
     const first = await sweeper.tick();
-    expect(first.immediate).toBe(1);
-    expect(first.pruned).toBe(0);
-    expect(sent).toHaveLength(1);
-    expect(sent[0]?.title).toBe("A's session");
-    // A's dedup stamp for the shared slug survives B's same-slug session.
+    expect(first).toMatchObject({ immediate: 2, pruned: 0 });
+    expect(sent.map((s) => `${s.emails[0]}:${s.title}`).sort()).toEqual([
+      "a-owner@example.com:A's session",
+      "b-owner@example.com:B's session",
+    ]);
     expect(
-      store.alertStates.filter((s) => s.sessionSlug === "shared-slug"),
-    ).toHaveLength(1);
+      store.alertStates.map((s) => `${s.userEmail}:${s.accountId}`).sort(),
+    ).toEqual(["a-owner@example.com:acct-a", "b-owner@example.com:acct-b"]);
 
-    const second = await sweeper.tick();
-    expect(second.immediate).toBe(0);
-    expect(sent).toHaveLength(1);
+    // Each account's dedup stamp holds: nothing re-fires.
+    expect((await sweeper.tick()).immediate).toBe(0);
+    expect(sent).toHaveLength(2);
   });
 
-  it("auto-follows an account user only into their own account's sessions", async () => {
+  it("prunes only the losing account's alert state, not a same-slug session's stamp", async () => {
     const { prisma, store } = fakePrisma({
-      prefs: [{ userEmail: "a-user@example.com", autoFollowSessions: true }],
+      follows: [
+        {
+          userEmail: "a-member@example.com",
+          accountId: "acct-a",
+          sessionSlug: "a-other-repo",
+        },
+      ],
+      alertStates: [
+        {
+          userEmail: "a-member@example.com",
+          accountId: "acct-a",
+          sessionSlug: "a-other-repo",
+          lastAlertedAt: new Date("2026-03-02T00:00:00Z"),
+        },
+        {
+          userEmail: "a-member@example.com",
+          accountId: "acct-b",
+          sessionSlug: "a-other-repo",
+          lastAlertedAt: new Date("2026-03-02T00:00:00Z"),
+        },
+      ],
+      prefs: [{ userEmail: "a-member@example.com", autoFollowSessions: false }],
     });
-    const { pushService } = fakePushService();
-    await new SessionAlertSweeper({
-      prisma,
-      pushService,
-      ...fakeScopeServices({ "a-user@example.com": ["agt_a"] }),
-      callerScopeResolver,
-      fetchSessions: fetchSessionsDouble({ waiting: [B_ONLY, A_SESSION] }),
-      clock: FixedClock(new Date("2026-03-02T17:00:00Z")),
-      timezone: TZ,
+    const { pushService, sent } = fakePushService();
+    const result = await sweeperFor(prisma, pushService, {
+      waiting: [A_OTHER_REPO],
     }).tick();
 
-    expect(store.follows.map((f) => f.sessionSlug)).toEqual(["shared-slug"]);
+    expect(sent).toHaveLength(0);
+    expect(result.pruned).toBe(1);
+    expect(store.alertStates.map((s) => s.accountId)).toEqual(["acct-b"]);
   });
 
-  it("an allowlisted admin still covers every account's sessions", async () => {
-    const { prisma } = fakePrisma({
+  it("prunes a legacy (account-less) alert-state row along with the account's row", async () => {
+    const { prisma, store } = fakePrisma({
+      follows: [
+        {
+          userEmail: "a-member@example.com",
+          accountId: "acct-a",
+          sessionSlug: "a-other-repo",
+        },
+      ],
+      alertStates: [
+        {
+          userEmail: "a-member@example.com",
+          accountId: "acct-a",
+          sessionSlug: "a-other-repo",
+          lastAlertedAt: new Date("2026-03-02T00:00:00Z"),
+        },
+        {
+          userEmail: "a-member@example.com",
+          accountId: null,
+          sessionSlug: "a-other-repo",
+          lastAlertedAt: new Date("2026-03-02T00:00:00Z"),
+        },
+        {
+          userEmail: "a-member@example.com",
+          accountId: "acct-b",
+          sessionSlug: "a-other-repo",
+          lastAlertedAt: new Date("2026-03-02T00:00:00Z"),
+        },
+      ],
+      prefs: [{ userEmail: "a-member@example.com", autoFollowSessions: false }],
+    });
+    const { pushService, sent } = fakePushService();
+    const result = await sweeperFor(prisma, pushService, {
+      waiting: [A_OTHER_REPO],
+    }).tick();
+
+    expect(sent).toHaveLength(0);
+    expect(result.pruned).toBe(2);
+    expect(store.alertStates.map((s) => s.accountId)).toEqual(["acct-b"]);
+  });
+
+  it("auto-follows a member only into visible sessions of their own account, keyed by account", async () => {
+    const { prisma, store } = fakePrisma({
+      prefs: [{ userEmail: "a-member@example.com", autoFollowSessions: true }],
+    });
+    const { pushService } = fakePushService();
+    await sweeperFor(prisma, pushService, {
+      waiting: [B_ONLY, A_OTHER_REPO, A_SESSION],
+    }).tick();
+
+    expect(store.follows.map((f) => `${f.accountId}:${f.sessionSlug}`)).toEqual(
+      ["acct-a:shared-slug"],
+    );
+  });
+
+  it("completes a closed session for its own account only", async () => {
+    const { prisma, store } = fakePrisma({
+      follows: [
+        {
+          userEmail: "a-owner@example.com",
+          accountId: "acct-a",
+          sessionSlug: "shared-slug",
+        },
+        {
+          userEmail: "b-owner@example.com",
+          accountId: "acct-b",
+          sessionSlug: "shared-slug",
+        },
+      ],
+    });
+    const { pushService, sent } = fakePushService();
+    const result = await sweeperFor(prisma, pushService, {
+      closed: [A_SESSION],
+    }).tick();
+
+    expect(result.completions).toBe(1);
+    expect(sent.map((s) => s.emails[0])).toEqual(["a-owner@example.com"]);
+    // B's same-slug follow is untouched.
+    expect(store.follows.map((f) => f.accountId)).toEqual(["acct-b"]);
+  });
+
+  it("still honors a legacy follow row with no account", async () => {
+    const { prisma, store } = fakePrisma({
       follows: [{ userEmail: "ops@example.com", sessionSlug: "b-only" }],
       prefs: [{ userEmail: "ops@example.com", autoFollowSessions: false }],
     });
     const { pushService, sent } = fakePushService();
-    await new SessionAlertSweeper({
+    const sweeper = sweeperFor(
       prisma,
       pushService,
-      ...fakeScopeServices({}),
-      callerScopeResolver,
-      adminAllowedEmails: ["ops@example.com"],
-      fetchSessions: fetchSessionsDouble({ waiting: [B_ONLY] }),
-      clock: FixedClock(new Date("2026-03-02T17:00:00Z")),
-      timezone: TZ,
-    }).tick();
+      { waiting: [B_ONLY] },
+      { adminAllowedEmails: ["ops@example.com"] },
+    );
+    await sweeper.tick();
     expect(sent).toHaveLength(1);
+    expect((await sweeper.tick()).immediate).toBe(0);
+    expect(store.alertStates.map((s) => s.accountId)).toEqual(["acct-b"]);
   });
 });
 

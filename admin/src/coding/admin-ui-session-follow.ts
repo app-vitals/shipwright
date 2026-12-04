@@ -7,8 +7,11 @@
  * the follow/unfollow actions rather than the settings page.
  *
  * Follow enforces session visibility for non-admin members via
- * session-scope.ts's pure visibleAgentIdsFor()/isSessionVisible() helpers —
- * admins always pass without any session lookup. Unfollow does not: removing
+ * session-scope.ts's pure visibleAgentIdsFor()/isSessionVisible() helpers;
+ * an admin's follow is checked against the session in the selected account
+ * (`?account=`). Follow rows are keyed on account + slug, so the same slug in
+ * two accounts is two independent follows. Unfollow does not check
+ * visibility: removing
  * your own follow state doesn't require re-proving visibility, mirroring the
  * existing POST /admin/settings/notifications/unfollow route in
  * admin-ui-sessions.ts, which also skips the visibility check.
@@ -21,7 +24,8 @@ import {
   type CallerScopeResolver,
   memberOnlyCallerScopeResolver,
 } from "@app-vitals/agent-admin/caller-scope";
-import type { Hono, MiddlewareHandler } from "hono";
+import type { Context, Hono, MiddlewareHandler } from "hono";
+import { ACCOUNT_PARAM, ALL_ACCOUNTS } from "./account-selector.ts";
 import type { SessionFollowService } from "./session-follow-service.ts";
 import {
   accountIdFromCallerScope,
@@ -57,8 +61,8 @@ async function memberCanSeeSession(
   slug: string,
   userEmail: string,
   deps: SessionFollowRoutesDeps,
-): Promise<boolean> {
-  if (!deps.fetchTaskStoreSession) return false;
+): Promise<SessionAccess | null> {
+  if (!deps.fetchTaskStoreSession) return null;
 
   const resolver =
     deps.callerScopeResolver ??
@@ -81,9 +85,9 @@ async function memberCanSeeSession(
     // Fail closed, but leave an operational signal: without this, a task-store
     // outage degrades every member's follow into an indistinguishable 404.
     console.error("[session-follow] fetchTaskStoreSession failed:", err);
-    return false;
+    return null;
   }
-  if (!session) return false;
+  if (!session) return null;
 
   const agentIds = agentIdScopeFromCallerScope(callerScope);
   const agents =
@@ -92,12 +96,81 @@ async function memberCanSeeSession(
       : await deps.agentService.listByIds(agentIds);
   const repos = agents.flatMap((agent) => agent.repos ?? []);
 
-  return isSessionVisible(session, {
+  const visible = isSessionVisible(session, {
     agentIds,
     repos,
     accountId,
     ...(isMember ? { repoOnly: true } : {}),
   });
+  if (!visible) return null;
+  return { accountId: session.accountId ?? accountId ?? undefined };
+}
+
+/** What a caller may follow: the account its follow row is keyed under. */
+interface SessionAccess {
+  accountId: string | undefined;
+}
+
+/**
+ * An admin sees every account, so the follow is keyed on the account the
+ * admin selected (`?account=`), confirmed against the session itself: a
+ * session that does not exist in that account is a 404. Without a session
+ * fetcher the selection alone keys the row.
+ */
+async function adminSessionAccess(
+  slug: string,
+  selectedAccountId: string | undefined,
+  deps: SessionFollowRoutesDeps,
+): Promise<SessionAccess | null> {
+  if (!deps.fetchTaskStoreSession) return { accountId: selectedAccountId };
+  let session: SessionForVisibility | null;
+  try {
+    session = await deps.fetchTaskStoreSession(slug, selectedAccountId);
+  } catch (err) {
+    console.error("[session-follow] fetchTaskStoreSession failed:", err);
+    return null;
+  }
+  if (!session) return null;
+  return { accountId: session.accountId ?? selectedAccountId };
+}
+
+/**
+ * The account an admin's unfollow is keyed on. A selected account keys it
+ * directly. With "all accounts" (no selection) the session's own account is
+ * resolved, the same way follow keys the row, so the unfollow removes the
+ * follow the admin made; an unfollow without an account only removes the
+ * legacy account-less row. Never fails: a session that cannot be resolved
+ * falls back to that legacy-only unfollow.
+ */
+async function adminUnfollowAccount(
+  slug: string,
+  selectedAccountId: string | undefined,
+  deps: SessionFollowRoutesDeps,
+): Promise<string | undefined> {
+  if (selectedAccountId) return selectedAccountId;
+  return (await adminSessionAccess(slug, undefined, deps))?.accountId;
+}
+
+/** The page's selected account: `?accountId=` (detail/list links) or `?account=`. */
+function requestedAccount(c: Context): string | undefined {
+  return c.req.query("accountId") ?? c.req.query(ACCOUNT_PARAM);
+}
+
+/** The `?account=` selection; the "all accounts" sentinel selects none. */
+function selectedAccount(raw: string | undefined): string | undefined {
+  return raw && raw !== ALL_ACCOUNTS ? raw : undefined;
+}
+
+async function callerAccountId(
+  userEmail: string,
+  deps: SessionFollowRoutesDeps,
+): Promise<string | undefined> {
+  const resolver =
+    deps.callerScopeResolver ??
+    memberOnlyCallerScopeResolver(deps.agentMemberService);
+  return (
+    accountIdFromCallerScope(await resolver(userEmail, false)) ?? undefined
+  );
 }
 
 /**
@@ -113,12 +186,16 @@ export function registerSessionFollowRoutes(
     const slug = c.req.param("slug");
     const userEmail = c.var.userEmail;
 
-    if (!c.var.isAdmin) {
-      const visible = await memberCanSeeSession(slug, userEmail, deps);
-      if (!visible) return new Response("Not Found", { status: 404 });
-    }
+    const access = c.var.isAdmin
+      ? await adminSessionAccess(
+          slug,
+          selectedAccount(requestedAccount(c)),
+          deps,
+        )
+      : await memberCanSeeSession(slug, userEmail, deps);
+    if (!access) return new Response("Not Found", { status: 404 });
 
-    await deps.sessionFollowService.follow(userEmail, slug);
+    await deps.sessionFollowService.follow(userEmail, slug, access.accountId);
     return c.json({ sessionSlug: slug, following: true }, 200);
   });
 
@@ -126,7 +203,16 @@ export function registerSessionFollowRoutes(
     const slug = c.req.param("slug");
     const userEmail = c.var.userEmail;
 
-    await deps.sessionFollowService.unfollow(userEmail, slug);
+    // Removing your own follow needs no visibility proof, but it is still
+    // keyed on account + slug so another account's same-slug follow stays.
+    const accountId = c.var.isAdmin
+      ? await adminUnfollowAccount(
+          slug,
+          selectedAccount(requestedAccount(c)),
+          deps,
+        )
+      : await callerAccountId(userEmail, deps);
+    await deps.sessionFollowService.unfollow(userEmail, slug, accountId);
     return c.json({ sessionSlug: slug, following: false }, 200);
   });
 }

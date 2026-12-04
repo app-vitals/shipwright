@@ -10,7 +10,10 @@ import { BadRequestError } from "@app-vitals/agent-admin/errors";
 import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.ts";
 import { createAdminPrismaClient } from "@app-vitals/agent-admin/prisma-client";
 import { legacyEmailKey } from "../platform-row-mocks.fixtures.ts";
-import { SessionFollowService } from "./session-follow-service.ts";
+import {
+  isFollowingSession,
+  SessionFollowService,
+} from "./session-follow-service.ts";
 
 const TEST_DB = process.env.DATABASE_URL_ADMIN_TEST;
 
@@ -200,6 +203,159 @@ describeOrSkip("SessionFollowService (integration)", () => {
     await service.unfollow("dave@example.com", "sess-1", "acc-a");
     expect(await prisma.sessionFollow.count()).toBe(0);
     expect(await prisma.sessionAlertState.count()).toBe(0);
+  });
+
+  it("unfollow() with accountId also removes a legacy (account-less) follow and alert state", async () => {
+    // The legacy (userEmail, sessionSlug) unique index forbids a legacy row
+    // and another account's row for the same user and slug, so the
+    // other-account rows that must survive sit on a different user (same
+    // slug) and on a different slug (same user).
+    await service.follow("dave@example.com", "sess-1");
+    await service.follow("erin@example.com", "sess-1", "acc-b");
+    await service.follow("dave@example.com", "sess-2", "acc-b");
+    for (const data of [
+      { userEmail: "dave@example.com", sessionSlug: "sess-1" },
+      {
+        userEmail: "erin@example.com",
+        sessionSlug: "sess-1",
+        accountId: "acc-b",
+      },
+      {
+        userEmail: "dave@example.com",
+        sessionSlug: "sess-2",
+        accountId: "acc-b",
+      },
+    ]) {
+      await prisma.sessionAlertState.create({ data });
+    }
+    expect(
+      isFollowingSession(
+        await service.listByUser("dave@example.com"),
+        "sess-1",
+        "acc-a",
+      ),
+    ).toBe(true);
+
+    await service.unfollow("dave@example.com", "sess-1", "acc-a");
+
+    expect(
+      isFollowingSession(
+        await service.listByUser("dave@example.com"),
+        "sess-1",
+        "acc-a",
+      ),
+    ).toBe(false);
+    const remaining = (
+      rows: Array<{
+        userEmail: string;
+        sessionSlug: string;
+        accountId: string | null;
+      }>,
+    ) =>
+      rows.map((r) => `${r.userEmail}/${r.sessionSlug}/${r.accountId}`).sort();
+    const expected = [
+      "dave@example.com/sess-2/acc-b",
+      "erin@example.com/sess-1/acc-b",
+    ];
+    expect(remaining(await prisma.sessionFollow.findMany())).toEqual(expected);
+    expect(remaining(await prisma.sessionAlertState.findMany())).toEqual(
+      expected,
+    );
+  });
+
+  it("two accounts sharing a slug keep independent follow and alert state", async () => {
+    await service.follow("dave@example.com", "shared", "acc-a");
+    await service.follow("erin@example.com", "shared", "acc-b");
+    for (const [userEmail, accountId] of [
+      ["dave@example.com", "acc-a"],
+      ["erin@example.com", "acc-b"],
+    ] as const) {
+      await prisma.sessionAlertState.create({
+        data: { userEmail, sessionSlug: "shared", accountId },
+      });
+    }
+
+    expect(
+      isFollowingSession(
+        await service.listByUser("dave@example.com"),
+        "shared",
+        "acc-a",
+      ),
+    ).toBe(true);
+    expect(
+      isFollowingSession(
+        await service.listByUser("dave@example.com"),
+        "shared",
+        "acc-b",
+      ),
+    ).toBe(false);
+
+    await service.unfollow("dave@example.com", "shared", "acc-a");
+    const left = await prisma.sessionFollow.findMany();
+    expect(left.map((r) => [r.userEmail, r.accountId])).toEqual([
+      ["erin@example.com", "acc-b"],
+    ]);
+    const alerts = await prisma.sessionAlertState.findMany();
+    expect(alerts.map((r) => r.accountId)).toEqual(["acc-b"]);
+  });
+
+  it("unfollow() without accountId removes only legacy (account-less) follow and alert state", async () => {
+    // Account-scoped rows: dave on sess-1 in acc-a, erin on sess-1 in acc-b.
+    // Legacy row: dave on sess-2. The legacy (userEmail, sessionSlug) unique
+    // index forbids a legacy row beside an account row for the same user and
+    // slug, so the legacy row sits on its own slug.
+    await service.follow("dave@example.com", "sess-1", "acc-a");
+    await service.follow("erin@example.com", "sess-1", "acc-b");
+    await service.follow("dave@example.com", "sess-2");
+    for (const data of [
+      {
+        userEmail: "dave@example.com",
+        sessionSlug: "sess-1",
+        accountId: "acc-a",
+      },
+      {
+        userEmail: "erin@example.com",
+        sessionSlug: "sess-1",
+        accountId: "acc-b",
+      },
+      { userEmail: "dave@example.com", sessionSlug: "sess-2" },
+    ]) {
+      await prisma.sessionAlertState.create({ data });
+    }
+    const remaining = (
+      rows: Array<{
+        userEmail: string;
+        sessionSlug: string;
+        accountId: string | null;
+      }>,
+    ) =>
+      rows.map((r) => `${r.userEmail}/${r.sessionSlug}/${r.accountId}`).sort();
+    const accountRows = [
+      "dave@example.com/sess-1/acc-a",
+      "erin@example.com/sess-1/acc-b",
+    ];
+
+    // No account given: dave's account-scoped sess-1 row is left alone.
+    await service.unfollow("dave@example.com", "sess-1");
+    expect(remaining(await prisma.sessionFollow.findMany())).toEqual([
+      "dave@example.com/sess-1/acc-a",
+      "dave@example.com/sess-2/null",
+      "erin@example.com/sess-1/acc-b",
+    ]);
+    expect(remaining(await prisma.sessionAlertState.findMany())).toEqual([
+      "dave@example.com/sess-1/acc-a",
+      "dave@example.com/sess-2/null",
+      "erin@example.com/sess-1/acc-b",
+    ]);
+
+    // The legacy row is what an account-less unfollow removes.
+    await service.unfollow("dave@example.com", "sess-2");
+    expect(remaining(await prisma.sessionFollow.findMany())).toEqual(
+      accountRows,
+    );
+    expect(remaining(await prisma.sessionAlertState.findMany())).toEqual(
+      accountRows,
+    );
   });
 
   it("legacy path (no accountId) still works and leaves accountId null", async () => {

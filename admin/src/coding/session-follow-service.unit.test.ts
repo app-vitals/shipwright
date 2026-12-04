@@ -11,6 +11,7 @@
 import { describe, expect, it } from "bun:test";
 import { FixedClock } from "@app-vitals/agent-admin/clock";
 import {
+  isFollowingSession,
   nonMutedSessionSlugs,
   type SessionFollowPrismaLike,
   type SessionFollowRow,
@@ -269,16 +270,21 @@ describe("SessionFollowService — accountId arguments", () => {
     });
   });
 
-  it("unfollow() scopes both deletes by accountId only when given", async () => {
+  it("unfollow() scopes both deletes to the account plus legacy rows, or to legacy rows alone", async () => {
     const { calls, service } = recordingPrisma();
     await service.unfollow("a@x.com", "s", "acc1");
     await service.unfollow("a@x.com", "s");
     const wheres = calls.map((c) => (c.args as { where: unknown }).where);
+    const accountWhere = {
+      userEmail: "a@x.com",
+      sessionSlug: "s",
+      OR: [{ accountId: "acc1" }, { accountId: null }],
+    };
     expect(wheres).toEqual([
-      { userEmail: "a@x.com", sessionSlug: "s", accountId: "acc1" },
-      { userEmail: "a@x.com", sessionSlug: "s", accountId: "acc1" },
-      { userEmail: "a@x.com", sessionSlug: "s" },
-      { userEmail: "a@x.com", sessionSlug: "s" },
+      accountWhere,
+      accountWhere,
+      { userEmail: "a@x.com", sessionSlug: "s", accountId: null },
+      { userEmail: "a@x.com", sessionSlug: "s", accountId: null },
     ]);
   });
 
@@ -290,5 +296,23 @@ describe("SessionFollowService — accountId arguments", () => {
       { where: { userEmail: "a@x.com", accountId: "acc1" } },
       { where: { userEmail: "a@x.com" } },
     ]);
+  });
+});
+
+describe("isFollowingSession", () => {
+  const rows = [
+    { sessionSlug: "shared", accountId: "acct-a" },
+    { sessionSlug: "legacy", accountId: null },
+  ];
+
+  it("matches on account + slug, never another account's same slug", () => {
+    expect(isFollowingSession(rows, "shared", "acct-a")).toBe(true);
+    expect(isFollowingSession(rows, "shared", "acct-b")).toBe(false);
+  });
+
+  it("matches a legacy row with no account in any account, and slug-only when the account is unknown", () => {
+    expect(isFollowingSession(rows, "legacy", "acct-b")).toBe(true);
+    expect(isFollowingSession(rows, "shared")).toBe(true);
+    expect(isFollowingSession(rows, "other", "acct-a")).toBe(false);
   });
 });

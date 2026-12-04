@@ -17,8 +17,8 @@
 
 import { type Clock, SystemClock } from "@app-vitals/agent-admin/clock";
 import { BadRequestError } from "@app-vitals/agent-admin/errors";
-import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.ts";
 import { PrincipalLookupService } from "@app-vitals/agent-admin/principal-lookup";
+import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.ts";
 import {
   type UserPrefsPatch,
   UserPrefsService,
@@ -29,6 +29,18 @@ export type { UserPrefsPatch };
 // The narrow slice of PrismaClient this service touches. Injected so unit
 // tests (and any future callers) can use a plain object double instead of a
 // real client.
+/**
+ * Rows unfollow() deletes: the user's rows for a slug, narrowed to that
+ * account's row plus any legacy row with no account when an account is given,
+ * or to the legacy row with no account alone when none is.
+ */
+export interface UnfollowWhere {
+  userEmail: string;
+  sessionSlug: string;
+  accountId?: null;
+  OR?: Array<{ accountId: string | null }>;
+}
+
 export interface SessionFollowPrismaLike {
   sessionFollow: {
     upsert(args: {
@@ -46,17 +58,13 @@ export interface SessionFollowPrismaLike {
       create: { userEmail: string; sessionSlug: string; accountId?: string };
       update: { muted: boolean };
     }): Promise<SessionFollowRow>;
-    deleteMany(args: {
-      where: { userEmail: string; sessionSlug: string; accountId?: string };
-    }): Promise<{ count: number }>;
+    deleteMany(args: { where: UnfollowWhere }): Promise<{ count: number }>;
     findMany(args: {
       where: { userEmail: string; accountId?: string };
     }): Promise<SessionFollowRow[]>;
   };
   sessionAlertState: {
-    deleteMany(args: {
-      where: { userEmail: string; sessionSlug: string; accountId?: string };
-    }): Promise<{ count: number }>;
+    deleteMany(args: { where: UnfollowWhere }): Promise<{ count: number }>;
   };
 }
 
@@ -109,6 +117,24 @@ interface UpdatePrefsInput {
  */
 export function nonMutedSessionSlugs(rows: SessionFollowRow[]): string[] {
   return rows.filter((r) => !r.muted).map((r) => r.sessionSlug);
+}
+
+/**
+ * Whether `rows` hold a follow of the session `slug` in `accountId`. Rows are
+ * keyed on account + slug, so another account's same-slug follow never
+ * matches; a legacy row with no account matches any account's session, and an
+ * unknown session account (undefined) matches on slug alone.
+ */
+export function isFollowingSession(
+  rows: Array<Pick<SessionFollowRow, "sessionSlug" | "accountId">>,
+  slug: string,
+  accountId?: string | null,
+): boolean {
+  return rows.some(
+    (r) =>
+      r.sessionSlug === slug &&
+      (!accountId || !r.accountId || r.accountId === accountId),
+  );
 }
 
 export class SessionFollowService {
@@ -175,17 +201,26 @@ export class SessionFollowService {
    * row for this slug (if any) — a stale cooldown timestamp for a session
    * the user no longer follows shouldn't linger and affect a future re-follow;
    * deleteMany against the same [userEmail, sessionSlug] unique key is
-   * idempotent here too. When `accountId` is given, only that account's rows
-   * are deleted.
+   * idempotent here too. When `accountId` is given, that account's rows and
+   * any legacy row with no account are deleted — the legacy row still counts
+   * as following the account's session (isFollowingSession and the sweeper
+   * both match it), so leaving it would make the unfollow a no-op. When
+   * `accountId` is omitted, only the legacy row with no account is deleted.
+   * Either way, other accounts' rows for the same slug are untouched — a
+   * caller that means a specific account must name it.
    */
   async unfollow(
     userEmail: string,
     sessionSlug: string,
     accountId?: string,
   ): Promise<void> {
-    const where = accountId
-      ? { userEmail, sessionSlug, accountId }
-      : { userEmail, sessionSlug };
+    const where: UnfollowWhere = accountId
+      ? {
+          userEmail,
+          sessionSlug,
+          OR: [{ accountId }, { accountId: null }],
+        }
+      : { userEmail, sessionSlug, accountId: null };
     await Promise.all([
       this.prisma.sessionFollow.deleteMany({ where }),
       this.prisma.sessionAlertState.deleteMany({ where }),

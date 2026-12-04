@@ -109,6 +109,7 @@ import {
   type SessionOwnership,
 } from "./session-documents.ts";
 import {
+  isFollowingSession,
   type SessionFollowPrismaLike,
   SessionFollowService,
 } from "./session-follow-service.ts";
@@ -314,6 +315,7 @@ export interface CodingAdminUIDeps extends CodingTaskStoreFetchers {
   fetchIsFollowingSession?: (
     userEmail: string,
     slug: string,
+    accountId?: string,
   ) => Promise<boolean>;
   /**
    * Public repo slug (SHIPWRIGHT_ADMIN_PUBLIC_REPO) for the read-only task board.
@@ -547,10 +549,12 @@ export function createCodingAdminUIApp(
   // needed. Tests inject a plain double via fetchIsFollowingSession.
   const resolveIsFollowingSession =
     fetchIsFollowingSession ??
-    (async (userEmail: string, slug: string) => {
-      const follows = await sessionFollowService.listByUser(userEmail);
-      return follows.some((f) => f.sessionSlug === slug);
-    });
+    (async (userEmail: string, slug: string, accountId?: string) =>
+      isFollowingSession(
+        await sessionFollowService.listByUser(userEmail),
+        slug,
+        accountId,
+      ));
 
   // ─── Merged fleet-wide queue-activity view (AAV-2.1) ─────────────────────
   // Resolves the caller's accessible agents with the same scoping as
@@ -1674,7 +1678,11 @@ export function createCodingAdminUIApp(
     // security check (the follow route itself enforces visibility).
     let isFollowing = false;
     try {
-      isFollowing = await resolveIsFollowingSession(c.var.userEmail, sessionId);
+      isFollowing = await resolveIsFollowingSession(
+        c.var.userEmail,
+        sessionId,
+        accountId,
+      );
     } catch {
       isFollowing = false;
     }

@@ -134,14 +134,17 @@ function makeAgentService(
  * `sessionSlug` (matched against each row's `session.slug`) matters.
  */
 function makeFollowService(
-  followedSlugs: string[] = [],
+  followedSlugs: Array<string | { slug: string; accountId: string }> = [],
 ): Pick<SessionFollowService, "listByUser"> {
   return {
     listByUser: async () =>
-      followedSlugs.map((sessionSlug, i) => ({
+      followedSlugs.map((followed, i) => ({
         id: `follow-${i}`,
         userEmail: DEFAULT_EMAIL,
-        sessionSlug,
+        sessionSlug: typeof followed === "string" ? followed : followed.slug,
+        ...(typeof followed === "string"
+          ? {}
+          : { accountId: followed.accountId }),
         muted: false,
         createdAt: new Date("2024-01-01"),
         updatedAt: new Date("2024-01-01"),
@@ -478,6 +481,40 @@ describe("GET /admin/sessions — row actions", () => {
       '<button type="button" class="btn btn-secondary session-follow-btn" style="font-size:11px;padding:3px 10px" data-slug="s-1" data-following="false">Follow</button>',
     );
     expect(html).not.toContain("follow-toggle-stub");
+  });
+
+  it("keys follow state on account + slug when two accounts share a slug", async () => {
+    const fetchTaskStoreSessions = async () => ({
+      sessions: [
+        makeSession({
+          slug: "shared",
+          title: "Session A",
+          accountId: "acct-a",
+        }),
+        makeSession({
+          slug: "shared",
+          title: "Session B",
+          accountId: "acct-b",
+        }),
+      ],
+      total: 2,
+      limit: 50,
+    });
+    const app = buildApp({
+      fetchTaskStoreSessions,
+      sessionFollowService: makeFollowService([
+        { slug: "shared", accountId: "acct-a" },
+      ]),
+    });
+
+    const html = await (await app.request("/admin/sessions")).text();
+
+    expect(html).toContain(
+      'data-slug="shared" data-account-id="acct-a" data-following="true"',
+    );
+    expect(html).toContain(
+      'data-slug="shared" data-account-id="acct-b" data-following="false"',
+    );
   });
 
   it('renders data-following="true" and label "Following" for a session the user already follows', async () => {
