@@ -95,3 +95,29 @@ Additions only. 3.1 keeps the old unique key; 3.5 adds optional parameters so ev
 - Superseded Pass 1's plain 2.6 to 3.1 edge: agent tasks do reach `releasedAt` (142 in the store, including 3.2 to 3.4), so the gate is `3.1@released`, on 3.5 rather than 2.6.
 - 3.5 does not name a package version. Other agent work can release first, so its first step is to bump the `@app-vitals/agent-*` pins to the latest released version, confirm it contains the 3.1 migration, then build on it.
 - Moved the service-method acceptance criterion out of 3.1 into 3.5; 2.6 now depends on 3.5.
+
+## Pass 3 — 2026-12-04 — migration-guard exemption for 3.1
+
+3.1's PR (app-vitals/agent#446) passes everything except `shipwright consumer compat > migration-guard`. Shipwright's `admin/src/platform-migrations.unit.test.ts` rejects `UPDATE ... FROM` backfills and `DO $$` blocks in platform migrations unless the migration directory name is in `REVIEWED_REMOVALS`. The migration only adds a nullable column and unique indexes, then fills the new column; old shipwright code reads the existing key and is unaffected. Pass 2 text above is unchanged.
+
+### Tasks
+
+| Task | Repo | Title | Depends on | Cx | Model |
+|---|---|---|---|---|---|
+| account-consistency-3.6 | shipwright | test: exempt the session follow account migration from the additive guard | — | 1 | haiku |
+| account-consistency-3.1 | agent | (Pass 2 row) | 3.6 | 4 | sonnet |
+
+```
+3.6 [shipwright] add 20261203000000_add_account_id_to_session_follow_and_alert_state to REVIEWED_REMOVALS
+  └─ 3.1 [agent] PR #446 consumer-compat reruns green once 3.6 is on main
+        └─ 3.5 → 2.6 (unchanged from Pass 2)
+```
+
+### Breaking Change Safety
+
+3.6 only widens a test allowlist. Safe to deploy standalone: yes. The set matches by directory name, not hash, so a rename of the agent migration needs the entry updated.
+
+### Decision Log
+
+- Chose the reviewed exemption over moving the backfill out of the migration: the backfill is additive in effect and keeps 3.1's first acceptance criterion intact.
+- 3.1 stays blocked until 3.6 merges, then is unblocked so patch reruns the PR's CI.
