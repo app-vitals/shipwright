@@ -54,8 +54,75 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # RCR-5.5: consumer tasks use the bump branch, so an open task on it means a
+  # developer owns the bump. Defer instead of force-pushing over it: report
+  # "deferred behind task X" with the artifact the release conductor reads
+  # (`bump-deferred-<task id>`, see its runbook's bump-workflows outcomes) and
+  # end successfully, with the bump job skipped. A failed lookup fails this
+  # job (closed), so the bump never runs on a guess. A dry run pushes nothing,
+  # so it never defers. The task-store token is read-only. Logic and tests:
+  # scripts/platform-bump-defer.ts.
+  defer:
+    name: defer while a task owns the bump branch
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      deferred: ${{ steps.check.outputs.deferred }}
+    env:
+      BRANCH: chore/platform-release
+    steps:
+      - name: Checkout main
+        if: ${{ !inputs.dry_run }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        if: ${{ !inputs.dry_run }}
+        with:
+          bun-version: "1.4.5"
+
+      - name: Look for an open task on the bump branch
+        id: check
+        env:
+          TASK_STORE_URL: ${{ secrets.TASK_STORE_URL }}
+          TASK_STORE_TOKEN: ${{ secrets.TASK_STORE_TOKEN }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          REPO: ${{ github.repository }}
+        run: |
+          if [ "$DRY_RUN" = "true" ]; then
+            echo "deferred=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          # Not a pipe: a failed lookup must fail the step (closed), and a
+          # pipe to tee would hide the script's exit code.
+          bun scripts/platform-bump-defer.ts "$REPO" "$BRANCH" > "$RUNNER_TEMP/defer.out"
+          cat "$RUNNER_TEMP/defer.out" >> "$GITHUB_OUTPUT"
+
+      - name: Mark the run as deferred
+        if: steps.check.outputs.deferred == 'true'
+        env:
+          TASK_ID: ${{ steps.check.outputs.task }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/deferred"
+          echo "deferred behind task ${TASK_ID}" > "$RUNNER_TEMP/deferred/marker.txt"
+          echo "DEFERRAL_ARTIFACT=bump-deferred-${TASK_ID}" >> "$GITHUB_ENV"
+
+      - name: Report the deferral to the release conductor
+        if: steps.check.outputs.deferred == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ env.DEFERRAL_ARTIFACT }}
+          path: ${{ runner.temp }}/deferred/marker.txt
+          retention-days: 7
+
   bump:
     name: bump @app-vitals/agent-* and open PR
+    needs: defer
+    if: needs.defer.outputs.deferred != 'true'
     timeout-minutes: 30
     runs-on: ubuntu-latest
     permissions:

@@ -1,0 +1,144 @@
+/**
+ * scripts/platform-bump-defer.ts
+ *
+ * Defers the platform bump while a task owns the bump branch (RCR-5.5).
+ * Consumer tasks use chore/platform-release as their branch, so an open task
+ * (pending, in_progress or pr_open) on it means a developer owns the bump and
+ * a force-push would clobber their work. bump-agent.yml runs this before it
+ * changes anything: on a hit it reports "deferred behind task X" through the
+ * conductor's signal (an artifact named `bump-deferred-<task id>`, see the
+ * release-conductor runbook's bump-workflows outcomes) and ends successfully.
+ *
+ * Fails closed: when the lookup cannot be completed the script exits 1 with a
+ * clear message, so the bump never proceeds on a guess.
+ *
+ * Usage (CI): TASK_STORE_URL=... TASK_STORE_TOKEN=... \
+ *   bun scripts/platform-bump-defer.ts <repo> <branch>
+ * Prints `deferred=true|false` and `task=<id>` (when deferred) on stdout, in
+ * GITHUB_OUTPUT format. Exit 0 = decision made, exit 1 = lookup failed.
+ */
+
+export const OPEN_STATUSES = ["pending", "in_progress", "pr_open"] as const;
+
+export interface TaskRef {
+  id: string;
+  status?: string;
+  repo?: string;
+  branch?: string | null;
+}
+
+/** First open task on `repo`/`branch`, oldest id order as returned; null when none. */
+export function findDeferringTask(
+  tasks: readonly TaskRef[],
+  repo: string,
+  branch: string,
+): TaskRef | null {
+  return (
+    tasks.find(
+      (t) =>
+        t.branch === branch &&
+        t.repo === repo &&
+        (OPEN_STATUSES as readonly string[]).includes(t.status ?? ""),
+    ) ?? null
+  );
+}
+
+/** The conductor reads this artifact name; the task id must be a safe file/artifact name. */
+export function deferralArtifactName(taskId: string): string {
+  return `bump-deferred-${taskId}`;
+}
+
+/** Task ids go into an artifact name and a shell-visible output: refuse odd shapes. */
+export function isSafeTaskId(id: string): boolean {
+  return /^[A-Za-z0-9._-]+$/.test(id);
+}
+
+export class LookupError extends Error {}
+
+/** Look up open tasks on the branch, one request per open status. */
+export async function lookupOpenTasks(
+  fetchFn: typeof fetch,
+  baseUrl: string,
+  token: string,
+  branch: string,
+): Promise<TaskRef[]> {
+  const out: TaskRef[] = [];
+  for (const status of OPEN_STATUSES) {
+    const url = new URL("/tasks", baseUrl);
+    url.searchParams.set("status", status);
+    url.searchParams.set("branch", branch);
+    url.searchParams.set("fields", "status,repo,branch");
+    url.searchParams.set("limit", "1000");
+    let res: Response;
+    try {
+      res = await fetchFn(url, {
+        headers: { Authorization: `Bearer ${token}` },
+      });
+    } catch (err) {
+      throw new LookupError(
+        `task-store lookup failed (${status}): ${err instanceof Error ? err.message : String(err)}`,
+      );
+    }
+    if (!res.ok) {
+      throw new LookupError(
+        `task-store lookup failed (${status}): HTTP ${res.status}`,
+      );
+    }
+    const body = (await res.json().catch(() => null)) as {
+      tasks?: unknown;
+    } | null;
+    if (!body || !Array.isArray(body.tasks)) {
+      throw new LookupError(
+        `task-store lookup failed (${status}): unexpected response shape`,
+      );
+    }
+    out.push(...(body.tasks as TaskRef[]));
+  }
+  return out;
+}
+
+export async function decide(
+  fetchFn: typeof fetch,
+  env: Record<string, string | undefined>,
+  repo: string,
+  branch: string,
+): Promise<{ deferred: false } | { deferred: true; taskId: string }> {
+  const baseUrl = env.TASK_STORE_URL?.trim();
+  const token = env.TASK_STORE_TOKEN?.trim();
+  if (!baseUrl || !token) {
+    throw new LookupError(
+      "TASK_STORE_URL and TASK_STORE_TOKEN must be set to check for a task on the bump branch",
+    );
+  }
+  const tasks = await lookupOpenTasks(fetchFn, baseUrl, token, branch);
+  const hit = findDeferringTask(tasks, repo, branch);
+  if (!hit) return { deferred: false };
+  if (!isSafeTaskId(hit.id)) {
+    throw new LookupError(`task-store returned an unusable task id: ${hit.id}`);
+  }
+  return { deferred: true, taskId: hit.id };
+}
+
+if (import.meta.main) {
+  const [repo, branch] = process.argv.slice(2);
+  if (!repo || !branch) {
+    console.error("usage: platform-bump-defer.ts <repo> <branch>");
+    process.exit(2);
+  }
+  try {
+    const result = await decide(fetch, process.env, repo, branch);
+    console.log(`deferred=${result.deferred}`);
+    if (result.deferred) {
+      console.log(`task=${result.taskId}`);
+      console.error(
+        `::notice::Bump deferred behind task ${result.taskId}: it is open on ${branch}, so a developer owns the bump. Nothing was pushed.`,
+      );
+    }
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    console.error(
+      `::error::Cannot tell whether a task owns ${branch}: ${msg}. Failing closed: the bump is not pushed.`,
+    );
+    process.exit(1);
+  }
+}

@@ -101,10 +101,22 @@ describe("bump-agent.yml inputs and run name", () => {
 describe("bump-agent.yml reuses the platform-release scripts", () => {
   it("calls each script, which exist", () => {
     for (const [call, script] of [
-      ['bun scripts/platform-release-bump.ts "$VERSION"', "scripts/platform-release-bump.ts"],
-      ['bun scripts/platform-docs-snapshot.ts "$VERSION" .platform-src', "scripts/platform-docs-snapshot.ts"],
-      ["bun scripts/platform-bump-branch-guard.ts", "scripts/platform-bump-branch-guard.ts"],
-      ['bash scripts/platform-bump-gate.sh "$PR_URL"', "scripts/platform-bump-gate.sh"],
+      [
+        'bun scripts/platform-release-bump.ts "$VERSION"',
+        "scripts/platform-release-bump.ts",
+      ],
+      [
+        'bun scripts/platform-docs-snapshot.ts "$VERSION" .platform-src',
+        "scripts/platform-docs-snapshot.ts",
+      ],
+      [
+        "bun scripts/platform-bump-branch-guard.ts",
+        "scripts/platform-bump-branch-guard.ts",
+      ],
+      [
+        'bash scripts/platform-bump-gate.sh "$PR_URL"',
+        "scripts/platform-bump-gate.sh",
+      ],
     ]) {
       expect(allRuns).toContain(call);
       expect(existsSync(join(ROOT, script))).toBe(true);
@@ -114,7 +126,14 @@ describe("bump-agent.yml reuses the platform-release scripts", () => {
   it("uses the fixed bump branch and only the DISPATCH_TOKEN secret", () => {
     expect(job.env?.BRANCH).toBe("chore/platform-release");
     const secrets = new Set(text.match(/secrets\.[A-Z_]+/g) ?? []);
-    expect([...secrets]).toEqual(["secrets.DISPATCH_TOKEN"]);
+    // The defer job (RCR-5.5) adds the read-only task-store pair.
+    expect([...secrets].sort()).toEqual([
+      "secrets.DISPATCH_TOKEN",
+      "secrets.TASK_STORE_TOKEN",
+      "secrets.TASK_STORE_URL",
+    ]);
+    const bumpText = JSON.stringify(job);
+    expect(bumpText).not.toContain("TASK_STORE");
   });
 
   it("shares the platform-release concurrency group and never cancels", () => {
@@ -205,7 +224,9 @@ describe("bump-agent.yml bump", () => {
     expect(wait.run).toMatch(/npm view "\$\{?pkg\}?@\$\{?VERSION\}?" version/);
     expect(wait.run).toContain("exit 1");
     // The version must also have a servable tarball, not just a registry listing.
-    expect(wait.run).toMatch(/npm view "\$\{?pkg\}?@\$\{?VERSION\}?" dist\.tarball/);
+    expect(wait.run).toMatch(
+      /npm view "\$\{?pkg\}?@\$\{?VERSION\}?" dist\.tarball/,
+    );
     expect(wait.run).toContain('curl -fsI "$tarball"');
     expect(wait.run).toContain("seq 1 40");
     expect(wait.run).not.toContain("${{");
@@ -463,5 +484,62 @@ describe("platform-docs-guard.yml", () => {
       .map((s) => s.run ?? "")
       .join("\n");
     expect(run).not.toContain("${{");
+  });
+});
+
+describe("bump-agent.yml defers while a task owns the bump branch (RCR-5.5)", () => {
+  const defer = wf.jobs.defer as unknown as {
+    steps: Step[];
+    permissions?: Record<string, string>;
+    env?: Record<string, string>;
+    outputs?: Record<string, string>;
+  };
+  const deferRuns = defer.steps.map((s) => s.run ?? "").join("\n");
+
+  it("runs the lookup script before the bump job, on the same branch", () => {
+    expect(defer.env?.BRANCH).toBe("chore/platform-release");
+    expect(deferRuns).toContain(
+      'bun scripts/platform-bump-defer.ts "$REPO" "$BRANCH"',
+    );
+    expect(existsSync(join(ROOT, "scripts/platform-bump-defer.ts"))).toBe(true);
+    expect((job as unknown as { needs?: string }).needs).toBe("defer");
+    expect((job as unknown as { if?: string }).if).toBe(
+      "needs.defer.outputs.deferred != 'true'",
+    );
+    expect(defer.outputs?.deferred).toBe(gha("steps.check.outputs.deferred"));
+  });
+
+  it("fails closed: the script exit code is not hidden behind a pipe", () => {
+    const check = defer.steps.find((s) => s.id === "check");
+    expect(check?.run).not.toMatch(/defer\.ts[^\n]*\|/);
+    expect(check?.run).toContain('> "$RUNNER_TEMP/defer.out"');
+  });
+
+  it("reports the deferral with the artifact the conductor reads", () => {
+    const marker = defer.steps.find((s) =>
+      s.run?.includes("DEFERRAL_ARTIFACT"),
+    );
+    expect(marker?.run).toContain(
+      ["bump-deferred-", "TASK_ID"].join("$" + "{") + "}",
+    );
+    const upload = defer.steps.find((s) =>
+      s.uses?.startsWith("actions/upload-artifact@"),
+    );
+    expect(upload?.if).toBe("steps.check.outputs.deferred == 'true'");
+    expect(upload?.with?.name).toBe(gha("env.DEFERRAL_ARTIFACT"));
+  });
+
+  it("is read-only and never pushes", () => {
+    expect(defer.permissions).toEqual({ contents: "read" });
+    expect(deferRuns).not.toMatch(/git push|gh pr/);
+  });
+
+  it("a dry run skips the lookup", () => {
+    const check = defer.steps.find((s) => s.id === "check");
+    expect(check?.run).toContain('[ "$DRY_RUN" = "true" ]');
+  });
+
+  it("keeps the non-bot-commit guard in the bump job", () => {
+    expect(allRuns).toContain("platform-bump-branch-guard.ts");
   });
 });
