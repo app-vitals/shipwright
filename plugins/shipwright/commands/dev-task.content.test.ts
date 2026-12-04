@@ -838,17 +838,14 @@ describe("dev-task — concise PR body and final summary (CSM-2.5)", () => {
   });
 });
 
-describe("dev-task — shipwright label on PR creation", () => {
-  it("upserts the label with --force before gh pr create and passes --label shipwright", () => {
+describe("dev-task — PR labels are applied by the reconciler", () => {
+  it("does not instruct manual shipwright label creation or --label shipwright", () => {
     const section = content.slice(content.indexOf("## Push and PR"));
-    const labelIdx = section.indexOf("gh label create shipwright");
-    const prIdx = section.indexOf("gh pr create");
-    expect(labelIdx).toBeGreaterThan(-1);
-    expect(prIdx).toBeGreaterThan(labelIdx);
-    expect(section).toContain("--force");
-    expect(section).toContain("4F8EF7");
-    expect(section).toContain("Opened by a Shipwright agent");
-    expect(section).toContain("--label shipwright");
+    expect(section).not.toContain("gh label create");
+    expect(section).not.toContain("--label shipwright");
+    expect(content).not.toContain("gh label create shipwright");
+    expect(content).not.toContain("--label shipwright");
+    expect(content).toContain("gh pr create");
   });
 
   it("does not create or pass a cron label (the reconciler owns it)", () => {
@@ -857,6 +854,5 @@ describe("dev-task — shipwright label on PR creation", () => {
     expect(section).not.toContain("8B5CF6");
     expect(section).not.toContain('--label "cron:');
     expect(content).not.toContain("--label cron:<originRef>");
-    expect(section).toContain("--label shipwright");
   });
 });
