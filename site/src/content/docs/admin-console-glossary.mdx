@@ -1,0 +1,77 @@
+---
+title: Admin Console Glossary
+description: Plain-English definitions of the terms, columns, and badges shown in the Shipwright admin console, grouped by area.
+section: Operations
+order: 4
+---
+
+# Admin Console Glossary
+
+Short definitions for the terms you see in the [admin console](/docs/admin-console). Each term has a
+stable anchor, so tooltips in the UI can link straight to it. Each entry starts with a one-to-three
+sentence summary; any extra detail follows it.
+
+## Queue & activity
+
+<h3 id="queue-activity">Queue &amp; Activity</h3>
+
+The per-agent view of what the agent is working on now, what is waiting, and what its scheduled jobs
+recently did.
+
+## Tasks
+
+<h3 id="review-cycles">Review Cycles</h3>
+
+How many times a task's pull request has gone through a review pass. A high count usually means the
+reviewer keeps finding new issues after each update.
+
+<h3 id="patch-cycles">Patch Cycles</h3>
+
+How many times the agent has pushed fixes to a task's pull request in response to review findings,
+conflicts, or failing checks. It resets nothing; it only counts up.
+
+## Sessions
+
+<h3 id="sessions-pager">Sessions pager</h3>
+
+The sessions list loads one page at a time. Use the pager to move between pages; totals and filters
+apply to the whole list, not just the page on screen.
+
+## PRs
+
+<h3 id="pr-review-state">Review state</h3>
+
+Where a pull request stands in review: waiting for a review, reviewed with findings, or approved.
+
+## Verification
+
+<h3 id="verification-checks">Verification checks</h3>
+
+The lint, typecheck, test, and coverage results an agent records for a task before opening its pull
+request.
+
+## System crons settings
+
+<h3 id="system-crons">System crons</h3>
+
+Built-in scheduled jobs that the platform runs for every agent, such as the work-queue loop. You can
+enable or disable them in settings.
+
+## Notifications
+
+<h3 id="notifications">Notifications</h3>
+
+Alerts the console raises when a session or task needs a person, such as a blocked task waiting for a
+decision.
+
+## Agents
+
+<h3 id="agent-members">Agent members</h3>
+
+People who can see a specific agent in the console without being full admins.
+
+## Settings
+
+<h3 id="admin-allowlist">Admin allowlist</h3>
+
+The list of email addresses allowed to sign in as full admins of the console.

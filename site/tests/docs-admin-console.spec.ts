@@ -47,3 +47,11 @@ for (const [label, pattern] of MAJOR_SECTIONS) {
     await expect(heading.first()).toBeVisible();
   });
 }
+
+// Glossary page: reachable, and a term anchor resolves to its heading.
+test("admin-console-glossary resolves a term anchor", async ({ page }) => {
+  const response = await page.goto("/docs/admin-console-glossary/#review-cycles");
+  expect(response?.status()).toBe(200);
+  const term = page.locator("h3#review-cycles");
+  await expect(term).toHaveText("Review Cycles");
+});

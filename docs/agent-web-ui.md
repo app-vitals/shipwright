@@ -70,3 +70,23 @@ Mounted at `/public/tasks`. **No authentication required** — renders a read-on
 ## Chatting with a local agent
 
 There is no HTTP chat endpoint on the agent. Chat flows through the chat service: the admin console's Chat tab (`/admin/chat`) posts user messages to the chat service, and the agent's chat poll loop (`chat-poller.ts`) claims them, runs them through Claude, and posts replies. `task stack` wires all of this up locally, including seeded dev tokens.
+
+## Tooltips
+
+Admin console labels that need explaining (column headers, badges, counters) carry a tooltip whose
+text is the first paragraph of the matching entry in the public
+[Admin Console Glossary](../site/src/content/docs/admin-console-glossary.mdx), published at
+`/docs/admin-console-glossary/`.
+
+**The standard:** the tooltip text is a plain-English summary of 1–3 sentences, at most 280
+characters, using generic wording.
+
+**Adding one:**
+
+1. Add an `<h3 id="kebab-case-term">Term</h3>` heading under the right area in the glossary page,
+   followed by the summary paragraph. Anchors are explicit and never derived from the heading text.
+2. Attach the tooltip to the UI element, pointing at that anchor.
+3. Add a row to `site/docs-source-map.json` only if you add a new page (the glossary is already listed).
+
+**What the guard checks:** every glossary term used by the UI has an explicit anchor id, and its first
+paragraph stays within the length limit.
