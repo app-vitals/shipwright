@@ -133,6 +133,16 @@ describe("renderAccountSelector", () => {
     expect(html).toContain('value="all"');
   });
 
+  it("admin: drops the board's per-account more_<column> cursors", () => {
+    const html = renderAccountSelector({
+      ...base,
+      viewScope: admin,
+      params: new URLSearchParams("repo=org/x&more_ready=c1.c2&more_done=c3"),
+    });
+    expect(html).toContain('name="repo" value="org/x"');
+    expect(html).not.toContain("more_");
+  });
+
   it("escapes values and can omit 'All accounts'", () => {
     const html = renderAccountSelector({
       ...base,

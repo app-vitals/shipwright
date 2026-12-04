@@ -807,22 +807,22 @@ export function createCodingAdminUIApp(
     const scopeView = await resolveTaskReadView(c.var.isAdmin, c.var.userEmail);
     if (scopeView.kind === "none")
       return new Response("Forbidden", { status: 403 });
-    // account-consistency-2.1: admins may narrow the page to one account.
+    // account-consistency-2.1: admins may narrow the page to one account;
+    // owners/members are pinned, and a mismatched `?account=` is a 403.
     let selectedAccountId: string | null = null;
-    let accountChoices: QuickAddAccount[] = [];
-    if (scopeView.kind === "all") {
-      accountChoices = await quickAddAccountChoices();
-      try {
-        selectedAccountId = resolveSelectedAccount(
-          scopeView,
-          new URL(c.req.url).searchParams,
-          accountChoices,
-        ).accountId;
-      } catch (err) {
-        if (err instanceof AccountSelectionError)
-          return new Response(err.message, { status: err.status });
-        throw err;
-      }
+    const accountChoices: QuickAddAccount[] =
+      scopeView.kind === "all" ? await quickAddAccountChoices() : [];
+    try {
+      const selection = resolveSelectedAccount(
+        scopeView,
+        new URL(c.req.url).searchParams,
+        accountChoices,
+      );
+      if (scopeView.kind === "all") selectedAccountId = selection.accountId;
+    } catch (err) {
+      if (err instanceof AccountSelectionError)
+        return new Response(err.message, { status: err.status });
+      throw err;
     }
     const ts = selectedAccountId
       ? scopedTaskStore(selectedAccountId)
@@ -1097,6 +1097,7 @@ export function createCodingAdminUIApp(
           userId,
           ownerEmails,
           accountSelectorHtml,
+          selectedAccountId,
         },
         pageSuggestions,
         false,

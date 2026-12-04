@@ -21,6 +21,12 @@ export const ALL_ACCOUNTS = "all";
 
 /** Params that address a page position within one account's list. */
 const PAGING_PARAMS = ["cursor", "prev"];
+/** Prefix of the board's per-column "Load more" cursor params. */
+const BOARD_MORE_PREFIX = "more_";
+
+function isPagingParam(key: string): boolean {
+  return PAGING_PARAMS.includes(key) || key.startsWith(BOARD_MORE_PREFIX);
+}
 
 export interface SelectableAccount {
   id: string;
@@ -116,7 +122,8 @@ export function withAccountParam(
 
 /**
  * The account selector form. Renders nothing for non-admins. Every other query
- * param is carried as a hidden input; cursor paging is reset because a cursor
+ * param is carried as a hidden input; cursor paging (`cursor`, `prev` and the
+ * board's `more_<column>`) is reset because a cursor
  * is only valid within the account it was issued for.
  */
 export function renderAccountSelector(opts: {
@@ -131,7 +138,7 @@ export function renderAccountSelector(opts: {
   if (opts.viewScope.kind !== "all") return "";
   const hidden: string[] = [];
   for (const [k, v] of opts.params) {
-    if (k === ACCOUNT_PARAM || PAGING_PARAMS.includes(k)) continue;
+    if (k === ACCOUNT_PARAM || isPagingParam(k)) continue;
     hidden.push(
       `<input type="hidden" name="${escapeHtml(k)}" value="${escapeHtml(v)}">`,
     );

@@ -20,6 +20,7 @@ import {
   renderVerificationChecksCard,
   type VerificationCheckItem,
 } from "./admin-ui-verification-cards.ts";
+import { ACCOUNT_PARAM, withAccountParam } from "./account-selector.ts";
 import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
 import {
   applyCursorState,
@@ -383,6 +384,12 @@ export function renderTasksPage(
     ownerEmails?: Record<string, string>;
     /** account-consistency-2.1: pre-rendered admin account selector. */
     accountSelectorHtml?: string;
+    /**
+     * account-consistency-2.1: the admin's selected account, carried as
+     * `?account=` on every self-referential link and filter form so paging,
+     * state tabs, Table view and Filter stay on that account.
+     */
+    selectedAccountId?: string | null;
   },
   suggestions?: {
     sessions?: string[];
@@ -488,8 +495,12 @@ export function renderTasksPage(
       userId: opts?.userId ?? null,
       ownerEmails: opts?.ownerEmails ?? {},
       accountSelectorHtml: opts?.accountSelectorHtml ?? "",
+      selectedAccountId: opts?.selectedAccountId ?? null,
     });
   }
+
+  const selectedAccountId = opts?.selectedAccountId ?? null;
+  const accountHiddenInput = renderAccountHiddenInput(selectedAccountId);
 
   // Pagination (hoisted above the row loop so row links can carry the current
   // list view as a `from` back-link param — see makePageUrl usage below).
@@ -513,7 +524,7 @@ export function renderTasksPage(
     // table-view branch must carry ?view=table forward or it silently
     // bounces the user back to the board (TBF-1.1).
     params.set("view", "table");
-    const qs = params.toString();
+    const qs = withAccountParam(params, selectedAccountId).toString();
     return `/admin/tasks${qs ? `?${qs}` : ""}`;
   };
 
@@ -626,7 +637,7 @@ export function renderTasksPage(
     // See makePageUrl above (TBF-1.1) — state-tab links must stay in table
     // view too, or clicking a tab bounces the user to the board.
     p.set("view", "table");
-    const qs = p.toString();
+    const qs = withAccountParam(p, selectedAccountId).toString();
     return qs ? `?${qs}` : "";
   };
 
@@ -705,6 +716,7 @@ export function renderTasksPage(
         : `<div class="card" style="margin-bottom:16px">
       <form method="GET" action="/admin/tasks" style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
         <input type="hidden" name="view" value="table" />
+        ${accountHiddenInput}
         ${filters.ownerView ? `<input type="hidden" name="owner" value="${escapeHtml(ownerViewParam(filters.ownerView))}" />` : ""}
         ${filters.state && !filters.status ? `<input type="hidden" name="state" value="${escapeHtml(filters.state)}" />` : ""}
         <div class="form-group" style="margin-bottom:0">
@@ -805,6 +817,13 @@ export function renderTasksPage(
  * is shared by reference with that branch beyond the plain helpers passed
  * in, so a change here can't accidentally perturb ?view=table's output.
  */
+/** Hidden `account` input that keeps a filter form on the selected account. */
+function renderAccountHiddenInput(accountId: string | null): string {
+  return accountId
+    ? `<input type="hidden" name="${ACCOUNT_PARAM}" value="${escapeHtml(accountId)}" />`
+    : "";
+}
+
 function renderTasksBoard(args: {
   tasks: TaskItem[];
   filters: {
@@ -834,6 +853,7 @@ function renderTasksBoard(args: {
   errorHtml: string;
   degradedHtml: string;
   accountSelectorHtml?: string;
+  selectedAccountId?: string | null;
   agentFilterHtml: string;
   renderBlockerBadges: (
     blockedBy: BlockedByEntry[] | null | undefined,
@@ -865,6 +885,7 @@ function renderTasksBoard(args: {
     userId,
     ownerEmails,
   } = args;
+  const selectedAccountId = args.selectedAccountId ?? null;
 
   // The board's Status dropdown deliberately omits the closed statuses
   // (SESSION_CLOSED_STATUSES: merged/done/deployed/released/cancelled).
@@ -928,7 +949,7 @@ function renderTasksBoard(args: {
     if (filters.ideas) params.set("ideas", "1");
     if (filters.ownerView)
       params.set("owner", ownerViewParam(filters.ownerView));
-    const qs = params.toString();
+    const qs = withAccountParam(params, selectedAccountId).toString();
     return `/admin/tasks${qs ? `?${qs}` : ""}`;
   })();
   const detailHrefSuffix =
@@ -1089,6 +1110,7 @@ function renderTasksBoard(args: {
         ${renderKindFilterField(filters.kind)}
         ${renderIdeasToggle(filters.ideas)}
         ${filters.ownerView ? `<input type="hidden" name="owner" value="${escapeHtml(ownerViewParam(filters.ownerView))}" />` : ""}
+        ${renderAccountHiddenInput(selectedAccountId)}
         <button type="submit" class="btn btn-secondary" style="font-size:12px">Filter</button>
         <a href="/admin/tasks" class="btn btn-secondary" style="font-size:12px">Reset</a>
         <details class="more-filters">
