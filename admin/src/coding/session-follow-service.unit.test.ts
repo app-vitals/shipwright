@@ -220,3 +220,75 @@ describe("nonMutedSessionSlugs", () => {
     expect(nonMutedSessionSlugs([row("a", true)])).toEqual([]);
   });
 });
+
+describe("SessionFollowService — accountId arguments", () => {
+  function recordingPrisma() {
+    const calls: Array<{ op: string; args: unknown }> = [];
+    const rec = (op: string, ret: unknown) => async (args: unknown) => {
+      calls.push({ op, args });
+      return ret;
+    };
+    const prisma = {
+      sessionFollow: {
+        upsert: rec("upsert", {}),
+        deleteMany: rec("follow.deleteMany", { count: 0 }),
+        findMany: rec("findMany", []),
+      },
+      sessionAlertState: {
+        deleteMany: rec("alert.deleteMany", { count: 0 }),
+      },
+    } as unknown as SessionFollowPrismaLike;
+    return { calls, service: new SessionFollowService(prisma) };
+  }
+
+  it("follow() uses the account-specific key when accountId is given", async () => {
+    const { calls, service } = recordingPrisma();
+    await service.follow("a@x.com", "s", "acc1");
+    expect(calls[0]?.args).toEqual({
+      where: {
+        userEmail_accountId_sessionSlug: {
+          userEmail: "a@x.com",
+          accountId: "acc1",
+          sessionSlug: "s",
+        },
+      },
+      create: { userEmail: "a@x.com", sessionSlug: "s", accountId: "acc1" },
+      update: { muted: false },
+    });
+  });
+
+  it("follow() keeps the legacy key when accountId is omitted", async () => {
+    const { calls, service } = recordingPrisma();
+    await service.follow("a@x.com", "s");
+    expect(calls[0]?.args).toEqual({
+      where: {
+        userEmail_sessionSlug: { userEmail: "a@x.com", sessionSlug: "s" },
+      },
+      create: { userEmail: "a@x.com", sessionSlug: "s" },
+      update: { muted: false },
+    });
+  });
+
+  it("unfollow() scopes both deletes by accountId only when given", async () => {
+    const { calls, service } = recordingPrisma();
+    await service.unfollow("a@x.com", "s", "acc1");
+    await service.unfollow("a@x.com", "s");
+    const wheres = calls.map((c) => (c.args as { where: unknown }).where);
+    expect(wheres).toEqual([
+      { userEmail: "a@x.com", sessionSlug: "s", accountId: "acc1" },
+      { userEmail: "a@x.com", sessionSlug: "s", accountId: "acc1" },
+      { userEmail: "a@x.com", sessionSlug: "s" },
+      { userEmail: "a@x.com", sessionSlug: "s" },
+    ]);
+  });
+
+  it("listByUser() filters by accountId only when given", async () => {
+    const { calls, service } = recordingPrisma();
+    await service.listByUser("a@x.com", "acc1");
+    await service.listByUser("a@x.com");
+    expect(calls.map((c) => c.args)).toEqual([
+      { where: { userEmail: "a@x.com", accountId: "acc1" } },
+      { where: { userEmail: "a@x.com" } },
+    ]);
+  });
+});

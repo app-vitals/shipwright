@@ -157,6 +157,58 @@ describeOrSkip("SessionFollowService (integration)", () => {
     expect(await service.listByUser("nobody@example.com")).toEqual([]);
   });
 
+  // ─── account-aware paths ────────────────────────────────────────────────────
+
+  // NOTE: the legacy (userEmail, sessionSlug) unique indexes still exist
+  // (removal is a phase 3 item), so two accounts cannot yet hold rows for the
+  // same user and slug; these tests cover account scoping within that limit.
+  it("follow() with accountId stores the account and listByUser() filters by it", async () => {
+    const row = await service.follow("dave@example.com", "sess-1", "acc-a");
+    expect(row.accountId).toBe("acc-a");
+    expect(await service.listByUser("dave@example.com", "acc-a")).toHaveLength(
+      1,
+    );
+    expect(await service.listByUser("dave@example.com", "acc-b")).toHaveLength(
+      0,
+    );
+    expect(await service.listByUser("dave@example.com")).toHaveLength(1);
+  });
+
+  it("follow() with accountId is idempotent and un-mutes", async () => {
+    const first = await service.follow("dave@example.com", "sess-1", "acc-a");
+    await prisma.sessionFollow.update({
+      where: { id: first.id },
+      data: { muted: true },
+    });
+    const second = await service.follow("dave@example.com", "sess-1", "acc-a");
+    expect(second.id).toBe(first.id);
+    expect(second.muted).toBe(false);
+  });
+
+  it("unfollow() with accountId only removes that account's follow and alert state", async () => {
+    await service.follow("dave@example.com", "sess-1", "acc-a");
+    await prisma.sessionAlertState.create({
+      data: {
+        userEmail: "dave@example.com",
+        sessionSlug: "sess-1",
+        accountId: "acc-a",
+      },
+    });
+    await service.unfollow("dave@example.com", "sess-1", "acc-b");
+    expect(await prisma.sessionFollow.count()).toBe(1);
+    expect(await prisma.sessionAlertState.count()).toBe(1);
+    await service.unfollow("dave@example.com", "sess-1", "acc-a");
+    expect(await prisma.sessionFollow.count()).toBe(0);
+    expect(await prisma.sessionAlertState.count()).toBe(0);
+  });
+
+  it("legacy path (no accountId) still works and leaves accountId null", async () => {
+    const row = await service.follow("dave@example.com", "sess-1");
+    expect(row.accountId ?? null).toBeNull();
+    await service.unfollow("dave@example.com", "sess-1");
+    expect(await service.listByUser("dave@example.com")).toHaveLength(0);
+  });
+
   // ─── getOrCreatePrefs (member-keyed) ────────────────────────────────────────
 
   it("getOrCreatePrefs() creates a default-valued row carrying the memberId", async () => {
