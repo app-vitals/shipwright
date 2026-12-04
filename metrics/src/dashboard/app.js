@@ -742,6 +742,55 @@
     $("eff-files").textContent = fmtNum(data.avgFilesChanged);
   }
 
+  // ─── Table paging ────────────────────────────────────────────────────────
+  // Long tables show PAGE_SIZE rows, then reveal PAGE_SIZE more per "Show more"
+  // activation with a "shown of total" count. Client-side over rows already
+  // in the response; row order is whatever the caller supplies.
+
+  const PAGE_SIZE = 25;
+
+  function pageTableRows(tbody, items, buildRow) {
+    const table = tbody.closest("table");
+    let pager = table?.nextElementSibling;
+    if (pager && !pager.classList.contains("table-pager")) pager = null;
+    if (!pager && table && items.length > PAGE_SIZE) {
+      pager = document.createElement("div");
+      pager.className = "table-pager";
+      const count = document.createElement("span");
+      count.className = "table-pager-count";
+      count.setAttribute("aria-live", "polite");
+      count.tabIndex = -1;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "table-pager-more";
+      btn.textContent = "Show more";
+      pager.append(count, btn);
+      table.insertAdjacentElement("afterend", pager);
+    }
+    if (pager) pager.hidden = items.length <= PAGE_SIZE;
+    let shown = 0;
+    const renderUpTo = (limit) => {
+      const end = Math.min(limit, items.length);
+      for (; shown < end; shown++) tbody.appendChild(buildRow(items[shown]));
+      if (!pager || items.length <= PAGE_SIZE) return;
+      pager.querySelector(".table-pager-count").textContent =
+        `${shown} of ${items.length}`;
+      pager.querySelector(".table-pager-more").hidden = shown >= items.length;
+    };
+    if (pager) {
+      // Replace the button so a re-render never stacks listeners.
+      const old = pager.querySelector(".table-pager-more");
+      const btn = old.cloneNode(true);
+      old.replaceWith(btn);
+      btn.addEventListener("click", () => {
+        renderUpTo(shown + PAGE_SIZE);
+        // The button hides after the last page; keep keyboard focus on the count.
+        if (btn.hidden) pager.querySelector(".table-pager-count").focus();
+      });
+    }
+    renderUpTo(PAGE_SIZE);
+  }
+
   // ─── Update Feature Breakdown ────────────────────────────────────────────
 
   function updateFeatures(features) {
@@ -761,7 +810,7 @@
     if (table) table.style.display = "";
     if (emptyMsg) emptyMsg.style.display = "none";
 
-    for (const f of features) {
+    pageTableRows(tbody, features, (f) => {
       const tr = document.createElement("tr");
       const cells = [
         { text: f.prefix, cls: "features-prefix" },
@@ -791,8 +840,8 @@
         if (cls) td.className = cls;
         tr.appendChild(td);
       }
-      tbody.appendChild(tr);
-    }
+      return tr;
+    });
   }
 
   // ─── Update Token Usage ──────────────────────────────────────────────────
@@ -1352,7 +1401,7 @@
     const tbody = document.getElementById("coverage-tbody");
     if (!tbody) return;
     tbody.innerHTML = "";
-    for (const r of repos) {
+    pageTableRows(tbody, repos, (r) => {
       const tr = document.createElement("tr");
       tr.dataset.repo = r.repo;
       if (r.stale) tr.classList.add("coverage-row-stale");
@@ -1377,8 +1426,8 @@
         dateTd.appendChild(badge);
       }
       tr.appendChild(dateTd);
-      tbody.appendChild(tr);
-    }
+      return tr;
+    });
   }
 
   function drawCoverageTrendChart(trendRows, repoFilter) {
@@ -1527,7 +1576,7 @@
     const tbody = document.getElementById("readiness-tbody");
     if (!tbody) return;
     tbody.innerHTML = "";
-    for (const row of buildReadinessRows(repos)) {
+    pageTableRows(tbody, buildReadinessRows(repos), (row) => {
       const tr = document.createElement("tr");
       tr.dataset.repo = row.repo;
       if (row.stale) tr.classList.add("coverage-row-stale");
@@ -1560,8 +1609,8 @@
         checksTd.appendChild(line);
       }
       tr.appendChild(checksTd);
-      tbody.appendChild(tr);
-    }
+      return tr;
+    });
   }
 
   function drawReadinessTrendChart(trend) {
@@ -2088,7 +2137,7 @@
     const tbody = document.getElementById("system-crons-tbody");
     if (!tbody) return;
     tbody.innerHTML = "";
-    for (const c of crons) {
+    pageTableRows(tbody, crons, (c) => {
       const tr = document.createElement("tr");
       tr.dataset.cron = c.id;
       const nameTd = document.createElement("td");
@@ -2140,8 +2189,8 @@
         other.appendChild(countLink(label, c.buckets[key], "stat-label", key));
       });
       tr.appendChild(other);
-      tbody.appendChild(tr);
-    }
+      return tr;
+    });
   }
 
   function updateSystemCrons(res) {
