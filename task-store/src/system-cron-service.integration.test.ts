@@ -755,3 +755,101 @@ describeOrSkip(
     });
   },
 );
+
+describeOrSkip("SystemCronService agent repo scope (integration)", () => {
+  let prisma: PrismaClient;
+  let service: SystemCronService;
+  const base = {
+    accountId: "acct-scr",
+    name: "n",
+    schedule: "0 9 * * *",
+    timezone: "UTC",
+    enabled: true,
+    titleTemplate: "t {repo}",
+    descriptionTemplate: "d {repo}",
+  };
+
+  beforeEach(async () => {
+    prisma = createPrismaClient(TEST_DB as string);
+    service = new SystemCronService(prisma);
+    await cleanup(prisma);
+    await prisma.systemCronDefinition.createMany({
+      data: [
+        {
+          ...base,
+          id: "scope-mixed",
+          repoScope: "selected",
+          repos: ["acme/in", "acme/out"],
+        },
+        {
+          ...base,
+          id: "scope-out",
+          repoScope: "selected",
+          repos: ["acme/out"],
+        },
+        { ...base, id: "scope-all", repoScope: "all", repos: [] },
+      ],
+    });
+    await prisma.systemCronTrigger.create({
+      data: {
+        cronId: "scope-out",
+        slot: SLOT,
+        scheduledFor: new Date("2026-11-14T09:00:00Z"),
+        taskCount: 1,
+      },
+    });
+  });
+
+  afterEach(async () => {
+    await cleanup(prisma);
+    await prisma.$disconnect();
+  });
+
+  it("list narrows to the agent's repos and omits empty intersections", async () => {
+    const defs = await service.list({
+      accountId: "acct-scr",
+      agentRepos: ["acme/in"],
+    });
+    expect(defs.map((d) => [d.id, d.repos])).toEqual([
+      ["scope-all", []],
+      ["scope-mixed", ["acme/in"]],
+    ]);
+  });
+
+  it("list is unrestricted when agentRepos is null or omitted", async () => {
+    const withNull = await service.list({
+      accountId: "acct-scr",
+      agentRepos: null,
+    });
+    const omitted = await service.list({ accountId: "acct-scr" });
+    expect(withNull).toHaveLength(3);
+    expect(omitted).toHaveLength(3);
+    expect(omitted.find((d) => d.id === "scope-mixed")?.repos).toEqual([
+      "acme/in",
+      "acme/out",
+    ]);
+  });
+
+  it("an empty agent scope sees only repoScope=all definitions", async () => {
+    const defs = await service.list({ accountId: "acct-scr", agentRepos: [] });
+    expect(defs.map((d) => d.id)).toEqual(["scope-all"]);
+  });
+
+  it("lastTrigger and recentTriggers 404 a definition with no in-scope repo", async () => {
+    await expect(
+      service.lastTrigger("scope-out", "acct-scr", ["acme/in"]),
+    ).rejects.toThrow(/not found/);
+    await expect(
+      service.recentTriggers("scope-out", 5, "acct-scr", undefined, [
+        "acme/in",
+      ]),
+    ).rejects.toThrow(/not found/);
+    const ok = await service.lastTrigger("scope-mixed", "acct-scr", [
+      "acme/in",
+    ]);
+    expect(ok.scheduledFor).toBeNull();
+    // Unrestricted caller still reads it.
+    const last = await service.lastTrigger("scope-out", "acct-scr");
+    expect(last.scheduledFor).toBe("2026-11-14T09:00:00.000Z");
+  });
+});
