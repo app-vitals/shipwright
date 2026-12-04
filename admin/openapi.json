@@ -4790,6 +4790,26 @@
             ],
             "description": "null for agents",
             "example": "o@acme.com"
+          },
+          "accountId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Account the user belongs to; null for users without membership (e.g. platform admins), omitted for agents",
+            "example": "clx1acc"
+          },
+          "role": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "owner",
+              "member",
+              null
+            ],
+            "description": "Membership role; null for users without membership (e.g. platform admins), omitted for agents"
           }
         },
         "required": [
