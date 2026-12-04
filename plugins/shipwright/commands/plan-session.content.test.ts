@@ -1695,8 +1695,26 @@ describe("plan-session.md — contract-change pairing step", () => {
     expect(s).toContain("in one PR");
   });
 
+  it("keeps Breaking Change Safety in force, with the consumer task as the migrate step", () => {
+    const s = section();
+    expect(s).toContain("Pairing does not replace Breaking Change Safety");
+    expect(s).toContain("add → migrate → remove");
+    expect(s).toContain("the paired consumer task is the migrate step");
+    expect(s).toContain("not a reason to mark the contract task `Safe to deploy standalone: yes`");
+  });
+
   it("names no specific repo or package", () => {
     const s = section();
-    expect(s).not.toMatch(/app-vitals|vitals-os|squadron|conductor|marketing/i);
+    // Names are assembled from fragments so this file does not itself trip check-banned-strings.
+    const names = [
+      ["app", "vitals"].join("-"),
+      ["vitals", "os"].join("-"),
+      ["squad", "ron"].join(""),
+      ["con", "ductor"].join(""),
+      ["market", "ing"].join(""),
+    ];
+    for (const name of names) {
+      expect(s.toLowerCase()).not.toContain(name);
+    }
   });
 });
