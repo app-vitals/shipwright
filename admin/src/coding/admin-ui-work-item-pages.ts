@@ -381,6 +381,8 @@ export function renderTasksPage(
     userId?: string | null;
     /** ACM-3.3: ownerId -> email from the page's one batch lookup. */
     ownerEmails?: Record<string, string>;
+    /** account-consistency-2.1: pre-rendered admin account selector. */
+    accountSelectorHtml?: string;
   },
   suggestions?: {
     sessions?: string[];
@@ -485,6 +487,7 @@ export function renderTasksPage(
       boardColumns,
       userId: opts?.userId ?? null,
       ownerEmails: opts?.ownerEmails ?? {},
+      accountSelectorHtml: opts?.accountSelectorHtml ?? "",
     });
   }
 
@@ -689,6 +692,7 @@ export function renderTasksPage(
     <div class="page-header" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
       <h1 class="page-title" style="margin:0">Tasks</h1>
       ${readOnly ? "" : stateToggle}
+      ${readOnly ? "" : (opts?.accountSelectorHtml ?? "")}
     </div>
     ${errorHtml}
     ${degradedHtml}
@@ -829,6 +833,7 @@ function renderTasksBoard(args: {
   prsByTaskId: Record<string, PrListItem>;
   errorHtml: string;
   degradedHtml: string;
+  accountSelectorHtml?: string;
   agentFilterHtml: string;
   renderBlockerBadges: (
     blockedBy: BlockedByEntry[] | null | undefined,
@@ -1123,6 +1128,7 @@ function renderTasksBoard(args: {
   <div class="vos-page vos-page-wide tasks-board-page">
     <div class="page-header" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;justify-content:space-between">
       <h1 class="page-title" style="margin:0">Tasks</h1>
+      ${readOnly ? "" : (args.accountSelectorHtml ?? "")}
       ${readOnly ? "" : `<a href="${tableViewHref}" class="btn btn-secondary" style="font-size:12px">Table view</a>`}
     </div>
     ${errorHtml}

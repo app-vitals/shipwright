@@ -85,6 +85,11 @@ import {
   type TaskItem,
   type TaskKindFilter,
 } from "./admin-ui-work-item-pages.ts";
+import {
+  AccountSelectionError,
+  renderAccountSelector,
+  resolveSelectedAccount,
+} from "./account-selector.ts";
 import { AccountChoiceRequiredError } from "./task-store-fetchers.ts";
 import type { AgentPhaseMethodologyService } from "./agent-phase-methodology.ts";
 import type { AgentWorkQueueService } from "./agent-work-queue.ts";
@@ -802,7 +807,33 @@ export function createCodingAdminUIApp(
     const scopeView = await resolveTaskReadView(c.var.isAdmin, c.var.userEmail);
     if (scopeView.kind === "none")
       return new Response("Forbidden", { status: 403 });
-    const ts = storeForView(scopeView);
+    // account-consistency-2.1: admins may narrow the page to one account.
+    let selectedAccountId: string | null = null;
+    let accountChoices: QuickAddAccount[] = [];
+    if (scopeView.kind === "all") {
+      accountChoices = await quickAddAccountChoices();
+      try {
+        selectedAccountId = resolveSelectedAccount(
+          scopeView,
+          new URL(c.req.url).searchParams,
+          accountChoices,
+        ).accountId;
+      } catch (err) {
+        if (err instanceof AccountSelectionError)
+          return new Response(err.message, { status: err.status });
+        throw err;
+      }
+    }
+    const ts = selectedAccountId
+      ? scopedTaskStore(selectedAccountId)
+      : storeForView(scopeView);
+    const accountSelectorHtml = renderAccountSelector({
+      viewScope: scopeView,
+      accounts: accountChoices,
+      selectedAccountId,
+      action: "/admin/tasks",
+      params: new URL(c.req.url).searchParams,
+    });
     // AXR-1.3: the board is the default layout; ?view=table opts back into
     // the pre-redesign dense table (any other/absent value falls back to
     // the board, matching AC1's "defaults to board" requirement).
@@ -1065,6 +1096,7 @@ export function createCodingAdminUIApp(
           agentFilterActive,
           userId,
           ownerEmails,
+          accountSelectorHtml,
         },
         pageSuggestions,
         false,
