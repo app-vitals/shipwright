@@ -390,6 +390,11 @@ export function renderTasksPage(
      * state tabs, Table view and Filter stay on that account.
      */
     selectedAccountId?: string | null;
+    /**
+     * account-consistency-2.3: account id -> name. Present only for the admin
+     * view; adds the Account column to the table.
+     */
+    accountNames?: Record<string, string>;
   },
   suggestions?: {
     sessions?: string[];
@@ -501,6 +506,8 @@ export function renderTasksPage(
 
   const selectedAccountId = opts?.selectedAccountId ?? null;
   const accountHiddenInput = renderAccountHiddenInput(selectedAccountId);
+  const accountNames = opts?.accountNames;
+  const accountHeader = accountNames ? "<th>Account</th>\n              " : "";
 
   // Pagination (hoisted above the row loop so row links can carry the current
   // list view as a `from` back-link param — see makePageUrl usage below).
@@ -546,7 +553,7 @@ export function renderTasksPage(
 
   const rows =
     tasks.length === 0
-      ? `<tr><td colspan="12" class="empty-state">No tasks found.</td></tr>`
+      ? `<tr><td colspan="${accountNames ? 13 : 12}" class="empty-state">No tasks found.</td></tr>`
       : tasks
           .map((t) => {
             const agentId = t.claimedBy ?? t.assignee;
@@ -600,7 +607,7 @@ export function renderTasksPage(
           : `<a href="/admin/sessions/${encodeURIComponent(t.session)}${detailHrefSuffix}" style="color:var(--vos-brand, #6366f1);text-decoration:none">${escapeHtml(t.session)}</a>`
         : '<span style="color:var(--vos-text-faint, #9ca3af)">—</span>'
     }</td>
-    <td class="col-repo mono" style="font-size:11px">${t.repo ? escapeHtml(t.repo) : '<span style="color:var(--vos-text-faint, #9ca3af)">—</span>'}</td>
+    ${accountNames ? `<td class="col-account" style="font-size:12px">${renderAccountCell(t.accountId, accountNames)}</td>\n    ` : ""}<td class="col-repo mono" style="font-size:11px">${t.repo ? escapeHtml(t.repo) : '<span style="color:var(--vos-text-faint, #9ca3af)">—</span>'}</td>
     <td class="col-source mono" style="font-size:11px">${renderSourceCell(t, readOnly)}</td>
     <td class="col-origin" style="font-size:11px">${renderOriginText(t) ?? DASH_HTML}</td>
     <td class="col-owner" style="font-size:12px">${renderOwnerText(t, opts?.ownerEmails)}</td>
@@ -762,7 +769,7 @@ export function renderTasksPage(
               <th>Status</th>
               <th>Assignee</th>
               <th class="col-session">Session</th>
-              <th class="col-repo">Repo</th>
+              ${accountHeader}<th class="col-repo">Repo</th>
               <th class="col-source">Source</th>
               <th>Origin</th>
               <th>Owner</th>
@@ -817,6 +824,16 @@ export function renderTasksPage(
  * is shared by reference with that branch beyond the plain helpers passed
  * in, so a change here can't accidentally perturb ?view=table's output.
  */
+/** The Account column cell: the account's name, falling back to its id. */
+function renderAccountCell(
+  accountId: string | undefined,
+  names: Record<string, string>,
+): string {
+  if (!accountId)
+    return '<span style="color:var(--vos-text-faint, #9ca3af)">—</span>';
+  return escapeHtml(names[accountId] ?? accountId);
+}
+
 /** Hidden `account` input that keeps a filter form on the selected account. */
 function renderAccountHiddenInput(accountId: string | null): string {
   return accountId
@@ -2613,7 +2630,20 @@ export function renderPrsPage(
   suggestions?: { repos?: string[]; orgs?: string[] },
   linkedTasksByPr: Record<string, TaskItem[]> = {},
   now: Date = new Date(),
+  opts?: {
+    /** account-consistency-2.3: pre-rendered admin account selector. */
+    accountSelectorHtml?: string;
+    /** The admin's selected account, carried on links and filter forms. */
+    selectedAccountId?: string | null;
+    /** Account id -> name; present only for the admin view (Account column). */
+    accountNames?: Record<string, string>;
+  },
 ): string {
+  const selectedAccountId = opts?.selectedAccountId ?? null;
+  const accountNames = opts?.accountNames;
+  const detailQs = selectedAccountId
+    ? `?${ACCOUNT_PARAM}=${encodeURIComponent(selectedAccountId)}`
+    : "";
   const degradedHtml = degraded
     ? `<div class="alert alert-warning">PR store unavailable — data shown may be stale or empty.</div>`
     : "";
@@ -2646,7 +2676,7 @@ export function renderPrsPage(
 
   const rows =
     prs.length === 0
-      ? `<tr><td colspan="9" class="empty-state">No PRs found.</td></tr>`
+      ? `<tr><td colspan="${accountNames ? 10 : 9}" class="empty-state">No PRs found.</td></tr>`
       : prs
           .map((pr) => {
             const freshness = heartbeatFreshness(
@@ -2682,9 +2712,9 @@ export function renderPrsPage(
                   })(),
                 )
               : '<span style="color:var(--vos-text-faint, #9ca3af)">—</span>';
-            return `<tr data-href="/admin/prs/${escapeHtml(pr.id)}" style="cursor:pointer">
-    <td style="font-size:12px"><a href="/admin/prs/${escapeHtml(pr.id)}" style="color:var(--vos-brand, #6366f1);text-decoration:none;font-weight:500">#${escapeHtml(String(pr.prNumber))}</a></td>
-    <td style="font-size:12px">${escapeHtml(pr.repo)}</td>
+            return `<tr data-href="/admin/prs/${escapeHtml(pr.id)}${escapeHtml(detailQs)}" style="cursor:pointer">
+    <td style="font-size:12px"><a href="/admin/prs/${escapeHtml(pr.id)}${escapeHtml(detailQs)}" style="color:var(--vos-brand, #6366f1);text-decoration:none;font-weight:500">#${escapeHtml(String(pr.prNumber))}</a></td>
+    ${accountNames ? `<td class="col-account" style="font-size:12px">${renderAccountCell(pr.accountId, accountNames)}</td>\n    ` : ""}<td style="font-size:12px">${escapeHtml(pr.repo)}</td>
     <td style="font-size:12px">${taskCell}</td>
     <td><span class="badge ${prStateBadgeClass(pr.state)}">${escapeHtml(pr.state)}</span>${renderBlockedBadge(pr)}</td>
     <td><span class="badge ${reviewStateBadgeClass(pr.reviewState)}">${escapeHtml(pr.reviewState)}</span></td>
@@ -2707,7 +2737,7 @@ export function renderPrsPage(
     for (const o of toFilterArray(filters.org)) p.append("org", o);
     if (filters.taskId) p.set("taskId", filters.taskId);
     if (filters.reviewState) p.set("reviewState", filters.reviewState);
-    return `?${p.toString()}`;
+    return `?${withAccountParam(p, selectedAccountId).toString()}`;
   };
 
   const makeBlockedTabParams = (): string => {
@@ -2718,7 +2748,7 @@ export function renderPrsPage(
     for (const o of toFilterArray(filters.org)) p.append("org", o);
     if (filters.taskId) p.set("taskId", filters.taskId);
     if (filters.reviewState) p.set("reviewState", filters.reviewState);
-    return `?${p.toString()}`;
+    return `?${withAccountParam(p, selectedAccountId).toString()}`;
   };
 
   // Blocked tab's own active-state takes precedence over Open/Merged when
@@ -2752,7 +2782,7 @@ export function renderPrsPage(
     if (filters.taskId) params.set("taskId", filters.taskId);
     if (filters.blocked) params.set("blocked", filters.blocked);
     applyCursorState(params, state);
-    const qs = params.toString();
+    const qs = withAccountParam(params, selectedAccountId).toString();
     return `/admin/prs${qs ? `?${qs}` : ""}`;
   };
 
@@ -2777,17 +2807,17 @@ export function renderPrsPage(
   <div class="vos-page vos-page-wide">
     <div class="page-header" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
       <h1 class="page-title" style="margin:0">PRs</h1>
-      ${stateToggle}
+      ${stateToggle}${opts?.accountSelectorHtml ? `\n      ${opts.accountSelectorHtml}` : ""}
     </div>
     ${degradedHtml}
     <div class="card" style="margin-bottom:16px">
-      <form method="GET" action="/admin/prs" style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
+      <form method="GET" action="/admin/prs" style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">${selectedAccountId ? `\n        ${renderAccountHiddenInput(selectedAccountId)}` : ""}
         ${renderRepoOrgFilterFields(
           { org: filters.org, repo: filters.repo },
           { orgs: suggestions?.orgs, repos: suggestions?.repos },
         )}
         <button type="submit" class="btn btn-secondary" style="font-size:12px;padding:4px 12px">Filter</button>
-        <a href="/admin/prs" class="btn btn-secondary" style="font-size:12px;padding:4px 12px">Reset</a>
+        <a href="/admin/prs${detailQs}" class="btn btn-secondary" style="font-size:12px;padding:4px 12px">Reset</a>
         <details class="more-filters"${moreFiltersAttrs}>
           <summary>More filters${moreFiltersBadge}</summary>
           <div class="more-filters-panel">
@@ -2823,7 +2853,7 @@ export function renderPrsPage(
           <thead>
             <tr>
               <th style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)">PR#</th>
-              <th style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)">Repo</th>
+              ${accountNames ? '<th style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)">Account</th>\n              ' : ""}<th style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)">Repo</th>
               <th style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)">Task</th>
               <th style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)">State</th>
               <th style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)">Review State</th>

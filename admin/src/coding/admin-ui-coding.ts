@@ -811,18 +811,25 @@ export function createCodingAdminUIApp(
     return (await fetchAccountChoices()) ?? [];
   }
 
-  // ─── Tasks page ───────────────────────────────────────────────────────────
-
-  app.get("/admin/tasks", requireAuth, async (c) => {
-    const scopeView = await resolveTaskReadView(c.var.isAdmin, c.var.userEmail);
-    if (scopeView.kind === "none")
-      return new Response("Forbidden", { status: 403 });
-    // account-consistency-2.1: admins may narrow the page to one account;
-    // owners/members are pinned, and a mismatched `?account=` is a 403.
-    let selectedAccountId: string | null = null;
+  /**
+   * account-consistency-2.1/2.3: admins may narrow a list page to one account
+   * (`?account=`); owners/members are pinned, and a mismatched `?account=` is
+   * a 403. Returns an `error` response instead of throwing.
+   */
+  async function resolveAccountSelection(
+    scopeView: TaskReadViewScope,
+    query: URLSearchParams,
+  ): Promise<
+    | { error: Response }
+    | {
+        error?: undefined;
+        selectedAccountId: string | null;
+        accountChoices: QuickAddAccount[];
+      }
+  > {
     const fetchedAccounts =
       scopeView.kind === "all" ? await fetchAccountChoices() : [];
-    const requestedAccount = c.req.query(ACCOUNT_PARAM);
+    const requestedAccount = query.get(ACCOUNT_PARAM);
     // A failed account lookup must not turn a valid `?account=<id>` into a
     // misleading 400 "Unknown account" — report the outage instead.
     if (
@@ -830,20 +837,47 @@ export function createCodingAdminUIApp(
       requestedAccount &&
       requestedAccount !== ALL_ACCOUNTS
     )
-      return new Response("Account lookup unavailable", { status: 503 });
+      return {
+        error: new Response("Account lookup unavailable", { status: 503 }),
+      };
     const accountChoices: QuickAddAccount[] = fetchedAccounts ?? [];
+    let selectedAccountId: string | null = null;
     try {
       const selection = resolveSelectedAccount(
         scopeView,
-        new URL(c.req.url).searchParams,
+        query,
         accountChoices,
       );
       if (scopeView.kind === "all") selectedAccountId = selection.accountId;
     } catch (err) {
       if (err instanceof AccountSelectionError)
-        return new Response(err.message, { status: err.status });
+        return { error: new Response(err.message, { status: err.status }) };
       throw err;
     }
+    return { selectedAccountId, accountChoices };
+  }
+
+  /** Account id -> name for the admin Account column; undefined otherwise. */
+  function accountNamesForAdmin(
+    scopeView: TaskReadViewScope,
+    choices: QuickAddAccount[],
+  ): Record<string, string> | undefined {
+    if (scopeView.kind !== "all") return undefined;
+    return Object.fromEntries(choices.map((a) => [a.id, a.name]));
+  }
+
+  // ─── Tasks page ───────────────────────────────────────────────────────────
+
+  app.get("/admin/tasks", requireAuth, async (c) => {
+    const scopeView = await resolveTaskReadView(c.var.isAdmin, c.var.userEmail);
+    if (scopeView.kind === "none")
+      return new Response("Forbidden", { status: 403 });
+    const accountSel = await resolveAccountSelection(
+      scopeView,
+      new URL(c.req.url).searchParams,
+    );
+    if (accountSel.error) return accountSel.error;
+    const { selectedAccountId, accountChoices } = accountSel;
     const ts = selectedAccountId
       ? scopedTaskStore(selectedAccountId)
       : storeForView(scopeView);
@@ -1116,6 +1150,7 @@ export function createCodingAdminUIApp(
           ownerEmails,
           accountSelectorHtml,
           selectedAccountId,
+          accountNames: accountNamesForAdmin(scopeView, accountChoices),
         },
         pageSuggestions,
         false,
@@ -1666,7 +1701,15 @@ export function createCodingAdminUIApp(
   app.get("/admin/prs", requireAuth, async (c) => {
     const view = await resolveTaskReadView(c.var.isAdmin, c.var.userEmail);
     if (view.kind === "none") return new Response("Forbidden", { status: 403 });
-    const ts = storeForView(view);
+    const accountSel = await resolveAccountSelection(
+      view,
+      new URL(c.req.url).searchParams,
+    );
+    if (accountSel.error) return accountSel.error;
+    const { selectedAccountId, accountChoices } = accountSel;
+    const ts = selectedAccountId
+      ? scopedTaskStore(selectedAccountId)
+      : storeForView(view);
     // MPV-1.3: a member's PR list is limited to their agents' repos — the
     // user's own repo filter is intersected with that scope (never widened).
     const requestedRepos = c.req.queries("repo");
@@ -1863,6 +1906,18 @@ export function createCodingAdminUIApp(
         tzOf(c),
         suggestions,
         linkedTasksByPr,
+        new Date(),
+        {
+          accountSelectorHtml: renderAccountSelector({
+            viewScope: view,
+            accounts: accountChoices,
+            selectedAccountId,
+            action: "/admin/prs",
+            params: new URL(c.req.url).searchParams,
+          }),
+          selectedAccountId,
+          accountNames: accountNamesForAdmin(view, accountChoices),
+        },
       ),
     );
   });
