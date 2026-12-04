@@ -409,12 +409,6 @@ Per the flat, repo-agnostic `repo-config` recommendation (this repo is on, or mo
 
 - **`TEST_CANARY_API_KEY`** — **not required.** No canary suite exists under `deploy_model:
   direct`.
-- **Recorded-fixture recording credentials** (used only when re-recording fixtures, never in
-  normal CI runs — see the deferred recorded-fixture maintenance loop below): one per external
-  integration named in the Local execution architecture table — e.g. a scoped GitHub PAT/App
-  credential (`check-*.ts` recordings) and a read-only Sentry token for
-  `error-patrol` recordings. Scope these to a dedicated
-  `recorded-fixture-refresh` GitHub Environment, not shared with the CI integration-test run.
 - **Test Postgres credentials** — already plain workflow env vars in `ci.yml`
   (`DATABASE_URL_ADMIN_TEST`, `DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST`, plus the non-`_TEST`
   names `prisma migrate deploy` reads), pointed at the ephemeral `services: postgres` container —
@@ -424,15 +418,6 @@ Per the flat, repo-agnostic `repo-config` recommendation (this repo is on, or mo
 
 **None**, for the deploy pipeline — `deploy_model: direct` explicitly rules out
 staging/production GitHub Environments per CLAUDE.md.
-
-The one environment this blueprint does recommend is unrelated to deploy: `recorded-fixture-
-refresh` (no required reviewers — the cron runs unattended, restricted to a single
-not-yet-built `recorded-fixture-refresh.yml` workflow). This is the recorded-fixture
-maintenance-loop pattern from `repo-config/SKILL.md`, and it is explicitly **deferred / not
-implemented** — do not build it until the manual, hand-authored-fixture workflow above is
-running and tuned. Do not conflate this environment with the deploy pipeline's (absent) staging/
-production environments — it exists purely to scope re-recording credentials away from normal
-CI.
 
 ### PR template
 
