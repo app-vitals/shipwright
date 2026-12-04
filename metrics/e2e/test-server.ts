@@ -89,3 +89,17 @@ budgetApp.post("/__standin/reset", (c) => {
 });
 Bun.serve({ port: budgetPort, fetch: budgetApp.fetch });
 console.log(`[metrics-e2e] Budget server running on :${budgetPort}`);
+
+// ─── Long-table server ───────────────────────────────────────────────────────
+// Fixture provider with 32 coverage rows so the e2e can assert table paging.
+const longPort = Number.parseInt(
+  process.env.METRICS_E2E_LONG_PORT ?? "3463",
+  10,
+);
+const longApp = createMetricsApp(apiKeys, noopAccountsClient, {
+  sessionSecret,
+  provider: createFixtureTaskStoreProvider(undefined, { longTables: true }),
+});
+longApp.get("/health", (c) => c.json({ status: "ok" }, 200));
+Bun.serve({ port: longPort, fetch: longApp.fetch });
+console.log(`[metrics-e2e] Long-table server running on :${longPort}`);

@@ -53,7 +53,10 @@ import {
  *   a repo-scoped (public-mode-style) preview/test — task-derived metrics
  *   have no repo field and would come back empty if scoped.
  */
-export function createFixtureTaskStoreProvider(repo?: string): MetricsProvider {
+export function createFixtureTaskStoreProvider(
+  repo?: string,
+  opts: { longTables?: boolean } = {},
+): MetricsProvider {
   const now = new Date();
   const clock: Clock = { now: () => now };
 
@@ -262,6 +265,22 @@ export function createFixtureTaskStoreProvider(repo?: string): MetricsProvider {
       measuredAt: d(20),
     },
   ];
+
+  // Long-table fixture: 30 extra fresh repos (32 coverage rows in total) so
+  // the e2e can exercise 25-row paging. Off by default; other tests assert
+  // exact row counts on the base cassette.
+  if (opts.longTables) {
+    for (let i = 1; i <= 30; i++) {
+      COVERAGE.push({
+        repo: `org/long-${String(i).padStart(2, "0")}`,
+        commitSha: `c0ffee${String(i).padStart(6, "0")}`,
+        linesPct: 50 + i,
+        branchesPct: null,
+        functionsPct: null,
+        measuredAt: d(1),
+      });
+    }
+  }
 
   // ─── System-cron cassette (SCM-8.4) ─────────────────────────────────────────
   // One registered cron with a shipped, a stuck (blocked), a cancelled and a

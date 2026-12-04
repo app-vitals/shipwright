@@ -1567,3 +1567,42 @@ test.describe("Dashboard — staged section loading", () => {
     expect(seen.filter((e) => e === "cost-efficiency")).toHaveLength(1);
   });
 });
+
+// ─── Dashboard — table paging (25 rows at a time) ─────────────────────────────
+//
+// The long-table server (test-server.ts, port 3463) serves 32 coverage rows.
+
+test.describe("Dashboard — long table paging", () => {
+  const LONG_URL = "http://localhost:3463";
+
+  test("shows 25 rows, then 32 via a keyboard-activated Show more", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${LONG_URL}/dashboard`, { waitUntil: "networkidle" });
+    await scrollToSection(page, "#coverage-repo-table");
+
+    const rows = page.locator("#coverage-tbody tr");
+    const pager = page.locator("#coverage-repo-table + .table-pager");
+    await expect(rows).toHaveCount(25);
+    await expect(pager.locator(".table-pager-count")).toHaveText("25 of 32");
+
+    const more = pager.getByRole("button", { name: "Show more" });
+    await more.focus();
+    await expect(more).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(rows).toHaveCount(32);
+    await expect(pager.locator(".table-pager-count")).toHaveText("32 of 32");
+    await expect(more).toBeHidden();
+  });
+
+  test("short tables show no paging control", async ({ page }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await scrollToSection(page, "#coverage-repo-table");
+    await expect(page.locator("#coverage-tbody tr")).toHaveCount(2);
+    await expect(page.locator(".table-pager:visible")).toHaveCount(0);
+  });
+});

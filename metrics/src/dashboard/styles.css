@@ -969,3 +969,22 @@ body {
 [data-metric]:hover .bar-val {
   color: var(--accent);
 }
+
+.table-pager {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+  font-size: 0.85rem;
+}
+.table-pager[hidden],
+.table-pager-more[hidden] {
+  display: none;
+}
+.table-pager-more {
+  cursor: pointer;
+}
+.table-pager-more:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
