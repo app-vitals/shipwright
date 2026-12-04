@@ -453,6 +453,17 @@ If a task has no renames, removals, or constraint additions, mark it: `Safe to d
 
 **Required verification before emitting a flagged edge.** A gate on a status that tasks in the dependency's repo never reach would block the task forever. Before writing `{ID}@released` or `{ID}@deployed`, query the task store (`GET /tasks?repo={dependency repo}`) and confirm that tasks in the dependency's repo actually reach that status, e.g. a recent task there with a non-null `releasedAt` (for `@released`) or `deployedAt` (for `@deployed`). If you cannot confirm it, emit a plain edge (`{ID}`) instead and say so in the plan — in the Dependency Map or, under `--autonomous`, the `## Decision Log` — naming the edge and why the flag was dropped. Repo-specific release or migration guidance belongs in that repo's CLAUDE.md, not here.
 
+**Contract-change pairing (optional, config-driven).** Skip this step unless both hold: the repo being planned has a `.shipwright/contract.json` that lists contract paths, and both `DOWNSTREAM_CONSUMERS_URL` and `DOWNSTREAM_CONSUMERS_KEY` are set in the environment. If either is missing, plan exactly as before and add nothing.
+
+For each task whose files or description touch a path listed in `.shipwright/contract.json`:
+
+1. Ask the lookup for the downstream repos: `curl -sf -H "Authorization: Bearer $DOWNSTREAM_CONSUMERS_KEY" "$DOWNSTREAM_CONSUMERS_URL/api/consumers?upstream={org/repo being planned}"`. Each returned entry names a repo and the bump branch that repo uses. A failed lookup or an empty result means no consumer tasks; note the failure in the Dependency Map (or the `## Decision Log` under `--autonomous`) and continue.
+2. Emit one consumer task per returned repo. Set its `repo` to the returned repo and its `branch` to the returned bump branch (never invent a branch). It does the dependency bump and the adaptation to the change in one PR.
+3. Set its `dependencies` to the originating task as `{ID}@released`, written after the verification described above for flagged edges. If that verification cannot confirm the `@released` gate, apply the plain-edge fallback described there.
+4. Take names from the lookup response only. Never hard-code or copy a repo or package name into the plan from this document, and keep consumer repo names out of any public artifact if the repo being planned is public.
+
+Pairing does not replace Breaking Change Safety. A breaking contract change still needs add → migrate → remove: the paired consumer task is the migrate step, and the remove task depends on it and runs after it. Having a consumer task is not a reason to mark the contract task `Safe to deploy standalone: yes`.
+
 ### Spec-Level Carry-Through
 
 Skip this check when the spec has neither a `Success Criteria` nor a `Priorities & Sequence` section. Otherwise, before presenting the task list, check each statement in those two sections against it:

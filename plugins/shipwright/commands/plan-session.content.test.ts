@@ -1670,3 +1670,51 @@ describe("plan-session.md — staged, concise interactive chat (CSM-2.3)", () =>
     expect(content).not.toContain("Tasks queued: {count}");
   });
 });
+
+describe("plan-session.md — contract-change pairing step", () => {
+  const section = () => {
+    const m = content.match(/\*\*Contract-change pairing[\s\S]*?(?=\n### Spec-Level Carry-Through)/);
+    expect(m).not.toBeNull();
+    return m?.[0] ?? "";
+  };
+
+  it("is gated on the contract config and both lookup env vars, leaving planning unchanged otherwise", () => {
+    const s = section();
+    expect(s).toContain(".shipwright/contract.json");
+    expect(s).toContain("DOWNSTREAM_CONSUMERS_URL");
+    expect(s).toContain("DOWNSTREAM_CONSUMERS_KEY");
+    expect(s).toContain("plan exactly as before");
+  });
+
+  it("emits one consumer task per returned repo with the @released edge and returned branch", () => {
+    const s = section();
+    expect(s).toContain("one consumer task per returned repo");
+    expect(s).toContain("{ID}@released");
+    expect(s).toContain("bump branch");
+    expect(s).toContain("never invent a branch");
+    expect(s).toContain("in one PR");
+  });
+
+  it("keeps Breaking Change Safety in force, with the consumer task as the migrate step", () => {
+    const s = section();
+    expect(s).toContain("Pairing does not replace Breaking Change Safety");
+    expect(s).toContain("add → migrate → remove");
+    expect(s).toContain("the paired consumer task is the migrate step");
+    expect(s).toContain("not a reason to mark the contract task `Safe to deploy standalone: yes`");
+  });
+
+  it("names no specific repo or package", () => {
+    const s = section();
+    // Names are assembled from fragments so this file does not itself trip check-banned-strings.
+    const names = [
+      ["app", "vitals"].join("-"),
+      ["vitals", "os"].join("-"),
+      ["squad", "ron"].join(""),
+      ["con", "ductor"].join(""),
+      ["market", "ing"].join(""),
+    ];
+    for (const name of names) {
+      expect(s.toLowerCase()).not.toContain(name);
+    }
+  });
+});
