@@ -424,7 +424,7 @@ describe("ACM-7.8 Queue & Activity by role", () => {
     ).toBe(200);
     expect(
       (await get(app, "/admin/agents/agt-b/queue-activity", MEMBER)).status,
-    ).toBe(403);
+    ).toBe(404);
     expect(
       (await get(app, "/admin/agents/agt-b/queue-activity", OWNER)).status,
     ).toBe(200);
