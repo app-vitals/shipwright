@@ -16,13 +16,13 @@ This is the literal homepage H1, and drives `<title>`, meta description, and OG 
 
 The prior canonical tagline:
 
-> "The open-source autonomous delivery agent for Claude Code."
+> "The open-source autonomous software factory for Claude Code."
 
 is **demoted, not deleted** — it remains true and useful, and appears as supporting copy (subhead/body context) rather than the primary headline.
 
 The defensible one-liner, used as hero subhead and general reinforcement copy:
 
-> "The only MIT-throughout, spec-to-deploy autonomous delivery agent that runs entirely in your own cloud."
+> "The only MIT-throughout, spec-to-deploy autonomous software factory that runs entirely in your own cloud."
 
 The eyebrow "Built on Claude Code" is retained above the H1 on all surfaces that carry it today — Claude Code is the platform, not a competitor, and stays featured prominently per `site/brand/BRAND.md`.
 

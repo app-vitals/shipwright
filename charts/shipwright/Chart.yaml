@@ -1,7 +1,7 @@
 apiVersion: v2
 name: shipwright
 description: >-
-  Shipwright Harness — the open-source autonomous delivery agent for Claude Code.
+  Shipwright Harness — the open-source autonomous software factory for Claude Code.
   This chart packages the Shipwright services (admin, metrics, task-store, chat)
   plus runtime agent provisioning and an optional bundled PostgreSQL, for
   Kubernetes (defaults sized for a small cluster).

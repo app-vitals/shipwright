@@ -15,8 +15,8 @@ interface Props {
 }
 
 const {
-  title = "Shipwright -- autonomous delivery agent for Claude Code",
-  description = "The open-source autonomous delivery agent for Claude Code.",
+  title = "Shipwright -- autonomous software factory for Claude Code",
+  description = "The open-source autonomous software factory for Claude Code.",
   pagefindIgnore = false,
 } = Astro.props;
 
@@ -26,7 +26,7 @@ const canonicalURL = new URL(Astro.url.pathname, Astro.site);
 // MUST be absolute — link-preview crawlers reject relative URLs.
 const ogImage = new URL("/og-default-1280x640.png", Astro.site);
 const ogImageAlt =
-  "Shipwright Harness — the open-source autonomous delivery agent for Claude Code.";
+  "Shipwright Harness — the open-source autonomous software factory for Claude Code.";
 
 // Structured data (JSON-LD): describes the org, site, and product so search
 // engines can render richer results. Inert data block — not executable JS.
@@ -59,7 +59,7 @@ const structuredData = {
       url: `${siteUrl}/`,
       name: "Shipwright Harness",
       description:
-        "The open-source autonomous delivery agent for Claude Code.",
+        "The open-source autonomous software factory for Claude Code.",
       publisher: { "@id": `${siteUrl}/#organization` },
     },
     {
@@ -73,7 +73,7 @@ const structuredData = {
       operatingSystem: "Cross-platform",
       url: `${siteUrl}/`,
       description:
-        "The open-source autonomous delivery agent for Claude Code.",
+        "The open-source autonomous software factory for Claude Code.",
       license: "https://opensource.org/licenses/MIT",
       isAccessibleForFree: true,
       offers: { "@type": "Offer", price: "0", priceCurrency: "USD" },

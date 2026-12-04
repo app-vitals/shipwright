@@ -34,7 +34,7 @@
 This is the Astro/Bun pattern: the marketed name and the install string differ on purpose. Never write "install Shipwright Harness" as a command, and never headline a marketing page with "shipwright" lowercase.
 
 **Taglines (canonical — don't paraphrase in primary placements):**
-- Primary: **"The open-source autonomous delivery agent for Claude Code."**
+- Primary: **"The open-source autonomous software factory for Claude Code."**
 - Supporting: **"A deployable cloud agent and the autonomous coding system that powers it — built on the Shipwright plugin, running on your own codebase."**
 
 **The metaphor:** a shipwright builds ships; this one ships software. "Ship" is the through-line — it's why the signature color is a shipped/merged green.
