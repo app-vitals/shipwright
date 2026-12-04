@@ -318,29 +318,33 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
     },
 
     /** GET /system-crons (SCR-1.1, admin-only) → { systemCrons }. */
-    fetchSystemCrons: <T>() =>
+    fetchSystemCrons: <T>(accountId?: string) =>
       getJson<T>(
         "/system-crons",
         new URLSearchParams(),
-        undefined,
+        accountId,
         "/system-crons",
       ),
 
     /** GET /system-crons/:id/triggers?limit=N (SCR-1.9, admin-only) → { triggers }. */
-    fetchSystemCronTriggers: <T>(id: string, limit: number) =>
+    fetchSystemCronTriggers: <T>(
+      id: string,
+      limit: number,
+      accountId?: string,
+    ) =>
       getJson<T>(
         `/system-crons/${encodeURIComponent(id)}/triggers`,
         new URLSearchParams({ limit: String(limit) }),
-        undefined,
+        accountId,
         "/system-crons/:id/triggers",
       ),
 
     /** GET /cron-runs/latest-by-repo?cronId= → { runs }, newest run per repo; machineState omitted. */
-    fetchLatestCronRunsByRepo: <T>(cronId: string) =>
+    fetchLatestCronRunsByRepo: <T>(cronId: string, accountId?: string) =>
       getJson<T>(
         "/cron-runs/latest-by-repo",
         new URLSearchParams({ cronId }),
-        undefined,
+        accountId,
         "/cron-runs/latest-by-repo",
       ),
 
@@ -348,9 +352,14 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
     patchSystemCron: async (
       id: string,
       patch: Record<string, unknown>,
+      accountId?: string,
     ): Promise<unknown> => {
       const res = await doFetch(
-        path(`/system-crons/${encodeURIComponent(id)}`, new URLSearchParams()),
+        path(
+          `/system-crons/${encodeURIComponent(id)}`,
+          new URLSearchParams(),
+          accountId,
+        ),
         {
           method: "PATCH",
           headers: { ...auth, "Content-Type": "application/json" },
@@ -367,12 +376,14 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
     setSystemCronEnabled: async (
       id: string,
       enabled: boolean,
+      accountId?: string,
     ): Promise<unknown> => {
       const verb = enabled ? "enable" : "disable";
       const res = await doFetch(
         path(
           `/system-crons/${encodeURIComponent(id)}/${verb}`,
           new URLSearchParams(),
+          accountId,
         ),
         { method: "POST", headers: auth },
       );

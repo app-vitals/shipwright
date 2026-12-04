@@ -104,10 +104,12 @@ Rules that follow from this:
 
 For each external integration named in the inventory, list the GitHub secret needed to authenticate against it in CI and canary mode. For each deployment target, list the GitHub Environment.
 
+Tests exercise third-party HTTP APIs through recorded fixture doubles (msw / nock / hand-authored JSON), so the test run itself needs no third-party credential. Secrets listed here are only for checks that hit a live service.
+
 Minimum set for the test pipeline:
 - `TEST_CANARY_API_KEY` — scoped canary auth token
 - `TEST_TARGET_URL` per environment (often set in the workflow, not as a secret)
-- Per-external: `<SERVICE>_API_KEY` (used only if recording new fixtures)
+- Per-external: `<SERVICE>_API_KEY` (only where a live integration needs a credential)
 - Per-environment GitHub Environments (`staging`, `production`) with required reviewers if promotion is gated
 
 ### 3. Deploy hooks
@@ -125,21 +127,6 @@ See [`references/deploy-canary-promote.md`](./references/deploy-canary-promote.m
 - **Acceptance-criteria checkboxes** — all checked before merge
 
 A PR template (`.github/pull_request_template.md`) can enforce the verification-output convention via a checklist.
-
-### 5. Recorded-fixture maintenance loop (deferred)
-
-Recorded fixture doubles (msw handlers, nock recordings, hand-authored JSON) capture the shape of third-party API responses at a point in time. Without scheduled re-recording, recorded fixtures go stale silently — the test suite stays green while the live integration is broken. A maintenance loop catches this before production does.
-
-**Status: deferred — not implemented.** The auto-recording GitHub Actions pattern below is a target design, not built tooling. Do not wire it up until the manual, hand-authored-fixture workflow is running and tuned.
-
-A repo can permanently opt out of this pattern via a `## Recorded-fixture automation`
-declaration in its root `CLAUDE.md` (same mechanism as `## Deploy model` — see
-`test-roadmap/SKILL.md` Process step 1 and step 5). When declared `not planned`,
-`test-roadmap` emits zero recorded-fixture-refresh tasks regardless of what the migration
-phase flags as a gap — do not treat "deferred" in this doc as "eventually mandatory" for
-a repo that has explicitly opted out.
-
-See the [full recorded-fixture maintenance loop pattern](#recorded-fixture-maintenance-loop-deferred) below for implementation details (deferred).
 
 ## The pairing rule (Phase 4 — test-roadmap)
 
@@ -215,58 +202,6 @@ A `## Repo configuration tasks` block listed alongside the test tasks. By defaul
 
 A `## Closing checklist` section at the bottom.
 
-## Recorded-fixture maintenance loop (deferred)
-
-> **Deferred — not implemented.** This section documents the target auto-recording design (a scheduled GitHub Actions workflow). None of this tooling — the workflow, the environment, the re-record scripting — has been built yet. Defer implementation until the manual, hand-authored-fixture workflow is running and tuned. If a repo has never actually exercised a real live-recording flow (i.e. `RECORD=1`-style capture against a real third-party API with real credentials, not just hand-authored recorded fixture double JSON), that precondition is not met — building the automated loop first, with no proven recording step to automate, is the failure mode this note exists to prevent. A repo in that position should declare `## Recorded-fixture automation` → `not planned` in its `CLAUDE.md` rather than accept a bundled "build recording + automate it" task; see the opt-out note above.
-
-Recorded fixture doubles (msw handlers, nock recordings, hand-authored JSON) capture the shape of third-party API responses at a point in time. Without scheduled re-recording, recorded fixtures go stale silently — the test suite passes while the integration is broken in production. A recorded-fixture maintenance loop catches drift weekly before it becomes a production incident.
-
-### Where the cron lives
-
-A dedicated GitHub Actions workflow `.github/workflows/recorded-fixture-refresh.yml` (not yet created) on a weekly schedule (e.g., `cron: '0 9 * * 1'` — Mondays at 09:00 UTC). The job:
-
-1. Checks out the repo
-2. Runs re-record mode for each service that has recorded fixtures (typically `RECORD_MODE=all bun test` or the msw/nock equivalent)
-3. Checks `git diff` for any changed fixture files
-4. If diff is non-empty: opens a PR titled `chore: refresh recorded fixtures (auto)` via `gh pr create`, with a `git diff --stat` summary and one expanded hunk in the body
-5. If diff is empty: exits 0 silently
-
-### What triggers re-recording
-
-| Trigger | When to use |
-|---|---|
-| Scheduled cron | Weekly (always) |
-| Manual `workflow_dispatch` | When a third-party publishes a breaking-change notice |
-| Feature-branch CI | Never — recorded fixtures are not re-recorded on PRs (avoids network flake) |
-
-The re-record job authenticates against the real third-party APIs using credentials stored in a dedicated `recorded-fixture-refresh` GitHub Environment. This environment has narrower permissions than `production` and is not shared with integration test runs.
-
-### How diff alerts are surfaced
-
-| Scenario | Outcome |
-|---|---|
-| No diff | Silent pass — no PR, no noise |
-| Diff detected | PR opened, tagged `recorded-fixture-refresh`, body includes diff stat + one expanded hunk |
-| API call fails during re-record | Workflow fails; GitHub sends default failure notification to repo watchers |
-| Open refresh PR already exists | Skip creation — check for existing open PR with same title before calling `gh pr create` |
-
-**Do not auto-merge.** The diff is a signal, not a safe auto-apply. A human must verify whether the response shape change is a breaking change, a non-breaking evolution, or a transient fluke before merging.
-
-### Repo-config additions
-
-Include in the **Required secrets and environments** section of the `test-system.md` artifact:
-
-- **GitHub Environment:** `recorded-fixture-refresh` — no required reviewers (cron runs unattended), restricted to the `recorded-fixture-refresh.yml` workflow
-- **Secrets in this environment:** one per external integration (`STRIPE_TEST_API_KEY`, `SENDGRID_API_KEY`, etc.)
-- The `recorded-fixture-refresh` workflow runs on `main` and submits PRs — it is safe to enable before branch protection is configured
-
-Include in the **test-readiness-plan.md** task list (M1):
-
-- One task per external HTTP dependency that has recorded fixtures: "Wire recorded-fixture-refresh cron for `<service>`"
-- One task: "Add `recorded-fixture-refresh` GitHub Environment + secrets"
-
-These tasks depend on the same-layer "record fixtures for `<service>`" task, not on branch protection.
-
 ## Anti-patterns
 
 - **"Tests pass" without branch protection.** Without enforcement, the audit is a social contract. Engineers WILL bypass it under deadline pressure. Branch protection is the only mechanism that scales beyond one careful reviewer.
@@ -274,6 +209,3 @@ These tasks depend on the same-layer "record fixtures for `<service>`" task, not
 - **Recommending required-review ≥1 / enforce-admins:true / require-up-to-date / require-conversation-resolution for a shipwright-merge repo.** The merging account's ruleset `bypass_actor` status (see `merge.md`, which now defers to native branch protection rather than force-bypassing with `--admin`) is the merge model's real bypass mechanism, not an emergency exemption, and it bypasses all four of these settings wholesale regardless of whether the merge command itself carries a bypass flag. Requiring ≥1 approval doesn't add a review — self-APPROVE is blocked by GitHub's API — "up to date" burns real CI minutes on every sibling PR each time main advances, and conversation resolution can leave a PR permanently stuck (see `check-patch.ts`'s `hasUnaddressedFindings()` gap above) for a benefit (a "safety net" for manual merges that also get bypassed) not worth the maintenance cost. Stricter-looking, not actually stricter.
 - **Secrets baked into workflows.** Use GitHub Secrets + Environments. Workflow YAML references `${{ secrets.X }}`, never literal values.
 - **No PR template.** Closing checklists in issue bodies help, but PRs without a template forget the verification-output convention within weeks.
-- **Committing recorded-fixture diffs directly to main.** The refresh job must always open a PR, never push directly — the diff must be reviewed.
-- **Re-recording on every CI run.** Network calls in CI create flake, inflate build times, and burn third-party rate limits. Re-record on schedule only.
-- **Sharing recorded-fixture-refresh credentials with CI integration tests.** Integration tests should use read-only scoped tokens. Re-record credentials are broader — keep them scoped to the `recorded-fixture-refresh` environment.

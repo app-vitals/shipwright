@@ -820,6 +820,15 @@ describe("research-docs.md — Step A7.5 shipwright label on PR creation", () =>
     expect(section).toContain("--label shipwright");
   });
 
+  it("labels the PR with the literal cron:docs-freshness cron label, upserted with --force before gh pr create", () => {
+    const c = getStepA75Section();
+    expect(c).toContain("gh label create cron:docs-freshness");
+    expect(c).toContain("8B5CF6");
+    expect(c).toContain("--label cron:docs-freshness");
+    expect(c).not.toContain("cron:<id>");
+    expect(c.indexOf("gh label create cron:docs-freshness")).toBeLessThan(c.indexOf("gh pr create"));
+  });
+
   it("includes the label description in gh label create", () => {
     const section = getStepA75Section();
     expect(section).toContain("Opened by a Shipwright agent");

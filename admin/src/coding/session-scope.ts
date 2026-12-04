@@ -87,16 +87,18 @@ export interface VisibilityScope {
   agentIds: AgentIdScope;
   repos: string[];
   /**
-   * SSP-6.8: set for an account user. Visibility is then
-   * exactly "the session belongs to this account" — agent/repo overlap is
-   * ignored, because two accounts can share agent ids or repo strings.
+   * SSP-6.8: set for an account-bound caller. The session must belong to this
+   * account — two accounts can share agent ids or repo strings, so overlap
+   * never grants cross-account access. Without `repoOnly` (an owner) that is
+   * the whole rule; with `repoOnly` (a member) the repo rule applies on top.
    * null/undefined keeps the AgentMember agent/repo rule (no account scope).
    */
   accountId?: string | null;
   /**
    * ACM-7.8: a member's visibility is repo-only — a session is visible iff it
    * has repos and every one is in `repos` (the task store's `?repos=` rule),
-   * regardless of which agents touched it.
+   * regardless of which agents touched it. When `accountId` is also set, the
+   * session must additionally belong to that account.
    */
   repoOnly?: boolean;
 }
@@ -199,8 +201,12 @@ export function isSessionVisible(
   scope: VisibilityScope,
 ): boolean {
   if (scope.agentIds === "all") return true;
+  // An account-bound caller (owner or member) never sees another account's
+  // session, whatever agents/repos it shares; a session with no accountId
+  // fails closed.
   if (typeof scope.accountId === "string") {
-    return session.accountId === scope.accountId;
+    if (session.accountId !== scope.accountId) return false;
+    if (!scope.repoOnly) return true;
   }
   if (scope.repoOnly) {
     return (

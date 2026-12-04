@@ -834,6 +834,40 @@ describe("SSP-6.8 — agent detail verification rollup scoped by account", () =>
     );
   });
 
+  it("a platform admin's rollup is still scoped to the agent's own account", async () => {
+    const calls: Calls = {};
+    const base = makeMockDeps();
+    const detail = await base.agentService.getDetail(NEW_AGENT_ID);
+    const deps = makeMockDeps({
+      callerScopeResolver: async () => ({ kind: "all" }),
+      ...twoAccountFetchers(calls),
+      agentService: {
+        ...base.agentService,
+        getDetail: async () =>
+          detail ? { ...detail, id: "agt-b", accountId: "acct-b" } : null,
+      },
+      agentCronRunService: {
+        ...base.agentCronRunService,
+        listForAgent: async () => ({
+          // org/shared#202 belongs to acct-b; #101 belongs to acct-a and must
+          // not surface its checks on account B's agent page.
+          items: [
+            { itemType: "pr", itemId: "org/shared#202" },
+          ] as unknown as Awaited<
+            ReturnType<CodingMockDeps["agentCronRunService"]["listForAgent"]>
+          >["items"],
+          total: 1,
+          limit: 20,
+          offset: 0,
+        }),
+      },
+    });
+    const res = await get(createCodingTestApp(deps), "/admin/agents/agt-b", ADMIN);
+    expect(res.status).toBe(200);
+    expect(calls.fetchTaskStorePrs).toEqual(["acct-b"]);
+    expect(calls.fetchVerificationChecks).toEqual(["acct-b"]);
+  });
+
   // ─── ACM-8.4: Assign to me ────────────────────────────────────────────────
 
   it("assign to me: sets the signed-in email in the caller's account and shows the new owner", async () => {

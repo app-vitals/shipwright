@@ -589,7 +589,7 @@ describe("admin UI — authenticated pages", () => {
     });
   });
 
-  it("non-admin non-member gets 403 on GET /admin/agents/:id/queue-activity", async () => {
+  it("non-admin non-member gets 404 (not 403) on GET /admin/agents/:id/queue-activity", async () => {
     const outsiderCookie = await makeSessionCookie(
       SESSION_SECRET,
       "google-sub-outsider",
@@ -600,7 +600,47 @@ describe("admin UI — authenticated pages", () => {
     const res = await app.request(`/admin/agents/${AGENT_ID}/queue-activity`, {
       headers: { Cookie: `admin_session=${outsiderCookie}` },
     });
-    expect(res.status).toBe(403);
+    expect(res.status).toBe(404);
+  });
+
+  it("an inaccessible agent and a missing agent get the same 404 response", async () => {
+    const outsiderCookie = await makeSessionCookie(
+      SESSION_SECRET,
+      "google-sub-outsider",
+      "outsider@example.com",
+      false,
+    );
+    const inaccessible = await createCodingTestApp(
+      makeCodingMockDeps(),
+    ).request(`/admin/agents/${AGENT_ID}/queue-activity`, {
+      headers: { Cookie: `admin_session=${outsiderCookie}` },
+    });
+    const missingForOutsider = await createCodingTestApp(
+      makeCodingMockDeps({
+        agentService: {
+          ...makeCodingMockDeps().agentService,
+          getDetail: async () => null,
+        },
+      }),
+    ).request(`/admin/agents/${AGENT_ID}/queue-activity`, {
+      headers: { Cookie: `admin_session=${outsiderCookie}` },
+    });
+    const missingForAdmin = await createCodingTestApp(
+      makeCodingMockDeps({
+        agentService: {
+          ...makeCodingMockDeps().agentService,
+          getDetail: async () => null,
+        },
+      }),
+    ).request(`/admin/agents/${AGENT_ID}/queue-activity`, {
+      headers: { Cookie: `admin_session=${cookie}` },
+    });
+    expect(inaccessible.status).toBe(404);
+    expect(missingForOutsider.status).toBe(404);
+    expect(missingForAdmin.status).toBe(404);
+    const body = await inaccessible.text();
+    expect(await missingForOutsider.text()).toBe(body);
+    expect(await missingForAdmin.text()).toBe(body);
   });
 
   it("GET /admin/agents/:id/queue-activity returns 404 when agent not found", async () => {

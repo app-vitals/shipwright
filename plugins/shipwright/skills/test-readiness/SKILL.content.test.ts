@@ -144,6 +144,15 @@ describe("test-readiness — Step 3.5 shipwright label on PR creation", () => {
     expect(section).toContain("--label shipwright");
   });
 
+  it("labels the PR with the literal cron:test-readiness cron label, upserted with --force before gh pr create", () => {
+    const c = getStep35Section();
+    expect(c).toContain("gh label create cron:test-readiness");
+    expect(c).toContain("8B5CF6");
+    expect(c).toContain("--label cron:test-readiness");
+    expect(c).not.toContain("cron:<id>");
+    expect(c.indexOf("gh label create cron:test-readiness")).toBeLessThan(c.indexOf("gh pr create"));
+  });
+
   it("documents that --force makes the label-create step idempotent", () => {
     const section = getStep35Section();
     expect(section.toLowerCase()).toContain("idempotent");

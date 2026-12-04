@@ -22,9 +22,16 @@ import { SYSTEM_CRON_DOCS } from "./system-cron-docs.ts";
 const makeCodingMockDeps = () => ({
   ...makeBaseCodingMockDeps(),
   settingsNavItems: CODING_SETTINGS_NAV_ITEMS,
+  listAccounts: async () => ACCOUNTS,
 });
 
 const PATH = "/admin/settings/system-crons";
+const ACCOUNTS = [
+  { id: "acct-a", name: "Acme A" },
+  { id: "acct-b", name: "Acme B" },
+];
+/** Write routes always carry the account (the card forms add it). */
+const Q = "?account=acct-a";
 
 function makeCron(overrides: Partial<SystemCronItem> = {}): SystemCronItem {
   return {
@@ -35,6 +42,7 @@ function makeCron(overrides: Partial<SystemCronItem> = {}): SystemCronItem {
     enabled: true,
     titleTemplate: "Audit: {repo}",
     descriptionTemplate: "Audit {repo} deps.",
+    accountId: "acct-a",
     ...overrides,
   };
 }
@@ -45,7 +53,10 @@ function makeStore(seed: SystemCronItem[] = [makeCron()]) {
   return {
     calls,
     crons,
-    fetchSystemCrons: async () => ({ systemCrons: crons }),
+    fetchSystemCrons: async (accountId: string) => {
+      calls.push(`list ${accountId}`);
+      return { systemCrons: crons.filter((c) => c.accountId === accountId) };
+    },
     patchSystemCron: async (
       id: string,
       patch: {
@@ -54,16 +65,21 @@ function makeStore(seed: SystemCronItem[] = [makeCron()]) {
         repoScope?: "all" | "selected";
         repos?: string[];
       },
+      accountId: string,
     ) => {
       calls.push(`patch ${id} ${JSON.stringify(patch)}`);
-      const c = crons.find((x) => x.id === id);
+      const c = crons.find((x) => x.id === id && x.accountId === accountId);
       if (!c) return null;
       Object.assign(c, patch);
       return c;
     },
-    setSystemCronEnabled: async (id: string, enabled: boolean) => {
+    setSystemCronEnabled: async (
+      id: string,
+      enabled: boolean,
+      accountId: string,
+    ) => {
       calls.push(`${enabled ? "enable" : "disable"} ${id}`);
-      const c = crons.find((x) => x.id === id);
+      const c = crons.find((x) => x.id === id && x.accountId === accountId);
       if (!c) return null;
       c.enabled = enabled;
       return c;
@@ -199,7 +215,7 @@ describe("GET /admin/settings/system-crons", () => {
     ).toBe(403);
     expect(
       (
-        await app.request(`${PATH}/dep-audit/disable`, {
+        await app.request(`${PATH}/dep-audit/disable${Q}`, {
           ...form({}),
           headers: { Cookie: member },
         })
@@ -215,18 +231,22 @@ describe("POST toggle and template edit", () => {
     const store = makeStore();
     const app = createCodingTestApp({ ...makeCodingMockDeps(), ...store });
     const headers = { Cookie: await adminCookie() };
-    const off = await app.request(`${PATH}/dep-audit/disable`, {
+    const off = await app.request(`${PATH}/dep-audit/disable${Q}`, {
       method: "POST",
       headers,
     });
     expect(off.status).toBe(302);
-    expect(off.headers.get("location")).toBe(`${PATH}?notice=disabled`);
+    expect(off.headers.get("location")).toBe(
+      `${PATH}?account=acct-a&notice=disabled`,
+    );
     expect(store.crons[0]?.enabled).toBe(false);
-    const on = await app.request(`${PATH}/dep-audit/enable`, {
+    const on = await app.request(`${PATH}/dep-audit/enable${Q}`, {
       method: "POST",
       headers,
     });
-    expect(on.headers.get("location")).toBe(`${PATH}?notice=enabled`);
+    expect(on.headers.get("location")).toBe(
+      `${PATH}?account=acct-a&notice=enabled`,
+    );
     expect(store.crons[0]?.enabled).toBe(true);
   });
 
@@ -234,7 +254,7 @@ describe("POST toggle and template edit", () => {
     const store = makeStore();
     const app = createCodingTestApp({ ...makeCodingMockDeps(), ...store });
     const cookie = await adminCookie();
-    const res = await app.request(`${PATH}/dep-audit`, {
+    const res = await app.request(`${PATH}/dep-audit${Q}`, {
       ...form({
         titleTemplate: "New {repo}",
         descriptionTemplate: "Do {repo}",
@@ -245,10 +265,14 @@ describe("POST toggle and template edit", () => {
       },
     });
     expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe(`${PATH}?notice=saved`);
+    expect(res.headers.get("location")).toBe(
+      `${PATH}?account=acct-a&notice=saved`,
+    );
     expect(store.crons[0]?.titleTemplate).toBe("New {repo}");
     const page = await (
-      await app.request(`${PATH}?notice=saved`, { headers: { Cookie: cookie } })
+      await app.request(`${PATH}?account=acct-a&notice=saved`, {
+        headers: { Cookie: cookie },
+      })
     ).text();
     expect(page).toContain("Templates saved.");
   });
@@ -256,7 +280,7 @@ describe("POST toggle and template edit", () => {
   it("rejects an empty template with a 400 and does not call the task-store", async () => {
     const store = makeStore();
     const app = createCodingTestApp({ ...makeCodingMockDeps(), ...store });
-    const res = await app.request(`${PATH}/dep-audit`, {
+    const res = await app.request(`${PATH}/dep-audit${Q}`, {
       ...form({ titleTemplate: "  ", descriptionTemplate: "ok" }),
       headers: {
         Cookie: await adminCookie(),
@@ -265,25 +289,27 @@ describe("POST toggle and template edit", () => {
     });
     expect(res.status).toBe(400);
     expect(await res.text()).toContain("Title template must not be empty.");
-    expect(store.calls).toEqual([]);
+    expect(store.calls.filter((c) => !c.startsWith("list "))).toEqual([]);
   });
 
   it("redirects with an error code when the definition is missing or the store is unavailable", async () => {
     const store = makeStore();
     const app = createCodingTestApp({ ...makeCodingMockDeps(), ...store });
     const headers = { Cookie: await adminCookie() };
-    const missing = await app.request(`${PATH}/nope/enable`, {
+    const missing = await app.request(`${PATH}/nope/enable${Q}`, {
       method: "POST",
       headers,
     });
-    expect(missing.headers.get("location")).toBe(`${PATH}?error=not_found`);
+    expect(missing.headers.get("location")).toBe(
+      `${PATH}?account=acct-a&error=not_found`,
+    );
     const bare = createCodingTestApp(makeCodingMockDeps());
-    const res = await bare.request(`${PATH}/dep-audit/enable`, {
+    const res = await bare.request(`${PATH}/dep-audit/enable${Q}`, {
       method: "POST",
       headers,
     });
     expect(res.headers.get("location")).toBe(
-      `${PATH}?error=task_store_unavailable`,
+      `${PATH}?account=acct-a&error=task_store_unavailable`,
     );
   });
 });
@@ -373,7 +399,7 @@ describe("Repo selection (CRS-1.3)", () => {
     app: ReturnType<typeof createCodingTestApp>,
     fields: URLSearchParams,
   ) =>
-    app.request(`${PATH}/dep-audit`, {
+    app.request(`${PATH}/dep-audit${Q}`, {
       method: "POST",
       headers: {
         Cookie: await adminCookie(),
@@ -484,7 +510,7 @@ describe("Repo selection (CRS-1.3)", () => {
     expect(html).toMatch(
       /<details class="card" data-system-cron="dep-audit" open>/,
     );
-    expect(store.calls).toEqual([]);
+    expect(store.calls.filter((c) => !c.startsWith("list "))).toEqual([]);
   });
 
   it("leaves scope untouched when the form carries no scope field", async () => {
@@ -495,44 +521,6 @@ describe("Repo selection (CRS-1.3)", () => {
     expect((await post(app, new URLSearchParams(base))).status).toBe(302);
     expect(store.calls[0]).not.toContain("repoScope");
     expect(store.crons[0]?.repos).toEqual(["acme/web"]);
-  });
-
-  it("renders each cron's checklist from its own account's listing, one call per account", async () => {
-    const calls: (string | null | undefined)[] = [];
-    const byAccount: Record<string, string> = {
-      a1: "acme/a1-repo",
-      a2: "acme/a2-repo",
-    };
-    const app = createCodingTestApp({
-      ...makeCodingMockDeps(),
-      ...makeStore([
-        makeCron({ id: "dep-audit", name: "Dep audit", accountId: "a1" }),
-        makeCron({ id: "docs-sweep", name: "Docs sweep", accountId: "a2" }),
-        makeCron({ id: "third", name: "Third", accountId: "a1" }),
-      ]),
-      githubLookup: {
-        listRepositories: async (accountId?: string | null) => {
-          calls.push(accountId);
-          return {
-            configured: true,
-            repos: [{ fullName: byAccount[accountId ?? ""], archived: false }],
-          };
-        },
-      },
-    });
-    const html = await (
-      await app.request(PATH, { headers: { Cookie: await adminCookie() } })
-    ).text();
-    expect(calls.sort()).toEqual(["a1", "a2"]);
-    const card = (id: string) => {
-      const start = html.indexOf(`data-system-cron="${id}"`);
-      return html.slice(start, html.indexOf("Recent runs", start));
-    };
-    expect(card("dep-audit")).toContain("acme/a1-repo");
-    expect(card("dep-audit")).not.toContain("acme/a2-repo");
-    expect(card("docs-sweep")).toContain("acme/a2-repo");
-    expect(card("docs-sweep")).not.toContain("acme/a1-repo");
-    expect(card("third")).toContain("acme/a1-repo");
   });
 
   describe("lookup cache states (GLC-3.2)", () => {
@@ -832,5 +820,154 @@ describe("system cron info tooltip (SCU-2.1)", () => {
     expect(html).not.toContain("data-cron-info=");
     expect(html).not.toContain("cron-info-dep-audit");
     expect(html).not.toContain(`class="alert alert-error"`);
+  });
+});
+
+describe("one account at a time (account-consistency-2.2)", () => {
+  const A = "acme/a-repo";
+  const B = "acme/b-repo";
+  function build() {
+    const seen: string[] = [];
+    const store = makeStore([
+      makeCron({ id: "dep-audit", name: "Dep audit A", accountId: "acct-a" }),
+      makeCron({ id: "dep-audit-b", name: "Dep audit B", accountId: "acct-b" }),
+    ]);
+    const app = createCodingTestApp({
+      ...makeCodingMockDeps(),
+      ...store,
+      fetchSystemCronTriggers: async (id: string, _l: number, acct: string) => {
+        seen.push(`triggers ${id} ${acct}`);
+        return { triggers: [] };
+      },
+      fetchLatestCronRunsByRepo: async (id: string, acct: string) => {
+        seen.push(`latest ${id} ${acct}`);
+        return { runs: [] };
+      },
+      githubLookup: {
+        listRepositories: async (accountId?: string | null) => {
+          seen.push(`repos ${accountId}`);
+          return {
+            configured: true,
+            repos: [
+              { fullName: accountId === "acct-a" ? A : B, archived: false },
+            ],
+          };
+        },
+      },
+    });
+    const get = async (path: string) =>
+      app.request(path, { headers: { Cookie: await adminCookie() } });
+    return { app, store, seen, get };
+  }
+
+  it("defaults to the first account by name and never shows another account's data", async () => {
+    const { get, seen } = build();
+    const html = await (await get(PATH)).text();
+    expect(html).toContain('data-testid="account-selector"');
+    expect(html).not.toContain("All accounts");
+    expect(html).toContain("Dep audit A");
+    expect(html).toContain("Acme A");
+    expect(html).not.toContain("Dep audit B");
+    expect(html).not.toContain("dep-audit-b");
+    expect(html).toContain(A);
+    expect(html).not.toContain(B);
+    expect(seen.sort()).toEqual([
+      "latest dep-audit acct-a",
+      "repos acct-a",
+      "triggers dep-audit acct-a",
+    ]);
+    expect(html).toContain(`${PATH}/dep-audit/disable?account=acct-a`);
+  });
+
+  it("selecting the other account fetches everything for that account", async () => {
+    const { get, seen } = build();
+    const html = await (await get(`${PATH}?account=acct-b`)).text();
+    expect(html).toContain("Dep audit B");
+    expect(html).not.toContain("Dep audit A");
+    expect(html).toContain(B);
+    expect(html).not.toContain(A);
+    expect(seen.every((x) => x.endsWith("acct-b"))).toBe(true);
+    expect(html).toContain(`${PATH}/dep-audit-b/disable?account=acct-b`);
+  });
+
+  it("rejects an unknown account (400) and 'all' (400)", async () => {
+    const { get } = build();
+    expect((await get(`${PATH}?account=nope`)).status).toBe(400);
+    expect((await get(`${PATH}?account=all`)).status).toBe(400);
+  });
+
+  it("returns 503 when the account lookup fails", async () => {
+    const app = createCodingTestApp({
+      ...makeCodingMockDeps(),
+      ...makeStore(),
+      listAccounts: async () => {
+        throw new Error("down");
+      },
+    });
+    const res = await app.request(PATH, {
+      headers: { Cookie: await adminCookie() },
+    });
+    expect(res.status).toBe(503);
+  });
+
+  it("refuses an owner (pinned to their account) — the page is platform-admin only", async () => {
+    const { app } = build();
+    const owner = `admin_session=${await makeSessionCookie(undefined, "u3", "owner@example.com", false)}`;
+    expect(
+      (await app.request(PATH, { headers: { Cookie: owner } })).status,
+    ).toBe(403);
+    expect(
+      (
+        await app.request(`${PATH}/dep-audit/disable?account=acct-a`, {
+          method: "POST",
+          headers: { Cookie: owner },
+        })
+      ).status,
+    ).toBe(403);
+  });
+
+  it("rejects a POST against the wrong account without touching the cron", async () => {
+    const { app, store } = build();
+    const headers = { Cookie: await adminCookie() };
+    const res = await app.request(`${PATH}/dep-audit/disable?account=acct-b`, {
+      method: "POST",
+      headers,
+    });
+    expect(res.headers.get("location")).toBe(
+      `${PATH}?account=acct-b&error=not_found`,
+    );
+    const edit = await app.request(`${PATH}/dep-audit?account=acct-b`, {
+      ...form({ titleTemplate: "x", descriptionTemplate: "y" }),
+      headers: {
+        ...headers,
+        "Content-Type": "application/x-www-form-urlencoded",
+      },
+    });
+    expect(edit.headers.get("location")).toBe(
+      `${PATH}?account=acct-b&error=not_found`,
+    );
+    expect(store.calls.filter((c) => !c.startsWith("list "))).toEqual([]);
+    expect(store.crons[0]?.enabled).toBe(true);
+  });
+
+  it("requires an account on writes (400) and rejects an unknown one", async () => {
+    const { app } = build();
+    const headers = { Cookie: await adminCookie() };
+    expect(
+      (
+        await app.request(`${PATH}/dep-audit/disable`, {
+          method: "POST",
+          headers,
+        })
+      ).status,
+    ).toBe(400);
+    expect(
+      (
+        await app.request(`${PATH}/dep-audit/disable?account=nope`, {
+          method: "POST",
+          headers,
+        })
+      ).status,
+    ).toBe(400);
   });
 });

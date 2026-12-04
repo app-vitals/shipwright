@@ -14,7 +14,9 @@ import {
   CRON_ID,
   MOCK_CRON,
   makeSessionCookie,
+  SESSION_SECRET,
 } from "@app-vitals/agent-admin/admin-ui.fixtures";
+import type { CallerScope } from "@app-vitals/agent-admin/caller-scope";
 import {
   createCodingTestApp,
   makeCodingMockDeps,
@@ -786,5 +788,105 @@ describe("admin UI — phase methodology panel", () => {
       `/admin/agents/${AGENT_ID}?error=invalid_phase`,
     );
     expect(upsertCalled).toBe(false);
+  });
+});
+
+// ─── phase-methodology POST: owner or platform admin only ────────────────────
+
+describe("POST /admin/agents/:id/phase-methodology/:phase — access", () => {
+  const AGENT_ACCOUNT = "acct-a";
+
+  /** Renders the POST for a caller with the given scope and returns the response plus the phases upserted. */
+  async function postAs(
+    email: string,
+    isAdmin: boolean,
+    scope: CallerScope,
+  ): Promise<{ status: number; upserted: string[] }> {
+    const upserted: string[] = [];
+    const base = makeCodingMockDeps();
+    const app = createCodingTestApp(
+      makeCodingMockDeps({
+        callerScopeResolver: async () => scope,
+        agentService: {
+          ...base.agentService,
+          getDetail: async (id: string) => {
+            const detail = await base.agentService.getDetail(id);
+            return detail ? { ...detail, accountId: AGENT_ACCOUNT } : null;
+          },
+        },
+        agentPhaseMethodologyService: {
+          list: async () => [],
+          upsert: async (_agentId: string, phase: string) => {
+            upserted.push(phase);
+            return {
+              id: "pm1",
+              agentId: AGENT_ID,
+              phase,
+              subagentType: "shipwright:code-reviewer",
+              updatedAt: new Date("2024-01-01"),
+            };
+          },
+        },
+      }),
+    );
+    const cookie = await makeSessionCookie(
+      SESSION_SECRET,
+      `google-sub-${email}`,
+      email,
+      isAdmin,
+    );
+    const res = await app.request(
+      `/admin/agents/${AGENT_ID}/phase-methodology/review`,
+      {
+        method: "POST",
+        body: new URLSearchParams({
+          subagentType: "shipwright:code-reviewer",
+        }).toString(),
+        headers: {
+          "Content-Type": "application/x-www-form-urlencoded",
+          Cookie: `admin_session=${cookie}`,
+        },
+      },
+    );
+    return { status: res.status, upserted };
+  }
+
+  it("a plain agent member gets 403 and nothing is written", async () => {
+    const result = await postAs("member@example.com", false, {
+      kind: "scoped",
+      accountId: AGENT_ACCOUNT,
+      agentIds: [AGENT_ID],
+      role: "member",
+    });
+    expect(result.status).toBe(403);
+    expect(result.upserted).toEqual([]);
+  });
+
+  it("the owner of the agent's account succeeds", async () => {
+    const result = await postAs("owner@example.com", false, {
+      kind: "scoped",
+      accountId: AGENT_ACCOUNT,
+      agentIds: [AGENT_ID],
+      role: "owner",
+    });
+    expect(result.status).toBe(302);
+    expect(result.upserted).toEqual(["review"]);
+  });
+
+  it("the owner of a different account gets 403", async () => {
+    const result = await postAs("other-owner@example.com", false, {
+      kind: "scoped",
+      accountId: "acct-b",
+      agentIds: [AGENT_ID],
+      role: "owner",
+    });
+    expect(result.status).toBe(403);
+    expect(result.upserted).toEqual([]);
+  });
+
+  it("a platform admin succeeds", async () => {
+    const result = await postAs("admin@example.com", true, { kind: "all" });
+    expect(result.status).toBe(302);
+    expect(result.upserted).toEqual(["review"]);
   });
 });

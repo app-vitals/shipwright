@@ -69,9 +69,9 @@ async function memberCanSeeSession(
   const isMember =
     callerScope.kind === "scoped" && callerScope.role === "member";
   const accountId = accountIdFromCallerScope(callerScope);
-  // A member (ACM-7.8) sees sessions by repo only, exactly as the sessions
-  // list does; only non-member account
-  // users are scoped by account.
+  // A member (ACM-7.8) sees sessions by repo only, within their account,
+  // exactly as the sessions list does; a non-member account user is scoped by
+  // account alone.
   const accountScoped = accountId !== null && !isMember;
 
   let session: SessionForVisibility | null;
@@ -95,7 +95,7 @@ async function memberCanSeeSession(
   return isSessionVisible(session, {
     agentIds,
     repos,
-    accountId: accountScoped ? accountId : null,
+    accountId,
     ...(isMember ? { repoOnly: true } : {}),
   });
 }
