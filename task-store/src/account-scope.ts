@@ -17,6 +17,18 @@ import type { TaskStoreAuthEnv } from "./auth.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { AccountChoiceRequiredError } from "./errors.ts";
 
+/**
+ * True when an account scope must be applied as a filter: any string,
+ * including the empty NO_ACCESS_ACCOUNT_ID sentinel (matches no rows). Only
+ * null/undefined (admin, unrestricted) skips the filter. Never use a
+ * truthiness check for this — "" is falsy.
+ */
+export function isAccountScoped(
+  accountId: string | null | undefined,
+): accountId is string {
+  return typeof accountId === "string";
+}
+
 export function resolveAccountScope(
   c: Context<TaskStoreAuthEnv>,
 ): string | null {

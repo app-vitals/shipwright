@@ -24,6 +24,7 @@
  * only createdAt/updatedAt are DateTime columns.
  */
 
+import { isAccountScoped } from "./account-scope.ts";
 import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
@@ -533,7 +534,7 @@ export class PullRequestService implements PullRequestServiceLike {
     const scopeClauses: Prisma.PullRequestWhereInput[] = [];
     if (filters.repoScope)
       scopeClauses.push({ repo: { in: filters.repoScope } });
-    if (filters.accountScope)
+    if (isAccountScoped(filters.accountScope))
       scopeClauses.push({ accountId: filters.accountScope });
     const where: Prisma.PullRequestWhereInput =
       scopeClauses.length > 0
@@ -1182,7 +1183,7 @@ export class PullRequestService implements PullRequestServiceLike {
 
       // SSP-6.6: a scoped caller only ever claims its own account's PRs, even
       // for an identical repo string. null/undefined = unrestricted (admin).
-      const accountFilter = accountId
+      const accountFilter = isAccountScoped(accountId)
         ? Prisma.sql`AND "accountId" = ${accountId}`
         : Prisma.sql``;
 
