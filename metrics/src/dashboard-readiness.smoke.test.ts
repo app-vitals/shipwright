@@ -2,7 +2,7 @@
  * metrics/src/dashboard-readiness.smoke.test.ts
  * Smoke (RDY-5.1): in a real headless browser (launchBrowser), the dashboard's
  * "Readiness by repo" section renders the headline percentage, a level per
- * repo and each failing check with its owner cron — or "no owner running" —
+ * repo and each failing check with its owner cron — or "<owner> not running" —
  * from the fixture summary, and the public dashboard omits it. Skipped when
  * Chromium is unavailable. Fixture provider DI only; no mock.module().
  */
@@ -66,7 +66,7 @@ describe("dashboard readiness section", () => {
       const preview = await beta
         .locator('[data-check="preview-env"]')
         .innerText();
-      expect(preview).toContain("no owner running");
+      expect(preview).toContain("environments-scan not running");
     } finally {
       await page.close();
     }

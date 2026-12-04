@@ -1312,7 +1312,7 @@ test.describe("Dashboard — Coverage by repo section", () => {
 //
 // Like the coverage tests, these do NOT mock /metrics/readiness — requests fall
 // through to the test server's fixture provider: org/alpha (L4), org/beta (L2,
-// one failing check owned by a running cron and one with no owner running) and
+// one failing check owned by a running cron and one with a non-running owner) and
 // a stale org/gamma; headline 50% of 2 repos.
 
 test.describe("Dashboard — Readiness by repo section", () => {
@@ -1338,7 +1338,7 @@ test.describe("Dashboard — Readiness by repo section", () => {
       "test-readiness",
     );
     await expect(beta.locator('[data-check="preview-env"]')).toContainText(
-      "no owner running",
+      "environments-scan not running",
     );
     await expect(
       page.locator(
