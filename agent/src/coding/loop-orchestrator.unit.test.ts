@@ -35,10 +35,10 @@ import {
   createLoopOrchestrator,
   createLoopOrchestratorGetter,
   DISPATCH_ERROR_SKIP_REASON,
-  NO_PROGRESS_SKIP_REASON,
   formatPreClaimMarker,
   type LoopOrchestratorDeps,
   type LoopOrchestratorProductionOptions,
+  NO_PROGRESS_SKIP_REASON,
   resolvePhaseCommand,
 } from "./loop-orchestrator.ts";
 import type { PatchStateSnapshot } from "./patch-outcome-check.ts";
@@ -458,7 +458,8 @@ function expectDispatchedCommands(
 
 interface MakeDepsOptions {
   devTaskCandidates?:
-    WorkTaskCandidate[] | (() => Promise<WorkTaskCandidate[]>);
+    | WorkTaskCandidate[]
+    | (() => Promise<WorkTaskCandidate[]>);
   // PDR-4.1 autonomous plan-session phase pool. Defaults to empty, and the
   // phase itself is gated behind both the shipwright-plan toggle and
   // SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED, so existing tests that
@@ -2327,9 +2328,14 @@ describe("createLoopOrchestrator", () => {
       claimedBy: "agent-1",
     };
 
+    // Unchanged but no longer held by this dispatch: the reaper won't count
+    // it, so the dispatch records the no-progress reason itself.
+    const released: Snap = { ...base, status: "pending", claimedBy: null };
+
     async function run(opts: {
       snapshots: Array<Snap | null | Error>;
       resume?: boolean;
+      agentId?: string;
     }) {
       const consumed = new Set<string>();
       const { reporter } = makeRecordingReporter();
@@ -2354,6 +2360,7 @@ describe("createLoopOrchestrator", () => {
           if (s instanceof Error) throw s;
           return s;
         },
+        ...(opts.agentId ? { agentId: opts.agentId } : {}),
         // Resume once (still in_progress, ours), then stop.
         ...(opts.resume
           ? {
@@ -2369,19 +2376,45 @@ describe("createLoopOrchestrator", () => {
       return { recordCalls, resetCalls };
     }
 
-    test("unchanged task state records the no-progress reason, not resetSkip", async () => {
-      const { recordCalls, resetCalls } = await run({
-        snapshots: [base, { ...base }],
-      });
-      expect(recordCalls).toEqual([
-        {
-          itemType: "task",
-          recordId: "NP-1.1",
-          reason: NO_PROGRESS_SKIP_REASON,
-        },
-      ]);
-      expect(resetCalls).toEqual([]);
-    });
+    test.each([
+      ["released", released, undefined],
+      [
+        "in_progress but held by another agent",
+        { ...base, claimedBy: "agent-2" },
+        "agent-1",
+      ],
+    ])(
+      "unchanged %s task state records the no-progress reason, not resetSkip",
+      async (_n, snap, agentId) => {
+        const { recordCalls, resetCalls } = await run({
+          snapshots: [snap, { ...snap }],
+          agentId,
+        });
+        expect(recordCalls).toEqual([
+          {
+            itemType: "task",
+            recordId: "NP-1.1",
+            reason: NO_PROGRESS_SKIP_REASON,
+          },
+        ]);
+        expect(resetCalls).toEqual([]);
+      },
+    );
+
+    test.each([
+      ["with agentId configured", "agent-1"],
+      ["with no agentId (any claim)", undefined],
+    ])(
+      "unchanged state still in_progress and claimed by this agent records nothing (%s) — the reaper counts it",
+      async (_n, agentId) => {
+        const { recordCalls, resetCalls } = await run({
+          snapshots: [base, { ...base }],
+          agentId,
+        });
+        expect(recordCalls).toEqual([]);
+        expect(resetCalls).toEqual([]);
+      },
+    );
 
     test.each([
       ["status", { status: "pr_open" }],
@@ -2396,9 +2429,9 @@ describe("createLoopOrchestrator", () => {
       expect(recordCalls).toEqual([]);
     });
 
-    test("with an auto-resume, unchanged state still counts exactly once", async () => {
+    test("with an auto-resume, unchanged released state still counts exactly once", async () => {
       const { recordCalls, resetCalls } = await run({
-        snapshots: [base, { ...base }],
+        snapshots: [released, { ...released }],
         resume: true,
       });
       expect(recordCalls).toHaveLength(1);

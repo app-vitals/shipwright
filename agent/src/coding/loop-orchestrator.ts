@@ -288,7 +288,9 @@ export interface LoopOrchestratorDeps {
   /**
    * Live task fields (status, pr, branch, claimedBy) read before and after a
    * whole dev-task dispatch (auto-resumes included). Unchanged → the dispatch
-   * records NO_PROGRESS_SKIP_REASON via recordSkip instead of resetSkip. A
+   * records NO_PROGRESS_SKIP_REASON via recordSkip instead of resetSkip,
+   * unless the task is still in_progress and claimed by this agent — then it
+   * records nothing and leaves the count to StaleClaimReaper's reap. A
    * separate dep from getTaskState so the resume gate's call sequence is
    * unaffected. Null or a rejection on either read fails closed to resetSkip.
    *
@@ -656,7 +658,10 @@ export const DISPATCH_ERROR_SKIP_REASON = "dispatch:runner-error";
  * Skip-reason recorded when a dev-task dispatch (including any auto-resumes)
  * ends with the task's live state (status, pr, branch, claimedBy) unchanged.
  * Shares the existing same-reason streak, so SKIP_BLOCK_THRESHOLD consecutive
- * no-progress dispatches auto-block the task.
+ * no-progress dispatches auto-block the task. A dispatch that ends with the
+ * task still in_progress and claimed by this agent records nothing: the
+ * StaleClaimReaper records this same reason when it reaps that claim, so each
+ * stalled attempt counts once.
  */
 export const NO_PROGRESS_SKIP_REASON = "dispatch:no-progress";
 
@@ -1550,6 +1555,22 @@ export function createLoopOrchestrator(
         after &&
         !taskProgressChanged(taskProgressBefore, after)
       ) {
+        // Still in_progress and still held by this agent: the claim will go
+        // stale and StaleClaimReaper records NO_PROGRESS_SKIP_REASON when it
+        // reaps it. Recording here too would count one stalled attempt twice,
+        // so leave the streak to the reaper (no recordSkip, no resetSkip —
+        // a reset would wipe the reaper's earlier counts). Ownership mirrors
+        // the resume gate: claimedBy === agentId when configured, else any
+        // non-null claim (unchanged since the post-pre-claim snapshot).
+        const stillHeldByUs =
+          after.status === "in_progress" &&
+          (agentId ? after.claimedBy === agentId : after.claimedBy !== null);
+        if (stillHeldByUs) {
+          console.log(
+            `[loop-orchestrator] ${itemId} made no progress but is still claimed — leaving the no-progress count to the stale-claim reaper`,
+          );
+          return;
+        }
         await callSkipTracker("recordSkip", () =>
           recordSkip(itemType, recordId, NO_PROGRESS_SKIP_REASON),
         );
