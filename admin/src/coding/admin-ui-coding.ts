@@ -85,6 +85,13 @@ import {
   type TaskItem,
   type TaskKindFilter,
 } from "./admin-ui-work-item-pages.ts";
+import {
+  ACCOUNT_PARAM,
+  ALL_ACCOUNTS,
+  AccountSelectionError,
+  renderAccountSelector,
+  resolveSelectedAccount,
+} from "./account-selector.ts";
 import { AccountChoiceRequiredError } from "./task-store-fetchers.ts";
 import type { AgentPhaseMethodologyService } from "./agent-phase-methodology.ts";
 import type { AgentWorkQueueService } from "./agent-work-queue.ts";
@@ -786,14 +793,22 @@ export function createCodingAdminUIApp(
 
   const NOT_FOUND = () => new Response("Not Found", { status: 404 });
 
-  /** multi-account-3.2: the quick-add Account choices; [] on any failure. */
-  async function quickAddAccountChoices(): Promise<QuickAddAccount[]> {
+  /**
+   * The account choices, or null when the lookup failed (as opposed to an
+   * empty list), so callers validating `?account=` can tell the two apart.
+   */
+  async function fetchAccountChoices(): Promise<QuickAddAccount[] | null> {
     if (!listAccounts) return [];
     try {
       return (await listAccounts()).map((a) => ({ id: a.id, name: a.name }));
     } catch {
-      return [];
+      return null;
     }
+  }
+
+  /** multi-account-3.2: the quick-add Account choices; [] on any failure. */
+  async function quickAddAccountChoices(): Promise<QuickAddAccount[]> {
+    return (await fetchAccountChoices()) ?? [];
   }
 
   // ─── Tasks page ───────────────────────────────────────────────────────────
@@ -802,7 +817,43 @@ export function createCodingAdminUIApp(
     const scopeView = await resolveTaskReadView(c.var.isAdmin, c.var.userEmail);
     if (scopeView.kind === "none")
       return new Response("Forbidden", { status: 403 });
-    const ts = storeForView(scopeView);
+    // account-consistency-2.1: admins may narrow the page to one account;
+    // owners/members are pinned, and a mismatched `?account=` is a 403.
+    let selectedAccountId: string | null = null;
+    const fetchedAccounts =
+      scopeView.kind === "all" ? await fetchAccountChoices() : [];
+    const requestedAccount = c.req.query(ACCOUNT_PARAM);
+    // A failed account lookup must not turn a valid `?account=<id>` into a
+    // misleading 400 "Unknown account" — report the outage instead.
+    if (
+      fetchedAccounts === null &&
+      requestedAccount &&
+      requestedAccount !== ALL_ACCOUNTS
+    )
+      return new Response("Account lookup unavailable", { status: 503 });
+    const accountChoices: QuickAddAccount[] = fetchedAccounts ?? [];
+    try {
+      const selection = resolveSelectedAccount(
+        scopeView,
+        new URL(c.req.url).searchParams,
+        accountChoices,
+      );
+      if (scopeView.kind === "all") selectedAccountId = selection.accountId;
+    } catch (err) {
+      if (err instanceof AccountSelectionError)
+        return new Response(err.message, { status: err.status });
+      throw err;
+    }
+    const ts = selectedAccountId
+      ? scopedTaskStore(selectedAccountId)
+      : storeForView(scopeView);
+    const accountSelectorHtml = renderAccountSelector({
+      viewScope: scopeView,
+      accounts: accountChoices,
+      selectedAccountId,
+      action: "/admin/tasks",
+      params: new URL(c.req.url).searchParams,
+    });
     // AXR-1.3: the board is the default layout; ?view=table opts back into
     // the pre-redesign dense table (any other/absent value falls back to
     // the board, matching AC1's "defaults to board" requirement).
@@ -1026,11 +1077,9 @@ export function createCodingAdminUIApp(
         : undefined;
     // multi-account-3.2: admins choose the quick-add account when there are
     // several (account users always create in their own account).
-    const quickAddAccounts =
-      scopeView.kind === "all" ? await quickAddAccountChoices() : [];
     const pageSuggestions =
-      quickAddAccounts.length > 1
-        ? { ...suggestions, accounts: quickAddAccounts }
+      accountChoices.length > 1
+        ? { ...suggestions, accounts: accountChoices }
         : suggestions;
 
     return html(
@@ -1065,6 +1114,8 @@ export function createCodingAdminUIApp(
           agentFilterActive,
           userId,
           ownerEmails,
+          accountSelectorHtml,
+          selectedAccountId,
         },
         pageSuggestions,
         false,
