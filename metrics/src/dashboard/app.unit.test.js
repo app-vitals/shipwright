@@ -613,7 +613,7 @@ describe("readiness formatters (RDY-5.1)", () => {
     expect(checks.map((c) => c.id)).toEqual(["b", "z", "a"]);
   });
 
-  test("fmtFailingCheck names the owner cron, or 'no owner running'", () => {
+  test("fmtFailingCheck names the owner cron, or '<owner> not running'", () => {
     expect(
       fmtFailingCheck({
         id: "lockfile",
@@ -637,7 +637,7 @@ describe("readiness formatters (RDY-5.1)", () => {
     ).toEqual({
       id: "preview-env",
       level: 3,
-      ownerText: "no owner running",
+      ownerText: "environments-scan not running",
       noOwner: true,
     });
   });
@@ -672,7 +672,7 @@ describe("readiness formatters (RDY-5.1)", () => {
       "lockfile",
       "preview-env",
     ]);
-    expect(rows[0].checks[1].ownerText).toBe("no owner running");
+    expect(rows[0].checks[1].ownerText).toBe("environments-scan not running");
   });
 
   test("buildReadinessTrend labels weeks and keeps null gaps", () => {

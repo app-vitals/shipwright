@@ -1542,7 +1542,7 @@
     return {
       id: check.id,
       level: check.level,
-      ownerText: noOwner ? "no owner running" : check.owner,
+      ownerText: noOwner ? `${check.owner} not running` : check.owner,
       noOwner,
     };
   }
