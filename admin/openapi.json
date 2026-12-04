@@ -2637,6 +2637,191 @@
           "source"
         ]
       },
+      "AgentGitHubAppsWrapper": {
+        "type": "object",
+        "properties": {
+          "apps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentGitHubApp"
+            }
+          }
+        },
+        "required": [
+          "apps"
+        ]
+      },
+      "AgentGitHubApp": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "clx1234567890"
+          },
+          "agentId": {
+            "type": "string",
+            "example": "clx1234567890"
+          },
+          "appId": {
+            "type": "string",
+            "example": "12345"
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "my-app"
+          },
+          "clientId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Iv1.abcdef0123456789"
+          },
+          "installationId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "9876543"
+          },
+          "priority": {
+            "type": "integer",
+            "example": 0
+          },
+          "hasPrivateKey": {
+            "type": "boolean",
+            "example": true
+          },
+          "hasClientSecret": {
+            "type": "boolean",
+            "example": false
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-01-01T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-01-01T00:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "agentId",
+          "appId",
+          "slug",
+          "clientId",
+          "installationId",
+          "priority",
+          "hasPrivateKey",
+          "hasClientSecret",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "AgentGitHubAppWrapper": {
+        "type": "object",
+        "properties": {
+          "app": {
+            "$ref": "#/components/schemas/AgentGitHubApp"
+          }
+        },
+        "required": [
+          "app"
+        ]
+      },
+      "CreateAgentGitHubAppBody": {
+        "type": "object",
+        "properties": {
+          "appId": {
+            "type": "string",
+            "example": "12345"
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "my-app"
+          },
+          "clientId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "Iv1.abcdef0123456789"
+          },
+          "privateKey": {
+            "type": "string",
+            "description": "PEM private key. Write-only: never returned."
+          },
+          "clientSecret": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "OAuth client secret. Write-only: never returned."
+          },
+          "installationId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "9876543"
+          },
+          "priority": {
+            "type": "integer",
+            "description": "Lowest wins when two apps are installed on the same owner. Defaults to one past the agent's highest.",
+            "example": 0
+          }
+        },
+        "required": [
+          "appId",
+          "privateKey"
+        ]
+      },
+      "UpdateAgentGitHubAppBody": {
+        "type": "object",
+        "properties": {
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "clientId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "privateKey": {
+            "type": "string",
+            "description": "Replaces the stored key. Write-only."
+          },
+          "clientSecret": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Replaces the stored secret; null clears it. Write-only."
+          },
+          "installationId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "priority": {
+            "type": "integer"
+          }
+        }
+      },
       "CronRunTokenStats": {
         "type": "object",
         "properties": {
@@ -4015,6 +4200,12 @@
               "$ref": "#/components/schemas/AgentConfigMarketplace"
             }
           },
+          "apps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentConfigGitHubApp"
+            }
+          },
           "repos": {
             "type": "array",
             "items": {
@@ -4184,6 +4375,58 @@
           "name",
           "source",
           "ref"
+        ]
+      },
+      "AgentConfigGitHubApp": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "appId": {
+            "type": "string",
+            "example": "12345"
+          },
+          "slug": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "clientId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "installationId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "priority": {
+            "type": "integer"
+          },
+          "privateKey": {
+            "type": "string"
+          },
+          "clientSecret": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "appId",
+          "slug",
+          "clientId",
+          "installationId",
+          "priority",
+          "privateKey",
+          "clientSecret"
         ]
       },
       "AgentConfigFeatures": {
@@ -7440,6 +7683,257 @@
           },
           "404": {
             "description": "Marketplace not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/{id}/github-apps": {
+      "get": {
+        "summary": "List GitHub Apps",
+        "description": "Returns the agent's GitHub Apps in priority order (lowest wins). Private keys and client secrets are write-only: only `hasPrivateKey` / `hasClientSecret` flags are returned.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of GitHub Apps",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentGitHubAppsWrapper"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "GitHub Apps not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Add a GitHub App",
+        "description": "Adds a GitHub App to the agent. The private key and client secret are encrypted and never returned. 409 when the agent already has this `appId`; 422 on an invalid field.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAgentGitHubAppBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "GitHub App added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentGitHubAppWrapper"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "App already added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "GitHub Apps not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/{id}/github-apps/{appRowId}": {
+      "patch": {
+        "summary": "Update a GitHub App",
+        "description": "Partial update: omitted fields are unchanged, null clears a nullable field. `privateKey` / `clientSecret` replace the stored secret and are never returned.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx0987654321"
+            },
+            "required": true,
+            "name": "appRowId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAgentGitHubAppBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "GitHub App updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentGitHubAppWrapper"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "GitHub App not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "GitHub Apps not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove a GitHub App",
+        "description": "Removes the app row by id. 404 when the id does not exist or belongs to a different agent.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx0987654321"
+            },
+            "required": true,
+            "name": "appRowId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "GitHub App removed"
+          },
+          "404": {
+            "description": "GitHub App not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "GitHub Apps not configured",
             "content": {
               "application/json": {
                 "schema": {
