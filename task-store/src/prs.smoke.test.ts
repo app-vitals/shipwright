@@ -849,6 +849,31 @@ describe("/prs routes (smoke)", () => {
     expect(res.status).toBe(400);
   });
 
+  describe("no-access (empty) account scope", () => {
+    const failingResolver: ScopeResolver = async () => {
+      throw new Error("account lookup down");
+    };
+    const cases: [string, string, string][] = [
+      ["POST", "/prs/claim-next", "{}"],
+      ["POST", "/prs/census", "[]"],
+      ["GET", "/prs/census/cursor?repo=org/repo", ""],
+    ];
+    for (const [method, path, body] of cases) {
+      it(`${method} ${path} returns 403 for a degraded agent`, async () => {
+        const app = makeApp({
+          tokenService: fakeAgentTokenService(),
+          scopeResolver: failingResolver,
+        });
+        const res = await app.request(path, {
+          method,
+          headers: { ...agentAuth(), "content-type": "application/json" },
+          ...(method === "POST" ? { body } : {}),
+        });
+        expect(res.status).toBe(403);
+      });
+    }
+  });
+
   it("POST /prs/claim succeeds for agent token when repo is in scope", async () => {
     const app = makeApp({
       tokenService: fakeAgentTokenService(),

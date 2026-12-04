@@ -12,6 +12,7 @@
  * application contract; only createdAt/updatedAt are DateTime columns.
  */
 
+import { isAccountScoped } from "./account-scope.ts";
 import { type BlockedByEntry, computeBlockedBy } from "./blocked-by.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import { deriveCronSession } from "./cron-session.ts";
@@ -37,9 +38,11 @@ import {
   encodeKeyCursor,
   keyCursorWhere,
 } from "./lib/cursor.ts";
+import type { FieldsProjection } from "./lib/fields-projection.ts";
 import { buildRepoOrgWhere } from "./lib/repo-org-filter.ts";
-import { type PrincipalLookup, resolveOwnerFilter } from "./owner-sync.ts";
+import { isJsonObject, mergePatch } from "./merge-patch.ts";
 import type { OriginKind } from "./origin-kinds.ts";
+import { type PrincipalLookup, resolveOwnerFilter } from "./owner-sync.ts";
 import {
   type PrOriginStamper,
   PullRequestService,
@@ -54,9 +57,7 @@ import {
   withSessionOwner,
   withSessionOwners,
 } from "./session-owner.ts";
-import { isJsonObject, mergePatch } from "./merge-patch.ts";
 import { SessionService } from "./session-service.ts";
-import type { FieldsProjection } from "./lib/fields-projection.ts";
 import { CLOSED_STATUSES, OPEN_STATUSES, type TaskColumn } from "./statuses.ts";
 
 export type { TaskColumn };
@@ -412,17 +413,6 @@ export const UNBLOCK_TARGETS = [
   "released",
 ] as const;
 export type UnblockTarget = (typeof UNBLOCK_TARGETS)[number];
-
-/**
- * True when `accountId` restricts a query to one account (SSP-6.5). Any
- * string counts — including NO_ACCESS_ACCOUNT_ID (""), which deliberately
- * matches no rows. null/undefined = unrestricted (admin token).
- */
-function isAccountScoped(
-  accountId: string | null | undefined,
-): accountId is string {
-  return typeof accountId === "string";
-}
 
 /** Keeps only the rows in `accountId` — dependencies never cross accounts. */
 function sameAccount(tasks: Task[], accountId: string): Task[] {
@@ -1582,7 +1572,7 @@ export class TaskService implements TaskServiceLike {
           where: {
             repo,
             pr: { in: prNumbers },
-            ...(accountId ? { accountId } : {}),
+            ...(isAccountScoped(accountId) ? { accountId } : {}),
           },
           orderBy: [{ pr: "asc" }, { id: "asc" }],
         });

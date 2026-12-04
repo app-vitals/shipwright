@@ -42,7 +42,11 @@ import {
   resolveAccountScope,
   resolveWriteAccountId,
 } from "../account-scope.ts";
-import { adminReposNarrowing, type TaskStoreAuthEnv } from "../auth.ts";
+import {
+  adminReposNarrowing,
+  NO_ACCESS_ACCOUNT_ID,
+  type TaskStoreAuthEnv,
+} from "../auth.ts";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../errors.ts";
 import type {
   PrFindingDisposition,
@@ -760,10 +764,20 @@ export function createPrsRoutes(
     return c.json(record, status);
   });
 
+  // An agent whose account lookup failed carries the empty no-access scope;
+  // the PR routes refuse it up front (as the task routes do) rather than
+  // running unscoped.
+  function assertAccountAccess(c: Context<TaskStoreAuthEnv>): void {
+    if (c.get("accountId") === NO_ACCESS_ACCOUNT_ID) {
+      throw new ForbiddenError("account scope unavailable");
+    }
+  }
+
   // ─── Claim-next (atomic find-and-claim) ───────────────────────────────────
   // Must be before /:id to avoid param capture.
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(claimNextRoute, async (c): Promise<any> => {
+    assertAccountAccess(c);
     const agentId = c.get("agentId");
     const repos = c.get("repos");
     const body = await readJson(c);
@@ -805,6 +819,7 @@ export function createPrsRoutes(
   // ─── Census (batch upsert) — must be before /:id to avoid param capture ───
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(censusRoute, async (c): Promise<any> => {
+    assertAccountAccess(c);
     const agentId = c.get("agentId");
     const repos = c.get("repos");
     // readJson() deliberately collapses an array body to {} (it's built for
@@ -873,6 +888,7 @@ export function createPrsRoutes(
   // ─── Census cursor — must be before /:id to avoid param capture ───────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(censusCursorRoute, async (c): Promise<any> => {
+    assertAccountAccess(c);
     const agentId = c.get("agentId");
     const repos = c.get("repos");
     const repo = c.req.query("repo");

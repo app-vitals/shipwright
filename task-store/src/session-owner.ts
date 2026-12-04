@@ -9,6 +9,7 @@
  */
 
 import type { Prisma } from "../prisma/client/client.ts";
+import { isAccountScoped } from "./account-scope.ts";
 import { isOwnerType, type OwnerType } from "./owner-types.ts";
 
 export interface SessionOwner {
@@ -148,7 +149,7 @@ export async function sessionOwnerWhere(
   const sessions = await prisma.session.findMany({
     where: {
       ...(filter.ownerId !== undefined ? { ownerId: filter.ownerId } : {}),
-      ...(accountId ? { accountId } : {}),
+      ...(isAccountScoped(accountId) ? { accountId } : {}),
     },
     select: { accountId: true, slug: true },
   });

@@ -106,6 +106,15 @@ describeOrSkip("PullRequest account scoping (integration)", () => {
     expect(b?.claimedBy).toBeNull();
   });
 
+  it("claimNext() with the empty no-access scope claims nothing, even with open PRs in other accounts", async () => {
+    await prisma.pullRequest.create({ data: openPr(ACCOUNT_A, 1) });
+    await prisma.pullRequest.create({ data: openPr(ACCOUNT_B, 2) });
+    expect(await service.claimNext("agent-x", 5, [REPO], "")).toBeNull();
+    expect(
+      await prisma.pullRequest.count({ where: { claimedBy: { not: null } } }),
+    ).toBe(0);
+  });
+
   it("claimNext() without an account scope (admin) can claim any account's PR", async () => {
     await prisma.pullRequest.create({ data: openPr(ACCOUNT_B, 1) });
     const result = await service.claimNext("admin-agent", 5);
