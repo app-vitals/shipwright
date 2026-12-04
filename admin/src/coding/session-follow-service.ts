@@ -17,8 +17,8 @@
 
 import { type Clock, SystemClock } from "@app-vitals/agent-admin/clock";
 import { BadRequestError } from "@app-vitals/agent-admin/errors";
-import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.ts";
 import { PrincipalLookupService } from "@app-vitals/agent-admin/principal-lookup";
+import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.ts";
 import {
   type UserPrefsPatch,
   UserPrefsService,
@@ -109,6 +109,24 @@ interface UpdatePrefsInput {
  */
 export function nonMutedSessionSlugs(rows: SessionFollowRow[]): string[] {
   return rows.filter((r) => !r.muted).map((r) => r.sessionSlug);
+}
+
+/**
+ * Whether `rows` hold a follow of the session `slug` in `accountId`. Rows are
+ * keyed on account + slug, so another account's same-slug follow never
+ * matches; a legacy row with no account matches any account's session, and an
+ * unknown session account (undefined) matches on slug alone.
+ */
+export function isFollowingSession(
+  rows: Array<Pick<SessionFollowRow, "sessionSlug" | "accountId">>,
+  slug: string,
+  accountId?: string | null,
+): boolean {
+  return rows.some(
+    (r) =>
+      r.sessionSlug === slug &&
+      (!accountId || !r.accountId || r.accountId === accountId),
+  );
 }
 
 export class SessionFollowService {

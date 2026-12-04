@@ -43,18 +43,24 @@ function makeFakeRequireAuth(): MiddlewareHandler<AdminUIEnv> {
 
 interface FakeSessionFollowService
   extends Pick<SessionFollowService, "follow" | "unfollow"> {
-  followCalls: Array<{ userEmail: string; sessionSlug: string }>;
-  unfollowCalls: Array<{ userEmail: string; sessionSlug: string }>;
+  followCalls: FollowCall[];
+  unfollowCalls: FollowCall[];
+}
+
+interface FollowCall {
+  userEmail: string;
+  sessionSlug: string;
+  accountId?: string;
 }
 
 function makeFakeSessionFollowService(): FakeSessionFollowService {
-  const followCalls: Array<{ userEmail: string; sessionSlug: string }> = [];
-  const unfollowCalls: Array<{ userEmail: string; sessionSlug: string }> = [];
+  const followCalls: FollowCall[] = [];
+  const unfollowCalls: FollowCall[] = [];
   return {
     followCalls,
     unfollowCalls,
-    async follow(userEmail: string, sessionSlug: string) {
-      followCalls.push({ userEmail, sessionSlug });
+    async follow(userEmail: string, sessionSlug: string, accountId?: string) {
+      followCalls.push({ userEmail, sessionSlug, accountId });
       const row: SessionFollowRow = {
         id: `follow-${sessionSlug}`,
         userEmail,
@@ -65,8 +71,8 @@ function makeFakeSessionFollowService(): FakeSessionFollowService {
       };
       return row;
     },
-    async unfollow(userEmail: string, sessionSlug: string) {
-      unfollowCalls.push({ userEmail, sessionSlug });
+    async unfollow(userEmail: string, sessionSlug: string, accountId?: string) {
+      unfollowCalls.push({ userEmail, sessionSlug, accountId });
     },
   };
 }
@@ -108,6 +114,7 @@ function buildApp(
     callerScopeResolver?: SessionFollowRoutesDeps["callerScopeResolver"];
     fetchTaskStoreSession?: (
       slug: string,
+      accountId?: string,
     ) => Promise<SessionForVisibility | null>;
   } = {},
 ): { app: Hono<AdminUIEnv>; sessionFollowService: FakeSessionFollowService } {
@@ -141,20 +148,105 @@ async function req(
 // ─── POST /admin/sessions/:slug/follow ─────────────────────────────────────
 
 describe("POST /admin/sessions/:slug/follow", () => {
-  it("admin-follow: an admin follows without any session-visibility lookup", async () => {
-    // No fetchTaskStoreSession configured at all — proves admins skip the
-    // session lookup entirely.
-    const { app, sessionFollowService } = buildApp({ isAdmin: true });
-
-    const res = await req(app, "/admin/sessions/some-slug/follow", {
+  it("admin-follow: an admin follows a session in the selected account, keyed on that account", async () => {
+    const lookups: Array<[string, string | undefined]> = [];
+    const { app, sessionFollowService } = buildApp({
       isAdmin: true,
+      fetchTaskStoreSession: async (slug, accountId) => {
+        lookups.push([slug, accountId]);
+        return { agentIds: [], repos: [], accountId: "acct-b" };
+      },
+    });
+
+    const res = await req(
+      app,
+      "/admin/sessions/some-slug/follow?account=acct-b",
+      {
+        isAdmin: true,
+      },
+    );
+
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      sessionSlug: "some-slug",
+      following: true,
+    });
+    expect(lookups).toEqual([["some-slug", "acct-b"]]);
+    expect(sessionFollowService.followCalls).toEqual([
+      {
+        userEmail: DEFAULT_EMAIL,
+        sessionSlug: "some-slug",
+        accountId: "acct-b",
+      },
+    ]);
+  });
+
+  it("admin-follow-404: a session missing from the selected account is not followed", async () => {
+    const { app, sessionFollowService } = buildApp({
+      isAdmin: true,
+      fetchTaskStoreSession: async () => null,
+    });
+
+    const res = await req(
+      app,
+      "/admin/sessions/some-slug/follow?account=acct-x",
+      {
+        isAdmin: true,
+      },
+    );
+
+    expect(res.status).toBe(404);
+    expect(sessionFollowService.followCalls).toEqual([]);
+  });
+
+  it("admin-follow: with no selection the session's own account keys the follow", async () => {
+    const { app, sessionFollowService } = buildApp({
+      isAdmin: true,
+      fetchTaskStoreSession: async () => ({
+        agentIds: [],
+        repos: [],
+        accountId: "acct-a",
+      }),
+    });
+
+    await req(app, "/admin/sessions/some-slug/follow", { isAdmin: true });
+
+    expect(sessionFollowService.followCalls).toEqual([
+      {
+        userEmail: DEFAULT_EMAIL,
+        sessionSlug: "some-slug",
+        accountId: "acct-a",
+      },
+    ]);
+  });
+
+  it("member-follow-account: a member's follow is keyed on their account", async () => {
+    const { app, sessionFollowService } = buildApp({
+      callerScopeResolver: async () => ({
+        kind: "scoped",
+        accountId: "acct-a",
+        agentIds: ["agent-1"],
+        role: "member",
+      }),
+      agentService: makeFakeAgentService({ "agent-1": ["some/repo"] }),
+      fetchTaskStoreSession: async (_slug, accountId) => ({
+        agentIds: [],
+        repos: ["some/repo"],
+        accountId,
+      }),
+    });
+
+    const res = await req(app, "/admin/sessions/shared-slug/follow", {
+      isAdmin: false,
     });
 
     expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body).toEqual({ sessionSlug: "some-slug", following: true });
     expect(sessionFollowService.followCalls).toEqual([
-      { userEmail: DEFAULT_EMAIL, sessionSlug: "some-slug" },
+      {
+        userEmail: DEFAULT_EMAIL,
+        sessionSlug: "shared-slug",
+        accountId: "acct-a",
+      },
     ]);
   });
 
@@ -331,6 +423,31 @@ describe("POST /admin/sessions/:slug/unfollow", () => {
     expect(body).toEqual({ sessionSlug: "some-slug", following: false });
     expect(sessionFollowService.unfollowCalls).toEqual([
       { userEmail: DEFAULT_EMAIL, sessionSlug: "some-slug" },
+    ]);
+  });
+
+  it("unfollow keys an admin on the selected account and a member on their own", async () => {
+    const admin = buildApp({ isAdmin: true });
+    await req(admin.app, "/admin/sessions/s/unfollow?account=acct-b", {
+      isAdmin: true,
+    });
+    expect(admin.sessionFollowService.unfollowCalls).toEqual([
+      { userEmail: DEFAULT_EMAIL, sessionSlug: "s", accountId: "acct-b" },
+    ]);
+
+    const member = buildApp({
+      callerScopeResolver: async () => ({
+        kind: "scoped",
+        accountId: "acct-a",
+        agentIds: [],
+        role: "member",
+      }),
+    });
+    await req(member.app, "/admin/sessions/s/unfollow?account=acct-b", {
+      isAdmin: false,
+    });
+    expect(member.sessionFollowService.unfollowCalls).toEqual([
+      { userEmail: DEFAULT_EMAIL, sessionSlug: "s", accountId: "acct-a" },
     ]);
   });
 

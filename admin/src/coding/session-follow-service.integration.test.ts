@@ -10,7 +10,10 @@ import { BadRequestError } from "@app-vitals/agent-admin/errors";
 import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.ts";
 import { createAdminPrismaClient } from "@app-vitals/agent-admin/prisma-client";
 import { legacyEmailKey } from "../platform-row-mocks.fixtures.ts";
-import { SessionFollowService } from "./session-follow-service.ts";
+import {
+  isFollowingSession,
+  SessionFollowService,
+} from "./session-follow-service.ts";
 
 const TEST_DB = process.env.DATABASE_URL_ADMIN_TEST;
 
@@ -200,6 +203,42 @@ describeOrSkip("SessionFollowService (integration)", () => {
     await service.unfollow("dave@example.com", "sess-1", "acc-a");
     expect(await prisma.sessionFollow.count()).toBe(0);
     expect(await prisma.sessionAlertState.count()).toBe(0);
+  });
+
+  it("two accounts sharing a slug keep independent follow and alert state", async () => {
+    await service.follow("dave@example.com", "shared", "acc-a");
+    await service.follow("erin@example.com", "shared", "acc-b");
+    for (const [userEmail, accountId] of [
+      ["dave@example.com", "acc-a"],
+      ["erin@example.com", "acc-b"],
+    ] as const) {
+      await prisma.sessionAlertState.create({
+        data: { userEmail, sessionSlug: "shared", accountId },
+      });
+    }
+
+    expect(
+      isFollowingSession(
+        await service.listByUser("dave@example.com"),
+        "shared",
+        "acc-a",
+      ),
+    ).toBe(true);
+    expect(
+      isFollowingSession(
+        await service.listByUser("dave@example.com"),
+        "shared",
+        "acc-b",
+      ),
+    ).toBe(false);
+
+    await service.unfollow("dave@example.com", "shared", "acc-a");
+    const left = await prisma.sessionFollow.findMany();
+    expect(left.map((r) => [r.userEmail, r.accountId])).toEqual([
+      ["erin@example.com", "acc-b"],
+    ]);
+    const alerts = await prisma.sessionAlertState.findMany();
+    expect(alerts.map((r) => r.accountId)).toEqual(["acc-b"]);
   });
 
   it("legacy path (no accountId) still works and leaves accountId null", async () => {

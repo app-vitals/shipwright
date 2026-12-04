@@ -97,9 +97,14 @@ function makeFakeSessionFollowService(
       };
       return prefs;
     },
-    async unfollow(userEmail, sessionSlug) {
+    async unfollow(userEmail, sessionSlug, accountId) {
       follows = follows.filter(
-        (f) => !(f.userEmail === userEmail && f.sessionSlug === sessionSlug),
+        (f) =>
+          !(
+            f.userEmail === userEmail &&
+            f.sessionSlug === sessionSlug &&
+            (accountId === undefined || f.accountId === accountId)
+          ),
       );
     },
   };
@@ -399,6 +404,33 @@ describe("POST /admin/settings/notifications/unfollow", () => {
     const getText = await getRes.text();
     expect(getText).not.toContain("sess-1");
     expect(getText.toLowerCase()).toContain("not following any sessions");
+  });
+
+  it("unfollows only the row's own account when two accounts share a slug", async () => {
+    const service = makeFakeSessionFollowService([
+      makeFollowRow({ sessionSlug: "shared", accountId: "acct-a" }),
+      makeFollowRow({ sessionSlug: "shared", accountId: "acct-b" }),
+    ]);
+    const app = buildApp({ sessionFollowService: service });
+
+    // The page renders the row's account into its unfollow form.
+    const page = await (await app.request(NOTIFICATION_SETTINGS_PATH)).text();
+    expect(page).toContain('name="accountId" value="acct-a"');
+    expect(page).toContain('name="accountId" value="acct-b"');
+
+    const { body, headers } = formBody({
+      sessionSlug: "shared",
+      accountId: "acct-a",
+    });
+    await app.request(`${NOTIFICATION_SETTINGS_PATH}/unfollow`, {
+      method: "POST",
+      body,
+      headers,
+    });
+
+    const after = await (await app.request(NOTIFICATION_SETTINGS_PATH)).text();
+    expect(after).not.toContain('name="accountId" value="acct-a"');
+    expect(after).toContain('name="accountId" value="acct-b"');
   });
 
   it("is a no-op when unfollowing a session not currently followed", async () => {

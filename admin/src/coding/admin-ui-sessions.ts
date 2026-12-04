@@ -73,7 +73,12 @@ function renderFollowRow(follow: SessionFollowRow): string {
     <td><a href="/admin/sessions/${encodeURIComponent(follow.sessionSlug)}" style="color:var(--vos-brand, #6366f1);text-decoration:none">${escapeHtml(follow.sessionSlug)}</a></td>
     <td style="text-align:right">
       <form method="POST" action="${NOTIFICATION_SETTINGS_PATH}/unfollow" style="margin:0">
-        <input type="hidden" name="sessionSlug" value="${escapeHtml(follow.sessionSlug)}" />
+        <input type="hidden" name="sessionSlug" value="${escapeHtml(follow.sessionSlug)}" />${
+          follow.accountId
+            ? `
+        <input type="hidden" name="accountId" value="${escapeHtml(follow.accountId)}" />`
+            : ""
+        }
         <button type="submit" class="btn btn-secondary" style="font-size:12px">Unfollow</button>
       </form>
     </td>
@@ -297,15 +302,23 @@ export function registerSessionSettingsRoutes(
       const userEmail = c.var.userEmail;
 
       let sessionSlug: string | undefined;
+      let accountId: string | undefined;
       try {
         const formData = await c.req.formData();
         sessionSlug = formData.get("sessionSlug")?.toString();
+        accountId = formData.get("accountId")?.toString() || undefined;
       } catch {
         // fall through — no-op unfollow below when sessionSlug is unset
       }
 
       if (sessionSlug) {
-        await deps.sessionFollowService.unfollow(userEmail, sessionSlug);
+        // Keyed on account + slug: the row's own account, so another
+        // account's same-slug follow is left alone.
+        await deps.sessionFollowService.unfollow(
+          userEmail,
+          sessionSlug,
+          accountId,
+        );
       }
 
       return c.redirect(NOTIFICATION_SETTINGS_PATH, 302);

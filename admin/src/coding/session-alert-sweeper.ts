@@ -81,10 +81,74 @@ import {
 export interface SessionAlertStateRow {
   id: string;
   userEmail: string;
+  /** Null on legacy rows not yet scoped to an account. */
+  accountId?: string | null;
   sessionSlug: string;
   lastAlertedAt: Date | null;
   createdAt: Date;
   updatedAt: Date;
+}
+
+/**
+ * Follow/alert rows of one session: its slug, narrowed to the session's
+ * account (plus legacy rows with no account yet) when it has one — the same
+ * slug in two accounts is two sessions.
+ */
+export interface SessionRowsWhere {
+  sessionSlug: string;
+  OR?: Array<{ accountId: string | null }>;
+}
+
+/** Unique key of a follow/alert row: account-keyed when the session has an account. */
+export type UserSessionKey =
+  | { userEmail_sessionSlug: { userEmail: string; sessionSlug: string } }
+  | {
+      userEmail_accountId_sessionSlug: {
+        userEmail: string;
+        accountId: string;
+        sessionSlug: string;
+      };
+    };
+
+function sessionRowsWhere(session: SessionForAlert): SessionRowsWhere {
+  return session.accountId
+    ? {
+        sessionSlug: session.slug,
+        OR: [{ accountId: session.accountId }, { accountId: null }],
+      }
+    : { sessionSlug: session.slug };
+}
+
+function userSessionKey(
+  userEmail: string,
+  session: SessionForAlert,
+): UserSessionKey {
+  return session.accountId
+    ? {
+        userEmail_accountId_sessionSlug: {
+          userEmail,
+          accountId: session.accountId,
+          sessionSlug: session.slug,
+        },
+      }
+    : { userEmail_sessionSlug: { userEmail, sessionSlug: session.slug } };
+}
+
+/**
+ * One row per user: an account-keyed row wins over a legacy (no account) row
+ * for the same user, so a follower is alerted once per session.
+ */
+function preferAccountRows<
+  T extends { userEmail: string; accountId?: string | null },
+>(rows: T[]): T[] {
+  const byEmail = new Map<string, T>();
+  for (const row of rows) {
+    const existing = byEmail.get(row.userEmail);
+    if (!existing || (!existing.accountId && row.accountId)) {
+      byEmail.set(row.userEmail, row);
+    }
+  }
+  return [...byEmail.values()];
 }
 
 /**
@@ -94,37 +158,40 @@ export interface SessionAlertStateRow {
  */
 export interface SessionAlertPrismaLike {
   sessionFollow: {
-    findMany(args: {
-      where: { sessionSlug: string };
-    }): Promise<SessionFollowRow[]>;
+    findMany(args: { where: SessionRowsWhere }): Promise<SessionFollowRow[]>;
     upsert(args: {
-      where: {
-        userEmail_sessionSlug: { userEmail: string; sessionSlug: string };
-      };
-      create: { userEmail: string; sessionSlug: string };
+      where: UserSessionKey;
+      create: { userEmail: string; sessionSlug: string; accountId?: string };
       update: Record<string, never>;
     }): Promise<SessionFollowRow>;
     deleteMany(args: {
-      where: { userEmail: string; sessionSlug: string };
+      where: {
+        userEmail: string;
+        sessionSlug: string;
+        accountId?: string | null;
+      };
     }): Promise<{ count: number }>;
   };
   sessionAlertState: {
     findMany(args: {
-      where: { sessionSlug: string };
+      where: SessionRowsWhere;
     }): Promise<SessionAlertStateRow[]>;
     upsert(args: {
-      where: {
-        userEmail_sessionSlug: { userEmail: string; sessionSlug: string };
-      };
+      where: UserSessionKey;
       create: {
         userEmail: string;
         sessionSlug: string;
+        accountId?: string;
         lastAlertedAt: Date;
       };
       update: { lastAlertedAt: Date };
     }): Promise<SessionAlertStateRow>;
     deleteMany(args: {
-      where: { userEmail: string; sessionSlug: string };
+      where: {
+        userEmail: string;
+        sessionSlug: string;
+        accountId?: string | null;
+      };
     }): Promise<{ count: number }>;
   };
   /**
@@ -508,15 +575,17 @@ export class SessionAlertSweeper {
   ): Promise<void> {
     const [followRows, alertRows] = await Promise.all([
       this.deps.prisma.sessionFollow.findMany({
-        where: { sessionSlug: session.slug },
+        where: sessionRowsWhere(session),
       }),
       this.deps.prisma.sessionAlertState.findMany({
-        where: { sessionSlug: session.slug },
+        where: sessionRowsWhere(session),
       }),
     ]);
 
-    const alertByEmail = new Map(alertRows.map((row) => [row.userEmail, row]));
-    const followers = followRows.map((row) => ({
+    const alertByEmail = new Map(
+      preferAccountRows(alertRows).map((row) => [row.userEmail, row]),
+    );
+    const followers = preferAccountRows(followRows).map((row) => ({
       userEmail: row.userEmail,
       muted: row.muted,
     }));
@@ -541,10 +610,12 @@ export class SessionAlertSweeper {
       try {
         if (!(await this.canSee(userEmail, session, ctx.scopeCache))) continue;
         await this.deps.prisma.sessionFollow.upsert({
-          where: {
-            userEmail_sessionSlug: { userEmail, sessionSlug: session.slug },
+          where: userSessionKey(userEmail, session),
+          create: {
+            userEmail,
+            sessionSlug: session.slug,
+            ...(session.accountId ? { accountId: session.accountId } : {}),
           },
-          create: { userEmail, sessionSlug: session.slug },
           update: {},
         });
         followers.push({ userEmail, muted: false });
@@ -601,7 +672,7 @@ export class SessionAlertSweeper {
         this.log(
           `[session-alert-sweeper] ${kind} → ${follower.userEmail} for ${session.slug}: delivered=${sent.delivered} pruned=${sent.pruned}`,
         );
-        await this.stampAlertState(follower.userEmail, session.slug, ctx.now);
+        await this.stampAlertState(follower.userEmail, session, ctx.now);
         if (kind === "immediate") ctx.result.immediate++;
         else ctx.result.reminders++;
       } catch (err) {
@@ -625,10 +696,10 @@ export class SessionAlertSweeper {
     // No auto-follow materialization here: a user who never followed a session
     // has no reason to learn it finished.
     const followRows = await this.deps.prisma.sessionFollow.findMany({
-      where: { sessionSlug: session.slug },
+      where: sessionRowsWhere(session),
     });
 
-    for (const follower of followRows) {
+    for (const follower of preferAccountRows(followRows)) {
       try {
         if (
           !(await this.isVisibleOrPrune(
@@ -655,20 +726,26 @@ export class SessionAlertSweeper {
         // Terminal cleanup: the session is closed, so the follow and its alert
         // state are dead weight — and removing them is what guarantees no
         // further pushes on subsequent ticks.
-        await Promise.all([
-          this.deps.prisma.sessionFollow.deleteMany({
-            where: {
-              userEmail: follower.userEmail,
-              sessionSlug: session.slug,
-            },
-          }),
-          this.deps.prisma.sessionAlertState.deleteMany({
-            where: {
-              userEmail: follower.userEmail,
-              sessionSlug: session.slug,
-            },
-          }),
-        ]);
+        // An account session clears the account's row and any legacy row (no
+        // account) for the same slug; the other accounts' rows are untouched.
+        const accountKeys: Array<string | null | undefined> = session.accountId
+          ? [session.accountId, null]
+          : [undefined];
+        const where = (accountId: string | null | undefined) => ({
+          userEmail: follower.userEmail,
+          sessionSlug: session.slug,
+          ...(accountId === undefined ? {} : { accountId }),
+        });
+        await Promise.all(
+          accountKeys.flatMap((accountId) => [
+            this.deps.prisma.sessionFollow.deleteMany({
+              where: where(accountId),
+            }),
+            this.deps.prisma.sessionAlertState.deleteMany({
+              where: where(accountId),
+            }),
+          ]),
+        );
       } catch (err) {
         console.error(
           `[session-alert-sweeper] completion ${follower.userEmail} → ${session.slug} failed:`,
@@ -682,12 +759,17 @@ export class SessionAlertSweeper {
 
   private async stampAlertState(
     userEmail: string,
-    sessionSlug: string,
+    session: SessionForAlert,
     now: Date,
   ): Promise<void> {
     await this.deps.prisma.sessionAlertState.upsert({
-      where: { userEmail_sessionSlug: { userEmail, sessionSlug } },
-      create: { userEmail, sessionSlug, lastAlertedAt: now },
+      where: userSessionKey(userEmail, session),
+      create: {
+        userEmail,
+        sessionSlug: session.slug,
+        ...(session.accountId ? { accountId: session.accountId } : {}),
+        lastAlertedAt: now,
+      },
       update: { lastAlertedAt: now },
     });
   }
@@ -695,10 +777,14 @@ export class SessionAlertSweeper {
   /** Deletes a stale alert-state row, returning how many rows went away. */
   private async pruneAlertState(
     userEmail: string,
-    sessionSlug: string,
+    session: SessionForAlert,
   ): Promise<number> {
     const { count } = await this.deps.prisma.sessionAlertState.deleteMany({
-      where: { userEmail, sessionSlug },
+      where: {
+        userEmail,
+        sessionSlug: session.slug,
+        ...(session.accountId ? { accountId: session.accountId } : {}),
+      },
     });
     return count;
   }
@@ -716,13 +802,10 @@ export class SessionAlertSweeper {
     cache: Map<string, VisibilityScope>,
   ): Promise<boolean> {
     if (await this.canSee(userEmail, session, cache)) return true;
-    // Follow/alert rows are keyed by slug alone, so another account's session
-    // reusing this follower's slug is not "their" session at all: skip it,
-    // but keep the dedup stamp that belongs to their own same-slug session —
-    // pruning it would re-fire their immediate alert on every tick.
-    const scope = await this.scopeFor(userEmail, cache);
-    if (typeof scope.accountId === "string") return false;
-    result.pruned += await this.pruneAlertState(userEmail, session.slug);
+    // Alert-state rows are keyed by account + slug, so this prunes only the
+    // row belonging to this session; a same-slug session in another account
+    // keeps its own dedup stamp.
+    result.pruned += await this.pruneAlertState(userEmail, session);
     return false;
   }
 

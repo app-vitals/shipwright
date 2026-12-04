@@ -11,6 +11,7 @@
 import { describe, expect, it } from "bun:test";
 import { FixedClock } from "@app-vitals/agent-admin/clock";
 import {
+  isFollowingSession,
   nonMutedSessionSlugs,
   type SessionFollowPrismaLike,
   type SessionFollowRow,
@@ -290,5 +291,23 @@ describe("SessionFollowService — accountId arguments", () => {
       { where: { userEmail: "a@x.com", accountId: "acc1" } },
       { where: { userEmail: "a@x.com" } },
     ]);
+  });
+});
+
+describe("isFollowingSession", () => {
+  const rows = [
+    { sessionSlug: "shared", accountId: "acct-a" },
+    { sessionSlug: "legacy", accountId: null },
+  ];
+
+  it("matches on account + slug, never another account's same slug", () => {
+    expect(isFollowingSession(rows, "shared", "acct-a")).toBe(true);
+    expect(isFollowingSession(rows, "shared", "acct-b")).toBe(false);
+  });
+
+  it("matches a legacy row with no account in any account, and slug-only when the account is unknown", () => {
+    expect(isFollowingSession(rows, "legacy", "acct-b")).toBe(true);
+    expect(isFollowingSession(rows, "shared")).toBe(true);
+    expect(isFollowingSession(rows, "other", "acct-a")).toBe(false);
   });
 });

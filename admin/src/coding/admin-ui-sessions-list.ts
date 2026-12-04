@@ -271,6 +271,11 @@ function badgeList(values: string[], badgeClass: string): string {
     .join("");
 }
 
+/** Key of a session in the followed set: account + slug, never slug alone. */
+function followKey(accountId: string | null | undefined, slug: string): string {
+  return `${accountId ?? ""}\u0000${slug}`;
+}
+
 function sessionRow(
   session: Session,
   agentNames: Record<string, string>,
@@ -292,7 +297,10 @@ function sessionRow(
   // detail page's #session-follow-btn (admin-ui-pages.ts) but class-based
   // since there's one per row — the page's single delegated <script>
   // (renderSessionsListPage) handles clicks for every row via that class.
-  const isFollowing = followedSlugs.has(session.slug);
+  // A legacy follow row (no account yet) matches the slug in any account.
+  const isFollowing =
+    followedSlugs.has(followKey(session.accountId, session.slug)) ||
+    followedSlugs.has(followKey(null, session.slug));
   // SSP-6.8: an admin's link into a non-default account's session carries
   // that account, so the detail page (and its actions) address the right
   // [accountId, slug] row rather than the default account's.
@@ -317,7 +325,7 @@ function sessionRow(
     <td style="font-size:12px">${formatTimestamp(session.waitingSince, timezone)}</td>
     <td style="font-size:12px">${formatTimestamp(session.lastActivityAt, timezone)}</td>
     <td style="text-align:right">
-      <button type="button" class="btn btn-secondary session-follow-btn" style="font-size:11px;padding:3px 10px" data-slug="${escapeHtml(session.slug)}" data-following="${isFollowing ? "true" : "false"}">${isFollowing ? "Following" : "Follow"}</button>
+      <button type="button" class="btn btn-secondary session-follow-btn" style="font-size:11px;padding:3px 10px" data-slug="${escapeHtml(session.slug)}"${session.accountId ? ` data-account-id="${escapeHtml(session.accountId)}"` : ""} data-following="${isFollowing ? "true" : "false"}">${isFollowing ? "Following" : "Follow"}</button>
     </td>
   </tr>`;
 }
@@ -559,7 +567,9 @@ function renderSessionsListPage(
       var following = btn.getAttribute('data-following') === 'true';
       var action = following ? 'unfollow' : 'follow';
       btn.disabled = true;
-      fetch('/admin/sessions/' + encodeURIComponent(slug) + '/' + action, {
+      var accountId = btn.getAttribute('data-account-id');
+      var accountQuery = accountId ? '?accountId=' + encodeURIComponent(accountId) : '';
+      fetch('/admin/sessions/' + encodeURIComponent(slug) + '/' + action + accountQuery, {
         method: 'POST',
       }).then(function(r) {
         if (!r.ok) throw new Error('request failed');
@@ -841,8 +851,8 @@ export function registerSessionsListRoutes(
     let followedSlugs = new Set<string>();
     try {
       followedSlugs = new Set(
-        (await deps.sessionFollowService.listByUser(userEmail)).map(
-          (f) => f.sessionSlug,
+        (await deps.sessionFollowService.listByUser(userEmail)).map((f) =>
+          followKey(f.accountId, f.sessionSlug),
         ),
       );
     } catch {
