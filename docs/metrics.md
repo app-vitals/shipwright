@@ -351,7 +351,7 @@ Every task-store read the provider makes goes through one `CoalescingCache` (`me
 - **Derived reads.** A narrower read on the same window and scope (e.g. merged PRs) is answered from the cached unfiltered window read when `isSupersetRead()` confirms it covers the filter.
 - **Bounds.** At most 16 entries; expired entries are swept on writes and settled entries are evicted LRU. In-flight reads are never evicted.
 
-The dashboard fetches its sections concurrently (`fetchConcurrent` in `app.js`) because of this sharing: the parallel calls do not multiply task-store traffic.
+The dashboard fetches its summary and trends concurrently (`fetchConcurrent` in `app.js`), and each staged section loads on its own through the section loader. Because of this sharing, the parallel calls do not multiply task-store traffic.
 
 ## Testing
 
