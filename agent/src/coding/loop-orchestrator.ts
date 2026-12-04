@@ -286,6 +286,23 @@ export interface LoopOrchestratorDeps {
     taskId: string,
   ) => Promise<{ status: string; claimedBy: string | null } | null>;
   /**
+   * Live task fields (status, pr, branch, claimedBy) read before and after a
+   * whole dev-task dispatch (auto-resumes included). Unchanged → the dispatch
+   * records NO_PROGRESS_SKIP_REASON via recordSkip instead of resetSkip,
+   * unless the task is still in_progress and claimed by this agent — then it
+   * records nothing and leaves the count to StaleClaimReaper's reap. A
+   * separate dep from getTaskState so the resume gate's call sequence is
+   * unaffected. Null or a rejection on either read fails closed to resetSkip.
+   *
+   * Optional: when undefined, a completed dev-task dispatch always resetSkips.
+   */
+  getTaskProgress?: (taskId: string) => Promise<{
+    status: string;
+    pr?: number | string | null;
+    branch?: string | null;
+    claimedBy?: string | null;
+  } | null>;
+  /**
    * This agent's own claim identity (SHIPWRIGHT_AGENT_ID) — the value the
    * task store pins `claimedBy` to when this agent's token claims a task.
    * Used by BOTH auto-resume gates in dispatchItem — the dev-task one
@@ -638,6 +655,24 @@ const SPIN_DETECTION_THRESHOLD = 3;
 export const DISPATCH_ERROR_SKIP_REASON = "dispatch:runner-error";
 
 /**
+ * Skip-reason recorded when a dev-task dispatch (including any auto-resumes)
+ * ends with the task's live state (status, pr, branch, claimedBy) unchanged.
+ * Shares the existing same-reason streak, so SKIP_BLOCK_THRESHOLD consecutive
+ * no-progress dispatches auto-block the task. A dispatch that ends with the
+ * task still in_progress and claimed by this agent records nothing: the
+ * StaleClaimReaper records this same reason when it reaps that claim, so each
+ * stalled attempt counts once.
+ */
+export const NO_PROGRESS_SKIP_REASON = "dispatch:no-progress";
+
+type TaskProgressSnapshot = {
+  status: string;
+  pr: string | null;
+  branch: string | null;
+  claimedBy: string | null;
+};
+
+/**
  * SKT-2.2 — empty-queue backoff defaults. When the queue has been genuinely
  * empty for this many consecutive ticks (SHIPWRIGHT_LOOP_EMPTY_BACKOFF_ATTEMPTS),
  * runLoopTick skips all candidate collection (no GitHub calls, no task-store
@@ -836,6 +871,7 @@ export function createLoopOrchestrator(
     recordSkip,
     resetSkip,
     getTaskState,
+    getTaskProgress,
     agentId,
     heartbeatTask,
     claimHeartbeatIntervalMs,
@@ -915,6 +951,38 @@ export function createLoopOrchestrator(
       );
       return null;
     }
+  }
+
+  async function snapshotTaskProgress(
+    taskId: string,
+  ): Promise<TaskProgressSnapshot | null> {
+    try {
+      const t = await getTaskProgress?.(taskId);
+      if (!t) return null;
+      return {
+        status: t.status,
+        pr: t.pr == null ? null : String(t.pr),
+        branch: t.branch ?? null,
+        claimedBy: t.claimedBy ?? null,
+      };
+    } catch (err) {
+      console.warn(
+        `[loop-orchestrator] task progress snapshot failed for ${taskId}: ${String(err)} — treating as progress`,
+      );
+      return null;
+    }
+  }
+
+  function taskProgressChanged(
+    before: TaskProgressSnapshot,
+    after: TaskProgressSnapshot,
+  ): boolean {
+    return (
+      before.status !== after.status ||
+      before.pr !== after.pr ||
+      before.branch !== after.branch ||
+      before.claimedBy !== after.claimedBy
+    );
   }
 
   /**
@@ -1096,6 +1164,17 @@ export function createLoopOrchestrator(
         : phase === "review" || phase === "patch" || phase === "merge"
           ? `${phase}:${itemId}:${randomUUID()}`
           : undefined;
+
+    // Dev-task no-progress check: snapshot the task's live state once, before
+    // the whole dispatch (auto-resumes included). Null on a read failure,
+    // which fails closed to the old resetSkip behavior.
+    const isTaskDispatch = itemType === "task" && phase === "dev-task";
+    const taskProgressBefore = isTaskDispatch
+      ? await snapshotTaskProgress(itemId)
+      : null;
+    // Set by runOneAttempt when a task attempt completes; the skip decision
+    // is deferred to settleTaskSkip so it is made once per dispatch.
+    let taskAttemptCompleted = false;
 
     /**
      * One dispatch attempt: its own createRun → runner() → terminal
@@ -1456,229 +1535,273 @@ export function createLoopOrchestrator(
         itemType,
         itemId,
       );
-      // SKT-2.1: real progress clears any prior skip streak.
-      await callSkipTracker("resetSkip", () => resetSkip(itemType, recordId));
+      // SKT-2.1: real progress clears any prior skip streak. A dev-task
+      // dispatch defers the decision to settleTaskSkip (once per dispatch).
+      if (isTaskDispatch) {
+        taskAttemptCompleted = true;
+      } else {
+        await callSkipTracker("resetSkip", () => resetSkip(itemType, recordId));
+      }
       return "completed";
     }
 
-    // DTW-1.3 auto-resume loop — the dev-task (task-item) mechanism; the PR
-    // phases have their own, deliberately separate block below (CRT-1.3).
-    // After an attempt finishes,
-    // re-read the task's LIVE state: still `in_progress` AND still claimed by
-    // this agent means the session ended without finishing the task (the
-    // ScheduleWakeup/long-wait case), so resume it right now with the same
-    // sessionKey instead of leaving the claim to go stale for ~65 minutes and
-    // burning a cold session on the next tick. Capped at MAX_AUTO_RESUMES; a
-    // "silent" outcome or a thrown failure ends the loop (the throw propagates
-    // out of dispatchItem unchanged).
-    if (phase === "dev-task" && sessionKey) {
-      try {
-        if ((await runOneAttempt()) !== "completed") return;
-        let resumeAttempt = 0;
-        while (resumeAttempt < MAX_AUTO_RESUMES) {
-          let liveState: Awaited<ReturnType<typeof getTaskState>>;
-          try {
-            liveState = await getTaskState(itemId);
-          } catch (err) {
-            // Resuming is an optimization — a task-store blip here must not
-            // turn an otherwise-successful dispatch into a failure. Fall back
-            // to today's behavior (stop, let the reaper + next tick handle it).
-            console.warn(
-              `[loop-orchestrator] getTaskState failed for ${itemId}: ${String(err)} — not resuming`,
-            );
-            return;
-          }
-          if (liveState?.status !== "in_progress") return;
-          // Ownership gate: `in_progress` alone doesn't prove the claim is
-          // still ours. If this dispatch's claim lapsed and was reaped, another
-          // claimant can have the task back at `in_progress` by now — resuming
-          // a stale session against it would have two sessions working one
-          // task. Skipped only when no agentId is configured (see the dep's
-          // doc comment).
-          if (agentId && liveState.claimedBy !== agentId) {
-            console.warn(
-              `[loop-orchestrator] ${itemId} is in_progress but claimed by ${liveState.claimedBy ?? "nobody"} (not ${agentId}) — not resuming`,
-            );
-            return;
-          }
-          // Claim-TTL refresh: DEFAULT_CLAIM_TTL_MS is sized for exactly one
-          // Claude session, but this loop can hold one claim across up to
-          // 1 + MAX_AUTO_RESUMES of them. Renew it here so the attempt below
-          // starts with a full TTL window — otherwise an attempt that exited
-          // before its in-session heartbeat step leaves a claim that the
-          // StaleClaimReaper can release mid-dispatch, letting a sibling agent
-          // start a second, cold session on the same task/branch while this
-          // attempt is still running. Ordered AFTER the ownership gate so a
-          // claim that already belongs to someone else is never refreshed on
-          // their behalf. A failure means the claim can't be proven fresh, so
-          // stop resuming rather than run an attempt that may be racing a reap
-          // — the dispatch itself stays successful.
-          if (heartbeatTask) {
-            try {
-              await heartbeatTask(itemId);
-            } catch (err) {
-              console.warn(
-                `[loop-orchestrator] heartbeatTask failed for ${itemId}: ${String(err)} — not resuming`,
-              );
-              return;
-            }
-          }
-          resumeAttempt += 1;
-          if ((await runOneAttempt()) !== "completed") return;
-        }
-        return;
-      } finally {
-        // DTR-1.1: clear the session key ONLY once the task has actually left
-        // active dev-task work. A stable (non-nonce) key must otherwise survive
-        // this dispatch's exit so a LATER, separate dispatch of the same task
-        // (next cron tick, a StaleClaimReaper reclaim, an explicit re-run) can
-        // resume this exact Claude session instead of starting cold — that's the
-        // whole point of DTR-1.1. Re-check FRESH state here rather than reusing
-        // whatever the resume loop last observed: this finally runs on every exit
-        // path (silent, completed, resume-cap exhausted, thrown failure), several
-        // of which never call getTaskState at all.
-        let isTerminal = false;
-        try {
-          const finalState = await getTaskState(itemId);
-          isTerminal = finalState
-            ? TERMINAL_DEV_TASK_STATUSES.has(finalState.status)
-            : false;
-        } catch (err) {
-          console.warn(
-            `[loop-orchestrator] getTaskState failed while checking final status for ${itemId}: ${String(err)} — not clearing sessionKey`,
+    async function settleTaskSkip(): Promise<void> {
+      if (!isTaskDispatch || !taskAttemptCompleted) return;
+      const after = taskProgressBefore
+        ? await snapshotTaskProgress(itemId)
+        : null;
+      if (
+        taskProgressBefore &&
+        after &&
+        !taskProgressChanged(taskProgressBefore, after)
+      ) {
+        // Still in_progress and still held by this agent: the claim will go
+        // stale and StaleClaimReaper records NO_PROGRESS_SKIP_REASON when it
+        // reaps it. Recording here too would count one stalled attempt twice,
+        // so leave the streak to the reaper (no recordSkip, no resetSkip —
+        // a reset would wipe the reaper's earlier counts). Ownership mirrors
+        // the resume gate: claimedBy === agentId when configured, else any
+        // non-null claim (unchanged since the post-pre-claim snapshot).
+        const stillHeldByUs =
+          after.status === "in_progress" &&
+          (agentId ? after.claimedBy === agentId : after.claimedBy !== null);
+        if (stillHeldByUs) {
+          console.log(
+            `[loop-orchestrator] ${itemId} made no progress but is still claimed — leaving the no-progress count to the stale-claim reaper`,
           );
+          return;
         }
-        if (isTerminal && clearSessionKey) {
-          try {
-            await clearSessionKey(sessionKey);
-          } catch (err) {
-            console.warn(
-              `[loop-orchestrator] clearSessionKey failed for ${sessionKey}: ${String(err)} — swallowing`,
-            );
-          }
-        }
+        await callSkipTracker("recordSkip", () =>
+          recordSkip(itemType, recordId, NO_PROGRESS_SKIP_REASON),
+        );
+      } else {
+        await callSkipTracker("resetSkip", () => resetSkip(itemType, recordId));
       }
     }
 
-    // CRT-1.3 auto-resume loop — the PR phases (review/patch/merge). Same
-    // shape and same MAX_AUTO_RESUMES cap as the dev-task block above, but a
-    // deliberately SEPARATE block rather than a widened one, because the two
-    // mechanisms differ in both halves that matter:
-    //
-    //   - Ownership: a PR item has no `in_progress`-equivalent status to gate
-    //     on — every real PR completion path (review posted, patch pushed,
-    //     merge, an explicit release) already nulls
-    //     `claimedBy` — so `claimedBy` carries both halves of dev-task's
-    //     status-then-owner check at once: "still claimed at all" is the
-    //     always-on floor (dev-task's status check), and "claimed by ME" is
-    //     the owner match (skipped when no agentId is configured). It's also
-    //     read through getPrState/heartbeatPr (`/prs/{id}`), a different
-    //     task-store surface from getTaskState/heartbeatTask (`/tasks/{id}`).
-    //
-    //   - Cleanup: the key is cleared UNCONDITIONALLY on exit — no
-    //     terminal-status re-check, because a per-dispatch nonce key has no
-    //     cross-dispatch value to preserve in the first place (see the
-    //     sessionKey comment above).
-    //
-    // Everything else matches dev-task: heartbeat AFTER the ownership gate and
-    // BEFORE each resume (never refresh a claim that now belongs to a sibling
-    // agent), any failure along the way stops resuming without failing the
-    // dispatch, and a "silent" or thrown attempt ends the loop — the throw
-    // propagating out of dispatchItem to the drain loop's per-item isolation
-    // and the reaper fallback exactly as before.
-    //
-    // `recordId`, NOT `itemId`, is the id both PR deps take: for a PR item
-    // `itemId` is the human-readable "org/repo#123" display id (command
-    // routing + cron-run tagging) while `recordId` is the PullRequest DB
-    // record's CUID that GET/POST /prs/{id} keys on — the same distinction the
-    // recordSkip/resetSkip calls above already observe.
-    if (
-      (phase === "review" || phase === "patch" || phase === "merge") &&
-      sessionKey
-    ) {
-      try {
-        if ((await runOneAttempt()) !== "completed") return;
-        // Without this dep there is no way to prove the claim is still ours,
-        // and resuming on faith could put two sessions on one PR/branch — so
-        // don't resume at all, leaving this dispatch as the single attempt it
-        // was before CRT-1.3. Checked once here rather than per iteration:
-        // it's a closure-captured dep that cannot change mid-loop.
-        if (!getPrState) return;
-        let resumeAttempt = 0;
-        while (resumeAttempt < MAX_AUTO_RESUMES) {
-          let liveState: Awaited<ReturnType<typeof getPrState>>;
-          try {
-            liveState = await getPrState(recordId);
-          } catch (err) {
-            // Resuming is an optimization — a task-store blip here must not
-            // turn an otherwise-successful dispatch into a failure.
-            console.warn(
-              `[loop-orchestrator] getPrState failed for ${recordId}: ${String(err)} — not resuming`,
-            );
-            return;
-          }
-          // The PR record is gone (404 → null): nothing left to resume against.
-          if (!liveState) return;
-          // Ownership gate, in two parts:
-          //
-          //   - The floor (`claimedBy === null`) applies ALWAYS, configured
-          //     agentId or not. A null claim means the PR was released — by a
-          //     clean completion, an explicit release, or the reaper — so
-          //     there is nothing left for this session to resume against. This
-          //     is the PR-side analog of dev-task's unconditional
-          //     `status !== "in_progress"` check: without it, an agent with no
-          //     SHIPWRIGHT_AGENT_ID would resume on any PR record that still
-          //     exists, whoever owns it. That gap is reachable in production,
-          //     not just in theory — `agentId` is read from the env var only,
-          //     while entrypoint.ts also accepts an equivalent `--agent-id`
-          //     CLI flag.
-          //   - The owner match is skipped when no agentId is configured,
-          //     which keeps such an agent on the pre-gate behavior for a claim
-          //     that IS held by someone rather than silently never resuming
-          //     (same fail-open stance as the dev-task gate's own `agentId &&`).
-          if (
-            liveState.claimedBy === null ||
-            (agentId && liveState.claimedBy !== agentId)
-          ) {
-            console.warn(
-              `[loop-orchestrator] ${recordId} is claimed by ${liveState.claimedBy ?? "nobody"}${agentId ? ` (not ${agentId})` : ""} — not resuming`,
-            );
-            return;
-          }
-          if (heartbeatPr) {
+    async function runAttempts(): Promise<void> {
+      // DTW-1.3 auto-resume loop — the dev-task (task-item) mechanism; the PR
+      // phases have their own, deliberately separate block below (CRT-1.3).
+      // After an attempt finishes,
+      // re-read the task's LIVE state: still `in_progress` AND still claimed by
+      // this agent means the session ended without finishing the task (the
+      // ScheduleWakeup/long-wait case), so resume it right now with the same
+      // sessionKey instead of leaving the claim to go stale for ~65 minutes and
+      // burning a cold session on the next tick. Capped at MAX_AUTO_RESUMES; a
+      // "silent" outcome or a thrown failure ends the loop (the throw propagates
+      // out of dispatchItem unchanged).
+      if (phase === "dev-task" && sessionKey) {
+        try {
+          if ((await runOneAttempt()) !== "completed") return;
+          let resumeAttempt = 0;
+          while (resumeAttempt < MAX_AUTO_RESUMES) {
+            let liveState: Awaited<ReturnType<typeof getTaskState>>;
             try {
-              await heartbeatPr(recordId);
+              liveState = await getTaskState(itemId);
             } catch (err) {
+              // Resuming is an optimization — a task-store blip here must not
+              // turn an otherwise-successful dispatch into a failure. Fall back
+              // to today's behavior (stop, let the reaper + next tick handle it).
               console.warn(
-                `[loop-orchestrator] heartbeatPr failed for ${recordId}: ${String(err)} — not resuming`,
+                `[loop-orchestrator] getTaskState failed for ${itemId}: ${String(err)} — not resuming`,
               );
               return;
             }
+            if (liveState?.status !== "in_progress") return;
+            // Ownership gate: `in_progress` alone doesn't prove the claim is
+            // still ours. If this dispatch's claim lapsed and was reaped, another
+            // claimant can have the task back at `in_progress` by now — resuming
+            // a stale session against it would have two sessions working one
+            // task. Skipped only when no agentId is configured (see the dep's
+            // doc comment).
+            if (agentId && liveState.claimedBy !== agentId) {
+              console.warn(
+                `[loop-orchestrator] ${itemId} is in_progress but claimed by ${liveState.claimedBy ?? "nobody"} (not ${agentId}) — not resuming`,
+              );
+              return;
+            }
+            // Claim-TTL refresh: DEFAULT_CLAIM_TTL_MS is sized for exactly one
+            // Claude session, but this loop can hold one claim across up to
+            // 1 + MAX_AUTO_RESUMES of them. Renew it here so the attempt below
+            // starts with a full TTL window — otherwise an attempt that exited
+            // before its in-session heartbeat step leaves a claim that the
+            // StaleClaimReaper can release mid-dispatch, letting a sibling agent
+            // start a second, cold session on the same task/branch while this
+            // attempt is still running. Ordered AFTER the ownership gate so a
+            // claim that already belongs to someone else is never refreshed on
+            // their behalf. A failure means the claim can't be proven fresh, so
+            // stop resuming rather than run an attempt that may be racing a reap
+            // — the dispatch itself stays successful.
+            if (heartbeatTask) {
+              try {
+                await heartbeatTask(itemId);
+              } catch (err) {
+                console.warn(
+                  `[loop-orchestrator] heartbeatTask failed for ${itemId}: ${String(err)} — not resuming`,
+                );
+                return;
+              }
+            }
+            resumeAttempt += 1;
+            if ((await runOneAttempt()) !== "completed") return;
           }
-          resumeAttempt += 1;
-          if ((await runOneAttempt()) !== "completed") return;
-        }
-        return;
-      } finally {
-        // Unconditional clear — unlike dev-task's DTR-1.1 stable key, these
-        // three phases use a per-dispatch nonce with no cross-dispatch
-        // persistence: a reclaim, or simply this dispatch ending, always means
-        // a cold start next time. Runs on every exit path (silent, completed,
-        // resume-cap exhausted, thrown failure); best-effort, since a stray
-        // entry is harmless and sessions.prune() is the backstop anyway.
-        if (clearSessionKey) {
+          return;
+        } finally {
+          // DTR-1.1: clear the session key ONLY once the task has actually left
+          // active dev-task work. A stable (non-nonce) key must otherwise survive
+          // this dispatch's exit so a LATER, separate dispatch of the same task
+          // (next cron tick, a StaleClaimReaper reclaim, an explicit re-run) can
+          // resume this exact Claude session instead of starting cold — that's the
+          // whole point of DTR-1.1. Re-check FRESH state here rather than reusing
+          // whatever the resume loop last observed: this finally runs on every exit
+          // path (silent, completed, resume-cap exhausted, thrown failure), several
+          // of which never call getTaskState at all.
+          let isTerminal = false;
           try {
-            await clearSessionKey(sessionKey);
+            const finalState = await getTaskState(itemId);
+            isTerminal = finalState
+              ? TERMINAL_DEV_TASK_STATUSES.has(finalState.status)
+              : false;
           } catch (err) {
             console.warn(
-              `[loop-orchestrator] clearSessionKey failed for ${sessionKey}: ${String(err)} — swallowing`,
+              `[loop-orchestrator] getTaskState failed while checking final status for ${itemId}: ${String(err)} — not clearing sessionKey`,
             );
+          }
+          if (isTerminal && clearSessionKey) {
+            try {
+              await clearSessionKey(sessionKey);
+            } catch (err) {
+              console.warn(
+                `[loop-orchestrator] clearSessionKey failed for ${sessionKey}: ${String(err)} — swallowing`,
+              );
+            }
           }
         }
       }
+
+      // CRT-1.3 auto-resume loop — the PR phases (review/patch/merge). Same
+      // shape and same MAX_AUTO_RESUMES cap as the dev-task block above, but a
+      // deliberately SEPARATE block rather than a widened one, because the two
+      // mechanisms differ in both halves that matter:
+      //
+      //   - Ownership: a PR item has no `in_progress`-equivalent status to gate
+      //     on — every real PR completion path (review posted, patch pushed,
+      //     merge, an explicit release) already nulls
+      //     `claimedBy` — so `claimedBy` carries both halves of dev-task's
+      //     status-then-owner check at once: "still claimed at all" is the
+      //     always-on floor (dev-task's status check), and "claimed by ME" is
+      //     the owner match (skipped when no agentId is configured). It's also
+      //     read through getPrState/heartbeatPr (`/prs/{id}`), a different
+      //     task-store surface from getTaskState/heartbeatTask (`/tasks/{id}`).
+      //
+      //   - Cleanup: the key is cleared UNCONDITIONALLY on exit — no
+      //     terminal-status re-check, because a per-dispatch nonce key has no
+      //     cross-dispatch value to preserve in the first place (see the
+      //     sessionKey comment above).
+      //
+      // Everything else matches dev-task: heartbeat AFTER the ownership gate and
+      // BEFORE each resume (never refresh a claim that now belongs to a sibling
+      // agent), any failure along the way stops resuming without failing the
+      // dispatch, and a "silent" or thrown attempt ends the loop — the throw
+      // propagating out of dispatchItem to the drain loop's per-item isolation
+      // and the reaper fallback exactly as before.
+      //
+      // `recordId`, NOT `itemId`, is the id both PR deps take: for a PR item
+      // `itemId` is the human-readable "org/repo#123" display id (command
+      // routing + cron-run tagging) while `recordId` is the PullRequest DB
+      // record's CUID that GET/POST /prs/{id} keys on — the same distinction the
+      // recordSkip/resetSkip calls above already observe.
+      if (
+        (phase === "review" || phase === "patch" || phase === "merge") &&
+        sessionKey
+      ) {
+        try {
+          if ((await runOneAttempt()) !== "completed") return;
+          // Without this dep there is no way to prove the claim is still ours,
+          // and resuming on faith could put two sessions on one PR/branch — so
+          // don't resume at all, leaving this dispatch as the single attempt it
+          // was before CRT-1.3. Checked once here rather than per iteration:
+          // it's a closure-captured dep that cannot change mid-loop.
+          if (!getPrState) return;
+          let resumeAttempt = 0;
+          while (resumeAttempt < MAX_AUTO_RESUMES) {
+            let liveState: Awaited<ReturnType<typeof getPrState>>;
+            try {
+              liveState = await getPrState(recordId);
+            } catch (err) {
+              // Resuming is an optimization — a task-store blip here must not
+              // turn an otherwise-successful dispatch into a failure.
+              console.warn(
+                `[loop-orchestrator] getPrState failed for ${recordId}: ${String(err)} — not resuming`,
+              );
+              return;
+            }
+            // The PR record is gone (404 → null): nothing left to resume against.
+            if (!liveState) return;
+            // Ownership gate, in two parts:
+            //
+            //   - The floor (`claimedBy === null`) applies ALWAYS, configured
+            //     agentId or not. A null claim means the PR was released — by a
+            //     clean completion, an explicit release, or the reaper — so
+            //     there is nothing left for this session to resume against. This
+            //     is the PR-side analog of dev-task's unconditional
+            //     `status !== "in_progress"` check: without it, an agent with no
+            //     SHIPWRIGHT_AGENT_ID would resume on any PR record that still
+            //     exists, whoever owns it. That gap is reachable in production,
+            //     not just in theory — `agentId` is read from the env var only,
+            //     while entrypoint.ts also accepts an equivalent `--agent-id`
+            //     CLI flag.
+            //   - The owner match is skipped when no agentId is configured,
+            //     which keeps such an agent on the pre-gate behavior for a claim
+            //     that IS held by someone rather than silently never resuming
+            //     (same fail-open stance as the dev-task gate's own `agentId &&`).
+            if (
+              liveState.claimedBy === null ||
+              (agentId && liveState.claimedBy !== agentId)
+            ) {
+              console.warn(
+                `[loop-orchestrator] ${recordId} is claimed by ${liveState.claimedBy ?? "nobody"}${agentId ? ` (not ${agentId})` : ""} — not resuming`,
+              );
+              return;
+            }
+            if (heartbeatPr) {
+              try {
+                await heartbeatPr(recordId);
+              } catch (err) {
+                console.warn(
+                  `[loop-orchestrator] heartbeatPr failed for ${recordId}: ${String(err)} — not resuming`,
+                );
+                return;
+              }
+            }
+            resumeAttempt += 1;
+            if ((await runOneAttempt()) !== "completed") return;
+          }
+          return;
+        } finally {
+          // Unconditional clear — unlike dev-task's DTR-1.1 stable key, these
+          // three phases use a per-dispatch nonce with no cross-dispatch
+          // persistence: a reclaim, or simply this dispatch ending, always means
+          // a cold start next time. Runs on every exit path (silent, completed,
+          // resume-cap exhausted, thrown failure); best-effort, since a stray
+          // entry is harmless and sessions.prune() is the backstop anyway.
+          if (clearSessionKey) {
+            try {
+              await clearSessionKey(sessionKey);
+            } catch (err) {
+              console.warn(
+                `[loop-orchestrator] clearSessionKey failed for ${sessionKey}: ${String(err)} — swallowing`,
+              );
+            }
+          }
+        }
+      }
+
+      await runOneAttempt();
     }
 
-    await runOneAttempt();
+    await runAttempts();
+    await settleTaskSkip();
   }
 
   /**
@@ -2509,6 +2632,17 @@ async function createProductionLoopOrchestrator(
         .then((t) =>
           t ? { status: t.status, claimedBy: t.claimedBy ?? null } : null,
         ),
+    getTaskProgress: (id) =>
+      taskStoreClient.getTask(id).then((t) =>
+        t
+          ? {
+              status: t.status,
+              claimedBy: t.claimedBy ?? null,
+              pr: (t as { pr?: number | string | null }).pr ?? null,
+              branch: (t as { branch?: string | null }).branch ?? null,
+            }
+          : null,
+      ),
     // The value the task store pins claimedBy to for this agent's own claims.
     // Empty/unset → the resume gate keeps its status-only behavior.
     agentId: (process.env.SHIPWRIGHT_AGENT_ID ?? "").trim() || undefined,

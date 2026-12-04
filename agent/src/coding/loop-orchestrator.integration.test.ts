@@ -39,6 +39,7 @@ import type { CronJobLike } from "./loop-cron-classifier.ts";
 import {
   createLoopOrchestrator,
   DISPATCH_ERROR_SKIP_REASON,
+  NO_PROGRESS_SKIP_REASON,
 } from "./loop-orchestrator.ts";
 import { createPatchStateSnapshotter } from "./patch-outcome-check.ts";
 import type { WorkQueueReporter } from "./work-queue-reporter.ts";
@@ -2314,5 +2315,124 @@ describe("loop-orchestrator + patch outcome check (PHS-3.1)", () => {
       },
     });
     expect(patches).toHaveLength(0);
+  });
+});
+
+describe("loop-orchestrator + dev-task no-progress auto-block", () => {
+  // Mirrors task-store's reason-aware skip streak (computeSkipStreak,
+  // SKIP_BLOCK_THRESHOLD = 3) and StaleClaimReaper.reap() (which records the
+  // same NO_PROGRESS_SKIP_REASON and releases the claim) — duplicated since
+  // agent/ and task-store/ are separate deployables.
+  function makeHarness(opts: { claimHolds: boolean }) {
+    const noop: WorkQueueReporter = { async reportSnapshot() {} };
+    const store = {
+      status: "pending",
+      pr: null as number | null,
+      branch: "feat/x",
+      claimedBy: null as string | null,
+      skipCount: 0,
+      lastSkipReason: null as string | null,
+    };
+    const recordSkip = async (_t: string, _id: string, reason?: string) => {
+      store.skipCount =
+        store.lastSkipReason === reason ? store.skipCount + 1 : 1;
+      store.lastSkipReason = reason ?? null;
+      if (store.skipCount >= 3) store.status = "blocked";
+    };
+    const resetSkip = async () => {
+      store.skipCount = 0;
+      store.lastSkipReason = null;
+    };
+    const reap = async () => {
+      if (store.status !== "in_progress" || store.claimedBy === null) return;
+      store.status = "pending";
+      store.claimedBy = null;
+      await recordSkip("task", "NP-9.1", NO_PROGRESS_SKIP_REASON);
+    };
+    const reporter = {
+      async createRun() {
+        return "run";
+      },
+      async completeRun() {},
+      async skipRun() {},
+      async recordProgress() {},
+      async recordSessionId() {},
+    } as unknown as CronRunReporter;
+
+    const dispatchOnce = async () => {
+      let served = false;
+      const loop = createLoopOrchestrator({
+        getDevTaskCandidates: async () =>
+          store.status === "blocked" || served
+            ? []
+            : [task("NP-9.1", "2026-01-01T00:00:00Z")],
+        getReviewCandidates: async () => [],
+        getPatchCandidates: async () => [],
+        claimTask: async () => {
+          served = true;
+          if (opts.claimHolds) {
+            store.status = "in_progress";
+            store.claimedBy = "agent-1";
+          }
+          return true;
+        },
+        claimPr: async (p) => ({ id: p.id, commitSha: p.commitSha }),
+        recordSkip,
+        resetSkip,
+        getTaskState: async () => null,
+        getTaskProgress: async () => ({
+          status: store.status,
+          pr: store.pr,
+          branch: store.branch,
+          claimedBy: store.claimedBy,
+        }),
+        agentId: "agent-1",
+        runner: async () => ({ result: "done" }),
+        cronRunReporter: reporter,
+        workQueueReporter: noop,
+        loopCronId: "shipwright-loop",
+        clock: FixedClock(new Date("2026-07-20T00:00:00Z")),
+      });
+      await loop([job("shipwright-dev-task", true)]);
+    };
+    return { store, dispatchOnce, reap };
+  }
+
+  test("three consecutive no-progress dev-task dispatches block the task", async () => {
+    // The claim doesn't hold past the dispatch, so no reap will count it —
+    // the dispatch records the no-progress reason itself.
+    const { store, dispatchOnce } = makeHarness({ claimHolds: false });
+    await dispatchOnce();
+    await dispatchOnce();
+    expect(store.status).toBe("pending");
+    expect(store.skipCount).toBe(2);
+    await dispatchOnce();
+    expect(store.status).toBe("blocked");
+    expect(store.lastSkipReason).toBe(NO_PROGRESS_SKIP_REASON);
+  });
+
+  test("a stalled attempt that is dispatched then reaped counts once, not twice", async () => {
+    const { store, dispatchOnce, reap } = makeHarness({ claimHolds: true });
+
+    // Attempt 1: the dispatch ends still in_progress and ours — it records
+    // nothing; the reap that follows is the one count.
+    await dispatchOnce();
+    expect(store.status).toBe("in_progress");
+    expect(store.skipCount).toBe(0);
+    await reap();
+    expect(store.skipCount).toBe(1);
+
+    // Attempt 2: still one count per stalled attempt — not blocked yet.
+    await dispatchOnce();
+    await reap();
+    expect(store.skipCount).toBe(2);
+    expect(store.status).toBe("pending");
+
+    // Attempt 3 crosses the threshold.
+    await dispatchOnce();
+    await reap();
+    expect(store.skipCount).toBe(3);
+    expect(store.status).toBe("blocked");
+    expect(store.lastSkipReason).toBe(NO_PROGRESS_SKIP_REASON);
   });
 });
