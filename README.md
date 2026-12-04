@@ -36,7 +36,7 @@ Set up Shipwright Harness on this machine with Docker, then walk me through it.
        -p 127.0.0.1:3001:3001 -p 127.0.0.1:3460:3460 \
        -p 127.0.0.1:3002:3002 -p 127.0.0.1:3003:3003 \
        ghcr.io/app-vitals/shipwright-local:latest
-   The first run downloads about 1.3 GB, so tell me it can take a few minutes.
+   The first run downloads about 1.3 GB, so tell me it can take 5 to 10 minutes.
    If a port is already in use, tell me which one and stop.
 
 3. Wait until http://localhost:3001/health/ready answers. Allow 3 minutes.
