@@ -60,7 +60,7 @@ export const LOCAL_TRY_PROMPT_LINES = [
   "2. Start Shipwright. If a container named shipwright-local already exists,",
   '   run "docker start shipwright-local" instead.',
   "     docker run -d --name shipwright-local --platform linux/amd64 \\",
-  "       -v shipwright-local-data:/data \\",
+  "       --pull always -v shipwright-local-data:/data \\",
   "       -p 127.0.0.1:3001:3001 -p 127.0.0.1:3460:3460 \\",
   "       -p 127.0.0.1:3002:3002 -p 127.0.0.1:3003:3003 \\",
   "       ghcr.io/app-vitals/shipwright-local:latest",

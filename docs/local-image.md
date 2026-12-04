@@ -19,7 +19,7 @@ Set up Shipwright Harness on this machine with Docker, then walk me through it.
 2. Start Shipwright. If a container named shipwright-local already exists,
    run "docker start shipwright-local" instead.
      docker run -d --name shipwright-local --platform linux/amd64 \
-       -v shipwright-local-data:/data \
+       --pull always -v shipwright-local-data:/data \
        -p 127.0.0.1:3001:3001 -p 127.0.0.1:3460:3460 \
        -p 127.0.0.1:3002:3002 -p 127.0.0.1:3003:3003 \
        ghcr.io/app-vitals/shipwright-local:latest
@@ -53,7 +53,7 @@ The same prompt is in the README and on [shipwrightharness.com](https://shipwrig
 
 ```bash
 docker run -d --name shipwright-local --platform linux/amd64 \
-  -v shipwright-local-data:/data \
+  --pull always -v shipwright-local-data:/data \
   -p 127.0.0.1:3001:3001 -p 127.0.0.1:3460:3460 \
   -p 127.0.0.1:3002:3002 -p 127.0.0.1:3003:3003 \
   ghcr.io/app-vitals/shipwright-local:latest
@@ -89,6 +89,12 @@ docker rm -f shipwright-local && docker volume rm shipwright-local-data
 ## Versions
 
 The image is versioned with the Helm chart: `shipwright-local:1.2.3` runs the service source of the `chart-1.2.3` tag with the agent and chat images that chart pins. `:latest` is the most recently published version. Each version is a single flattened layer, so a new version is a full download.
+
+To move an existing trial to the newest version, remove the container and run the command (or the prompt) again. `--pull always` fetches the new image, and the `shipwright-local-data` volume keeps your agents and settings:
+
+```bash
+docker rm -f shipwright-local
+```
 
 ## Publishing a version
 
