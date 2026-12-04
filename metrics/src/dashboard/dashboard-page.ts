@@ -36,6 +36,27 @@ export interface DashboardPageOptions {
   audience?: ToolbarAudience;
 }
 
+/**
+ * Attributes for a section staged by app.js's section registry: it loads the
+ * first time it nears the viewport, and holds `minHeight` px (its approximate
+ * final height) until then so nothing below it shifts when it fills in.
+ */
+function stagedAttrs(key: string, minHeight: number): string {
+  return `data-section="${key}" data-state="idle" aria-busy="false" style="--section-min-height:${minHeight}px"`;
+}
+
+/**
+ * Placeholder + inline error markup shown inside a staged section. The retry
+ * control is a native button, so it is keyboard reachable and operable.
+ */
+function stagedStatus(label: string): string {
+  return `<div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading ${label}\u2026</div>
+        <div class="section-error" data-section-error role="alert" hidden>
+          <span>Couldn't load ${label}.</span>
+          <button type="button" class="section-retry" data-section-retry>Retry</button>
+        </div>`;
+}
+
 function infoIcon(tip: string): string {
   return `<span class="info-icon" data-tooltip="${tip}" tabindex="0" aria-label="${tip}">i</span>`;
 }
@@ -59,10 +80,11 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
   const tokenSection = readOnly
     ? ""
     : `      <!-- Token Usage -->
-      <section class="section" aria-label="Token usage">
+      <section id="token-section" class="section" aria-label="Token usage" ${stagedAttrs("tokens", 520)}>
         <div class="section-header">
           <h2 class="section-title">Token Usage</h2>
         </div>
+        ${stagedStatus("token usage")}
         <div class="token-kpi-row">
           <div class="kpi-card" data-metric="token-input">
             <div class="kpi-label">Input Tokens</div>
@@ -113,10 +135,11 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
   const coverageSection = readOnly
     ? ""
     : `      <!-- Coverage by repo -->
-      <section class="section" id="coverage-section" aria-label="Coverage by repo">
+      <section class="section" id="coverage-section" aria-label="Coverage by repo" ${stagedAttrs("coverage", 480)}>
         <div class="section-header">
           <h2 class="section-title">Coverage by repo</h2>
         </div>
+        ${stagedStatus("coverage")}
         <div id="coverage-content">
           <div class="coverage-table-wrapper">
             <table class="token-table" id="coverage-repo-table">
@@ -148,10 +171,11 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
   const readinessSection = readOnly
     ? ""
     : `      <!-- Readiness by repo -->
-      <section class="section" id="readiness-section" aria-label="Readiness by repo">
+      <section class="section" id="readiness-section" aria-label="Readiness by repo" ${stagedAttrs("readiness", 480)}>
         <div class="section-header">
           <h2 class="section-title">Readiness by repo</h2>
         </div>
+        ${stagedStatus("readiness")}
         <div id="readiness-content">
           <p class="readiness-headline"><span id="readiness-headline" class="stat-value">--</span> <span id="readiness-count" class="readiness-count"></span></p>
           <div class="chart-container">
@@ -178,11 +202,12 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
   const systemCronsSection = readOnly
     ? ""
     : `      <!-- System crons -->
-      <section class="section" id="system-crons-section" aria-label="System crons">
+      <section class="section" id="system-crons-section" aria-label="System crons" ${stagedAttrs("systemCrons", 360)}>
         <div class="section-header">
           <h2 class="section-title">System crons</h2>
           <span class="section-badge" id="system-crons-meta"></span>
         </div>
+        ${stagedStatus("system crons")}
         <div id="system-crons-content">
           <table class="token-table" id="system-crons-table">
             <thead>
@@ -205,10 +230,11 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
   // public variant. The authenticated dashboard omits it entirely.
   const costEfficiencySection = readOnly
     ? `      <!-- Cost Efficiency -->
-      <section class="section" id="cost-efficiency-section" aria-label="Cost efficiency">
+      <section class="section" id="cost-efficiency-section" aria-label="Cost efficiency" ${stagedAttrs("costEfficiency", 400)}>
         <div class="section-header">
           <h2 class="section-title">Cost Efficiency</h2>
         </div>
+        ${stagedStatus("cost efficiency")}
         <div id="ce-content">
           <div class="model-mix-bar" id="ce-model-bar" aria-label="Model mix by cost share">
             <div class="model-bar-segment model-bar-haiku" id="ce-bar-haiku" style="flex-basis:0%"></div>
@@ -306,10 +332,11 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
       </section>
 
       <!-- Merged PRs by repo -->
-      <section class="section" aria-label="Merged PRs by repo">
+      <section id="merged-prs-section" class="section" aria-label="Merged PRs by repo" ${stagedAttrs("mergedPrs", 420)}>
         <div class="section-header">
           <h2 class="section-title">Merged PRs by repo</h2>
         </div>
+        ${stagedStatus("merged PRs")}
         <div id="merged-prs-content">
           <div class="merged-prs-repo-picker" id="merged-prs-repo-picker" style="display:none">
             <label for="merged-prs-repo-select">Repo</label>
@@ -334,7 +361,7 @@ ${readinessSection}
 ${systemCronsSection}
 
       <!-- Pipeline Quality -->
-      <section class="section" aria-label="Pipeline quality">
+      <section class="section" id="pipeline-quality-section" aria-label="Pipeline quality">
         <div class="section-header">
           <h2 class="section-title">Pipeline Quality</h2>
         </div>
@@ -426,10 +453,11 @@ ${tokenSection}
 ${costEfficiencySection}
 
       <!-- Feature Breakdown -->
-      <section class="section features-section" aria-label="Feature breakdown">
+      <section id="features-section" class="section features-section" aria-label="Feature breakdown" ${stagedAttrs("features", 360)}>
         <div class="section-header">
           <h2 class="section-title">Feature Breakdown</h2>
         </div>
+        ${stagedStatus("feature breakdown")}
         <div class="features-table-wrapper">
           <table class="features-table">
             <thead>

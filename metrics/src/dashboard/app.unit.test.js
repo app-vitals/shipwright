@@ -13,6 +13,7 @@ import { beforeAll, describe, expect, test } from "bun:test";
 let fetchConcurrent;
 let createLoadSupervisor;
 let createRefreshScheduler;
+let createSectionLoader;
 let computeFleetWeightedAvgCommits;
 let buildCoverageTrend;
 let fmtCoverageDelta;
@@ -32,6 +33,7 @@ beforeAll(async () => {
     fetchConcurrent,
     createLoadSupervisor,
     createRefreshScheduler,
+    createSectionLoader,
     computeFleetWeightedAvgCommits,
     buildCoverageTrend,
     fmtCoverageDelta,
@@ -50,7 +52,11 @@ beforeAll(async () => {
 describe("fetchConcurrent", () => {
   test("issues every request before any of them settles", async () => {
     const callOrder = [];
-    const gates = { "/one": deferred(), "/two": deferred(), "/three": deferred() };
+    const gates = {
+      "/one": deferred(),
+      "/two": deferred(),
+      "/three": deferred(),
+    };
     const fakeFetch = (url) => {
       callOrder.push(url);
       return gates[url].promise.then(() => ({
@@ -691,10 +697,12 @@ describe("readiness formatters (RDY-5.1)", () => {
 
 function deferred() {
   let resolve;
-  const promise = new Promise((r) => {
-    resolve = r;
+  let reject;
+  const promise = new Promise((res, rej) => {
+    resolve = res;
+    reject = rej;
   });
-  return { promise, resolve };
+  return { promise, resolve, reject };
 }
 
 describe("createLoadSupervisor", () => {
@@ -910,5 +918,131 @@ describe("createRefreshScheduler", () => {
     h.visibility = "visible";
     h.scheduler.onVisibilityChange();
     expect(h.loadArgs).toEqual([["today"], ["7d"], ["30d"]]);
+  });
+});
+
+describe("createSectionLoader", () => {
+  function setup(overrides = {}) {
+    const fetches = [];
+    const rendered = [];
+    const errors = [];
+    const states = [];
+    const loader = createSectionLoader({
+      fetchSection: (key, signal, range) => {
+        const d = deferred();
+        fetches.push({ key, range, signal, d });
+        return d.promise;
+      },
+      render: (key, data) => rendered.push([key, data]),
+      onError: (key, err) => errors.push([key, err.message]),
+      onState: (key, state) => states.push([key, state]),
+      ...overrides,
+    });
+    return { loader, fetches, rendered, errors, states };
+  }
+
+  test("ensureLoaded fetches a section once, however often it is asked", async () => {
+    const { loader, fetches, rendered } = setup();
+    const first = loader.ensureLoaded("features", "7d");
+    loader.ensureLoaded("features", "7d");
+    expect(fetches).toHaveLength(1);
+    fetches[0].d.resolve({ rows: 1 });
+    await first;
+    loader.ensureLoaded("features", "7d");
+    expect(fetches).toHaveLength(1);
+    expect(rendered).toEqual([["features", { rows: 1 }]]);
+    expect(loader.isRequested("features")).toBe(true);
+    expect(loader.isRequested("tokens")).toBe(false);
+  });
+
+  test("reloadLoaded refetches only sections that were requested", async () => {
+    const { loader, fetches } = setup();
+    const p = loader.ensureLoaded("features", "7d");
+    fetches[0].d.resolve({});
+    await p;
+    loader.ensureLoaded("tokens", "7d");
+    fetches[1].d.resolve({});
+    fetches.length = 0;
+    loader.reloadLoaded("30d");
+    expect(fetches.map((f) => [f.key, f.range])).toEqual([
+      ["features", "30d"],
+      ["tokens", "30d"],
+    ]);
+  });
+
+  test("reloadLoaded with nothing requested issues no requests", () => {
+    const { loader, fetches } = setup();
+    loader.reloadLoaded("30d");
+    expect(fetches).toHaveLength(0);
+  });
+
+  test("a failing section reports only its own error; others still render", async () => {
+    const { loader, fetches, rendered, errors } = setup();
+    const a = loader.ensureLoaded("features", "7d");
+    const b = loader.ensureLoaded("tokens", "7d");
+    fetches[0].d.reject(new Error("boom"));
+    fetches[1].d.resolve({ ok: true });
+    expect((await a).status).toBe("error");
+    expect((await b).status).toBe("rendered");
+    expect(errors).toEqual([["features", "boom"]]);
+    expect(rendered).toEqual([["tokens", { ok: true }]]);
+  });
+
+  test("a throwing render is isolated to its section as an error", async () => {
+    const errors = [];
+    const { loader, fetches } = setup({
+      render: (key) => {
+        if (key === "features") throw new Error("bad render");
+      },
+      onError: (key, err) => errors.push([key, err.message]),
+    });
+    const a = loader.ensureLoaded("features", "7d");
+    const b = loader.ensureLoaded("tokens", "7d");
+    fetches[0].d.resolve({});
+    fetches[1].d.resolve({});
+    expect((await a).status).toBe("error");
+    expect((await b).status).toBe("rendered");
+    expect(errors).toEqual([["features", "bad render"]]);
+  });
+
+  test("retry refetches a failed section", async () => {
+    const { loader, fetches, rendered } = setup();
+    const a = loader.ensureLoaded("features", "7d");
+    fetches[0].d.reject(new Error("boom"));
+    await a;
+    const r = loader.retry("features", "7d");
+    expect(fetches).toHaveLength(2);
+    fetches[1].d.resolve({ rows: 2 });
+    expect((await r).status).toBe("rendered");
+    expect(rendered).toEqual([["features", { rows: 2 }]]);
+  });
+
+  test("a deferred response for an old range is discarded and its signal aborted", async () => {
+    const { loader, fetches, rendered } = setup();
+    const old = loader.ensureLoaded("features", "7d");
+    const stale = fetches[0];
+    const fresh = loader.reloadLoaded("30d");
+    expect(stale.signal.aborted).toBe(true);
+    fetches[1].d.resolve({ range: "30d" });
+    await fresh;
+    stale.d.resolve({ range: "7d" });
+    expect((await old).status).toBe("superseded");
+    expect(rendered).toEqual([["features", { range: "30d" }]]);
+  });
+
+  test("reports loading and settled states per section", async () => {
+    const { loader, fetches, states } = setup();
+    const a = loader.ensureLoaded("features", "7d");
+    fetches[0].d.resolve({});
+    await a;
+    const b = loader.ensureLoaded("tokens", "7d");
+    fetches[1].d.reject(new Error("x"));
+    await b;
+    expect(states).toEqual([
+      ["features", "loading"],
+      ["features", "loaded"],
+      ["tokens", "loading"],
+      ["tokens", "error"],
+    ]);
   });
 });

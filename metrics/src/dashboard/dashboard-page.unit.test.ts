@@ -781,3 +781,41 @@ describe("renderDashboardPage — light and dark theme", () => {
     expect(html).toContain('<meta name="color-scheme" content="light dark" />');
   });
 });
+
+describe("renderDashboardPage — staged section markers", () => {
+  const stagedKeys = (html: string) =>
+    [...html.matchAll(/data-section="(\w+)"/g)].map((m) => m[1]);
+
+  test("authenticated page stages every below-the-fold section with a placeholder and retry button", () => {
+    const html = renderDashboardPage({ userName: "Alice" });
+    expect(stagedKeys(html).sort()).toEqual(
+      [
+        "coverage",
+        "features",
+        "mergedPrs",
+        "readiness",
+        "systemCrons",
+        "tokens",
+      ].sort(),
+    );
+    const retries = html.match(/<button type="button" class="section-retry"/g);
+    expect(retries?.length).toBe(6);
+    expect(html).toContain("--section-min-height:");
+  });
+
+  test("public page stages the same sections it renders (cost efficiency, no admin-only ones)", () => {
+    const html = renderDashboardPage({ userName: "Public", readOnly: true });
+    expect(stagedKeys(html).sort()).toEqual(
+      ["costEfficiency", "features", "mergedPrs"].sort(),
+    );
+  });
+
+  test("summary KPIs, trends and summary-derived panels are not staged", () => {
+    const html = renderDashboardPage({ userName: "Alice" });
+    expect(html).not.toMatch(/aria-label="Trends"[^>]*data-section/);
+    expect(html).not.toMatch(
+      /aria-label="Key performance indicators"[^>]*data-section/,
+    );
+    expect(html).toContain('id="pipeline-quality-section"');
+  });
+});
