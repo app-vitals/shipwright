@@ -270,14 +270,19 @@ describe("SessionFollowService — accountId arguments", () => {
     });
   });
 
-  it("unfollow() scopes both deletes by accountId only when given", async () => {
+  it("unfollow() scopes both deletes to the account plus legacy rows only when given", async () => {
     const { calls, service } = recordingPrisma();
     await service.unfollow("a@x.com", "s", "acc1");
     await service.unfollow("a@x.com", "s");
     const wheres = calls.map((c) => (c.args as { where: unknown }).where);
+    const accountWhere = {
+      userEmail: "a@x.com",
+      sessionSlug: "s",
+      OR: [{ accountId: "acc1" }, { accountId: null }],
+    };
     expect(wheres).toEqual([
-      { userEmail: "a@x.com", sessionSlug: "s", accountId: "acc1" },
-      { userEmail: "a@x.com", sessionSlug: "s", accountId: "acc1" },
+      accountWhere,
+      accountWhere,
       { userEmail: "a@x.com", sessionSlug: "s" },
       { userEmail: "a@x.com", sessionSlug: "s" },
     ]);

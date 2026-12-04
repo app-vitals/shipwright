@@ -205,6 +205,42 @@ describeOrSkip("SessionFollowService (integration)", () => {
     expect(await prisma.sessionAlertState.count()).toBe(0);
   });
 
+  it("unfollow() with accountId also removes a legacy (account-less) follow and alert state", async () => {
+    await service.follow("dave@example.com", "sess-1");
+    await prisma.sessionAlertState.create({
+      data: { userEmail: "dave@example.com", sessionSlug: "sess-1" },
+    });
+    await service.follow("dave@example.com", "sess-1", "acc-b");
+    await prisma.sessionAlertState.create({
+      data: {
+        userEmail: "dave@example.com",
+        sessionSlug: "sess-1",
+        accountId: "acc-b",
+      },
+    });
+    expect(
+      isFollowingSession(
+        await service.listByUser("dave@example.com"),
+        "sess-1",
+        "acc-a",
+      ),
+    ).toBe(true);
+
+    await service.unfollow("dave@example.com", "sess-1", "acc-a");
+
+    expect(
+      isFollowingSession(
+        await service.listByUser("dave@example.com"),
+        "sess-1",
+        "acc-a",
+      ),
+    ).toBe(false);
+    const follows = await prisma.sessionFollow.findMany();
+    expect(follows.map((r) => r.accountId)).toEqual(["acc-b"]);
+    const alerts = await prisma.sessionAlertState.findMany();
+    expect(alerts.map((r) => r.accountId)).toEqual(["acc-b"]);
+  });
+
   it("two accounts sharing a slug keep independent follow and alert state", async () => {
     await service.follow("dave@example.com", "shared", "acc-a");
     await service.follow("erin@example.com", "shared", "acc-b");

@@ -779,14 +779,23 @@ export class SessionAlertSweeper {
     userEmail: string,
     session: SessionForAlert,
   ): Promise<number> {
-    const { count } = await this.deps.prisma.sessionAlertState.deleteMany({
-      where: {
-        userEmail,
-        sessionSlug: session.slug,
-        ...(session.accountId ? { accountId: session.accountId } : {}),
-      },
-    });
-    return count;
+    // An account session prunes the account's row and any legacy row (no
+    // account) for the slug — the same pair the completion cleanup deletes.
+    const accountKeys: Array<string | null | undefined> = session.accountId
+      ? [session.accountId, null]
+      : [undefined];
+    const counts = await Promise.all(
+      accountKeys.map((accountId) =>
+        this.deps.prisma.sessionAlertState.deleteMany({
+          where: {
+            userEmail,
+            sessionSlug: session.slug,
+            ...(accountId === undefined ? {} : { accountId }),
+          },
+        }),
+      ),
+    );
+    return counts.reduce((sum, { count }) => sum + count, 0);
   }
 
   /**
@@ -803,8 +812,8 @@ export class SessionAlertSweeper {
   ): Promise<boolean> {
     if (await this.canSee(userEmail, session, cache)) return true;
     // Alert-state rows are keyed by account + slug, so this prunes only the
-    // row belonging to this session; a same-slug session in another account
-    // keeps its own dedup stamp.
+    // rows belonging to this session (its account's row plus any legacy row);
+    // a same-slug session in another account keeps its own dedup stamp.
     result.pruned += await this.pruneAlertState(userEmail, session);
     return false;
   }

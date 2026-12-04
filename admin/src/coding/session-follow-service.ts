@@ -29,6 +29,16 @@ export type { UserPrefsPatch };
 // The narrow slice of PrismaClient this service touches. Injected so unit
 // tests (and any future callers) can use a plain object double instead of a
 // real client.
+/**
+ * Rows unfollow() deletes: the user's rows for a slug, narrowed (when an
+ * account is given) to that account's row plus any legacy row with no account.
+ */
+export interface UnfollowWhere {
+  userEmail: string;
+  sessionSlug: string;
+  OR?: Array<{ accountId: string | null }>;
+}
+
 export interface SessionFollowPrismaLike {
   sessionFollow: {
     upsert(args: {
@@ -46,17 +56,13 @@ export interface SessionFollowPrismaLike {
       create: { userEmail: string; sessionSlug: string; accountId?: string };
       update: { muted: boolean };
     }): Promise<SessionFollowRow>;
-    deleteMany(args: {
-      where: { userEmail: string; sessionSlug: string; accountId?: string };
-    }): Promise<{ count: number }>;
+    deleteMany(args: { where: UnfollowWhere }): Promise<{ count: number }>;
     findMany(args: {
       where: { userEmail: string; accountId?: string };
     }): Promise<SessionFollowRow[]>;
   };
   sessionAlertState: {
-    deleteMany(args: {
-      where: { userEmail: string; sessionSlug: string; accountId?: string };
-    }): Promise<{ count: number }>;
+    deleteMany(args: { where: UnfollowWhere }): Promise<{ count: number }>;
   };
 }
 
@@ -193,16 +199,23 @@ export class SessionFollowService {
    * row for this slug (if any) — a stale cooldown timestamp for a session
    * the user no longer follows shouldn't linger and affect a future re-follow;
    * deleteMany against the same [userEmail, sessionSlug] unique key is
-   * idempotent here too. When `accountId` is given, only that account's rows
-   * are deleted.
+   * idempotent here too. When `accountId` is given, that account's rows and
+   * any legacy row with no account are deleted — the legacy row still counts
+   * as following the account's session (isFollowingSession and the sweeper
+   * both match it), so leaving it would make the unfollow a no-op. Other
+   * accounts' rows for the same slug are untouched.
    */
   async unfollow(
     userEmail: string,
     sessionSlug: string,
     accountId?: string,
   ): Promise<void> {
-    const where = accountId
-      ? { userEmail, sessionSlug, accountId }
+    const where: UnfollowWhere = accountId
+      ? {
+          userEmail,
+          sessionSlug,
+          OR: [{ accountId }, { accountId: null }],
+        }
       : { userEmail, sessionSlug };
     await Promise.all([
       this.prisma.sessionFollow.deleteMany({ where }),

@@ -1641,6 +1641,47 @@ describe("SessionAlertSweeper — account-scoped follows and the member repo rul
     expect(store.alertStates.map((s) => s.accountId)).toEqual(["acct-b"]);
   });
 
+  it("prunes a legacy (account-less) alert-state row along with the account's row", async () => {
+    const { prisma, store } = fakePrisma({
+      follows: [
+        {
+          userEmail: "a-member@example.com",
+          accountId: "acct-a",
+          sessionSlug: "a-other-repo",
+        },
+      ],
+      alertStates: [
+        {
+          userEmail: "a-member@example.com",
+          accountId: "acct-a",
+          sessionSlug: "a-other-repo",
+          lastAlertedAt: new Date("2026-03-02T00:00:00Z"),
+        },
+        {
+          userEmail: "a-member@example.com",
+          accountId: null,
+          sessionSlug: "a-other-repo",
+          lastAlertedAt: new Date("2026-03-02T00:00:00Z"),
+        },
+        {
+          userEmail: "a-member@example.com",
+          accountId: "acct-b",
+          sessionSlug: "a-other-repo",
+          lastAlertedAt: new Date("2026-03-02T00:00:00Z"),
+        },
+      ],
+      prefs: [{ userEmail: "a-member@example.com", autoFollowSessions: false }],
+    });
+    const { pushService, sent } = fakePushService();
+    const result = await sweeperFor(prisma, pushService, {
+      waiting: [A_OTHER_REPO],
+    }).tick();
+
+    expect(sent).toHaveLength(0);
+    expect(result.pruned).toBe(2);
+    expect(store.alertStates.map((s) => s.accountId)).toEqual(["acct-b"]);
+  });
+
   it("auto-follows a member only into visible sessions of their own account, keyed by account", async () => {
     const { prisma, store } = fakePrisma({
       prefs: [{ userEmail: "a-member@example.com", autoFollowSessions: true }],
