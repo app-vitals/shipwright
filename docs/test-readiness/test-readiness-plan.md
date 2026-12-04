@@ -151,9 +151,6 @@ task is emitted. Naming convention + runner-exclusion config
 CI pipeline shape (`.github/`, `Taskfile.yml`, `scripts/check-coverage.ts`) matches
 `test-system.md`'s documented target. Postgres service containers, `Clock` injection, and
 recorded-fixture doubles are all in place.
-`recorded_fixture_automation` is undeclared in root `CLAUDE.md` (defaults to `planned`), but
-the recorded-fixture-refresh loop remains explicitly deferred per `test-system.md`'s Repo
-configuration section — no task emitted for it.
 
 ### Milestone 2 — Critical-path coverage
 **DOD:** 100% of `critical` tier inventory items have passing tests at the prescribed layer.
@@ -233,8 +230,6 @@ Flat, ordered, agent-executable. Format: `T-NNN | M# | files | layer | bucket | 
   application-logic sequencing gap, not a test-coverage gap. No task minted (this pipeline
   doesn't mint tasks for application logic, only test coverage) — listed so a human
   continues tracking the wiring-completion timeline.
-- **Recorded-fixture maintenance loop remains deferred** (`repo-config/SKILL.md` §5) —
-  correctly not scheduled; sequence after fixture-authoring work matures.
 
 ---
 

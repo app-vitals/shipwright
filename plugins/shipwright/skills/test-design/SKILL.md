@@ -46,7 +46,7 @@ For every external dependency named in the inventory, prescribe a **local substi
 | Redis | testcontainers / in-memory shim |
 | S3 / blob storage | localstack / minio |
 | Internal HTTP service | Recorded fixture doubles (msw / nock / hand-authored JSON) by default — they're faster and require no service infra. If the service ships a Go/TS client interface, prefer mocking that interface over mocking the wire protocol. Inline service or docker-compose only when recorded fixture doubles are impractical (e.g., bidirectional streaming). |
-| Third-party HTTP API | Recorded fixture doubles (msw / nock / hand-authored JSON) — never live. Requires a recorded-fixture maintenance loop (see `repo-config/SKILL.md` — deferred, not yet implemented) — without periodic re-recording, recorded fixtures go stale silently. |
+| Third-party HTTP API | Recorded fixture doubles (msw / nock / hand-authored JSON) — never live. |
 | SMTP / email | mailhog / capture-only |
 | Webhook receiver | local HTTP listener (e.g., smee / ngrok-recorded) |
 
@@ -150,7 +150,7 @@ List the test-support code the implementation will need:
 Reference `${CLAUDE_PLUGIN_ROOT}/skills/repo-config/SKILL.md` and include a **Repo configuration** section in the artifact covering:
 
 - **Branch protection** rule definition for `main` — required status checks (the single `CI` check, per `repo-config/SKILL.md`), required reviews, admin enforcement decision
-- **Required secrets** — `TEST_CANARY_API_KEY`, per-external service auth tokens (for recorded-fixture recording), staging/prod deploy credentials
+- **Required secrets** — `TEST_CANARY_API_KEY`, per-external service auth tokens, staging/prod deploy credentials
 - **Required GitHub Environments** — `staging`, `production` with reviewer gates
 - **PR template recommendation** — `.github/pull_request_template.md` with a Closing Checklist that requires the verification-command output
 
