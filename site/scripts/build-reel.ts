@@ -8,6 +8,9 @@
  * The deck is rendered by the `sizzle` plugin's build_deck.py, then:
  *   - its default palette is replaced with Shipwright Harness brand tokens so
  *     the reel matches the site and passes brand-lint;
+ *   - the Shipwright Harness logo lockup is added to the top bar of every
+ *     slide and to the start screen, so a reel is recognisably ours wherever
+ *     it is opened;
  *   - the narration audio it embeds as base64 is written out as files under
  *     site/public/reels/<name>/ and referenced by relative URL. Megabytes of
  *     base64 text trip text scanners by chance and bloat diffs; binary audio
@@ -65,6 +68,57 @@ export function applyBrand(html: string, t: typeof tokens = tokens): string {
     throw new Error("applyBrand: no :root block found in the built reel");
   }
   return html.replace(ROOT_BLOCK_RE, brandRootBlock(t));
+}
+
+const LOGO_SRC = "/shipwright-icon.svg";
+const BAR_OPEN = '<header class="deck-bar">';
+const START_OPEN_RE = /<div class="start" id="start">/;
+
+const LOGO_CSS = `
+/* Shipwright Harness lockup (added by site/scripts/build-reel.ts) */
+.sw-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-body); font-weight: 700; letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.sw-lockup img { border-radius: 6px; display: block; }
+.sw-lockup span { color: var(--green); }
+.deck-bar .sw-bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.deck-bar .sw-bar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 14px; border-left: 1px solid var(--border); }
+.deck-bar .sw-lockup { font-size: 14px; }
+.start .sw-lockup { font-size: 20px; gap: 10px; margin-bottom: 6px; }
+@media (max-width: 520px) { .deck-bar .sw-lockup b { display: none; } }
+`;
+
+/** The logo lockup: the icon plus the "Shipwright Harness" wordmark. */
+export function logoLockup(size: number): string {
+  return `<a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="${LOGO_SRC}" alt="" width="${size}" height="${size}" /><b>Shipwright <span>Harness</span></b></a>`;
+}
+
+/**
+ * Adds the logo lockup to the reel's top bar (shown on every slide) and above
+ * the title on its start screen. Throws when the deck template no longer has
+ * the markup this expects, so a template change cannot ship an unbranded reel.
+ */
+export function applyLogo(html: string): string {
+  const barAt = html.indexOf(BAR_OPEN);
+  const titleMatch =
+    barAt < 0
+      ? null
+      : /^(\s*)(<strong>[\s\S]*?<\/strong>)/.exec(
+          html.slice(barAt + BAR_OPEN.length),
+        );
+  if (barAt < 0 || !titleMatch) {
+    throw new Error("applyLogo: no deck-bar title found in the built reel");
+  }
+  if (!START_OPEN_RE.test(html)) {
+    throw new Error("applyLogo: no start screen found in the built reel");
+  }
+  if (!html.includes("</style>")) {
+    throw new Error("applyLogo: no <style> block found in the built reel");
+  }
+  const [whole, indent, title] = titleMatch;
+  const barStart = barAt + BAR_OPEN.length;
+  const withBar = `${html.slice(0, barStart)}${indent}<span class="sw-bar-left">${logoLockup(22)}${title}</span>${html.slice(barStart + whole.length)}`;
+  return withBar
+    .replace(START_OPEN_RE, (open) => `${open}\n  ${logoLockup(34)}`)
+    .replace("</style>", `${LOGO_CSS}</style>`);
 }
 
 const AUDIO_SRC_RE =
@@ -132,7 +186,7 @@ if (import.meta.main) {
   );
   if (proc.exitCode !== 0) process.exit(proc.exitCode ?? 1);
 
-  const branded = applyBrand(await Bun.file(built).text());
+  const branded = applyLogo(applyBrand(await Bun.file(built).text()));
   const { html, files } = extractAudio(branded, name);
   rmSync(built);
   rmSync(join(outDir, name), { recursive: true, force: true });

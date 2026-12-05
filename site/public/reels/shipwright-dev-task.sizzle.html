@@ -244,6 +244,16 @@ tr:last-child td { border-bottom: none; }
   .slide-detail[hidden] { display: block !important; }
   .narration { display: block; font-size: 12px; color: var(--text-muted); border-left: 2px solid var(--border); padding-left: 10px; margin-top: 10px; }
 }
+
+/* Shipwright Harness lockup (added by site/scripts/build-reel.ts) */
+.sw-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-body); font-weight: 700; letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.sw-lockup img { border-radius: 6px; display: block; }
+.sw-lockup span { color: var(--green); }
+.deck-bar .sw-bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.deck-bar .sw-bar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 14px; border-left: 1px solid var(--border); }
+.deck-bar .sw-lockup { font-size: 14px; }
+.start .sw-lockup { font-size: 20px; gap: 10px; margin-bottom: 6px; }
+@media (max-width: 520px) { .deck-bar .sw-lockup b { display: none; } }
 </style>
 <style></style>
 <noscript><style>
@@ -257,7 +267,7 @@ tr:last-child td { border-bottom: none; }
 <body>
 <div class="deck">
   <header class="deck-bar">
-    <strong>The dev-task phase</strong>
+    <span class="sw-bar-left"><a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="22" height="22" /><b>Shipwright <span>Harness</span></b></a><strong>The dev-task phase</strong></span>
     <span id="counter" aria-live="polite"></span>
   </header>
 
@@ -343,7 +353,7 @@ tr:last-child td { border-bottom: none; }
 </table>
 <div class="callout blue"><div class="callout-title">When the agent reports blocked</div>The model is upgraded one step and the task is tried again: haiku, then sonnet, then opus.</div>
 </div>
-<p class="narration" data-part="detail" data-seconds="24.67">Here is what the implementation agent is given. It gets the task&#x27;s title, description and acceptance criteria, your repository&#x27;s own instructions file, and the test and lint commands that were detected for the project. It reports back one of four results. If it says it is blocked, the phase tries again with a stronger model, one step at a time. Only when the strongest model is still stuck does the task get marked blocked for a person.</p>
+<p class="narration" data-part="detail" data-seconds="24.68">Here is what the implementation agent is given. It gets the task&#x27;s title, description and acceptance criteria, your repository&#x27;s own instructions file, and the test and lint commands that were detected for the project. It reports back one of four results. If it says it is blocked, the phase tries again with a stronger model, one step at a time. Only when the strongest model is still stuck does the task get marked blocked for a person.</p>
 <audio data-part="detail" preload="none" src="shipwright-dev-task/05.m4a"></audio>
 <p class="narration" data-part="main" data-seconds="17.11">The run starts by claiming the task and making a private copy of the repository on the task&#x27;s branch, so nothing else is disturbed. Then it hands a brief to a separate implementation agent. That agent writes a failing test first, then the smallest code that makes it pass, then tidies up and commits.</p>
 <audio data-part="main" preload="none" src="shipwright-dev-task/06.m4a"></audio>
@@ -444,7 +454,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout green"><div class="callout-title">Takeaway</div>Dev-task is safe to run first: its only output is a pull request you can read.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="17.13">If you are turning a new agent on, start here. Switch on the loop and dev-task, and leave the rest off. The agent will open pull requests and your team reviews them as usual. The worst outcome is a pull request you close. Add review and patch once you trust what it builds, and merge last.</p>
+<p class="narration" data-part="main" data-seconds="17.12">If you are turning a new agent on, start here. Switch on the loop and dev-task, and leave the rest off. The agent will open pull requests and your team reviews them as usual. The worst outcome is a pull request you close. Add review and patch once you trust what it builds, and merge last.</p>
 <audio data-part="main" preload="none" src="shipwright-dev-task/13.m4a"></audio>
 </section>
   </main>
@@ -467,6 +477,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 
 <div class="start" id="start">
+  <a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="34" height="34" /><b>Shipwright <span>Harness</span></b></a>
   <div class="meta">9 slides &middot; about 3 minutes</div>
   <h1>The dev-task phase</h1>
   <p class="subtitle">How a Shipwright agent turns one ready task into a pull request, and how to shape it.</p>
