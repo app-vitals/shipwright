@@ -305,7 +305,47 @@ The hour of the day, in your time zone, after which a session that is still wait
 
 <h3 id="pr-review-state">Review state</h3>
 
-Where a pull request stands in review: waiting for a review, reviewed with findings, or approved.
+Where a pull request stands in review: pending (waiting for a review), in progress (a review is being written), posted (reviewed, findings posted), or approved.
+
+<h3 id="prs-tab-open">Open</h3>
+
+Pull requests that are still open on GitHub: not yet merged or closed.
+
+<h3 id="prs-tab-merged">Merged</h3>
+
+Pull requests that have been merged into their base branch.
+
+<h3 id="prs-tab-blocked">Blocked</h3>
+
+Open pull requests the agents are holding back, for example while waiting on a person or another change. The reason is shown on the pull request.
+
+<h3 id="pr-state">State</h3>
+
+Where the pull request is on GitHub: open while it is still under review or checks, merged once it has landed, closed if it was dropped.
+
+<h3 id="pr-claim-heartbeat">Claimed By</h3>
+
+The agent currently working on this pull request. The dot shows how recently it reported progress: fresh, aging after about half the claim time limit, or stale once the limit passes and the claim can be taken over.
+
+<h3 id="pr-staged">Staged</h3>
+
+Whether the agent's review is staged: written and saved but not yet posted to GitHub, waiting for a person to post it.
+
+<h3 id="pr-skip-count">Skip Count</h3>
+
+How many times an agent looked at this pull request and passed on it. A rising count suggests it is stuck or cannot be worked as it stands.
+
+<h3 id="pr-claimed-by">Claimed By</h3>
+
+The agent holding the pull request right now. Other agents leave it alone until the claim is released or goes stale.
+
+<h3 id="pr-agent-id">Agent ID</h3>
+
+The agent that opened or last handled the pull request. Unlike Claimed By, it stays set after the claim is released.
+
+<h3 id="pr-last-heartbeat">Last Heartbeat</h3>
+
+When the agent holding the claim last reported progress. A claim with an old heartbeat may be stalled and can be taken over.
 
 ## Verification
 
@@ -313,6 +353,62 @@ Where a pull request stands in review: waiting for a review, reviewed with findi
 
 The lint, typecheck, test, and coverage results an agent records for a task before opening its pull
 request.
+
+<h3 id="verification-status-passed">Passed</h3>
+
+The check ran and succeeded.
+
+<h3 id="verification-status-failed">Failed</h3>
+
+The check ran and found a problem, such as a failing test or a lint error.
+
+<h3 id="verification-status-skipped">Skipped</h3>
+
+The check did not run, usually because something it needs was missing. The reason is recorded with it.
+
+<h3 id="verification-status-timed-out">Timed out</h3>
+
+The check started but did not finish within its time limit, so there is no pass or fail result.
+
+<h3 id="verification-environmental-issues">Environmental issues</h3>
+
+Why checks were skipped or timed out because of the environment rather than the code. A check that ran and found a real problem is never counted here.
+
+<h3 id="verification-reason-missing-tool">Missing tool</h3>
+
+A program the check needs was not installed in the agent's environment.
+
+<h3 id="verification-reason-missing-secret">Missing secret</h3>
+
+A credential or token the check needs was not available.
+
+<h3 id="verification-reason-missing-dependency">Missing dependency</h3>
+
+A package or service the check relies on was not installed or reachable.
+
+<h3 id="verification-reason-not-configured">Not configured</h3>
+
+The repository has no setup for this kind of check, so there was nothing to run.
+
+<h3 id="verification-reason-check-timeout">Check timed out</h3>
+
+The check itself ran past its time limit.
+
+<h3 id="verification-reason-install-timeout">Install timed out</h3>
+
+Installing what the check needs ran past its time limit, so the check never started.
+
+<h3 id="verification-reason-resource-limit">Resource limit hit</h3>
+
+The check ran out of memory, disk, or another resource in the agent's environment.
+
+<h3 id="verification-reason-learned-skip">Learned skip</h3>
+
+The agent skipped the check on purpose because the same check kept hitting environment problems on earlier runs.
+
+<h3 id="verification-by-repo">By repo</h3>
+
+The same status counts split by repository, shown when recent activity spans more than one.
 
 ## System crons settings
 

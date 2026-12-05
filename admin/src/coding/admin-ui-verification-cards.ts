@@ -6,6 +6,7 @@
  */
 
 import { escapeHtml } from "@app-vitals/agent-admin/admin-ui-styles";
+import { renderHelpTip } from "./help-catalogue.ts";
 
 // Inline type mirroring VerificationCheck fields (LVB-5.1,
 // task-store/src/openapi-schemas.ts's VerificationCheckSchema) without
@@ -137,24 +138,53 @@ function verificationReasonCategoryLabel(reasonCategory: string): string {
   return VERIFICATION_REASON_CATEGORY_LABEL[reasonCategory] ?? reasonCategory;
 }
 
+const VERIFICATION_STATUS_TIP_ID: Record<string, string> = {
+  ran_passed: "verification-status-passed",
+  ran_failed: "verification-status-failed",
+  skipped: "verification-status-skipped",
+  timed_out: "verification-status-timed-out",
+};
+
+/**
+ * Help tooltip for a status or reasonCategory, rendered only the first time
+ * `id` is seen in `seen` so each tooltip appears once per page. Unrecognized
+ * values have no catalogue entry and render nothing.
+ */
+function onceHelpTip(
+  seen: Set<string>,
+  id: string | undefined,
+  label: string,
+): string {
+  if (!id || seen.has(id)) return "";
+  const tip = renderHelpTip(id, label);
+  if (tip) seen.add(id);
+  return tip ? ` ${tip}` : "";
+}
+
+function reasonTipId(reasonCategory: string): string {
+  return `verification-reason-${reasonCategory.replace(/_/g, "-")}`;
+}
+
 /** Renders one badge per non-zero reasonCategory count, in VERIFICATION_REASON_CATEGORY_ORDER. */
 function renderReasonCategoryCountBadges(
   counts: Record<string, number>,
+  seen: Set<string>,
 ): string {
   return VERIFICATION_REASON_CATEGORY_ORDER.map((reasonCategory) => {
     const count = counts[reasonCategory] ?? 0;
     if (count === 0) return "";
-    return `<span style="margin-right:12px;font-size:13px"><span class="badge" style="${VERIFICATION_REASON_CATEGORY_STYLE}">${escapeHtml(verificationReasonCategoryLabel(reasonCategory))}</span> ${count}</span>`;
+    const label = verificationReasonCategoryLabel(reasonCategory);
+    return `<span style="margin-right:12px;font-size:13px"><span class="badge" style="${VERIFICATION_REASON_CATEGORY_STYLE}">${escapeHtml(label)}</span>${onceHelpTip(seen, reasonTipId(reasonCategory), label)} ${count}</span>`;
   })
     .filter(Boolean)
     .join("");
 }
 
 /** Renders a status badge for a verification-check row, styled by status. */
-function verificationStatusBadge(status: string): string {
+function verificationStatusBadge(status: string, tip = ""): string {
   const style =
     VERIFICATION_STATUS_STYLE[status] ?? VERIFICATION_STATUS_STYLE_DEFAULT;
-  return `<span class="badge" style="${style}">${escapeHtml(verificationStatusLabel(status))}</span>`;
+  return `<span class="badge" style="${style}">${escapeHtml(verificationStatusLabel(status))}</span>${tip}`;
 }
 
 /**
@@ -194,6 +224,7 @@ export function renderVerificationChecksCard(
 ): string {
   const mostRecent = mostRecentVerificationChecksByCheckName(checks);
   if (mostRecent.length === 0) return "";
+  const seen = new Set<string>();
   const rows = mostRecent
     .map((check) => {
       const d = new Date(check.at);
@@ -205,11 +236,11 @@ export function renderVerificationChecksCard(
             timeZone: timezone,
           });
       const reasonHtml = check.reasonCategory
-        ? `<div style="font-size:11px;color:var(--vos-text-faint, #9ca3af);margin-top:2px">${escapeHtml(check.reasonCategory)}</div>`
+        ? `<div style="font-size:11px;color:var(--vos-text-faint, #9ca3af);margin-top:2px">${escapeHtml(check.reasonCategory)}${onceHelpTip(seen, reasonTipId(check.reasonCategory), verificationReasonCategoryLabel(check.reasonCategory))}</div>`
         : "";
       return `<tr>
       <td style="width:170px;padding:8px 12px;color:var(--vos-text-muted, #6b7280);font-size:12px;font-weight:500;vertical-align:top;white-space:nowrap;font-family:monospace">${escapeHtml(check.checkName)}</td>
-      <td style="padding:8px 12px;font-size:13px">${verificationStatusBadge(check.status)}${reasonHtml}</td>
+      <td style="padding:8px 12px;font-size:13px">${verificationStatusBadge(check.status, onceHelpTip(seen, VERIFICATION_STATUS_TIP_ID[check.status], verificationStatusLabel(check.status)))}${reasonHtml}</td>
       <td style="padding:8px 12px;font-size:13px;color:var(--vos-text-muted, #6b7280)" title="${escapeHtml(check.at)}">${escapeHtml(fmt)}</td>
     </tr>`;
     })
@@ -230,11 +261,14 @@ export function renderVerificationChecksCard(
  * renders an explicit empty state rather than hiding the card.
  */
 /** Renders one badge per non-zero status count, in VERIFICATION_STATUS_ORDER. */
-function renderStatusCountBadges(counts: Record<string, number>): string {
+function renderStatusCountBadges(
+  counts: Record<string, number>,
+  seen?: Set<string>,
+): string {
   return VERIFICATION_STATUS_ORDER.map((status) => {
     const count = counts[status] ?? 0;
     if (count === 0) return "";
-    return `<span style="margin-right:12px;font-size:13px">${verificationStatusBadge(status)} ${count}</span>`;
+    return `<span style="margin-right:12px;font-size:13px">${verificationStatusBadge(status, seen ? onceHelpTip(seen, VERIFICATION_STATUS_TIP_ID[status], verificationStatusLabel(status)) : "")} ${count}</span>`;
   })
     .filter(Boolean)
     .join("");
@@ -250,7 +284,8 @@ export function renderVerificationActivityCard(
       <div style="font-size:13px;color:var(--vos-text-muted, #6b7280)">No recent verification checks recorded</div>
     </div>`;
   }
-  const badges = renderStatusCountBadges(summary.counts);
+  const seen = new Set<string>();
+  const badges = renderStatusCountBadges(summary.counts, seen);
   const byCheckName = summary.byCheckName ?? {};
   const checkNameRows = Object.keys(byCheckName)
     .sort()
@@ -270,7 +305,7 @@ export function renderVerificationActivityCard(
   const repoKeys = Object.keys(byRepo);
   const repoSection =
     repoKeys.length > 1
-      ? `<div style="font-size:11px;font-weight:600;color:var(--vos-text-body, #374151);margin:12px 0 6px;text-transform:uppercase;letter-spacing:.05em">By repo</div>
+      ? `<div style="font-size:11px;font-weight:600;color:var(--vos-text-body, #374151);margin:12px 0 6px;text-transform:uppercase;letter-spacing:.05em">By repo${onceHelpTip(seen, "verification-by-repo", "By repo")}</div>
       <div>${repoKeys
         .sort()
         .map((repo) => {
@@ -299,6 +334,7 @@ export function renderVerificationActivityCard(
           .map((repo) => {
             const reasonBadges = renderReasonCategoryCountBadges(
               environmentalByRepo[repo],
+              seen,
             );
             return `<div style="margin-bottom:6px">
         <span style="display:inline-block;min-width:140px;font-size:12px;font-family:monospace;color:var(--vos-text-muted, #6b7280)">${escapeHtml(repo)}</span>
@@ -307,7 +343,7 @@ export function renderVerificationActivityCard(
           })
           .join("")
       : `<div style="font-size:13px;color:var(--vos-text-muted, #6b7280)">No environmental issues in recent runs</div>`;
-  const environmentalSection = `<div style="font-size:11px;font-weight:600;color:var(--vos-text-body, #374151);margin:12px 0 6px;text-transform:uppercase;letter-spacing:.05em">Environmental issues</div>
+  const environmentalSection = `<div style="font-size:11px;font-weight:600;color:var(--vos-text-body, #374151);margin:12px 0 6px;text-transform:uppercase;letter-spacing:.05em">Environmental issues${onceHelpTip(seen, "verification-environmental-issues", "Environmental issues")}</div>
       <div>${environmentalRows}</div>`;
 
   return `<div class="card">
