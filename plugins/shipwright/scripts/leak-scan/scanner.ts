@@ -3,8 +3,8 @@
  * Claude Code JSONL transcripts for known secret values in raw, base64 and
  * URL-encoded form. Findings never contain the secret value or its encodings.
  */
-import { createReadStream } from "node:fs";
-import { basename } from "node:path";
+import { createReadStream, readdirSync } from "node:fs";
+import { basename, join } from "node:path";
 import { createInterface } from "node:readline";
 
 export const MIN_SECRET_LENGTH = 8;
@@ -135,4 +135,15 @@ export async function scanTranscripts(
     }
   }
   return findings;
+}
+
+/** Recursively list *.jsonl transcript files under a directory (sorted). */
+export function listTranscripts(dir: string): string[] {
+  const out: string[] = [];
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const p = join(dir, e.name);
+    if (e.isDirectory()) out.push(...listTranscripts(p));
+    else if (e.name.endsWith(".jsonl")) out.push(p);
+  }
+  return out.sort();
 }

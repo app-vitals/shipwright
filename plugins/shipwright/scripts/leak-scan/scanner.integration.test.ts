@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { buildForms, scanTranscripts } from "./scanner.ts";
+import { buildForms, listTranscripts, scanTranscripts } from "./scanner.ts";
 
 const SECRET_A = "synthetic-alpha-Value-9876543210";
 const SECRET_B = "fake/beta+value=zz&yy 424242";
@@ -40,6 +40,13 @@ describe("scanTranscripts", () => {
     ]);
     const out = JSON.stringify(f);
     for (const v of [SECRET_A, SECRET_B]) for (const form of buildForms(v)) expect(out).not.toContain(form);
+  });
+
+  it("scans a whole transcript directory", async () => {
+    const found = listTranscripts(dir);
+    expect(found).toEqual(files());
+    const f = await scanTranscripts(found, secrets);
+    expect(f).toHaveLength(3);
   });
 
   it("supports incremental per-file offsets", async () => {

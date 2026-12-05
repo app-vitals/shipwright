@@ -20,7 +20,6 @@ describe("isScannableSecret", () => {
   it("rejects low-entropy values", () => {
     expect(isScannableSecret("aaaaaaaaaaaaaaaa")).toBe(false);
     expect(isScannableSecret("abababababababab")).toBe(false);
-    expect("abc".length).toBeLessThan(MIN_DISTINCT_CHARS + 1);
   });
 });
 
@@ -84,5 +83,17 @@ describe("scanLines", () => {
   });
   it("handles malformed lines via raw match", () => {
     expect(scanLines(`not json ${SECRET}`, { secrets, file: "f.jsonl" })).toHaveLength(1);
+  });
+});
+
+describe("nested base64", () => {
+  it("finds base64 inside a nested tool_result", () => {
+    const secret = "synthetic-nested-Value-123456";
+    const line = JSON.stringify({
+      sessionId: "s",
+      message: { content: [{ type: "tool_result", content: [{ text: Buffer.from(secret).toString("base64") }] }] },
+    });
+    const f = scanLines(line, { secrets: { K: secret }, file: "x.jsonl" });
+    expect(f.map((x) => x.envVar)).toEqual(["K"]);
   });
 });
