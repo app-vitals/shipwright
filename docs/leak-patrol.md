@@ -1,0 +1,43 @@
+# Leak Patrol
+
+> Detective control for secrets that reach an agent's Claude Code transcripts, plus the rotation flow and guidance on keeping keys away from the agent in the first place.
+
+## Why it exists
+
+Agents run Claude Code with every configured env var in scope. If the model reads a secret (for example by running `env` or echoing a config file), the value lands in the session transcript under `~/.claude/projects` and travels to the model provider. The leak patrol finds those cases after the fact so a human can rotate the key.
+
+## What the patrol detects
+
+The `leak-patrol` system cron (`0 2 * * *`, seeded disabled; see [Task store](./task-store.md)) runs `/shipwright:leak-scan --cron leak-patrol` **on the agent itself**, because the real env values and the transcripts live there. It is per-agent, not per-repo; scope the cron to one repo so each agent scans once.
+
+- **Secret set:** the agent's env vars that `GET /agents/{id}/envs` flags in `secretKeys`, with values read from `process.env`. Short or low-entropy values are skipped.
+- **Match:** exact value, in raw, base64 and URL-encoded forms. v1 is exact-match only; there is no pattern or gitleaks sweep.
+- **Window:** only transcript lines newer than the previous run (`machineState.scannedUntil`); the first run scans everything. A failed scan records nothing, so the next run re-scans the same window.
+- **Output:** one HITL task per leaked env var (`hitl: true`, `source: leak-scan`), carrying `metadata.leakPatrol = { agentId, envVar, firstSeen, sessions[] }`. An env var with an active leak task is skipped; once that task is closed, a new leak files a new task, so one task is one leak-and-rotate cycle.
+- **No secret values anywhere:** findings, task text, logs and the run record hold env var names, session ids, files, lines and timestamps only. The patrol refuses to post a payload containing a secret value.
+
+Run `/shipwright:leak-scan --dry-run` to scan and print without filing or recording.
+
+## Rotating a leaked key
+
+Each task's description has a **Human steps** section. Run the task through `/shipwright:hitl`, then:
+
+```bash
+rotate-leaked-key <task-id>
+```
+
+The helper reads `agentId` and `envVar` from the task, prompts for the new value with echo disabled (it is never accepted as an argument, so it stays out of shell history and transcripts), updates only that key with `PATCH /agents/{id}/envs`, and releases the task. It needs `SHIPWRIGHT_TASK_STORE_URL`, `SHIPWRIGHT_TASK_STORE_TOKEN`, `SHIPWRIGHT_API_URL` and `SHIPWRIGHT_ADMIN_API_KEY` in the local environment.
+
+Also revoke the old key at its provider; updating the agent env does not invalidate the leaked value.
+
+## Rotation only matters for keys the agent must hold
+
+Rotating after a leak is a fallback. The better position is that the agent never has the key:
+
+1. **Prefer MCP for credentialed access.** Give the agent an MCP tool that performs the action instead of handing it the API key.
+2. **Best: a proxy MCP layer.** A proxy MCP server holds the real keys and exposes narrow tools; the agent only sees tool names and results. A key it never receives cannot appear in a transcript.
+3. **Only keys that must be given to Claude Code stay in env vars.** Those are the ones the patrol protects and the rotation flow exists for.
+
+## Future: auto-rotation providers
+
+The manual flow is the only one implemented. The design leaves a seam: each known key type may later get an optional provider that mints a replacement and revokes the old key without human approval. When a provider exists for a key, the patrol would rotate it and resolve the finding itself and file no HITL task. Nothing of this ships today.

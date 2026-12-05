@@ -70,6 +70,7 @@
     "docs/quickstart.md"
   ],
   "security.mdx": [
+    "docs/leak-patrol.md",
     "docs/deploy-kubernetes.md",
     "docs/deploy-kubernetes-networking.md",
     "docs/deploy-kubernetes-provisioning.md",
