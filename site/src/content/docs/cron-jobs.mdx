@@ -7,6 +7,8 @@ prev: "/docs/admin-console"
 next: "/docs/system-crons"
 ---
 
+import Reel from '../../components/Reel.astro'
+
 # Cron Jobs
 
 Every agent runs a set of scheduled prompts — crons — that pick up work, review and patch PRs,
@@ -127,6 +129,38 @@ These are the crons each agent runs for the pipeline and its own maintenance. Th
 Only three ship enabled by default: `shipwright-dev-task`, `shipwright-review`, and
 `shipwright-patch`. Everything else — including `shipwright-loop` itself — is opt-in, toggled from
 the agent's Cron Jobs card in the admin console.
+
+## Cron reference
+
+One entry per cron on the agent's **Cron Jobs** card. The info icon beside a cron in the admin
+console shows the first sentence here and links to its entry.
+
+<h3 id="shipwright-dev-task">Dev task (shipwright-dev-task)</h3>
+
+Builds the next ready task the loop selects and opens a pull request for it: code and tests, a cleanup pass, checks against the acceptance criteria, then CI. Turn it off to stop the agent starting new tasks.
+
+<Reel name="shipwright-dev-task" title="The dev-task phase" length="3 to 5 min" />
+
+**Schedule:** None of its own. `shipwright-loop` dispatches it, once a minute while there is work, with one task id. It runs only while both this toggle and `shipwright-loop` are enabled.
+
+**Produces:** One pull request for one task. The command (`/shipwright:dev-task`) claims the task, creates a worktree on the task's branch, and hands a brief to an implementation subagent that works test-first. It then runs a simplify pass, a spec-compliance check by a second subagent that sees only the acceptance criteria and the diff, a requirements table, the pre-ship checks (install, lint, typecheck, tests, coverage) and a docs refresh. It pushes, opens or reuses the branch's PR, and waits for CI, attempting up to six fixes if a check fails. The task ends at `pr_open`.
+
+**Outcomes:** Ran: a pull request is open and the task is at `pr_open`. No-op: no task was ready, so the loop dispatched nothing and no run is recorded. Failed: the task is set to `blocked` with a reason, most often `requirements_not_met`, `ci_max_retries_exhausted` or `implementation_blocked_after_model_escalation`.
+
+**What "ready" means:** the task is `pending`, every dependency is satisfied, it is not flagged for a human (`hitl`), and it names a `branch`.
+
+**Turning it off:** the agent stops starting new tasks. Pull requests that are already open are still reviewed, patched and merged by the other phases, if those are on.
+
+**Extending it:** four places, none of which needs a fork.
+
+| You change | Where | It affects |
+|---|---|---|
+| Repo instructions | `CLAUDE.md` in the target repo | How the implementation subagent writes code; the file is passed to it in the brief. |
+| Cleanup principles | `.claude/shipwright/principles.md` in the target repo | What the simplify pass looks for; replaces the plugin's default principles. |
+| Model per task | The task's `model` field | Which model builds the task (default `sonnet`). A blocked build is retried one model up: haiku, sonnet, opus. |
+| Phase methodology | The agent's **Phase Methodology** card, phase `dev-task` | Which subagent runs the implementation step. Only that step is swappable; every check after it always runs, and a failed override falls back to the built-in subagent. |
+
+**Learn more:** [The Shipwright Loop](/docs/the-shipwright-loop) for how a task is selected, [Configuring Autonomy](/docs/configuring-autonomy) for which phases to enable first, and the [dev-task methodology contract](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/methodology-contracts/dev-task.md) for writing a replacement subagent.
 
 ## Investigating a cron
 

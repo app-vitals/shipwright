@@ -1,0 +1,46 @@
+/**
+ * admin/src/coding/loop-cron-docs.ts
+ * Plain-English catalogue of the agent's own crons (the loop, its phases and
+ * the maintenance crons), shown in the info tooltip beside each row of the
+ * Cron Jobs card on the agent detail page. Keys are the cron names seeded by
+ * coding-specialty-defaults.ts; a cron with no entry shows no tooltip.
+ *
+ * Each summary is also the first paragraph of that cron's section on the docs
+ * page, word for word (scripts/loop-cron-docs.unit.test.ts keeps them equal).
+ */
+
+/** Base URL of the cron-jobs docs page; the single definition. */
+export const LOOP_CRON_DOCS_URL =
+  "https://shipwrightharness.com/docs/cron-jobs/";
+
+export interface LoopCronDoc {
+  /** One or two sentences, at most 280 characters. */
+  summary: string;
+  /** Fragment on LOOP_CRON_DOCS_URL; equals the cron name. */
+  docsAnchor: string;
+}
+
+export const LOOP_CRON_DOCS: Readonly<Record<string, LoopCronDoc>> = {
+  "shipwright-dev-task": {
+    summary:
+      "Builds the next ready task the loop selects and opens a pull request for it: code and tests, a cleanup pass, checks against the acceptance criteria, then CI. Turn it off to stop the agent starting new tasks.",
+    docsAnchor: "shipwright-dev-task",
+  },
+};
+
+/** The catalogue entry for a cron name, or undefined when it has none. */
+export function loopCronDocs(name: string): LoopCronDoc | undefined {
+  return Object.hasOwn(LOOP_CRON_DOCS, name) ? LOOP_CRON_DOCS[name] : undefined;
+}
+
+/** Tooltip help for a cron name in the shape the platform's cron defaults take. */
+export function loopCronHelp(
+  name: string,
+): { summary: string; docsHref: string } | undefined {
+  const doc = loopCronDocs(name);
+  if (!doc) return undefined;
+  return {
+    summary: doc.summary,
+    docsHref: `${LOOP_CRON_DOCS_URL}#${doc.docsAnchor}`,
+  };
+}

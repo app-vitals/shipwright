@@ -1,0 +1,39 @@
+# Reels
+
+Narrated explainer decks shown on docs pages with the `Reel` component
+(`site/src/components/Reel.astro`). Each reel is one self-contained HTML file
+that plays offline: slides, narration audio and the player are all inside it.
+
+| File | What it is |
+|---|---|
+| `site/reels/<name>.sizzle.json` | The source: slides and narration. Edit this. |
+| `site/public/reels/<name>.sizzle.html` | The built reel, served at `/reels/<name>.sizzle.html`. Never edit by hand. |
+
+## Building a reel
+
+Reels are built with the `sizzle` plugin's build script, wrapped by
+`site/scripts/build-reel.ts`, which also swaps the deck's default palette for
+the brand tokens in `site/brand/tokens.json` so the reel passes `brand-lint`:
+
+```bash
+cd site
+SIZZLE_PLUGIN_DIR=<path to the sizzle plugin> bun scripts/build-reel.ts <name>
+```
+
+Add `--final` for the production voice (needs `ELEVENLABS_API_KEY`). Without
+it the reel uses a local voice, which is fine for review but not for release.
+
+## Showing a reel on a docs page
+
+```mdx
+import Reel from '../../components/Reel.astro'
+
+<Reel name="<name>" title="What the reel explains" length="3 to 5 min" />
+```
+
+## Rules
+
+- A reel explains one feature: what it is, how it works, and how to extend it, in five minutes or less.
+- The reel and the docs section it sits in must agree. When the feature changes, update both.
+- Write every claim from the current source (the command file and its references), not from memory.
+- This repository is public: no client names, internal hostnames or secrets in slides or narration.
