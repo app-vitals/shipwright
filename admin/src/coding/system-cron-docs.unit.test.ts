@@ -24,8 +24,8 @@ function defaultSystemCronIds(): string[] {
 }
 
 describe("system-cron docs catalogue", () => {
-  it("finds the 8 default ids in the task-store source", () => {
-    expect(defaultSystemCronIds()).toHaveLength(8);
+  it("finds the 9 default ids in the task-store source", () => {
+    expect(defaultSystemCronIds()).toHaveLength(9);
   });
 
   it("has keys equal to the default system cron ids", () => {
