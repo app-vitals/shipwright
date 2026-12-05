@@ -56,3 +56,41 @@ Safe to deploy standalone: yes (CI gate only).
 ### Decision Log
 - Fix in the classifier inputs, not in break-check or the contract list: the contract list stays at directory level, and the exclusion is explicit and reasoned.
 - No dependency on bump-ownership-1.1: it is merged.
+
+## Pass 3 — 2026-12-05 — no registered spec (named option types convention)
+
+### Problem
+The exported-TypeScript classifier compares an inline parameter object type as one unit, so adding an optional member to an exported function's options is reported as a breaking change and demands consumer pairing (seen on agent#503). Experiment on a throwaway branch with the real classifier: inline options plus a new optional member is breaking; the same members as a named interface plus a new optional member is clean; converting inline to named with identical members is breaking once.
+
+### Design
+Make named option types the convention, enforced by Biome, and pay the one-time conversion cost in a single paired sweep.
+1. A Biome GritQL plugin flags an inline object type on a parameter of an exported function (tests, fixtures and test-support excluded), at warning level so the roughly 200 existing sites do not fail CI.
+2. One sweep PR converts every exported inline option type in lib, runtime and admin/src to a named interface and flips the rule to error. The conversion is flagged breaking once (identical members, type text changes), so the sweep is paired once with bump-only consumer tasks per downstream repo.
+3. The sweep depends on the in-flight tasks that still change option bags (multi-github-apps-1.11, mcp-proxy-1.2) to avoid merge conflicts.
+
+### Tasks
+
+| Task | Title | Repo | Depends on | Complexity | Model |
+|------|-------|------|------------|-----------|-------|
+| 3.1 | feat(ci): add a Biome rule requiring named option types on exported functions | app-vitals/agent | — | 2 | haiku |
+| 3.2 | refactor: use named option types for exported functions and make the Biome rule an error | app-vitals/agent | 3.1, multi-github-apps-1.11, mcp-proxy-1.2 | 4 | sonnet |
+| 3.3 | chore: bump agent base tag for named option types | app-vitals/specialists | 3.2@released | 1 | haiku |
+| 3.4 | chore: bump agent packages for named option types | app-vitals/shipwright | 3.2@released | 2 | haiku |
+
+### Breaking Change Safety
+3.2 changes inline types to named types with identical members; consumers compile unchanged. The classifier flags it once, which the paired 3.3/3.4 satisfy. Safe to deploy standalone: yes for 3.1 (lint only), yes for 3.2 (no shape change).
+
+### Dependency Map
+
+```
+3.1 ── 3.2 ──@released──┬─ 3.3 (specialists, chore/agent-base-tag)
+                        └─ 3.4 (shipwright, chore/platform-release)
+multi-github-apps-1.11 ─┤
+mcp-proxy-1.2 ──────────┘ (into 3.2)
+```
+
+### Decision Log
+- Biome rule over a classifier post-filter: fixes the shape of the code so the classifier works as designed instead of reimplementing a type diff over its text output.
+- Warning first, error in the sweep: the roughly 200 existing sites would otherwise fail CI on landing.
+- One sweep PR so the one-time breaking flag is paired once.
+- `@released` gate kept: tasks in app-vitals/agent reach `released`.
