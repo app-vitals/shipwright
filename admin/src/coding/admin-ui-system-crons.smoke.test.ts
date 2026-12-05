@@ -819,9 +819,52 @@ describe("system cron info tooltip (SCU-2.1)", () => {
   it("renders no icon and no error for an unknown cron id", async () => {
     const html = await getHtml([makeCron()]);
     expect(html).toContain("Dependency audit");
-    expect(html).not.toContain('role="tooltip"');
+    expect(html).not.toContain('id="cron-info-');
     expect(html).not.toContain("cron-info-dep-audit");
     expect(html).not.toContain(`class="alert alert-error"`);
+  });
+});
+
+describe("system cron settings help tooltips (admin-ui-tooltips-8.1)", () => {
+  const IDS = [
+    "cron-schedule",
+    "cron-scope",
+    "cron-repositories",
+    "cron-title-template",
+    "cron-description-template",
+    "cron-repo-archived",
+    "cron-repo-not-listed",
+    "cron-recent-runs",
+    "cron-run-outcome",
+    "cron-run-commit",
+    "cron-run-metrics",
+  ];
+  async function getHtml(seed: SystemCronItem[]) {
+    const app = createCodingTestApp({
+      ...makeCodingMockDeps(),
+      ...makeStore(seed),
+      githubEnterpriseApi: gheApi({ slug: "lookup-app" }),
+    });
+    const res = await app.request(PATH, {
+      headers: { Cookie: await adminCookie() },
+    });
+    return res.text();
+  }
+
+  it("outputs each help tooltip exactly once however many crons are listed", async () => {
+    const html = await getHtml([
+      makeCron({ id: "a", name: "A" }),
+      makeCron({ id: "b", name: "B" }),
+      makeCron({ id: "c", name: "C" }),
+    ]);
+    for (const id of IDS) {
+      expect(html.split(`id="help-${id}"`).length - 1).toBe(1);
+    }
+  });
+
+  it("outputs no help tooltips when there are no crons", async () => {
+    const html = await getHtml([]);
+    expect(html).not.toContain('id="help-cron-');
   });
 });
 

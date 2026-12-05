@@ -18,6 +18,7 @@ import {
 import type { PrListItem } from "./admin-ui-work-item-pages.ts";
 import type { AgentPhaseMethodologyService } from "./agent-phase-methodology.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
+import { renderHelpTip } from "./help-catalogue.ts";
 import { buildVerificationActivityRollup } from "./verification-checks.ts";
 
 export interface GitHubInstallationsCardData {
@@ -32,6 +33,13 @@ export interface GitHubInstallationsCardData {
 
 /** A snapshot older than this renders a stale warning (MGI-4.3). */
 const GITHUB_INSTALLATIONS_STALE_MS = 90 * 60 * 1000;
+
+const GITHUB_STATE_HELP: ReadonlyArray<readonly [id: string, label: string]> = [
+  ["github-installation-in-scope", "in scope"],
+  ["github-installation-not-in-scope", "discovered, not in scope"],
+  ["github-installation-broken", "broken"],
+  ["github-installation-pinned", "pinned"],
+];
 
 function githubInstallationStateBadge(state: string): string {
   switch (state) {
@@ -92,6 +100,7 @@ export function renderGitHubInstallationsCard(
   return `<div class="card" id="github-installations" style="margin-bottom:16px">
       <div class="card-title">GitHub Installations</div>
       ${staleHtml}
+      <div style="font-size:12px;color:var(--vos-text-muted, #6b7280);margin-bottom:8px;display:flex;flex-wrap:wrap;gap:12px">${GITHUB_STATE_HELP.map(([id, label]) => `<span>${escapeHtml(label)} ${renderHelpTip(id, label)}</span>`).join("")}</div>
       <table class="detail-table"><thead><tr><th>Owner</th><th>State</th><th>Last error</th></tr></thead><tbody>
         ${rows}
       </tbody></table>
@@ -146,8 +155,8 @@ export function renderPhaseMethodologyCard(
         <table class="data-table">
           <thead>
             <tr>
-              <th>Phase</th>
-              <th>Subagent Type</th>
+              <th>Phase ${renderHelpTip("phase-methodology-phase", "Phase")}</th>
+              <th>Subagent Type ${renderHelpTip("phase-methodology-subagent-type", "Subagent Type")}</th>
               <th></th>
             </tr>
           </thead>
