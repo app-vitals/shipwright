@@ -13,7 +13,7 @@
         "  <div class=\"stat-card bad\"><div class=\"value\">Failing CI</div><div class=\"label\">A check is red or was cancelled</div></div>",
         "</div>"
       ],
-      "narration": "A pull request rarely sails through. The branch falls behind, a reviewer finds something, or a check goes red. The patch phase is the part of the agent that deals with all three. It takes one pull request, works out what is wrong with it, fixes that on the branch, and pushes."
+      "narration": "Between opening a pull request and merging it, there is usually some follow-up. The branch needs bringing up to date, a reviewer leaves a note, or a check needs attention. The patch phase is the part of the agent that handles all three. It takes one pull request, works out what it needs, makes the change on the branch, and pushes."
     },
     {
       "id": "whose-prs",
