@@ -298,13 +298,13 @@ decision.</p>
 <p>The numeric ID of one installation of a GitHub App on an organization or account. The agent needs it to act on that installation’s repositories.</p>
 <p>It appears in the URL of the installation’s settings page. The same App installed on two organizations has two installation IDs.</p>
 <h3 id="agent-detail">Agent detail</h3>
-<h4 id="system-vs-custom-crons">System vs Custom crons</h4>
+<h4 id="cron-system-vs-custom">System vs Custom crons</h4>
 <p>System crons are built-in scheduled jobs the platform manages for every agent. Custom crons are ones you add yourself for work specific to that agent.</p>
 <p>System crons can be enabled or disabled but not edited. Custom crons can be edited or deleted.</p>
 <h4 id="cron-schedule">Schedule</h4>
 <p>When a cron job runs, written as a cron expression such as every weekday at 9am. Times are interpreted in the timezone shown next to the field.</p>
 <p>Five fields: minute, hour, day of month, month, day of week.</p>
-<h4 id="cron-pre-check">Pre-check</h4>
+<h4 id="cron-precheck">Pre-check</h4>
 <p>A quick script that runs before a cron job’s prompt. If it finds nothing to do, the run is skipped, so you do not pay for an agent session that would have done nothing.</p>
 <p>When it finds work, its output can become the prompt for the run.</p>
 <h4 id="cron-target">Target</h4>
@@ -313,13 +313,19 @@ decision.</p>
 <h4 id="template-following-detached">Following / Detached</h4>
 <p>Following means a cron still tracks its template, so template changes flow into it. Detached means you edited it locally and it no longer updates from the template.</p>
 <p>Resetting a detached cron to its template makes it follow again and discards your local edits.</p>
+<h4 id="template-row-source">Row source</h4>
+<p>Where a row on the agent page comes from. template: inherited from the agent template. custom: set on this agent and overrides the template. disabled: removed from this agent and not re-added by the template. from image: baked into the agent image.</p>
+<p>Only an image update changes a from image row. See also <a href="#badge-template">Badges</a>.</p>
+<h4 id="template-managed-by">Managed by Helm values</h4>
+<p>An item with the from Helm values badge is set by <code>admin.templateSeed</code> in the deployment’s Helm values. Edits made to it in the console are overwritten on the next admin restart.</p>
+<p>Items without the badge are not affected. See <a href="#badge-from-helm-values">from Helm values</a>.</p>
 <h4 id="agent-policy">Agent Policy</h4>
 <p>The rules for what the agent may do on its own, such as whether it can post reviews, merge pull requests, or deploy. It is stored with the agent and applied on each run.</p>
 <p>Tighten the policy for new or untrusted agents and loosen it as trust grows.</p>
 <h4 id="task-store-tokens">Task Store Tokens</h4>
 <p>Credentials the agent uses to read and update the work queue. Each token has a capability, such as read-only or full tools access, and can be revoked without affecting the agent.</p>
 <p>Rotate a token if you think it leaked.</p>
-<h4 id="owner-and-identities">Owner &amp; identities</h4>
+<h4 id="owner-identities">Owner &amp; identities</h4>
 <p>The person responsible for the agent, plus the accounts the agent acts as, such as its Slack and GitHub identities. Ownership decides who can manage the agent.</p>
 <p>Identities are what other people see when the agent posts or commits.</p>
 <h4 id="tools-pattern">Tools pattern</h4>
@@ -340,6 +346,12 @@ decision.</p>
 <h4 id="sync-manifest">Sync Manifest</h4>
 <p>The list of files and settings the platform copies onto the agent so it matches what you configured. It shows what was synced and when.</p>
 <p>If something looks out of date on the agent, check the manifest for the last sync.</p>
+<h4 id="repo-user-push">Repository push access</h4>
+<p>Whether the GitHub user bound to this agent can push to a repository, shown as user can push or user cannot push.</p>
+<p>See <a href="#badge-user-can-push">user can push</a> and <a href="#badge-user-cannot-push">user cannot push</a>.</p>
+<h4 id="repo-uncovered">Repository not covered</h4>
+<p>The agent’s GitHub App installation does not cover this repository, shown as not on installation. Nothing is changed automatically.</p>
+<p>See <a href="#badge-not-on-installation">not on installation</a>.</p>
 <h3 id="badges">Badges</h3>
 <h4 id="badge-template">template</h4>
 <p>The item came from a shared template rather than being created by hand on this agent.</p>
@@ -377,6 +389,6 @@ decision.</p>
 <p>Set a value on the account to override the default.</p>
 <h3 id="anchor-list">Anchor list</h3>
 <p>Mirror this list when linking from the UI:</p>
-<p><code>specialty</code>, <code>runtime</code>, <code>review-author-allowlist</code>, <code>patch-author-allowlist</code>, <code>github-pat-vs-app</code>, <code>github-app-id</code>, <code>github-installation-id</code>, <code>system-vs-custom-crons</code>, <code>cron-schedule</code>, <code>cron-pre-check</code>, <code>cron-target</code>, <code>template-following-detached</code>, <code>agent-policy</code>, <code>task-store-tokens</code>, <code>owner-and-identities</code>, <code>tools-pattern</code>, <code>plugins</code>, <code>marketplaces</code>, <code>marketplace-origin</code>, <code>marketplace-ref</code>, <code>sync-manifest</code>, <code>badge-template</code>, <code>badge-custom</code>, <code>badge-disabled</code>, <code>badge-from-image</code>, <code>badge-from-helm-values</code>, <code>badge-user-can-push</code>, <code>badge-user-cannot-push</code>, <code>badge-not-on-installation</code>, <code>account-status</code>, <code>account-trial-expires</code>, <code>deployment-wide-fallback</code></p><!-- Prev/next navigation --><!-- Star CTA (STAR-1.1) — desktop-visible star ask. The sidebar's
+<p><code>specialty</code>, <code>runtime</code>, <code>review-author-allowlist</code>, <code>patch-author-allowlist</code>, <code>github-pat-vs-app</code>, <code>github-app-id</code>, <code>github-installation-id</code>, <code>cron-system-vs-custom</code>, <code>cron-schedule</code>, <code>cron-precheck</code>, <code>cron-target</code>, <code>template-following-detached</code>, <code>template-row-source</code>, <code>template-managed-by</code>, <code>agent-policy</code>, <code>task-store-tokens</code>, <code>owner-identities</code>, <code>tools-pattern</code>, <code>plugins</code>, <code>marketplaces</code>, <code>marketplace-origin</code>, <code>marketplace-ref</code>, <code>sync-manifest</code>, <code>repo-user-push</code>, <code>repo-uncovered</code>, <code>badge-template</code>, <code>badge-custom</code>, <code>badge-disabled</code>, <code>badge-from-image</code>, <code>badge-from-helm-values</code>, <code>badge-user-can-push</code>, <code>badge-user-cannot-push</code>, <code>badge-not-on-installation</code>, <code>account-status</code>, <code>account-trial-expires</code>, <code>deployment-wide-fallback</code></p><!-- Prev/next navigation --><!-- Star CTA (STAR-1.1) — desktop-visible star ask. The sidebar's
                GitHub link above only renders in the mobile-only nav, so
                desktop docs readers otherwise never see a GitHub/star link. --><div class="docs-star-cta" style="margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1px solid var(--sw-color-border-subtle);" data-astro-cid-ccykbmgk><p data-astro-cid-ccykbmgk>Finding Shipwright useful? <a href="https://github.com/app-vitals/shipwright?utm_source=shipwrightharness.com&amp;utm_medium=site&amp;utm_campaign=star_cta&amp;utm_content=docs" class="sw-btn sw-btn-secondary" data-astro-cid-ccykbmgk>Star us on GitHub ↗</a></p></div></main><!-- TOC (on-page, static) --><aside style="min-width: 0;" data-astro-cid-ccykbmgk><nav aria-label="On this page" data-astro-cid-ccykbmgk><p class="sw-label" style="margin-bottom: 0.75rem;" data-astro-cid-ccykbmgk>On this page</p><ul style="list-style: none; margin: 0; padding: 0;" data-astro-cid-ccykbmgk><li data-astro-cid-ccykbmgk><a href="#queue--activity" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Queue &amp; activity</a></li><li data-astro-cid-ccykbmgk><a href="#tasks" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Tasks</a></li><li data-astro-cid-ccykbmgk><a href="#sessions" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Sessions</a></li><li data-astro-cid-ccykbmgk><a href="#prs" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>PRs</a></li><li data-astro-cid-ccykbmgk><a href="#verification" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Verification</a></li><li data-astro-cid-ccykbmgk><a href="#system-crons-settings" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>System crons settings</a></li><li data-astro-cid-ccykbmgk><a href="#notifications" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Notifications</a></li><li data-astro-cid-ccykbmgk><a href="#agents" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Agents</a></li><li data-astro-cid-ccykbmgk><a href="#settings" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Settings</a></li><li data-astro-cid-ccykbmgk><a href="#platform" class="docs-toc-link depth-2" data-astro-cid-ccykbmgk>Platform</a></li><li data-astro-cid-ccykbmgk><a href="#new-agent-form" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>New-agent form</a></li><li data-astro-cid-ccykbmgk><a href="#agent-detail" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>Agent detail</a></li><li data-astro-cid-ccykbmgk><a href="#badges" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>Badges</a></li><li data-astro-cid-ccykbmgk><a href="#settings-accounts" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>Settings: accounts</a></li><li data-astro-cid-ccykbmgk><a href="#anchor-list" class="docs-toc-link depth-3" data-astro-cid-ccykbmgk>Anchor list</a></li></ul></nav></aside></div></div><!-- Footer --><footer class="sw-container relative z-10 py-12"><div class="flex flex-col gap-6 pt-8 sm:flex-row sm:items-center sm:justify-between" style="border-top: 1px solid var(--sw-color-border-subtle);"><p class="sw-label flex items-center gap-2"><img src="/shipwright-icon.svg" alt="" width="20" height="20" class="rounded">Shipwright Harness by <a href="https://app-vitals.com/">App Vitals</a> · MIT-licensed · © 2026</p><nav class="flex flex-wrap gap-x-6 gap-y-2 text-sm" aria-label="Footer"><a href="/story">Story</a><a href="https://github.com/app-vitals/shipwright?utm_source=shipwrightharness.com&amp;utm_medium=site&amp;utm_campaign=star_cta&amp;utm_content=nav_footer">GitHub</a><a href="https://github.com/app-vitals/shipwright/blob/main/LICENSE">MIT License</a><a href="https://claude.com/claude-code">Claude Code</a><a href="https://github.com/app-vitals/shipwright/discussions">GitHub Discussions</a><a href="/crew/">Crew</a><a href="/vs/devin">vs Devin</a><a href="https://vitals-os.com/cal/book/discovery">Book a call</a></nav></div></footer></body></html>
