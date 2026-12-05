@@ -37,6 +37,7 @@ import {
   resolveSelectedAccount,
   type SelectableAccount,
 } from "./account-selector.ts";
+import { renderHelpTip } from "./help-catalogue.ts";
 import { SYSTEM_CRONS_DOCS_URL, systemCronDocs } from "./system-cron-docs.ts";
 import { validateScopeForm, validateTemplateForm } from "./system-cron-form.ts";
 import {
@@ -442,6 +443,29 @@ function renderCronInfo(cronId: string): string {
   });
 }
 
+/** Field-help tooltips, each rendered once per page (popover ids must be unique). */
+const FIELD_HELP: ReadonlyArray<readonly [id: string, label: string]> = [
+  ["cron-schedule", "Schedule"],
+  ["cron-scope", "Scope"],
+  ["cron-repositories", "Repositories"],
+  ["cron-title-template", "Title template"],
+  ["cron-description-template", "Description template"],
+  ["cron-repo-archived", "Archived badge"],
+  ["cron-repo-not-listed", "Not in the current listing badge"],
+  ["cron-recent-runs", "Recent runs"],
+  ["cron-run-outcome", "Outcome"],
+  ["cron-run-commit", "Commit"],
+  ["cron-run-metrics", "Metrics"],
+];
+
+function renderFieldGuide(): string {
+  const items = FIELD_HELP.map(
+    ([id, label]) =>
+      `<span style="display:inline-flex;align-items:center;gap:2px;margin-right:16px">${escapeHtml(label)} ${renderHelpTip(id, label)}</span>`,
+  ).join("");
+  return `<div class="card" data-field-guide style="margin-bottom:16px"><div class="card-title">Field guide</div><div style="font-size:13px;display:flex;flex-wrap:wrap;row-gap:6px">${items}</div></div>`;
+}
+
 function renderCronCard(c: SystemCronItem, opts: PageOpts): string {
   const id = encodeURIComponent(c.id);
   const draft = opts.draft?.id === c.id ? opts.draft : undefined;
@@ -510,7 +534,7 @@ export function renderSystemCronsPage(opts: PageOpts): string {
       active: SYSTEM_CRONS_SETTINGS_PATH,
       isAdmin: true,
       body: `${opts.accountSelectorHtml ?? ""}${banner}${degraded}${notice}${error}${warnings}
-    ${cards}${opts.crons.length > 0 ? SCOPE_SCRIPT : ""}`,
+    ${opts.crons.length > 0 ? renderFieldGuide() : ""}${cards}${opts.crons.length > 0 ? SCOPE_SCRIPT : ""}`,
     }),
   });
 }

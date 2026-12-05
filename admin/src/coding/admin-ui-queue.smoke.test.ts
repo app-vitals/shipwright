@@ -1001,8 +1001,8 @@ describe("admin UI — GET /admin/queue-activity (merged fleet-wide view)", () =
     );
 
     // Merged work-queue table's Eligible agents / Queued by columns (AC3).
-    expect(html).toContain("<th>Eligible agents</th>");
-    expect(html).toContain("<th>Queued by</th>");
+    expect(html).toContain("<th>Eligible agents ");
+    expect(html).toContain("<th>Queued by ");
 
     // Deduped shared PR: queued by both agents, eligible on both (both list
     // "app-vitals/shipwright" in repos) — exactly one row, not two.

@@ -24,3 +24,29 @@ describe("renderHelpTip", () => {
     expect(html).toContain("a &lt;b&gt; note");
   });
 });
+
+describe("cron settings and agent card entries (admin-ui-tooltips-8.1)", () => {
+  test("every new id renders a tooltip", () => {
+    for (const id of [
+      "cron-schedule",
+      "cron-scope",
+      "cron-repositories",
+      "cron-title-template",
+      "cron-description-template",
+      "cron-repo-archived",
+      "cron-repo-not-listed",
+      "cron-recent-runs",
+      "cron-run-outcome",
+      "cron-run-commit",
+      "cron-run-metrics",
+      "github-installation-in-scope",
+      "github-installation-not-in-scope",
+      "github-installation-broken",
+      "github-installation-pinned",
+      "phase-methodology-phase",
+      "phase-methodology-subagent-type",
+    ]) {
+      expect(renderHelpTip(id, "x")).toContain(`id="help-${id}"`);
+    }
+  });
+});

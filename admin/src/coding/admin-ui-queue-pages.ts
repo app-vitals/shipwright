@@ -24,6 +24,7 @@ import {
   buildEligibilityIndex,
   mergeWorkQueueSnapshots,
 } from "./agent-work-queue-merge.ts";
+import { renderHelpTip } from "./help-catalogue.ts";
 import {
   appendOutcomeParams,
   DEFAULT_OUTCOMES,
@@ -188,24 +189,32 @@ const WORK_QUEUE_PHASE_BADGE_STYLE_DEFAULT =
 // primary (shipwright-loop) table, each collapsed non-loop cron's <details>
 // table (single-agent view), and the merged fleet-wide table (AAV-2.1),
 // which prepends its own Agent column.
-const CRON_RUN_TABLE_HEAD_CELLS = `
-  <th>Outcome</th>
+function cronRunTableHeadCells(withTips: boolean): string {
+  const tip = (id: string, label: string) =>
+    withTips ? ` ${renderHelpTip(id, label)}` : "";
+  return `
+  <th>Outcome${tip("queue-col-outcome", "Outcome")}</th>
   <th>Cron</th>
   <th>Started</th>
-  <th>Duration</th>
-  <th>Last Heartbeat</th>
-  <th class="col-tokens">Tokens</th>
-  <th class="col-model">Model</th>
+  <th>Duration${tip("queue-col-duration", "Duration")}</th>
+  <th>Last Heartbeat${tip("queue-col-last-heartbeat", "Last Heartbeat")}</th>
+  <th class="col-tokens">Tokens${tip("queue-col-tokens", "Tokens")}</th>
+  <th class="col-model">Model${tip("queue-col-model", "Model")}</th>
   <th>Phase</th>
   <th>Item</th>
-  <th>Session</th>
+  <th>Session${tip("queue-col-session", "Session")}</th>
   <th>Detail</th>
 `;
-const CRON_RUN_TABLE_HEAD = `<tr>${CRON_RUN_TABLE_HEAD_CELLS}</tr>`;
+}
+// Only the first (primary) table on a page carries help tips; the collapsed
+// per-cron tables repeat the same columns without them so each tooltip id
+// appears exactly once per page.
+const CRON_RUN_TABLE_HEAD = `<tr>${cronRunTableHeadCells(true)}</tr>`;
+const CRON_RUN_TABLE_HEAD_NO_TIPS = `<tr>${cronRunTableHeadCells(false)}</tr>`;
 // Merged fleet-wide variant (renderMergedQueueActivityPage, AAV-2.1): adds an
 // Agent column at the front so a cross-agent row can be attributed at a
 // glance, otherwise identical to the single-agent header.
-const MERGED_CRON_RUN_TABLE_HEAD = `<tr><th>Agent</th>${CRON_RUN_TABLE_HEAD_CELLS}</tr>`;
+const MERGED_CRON_RUN_TABLE_HEAD = `<tr><th>Agent</th>${cronRunTableHeadCells(true)}</tr>`;
 
 // Inline type mirroring RankedWorkItem (openapi-schemas.ts) without importing
 // the zod schema itself — keeps this file's dependency surface to pure
@@ -571,17 +580,17 @@ export function renderQueueActivityPage(opts: {
       ? `<div class="card">
       <div class="empty-state">No work queue snapshot yet for this agent. It will appear once the agent's shipwright-loop cron ticks and reports its ranked work queue.</div>
     </div>`
-      : `<div style="margin-bottom:12px;font-size:12px;color:var(--vos-text-muted, #6b7280)">Last computed: ${escapeHtml(relativeTime(snapshot.computedAt, now))}</div>
+      : `<div style="margin-bottom:12px;font-size:12px;color:var(--vos-text-muted, #6b7280)">Last computed ${renderHelpTip("queue-last-computed", "Last computed")}: ${escapeHtml(relativeTime(snapshot.computedAt, now))}</div>
     <div class="card">
       <div class="data-table-wrapper">
         <table class="data-table">
           <thead>
             <tr>
               <th>#</th>
-              <th>Type</th>
-              <th>Phase</th>
+              <th>Type ${renderHelpTip("queue-col-type", "Type")}</th>
+              <th>Phase ${renderHelpTip("queue-col-phase", "Phase")}</th>
               <th>Item</th>
-              <th>Age</th>
+              <th>Age ${renderHelpTip("queue-col-age", "Age")}</th>
             </tr>
           </thead>
           <tbody>
@@ -658,7 +667,7 @@ export function renderQueueActivityPage(opts: {
         <div class="data-table-wrapper">
           <table class="data-table">
             <thead>
-              ${CRON_RUN_TABLE_HEAD}
+              ${CRON_RUN_TABLE_HEAD_NO_TIPS}
             </thead>
             <tbody>
               ${groupBodyRows}
@@ -721,22 +730,22 @@ export function renderQueueActivityPage(opts: {
       ${agentSelectorHtml}
     </div>
 
-    <h2 class="section-title" style="font-size:14px;margin:0 0 8px">Upcoming</h2>
+    <h2 class="section-title" style="font-size:14px;margin:0 0 8px">Upcoming ${renderHelpTip("queue-upcoming", "Upcoming")}</h2>
     ${upcomingContent}
 
-    <h2 class="section-title" style="font-size:14px;margin:24px 0 8px">Past</h2>
+    <h2 class="section-title" style="font-size:14px;margin:24px 0 8px">Past ${renderHelpTip("queue-past", "Past")}</h2>
     <div class="card" style="margin-bottom:16px">
       <form method="GET" action="/admin/agents/${escapeHtml(agent.id)}/queue-activity" style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
         ${accountHiddenInput(selectedAccountId)}
         <div class="form-group" style="margin-bottom:0">
-          <label class="form-label" style="font-size:11px">Cron</label>
+          <label class="form-label" style="font-size:11px">Cron ${renderHelpTip("queue-filter-cron", "Cron filter")}</label>
           <select name="cronId" class="form-input" style="font-size:12px;padding:4px 8px">
             <option value="">Any</option>
             ${cronOptions}
           </select>
         </div>
         <div class="form-group" style="margin-bottom:0">
-          <label class="form-label" style="font-size:11px">Outcome</label>
+          <label class="form-label" style="font-size:11px">Outcome ${renderHelpTip("queue-filter-outcome", "Outcome filter")}</label>
           <select name="outcome" multiple size="4" class="form-input" style="font-size:12px;padding:4px 8px">
             ${outcomeOptions}
           </select>
@@ -940,12 +949,12 @@ export function renderMergedQueueActivityPage(opts: {
           <thead>
             <tr>
               <th>#</th>
-              <th>Type</th>
-              <th>Phase</th>
+              <th>Type ${renderHelpTip("queue-col-type", "Type")}</th>
+              <th>Phase ${renderHelpTip("queue-col-phase", "Phase")}</th>
               <th>Item</th>
-              <th>Age</th>
-              <th>Eligible agents</th>
-              <th>Queued by</th>
+              <th>Age ${renderHelpTip("queue-col-age", "Age")}</th>
+              <th>Eligible agents ${renderHelpTip("queue-col-eligible-agents", "Eligible agents")}</th>
+              <th>Queued by ${renderHelpTip("queue-col-queued-by", "Queued by")}</th>
             </tr>
           </thead>
           <tbody>
@@ -994,15 +1003,15 @@ export function renderMergedQueueActivityPage(opts: {
       ${agentSelectorHtml}
     </div>
 
-    <h2 class="section-title" style="font-size:14px;margin:0 0 8px">Upcoming</h2>
+    <h2 class="section-title" style="font-size:14px;margin:0 0 8px">Upcoming ${renderHelpTip("queue-upcoming", "Upcoming")}</h2>
     ${upcomingContent}
 
-    <h2 class="section-title" style="font-size:14px;margin:24px 0 8px">Past</h2>
+    <h2 class="section-title" style="font-size:14px;margin:24px 0 8px">Past ${renderHelpTip("queue-past", "Past")}</h2>
     <div class="card" style="margin-bottom:16px">
       <form method="GET" action="/admin/queue-activity" style="display:flex;gap:8px;align-items:flex-end;flex-wrap:wrap">
         ${accountHiddenInput(selectedAccountId)}
         <div class="form-group" style="margin-bottom:0">
-          <label class="form-label" style="font-size:11px">Outcome</label>
+          <label class="form-label" style="font-size:11px">Outcome ${renderHelpTip("queue-filter-outcome", "Outcome filter")}</label>
           <select name="outcome" multiple size="4" class="form-input" style="font-size:12px;padding:4px 8px">
             ${outcomeOptions}
           </select>

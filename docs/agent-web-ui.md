@@ -85,8 +85,13 @@ characters, using generic wording.
 
 1. Add an `<h3 id="kebab-case-term">Term</h3>` heading under the right area in the glossary page,
    followed by the summary paragraph. Anchors are explicit and never derived from the heading text.
-2. Attach the tooltip to the UI element, pointing at that anchor.
-3. Add a row to `site/docs-source-map.json` only if you add a new page (the glossary is already listed).
+2. Add a matching entry to `HELP_CATALOGUE` in `admin/src/coding/help-catalogue.ts`, keyed by the same
+   kebab-case id, with `anchor` set to that id and `summary` set to the glossary paragraph verbatim.
+3. Attach the tooltip to the UI element with `renderHelpTip(id, label)` from `help-catalogue.ts`. An
+   unknown id renders nothing, so check the spelling of the id.
+4. Add a row to `site/docs-source-map.json` only if you add a new page (the glossary is already listed).
 
-**What the guard checks:** every glossary term used by the UI has an explicit anchor id, and its first
-paragraph stays within the length limit.
+**What the guard checks:** `scripts/help-catalogue-docs.unit.test.ts` compares the catalogue with the
+Shipwright-group `<h3>` sections of the glossary. Every section needs a catalogue entry and every entry
+needs a section, each summary must equal its section's first paragraph, summaries are at most 280
+characters, and each entry's anchor equals its id. Platform-group `<h4>` entries are not checked.
