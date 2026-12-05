@@ -1,0 +1,181 @@
+{
+  "title": "Learn dream",
+  "subtitle": "How a Shipwright agent learns from its own past sessions, and turns what it finds into reviewed changes.",
+  "slides": [
+    {
+      "id": "what-it-is",
+      "title": "How an agent learns between sessions",
+      "html": [
+        "<p class=\"big\">Learn dream reads the agent's past sessions and proposes what it should remember.</p>",
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Input</div><div class=\"arch-name\">Two weeks of transcripts</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">Cron</div><div class=\"arch-name\">learn-dream</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Output</div><div class=\"arch-name\">Tasks, then pull requests</div></div>",
+        "</div>"
+      ],
+      "narration": "An agent that works alone has nobody correcting it as it goes. Learn dream is how it improves anyway. Once a week it reads back through its own recent sessions, looks for the things that kept happening, and proposes changes to the instructions and docs it works from. Every proposal becomes a task, so it reaches a repository only through a normal pull request."
+    },
+    {
+      "id": "two-tracks",
+      "title": "Two ways to learn, one result",
+      "html": [
+        "<div class=\"before-after\">",
+        "  <div class=\"ba-card after\">",
+        "    <div class=\"ba-title\">Interactive capture</div>",
+        "    <ul><li><span class=\"icon\">&#10003;</span><span>A person is present and corrects the agent</span></li><li><span class=\"icon\">&#10003;</span><span>Happens in the moment</span></li><li><span class=\"icon\">&#10003;</span><span>One clear correction is enough</span></li></ul>",
+        "  </div>",
+        "  <div class=\"ba-card after\">",
+        "    <div class=\"ba-title\">Learn dream</div>",
+        "    <ul><li><span class=\"icon\">&#10003;</span><span>Nobody is present</span></li><li><span class=\"icon\">&#10003;</span><span>Runs in batch, between sessions</span></li><li><span class=\"icon\">&#10003;</span><span>Needs a pattern across several sessions</span></li></ul>",
+        "  </div>",
+        "</div>"
+      ],
+      "narration": "When a person is working with the agent, a single correction can be captured on the spot, because the person vouches for it. An unattended agent has no such witness. So learn dream uses repetition in place of a person's judgment. Something that happened once is an anecdote. Something that happened across several sessions is worth writing down."
+    },
+    {
+      "id": "when-it-runs",
+      "title": "When it runs, and when it stays quiet",
+      "html": [
+        "<div class=\"stats-row\">",
+        "  <div class=\"stat-card info\"><div class=\"value\">Weekly</div><div class=\"label\">Sunday at 03:00</div></div>",
+        "  <div class=\"stat-card info\"><div class=\"value\">14 days</div><div class=\"label\">Of transcripts per run</div></div>",
+        "  <div class=\"stat-card good\"><div class=\"value\">0</div><div class=\"label\">Model turns when nothing is new</div></div>",
+        "</div>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">Standalone</div>This cron has its own schedule. It is not a loop phase and does not need <code>shipwright-loop</code> to be on.</div>"
+      ],
+      "narration": "Unlike the pipeline phases, this cron keeps its own clock. It fires once a week and looks back two weeks, so each session is seen by two runs. Before spending anything, a small check asks whether any session has been recorded since the last successful run. If not, the run is skipped, and you will see it marked skipped in the cron log."
+    },
+    {
+      "id": "what-it-looks-for",
+      "title": "What it looks for",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Pattern across sessions</th><th>What it proposes</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td>The same correction or stumble</td><td>Write the rule down</td></tr>",
+        "    <tr><td>A workflow several runs converged on</td><td>Record it as the way to do it</td></tr>",
+        "    <tr><td>A command or path that kept failing</td><td>Document what works</td></tr>",
+        "    <tr><td>Guidance that sessions kept overriding</td><td>Remove or correct it</td></tr>",
+        "    <tr><td>Duplicated or contradictory lines</td><td>Merge or resolve them</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "The reading is done by a dedicated agent that sees all the transcripts at once. It is looking for five kinds of pattern. Three add knowledge: a repeated mistake, a habit that emerged, a command that keeps failing. Two take knowledge away: guidance the sessions kept ignoring, and lines that repeat or contradict each other. Pruning matters as much as adding."
+    },
+    {
+      "id": "the-gate",
+      "title": "Three tests every learning must pass",
+      "html": [
+        "<div class=\"phase-list\">",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>It generalizes</h4><p>It applies to future work that is different from what was just done.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>It is not already captured</h4><p>The code, tests, types or docs do not already enforce it.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>It recurred</h4><p>It showed up in several sessions, not one.</p></div></div>",
+        "</div>"
+      ],
+      "narration": "Most of what happens in a session is just the work, not a lesson. So every candidate has to clear three tests. Would it help on a different task. Is it missing from the code and docs already. And did it really happen more than once. Anything that fails is dropped, which keeps the instructions short enough to stay useful.",
+      "detail": {
+        "title": "A lesson, or just the task?",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>A learning</th><th>Just the task</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td>\"Use <code>uv</code>, not <code>pip</code>, for Python deps.\"</td><td>\"Use <code>uv</code> to install the deps for this script.\"</td></tr>",
+          "    <tr><td>\"API handlers go in <code>handlers/</code>.\"</td><td>\"Move <code>getUser</code> into <code>handlers/</code>.\"</td></tr>",
+          "    <tr><td>\"We pin dependency versions exactly.\"</td><td>\"Pin this one package.\"</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is the difference the first test is drawing. On the left are rules that would guide the next piece of work, whatever it is. On the right are instructions that only made sense for the change in front of you. If a lesson cannot be stated without naming the thing that was just edited, it is not a lesson. When it is unclear, the answer is no."
+      }
+    },
+    {
+      "id": "where-it-goes",
+      "title": "Where a learning goes, and how sure it must be",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Destination</th><th>Evidence required</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td>A skill or plugin shared across repos</td><td>Four or more sessions, on at least two days</td></tr>",
+        "    <tr><td>A repo's <code>CLAUDE.md</code></td><td>Two to three sessions</td></tr>",
+        "    <tr><td>A repo's docs</td><td>Two to three sessions</td></tr>",
+        "    <tr><td>The agent's own workspace notes</td><td>Two to three sessions, and no better home</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "Each learning gets exactly one home, chosen in order from the widest reach to the narrowest. The wider the reach, the more proof it needs. A change to a tool that many repositories share must have shown up in at least four sessions over two days. A candidate that falls short is simply dropped. If it is real, next week's run will find it again.",
+      "detail": {
+        "title": "Two kinds of proposal",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Route</th><th>When</th><th>What the task holds</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td><span class=\"badge done\">auto</span></td><td>The fix is obvious</td><td>The exact edit to make</td></tr>",
+          "    <tr><td><span class=\"badge skip\">review</span></td><td>The problem is clear, the fix is not</td><td>A description and a question for a person</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is how a proposal is shaped. When the fix is obvious, the task carries the exact edit and the build phase can simply make it. When the pattern is real but the answer is not, the task describes the problem and asks a person a specific question. Either way each one lists the sessions it was drawn from, so a reviewer can check the evidence."
+      }
+    },
+    {
+      "id": "what-it-produces",
+      "title": "Nothing lands in a repo unreviewed",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Outcome</th><th>What you see</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><span class=\"badge done\">Ran</span></td><td>New tasks in the queue, plus a summary of what was dropped and why.</td></tr>",
+        "    <tr><td><span class=\"badge skip\">Skipped</span></td><td>No new sessions since the last run. No model turn was spent.</td></tr>",
+        "    <tr><td><span class=\"badge fix\">Failed</span></td><td>The run is recorded as an error, and the next run covers the same sessions again.</td></tr>",
+        "  </tbody>",
+        "</table>",
+        "<div class=\"callout green\"><div class=\"callout-title\">The safety rule</div>The cron never edits a repository. It queues tasks, and each task becomes a pull request someone reviews.</div>"
+      ],
+      "narration": "The cron itself changes no repository. Its output is tasks. A builder checks each one against the repositories the agent is allowed to work on, and skips any that already has an open task. From there the ordinary loop takes over, so a learning is built, reviewed and merged like any other change. The only direct edits are to the agent's own private notes."
+    },
+    {
+      "id": "extend",
+      "title": "How to shape it",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You want</th><th>You do</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>A different cadence or window</strong></td><td>Add a custom cron that runs the same command with <code>--since</code></td></tr>",
+        "    <tr><td><strong>To run it right now</strong></td><td>Ask the agent to run <code>/shipwright:learn-dream</code></td></tr>",
+        "    <tr><td><strong>Learnings captured as you work</strong></td><td>Correct the agent in a session; that track needs no recurrence</td></tr>",
+        "    <tr><td><strong>The proposals built automatically</strong></td><td>Keep the loop and the dev-task phase on</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "The built-in schedule cannot be edited, but you are not stuck with it. Add a custom cron that calls the same command on your own timetable, with a shorter or longer window. You can also run it on demand. And because its output is ordinary tasks, how fast those proposals turn into pull requests depends on whether the build phase is running.",
+      "detail": {
+        "title": "The to-do list it also clears",
+        "html": [
+          "<div class=\"arch-flow\">",
+          "  <div class=\"arch-box\"><div class=\"arch-label\">During a session</div><div class=\"arch-name\">A note about a shared tool</div></div>",
+          "  <div class=\"arch-arrow\">&#8594;</div>",
+          "  <div class=\"arch-box\"><div class=\"arch-label\">Parked in</div><div class=\"arch-name\">The agent's local notes</div></div>",
+          "  <div class=\"arch-arrow\">&#8594;</div>",
+          "  <div class=\"arch-box primary\"><div class=\"arch-label\">Learn dream</div><div class=\"arch-name\">Routes it as a task</div></div>",
+          "</div>"
+        ],
+        "narration": "Here is one more job this cron does. During normal work the agent sometimes notices a problem with a shared tool, such as a plugin that lives in another repository. It does not stop to fix it. It leaves a note in its local file instead. Learn dream reads those notes and turns each one into a task for the repository that owns the tool. If that repository is outside the agent's reach, the note is reported so a person can act on it."
+      }
+    },
+    {
+      "id": "start-here",
+      "title": "When to switch it on",
+      "html": [
+        "<div class=\"timeline\">",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Let the agent work for a couple of weeks</h4><p>It needs sessions to read before there is anything to find.</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>Enable learn-dream</h4><p>It ships off. One toggle on the cron jobs card.</p></div>",
+        "  <div class=\"tl-item success\"><div class=\"tl-label\">Each week</div><h4>Review what it proposes</h4><p>Small pull requests against your instructions and docs.</p></div>",
+        "</div>",
+        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Learn dream trusts repetition, proposes changes as tasks, and leaves the decision to a reviewer.</div>"
+      ],
+      "narration": "This cron is off until you turn it on, and there is no rush. Give the agent a couple of weeks of real work first. Then enable it, and expect a handful of small pull requests each week that tighten your instructions or fix a stale doc. Over time the agent stops repeating its mistakes, and you can see exactly why."
+    }
+  ]
+}
