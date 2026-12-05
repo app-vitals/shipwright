@@ -7,69 +7,81 @@
  * coding-specialty-defaults.unit.test.ts pins them.
  */
 
-import type { SpecialtyDefaults } from "@app-vitals/agent-admin/specialty-defaults";
+import type {
+  SpecialtyDefaultCron,
+  SpecialtyDefaults,
+} from "@app-vitals/agent-admin/specialty-defaults";
+import { loopCronHelp } from "./loop-cron-docs.ts";
 
 export const CODING_SPECIALTY_NAME = "coding";
 
+/** Adds the tooltip help from the loop-cron catalogue, when the cron has an entry. */
+function withHelp(cron: SpecialtyDefaultCron): SpecialtyDefaultCron {
+  const help = loopCronHelp(cron.name);
+  return help ? { ...cron, help } : cron;
+}
+
+const CODING_CRONS: readonly SpecialtyDefaultCron[] = [
+  {
+    name: "shipwright-plan",
+    schedule: "* * * * *",
+    prompt: "/shipwright:plan-session",
+    silent: true,
+    enabled: false,
+    parentCron: "shipwright-loop",
+  },
+  {
+    name: "shipwright-dev-task",
+    schedule: "* * * * *",
+    prompt: "/shipwright:dev-task",
+    silent: true,
+    enabled: true,
+    parentCron: "shipwright-loop",
+  },
+  {
+    name: "shipwright-patch",
+    schedule: "* * * * *",
+    prompt: "/shipwright:patch",
+    silent: true,
+    enabled: true,
+    parentCron: "shipwright-loop",
+  },
+  {
+    name: "shipwright-review",
+    schedule: "* * * * *",
+    prompt: "/shipwright:review",
+    silent: true,
+    enabled: true,
+    parentCron: "shipwright-loop",
+  },
+  {
+    name: "shipwright-merge",
+    schedule: "* * * * *",
+    prompt: "/shipwright:merge",
+    silent: true,
+    enabled: false,
+    parentCron: "shipwright-loop",
+  },
+  {
+    name: "shipwright-loop",
+    schedule: "* * * * *",
+    prompt:
+      "internal: dispatched via handleLoopCronRequest, not run through Claude",
+    silent: true,
+    enabled: false,
+  },
+  {
+    name: "learn-dream",
+    schedule: "0 3 * * 0",
+    prompt: "/shipwright:learn-dream --since 14d",
+    preCheck: "shipwright:check-learn-dream.ts",
+    silent: true,
+    enabled: false,
+  },
+];
+
 export const CODING_SPECIALTY_DEFAULTS: SpecialtyDefaults = {
-  crons: [
-    {
-      name: "shipwright-plan",
-      schedule: "* * * * *",
-      prompt: "/shipwright:plan-session",
-      silent: true,
-      enabled: false,
-      parentCron: "shipwright-loop",
-    },
-    {
-      name: "shipwright-dev-task",
-      schedule: "* * * * *",
-      prompt: "/shipwright:dev-task",
-      silent: true,
-      enabled: true,
-      parentCron: "shipwright-loop",
-    },
-    {
-      name: "shipwright-patch",
-      schedule: "* * * * *",
-      prompt: "/shipwright:patch",
-      silent: true,
-      enabled: true,
-      parentCron: "shipwright-loop",
-    },
-    {
-      name: "shipwright-review",
-      schedule: "* * * * *",
-      prompt: "/shipwright:review",
-      silent: true,
-      enabled: true,
-      parentCron: "shipwright-loop",
-    },
-    {
-      name: "shipwright-merge",
-      schedule: "* * * * *",
-      prompt: "/shipwright:merge",
-      silent: true,
-      enabled: false,
-      parentCron: "shipwright-loop",
-    },
-    {
-      name: "shipwright-loop",
-      schedule: "* * * * *",
-      prompt:
-        "internal: dispatched via handleLoopCronRequest, not run through Claude",
-      silent: true,
-      enabled: false,
-    },
-    {
-      name: "learn-dream",
-      schedule: "0 3 * * 0",
-      prompt: "/shipwright:learn-dream --since 14d",
-      preCheck: "shipwright:check-learn-dream.ts",
-      silent: true,
-      enabled: false,
-    },
-  ],
+  crons: CODING_CRONS.map(withHelp),
   tools: [
     "Read",
     "Write",
