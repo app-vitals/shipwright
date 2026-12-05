@@ -94,6 +94,14 @@ describe("loop cron catalogue shape", () => {
   });
 });
 
+describe("cron defaults carry the catalogue help", () => {
+  test("each seeded cron has help exactly when the catalogue has an entry", () => {
+    for (const cron of CODING_SPECIALTY_DEFAULTS.crons ?? []) {
+      expect(cron.help).toEqual(loopCronHelp(cron.name));
+    }
+  });
+});
+
 describe("real cron-jobs page", () => {
   const cronNames = (CODING_SPECIALTY_DEFAULTS.crons ?? []).map((c) => c.name);
   const page = readFileSync(PAGE_PATH, "utf8");
