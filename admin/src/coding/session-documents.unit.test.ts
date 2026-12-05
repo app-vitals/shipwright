@@ -55,8 +55,8 @@ describe("renderDocumentsBlock", () => {
   it("renders exactly Kind, Path and PR status columns", () => {
     const html = renderDocumentsBlock([doc()]);
     expect(html).toContain('id="session-documents"');
-    expect(html).toContain(
-      "<tr><th>Kind</th><th>Path</th><th>PR status</th></tr>",
+    expect(html).toMatch(
+      /<tr><th>Kind[\s\S]*?<\/th><th>Path<\/th><th>PR status[\s\S]*?<\/th><\/tr>/,
     );
     expect(html).not.toMatch(/Owner|Planned|Link<|State/);
   });
@@ -80,7 +80,9 @@ describe("renderDocumentsBlock", () => {
 
   it("renders closed as plain text with a closed badge", () => {
     const html = renderDocumentsBlock([doc({ prState: "closed", prUrl: PR })]);
-    expect(html).not.toContain("<a ");
+    // Only the help tooltips' "Learn more" links remain; the path is plain text.
+    expect(html).not.toContain(`href="${FILE}"`);
+    expect(html).not.toContain('rel="noopener noreferrer"');
     expect(html).toContain("planning/s/SPEC-0001.md");
     expect(html).toContain('badge-red">closed');
   });

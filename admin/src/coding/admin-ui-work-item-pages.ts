@@ -1797,17 +1797,17 @@ function renderNeedsYouPanel(
     .join("\n");
 
   return `<div class="card" style="margin-bottom:16px">
-      <div style="font-size:12px;font-weight:600;color:var(--vos-text-body, #374151);margin-bottom:12px;text-transform:uppercase;letter-spacing:.05em">Needs you</div>
+      <div style="font-size:12px;font-weight:600;color:var(--vos-text-body, #374151);margin-bottom:12px;text-transform:uppercase;letter-spacing:.05em">Needs you ${renderHelpTip("session-needs-you", "Needs you")}</div>
       <div class="data-table-wrapper">
         <table class="data-table">
           <thead>
             <tr>
-              <th>Kind</th>
+              <th>Kind ${renderHelpTip("session-needs-you-kind", "Kind")}</th>
               <th>Reason</th>
               <th>Since</th>
               <th>Task</th>
               <th>PR</th>
-              <th>Command</th>
+              <th>Command ${renderHelpTip("session-needs-you-command", "Command")}</th>
             </tr>
           </thead>
           <tbody>
@@ -2431,6 +2431,7 @@ export function renderSessionDetailPage(
       <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
         <form method="POST" action="/admin/sessions/${encodeURIComponent(sessionId)}/archive${escapeHtml(actionsQuery)}" style="margin:0">
           <button type="submit" class="btn btn-secondary">Archive</button>
+          ${renderHelpTip("session-archive", "Archive")}
         </form>
         <form method="POST" action="/admin/sessions/${encodeURIComponent(sessionId)}/unarchive${escapeHtml(actionsQuery)}" style="margin:0">
           <button type="submit" class="btn btn-secondary">Unarchive</button>
@@ -2446,6 +2447,7 @@ export function renderSessionDetailPage(
   const assignToMeHtml = canAssignToMe
     ? `<form method="POST" action="/admin/sessions/${encodeURIComponent(sessionId)}/assign-to-me${escapeHtml(actionsQuery)}" style="margin:0 0 16px">
       <button type="submit" class="btn btn-secondary" id="session-assign-to-me-btn">Assign to me</button>
+      ${renderHelpTip("session-assign-to-me", "Assign to me")}
     </form>`
     : "";
 
@@ -2453,7 +2455,7 @@ export function renderSessionDetailPage(
   const sessionState = computeSessionState(tasks, waitingTasks);
   const waitingSince = computeWaitingSince(waitingTasks);
 
-  const stateBadgeHtml = `<span class="badge ${SESSION_STATE_BADGE_CLASS[sessionState]}">${escapeHtml(SESSION_STATE_LABEL[sessionState])}</span>`;
+  const stateBadgeHtml = `<span class="badge ${SESSION_STATE_BADGE_CLASS[sessionState]}">${escapeHtml(SESSION_STATE_LABEL[sessionState])}</span>${renderHelpTip("session-state", "Session state")}`;
   const waitingSinceHtml =
     sessionState === "waiting" && waitingSince
       ? `<span style="font-size:12px;color:var(--vos-text-muted, #6b7280)">Waiting since ${escapeHtml(waitingSince)}</span>`
@@ -2462,7 +2464,7 @@ export function renderSessionDetailPage(
   // SESH-5.3: Follow/Unfollow button. Initial label/data-following reflect
   // the server-resolved follow state; the inline script below toggles both
   // client-side after a successful POST, with no full page reload.
-  const followButtonHtml = `<button type="button" id="session-follow-btn" class="btn btn-secondary" style="padding:5px 12px;font-size:13px" data-slug="${escapeHtml(sessionId)}" data-account-query="${escapeHtml(actionsQuery)}" data-following="${isFollowing ? "true" : "false"}">${isFollowing ? "Following" : "Follow"}</button>`;
+  const followButtonHtml = `<button type="button" id="session-follow-btn" class="btn btn-secondary" style="padding:5px 12px;font-size:13px" data-slug="${escapeHtml(sessionId)}" data-account-query="${escapeHtml(actionsQuery)}" data-following="${isFollowing ? "true" : "false"}">${isFollowing ? "Following" : "Follow"}</button>${renderHelpTip("session-follow", "Follow")}`;
 
   const needsYouSection =
     sessionState === "waiting"
@@ -2511,17 +2513,17 @@ export function renderSessionDetailPage(
   const depsSection =
     dependencyNodes.length > 0
       ? `<div class="card" style="margin-bottom:16px">
-      <div style="font-size:12px;font-weight:600;color:var(--vos-text-body, #374151);margin-bottom:12px;text-transform:uppercase;letter-spacing:.05em">Dependency graph</div>
+      <div style="font-size:12px;font-weight:600;color:var(--vos-text-body, #374151);margin-bottom:12px;text-transform:uppercase;letter-spacing:.05em">Dependency graph ${renderHelpTip("session-dependency-graph", "Dependency graph")}</div>
       <div class="data-table-wrapper">
       ${renderDependencyGraph(dependencyNodes)}
     </div>
     </div>`
       : "";
 
-  const statCard = (label: string, value: string) => `
+  const statCard = (label: string, value: string, tipId?: string) => `
     <div class="card" style="flex:1;min-width:120px;text-align:center">
       <div style="font-size:24px;font-weight:700;color:var(--vos-text, #111827)">${value}</div>
-      <div style="font-size:12px;color:var(--vos-text-muted, #6b7280);margin-top:4px">${escapeHtml(label)}</div>
+      <div style="font-size:12px;color:var(--vos-text-muted, #6b7280);margin-top:4px">${escapeHtml(label)}${tipId ? ` ${renderHelpTip(tipId, label)}` : ""}</div>
     </div>`;
 
   return renderAdminPage({
@@ -2549,8 +2551,8 @@ export function renderSessionDetailPage(
     ${renderDocumentsBlock(sessionInfo?.documents)}
     <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px">
       ${statCard("Total Tasks", String(totalTasks))}
-      ${statCard("Est. Hours", String(totalHours))}
-      ${statCard("Layers", String(distinctLayers))}
+      ${statCard("Est. Hours", String(totalHours), "session-est-hours")}
+      ${statCard("Layers", String(distinctLayers), "session-layers")}
     </div>
     ${needsYouSection}
     <div style="font-size:13px;color:var(--vos-text-body, #374151);margin-bottom:12px">

@@ -7224,3 +7224,79 @@ describe("renderTasksPage — help tooltips (admin-ui-tooltips-5.1)", () => {
     expect(count(html, "tasks-action-release")).toBe(0);
   });
 });
+
+describe("renderSessionDetailPage — help tooltips (admin-ui-tooltips-6.1)", () => {
+  const tasks: TaskItem[] = [
+    {
+      id: "S-1",
+      title: "First",
+      status: "in_progress",
+      hitl: true,
+      layer: "Backend",
+      hours: 2,
+    },
+    {
+      id: "S-2",
+      title: "Second",
+      status: "pending",
+      layer: "Frontend",
+      hours: 3,
+      dependencies: ["S-1"],
+    },
+  ];
+  const html = renderSessionDetailPage(
+    "sess-1",
+    tasks,
+    "user@example.com",
+    false,
+    "/admin/tasks",
+    {},
+    true,
+    undefined,
+    false,
+    "",
+    {
+      documents: [
+        {
+          kind: "plan",
+          repo: "o/r",
+          path: "a.md",
+          prState: "open",
+          prUrl: null,
+        },
+        {
+          kind: "spec",
+          repo: "o/r",
+          path: "b.md",
+          prState: "merged",
+          prUrl: null,
+        },
+      ],
+    },
+    true,
+  );
+
+  test.each([
+    "session-state",
+    "session-follow",
+    "session-needs-you",
+    "session-needs-you-kind",
+    "session-needs-you-command",
+    "session-est-hours",
+    "session-layers",
+    "session-dependency-graph",
+    "session-archive",
+    "session-assign-to-me",
+    "session-documents-kind",
+    "session-documents-pr-status",
+  ])("%s tooltip appears exactly once", (id) => {
+    expect(html.split(`id="help-${id}"`).length - 1).toBe(1);
+  });
+
+  test("the Needs you tooltips are omitted when the session is not waiting", () => {
+    const bare = renderSessionDetailPage("sess-2", [], "u@example.com");
+    expect(bare).not.toContain("help-session-needs-you");
+    expect(bare).not.toContain("help-session-archive");
+    expect(bare).toContain('id="help-session-state"');
+  });
+});
