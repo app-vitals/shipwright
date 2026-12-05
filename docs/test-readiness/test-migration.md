@@ -11,19 +11,19 @@
 
 | Bucket | Test count | Infra count | Effort |
 |---|---|---|---|
-| Reuse as-is | 583 (of 583 test files) | 8 | — |
+| Reuse as-is | 589 (of 589 test files) | 8 | — |
 | Promote / deepen | 0 | 0 | — |
 | Rebuild | 0 | 0 | — |
 | Delete (redundant) | 0 | 0 | — |
 | Net-new | 0 | 3 (all deferred / optional) | small each |
 
 **Test files discovered (ground truth from `git ls-files`, cross-checked against the live CI run's
-own scan report):** 242 unit + 105 integration + 86 smoke + 99 content + 1
-`*.behavior.test.ts` + 1 unsuffixed (`error-patrol/cluster.test.ts`) = **534 `bun test`-scanned
+own scan report):** 246 unit + 106 integration + 86 smoke + 100 content + 1
+`*.behavior.test.ts` + 1 unsuffixed (`error-patrol/cluster.test.ts`) = **540 `bun test`-scanned
 files**, plus 6 `*.canary.test.ts` (preview suite, excluded from the default walk), 30
 `site/tests/*.spec.ts` and 12 Playwright `*.e2e.ts` (5 fake-data specs in `admin/e2e/` and
 `metrics/e2e/`, 4 real-stack specs in `admin/e2e/real/`, 3 preview specs in `preview/e2e/`; and
-one hidden-directory content test run via `find-hidden-dir-tests.ts`) = **583 test files**,
+one hidden-directory content test run via `find-hidden-dir-tests.ts`) = **589 test files**,
 plus 4 bash assertion suites (`.github/workflows/test-*.sh`) and 1 Python suite
 (`whisper/test_ci_run.py`) outside the Bun runner.
 
