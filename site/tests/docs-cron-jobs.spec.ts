@@ -64,6 +64,7 @@ test("next navigation link is present on cron-jobs page", async ({ page }) => {
 const REELS = [
   { cron: "shipwright-loop", title: "The Shipwright loop" },
   { cron: "shipwright-dev-task", title: "The dev-task phase" },
+  { cron: "shipwright-review", title: "The review phase" },
 ];
 
 for (const { cron, title } of REELS) {
