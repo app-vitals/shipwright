@@ -1,8 +1,8 @@
 # Whisper security rebuild
 
-This derivative retains the v1.11.0 application, entrypoint, API and model behavior,
-while updating Debian 12 Brotli packages for CVE-2026-111497. The build fails if
-its parent is not bookworm or either installed package is older than
+This derivative retains the v2.0.1 application, entrypoint and API (v2 defaults ASR_ENGINE to faster_whisper; the chart does not set it),
+while updating Debian 13 (trixie) Brotli packages for CVE-2026-111497. The build fails if
+its parent is not trixie or an installed Brotli package is older than
 `1.0.9-2+deb12u1` (the Debian security fix).
 
 Build and check locally:
