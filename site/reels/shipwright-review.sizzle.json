@@ -1,0 +1,199 @@
+{
+  "title": "The review phase",
+  "subtitle": "How a Shipwright agent reviews a pull request, what it will and will not say, and how to tune it.",
+  "slides": [
+    {
+      "id": "what-it-is",
+      "title": "A second pair of eyes on every commit",
+      "html": [
+        "<p class=\"big\">Review reads one pull request and says whether it is clean.</p>",
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Input</div><div class=\"arch-name\">A PR with an unreviewed commit</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">Phase</div><div class=\"arch-name\">review</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Output</div><div class=\"arch-name\">Approve, or a few comments</div></div>",
+        "</div>"
+      ],
+      "narration": "The review phase is the agent acting as a reviewer. It takes one open pull request, reads the change in the context of the whole codebase, and posts a review. It only reviews. It never edits the code and it never merges. Fixing what it finds is the job of the patch phase."
+    },
+    {
+      "id": "what-gets-picked",
+      "title": "Which pull requests it reviews",
+      "html": [
+        "<div class=\"phase-list\">",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>Open, in a repo the agent works on</h4><p>Built by an agent or opened by a person. Both count.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>Its latest commit has no review yet</h4><p>A review from anyone at that commit means it is done.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>The author is on the allowlist</h4><p>An empty allowlist means every author is reviewed.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">4</div><div class=\"phase-content\"><h4>Not the agent's own, unless you allow it</h4><p>Self-review is off by default.</p></div></div>",
+        "</div>"
+      ],
+      "narration": "The loop offers a pull request to review when its newest commit has not been reviewed. It does not matter who opened it. Two settings narrow that down. An author allowlist limits whose pull requests are reviewed. And by default the agent will not review a pull request it wrote itself, so its own work waits for a person or another agent.",
+      "detail": {
+        "title": "How it avoids reviewing the same commit twice",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Check</th><th>Catches</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td>A claim on the PR at its exact commit, in the task store</td><td>Two agents on the same queue</td></tr>",
+          "    <tr><td>A live look at GitHub for a review at that commit</td><td>A review by a person, or by an agent on another queue</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is how duplicate reviews are prevented. First, the agent claims the pull request at its exact commit in the task store, and only one claim can succeed. Second, before doing any work, it asks GitHub directly whether a finished review already exists at that commit, from anyone. Push a new commit and the pull request becomes eligible again."
+      }
+    },
+    {
+      "id": "context",
+      "title": "It reads more than the diff",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>It gathers</th><th>So that it can</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td>The PR description and commit messages</td><td>Judge the change against its stated purpose</td></tr>",
+        "    <tr><td>CI status</td><td>Avoid repeating what a failing check already says</td></tr>",
+        "    <tr><td>Earlier reviews and open threads</td><td>See what is still unanswered</td></tr>",
+        "    <tr><td>Dependency file changes</td><td>Report the risk of new or bumped packages</td></tr>",
+        "    <tr><td>Size and spread of the change</td><td>Add a risk line to the review</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "Before it reads a single file, the phase builds a picture of the pull request. What is this change for. Is the pipeline passing. What did earlier reviewers say, and is any of it still open. It also sorts the change by kind, such as interface changes, database changes and breaking changes, because that decides where to look hardest."
+    },
+    {
+      "id": "deep-review",
+      "title": "The deep review, and its rules",
+      "html": [
+        "<div class=\"before-after\">",
+        "  <div class=\"ba-card after\">",
+        "    <div class=\"ba-title\">&#10003; It flags</div>",
+        "    <ul><li><span class=\"icon\">&#10003;</span><span>Bugs it confirmed in the actual code</span></li><li><span class=\"icon\">&#10003;</span><span>Breaking API changes</span></li><li><span class=\"icon\">&#10003;</span><span>Failures that are silently swallowed</span></li><li><span class=\"icon\">&#10003;</span><span>Unmet acceptance criteria</span></li></ul>",
+        "  </div>",
+        "  <div class=\"ba-card before\">",
+        "    <div class=\"ba-title\">&#10007; It does not flag</div>",
+        "    <ul><li><span class=\"icon\">&#10005;</span><span>Problems already on the base branch</span></li><li><span class=\"icon\">&#10005;</span><span>Patterns your <code>CLAUDE.md</code> endorses</span></li><li><span class=\"icon\">&#10005;</span><span>Test failures CI already reports</span></li><li><span class=\"icon\">&#10005;</span><span>Nitpicks</span></li></ul>",
+        "  </div>",
+        "</div>"
+      ],
+      "narration": "The reading itself is done by a separate reviewer agent, working in a checkout of the branch. It is held to a few rules. Check the real code before raising anything. Ignore problems that were already there before this change. Never argue with the conventions your repository has written down. And treat a change that breaks existing callers as serious."
+    },
+    {
+      "id": "scoring",
+      "title": "Only confident findings survive",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Confidence</th><th>Category</th><th>Posted by default</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td>90 to 100</td><td>Critical</td><td><span class=\"badge done\">yes</span></td></tr>",
+        "    <tr><td>75 to 89</td><td>Important</td><td><span class=\"badge done\">yes</span></td></tr>",
+        "    <tr><td>50 to 74</td><td>Suggestion</td><td><span class=\"badge skip\">no</span></td></tr>",
+        "    <tr><td>Under 50</td><td>Discarded</td><td><span class=\"badge skip\">no</span></td></tr>",
+        "  </tbody>",
+        "</table>",
+        "<div class=\"stats-row\">",
+        "  <div class=\"stat-card info\"><div class=\"value\">75</div><div class=\"label\">Minimum confidence</div></div>",
+        "  <div class=\"stat-card info\"><div class=\"value\">5</div><div class=\"label\">Findings per review, at most</div></div>",
+        "</div>"
+      ],
+      "narration": "Every finding comes back with a confidence score. Two settings then cut the list down. Anything under the minimum confidence is dropped, and the rest is trimmed to a maximum count, weakest first. With the defaults, a review carries at most five findings, all of them likely to matter. That is deliberate. A short review gets read."
+    },
+    {
+      "id": "verdict",
+      "title": "Two verdicts, decided by rule",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Situation</th><th>Verdict</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td>No critical or important findings, nothing left open from before</td><td><span class=\"badge done\">Approve</span></td></tr>",
+        "    <tr><td>Any critical or important finding in this pass</td><td><span class=\"badge fix\">Comment</span></td></tr>",
+        "    <tr><td>An earlier finding is still unanswered</td><td><span class=\"badge fix\">Comment</span></td></tr>",
+        "  </tbody>",
+        "</table>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">Never \"request changes\"</div>The agent approves or comments. It does not block a pull request on its own authority.</div>"
+      ],
+      "narration": "The verdict is not left to the reviewer's mood. A small script decides it from three facts. Approve means clean: nothing serious in this pass, and nothing from an earlier review left unanswered. Anything else is a comment. The agent never uses request changes, so a person can always overrule it.",
+      "detail": {
+        "title": "When the agent reviews its own pull request",
+        "html": [
+          "<div class=\"callout yellow\"><div class=\"callout-title\">GitHub does not let an author approve their own PR</div>With self-review allowed, a clean result is posted as a comment that begins <code>Verdict: APPROVE</code>.</div>",
+          "<table>",
+          "  <thead><tr><th>Self-review setting</th><th>Agent-written PRs</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td>Off (default)</td><td>Wait for a person or a second agent</td></tr>",
+          "    <tr><td>On</td><td>Reviewed by the same agent, verdict carried in the comment text</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is what happens when the author and the reviewer are the same agent. GitHub will not accept an approval from a pull request's own author. So when self-review is switched on and the result is clean, the agent posts a comment that states the verdict in words. The other phases read that line. Most teams leave self-review off and pair two agents instead, one that writes and one that reviews."
+      }
+    },
+    {
+      "id": "post-or-stage",
+      "title": "Post it, or hold it for you",
+      "html": [
+        "<div class=\"before-after\">",
+        "  <div class=\"ba-card after\">",
+        "    <div class=\"ba-title\">Auto-post on (default)</div>",
+        "    <ul><li><span class=\"icon\">&#10003;</span><span>The review goes to GitHub straight away</span></li><li><span class=\"icon\">&#10003;</span><span>Verdict first, then one inline comment per issue</span></li></ul>",
+        "  </div>",
+        "  <div class=\"ba-card before\">",
+        "    <div class=\"ba-title\">Auto-post off</div>",
+        "    <ul><li><span class=\"icon\">&#10003;</span><span>The review is written but kept on the agent</span></li><li><span class=\"icon\">&#10003;</span><span>Nothing reaches GitHub until you approve it</span></li></ul>",
+        "  </div>",
+        "</div>",
+        "<table>",
+        "  <thead><tr><th>Outcome</th><th>What you see</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><span class=\"badge done\">Ran</span></td><td>A review on the PR, or a staged review waiting for you</td></tr>",
+        "    <tr><td><span class=\"badge skip\">No-op</span></td><td>Every open PR is already reviewed at its latest commit</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "The last step depends on one setting. By default the review is posted to GitHub at once, with the verdict at the top and one comment on each line that needs attention. Switch auto-post off and the agent still does the whole review, but holds it. You read it first, and it goes out only when you say so."
+    },
+    {
+      "id": "extend",
+      "title": "How to tune the reviewer",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You want</th><th>You change</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>Fewer or stricter findings</strong></td><td><code>minConfidence</code> and <code>maxFindings</code></td></tr>",
+        "    <tr><td><strong>To approve reviews first</strong></td><td><code>autoPostReviews</code> off</td></tr>",
+        "    <tr><td><strong>To limit whose PRs are reviewed</strong></td><td>The review author allowlist</td></tr>",
+        "    <tr><td><strong>Your own review standards</strong></td><td><code>CLAUDE.md</code> and <code>.claude/shipwright/principles.md</code></td></tr>",
+        "    <tr><td><strong>A different reviewer</strong></td><td>Phase methodology, phase <code>review</code></td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "There are five places to tune this phase. Two numbers control how much it says. One switch holds reviews for your approval. An allowlist limits whose work it looks at. Your repository's own files tell it what your team considers correct. And if you want a different reviewer altogether, you can swap the reviewer agent.",
+      "detail": {
+        "title": "Using more than one reviewer",
+        "html": [
+          "<div class=\"arch-flow\">",
+          "  <div class=\"arch-box\"><div class=\"arch-label\">Up to five</div><div class=\"arch-name\">Reviewer agents</div></div>",
+          "  <div class=\"arch-arrow\">&#8594;</div>",
+          "  <div class=\"arch-box primary\"><div class=\"arch-label\">Merge</div><div class=\"arch-name\">One list of findings</div></div>",
+          "  <div class=\"arch-arrow\">&#8594;</div>",
+          "  <div class=\"arch-box\"><div class=\"arch-label\">Verify</div><div class=\"arch-name\">Drop what cannot be shown</div></div>",
+          "</div>",
+          "<div class=\"callout blue\"><div class=\"callout-title\">Then the usual thresholds</div>Minimum confidence and the findings limit apply once, to the merged list.</div>"
+        ],
+        "narration": "Here is the multiple reviewer option. For the review phase only, the methodology setting accepts a list of up to five reviewer agents, for example the built-in one plus a security specialist from your own plugin. Each reviews independently. Their findings are merged into one list. Then a built-in verifier checks each finding against the change and drops any it cannot back up. Your thresholds apply after that, to the merged list."
+      }
+    },
+    {
+      "id": "start-here",
+      "title": "A safe way to switch it on",
+      "html": [
+        "<div class=\"timeline\">",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Review on, auto-post off</h4><p>Read a few staged reviews and judge their quality.</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">Next</div><h4>Auto-post on</h4><p>Reviews land on pull requests as commits arrive.</p></div>",
+        "  <div class=\"tl-item success\"><div class=\"tl-label\">Then</div><h4>Add patch</h4><p>The agent answers the findings as well as raising them.</p></div>",
+        "</div>",
+        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Review is advisory: at most five confident findings and a verdict a person can always overrule.</div>"
+      ],
+      "narration": "To try this phase with no risk, switch it on with auto-post off and read what it would have said. When the reviews look right, let it post. Then add the patch phase so findings get fixed without waiting for you. Nothing here can merge or block a pull request. It only informs."
+    }
+  ]
+}

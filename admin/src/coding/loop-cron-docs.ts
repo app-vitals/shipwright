@@ -21,10 +21,20 @@ export interface LoopCronDoc {
 }
 
 export const LOOP_CRON_DOCS: Readonly<Record<string, LoopCronDoc>> = {
+  "shipwright-loop": {
+    summary:
+      "The master switch for autonomous work. Every minute it picks the oldest ready task or pull request across the enabled phases, claims it, runs that phase, and repeats until nothing is left. Turn it off and no phase runs.",
+    docsAnchor: "shipwright-loop",
+  },
   "shipwright-dev-task": {
     summary:
       "Builds the next ready task the loop selects and opens a pull request for it: code and tests, a cleanup pass, checks against the acceptance criteria, then CI. Turn it off to stop the agent starting new tasks.",
     docsAnchor: "shipwright-dev-task",
+  },
+  "shipwright-review": {
+    summary:
+      "Reviews the open pull request the loop selects: reads the change in context, keeps only findings above your confidence threshold, and posts an approval or comments to GitHub. Turn it off to review pull requests yourself.",
+    docsAnchor: "shipwright-review",
   },
 };
 

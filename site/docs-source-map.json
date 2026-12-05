@@ -31,7 +31,12 @@
     "plugins/shipwright/skills/investigate-stuck/SKILL.md",
     "plugins/shipwright/commands/dev-task.md",
     "plugins/shipwright/references/dev-task",
-    "plugins/shipwright/references/methodology-contracts/dev-task.md"
+    "plugins/shipwright/references/methodology-contracts/dev-task.md",
+    "agent/src/coding/loop-orchestrator.ts",
+    "docs/extending.md",
+    "plugins/shipwright/commands/review.md",
+    "plugins/shipwright/references/methodology-contracts/review.md",
+    "agent/src/coding/check-review.ts"
   ],
   "day-to-day-operations.mdx": [
     "docs/agent-web-ui.md",

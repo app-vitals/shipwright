@@ -15,7 +15,10 @@ slides and the player, plus a folder of narration clips beside it.
 Reels are built with the `sizzle` plugin's build script, wrapped by
 `site/scripts/build-reel.ts`, which also swaps the deck's default palette for
 the brand tokens in `site/brand/tokens.json` so the reel passes `brand-lint`,
-and writes the narration out as audio files instead of embedded base64:
+applies the brand rules from `site/brand/BRAND.md` (green as the hero colour,
+navy text on green buttons, the display and label fonts), adds the Shipwright
+Harness logo to the top bar and the start screen, and
+writes the narration out as audio files instead of embedded base64:
 
 ```bash
 cd site

@@ -135,11 +135,39 @@ the agent's Cron Jobs card in the admin console.
 One entry per cron on the agent's **Cron Jobs** card. The info icon beside a cron in the admin
 console shows the first sentence here and links to its entry.
 
+<h3 id="shipwright-loop">The loop (shipwright-loop)</h3>
+
+The master switch for autonomous work. Every minute it picks the oldest ready task or pull request across the enabled phases, claims it, runs that phase, and repeats until nothing is left. Turn it off and no phase runs.
+
+<Reel name="shipwright-loop" title="The Shipwright loop" length="3 to 4 min" />
+
+**Schedule:** Every minute. A tick that fires while the previous one is still working does nothing, so only one drain runs per agent at a time. When nothing is ready for 3 consecutive ticks, the loop skips ticks for about 5 minutes (`SHIPWRIGHT_LOOP_EMPTY_BACKOFF_ATTEMPTS` and `SHIPWRIGHT_LOOP_EMPTY_BACKOFF_MS`, default 300000), so an idle agent does not tick every minute and new work can wait longer than one minute.
+
+**Produces:** No work of its own. Each tick it reads the five phase toggles, asks every enabled phase for candidates, and picks one winner across all tasks and pull requests: the one that has waited longest, with no priority between phases. It claims that item in the task store, dispatches the phase's command with the exact task id or pull request, and repeats immediately until nothing is ready. Every dispatch is recorded as a run tagged with its phase and item.
+
+**Outcomes:** Ran: one or more items were dispatched, each shown in Cron Logs as a run with its phase and item. No-op: nothing was ready; an idle tick records no run at all. Failed: a dispatch that errors or times out is recorded as an error and the loop continues with the next item.
+
+**Turning it off:** nothing new is dispatched, whatever the phase toggles say. The phases have no schedule of their own, so the loop is the one switch that pauses the agent's autonomous work. Toggle changes reach the agent within about a minute.
+
+**Guards:** if another agent has already claimed the winning item, this agent skips it and selects again. A pull request that was just dispatched is not dispatched again for 25 minutes unless its commit changes. The same item dispatched three times in a row logs a warning.
+
+**Extending it:** the five phases and the oldest-first rule are fixed. You shape the loop from outside it.
+
+| You want | You change |
+|---|---|
+| More or less autonomy | The five phase toggles on the **Cron Jobs** card; see [Configuring Autonomy](/docs/configuring-autonomy). |
+| Different review and merge behaviour | The agent's policy settings, such as `autoPostReviews`, `allowSelfReview` and `minConfidence`. |
+| A different way to carry out a phase | **Phase Methodology** on the agent, which swaps the subagent a phase uses. |
+| Autonomous planning | The `shipwright-plan` toggle plus the `SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED` env var. |
+| Your own scheduled work | A custom cron beside the loop (`POST /agents/:id/crons`) whose prompt calls a command from any installed plugin. It runs on its own schedule and is not a loop phase. |
+
+**Learn more:** [The Shipwright Loop](/docs/the-shipwright-loop) for the dispatch mechanics in full, and [Extending Shipwright](https://github.com/app-vitals/shipwright/blob/main/docs/extending.md) for companion plugins and custom crons.
+
 <h3 id="shipwright-dev-task">Dev task (shipwright-dev-task)</h3>
 
 Builds the next ready task the loop selects and opens a pull request for it: code and tests, a cleanup pass, checks against the acceptance criteria, then CI. Turn it off to stop the agent starting new tasks.
 
-<Reel name="shipwright-dev-task" title="The dev-task phase" length="3 to 5 min" />
+<Reel name="shipwright-dev-task" title="The dev-task phase" length="3 to 4 min" />
 
 **Schedule:** None of its own. `shipwright-loop` dispatches it, once a minute while there is work, with one task id. It runs only while both this toggle and `shipwright-loop` are enabled.
 
@@ -161,6 +189,34 @@ Builds the next ready task the loop selects and opens a pull request for it: cod
 | Phase methodology | The agent's **Phase Methodology** card, phase `dev-task` | Which subagent runs the implementation step. Only that step is swappable; every check after it always runs, and a failed override falls back to the built-in subagent. |
 
 **Learn more:** [The Shipwright Loop](/docs/the-shipwright-loop) for how a task is selected, [Configuring Autonomy](/docs/configuring-autonomy) for which phases to enable first, and the [dev-task methodology contract](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/methodology-contracts/dev-task.md) for writing a replacement subagent.
+
+<h3 id="shipwright-review">Review (shipwright-review)</h3>
+
+Reviews the open pull request the loop selects: reads the change in context, keeps only findings above your confidence threshold, and posts an approval or comments to GitHub. Turn it off to review pull requests yourself.
+
+<Reel name="shipwright-review" title="The review phase" length="3 to 4 min" />
+
+**Schedule:** None of its own. `shipwright-loop` dispatches it with one pull request. It runs only while both this toggle and `shipwright-loop` are enabled.
+
+**Produces:** One review of one pull request at its current commit. The command (`/shipwright:review`) claims the pull request at that commit, checks out the branch, and gathers context: the description and commits, CI status, earlier reviews and open threads, dependency file changes and a risk rating. A reviewer subagent then reads the change against the codebase. Findings below `minConfidence` are dropped and the rest trimmed to `maxFindings`. A script computes the verdict: approve only when this pass has no critical or important finding and no earlier finding is still unanswered, otherwise comment. It never requests changes. It never edits code or merges.
+
+**Outcomes:** Ran: a review is posted on the pull request, or staged on the agent when `autoPostReviews` is off. No-op: every open pull request already has a review at its latest commit, so the loop dispatches nothing and no run is recorded. Failed: the run is recorded as an error and the pull request stays eligible.
+
+**What it picks up:** an open pull request, in a repo the agent works on, whose latest commit has no finished review from anyone. The author must be on the [review author allowlist](/docs/admin-console-glossary#review-author-allowlist) when one is set. The agent's own pull requests are skipped unless `allowSelfReview` is on.
+
+**Turning it off:** the agent posts no reviews. With `allowSelfReview` off this is also the normal setup for an agent that only writes code while a person or a second agent reviews.
+
+**Extending it:** five places, none of which needs a fork.
+
+| You want | You change |
+|---|---|
+| Fewer or stricter findings | `minConfidence` (default 75) and `maxFindings` (default 5) in the agent's policy. |
+| To approve reviews before they are posted | `autoPostReviews` off; reviews are staged and posted with `/shipwright:review-staged`. |
+| To limit whose pull requests are reviewed | The review author allowlist on the agent. |
+| Your own review standards | `CLAUDE.md` in the target repo, which the reviewer never contradicts, and `.claude/shipwright/principles.md` for the test, architecture and security rules. |
+| A different reviewer, or several | The agent's **Phase Methodology** card, phase `review`. It accepts up to five subagent types; their findings are merged, then checked by a built-in verifier before the thresholds apply. |
+
+**Learn more:** [Configuring Autonomy](/docs/configuring-autonomy) for staged reviews and the policy settings, and the [review methodology contract](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/methodology-contracts/review.md) for writing a replacement reviewer.
 
 ## Investigating a cron
 
