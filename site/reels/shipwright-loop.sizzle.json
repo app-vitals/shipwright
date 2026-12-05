@@ -1,0 +1,184 @@
+{
+  "title": "The Shipwright loop",
+  "subtitle": "The one cron that decides what an agent works on next, and how to shape it.",
+  "slides": [
+    {
+      "id": "what-it-is",
+      "title": "One cron drives all the others",
+      "html": [
+        "<p class=\"big\">The loop is the agent's dispatcher. It does no work itself.</p>",
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Every minute</div><div class=\"arch-name\">Tick</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">Select</div><div class=\"arch-name\">Oldest ready item</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Claim</div><div class=\"arch-name\">Lock it</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Dispatch</div><div class=\"arch-name\">Run its phase</div></div>",
+        "</div>"
+      ],
+      "narration": "The Shipwright loop is the switch that makes an agent autonomous. It writes no code and reviews nothing. Its only job is to decide what happens next. Once a minute it finds the oldest piece of ready work, locks it, runs the right phase for it, and then looks again."
+    },
+    {
+      "id": "why-one-loop",
+      "title": "Why one loop instead of five timers",
+      "html": [
+        "<div class=\"before-after\">",
+        "  <div class=\"ba-card before\">",
+        "    <div class=\"ba-title\">&#10007; Five independent crons</div>",
+        "    <ul><li><span class=\"icon\">&#10005;</span><span>Each phase wakes on its own timer</span></li><li><span class=\"icon\">&#10005;</span><span>Phases race each other for the same work</span></li><li><span class=\"icon\">&#10005;</span><span>Order depends on which timer fires first</span></li></ul>",
+        "  </div>",
+        "  <div class=\"ba-card after\">",
+        "    <div class=\"ba-title\">&#10003; One loop</div>",
+        "    <ul><li><span class=\"icon\">&#10003;</span><span>One decision point per agent</span></li><li><span class=\"icon\">&#10003;</span><span>One item in flight at a time</span></li><li><span class=\"icon\">&#10003;</span><span>Order is always oldest first</span></li></ul>",
+        "  </div>",
+        "</div>"
+      ],
+      "narration": "There are five phases: plan, build, review, patch and merge. Each could have been its own scheduled job. The trouble is that five timers race. Two phases can reach for the same pull request, and the order of work becomes an accident. One loop removes that. There is a single place where the next item is chosen."
+    },
+    {
+      "id": "the-tick",
+      "title": "What happens on every tick",
+      "html": [
+        "<div class=\"phase-list\">",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>Read the phase switches</h4><p>Five independent toggles, read fresh each time.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>Ask each enabled phase for candidates</h4><p>A disabled phase is never asked.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>Pick one winner</h4><p>Across every task and pull request, by age.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">4</div><div class=\"phase-content\"><h4>Claim, dispatch, and go again</h4><p>It does not wait for the next minute while work remains.</p></div></div>",
+        "</div>"
+      ],
+      "narration": "Each tick follows the same four steps. Read which phases are switched on. Ask only those phases what is ready. Choose a single winner. Then claim it, run it, and start over straight away. The loop keeps draining until nothing is ready, so a busy queue is worked continuously, not one item a minute.",
+      "detail": {
+        "title": "What each phase offers as a candidate",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Phase</th><th>Candidate</th><th>Command it runs</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td>plan</td><td>A spec task a person flagged for planning</td><td><code>/shipwright:plan-session</code></td></tr>",
+          "    <tr><td>dev-task</td><td>A task that is ready to build</td><td><code>/shipwright:dev-task</code></td></tr>",
+          "    <tr><td>review</td><td>A pull request ready for review</td><td><code>/shipwright:review</code></td></tr>",
+          "    <tr><td>patch</td><td>A pull request with findings or failing CI</td><td><code>/shipwright:patch</code></td></tr>",
+          "    <tr><td>merge</td><td>An approved pull request with green CI</td><td><code>/shipwright:merge</code></td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is what the loop collects. Two phases offer tasks: plan offers specs a person has flagged, and dev-task offers tasks that are ready to build. Three phases offer pull requests: ones ready for review, ones that need fixing, and ones approved and ready to merge. Whichever item wins, the loop runs that phase's command with the exact task or pull request named, so the command never has to search for work."
+      }
+    },
+    {
+      "id": "oldest-first",
+      "title": "The only rule: oldest first",
+      "html": [
+        "<div class=\"formula\">tasks + pull requests, every enabled phase<div class=\"result\">&rarr; the one that has waited longest</div></div>",
+        "<table>",
+        "  <thead><tr><th>Item</th><th>Its age is counted from</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td>A task</td><td>When it was created</td></tr>",
+        "    <tr><td>A pull request</td><td>When it became ready for its current phase</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "People expect a priority order, such as always merge before building. There is none. The loop puts every candidate in one line and takes the one that has waited longest. An old task beats a fresh pull request, and an old pull request beats a fresh task. That is what keeps anything from starving."
+    },
+    {
+      "id": "claim",
+      "title": "Claim before dispatch",
+      "html": [
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">Agent A</div><div class=\"arch-name\">Claims the item</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Task store</div><div class=\"arch-name\">Grants one claim</div></div>",
+        "  <div class=\"arch-arrow\">&#8592;</div>",
+        "  <div class=\"arch-box problem\"><div class=\"arch-label\">Agent B</div><div class=\"arch-name\">Gets a conflict, moves on</div></div>",
+        "</div>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">Why it matters</div>Several agents can share one queue without two of them building the same task.</div>"
+      ],
+      "narration": "Before anything runs, the loop claims the winning item in the task store. Only one claim can succeed. If another agent got there first, this agent quietly skips that item and picks again. That single step is what lets you run several agents against the same queue."
+    },
+    {
+      "id": "guards",
+      "title": "Three guards that keep it sane",
+      "html": [
+        "<div class=\"stats-row\">",
+        "  <div class=\"stat-card info\"><div class=\"value\">1</div><div class=\"label\">Drain at a time, per agent</div></div>",
+        "  <div class=\"stat-card warn\"><div class=\"value\">25 min</div><div class=\"label\">Before an unchanged PR is retried</div></div>",
+        "  <div class=\"stat-card bad\"><div class=\"value\">3</div><div class=\"label\">Repeats of one item before a warning</div></div>",
+        "</div>"
+      ],
+      "narration": "Three guards stop the loop from misbehaving. If a tick fires while the last one is still working, the new tick does nothing. A pull request that was just handled is left alone for twenty five minutes unless it changes. And if the same item is dispatched three times in a row, the loop logs a warning, so a stuck item is visible."
+    },
+    {
+      "id": "reading-it",
+      "title": "Reading what the loop did",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You see</th><th>It means</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td>A run tagged with a phase and an item</td><td><span class=\"badge done\">Ran</span> The loop dispatched that phase for that item.</td></tr>",
+        "    <tr><td>No new runs at all</td><td><span class=\"badge skip\">No-op</span> Nothing was ready. Idle ticks record nothing.</td></tr>",
+        "    <tr><td>A run with an error outcome</td><td><span class=\"badge fix\">Failed</span> One dispatch broke. The loop carried on with the next item.</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "Every real dispatch shows up as a run in the agent's cron logs, tagged with its phase and the task or pull request it worked on. An idle minute leaves no trace, which is why a quiet log is normal. And one failed dispatch does not stop the loop. It is recorded, and the next item is tried.",
+      "detail": {
+        "title": "When a phase is on but nothing happens",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Check</th><th>Why</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td>Is <code>shipwright-loop</code> itself enabled?</td><td>Phases have no timer of their own. Only the loop runs them.</td></tr>",
+          "    <tr><td>Is anything actually ready?</td><td>Unmet dependencies and tasks waiting on a person are not candidates.</td></tr>",
+          "    <tr><td>Was the PR handled in the last 25 minutes?</td><td>An unchanged PR is skipped until the cooldown ends.</td></tr>",
+          "    <tr><td>Is it the plan phase?</td><td>Plan also needs an environment setting on the agent.</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is the checklist when a phase is switched on and nothing happens. First, check the loop itself. A phase never runs on its own, so with the loop off, every phase is idle. Second, check that something is truly ready. Third, remember the cooldown on a pull request that has not changed. And the plan phase is special. It needs its switch and a separate setting on the agent before it will run."
+      }
+    },
+    {
+      "id": "extend",
+      "title": "How to shape the loop",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You want</th><th>You change</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>More or less autonomy</strong></td><td>The five phase switches</td></tr>",
+        "    <tr><td><strong>Different review and merge behaviour</strong></td><td>The agent's policy settings</td></tr>",
+        "    <tr><td><strong>A different way to do a phase</strong></td><td>Phase methodology, per agent</td></tr>",
+        "    <tr><td><strong>Your own scheduled work</strong></td><td>A custom cron beside the loop</td></tr>",
+        "  </tbody>",
+        "</table>",
+        "<div class=\"callout yellow\"><div class=\"callout-title\">Fixed by design</div>The five phases and the oldest-first rule are not configurable.</div>"
+      ],
+      "narration": "You shape the loop from the outside. The phase switches decide how much it is allowed to do. Policy settings decide how review and merge behave. Phase methodology lets you swap the agent that carries out a phase. What you cannot change is the set of phases or the ordering rule. For work of your own, add a custom cron next to the loop.",
+      "detail": {
+        "title": "Adding your own scheduled work",
+        "html": [
+          "<pre><code><span class=\"comment\"># POST /agents/:id/crons</span>",
+          "{",
+          "  \"name\": \"changelog-sync-weekdays\",",
+          "  \"schedule\": \"0 9 * * 1-5\",",
+          "  \"prompt\": \"/mycompany:changelog-sync\"",
+          "}</code></pre>",
+          "<div class=\"callout blue\"><div class=\"callout-title\">Custom crons run on their own timer</div>They sit beside the loop, not inside it, and can call a command from any plugin the agent has installed.</div>"
+        ],
+        "narration": "Here is how to add work the loop does not know about. Install your own plugin on the agent, next to the Shipwright one. Then create a custom cron whose prompt calls one of your commands. It appears under custom on the same card, runs on its own schedule, and can be switched on and off like any other. The loop is untouched, so upgrades stay simple."
+      }
+    },
+    {
+      "id": "start-here",
+      "title": "Turning it on",
+      "html": [
+        "<div class=\"timeline\">",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">New agent</div><h4>The loop starts off</h4><p>Dev-task, review and patch are on, but nothing runs yet.</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Choose your phases, then enable the loop</h4><p>Many teams begin with dev-task alone.</p></div>",
+        "  <div class=\"tl-item success\"><div class=\"tl-label\">To pause</div><h4>Disable the loop</h4><p>One switch stops all new dispatches. Changes apply within about a minute.</p></div>",
+        "</div>",
+        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>The phase switches set what the agent may do. The loop switch sets whether it does anything.</div>"
+      ],
+      "narration": "A new agent arrives with the loop switched off, so nothing happens until you decide. Pick the phases you are comfortable with, then turn the loop on. When you need the agent to stop taking new work, turn the loop off. That one switch covers every phase, and it takes effect within about a minute."
+    }
+  ]
+}

@@ -135,6 +135,34 @@ the agent's Cron Jobs card in the admin console.
 One entry per cron on the agent's **Cron Jobs** card. The info icon beside a cron in the admin
 console shows the first sentence here and links to its entry.
 
+<h3 id="shipwright-loop">The loop (shipwright-loop)</h3>
+
+The master switch for autonomous work. Every minute it picks the oldest ready task or pull request across the enabled phases, claims it, runs that phase, and repeats until nothing is left. Turn it off and no phase runs.
+
+<Reel name="shipwright-loop" title="The Shipwright loop" length="3 to 5 min" />
+
+**Schedule:** Every minute. A tick that fires while the previous one is still working does nothing, so only one drain runs per agent at a time.
+
+**Produces:** No work of its own. Each tick it reads the five phase toggles, asks every enabled phase for candidates, and picks one winner across all tasks and pull requests: the one that has waited longest, with no priority between phases. It claims that item in the task store, dispatches the phase's command with the exact task id or pull request, and repeats immediately until nothing is ready. Every dispatch is recorded as a run tagged with its phase and item.
+
+**Outcomes:** Ran: one or more items were dispatched, each shown in Cron Logs as a run with its phase and item. No-op: nothing was ready; an idle tick records no run at all. Failed: a dispatch that errors or times out is recorded as an error and the loop continues with the next item.
+
+**Turning it off:** nothing new is dispatched, whatever the phase toggles say. The phases have no schedule of their own, so the loop is the one switch that pauses the agent's autonomous work. Toggle changes reach the agent within about a minute.
+
+**Guards:** if another agent has already claimed the winning item, this agent skips it and selects again. A pull request that was just dispatched is not dispatched again for 25 minutes unless its commit changes. The same item dispatched three times in a row logs a warning.
+
+**Extending it:** the five phases and the oldest-first rule are fixed. You shape the loop from outside it.
+
+| You want | You change |
+|---|---|
+| More or less autonomy | The five phase toggles on the **Cron Jobs** card; see [Configuring Autonomy](/docs/configuring-autonomy). |
+| Different review and merge behaviour | The agent's policy settings, such as `autoPostReviews`, `allowSelfReview` and `minConfidence`. |
+| A different way to carry out a phase | **Phase Methodology** on the agent, which swaps the subagent a phase uses. |
+| Autonomous planning | The `shipwright-plan` toggle plus the `SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED` env var. |
+| Your own scheduled work | A custom cron beside the loop (`POST /agents/:id/crons`) whose prompt calls a command from any installed plugin. It runs on its own schedule and is not a loop phase. |
+
+**Learn more:** [The Shipwright Loop](/docs/the-shipwright-loop) for the dispatch mechanics in full, and [Extending Shipwright](https://github.com/app-vitals/shipwright/blob/main/docs/extending.md) for companion plugins and custom crons.
+
 <h3 id="shipwright-dev-task">Dev task (shipwright-dev-task)</h3>
 
 Builds the next ready task the loop selects and opens a pull request for it: code and tests, a cleanup pass, checks against the acceptance criteria, then CI. Turn it off to stop the agent starting new tasks.
