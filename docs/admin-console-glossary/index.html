@@ -172,11 +172,59 @@ apply to the whole list, not just the page on screen.</p>
 <p>The hour of the day, in your time zone, after which a session that is still waiting on you sends a daily reminder.</p>
 <h2 id="prs">PRs</h2>
 <h3 id="pr-review-state">Review state</h3>
-<p>Where a pull request stands in review: waiting for a review, reviewed with findings, or approved.</p>
+<p>Where a pull request stands in review: pending (waiting for a review), in progress (a review is being written), posted (reviewed, findings posted), or approved.</p>
+<h3 id="prs-tab-open">Open</h3>
+<p>Pull requests that are still open on GitHub: not yet merged or closed.</p>
+<h3 id="prs-tab-merged">Merged</h3>
+<p>Pull requests that have been merged into their base branch.</p>
+<h3 id="prs-tab-blocked">Blocked</h3>
+<p>Open pull requests the agents are holding back, for example while waiting on a person or another change. The reason is shown on the pull request.</p>
+<h3 id="pr-state">State</h3>
+<p>Where the pull request is on GitHub: open while it is still under review or checks, merged once it has landed, closed if it was dropped.</p>
+<h3 id="pr-claim-heartbeat">Claimed By</h3>
+<p>The agent currently working on this pull request. The dot shows how recently it reported progress: fresh, aging after about half the claim time limit, or stale once the limit passes and the claim can be taken over.</p>
+<h3 id="pr-staged">Staged</h3>
+<p>Whether the agent’s review is staged: written and saved but not yet posted to GitHub, waiting for a person to post it.</p>
+<h3 id="pr-skip-count">Skip Count</h3>
+<p>How many times an agent looked at this pull request and passed on it. A rising count suggests it is stuck or cannot be worked as it stands.</p>
+<h3 id="pr-claimed-by">Claimed By</h3>
+<p>The agent holding the pull request right now. Other agents leave it alone until the claim is released or goes stale.</p>
+<h3 id="pr-agent-id">Agent ID</h3>
+<p>The agent that opened or last handled the pull request. Unlike Claimed By, it stays set after the claim is released.</p>
+<h3 id="pr-last-heartbeat">Last Heartbeat</h3>
+<p>When the agent holding the claim last reported progress. A claim with an old heartbeat may be stalled and can be taken over.</p>
 <h2 id="verification">Verification</h2>
 <h3 id="verification-checks">Verification checks</h3>
 <p>The lint, typecheck, test, and coverage results an agent records for a task before opening its pull
 request.</p>
+<h3 id="verification-status-passed">Passed</h3>
+<p>The check ran and succeeded.</p>
+<h3 id="verification-status-failed">Failed</h3>
+<p>The check ran and found a problem, such as a failing test or a lint error.</p>
+<h3 id="verification-status-skipped">Skipped</h3>
+<p>The check did not run, usually because something it needs was missing. The reason is recorded with it.</p>
+<h3 id="verification-status-timed-out">Timed out</h3>
+<p>The check started but did not finish within its time limit, so there is no pass or fail result.</p>
+<h3 id="verification-environmental-issues">Environmental issues</h3>
+<p>Why checks were skipped or timed out because of the environment rather than the code. A check that ran and found a real problem is never counted here.</p>
+<h3 id="verification-reason-missing-tool">Missing tool</h3>
+<p>A program the check needs was not installed in the agent’s environment.</p>
+<h3 id="verification-reason-missing-secret">Missing secret</h3>
+<p>A credential or token the check needs was not available.</p>
+<h3 id="verification-reason-missing-dependency">Missing dependency</h3>
+<p>A package or service the check relies on was not installed or reachable.</p>
+<h3 id="verification-reason-not-configured">Not configured</h3>
+<p>The repository has no setup for this kind of check, so there was nothing to run.</p>
+<h3 id="verification-reason-check-timeout">Check timed out</h3>
+<p>The check itself ran past its time limit.</p>
+<h3 id="verification-reason-install-timeout">Install timed out</h3>
+<p>Installing what the check needs ran past its time limit, so the check never started.</p>
+<h3 id="verification-reason-resource-limit">Resource limit hit</h3>
+<p>The check ran out of memory, disk, or another resource in the agent’s environment.</p>
+<h3 id="verification-reason-learned-skip">Learned skip</h3>
+<p>The agent skipped the check on purpose because the same check kept hitting environment problems on earlier runs.</p>
+<h3 id="verification-by-repo">By repo</h3>
+<p>The same status counts split by repository, shown when recent activity spans more than one.</p>
 <h2 id="system-crons-settings">System crons settings</h2>
 <h3 id="system-crons">System crons</h3>
 <p>Built-in scheduled jobs that the platform runs for every agent, such as the work-queue loop. You can
