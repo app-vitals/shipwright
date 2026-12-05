@@ -31,6 +31,7 @@ import { escapeHtml } from "@app-vitals/agent-admin/admin-ui-styles";
 import { BadRequestError } from "@app-vitals/agent-admin/errors";
 import { renderPushToggle } from "@app-vitals/agent-admin/push-toggle";
 import type { Hono, MiddlewareHandler } from "hono";
+import { renderHelpTip } from "./help-catalogue.ts";
 import type {
   SessionFollowRow,
   SessionFollowService,
@@ -141,7 +142,7 @@ function renderNotificationSettingsPage(opts: {
       body: `
     ${errorHtml}
     <div class="card">
-      <div class="card-title">Push notifications</div>
+      <div class="card-title">Push notifications ${renderHelpTip("notification-push", "Push notifications")}</div>
       ${
         pushToggleHtml ||
         `<p style="font-size:13px;color:var(--vos-text-muted, #6b7280);margin:0">Push notifications are not configured on this server.</p>`
@@ -160,10 +161,12 @@ function renderNotificationSettingsPage(opts: {
             ${prefs.autoFollowSessions ? "checked" : ""}
           />
           <label class="form-label" for="autoFollowSessions" style="margin-bottom:0">Automatically follow new sessions I can see</label>
+          ${renderHelpTip("notification-auto-follow", "Automatic follow")}
         </div>
         <p style="font-size:12px;color:var(--vos-text-muted, #6b7280);margin:-8px 0 12px 22px">Covers any session in the agents and repos you have access to — not just ones you started — from the moment you turn this on.</p>
         <div class="form-group">
           <label class="form-label" for="reminderHourLocal">Reminder hour (0–23, ${escapeHtml(opts.timezone)} time)</label>
+          ${renderHelpTip("notification-reminder-hour", "Reminder hour")}
           <input
             id="reminderHourLocal"
             name="reminderHourLocal"

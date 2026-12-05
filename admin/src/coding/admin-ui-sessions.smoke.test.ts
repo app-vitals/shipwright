@@ -201,6 +201,25 @@ describe("GET /admin/settings/notifications — settings layout (SGL-3.2)", () =
   });
 });
 
+describe("GET /admin/settings/notifications — help tooltips (admin-ui-tooltips-6.1)", () => {
+  it("renders each tooltip once and keeps the inline help paragraphs", async () => {
+    const app = buildApp({ pushEnabled: true, vapidPublicKey: "BPUBLICKEY" });
+    const text = await (await app.request(NOTIFICATION_SETTINGS_PATH)).text();
+    for (const id of [
+      "notification-push",
+      "notification-auto-follow",
+      "notification-reminder-hour",
+    ]) {
+      expect(text.split(`id="help-${id}"`).length - 1).toBe(1);
+    }
+    expect(text).toContain("Covers any session in the agents and repos");
+    expect(text).toContain("Currently ");
+    expect(text).toContain(
+      "Following a session does not subscribe this device",
+    );
+  });
+});
+
 describe("GET /admin/settings/notifications — push toggle gating", () => {
   it("renders the push toggle when VAPID is configured", async () => {
     const app = buildApp({ pushEnabled: true, vapidPublicKey: "BPUBLICKEY" });

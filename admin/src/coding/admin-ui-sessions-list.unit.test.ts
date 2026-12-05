@@ -4,10 +4,12 @@
  * widens it.
  */
 
-import { describe, expect, it } from "bun:test";
+import { describe, expect, it, test } from "bun:test";
 import type { CallerScopeResolver } from "@app-vitals/agent-admin/caller-scope";
 import {
+  renderSessionsListPage,
   resolveVisibilityScope,
+  type Session,
   type SessionsListAgentService,
 } from "./admin-ui-sessions-list.ts";
 import { isSessionVisible } from "./session-scope.ts";
@@ -63,5 +65,70 @@ describe("resolveVisibilityScope", () => {
     );
     expect(scope.accountId).toBe("acct-a");
     expect(scope.repoOnly).toBeUndefined();
+  });
+});
+
+describe("renderSessionsListPage — help tooltips (admin-ui-tooltips-6.1)", () => {
+  const session = (slug: string, state: Session["state"]): Session => ({
+    slug,
+    title: slug,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-02T00:00:00.000Z",
+    archivedAt: null,
+    state,
+    waitingSince: null,
+    lastActivityAt: null,
+    counts: { total: 2, open: 1, closed: 1 },
+    agentIds: [],
+    repos: [],
+    waitingTasks: [],
+    archived: false,
+  });
+  const filters = (archived: boolean) => ({
+    repo: [],
+    org: [],
+    sort: "waitingSince" as const,
+    archived,
+    ownerView: { mode: "all" as const },
+  });
+  const render = (archived: boolean) =>
+    renderSessionsListPage(
+      [session("a", "waiting"), session("b", "active"), session("c", "closed")],
+      filters(archived),
+      false,
+      "u@example.com",
+      {},
+      new Set(),
+      undefined,
+      undefined,
+      undefined,
+      false,
+      "user-1",
+    );
+  const count = (html: string, id: string) =>
+    html.split(`id="help-${id}"`).length - 1;
+
+  test.each([
+    "sessions-section-waiting",
+    "sessions-section-active",
+    "sessions-section-closed",
+    "sessions-open-total",
+    "sessions-waiting-since",
+    "sessions-owner-view",
+    "sessions-archived",
+  ])("%s tooltip appears exactly once", (id) => {
+    expect(count(render(false), id)).toBe(1);
+  });
+
+  test("archived view renders the archived and column tips once", () => {
+    const html = render(true);
+    for (const id of [
+      "sessions-archived",
+      "sessions-open-total",
+      "sessions-waiting-since",
+    ]) {
+      expect(count(html, id)).toBe(1);
+    }
+    expect(count(html, "sessions-section-waiting")).toBe(0);
   });
 });

@@ -245,10 +245,15 @@ export async function resolveVisibilityScope(
 const SECTION_META: Array<{
   key: "waiting" | "active" | "closed";
   label: string;
+  tipId: string;
 }> = [
-  { key: "waiting", label: "Waiting on you" },
-  { key: "active", label: "Active" },
-  { key: "closed", label: "Closed" },
+  {
+    key: "waiting",
+    label: "Waiting on you",
+    tipId: "sessions-section-waiting",
+  },
+  { key: "active", label: "Active", tipId: "sessions-section-active" },
+  { key: "closed", label: "Closed", tipId: "sessions-section-closed" },
 ];
 
 function formatTimestamp(
@@ -339,9 +344,25 @@ function renderSection(
   timezone?: string,
   showAccount = false,
   ownerEmails: Record<string, string> = {},
+  /** Help tip id for the heading; omitted when the heading has none. */
+  headingTipId?: string,
+  /**
+   * Column-header tips repeat in every section, so only the page's first
+   * section renders them (each tooltip id must appear once per page).
+   */
+  columnTips = false,
 ): string {
+  const headingTip = headingTipId
+    ? ` ${renderHelpTip(headingTipId, label)}`
+    : "";
+  const openTotalTip = columnTips
+    ? ` ${renderHelpTip("sessions-open-total", "Open/Total")}`
+    : "";
+  const waitingSinceTip = columnTips
+    ? ` ${renderHelpTip("sessions-waiting-since", "Waiting since")}`
+    : "";
   return `<div class="card" style="margin-bottom:16px">
-    <div class="card-title" style="font-size:12px;font-weight:600;color:var(--vos-text-body, #374151);text-transform:uppercase;letter-spacing:.05em;margin-bottom:12px">${escapeHtml(label)} (${sessions.length})</div>
+    <div class="card-title" style="font-size:12px;font-weight:600;color:var(--vos-text-body, #374151);text-transform:uppercase;letter-spacing:.05em;margin-bottom:12px">${escapeHtml(label)} (${sessions.length})${headingTip}</div>
     <div class="data-table-wrapper">
       <table class="data-table">
         <thead>
@@ -350,8 +371,8 @@ function renderSection(
             <th>Owner</th>
             <th>Agents</th>
             <th>Repos</th>
-            <th>Open/Total</th>
-            <th>Waiting since</th>
+            <th>Open/Total${openTotalTip}</th>
+            <th>Waiting since${waitingSinceTip}</th>
             <th>Last activity</th>
             <th></th>
           </tr>
@@ -379,7 +400,7 @@ function renderSection(
   </div>`;
 }
 
-function renderSessionsListPage(
+export function renderSessionsListPage(
   sessions: Session[],
   filters: SessionsListFilters,
   degraded: boolean,
@@ -445,7 +466,7 @@ function renderSessionsListPage(
 
   const archivedToggle = filters.archived
     ? `<a href="${makeUrl({ archived: false })}" class="btn btn-secondary" style="font-size:12px">← Back to active sessions</a>`
-    : `<a href="${makeUrl({ archived: true })}" class="btn btn-secondary" style="font-size:12px">Archived</a>`;
+    : `<a href="${makeUrl({ archived: true })}" class="btn btn-secondary" style="font-size:12px">Archived</a>${renderHelpTip("sessions-archived", "Archived")}`;
 
   const ownerSwitch = (() => {
     const tab = (label: string, active: boolean, href: string) =>
@@ -460,6 +481,7 @@ function renderSessionsListPage(
       ${userId ? tab("Mine", mine, makeUrl({ owner: userId })) : ""}
       ${tab("All", view.mode === "all", makeUrl({ owner: "all" }))}
       ${other}
+      ${renderHelpTip("sessions-owner-view", "Mine and All")}
     </div>`;
   })();
 
@@ -502,6 +524,8 @@ function renderSessionsListPage(
       timezone,
       showAccount,
       ownerEmails,
+      "sessions-archived",
+      true,
     );
   } else {
     const bySection = new Map<string, Session[]>();
@@ -515,7 +539,7 @@ function renderSessionsListPage(
       if (bucket) bucket.push(s);
       else bySection.set(s.state, [s]);
     }
-    sectionsHtml = SECTION_META.map(({ key, label }) =>
+    sectionsHtml = SECTION_META.map(({ key, label, tipId }, index) =>
       renderSection(
         label,
         bySection.get(key) ?? [],
@@ -524,6 +548,8 @@ function renderSessionsListPage(
         timezone,
         showAccount,
         ownerEmails,
+        tipId,
+        index === 0,
       ),
     ).join("\n");
   }

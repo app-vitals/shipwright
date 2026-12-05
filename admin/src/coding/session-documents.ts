@@ -7,6 +7,7 @@
  */
 
 import { escapeHtml } from "@app-vitals/agent-admin/admin-ui-styles";
+import { renderHelpTip } from "./help-catalogue.ts";
 import { UNKNOWN_OWNER } from "./owner-display.ts";
 import type { components } from "./task-store-types.ts";
 
@@ -127,7 +128,7 @@ export function renderDocumentsBlock(
       <div class="data-table-wrapper">
         <table class="data-table">
           <thead>
-            <tr><th>Kind</th><th>Path</th><th>PR status</th></tr>
+            <tr><th>Kind ${renderHelpTip("session-documents-kind", "Document kind")}</th><th>Path</th><th>PR status ${renderHelpTip("session-documents-pr-status", "Document PR status")}</th></tr>
           </thead>
           <tbody>
             ${documents.map(documentRow).join("\n")}

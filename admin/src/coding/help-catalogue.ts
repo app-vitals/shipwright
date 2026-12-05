@@ -258,6 +258,116 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
       "The sessions list loads one page at a time. Use the pager to move between pages; totals and filters apply to the whole list, not just the page on screen.",
     anchor: "sessions-pager",
   },
+  "sessions-section-waiting": {
+    summary:
+      "Sessions with at least one task that needs a person, such as a human-in-the-loop step or a blocked task or pull request. Work on these cannot move until someone acts.",
+    anchor: "sessions-section-waiting",
+  },
+  "sessions-section-active": {
+    summary:
+      "Sessions whose tasks are still moving, with work in progress or ready to be picked up and nothing waiting on a person.",
+    anchor: "sessions-section-active",
+  },
+  "sessions-section-closed": {
+    summary:
+      "Sessions where every task has finished. They stay listed for reference.",
+    anchor: "sessions-section-closed",
+  },
+  "sessions-open-total": {
+    summary:
+      "How many of the session's tasks are still open, out of all its tasks.",
+    anchor: "sessions-open-total",
+  },
+  "sessions-waiting-since": {
+    summary:
+      "When the session first started waiting on a person. It is blank for sessions that are not waiting.",
+    anchor: "sessions-waiting-since",
+  },
+  "sessions-owner-view": {
+    summary:
+      "Mine lists only sessions you own. All lists every session you have access to.",
+    anchor: "sessions-owner-view",
+  },
+  "sessions-archived": {
+    summary:
+      "Sessions you have archived are hidden from the main list. Use this view to find them again.",
+    anchor: "sessions-archived",
+  },
+  "session-state": {
+    summary:
+      "Where the session stands: Waiting needs a person, Active has work moving, Closed has every task finished, and Empty has no tasks yet.",
+    anchor: "session-state",
+  },
+  "session-follow": {
+    summary:
+      "Follow a session to get notified when it starts waiting on you. Following does not change the session for anyone else.",
+    anchor: "session-follow",
+  },
+  "session-needs-you": {
+    summary:
+      "The tasks in this session that are waiting on a person before the agents can continue.",
+    anchor: "session-needs-you",
+  },
+  "session-needs-you-kind": {
+    summary:
+      "Why the task is waiting: HITL needs a human to do a step, Blocked is held by a blocker, and PR blocked means its pull request is stuck.",
+    anchor: "session-needs-you-kind",
+  },
+  "session-needs-you-command": {
+    summary:
+      "The command to run in your agent session to deal with the task. Use Copy to paste it.",
+    anchor: "session-needs-you-command",
+  },
+  "session-est-hours": {
+    summary:
+      "The planner's estimate of effort, added up across every task in the session.",
+    anchor: "session-est-hours",
+  },
+  "session-layers": {
+    summary:
+      "How many distinct parts of the system, such as Frontend or Backend, the session's tasks touch.",
+    anchor: "session-layers",
+  },
+  "session-dependency-graph": {
+    summary:
+      "Shows which tasks must finish before others can start, so you can see what is blocking what.",
+    anchor: "session-dependency-graph",
+  },
+  "session-archive": {
+    summary:
+      "Hides the session from the main sessions list. Nothing is deleted, and you can unarchive it later.",
+    anchor: "session-archive",
+  },
+  "session-assign-to-me": {
+    summary:
+      "Makes you the owner of this session, so it appears under Mine in the sessions list.",
+    anchor: "session-assign-to-me",
+  },
+  "session-documents-kind": {
+    summary:
+      "The type of planning document attached to the session, such as a product spec or a plan.",
+    anchor: "session-documents-kind",
+  },
+  "session-documents-pr-status": {
+    summary:
+      "Whether the pull request that adds or changes the document is open, merged, or closed. Blank means no pull request is tracked.",
+    anchor: "session-documents-pr-status",
+  },
+  "notification-push": {
+    summary:
+      "Browser notifications on this device, sent when a session you follow needs you. You must turn them on for each device or browser.",
+    anchor: "notification-push",
+  },
+  "notification-auto-follow": {
+    summary:
+      "Follows every new session in the agents and repos you can access, so you do not have to follow them one by one.",
+    anchor: "notification-auto-follow",
+  },
+  "notification-reminder-hour": {
+    summary:
+      "The hour of the day, in your time zone, after which a session that is still waiting on you sends a daily reminder.",
+    anchor: "notification-reminder-hour",
+  },
   "pr-review-state": {
     summary:
       "Where a pull request stands in review: waiting for a review, reviewed with findings, or approved.",

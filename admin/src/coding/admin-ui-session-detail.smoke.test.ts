@@ -1356,8 +1356,8 @@ describe("admin UI — session detail documents block", () => {
     );
     expect(html).toContain('href="https://github.com/org/home/pull/9"');
     expect(html).not.toContain("pull/10");
-    expect(html).toContain(
-      "<tr><th>Kind</th><th>Path</th><th>PR status</th></tr>",
+    expect(html).toMatch(
+      /<tr><th>Kind[\s\S]*?<\/th><th>Path<\/th><th>PR status[\s\S]*?<\/th><\/tr>/,
     );
     expect(html).toContain("merged</span>");
     expect(html).toContain("closed</span>");
