@@ -1,0 +1,375 @@
+#!/usr/bin/env bun
+/**
+ * plugins/shipwright/scripts/leak-scan/patrol.ts
+ *
+ * Leak-patrol runner. Builds the secret map from process.env (limited to the
+ * agent's `secretKeys`), scans Claude Code transcripts since the last run, and
+ * files ONE HITL task per leaked env var. Never prints, logs or persists a
+ * secret value: findings carry none, and the task payload is checked against
+ * the secret map before it is posted.
+ *
+ * CLI (called by skills/leak-scan/SKILL.md):
+ *   bun patrol.ts [--since ISO] [--projects DIR] [--cron ID] [--repo org/repo]
+ *                 [--dry-run] [--result FILE]
+ * Prints a one-line summary; FILE gets {outcome, metrics, machineState} for
+ * `cron-run-recorder.ts record`.
+ */
+
+import { statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import {
+  type Finding,
+  isScannableSecret,
+  listTranscripts,
+  scanTranscripts,
+} from "./scanner.ts";
+
+export const DEFAULT_REPO = "app-vitals/shipwright";
+export const DEFAULT_CRON_ID = "leak-patrol";
+export const TASK_SOURCE = "leak-scan";
+export const ROTATE_COMMAND = "rotate-leaked-key";
+
+/** A task in one of these statuses is a closed leak cycle; anything else is active. */
+export const TERMINAL_STATUSES = new Set([
+  "done",
+  "closed",
+  "cancelled",
+  "deployed",
+  "merged",
+]);
+const ACTIVE_QUERY_STATUSES = ["pending", "in_progress", "blocked"];
+
+export interface LeakMetadata {
+  agentId: string;
+  envVar: string;
+  firstSeen: string;
+  sessions: string[];
+}
+
+export interface LeakGroup {
+  envVar: string;
+  firstSeen: string;
+  sessions: string[];
+}
+
+export interface StoreTask {
+  id?: string;
+  status?: string;
+  metadata?: { leakPatrol?: Partial<LeakMetadata> } | null;
+}
+
+/** name -> value for secret keys only; short/low-entropy values are dropped. */
+export function buildSecretMap(
+  env: Record<string, string | undefined>,
+  secretKeys: string[],
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const key of secretKeys) {
+    const v = env[key];
+    if (typeof v === "string" && isScannableSecret(v)) out[key] = v;
+  }
+  return out;
+}
+
+/** Collapse per-line findings into one group per env var. */
+export function groupFindings(
+  findings: Finding[],
+  fallbackTime: string,
+): LeakGroup[] {
+  const by = new Map<string, { times: string[]; sessions: Set<string> }>();
+  for (const f of findings) {
+    const g = by.get(f.envVar) ?? { times: [], sessions: new Set<string>() };
+    if (f.timestamp) g.times.push(f.timestamp);
+    g.sessions.add(f.sessionId);
+    by.set(f.envVar, g);
+  }
+  return [...by.entries()]
+    .map(([envVar, g]) => ({
+      envVar,
+      firstSeen:
+        g.times.sort((a, b) => Date.parse(a) - Date.parse(b))[0] ??
+        fallbackTime,
+      sessions: [...g.sessions].sort(),
+    }))
+    .sort((a, b) => a.envVar.localeCompare(b.envVar));
+}
+
+export function isActiveLeakTask(
+  task: StoreTask,
+  agentId: string,
+  envVar: string,
+): boolean {
+  const m = task.metadata?.leakPatrol;
+  if (!m || m.envVar !== envVar || m.agentId !== agentId) return false;
+  return !TERMINAL_STATUSES.has(task.status ?? "");
+}
+
+/** Skip vars with an active leak task; a closed task does not block a new one. */
+export function dedup(
+  groups: LeakGroup[],
+  tasks: StoreTask[],
+  agentId: string,
+): { toFile: LeakGroup[]; skipped: LeakGroup[] } {
+  const toFile: LeakGroup[] = [];
+  const skipped: LeakGroup[] = [];
+  for (const g of groups) {
+    (tasks.some((t) => isActiveLeakTask(t, agentId, g.envVar))
+      ? skipped
+      : toFile
+    ).push(g);
+  }
+  return { toFile, skipped };
+}
+
+function slug(s: string): string {
+  return s
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
+}
+
+export function buildTaskPayload(
+  group: LeakGroup,
+  opts: { agentId: string; cronId: string; repo: string; now: string },
+): Record<string, unknown> {
+  const stamp = opts.now.replace(/[^0-9]/g, "").slice(0, 14);
+  const id = `leak-${slug(opts.agentId)}-${slug(group.envVar)}-${stamp}`;
+  const leakPatrol: LeakMetadata = {
+    agentId: opts.agentId,
+    envVar: group.envVar,
+    firstSeen: group.firstSeen,
+    sessions: group.sessions,
+  };
+  const description = [
+    `Env var \`${group.envVar}\` on agent \`${opts.agentId}\` appeared in Claude Code session transcripts.`,
+    "",
+    `First seen: ${group.firstSeen}`,
+    `Sessions (${group.sessions.length}): ${group.sessions.join(", ")}`,
+    "",
+    "Treat the key as compromised. The value is deliberately not recorded here.",
+    "",
+    "## Human steps",
+    "",
+    `1. Mint a replacement for \`${group.envVar}\` at the provider and revoke the old key.`,
+    `2. Run \`${ROTATE_COMMAND} ${id}\` locally and paste the new value at the no-echo prompt.`,
+    "   It updates only that key on the agent and releases this task.",
+    "3. Confirm the agent picked up the new value, then mark this task done.",
+  ].join("\n");
+  return {
+    id,
+    title: `Rotate leaked key: ${group.envVar} (${opts.agentId})`,
+    source: TASK_SOURCE,
+    originKind: "cron",
+    originRef: opts.cronId,
+    repo: opts.repo,
+    kind: "dev",
+    layer: "Background",
+    status: "pending",
+    hitl: true,
+    description,
+    metadata: { leakPatrol },
+  };
+}
+
+// ─── Runner ──────────────────────────────────────────────────────────────────
+
+export interface PatrolDeps {
+  env: Record<string, string | undefined>;
+  fetchFn: typeof fetch;
+  /** Directory holding Claude Code project transcripts. */
+  projectsDir: string;
+  /** Only look at transcript lines newer than this ISO timestamp. */
+  since?: string;
+  dryRun?: boolean;
+  repo?: string;
+  cronId?: string;
+  now?: () => Date;
+  log?: (msg: string) => void;
+}
+
+export interface PatrolResult {
+  outcome: "ok" | "no_op" | "failed";
+  metrics: Record<string, number>;
+  machineState: { scannedUntil: string };
+  filed: string[];
+  skipped: string[];
+}
+
+function required(env: PatrolDeps["env"], key: string): string {
+  const v = (env[key] ?? "").trim();
+  if (!v) throw new Error(`${key} is required`);
+  return v;
+}
+
+async function getJson(
+  fetchFn: typeof fetch,
+  url: string,
+  token: string,
+): Promise<unknown> {
+  const res = await fetchFn(url, {
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  // Status only: response bodies/URLs are never echoed.
+  if (!res.ok) throw new Error(`GET ${new URL(url).pathname} -> ${res.status}`);
+  return res.json();
+}
+
+async function fetchActiveTasks(
+  fetchFn: typeof fetch,
+  base: string,
+  token: string,
+  repo: string,
+): Promise<StoreTask[]> {
+  const out: StoreTask[] = [];
+  for (const status of ACTIVE_QUERY_STATUSES) {
+    let cursor: string | null = null;
+    do {
+      const q = new URLSearchParams({
+        status,
+        repo,
+        source: TASK_SOURCE,
+        limit: "1000",
+      });
+      if (cursor) q.set("cursor", cursor);
+      const data = (await getJson(fetchFn, `${base}/tasks?${q}`, token)) as {
+        tasks?: StoreTask[];
+        nextCursor?: string | null;
+      };
+      out.push(...(data.tasks ?? []));
+      cursor = typeof data.nextCursor === "string" ? data.nextCursor : null;
+    } while (cursor);
+  }
+  return out;
+}
+
+export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
+  const log = deps.log ?? (() => {});
+  const now = (deps.now ?? (() => new Date()))().toISOString();
+  const repo = deps.repo ?? DEFAULT_REPO;
+  const cronId = deps.cronId ?? DEFAULT_CRON_ID;
+  const apiUrl = required(deps.env, "SHIPWRIGHT_API_URL").replace(/\/$/, "");
+  const agentId = required(deps.env, "SHIPWRIGHT_AGENT_ID");
+  const apiKey = required(deps.env, "SHIPWRIGHT_AGENT_API_KEY");
+  const storeUrl = required(deps.env, "SHIPWRIGHT_TASK_STORE_URL").replace(
+    /\/$/,
+    "",
+  );
+  const storeToken = required(deps.env, "SHIPWRIGHT_TASK_STORE_TOKEN");
+
+  const envs = (await getJson(
+    deps.fetchFn,
+    `${apiUrl}/agents/${encodeURIComponent(agentId)}/envs`,
+    apiKey,
+  )) as { secretKeys?: unknown };
+  const secretKeys = Array.isArray(envs.secretKeys)
+    ? envs.secretKeys.filter((k): k is string => typeof k === "string")
+    : [];
+  const secrets = buildSecretMap(deps.env, secretKeys);
+  const base = { machineState: { scannedUntil: now }, filed: [], skipped: [] };
+  const zero = { secrets_scanned: Object.keys(secrets).length };
+  if (Object.keys(secrets).length === 0) {
+    log("no scannable secret env vars; nothing to scan");
+    return {
+      outcome: "no_op",
+      metrics: { ...zero, leaked: 0, filed: 0, skipped: 0 },
+      ...base,
+    };
+  }
+
+  const sinceMs = deps.since ? Date.parse(deps.since) : null;
+  const files = listTranscripts(deps.projectsDir).filter(
+    (f) => sinceMs === null || statSync(f).mtimeMs > sinceMs,
+  );
+  const findings = await scanTranscripts(files, secrets, { since: deps.since });
+  const groups = groupFindings(findings, now);
+  if (groups.length === 0) {
+    return {
+      outcome: "no_op",
+      metrics: { ...zero, leaked: 0, filed: 0, skipped: 0 },
+      ...base,
+    };
+  }
+
+  const active = await fetchActiveTasks(
+    deps.fetchFn,
+    storeUrl,
+    storeToken,
+    repo,
+  );
+  const { toFile, skipped } = dedup(groups, active, agentId);
+  const payloads = toFile.map((g) =>
+    buildTaskPayload(g, { agentId, cronId, repo, now }),
+  );
+  const body = JSON.stringify(payloads);
+  for (const v of Object.values(secrets)) {
+    if (body.includes(v))
+      throw new Error("refusing to post: payload contains a secret value");
+  }
+  if (payloads.length > 0 && !deps.dryRun) {
+    const res = await deps.fetchFn(`${storeUrl}/tasks/bulk`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${storeToken}`,
+        "Content-Type": "application/json",
+      },
+      body,
+    });
+    if (!res.ok) throw new Error(`POST /tasks/bulk -> ${res.status}`);
+  }
+  for (const g of skipped)
+    log(`Skipping ${g.envVar} — leak task already active`);
+  for (const p of payloads)
+    log(`${deps.dryRun ? "Would file" : "Filed"} ${p.id}`);
+  return {
+    outcome: "ok",
+    metrics: {
+      ...zero,
+      leaked: groups.length,
+      filed: payloads.length,
+      skipped: skipped.length,
+    },
+    machineState: base.machineState,
+    filed: payloads.map((p) => p.id as string),
+    skipped: skipped.map((g) => g.envVar),
+  };
+}
+
+// ─── CLI ─────────────────────────────────────────────────────────────────────
+
+if (import.meta.main) {
+  const argv = process.argv.slice(2);
+  const arg = (name: string) => {
+    const i = argv.indexOf(name);
+    return i >= 0 ? argv[i + 1] : undefined;
+  };
+  try {
+    const result = await runPatrol({
+      env: process.env,
+      fetchFn: fetch,
+      projectsDir: arg("--projects") ?? join(homedir(), ".claude", "projects"),
+      since: arg("--since"),
+      dryRun: argv.includes("--dry-run"),
+      repo: arg("--repo"),
+      cronId: arg("--cron"),
+      log: (m) => process.stderr.write(`${m}\n`),
+    });
+    const out = arg("--result");
+    if (out) {
+      writeFileSync(
+        out,
+        JSON.stringify({
+          outcome: result.outcome,
+          metrics: result.metrics,
+          machineState: result.machineState,
+        }),
+      );
+    }
+    process.stdout.write(
+      `LEAK SCAN: ${result.metrics.leaked} leaked, ${result.filed.length} filed, ${result.skipped.length} skipped\n`,
+    );
+  } catch (e) {
+    process.stderr.write(`leak-scan failed: ${(e as Error).message}\n`);
+    process.exit(1);
+  }
+}

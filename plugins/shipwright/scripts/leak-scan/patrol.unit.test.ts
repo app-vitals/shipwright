@@ -1,0 +1,128 @@
+import { describe, expect, it } from "bun:test";
+import {
+  buildSecretMap,
+  buildTaskPayload,
+  dedup,
+  groupFindings,
+  type LeakGroup,
+} from "./patrol.ts";
+
+const A = "synthetic-alpha-Value-9876543210";
+
+describe("buildSecretMap", () => {
+  it("keeps only secretKeys, drops short and low-entropy values", () => {
+    const env = {
+      KEY_A: A,
+      KEY_B: "abc",
+      KEY_C: "aaaaaaaaaaaa",
+      PLAIN: A,
+      MISSING_OK: undefined,
+    };
+    expect(buildSecretMap(env, ["KEY_A", "KEY_B", "KEY_C", "NOPE"])).toEqual({
+      KEY_A: A,
+    });
+  });
+});
+
+describe("groupFindings", () => {
+  it("groups per var with earliest timestamp and unique sorted sessions", () => {
+    const f = (
+      envVar: string,
+      sessionId: string,
+      timestamp: string | null,
+    ) => ({ envVar, sessionId, file: "x", line: 1, timestamp });
+    const groups = groupFindings(
+      [
+        f("B", "s2", "2026-02-02T00:00:00Z"),
+        f("B", "s1", "2026-02-01T00:00:00Z"),
+        f("B", "s1", null),
+        f("A", "s3", null),
+      ],
+      "2026-03-01T00:00:00Z",
+    );
+    expect(groups).toEqual([
+      { envVar: "A", firstSeen: "2026-03-01T00:00:00Z", sessions: ["s3"] },
+      {
+        envVar: "B",
+        firstSeen: "2026-02-01T00:00:00Z",
+        sessions: ["s1", "s2"],
+      },
+    ]);
+  });
+});
+
+describe("dedup", () => {
+  const groups: LeakGroup[] = [
+    { envVar: "KEY_A", firstSeen: "t", sessions: ["s"] },
+    { envVar: "KEY_B", firstSeen: "t", sessions: ["s"] },
+  ];
+  const task = (envVar: string, status: string, agentId = "agent-1") => ({
+    status,
+    metadata: { leakPatrol: { agentId, envVar } },
+  });
+
+  it("skips a var with an active task", () => {
+    for (const status of ["pending", "in_progress", "blocked"]) {
+      const r = dedup(groups, [task("KEY_A", status)], "agent-1");
+      expect(r.skipped.map((g) => g.envVar)).toEqual(["KEY_A"]);
+      expect(r.toFile.map((g) => g.envVar)).toEqual(["KEY_B"]);
+    }
+  });
+
+  it("files a new task when the prior one is closed/done/cancelled", () => {
+    for (const status of ["closed", "done", "cancelled"]) {
+      const r = dedup(groups, [task("KEY_A", status)], "agent-1");
+      expect(r.toFile.map((g) => g.envVar)).toEqual(["KEY_A", "KEY_B"]);
+    }
+  });
+
+  it("ignores other agents' tasks and tasks without leakPatrol metadata", () => {
+    const r = dedup(
+      groups,
+      [
+        task("KEY_A", "pending", "agent-2"),
+        { status: "pending", metadata: null },
+      ],
+      "agent-1",
+    );
+    expect(r.skipped).toEqual([]);
+  });
+});
+
+describe("buildTaskPayload", () => {
+  const p = buildTaskPayload(
+    {
+      envVar: "KEY_A",
+      firstSeen: "2026-02-01T00:00:00Z",
+      sessions: ["s1", "s2"],
+    },
+    {
+      agentId: "Agent-1",
+      cronId: "leak-patrol",
+      repo: "app-vitals/shipwright",
+      now: "2026-03-01T10:20:30.000Z",
+    },
+  );
+
+  it("is a HITL task with metadata.leakPatrol", () => {
+    expect(p.hitl).toBe(true);
+    expect(p.repo).toBe("app-vitals/shipwright");
+    expect(p.source).toBe("leak-scan");
+    expect(p.originRef).toBe("leak-patrol");
+    expect(p.id).toBe("leak-agent-1-key-a-20260301102030");
+    expect(p.metadata).toEqual({
+      leakPatrol: {
+        agentId: "Agent-1",
+        envVar: "KEY_A",
+        firstSeen: "2026-02-01T00:00:00Z",
+        sessions: ["s1", "s2"],
+      },
+    });
+  });
+
+  it("has a Human steps section pointing at the rotate command", () => {
+    const d = p.description as string;
+    expect(d).toContain("## Human steps");
+    expect(d).toContain(`rotate-leaked-key ${p.id}`);
+  });
+});
