@@ -231,6 +231,16 @@ Never resolves on merged or pr_open.
 *Invocation:* Backs the `/shipwright:error-resolve` command — see
 [Commands Reference](/docs/commands-reference#maintenance-patrols).
 
+### leak-scan
+
+Per-agent patrol that runs on the agent itself. Builds the secret map from the agent's own env
+(limited to `secretKeys` from `GET /agents/{id}/envs`), scans Claude Code transcripts since the
+last run for exact values (raw, base64, URL-encoded), and files one HITL rotation task per leaked
+env var, deduped against active leak tasks. Never prints a secret value.
+
+*Invocation:* Backs the `/shipwright:leak-scan` command — see
+[Commands Reference](/docs/commands-reference#maintenance-patrols).
+
 ### duplication-scan
 
 Discover emerging duplicate/similar code patterns via judgment-driven comparison, track them

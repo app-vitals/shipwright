@@ -100,7 +100,8 @@
     "docs/test-readiness",
     "docs/site-docs-freshness.md",
     "plugins/shipwright/skills/security-scan/SKILL.md",
-    "plugins/shipwright/skills/error-scan/SKILL.md"
+    "plugins/shipwright/skills/error-scan/SKILL.md",
+    "plugins/shipwright/skills/leak-scan/SKILL.md"
   ],
   "task-store-api.mdx": [
     "docs/task-store.md"

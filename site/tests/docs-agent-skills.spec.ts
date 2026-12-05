@@ -62,6 +62,7 @@ const allSkillNames = [
   "error-resolve",
   "error-scan",
   "investigate-stuck",
+  "leak-scan",
   "learning-capture",
   "pull-requests",
   "repo-config",

@@ -1,0 +1,176 @@
+import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { runPatrol } from "./patrol.ts";
+
+const SECRET_A = "synthetic-alpha-Value-9876543210";
+const SECRET_B = "fake/beta+value=zz&yy 424242";
+const SECRET_C = "synthetic-gamma-Value-1122334455";
+const ENV = {
+  SHIPWRIGHT_API_URL: "https://api.test",
+  SHIPWRIGHT_AGENT_ID: "agent-1",
+  SHIPWRIGHT_AGENT_API_KEY: "agent-key-0000",
+  SHIPWRIGHT_TASK_STORE_URL: "https://store.test",
+  SHIPWRIGHT_TASK_STORE_TOKEN: "store-token-0000",
+  KEY_A: SECRET_A,
+  KEY_B: SECRET_B,
+  KEY_C: SECRET_C,
+  NOT_SECRET: "synthetic-plain-Value-5555555555",
+};
+
+let dir: string;
+const j = (o: object) => JSON.stringify(o);
+
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), "leak-patrol-"));
+  mkdirSync(join(dir, "proj"));
+  writeFileSync(
+    join(dir, "proj", "s1.jsonl"),
+    [
+      j({
+        sessionId: "s1",
+        timestamp: "2026-02-01T00:00:00Z",
+        message: `env: ${SECRET_A}`,
+      }),
+      j({
+        sessionId: "s1",
+        timestamp: "2026-02-01T00:05:00Z",
+        message: `q=${encodeURIComponent(SECRET_B)}`,
+      }),
+      j({
+        sessionId: "s1",
+        timestamp: "2026-02-01T00:06:00Z",
+        message: `plain ${ENV.NOT_SECRET}`,
+      }),
+    ].join("\n"),
+  );
+  writeFileSync(
+    join(dir, "proj", "s2.jsonl"),
+    `${j({ sessionId: "s2", timestamp: "2026-02-02T00:00:00Z", message: SECRET_A })}\n`,
+  );
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+function fakeServer(activeTasks: unknown[] = []) {
+  const posted: Record<string, unknown>[] = [];
+  const calls: string[] = [];
+  const fetchFn = (async (url: string | URL | Request, init?: RequestInit) => {
+    const u = new URL(String(url));
+    calls.push(`${init?.method ?? "GET"} ${u.pathname}`);
+    const json = (b: unknown, status = 200) =>
+      new Response(JSON.stringify(b), { status });
+    if (u.pathname === "/agents/agent-1/envs")
+      return json({ env: {}, secretKeys: ["KEY_A", "KEY_B", "KEY_C"] });
+    if (u.pathname === "/tasks") {
+      const st = u.searchParams.get("status");
+      return json({
+        tasks: activeTasks.filter(
+          (t) => (t as { status: string }).status === st,
+        ),
+        nextCursor: null,
+      });
+    }
+    if (u.pathname === "/tasks/bulk") {
+      posted.push(
+        ...(JSON.parse(String(init?.body)) as Record<string, unknown>[]),
+      );
+      return json({}, 201);
+    }
+    return json({}, 404);
+  }) as typeof fetch;
+  return { fetchFn, posted, calls };
+}
+
+const run = (fetchFn: typeof fetch, extra = {}) =>
+  runPatrol({
+    env: ENV,
+    fetchFn,
+    projectsDir: dir,
+    now: () => new Date("2026-03-01T00:00:00Z"),
+    ...extra,
+  });
+
+describe("runPatrol", () => {
+  it("files one HITL task per leaked var and never includes secret values", async () => {
+    const s = fakeServer();
+    const r = await run(s.fetchFn);
+    expect(r.outcome).toBe("ok");
+    expect(
+      s.posted.map(
+        (p) =>
+          (p.metadata as { leakPatrol: { envVar: string } }).leakPatrol.envVar,
+      ),
+    ).toEqual(["KEY_A", "KEY_B"]);
+    const a = s.posted[0] as {
+      hitl: boolean;
+      metadata: { leakPatrol: { sessions: string[]; firstSeen: string } };
+    };
+    expect(a.hitl).toBe(true);
+    expect(a.metadata.leakPatrol.sessions).toEqual(["s1", "s2"]);
+    expect(a.metadata.leakPatrol.firstSeen).toBe("2026-02-01T00:00:00Z");
+    const blob = JSON.stringify([s.posted, r]);
+    for (const v of [
+      SECRET_A,
+      SECRET_B,
+      SECRET_C,
+      ENV.NOT_SECRET,
+      encodeURIComponent(SECRET_B),
+    ])
+      expect(blob).not.toContain(v);
+  });
+
+  it("does not log secret values", async () => {
+    const logs: string[] = [];
+    await run(fakeServer().fetchFn, { log: (m: string) => logs.push(m) });
+    expect(logs.length).toBeGreaterThan(0);
+    for (const v of [SECRET_A, SECRET_B])
+      expect(logs.join("\n")).not.toContain(v);
+  });
+
+  it("skips a var with an active task but files for one whose task is closed", async () => {
+    const meta = (envVar: string) => ({
+      leakPatrol: { agentId: "agent-1", envVar },
+    });
+    const s = fakeServer([
+      { id: "t1", status: "pending", metadata: meta("KEY_A") },
+      { id: "t2", status: "done", metadata: meta("KEY_B") },
+    ]);
+    const r = await run(s.fetchFn);
+    expect(r.skipped).toEqual(["KEY_A"]);
+    expect(
+      s.posted.map(
+        (p) =>
+          (p.metadata as { leakPatrol: { envVar: string } }).leakPatrol.envVar,
+      ),
+    ).toEqual(["KEY_B"]);
+  });
+
+  it("only scans transcript lines newer than since", async () => {
+    const s = fakeServer();
+    const r = await run(s.fetchFn, { since: "2026-02-01T12:00:00Z" });
+    expect(
+      s.posted.map(
+        (p) =>
+          (p.metadata as { leakPatrol: { envVar: string } }).leakPatrol.envVar,
+      ),
+    ).toEqual(["KEY_A"]);
+    expect(r.machineState.scannedUntil).toBe("2026-03-01T00:00:00.000Z");
+  });
+
+  it("is a no-op with no leaks and posts nothing on dry-run", async () => {
+    const clean = mkdtempSync(join(tmpdir(), "leak-clean-"));
+    try {
+      const s = fakeServer();
+      expect((await run(s.fetchFn, { projectsDir: clean })).outcome).toBe(
+        "no_op",
+      );
+      const d = fakeServer();
+      const r = await run(d.fetchFn, { dryRun: true });
+      expect(r.metrics.filed).toBe(2);
+      expect(d.posted).toEqual([]);
+    } finally {
+      rmSync(clean, { recursive: true, force: true });
+    }
+  });
+});
