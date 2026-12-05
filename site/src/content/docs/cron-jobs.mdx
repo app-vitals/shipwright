@@ -218,6 +218,35 @@ Reviews the open pull request the loop selects: reads the change in context, kee
 
 **Learn more:** [Configuring Autonomy](/docs/configuring-autonomy) for staged reviews and the policy settings, and the [review methodology contract](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/methodology-contracts/review.md) for writing a replacement reviewer.
 
+<h3 id="shipwright-patch">Patch (shipwright-patch)</h3>
+
+Fixes the pull request the loop selects: resolves merge conflicts, answers review findings with a fix or a written rebuttal, and repairs failing CI. Turn it off to handle review feedback and broken builds yourself.
+
+<Reel name="shipwright-patch" title="The patch phase" length="3 to 4 min" />
+
+**Schedule:** None of its own. `shipwright-loop` dispatches it with one pull request. It runs only while both this toggle and `shipwright-loop` are enabled.
+
+**Produces:** Fixes pushed to one pull request's branch. The command (`/shipwright:patch`) brings a branch that is merely behind up to date, then sorts the pull request into up to three lanes, worked in this order: merge conflicts, unanswered review findings, failing CI. Each lane claims the pull request, works in a fresh worktree and hands the fix to a subagent running one model tier above the linked task's. For findings, each one is accepted, fixed a different way, or rejected with a rebuttal comment; fixed threads are resolved and rejections are recorded. For CI, a cancelled run is rerun first, and a failure that is also red on the base branch, caused outside the repo, or flaky is escalated instead of "fixed". After a push it watches CI for about five minutes and allows one further fix attempt.
+
+**Outcomes:** Ran: a new commit on the branch, resolved threads, or a rebuttal comment. No-op: no conflicts, no unanswered findings and CI is green; nothing is posted. Failed: the pull request is marked blocked with a reason (for example `main_red`, `external_ci` or `ci_flaky`) and a comment for a person, and is not dispatched again until that is cleared.
+
+**What it picks up:** an open pull request the agent itself opened, or one whose author is on the [patch author allowlist](/docs/admin-console-glossary#patch-author-allowlist), that has conflicts, unanswered findings or failing CI. Other authors' pull requests are never patched, even if the agent reviewed them.
+
+**Turning it off:** the agent pushes no fixes to open pull requests. Review findings and red builds wait for a person.
+
+**What it hands to a person:** a finding that asks for a change under `.claude/`, a reviewer repeating a finding the author already answered, and CI failures that are not this pull request's fault.
+
+**Extending it:** four places, none of which needs a fork.
+
+| You want | You change |
+|---|---|
+| It to fix other authors' pull requests | The patch author allowlist on the agent, for example a dependency bot or a second agent. |
+| Fixes in your house style | `CLAUDE.md` in the target repo. |
+| A stronger or cheaper fixer | The linked task's `model` field; patch runs one tier above it (no linked task means `sonnet`). |
+| A different fixer | The agent's **Phase Methodology** card, phase `patch`. It replaces the fix subagent in all three lanes; scope, triage, guards and the CI check after the push stay with the phase. |
+
+**Learn more:** [Configuring Autonomy](/docs/configuring-autonomy) for running patch with or without review, and the [patch methodology contract](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/methodology-contracts/patch.md) for writing a replacement fixer.
+
 ## Investigating a cron
 
 Sometimes a cron does something surprising — it posts nothing when you expected a result, or it

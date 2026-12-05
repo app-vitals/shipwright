@@ -36,7 +36,10 @@
     "docs/extending.md",
     "plugins/shipwright/commands/review.md",
     "plugins/shipwright/references/methodology-contracts/review.md",
-    "agent/src/coding/check-review.ts"
+    "agent/src/coding/check-review.ts",
+    "plugins/shipwright/commands/patch.md",
+    "plugins/shipwright/references/patch",
+    "plugins/shipwright/references/methodology-contracts/patch.md"
   ],
   "day-to-day-operations.mdx": [
     "docs/agent-web-ui.md",

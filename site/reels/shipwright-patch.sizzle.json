@@ -1,0 +1,182 @@
+{
+  "title": "The patch phase",
+  "subtitle": "How a Shipwright agent gets a pull request unstuck: conflicts, review findings and failing CI.",
+  "slides": [
+    {
+      "id": "what-it-is",
+      "title": "It gets a pull request unstuck",
+      "html": [
+        "<p class=\"big\">Patch fixes whatever stands between a pull request and a merge.</p>",
+        "<div class=\"stats-row\">",
+        "  <div class=\"stat-card warn\"><div class=\"value\">Conflicts</div><div class=\"label\">The branch no longer merges cleanly</div></div>",
+        "  <div class=\"stat-card info\"><div class=\"value\">Findings</div><div class=\"label\">A reviewer left something unanswered</div></div>",
+        "  <div class=\"stat-card bad\"><div class=\"value\">Failing CI</div><div class=\"label\">A check is red or was cancelled</div></div>",
+        "</div>"
+      ],
+      "narration": "A pull request rarely sails through. The branch falls behind, a reviewer finds something, or a check goes red. The patch phase is the part of the agent that deals with all three. It takes one pull request, works out what is wrong with it, fixes that on the branch, and pushes."
+    },
+    {
+      "id": "whose-prs",
+      "title": "It only touches pull requests it is allowed to",
+      "html": [
+        "<div class=\"before-after\">",
+        "  <div class=\"ba-card after\">",
+        "    <div class=\"ba-title\">&#10003; In scope</div>",
+        "    <ul><li><span class=\"icon\">&#10003;</span><span>Pull requests the agent opened itself</span></li><li><span class=\"icon\">&#10003;</span><span>Pull requests by authors on the patch author allowlist</span></li></ul>",
+        "  </div>",
+        "  <div class=\"ba-card before\">",
+        "    <div class=\"ba-title\">&#10007; Never patched</div>",
+        "    <ul><li><span class=\"icon\">&#10005;</span><span>Anyone else's pull request, even one the agent reviewed</span></li><li><span class=\"icon\">&#10005;</span><span>Closed or merged pull requests</span></li></ul>",
+        "  </div>",
+        "</div>"
+      ],
+      "narration": "Patch pushes commits, so it is strict about where. By default it only works on pull requests the agent opened itself. If you want it to fix other people's branches, such as dependency update bots or a second agent, you add those authors to an allowlist. Nobody else's branch is ever touched."
+    },
+    {
+      "id": "triage",
+      "title": "First it sorts the problem",
+      "html": [
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Lane 1</div><div class=\"arch-name\">Merge conflicts</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Lane 2</div><div class=\"arch-name\">Review findings</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Lane 3</div><div class=\"arch-name\">Failing CI</div></div>",
+        "</div>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">Before the lanes</div>A branch that is only behind is brought up to date straight away. That is not treated as a conflict.</div>"
+      ],
+      "narration": "The phase starts by asking three questions. Does the branch conflict with the base. Is there review feedback nobody has answered. Is the pipeline failing. Each yes puts the pull request in a lane, and the lanes run in a fixed order. Conflicts come first, because there is no point fixing tests on a branch that cannot merge.",
+      "detail": {
+        "title": "What every lane does the same way",
+        "html": [
+          "<div class=\"phase-list\">",
+          "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>Fresh worktree, then claim</h4><p>A second patch run on the same PR is turned away.</p></div></div>",
+          "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>Dispatch a fix subagent</h4><p>Never an inline edit, however small the fix.</p></div></div>",
+          "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>Read its status</h4><p>Done, done with concerns, or blocked.</p></div></div>",
+          "  <div class=\"phase-item\"><div class=\"phase-num\">4</div><div class=\"phase-content\"><h4>Record the patch, clean up</h4><p>The new commit is logged against the PR.</p></div></div>",
+          "</div>"
+        ],
+        "narration": "Here is the shape all three lanes share. Each one makes a clean copy of the branch and claims the pull request, so two patch runs cannot collide. The fix itself is always handed to a separate agent. Because a patch is a reaction to something going wrong, that agent runs on a model one step stronger than the one that built the task. The result is recorded against the pull request, and the copy is removed."
+      }
+    },
+    {
+      "id": "findings",
+      "title": "Review findings: fix it or say why not",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>For each finding</th><th>What happens</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><span class=\"badge done\">Accept</span></td><td>The fix is applied as suggested.</td></tr>",
+        "    <tr><td><span class=\"badge done\">Modify</span></td><td>The concern is right, the fix is done a better way.</td></tr>",
+        "    <tr><td><span class=\"badge fix\">Reject</span></td><td>The premise is wrong. No change, and a written rebuttal on the PR.</td></tr>",
+        "  </tbody>",
+        "</table>",
+        "<div class=\"callout green\"><div class=\"callout-title\">Nothing is left hanging</div>Fixed threads are resolved. Rejected findings are recorded, so the next review does not raise them again.</div>"
+      ],
+      "narration": "Patch does not treat a reviewer as always right. For each finding it decides to accept it, to fix the same concern a different way, or to reject it. A rejection is never silent. The agent posts a comment on the pull request explaining why, and the decision is recorded so the same point is not argued twice.",
+      "detail": {
+        "title": "Two cases it hands to a person",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Case</th><th>Why it stops</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td>A finding asks for a change under <code>.claude/</code></td><td>Those files steer the agent itself. A person decides.</td></tr>",
+          "    <tr><td>The reviewer repeats a finding the author already answered</td><td>That is a disagreement, not a bug. A person settles it.</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here are two situations where patch deliberately does nothing. If a finding asks it to change the files that configure the agent's own behaviour, it stops and asks a person, because an agent should not rewrite its own instructions on a reviewer's say so. And if a reviewer raises the same point a second time after it was already answered, that is a disagreement. Rather than argue in circles, the agent escalates it."
+      }
+    },
+    {
+      "id": "ci",
+      "title": "Failing CI: is this ours to fix?",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>What it finds</th><th>What it does</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td>The run was only cancelled</td><td>Reruns it first</td></tr>",
+        "    <tr><td>The same job is red on the base branch</td><td>Blocks with <code>main_red</code>, fixes nothing</td></tr>",
+        "    <tr><td>The cause is outside this repo</td><td>Blocks with <code>external_ci</code></td></tr>",
+        "    <tr><td>It passes on one retry, or keeps flickering</td><td>Passes, or blocks with <code>ci_flaky</code></td></tr>",
+        "    <tr><td>This change broke it</td><td><span class=\"badge done\">Dispatches a fix</span></td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "A red check does not always mean the pull request is wrong. So before it changes any code, patch asks whose failure this is. A cancelled run is simply run again. If the main branch is broken too, or the cause lies outside the repository, or the test is flaky, the agent says so and stops. Only a failure this change caused gets a code fix."
+    },
+    {
+      "id": "verify",
+      "title": "It checks its own work",
+      "html": [
+        "<div class=\"stats-row\">",
+        "  <div class=\"stat-card info\"><div class=\"value\">5 min</div><div class=\"label\">Watching CI after a push</div></div>",
+        "  <div class=\"stat-card warn\"><div class=\"value\">1</div><div class=\"label\">Extra fix attempt if still red</div></div>",
+        "  <div class=\"stat-card good\"><div class=\"value\">0</div><div class=\"label\">Endless retry loops</div></div>",
+        "</div>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">Then the loop takes over</div>A new commit makes the PR eligible for review again, so review and patch alternate until it is clean.</div>"
+      ],
+      "narration": "After pushing, patch watches the pipeline for about five minutes. If it is still red, it gets exactly one more attempt with the fresh logs, and then it stops. The pull request now has a new commit, which sends it back to the review phase. Review and patch take turns like that until the pull request is clean."
+    },
+    {
+      "id": "outcomes",
+      "title": "Three ways a run can end",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Outcome</th><th>What you see</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><span class=\"badge done\">Ran</span></td><td>A new commit on the branch, resolved threads, or a rebuttal comment.</td></tr>",
+        "    <tr><td><span class=\"badge skip\">No-op</span></td><td>No conflicts, no open findings, CI green. Nothing is posted.</td></tr>",
+        "    <tr><td><span class=\"badge fix\">Escalated</span></td><td>The PR is marked blocked with a reason and a comment for a person.</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "Most runs end with a commit pushed. Some end with nothing to do, and those are silent. The third ending matters most. When patch cannot or should not fix something, it marks the pull request blocked, writes down the reason, and leaves a comment. It will not be picked up again until a person clears it."
+    },
+    {
+      "id": "extend",
+      "title": "How to shape it",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You want</th><th>You change</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>It to fix other authors' PRs</strong></td><td>The patch author allowlist</td></tr>",
+        "    <tr><td><strong>Fixes in your house style</strong></td><td><code>CLAUDE.md</code> in the repo</td></tr>",
+        "    <tr><td><strong>A stronger or cheaper model</strong></td><td>The task's <code>model</code> field; patch runs one tier above it</td></tr>",
+        "    <tr><td><strong>A different fixer</strong></td><td>Phase methodology, phase <code>patch</code></td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "Four things shape this phase. The allowlist decides whose pull requests it may push to. Your repository's instructions decide how fixes are written. The model set on the task decides how strong the fixer is. And phase methodology lets you replace the fixer with an agent of your own.",
+      "detail": {
+        "title": "Swapping the fix subagent",
+        "html": [
+          "<div class=\"before-after\">",
+          "  <div class=\"ba-card after\">",
+          "    <div class=\"ba-title\">&#10003; Your subagent does</div>",
+          "    <ul><li><span class=\"icon\">&#10003;</span><span>The fix in all three lanes</span></li><li><span class=\"icon\">&#10003;</span><span>The accept, modify or reject call on each finding</span></li></ul>",
+          "  </div>",
+          "  <div class=\"ba-card before\">",
+          "    <div class=\"ba-title\">&#10007; The phase keeps</div>",
+          "    <ul><li><span class=\"icon\">&#10005;</span><span>Scope, triage and claims</span></li><li><span class=\"icon\">&#10005;</span><span>Every guard and escalation</span></li><li><span class=\"icon\">&#10005;</span><span>The CI check after the push</span></li></ul>",
+          "  </div>",
+          "</div>"
+        ],
+        "narration": "Here is what a swap covers. Name a subagent for the patch phase on the agent's phase methodology card, and that agent does the fixing in all three lanes. It receives the same inputs and must report in the same way. Everything around it stays put: deciding which pull requests are in scope, sorting the problem, the guards that hand work to a person, and the check on the pipeline afterwards. If your agent does not answer properly, the built-in one is used."
+      }
+    },
+    {
+      "id": "start-here",
+      "title": "When to switch it on",
+      "html": [
+        "<div class=\"timeline\">",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">With dev-task only</div><h4>Patch on, review off</h4><p>The agent keeps its own PRs green while people review.</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">With review</div><h4>Review and patch together</h4><p>Findings are raised and answered without waiting for you.</p></div>",
+        "  <div class=\"tl-item success\"><div class=\"tl-label\">With merge</div><h4>The full loop</h4><p>Patch is what gets a PR to approved and green.</p></div>",
+        "</div>",
+        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Patch fixes what it caused, explains what it will not change, and stops for a person when the problem is not its to solve.</div>"
+      ],
+      "narration": "Patch is useful from the first day. With only the build phase on, it keeps the agent's own pull requests mergeable and green while your team reviews. Add the review phase and the two work as a pair. Either way the rule is the same. It fixes what it broke, it explains what it will not change, and it stops when the problem belongs to someone else."
+    }
+  ]
+}
