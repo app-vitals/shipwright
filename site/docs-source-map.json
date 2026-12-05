@@ -39,7 +39,9 @@
     "agent/src/coding/check-review.ts",
     "plugins/shipwright/commands/patch.md",
     "plugins/shipwright/references/patch",
-    "plugins/shipwright/references/methodology-contracts/patch.md"
+    "plugins/shipwright/references/methodology-contracts/patch.md",
+    "plugins/shipwright/commands/merge.md",
+    "agent/src/coding/check-merge.ts"
   ],
   "day-to-day-operations.mdx": [
     "docs/agent-web-ui.md",

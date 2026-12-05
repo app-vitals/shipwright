@@ -41,6 +41,11 @@ export const LOOP_CRON_DOCS: Readonly<Record<string, LoopCronDoc>> = {
       "Fixes the pull request the loop selects: resolves merge conflicts, answers review findings with a fix or a written rebuttal, and repairs failing CI. Turn it off to handle review feedback and broken builds yourself.",
     docsAnchor: "shipwright-patch",
   },
+  "shipwright-merge": {
+    summary:
+      "Squash-merges the pull request the loop selects once it is approved and every check is green, marks its tasks merged, then watches CI on the merge commit. Turn it off to merge pull requests yourself.",
+    docsAnchor: "shipwright-merge",
+  },
 };
 
 /** The catalogue entry for a cron name, or undefined when it has none. */
