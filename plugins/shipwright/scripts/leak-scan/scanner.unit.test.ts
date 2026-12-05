@@ -1,6 +1,5 @@
 import { describe, expect, it } from "bun:test";
 import {
-  MIN_DISTINCT_CHARS,
   MIN_SECRET_LENGTH,
   buildForms,
   isScannableSecret,
