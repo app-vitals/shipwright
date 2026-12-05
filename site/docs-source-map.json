@@ -41,7 +41,10 @@
     "plugins/shipwright/references/patch",
     "plugins/shipwright/references/methodology-contracts/patch.md",
     "plugins/shipwright/commands/merge.md",
-    "agent/src/coding/check-merge.ts"
+    "agent/src/coding/check-merge.ts",
+    "plugins/shipwright/commands/plan-session.md",
+    "plugins/shipwright/references/methodology-contracts/plan-session.md",
+    "agent/src/coding/check-plan.ts"
   ],
   "day-to-day-operations.mdx": [
     "docs/agent-web-ui.md",

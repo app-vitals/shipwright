@@ -277,6 +277,36 @@ Squash-merges the pull request the loop selects once it is approved and every ch
 
 **Learn more:** [Configuring Autonomy](/docs/configuring-autonomy) for when to enable merge and the safeguards to have first.
 
+<h3 id="shipwright-plan">Plan (shipwright-plan)</h3>
+
+Turns the spec task the loop selects into a plan and a queue of tasks with no one in the loop: sensible defaults are logged, real contradictions stop for a person. Off by default, and it also needs an agent environment setting.
+
+<Reel name="shipwright-plan" title="The plan phase" length="3 to 4 min" />
+
+**Schedule:** None of its own. `shipwright-loop` dispatches it with one spec task. It is double-gated: it runs only while this toggle and `shipwright-loop` are enabled **and** the agent's environment sets `SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED` to `true`. It ships disabled, and with either gate off the loop behaves as if the phase did not exist.
+
+**Produces:** A plan and its tasks. The command (`/shipwright:plan-session {repo} {session} --autonomous {task-id}`) reads the session's spec, explores the codebase, researches where needed, settles a design and breaks it into tasks, each with a commit-style title, two to five testable acceptance criteria including a test decision, dependencies, a branch, and a complexity score that sets the model. Tasks that only a person can do are flagged `hitl`. It writes `planning/{session}/PLAN.md`, posts the tasks to the task store, closes the spec task, and opens a docs pull request carrying the plan and the spec.
+
+**Outcomes:** Ran: the plan file, new tasks in the queue, the spec task closed, and a docs pull request. No-op: no spec task is waiting, so the loop dispatches nothing. Failed: the spec task is marked blocked with a reason, `plan_session_autonomous_no_spec` when there was nothing to plan from or `plan_session_autonomous_hard_contradiction` when the spec conflicts with itself or the codebase; no tasks are created.
+
+**What it picks up:** a task of kind `prd` that is `pending`, not blocked or flagged for a person, and that names both a `repo` and a `session`. The spec is the session's spec file, or the task's description when no file exists yet.
+
+**With no one to ask:** where the spec is silent or vague and a sensible default exists, the planner takes the default and records it under a `## Decision Log` heading in `PLAN.md`. Where the requirements contradict each other or a hard codebase constraint, it stops and blocks the spec task instead of guessing.
+
+**Turning it off:** specs are planned by a person running `/shipwright:plan-session`, which iterates on the design until it is approved. This is the default.
+
+**Extending it:** five places, none of which needs a fork.
+
+| You want | You change |
+|---|---|
+| Plans that follow your architecture | `.claude/shipwright/principles.md` in the target repo; its architecture, testing and security entries shape task scope and acceptance criteria. |
+| Plans that know your conventions | `CLAUDE.md` and the project docs, which the planner reads first. |
+| Fewer defaults and fewer blocked specs | A more complete spec, for example one written with `/shipwright:prd`. |
+| A different planner | The agent's **Phase Methodology** card, phase `plan-session`. It replaces exploration, design and breakdown; finding the spec, checking the result and writing the plan, queue and docs pull request stay with the phase. |
+| A person in the design loop | Leave this phase off and plan interactively. |
+
+**Learn more:** [The Shipwright Loop](/docs/the-shipwright-loop) for the double gate, and the [plan-session methodology contract](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/methodology-contracts/plan-session.md) for writing a replacement planner.
+
 ## Investigating a cron
 
 Sometimes a cron does something surprising — it posts nothing when you expected a result, or it
