@@ -6,7 +6,9 @@
  *   site/reels/<name>.sizzle.json  ->  site/public/reels/<name>.sizzle.html
  *
  * The deck is rendered by the `sizzle` plugin's build_deck.py, then:
- *   - its default palette is replaced with Shipwright Harness brand tokens so
+ *   - its default palette is replaced with Shipwright Harness brand tokens and
+ *     the brand rules in site/brand/BRAND.md are applied (green as the hero
+ *     colour, navy text on green buttons, the display and label fonts), so
  *     the reel matches the site and passes brand-lint;
  *   - the Shipwright Harness logo lockup is added to the top bar of every
  *     slide and to the start screen, so a reel is recognisably ours wherever
@@ -43,8 +45,15 @@ export function brandRootBlock(t: typeof tokens = tokens): string {
     ["--surface", c.bg.raised],
     ["--surface2", c.bg.overlay],
     ["--border", c.border.muted],
-    ["--accent", c.support.patriotBright],
-    ["--accent-soft", tint(c.support.patriotBright, 0.14)],
+    // BRAND.md: green is the hero. The accent drives the Start/Play buttons,
+    // the progress bar, focus rings and highlighted boxes.
+    ["--accent", c.brand.default],
+    ["--accent-strong", c.brand.strong],
+    ["--accent-soft", c.brand.soft],
+    ["--on-accent", c.brand.onBrandText],
+    // Blue stays a supporting colour, for "info" callouts and figures only.
+    ["--info", c.support.patriotBright],
+    ["--info-soft", tint(c.support.patriotBright, 0.14)],
     ["--green", c.state.success],
     ["--green-soft", c.brand.soft],
     ["--red", c.state.danger],
@@ -58,6 +67,7 @@ export function brandRootBlock(t: typeof tokens = tokens): string {
     ["--text-muted", c.text.editorial],
     ["--mono", t.font.mono],
     ["--font-body", t.font.body],
+    ["--font-display", t.font.display],
   ];
   return `:root {\n${vars.map(([k, v]) => `  ${k}: ${v};`).join("\n")}\n}`;
 }
@@ -70,15 +80,61 @@ export function applyBrand(html: string, t: typeof tokens = tokens): string {
   return html.replace(ROOT_BLOCK_RE, brandRootBlock(t));
 }
 
+/**
+ * The brand's web fonts, loaded the same way the site's own pages load them
+ * (site/src/layouts/BaseLayout.astro): Space Grotesk and JetBrains Mono from
+ * Google Fonts, General Sans from Fontshare.
+ */
+export const FONT_LINKS = [
+  '<link rel="preconnect" href="https://fonts.googleapis.com" />',
+  '<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />',
+  '<link rel="preconnect" href="https://api.fontshare.com" crossorigin />',
+  '<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" />',
+  '<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600&display=swap" />',
+].join("\n");
+
+/**
+ * Brand rules from site/brand/BRAND.md that the deck template does not know:
+ * the CTA pairing, blue as a supporting colour, the display and label type,
+ * and readable (80%) text for anything read at length.
+ */
+const BRAND_CSS = `
+/* Shipwright Harness brand rules (added by site/scripts/build-reel.ts) */
+.btn.primary { color: var(--on-accent); }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
+.callout.blue { background: var(--info-soft); border-color: var(--info); }
+.callout.blue .callout-title, .stat-card.info .value, .keyword { color: var(--info); }
+.slide h2, .start h1, .big, .stat-card .value, .phase-content h4, .tl-item h4, .deck-bar strong { font-family: var(--font-display); letter-spacing: -0.01em; }
+.start h1, .stat-card .value { font-weight: 700; }
+.detail-label, .callout-title, .stat-card .label, .ba-card .ba-title, .tl-label, .arch-box .arch-label, .start .meta, th { font-family: var(--mono); font-weight: 500; }
+.caption, .phase-content p, .tl-item p, .narration { color: var(--text); }
+`;
+
+/**
+ * Loads the brand fonts and appends the brand rules to the reel's styles.
+ * Throws when the template has no <style> block to anchor on.
+ */
+export function applyBrandStyles(html: string): string {
+  if (!html.includes("<style>") || !html.includes("</style>")) {
+    throw new Error(
+      "applyBrandStyles: no <style> block found in the built reel",
+    );
+  }
+  return html
+    .replace("<style>", `${FONT_LINKS}\n<style>`)
+    .replace("</style>", `${BRAND_CSS}</style>`);
+}
+
 const LOGO_SRC = "/shipwright-icon.svg";
 const BAR_OPEN = '<header class="deck-bar">';
 const START_OPEN_RE = /<div class="start" id="start">/;
 
 const LOGO_CSS = `
 /* Shipwright Harness lockup (added by site/scripts/build-reel.ts) */
-.sw-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-body); font-weight: 700; letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.sw-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-display); letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
 .sw-lockup img { border-radius: 6px; display: block; }
-.sw-lockup span { color: var(--green); }
+.sw-lockup b { font-weight: 700; }
+.sw-lockup span { color: var(--accent); font-weight: 500; }
 .deck-bar .sw-bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .deck-bar .sw-bar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 14px; border-left: 1px solid var(--border); }
 .deck-bar .sw-lockup { font-size: 14px; }
@@ -186,7 +242,9 @@ if (import.meta.main) {
   );
   if (proc.exitCode !== 0) process.exit(proc.exitCode ?? 1);
 
-  const branded = applyLogo(applyBrand(await Bun.file(built).text()));
+  const branded = applyLogo(
+    applyBrandStyles(applyBrand(await Bun.file(built).text())),
+  );
   const { html, files } = extractAudio(branded, name);
   rmSync(built);
   rmSync(join(outDir, name), { recursive: true, force: true });
