@@ -25,6 +25,116 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
       "The per-agent view of what the agent is working on now, what is waiting, and what its scheduled jobs recently did.",
     anchor: "queue-activity",
   },
+  "tasks-state-ready": {
+    summary:
+      "Tasks that are waiting to be picked up and have nothing blocking them.",
+    anchor: "tasks-state-ready",
+  },
+  "tasks-state-in-progress": {
+    summary:
+      "Tasks an agent has claimed or that have an open pull request still moving through review.",
+    anchor: "tasks-state-in-progress",
+  },
+  "tasks-state-blocked": {
+    summary:
+      "Tasks that cannot move forward: they wait on another task, on a person (HITL), or are marked blocked.",
+    anchor: "tasks-state-blocked",
+  },
+  "tasks-state-closed": {
+    summary:
+      "Tasks that are finished: merged, done, deployed, released or cancelled.",
+    anchor: "tasks-state-closed",
+  },
+  "tasks-board-planning": {
+    summary:
+      "Initiatives: larger pieces of work that are still being planned into tasks.",
+    anchor: "tasks-board-planning",
+  },
+  "tasks-board-queued": {
+    summary:
+      "Ready tasks that no one has started yet, waiting for an agent to pick them up.",
+    anchor: "tasks-board-queued",
+  },
+  "tasks-board-in-progress": {
+    summary:
+      "Tasks an agent is working on, or whose pull request is open or approved but not yet merged.",
+    anchor: "tasks-board-in-progress",
+  },
+  "tasks-board-blocked-hitl": {
+    summary:
+      "Tasks that are stuck: blocked by another task, waiting on a human (HITL), or whose pull request is blocked.",
+    anchor: "tasks-board-blocked-hitl",
+  },
+  "tasks-board-ideas": {
+    summary:
+      "Rough ideas that have not been turned into initiatives yet. This column only shows when Show ideas is ticked.",
+    anchor: "tasks-board-ideas",
+  },
+  "tasks-filter-hitl": {
+    summary:
+      "Human in the loop. Yes shows only tasks that need a person to act; No hides them.",
+    anchor: "tasks-filter-hitl",
+  },
+  "tasks-filter-status": {
+    summary:
+      "The task's stage: merged means its pull request landed on main, done means the work is finished, deployed means the change is live, and released means it shipped in a release.",
+    anchor: "tasks-filter-status",
+  },
+  "tasks-filter-kind": {
+    summary:
+      "The type of task: Dev (code work), PRD (a product spec), Initiative (a larger planned effort) or Idea (an unplanned suggestion).",
+    anchor: "tasks-filter-kind",
+  },
+  "tasks-filter-source": {
+    summary:
+      "Limits the list to tasks created from one source, such as a plan, a spec or a person.",
+    anchor: "tasks-filter-source",
+  },
+  "tasks-filter-session": {
+    summary:
+      "Limits the list to tasks that belong to one planning session. Enter the session id.",
+    anchor: "tasks-filter-session",
+  },
+  "tasks-col-assignee": {
+    summary:
+      "The agent working on the task, or the one it is assigned to. Not the same as Owner.",
+    anchor: "tasks-col-assignee",
+  },
+  "tasks-col-owner": {
+    summary:
+      "The person responsible for the task. Agents do the work; the owner is who answers for it.",
+    anchor: "tasks-col-owner",
+  },
+  "tasks-col-source": {
+    summary:
+      "Where the task came from, for example a plan or spec. A link opens the session's documents.",
+    anchor: "tasks-col-source",
+  },
+  "tasks-col-origin": {
+    summary:
+      "What prompted the task: the kind of thing it came from and a reference to it.",
+    anchor: "tasks-col-origin",
+  },
+  "tasks-action-release": {
+    summary:
+      "Gives a task an agent has claimed back to the queue so another agent can pick it up.",
+    anchor: "tasks-action-release",
+  },
+  "tasks-action-promote": {
+    summary:
+      "Turns an idea into an initiative so it can be planned into tasks.",
+    anchor: "tasks-action-promote",
+  },
+  "tasks-quick-add-kind": {
+    summary:
+      "Whether the new item is an Initiative (a larger effort to plan) or an Idea (a rough suggestion to revisit later).",
+    anchor: "tasks-quick-add-kind",
+  },
+  "tasks-quick-add-account": {
+    summary:
+      "Which account the new task belongs to. Auto (by repo) picks the account that owns the repo, and asks you to choose if it cannot tell.",
+    anchor: "tasks-quick-add-account",
+  },
   "review-cycles": {
     summary:
       "How many times a task's pull request has gone through a review pass. A high count usually means the reviewer keeps finding new issues after each update.",

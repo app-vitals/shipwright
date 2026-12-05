@@ -1976,8 +1976,8 @@ describe("admin UI — tasks owner, origin and Mine view (ownerId)", () => {
       /<td class="col-source[^"]*"[^>]*><a href="\/admin\/sessions\/sess-a[^"]*"[^>]*>plan-session<\/a>/,
     );
     expect(html).toMatch(/<td class="col-source[^"]*"[^>]*>manual<\/td>/);
-    expect(html).toContain("<th>Owner</th>");
-    expect(html).toContain("<th>Origin</th>");
+    expect(html).toContain("<th>Owner ");
+    expect(html).toContain("<th>Origin ");
     expect(html).toContain("document: doc-plan-1");
     expect(html).toContain("other@example.com");
   });

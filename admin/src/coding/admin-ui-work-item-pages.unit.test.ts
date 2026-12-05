@@ -1185,7 +1185,8 @@ describe("renderTasksPage — source filter", () => {
 
   test("table header includes a Source column", () => {
     const html = render([]);
-    expect(html).toContain('<th class="col-source">Source</th>');
+    expect(html).toContain('<th class="col-source">Source ');
+    expect(html).toContain('id="help-tasks-col-source"');
   });
 
   test("row renders task.source value in the Source column", () => {
@@ -6849,7 +6850,8 @@ describe("renderTasksPage — owner, origin and source link (PLU-5.2)", () => {
         originRef: "dev-task",
       },
     ]);
-    expect(html).toContain("<th>Owner</th>");
+    expect(html).toContain("<th>Owner ");
+    expect(html).toContain('id="help-tasks-col-owner"');
     expect(html).toContain("o@example.com");
     expect(html).toContain("skill: dev-task");
   });
@@ -7030,5 +7032,149 @@ describe("long task ids (STI-2.2)", () => {
       { "pr-long": [longTask] },
     );
     expectTruncated(html);
+  });
+});
+
+// ─── admin-ui-tooltips-5.1: tasks list, board and public board tooltips ───────
+
+describe("renderTasksPage — help tooltips (admin-ui-tooltips-5.1)", () => {
+  const IN_PROGRESS_TASK: TaskItem = {
+    ...TASK_ITEM,
+    id: "tip-task-1",
+    status: "in_progress",
+  };
+  const IDEA_TASK: TaskItem = {
+    ...TASK_ITEM,
+    id: "tip-task-2",
+    status: "pending",
+    kind: "idea",
+  };
+  const IDEA_TASK_2: TaskItem = { ...IDEA_TASK, id: "tip-task-3" };
+  const IN_PROGRESS_TASK_2: TaskItem = {
+    ...IN_PROGRESS_TASK,
+    id: "tip-task-4",
+  };
+  const TASKS = [IN_PROGRESS_TASK, IN_PROGRESS_TASK_2, IDEA_TASK, IDEA_TASK_2];
+  const ACCOUNTS = [
+    { id: "a1", name: "One" },
+    { id: "a2", name: "Two" },
+  ];
+
+  function render(
+    view: "table" | "board",
+    readOnly = false,
+    tasks: TaskItem[] = TASKS,
+  ): string {
+    return renderTasksPage(
+      tasks,
+      { ideas: true },
+      false,
+      USER_NAME,
+      {},
+      { count: 0, total: tasks.length, limit: 50, state: { prev: [] } },
+      undefined,
+      { accounts: ACCOUNTS },
+      readOnly,
+      "America/Los_Angeles",
+      {},
+      view,
+    );
+  }
+
+  const count = (html: string, id: string) =>
+    html.split(`id="help-${id}"`).length - 1;
+
+  const SHARED = [
+    "tasks-filter-hitl",
+    "tasks-filter-status",
+    "tasks-filter-kind",
+    "tasks-filter-source",
+    "tasks-filter-session",
+    "tasks-action-release",
+    "tasks-action-promote",
+    "tasks-quick-add-kind",
+    "tasks-quick-add-account",
+  ];
+  const TABLE_ONLY = [
+    "tasks-state-ready",
+    "tasks-state-in-progress",
+    "tasks-state-blocked",
+    "tasks-state-closed",
+    "tasks-col-assignee",
+    "tasks-col-owner",
+    "tasks-col-source",
+    "tasks-col-origin",
+  ];
+  const BOARD_ONLY = [
+    "tasks-board-planning",
+    "tasks-board-queued",
+    "tasks-board-in-progress",
+    "tasks-board-blocked-hitl",
+    "tasks-board-ideas",
+  ];
+
+  test("table view renders each help id exactly once, even with many rows", () => {
+    const html = render("table");
+    for (const id of [...SHARED, ...TABLE_ONLY]) {
+      expect(count(html, id)).toBe(1);
+    }
+    for (const id of BOARD_ONLY) expect(count(html, id)).toBe(0);
+  });
+
+  test("board view renders each help id exactly once, even with many cards", () => {
+    const html = render("board");
+    for (const id of [...SHARED, ...BOARD_ONLY]) {
+      expect(count(html, id)).toBe(1);
+    }
+    for (const id of TABLE_ONLY) expect(count(html, id)).toBe(0);
+  });
+
+  test("tooltips link to the glossary and use the shared component", () => {
+    for (const view of ["table", "board"] as const) {
+      const html = render(view);
+      expect(html).toContain(
+        "https://shipwrightharness.com/docs/admin-console-glossary/#tasks-filter-status",
+      );
+      expect(html).toContain('role="tooltip"');
+    }
+  });
+
+  test("Release and Promote tips are absent when no row has the action", () => {
+    const html = render("table", false, [{ ...TASK_ITEM, status: "pending" }]);
+    expect(count(html, "tasks-action-release")).toBe(0);
+    expect(count(html, "tasks-action-promote")).toBe(0);
+  });
+
+  test("account tip is absent when the Account field is not rendered", () => {
+    const html = renderTasksPage(
+      [TASK_ITEM],
+      {},
+      false,
+      USER_NAME,
+      {},
+      { count: 0, total: 1, limit: 50, state: { prev: [] } },
+    );
+    expect(count(html, "tasks-quick-add-account")).toBe(0);
+    expect(count(html, "tasks-quick-add-kind")).toBe(1);
+  });
+
+  test("public read-only table has column tooltips linking to the public docs domain", () => {
+    const html = render("table", true);
+    for (const id of [
+      "tasks-col-assignee",
+      "tasks-col-owner",
+      "tasks-col-source",
+      "tasks-col-origin",
+    ]) {
+      expect(count(html, id)).toBe(1);
+    }
+    const hrefs = [...html.matchAll(/href="(https?:\/\/[^"]*glossary[^"]*)"/g)];
+    expect(hrefs.length).toBeGreaterThan(0);
+    for (const [, href] of hrefs) {
+      expect(href.startsWith("https://shipwrightharness.com/docs/")).toBe(true);
+    }
+    // Admin-only controls are not rendered read-only.
+    expect(count(html, "tasks-state-ready")).toBe(0);
+    expect(count(html, "tasks-action-release")).toBe(0);
   });
 });

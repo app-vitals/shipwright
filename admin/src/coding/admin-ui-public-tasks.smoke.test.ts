@@ -382,3 +382,47 @@ describe("admin UI — public task board", () => {
     expect(body).not.toContain("github.com//pull/");
   });
 });
+
+// ─── admin-ui-tooltips-5.1: public board tooltips ─────────────────────────────
+
+describe("admin UI — public task board tooltips", () => {
+  const PUBLIC_REPO = "app-vitals/shipwright";
+
+  it("GET /public/tasks renders standard tooltips whose links all point at the public docs domain", async () => {
+    const app = createCodingTestApp(
+      makeCodingMockDeps({
+        publicRepo: PUBLIC_REPO,
+        fetchTaskStoreTasks: async () => ({
+          tasks: [
+            {
+              id: "pub-tip-1",
+              title: "Public tip task",
+              status: "pending",
+              session: "sess-pub",
+              repo: PUBLIC_REPO,
+              assignee: null,
+              claimedBy: null,
+            },
+          ],
+          total: 1,
+          limit: 50,
+        }),
+      }),
+    );
+    const res = await app.request("/public/tasks");
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    expect(html).toContain('role="tooltip"');
+    expect(html).toContain('id="help-tasks-col-assignee"');
+    const links = [
+      ...html.matchAll(/href="(https?:\/\/[^"]*admin-console-glossary[^"]*)"/g),
+    ].map((m) => m[1]);
+    expect(links.length).toBeGreaterThan(0);
+    for (const href of links) {
+      expect(href.startsWith("https://shipwrightharness.com/docs/")).toBe(true);
+    }
+    // Admin-only controls stay out of the public page.
+    expect(html).not.toContain('id="help-tasks-state-ready"');
+    expect(html).not.toContain('id="help-tasks-action-release"');
+  });
+});
