@@ -9,6 +9,7 @@ import {
   type CodingAgentDetailCardDeps,
   codingAgentDetailCards,
   renderGitHubInstallationsCard,
+  renderPhaseMethodologyCard,
 } from "./admin-ui-agent-cards.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 
@@ -150,5 +151,36 @@ describe("codingAgentDetailCards — verification-activity account scope", () =>
     expect(
       await rollupAccountIds({ isAdmin: false, accountId: "acct-b" }),
     ).toEqual(["acct-b"]);
+  });
+});
+
+describe("agent card help tooltips (admin-ui-tooltips-8.1)", () => {
+  test("GitHub Installations card outputs a tooltip for each state once", () => {
+    const html = renderGitHubInstallationsCard(
+      {
+        reportedAt: new Date("2026-01-15T11:30:00.000Z"),
+        installations: [
+          { owner: "a", installationId: 1, state: "ok" },
+          { owner: "b", installationId: 2, state: "ok" },
+        ],
+      },
+      new Date("2026-01-15T12:00:00.000Z"),
+      "UTC",
+    );
+    for (const id of [
+      "github-installation-in-scope",
+      "github-installation-not-in-scope",
+      "github-installation-broken",
+      "github-installation-pinned",
+    ]) {
+      expect(html.split(`id="help-${id}"`).length - 1).toBe(1);
+    }
+  });
+
+  test("Phase Methodology card outputs Phase and Subagent Type tooltips once", () => {
+    const html = renderPhaseMethodologyCard("agent-1", []);
+    for (const id of ["phase-methodology-phase", "phase-methodology-subagent-type"]) {
+      expect(html.split(`id="help-${id}"`).length - 1).toBe(1);
+    }
   });
 });
