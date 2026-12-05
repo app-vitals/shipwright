@@ -388,6 +388,8 @@ describe("GET /admin/sessions — member scoping", () => {
     const html = await res.text();
     // One of the two fetched rows survived the scope filter.
     expect(html).toContain("1 visible of 120 matching");
+    expect(html).toContain('role="tooltip"');
+    expect(html).toContain("Only sessions you have access to are listed");
     // …and never the bare pre-filter count, which would imply 50 visible rows.
     expect(html).not.toContain(">120 shown<");
     expect(html).not.toContain(">1 shown of 120<");

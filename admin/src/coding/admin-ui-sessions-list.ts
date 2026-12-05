@@ -52,6 +52,7 @@ import {
   renderCursorPager,
 } from "./cursor-paging.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
+import { renderHelpTip } from "./help-catalogue.ts";
 import {
   normalizeOwnerParam,
   ownerCellText,
@@ -532,7 +533,7 @@ function renderSessionsListPage(
   // visible. Lead with the true visible-row count and label the total as the
   // pre-filter result set the Prev/Next controls actually traverse.
   const summary = pagination.scoped
-    ? `<span title="Only sessions you have access to are listed; the total describes all sessions matching your filters.">${sessions.length} visible of ${pagination.total} matching</span>`
+    ? `${sessions.length} visible of ${pagination.total} matching ${renderHelpTip("sessions-pager", "the sessions pager", { summary: "Only sessions you have access to are listed; the total describes all sessions matching your filters." })}`
     : `${sessions.length} shown of ${pagination.total}`;
   const paginationHtml =
     pagination.total === 0
