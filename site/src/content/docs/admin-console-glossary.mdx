@@ -94,6 +94,30 @@ reviewer keeps finding new issues after each update.
 How many times the agent has pushed fixes to a task's pull request in response to review findings,
 conflicts, or failing checks. It resets nothing; it only counts up.
 
+<h3 id="task-detail-layer">Layer</h3>
+
+The part of the system the task changes, such as Frontend or Backend. It tells the planner which kind of agent and tests the work needs.
+
+<h3 id="task-detail-agent-hint">Agent Hint</h3>
+
+The agent the planner suggests for this task. It is only a preference: any eligible agent can still claim the task.
+
+<h3 id="task-detail-claimed-by">Claimed By</h3>
+
+The agent that currently holds the task. Nobody else can pick it up until the agent finishes, or the claim expires or is released.
+
+<h3 id="task-detail-complexity">Complexity</h3>
+
+The planner's estimate of how hard the task is, on a 1 to 5 scale. Higher scores usually mean a more capable model and more review.
+
+<h3 id="task-detail-skip-count">Skip Count</h3>
+
+How many times an agent looked at this task and passed on it. A rising count suggests the task is stuck or not workable as written.
+
+<h3 id="task-detail-dependencies">Dependencies</h3>
+
+Tasks that must finish before this one can start. A plain entry waits for the task to merge; @released waits until it has shipped in a release, and @deployed until the change is live.
+
 <h3 id="tasks-state-ready">Ready</h3>
 
 Tasks that are waiting to be picked up and have nothing blocking them.

@@ -2635,6 +2635,52 @@ describe("renderTaskDetailPage — dependencies", () => {
   });
 });
 
+describe("renderTaskDetailPage — help tooltips (admin-ui-tooltips-5.2)", () => {
+  const html = renderTaskDetailPage(
+    {
+      ...TASK_DETAIL,
+      layer: "Frontend",
+      agentHint: "agent-a",
+      claimedBy: "agent-b",
+      complexity: 3,
+      skipCount: 2,
+      dependencies: ["TASK-A@released"],
+    },
+    "user@example.com",
+    {},
+    "UTC",
+    {
+      id: "pr-1",
+      repo: "o/r",
+      prNumber: 7,
+      state: "open",
+      reviewState: "pending",
+      reviewCycles: 1,
+      patchCycles: 2,
+    } as never,
+  );
+
+  test.each([
+    "task-detail-layer",
+    "task-detail-agent-hint",
+    "task-detail-claimed-by",
+    "task-detail-complexity",
+    "task-detail-skip-count",
+    "task-detail-dependencies",
+    "pr-review-state",
+    "review-cycles",
+    "patch-cycles",
+  ])("%s tooltip appears exactly once", (id) => {
+    expect(html.split(`id="help-${id}"`).length - 1).toBe(1);
+  });
+
+  test("tooltips are omitted when the field is not rendered", () => {
+    const bare = renderTaskDetailPage(TASK_DETAIL, "u@example.com", {}, "UTC");
+    expect(bare).not.toContain("help-task-detail-layer");
+    expect(bare).not.toContain("help-task-detail-dependencies");
+  });
+});
+
 describe("renderTaskDetailPage — agent field linkability", () => {
   function render(
     task: Partial<TaskItem> = {},
@@ -3135,7 +3181,7 @@ describe("renderTaskDetailPage — Skip Count / Last Skipped", () => {
   test("renders Skip Count field when skipCount > 0", () => {
     const html = render({ skipCount: 3 });
     expect(html).toContain("Skip Count");
-    expect(html).toMatch(/Skip Count<\/td>\s*<td[^>]*>3<\/td>/);
+    expect(html).toMatch(/Skip Count[\s\S]*?<\/td>\s*<td[^>]*>3<\/td>/);
   });
 
   test("omits Skip Count field when skipCount is 0", () => {
@@ -4360,7 +4406,7 @@ describe("renderPrDetailPage", () => {
   test("renders Skip Count field when skipCount > 0", () => {
     const html = render({ ...PR_DETAIL, skipCount: 3 });
     expect(html).toContain("Skip Count");
-    expect(html).toMatch(/Skip Count<\/td>\s*<td[^>]*>3<\/td>/);
+    expect(html).toMatch(/Skip Count[\s\S]*?<\/td>\s*<td[^>]*>3<\/td>/);
   });
 
   test("omits Skip Count field when skipCount is 0", () => {

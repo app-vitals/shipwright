@@ -1294,10 +1294,11 @@ export function renderTaskDetailPage(
     label: string,
     value: string | null | undefined,
     mono = false,
+    tipId?: string,
   ): string {
     if (!value) return "";
     return `<tr>
-      <td style="width:170px;padding:8px 12px;color:var(--vos-text-muted, #6b7280);font-size:12px;font-weight:500;vertical-align:top;white-space:nowrap">${escapeHtml(label)}</td>
+      <td style="width:170px;padding:8px 12px;color:var(--vos-text-muted, #6b7280);font-size:12px;font-weight:500;vertical-align:top;white-space:nowrap">${escapeHtml(label)}${tipId ? ` ${renderHelpTip(tipId, label)}` : ""}</td>
       <td style="padding:8px 12px;font-size:13px${mono ? ";font-family:monospace;font-size:12px" : ""}">${escapeHtml(value)}</td>
     </tr>`;
   }
@@ -1305,10 +1306,11 @@ export function renderTaskDetailPage(
   function agentField(
     label: string,
     agentId: string | null | undefined,
+    tipId?: string,
   ): string {
     if (!agentId) return "";
     return `<tr>
-      <td style="width:170px;padding:8px 12px;color:var(--vos-text-muted, #6b7280);font-size:12px;font-weight:500;vertical-align:top;white-space:nowrap">${escapeHtml(label)}</td>
+      <td style="width:170px;padding:8px 12px;color:var(--vos-text-muted, #6b7280);font-size:12px;font-weight:500;vertical-align:top;white-space:nowrap">${escapeHtml(label)}${tipId ? ` ${renderHelpTip(tipId, label)}` : ""}</td>
       <td style="padding:8px 12px;font-size:13px;font-family:monospace;font-size:12px">${agentLink(agentId, agentNames[agentId] ? `${agentNames[agentId]} (${agentId})` : agentId)}</td>
     </tr>`;
   }
@@ -1338,7 +1340,7 @@ export function renderTaskDetailPage(
       })
       .join("");
     return `<tr>
-      <td style="width:170px;padding:8px 12px;color:var(--vos-text-muted, #6b7280);font-size:12px;font-weight:500;vertical-align:top">Dependencies</td>
+      <td style="width:170px;padding:8px 12px;color:var(--vos-text-muted, #6b7280);font-size:12px;font-weight:500;vertical-align:top">Dependencies ${renderHelpTip("task-detail-dependencies", "Dependencies")}</td>
       <td style="padding:8px 12px"><ul style="margin:0;padding-left:16px">${listItems}</ul></td>
     </tr>`;
   }
@@ -1380,15 +1382,15 @@ export function renderTaskDetailPage(
           <td style="padding:8px 12px;font-size:13px"><span class="badge badge-gray">${escapeHtml(pullRequest.state)}</span></td>
         </tr>
         <tr>
-          <td style="width:170px;padding:8px 12px;color:var(--vos-text-muted, #6b7280);font-size:12px;font-weight:500;vertical-align:top">Review State</td>
+          <td style="width:170px;padding:8px 12px;color:var(--vos-text-muted, #6b7280);font-size:12px;font-weight:500;vertical-align:top">Review State ${renderHelpTip("pr-review-state", "Review State")}</td>
           <td style="padding:8px 12px;font-size:13px"><span class="badge badge-gray">${escapeHtml(pullRequest.reviewState)}</span></td>
         </tr>
         <tr>
-          <td style="width:170px;padding:8px 12px;color:var(--vos-text-muted, #6b7280);font-size:12px;font-weight:500;vertical-align:top">Review Cycles</td>
+          <td style="width:170px;padding:8px 12px;color:var(--vos-text-muted, #6b7280);font-size:12px;font-weight:500;vertical-align:top">Review Cycles ${renderHelpTip("review-cycles", "Review Cycles")}</td>
           <td style="padding:8px 12px;font-size:13px">${escapeHtml(String(pullRequest.reviewCycles))}</td>
         </tr>
         <tr>
-          <td style="width:170px;padding:8px 12px;color:var(--vos-text-muted, #6b7280);font-size:12px;font-weight:500;vertical-align:top">Patch Cycles</td>
+          <td style="width:170px;padding:8px 12px;color:var(--vos-text-muted, #6b7280);font-size:12px;font-weight:500;vertical-align:top">Patch Cycles ${renderHelpTip("patch-cycles", "Patch Cycles")}</td>
           <td style="padding:8px 12px;font-size:13px">${escapeHtml(String(pullRequest.patchCycles))}</td>
         </tr>
         ${reviewedFmt}
@@ -1471,14 +1473,14 @@ export function renderTaskDetailPage(
     field("Status", task.status),
     field("Priority", task.priority),
     field("Type", task.type),
-    field("Layer", task.layer),
+    field("Layer", task.layer, false, "task-detail-layer"),
     field("Kind", task.kind),
     field("Source", task.source),
     field("Owner", ownerCellText(task.ownerId, task.owner, ownerEmails)),
     field("Origin", renderOriginRaw(task)),
     agentField("Assignee", task.assignee),
-    agentField("Agent Hint", task.agentHint),
-    agentField("Claimed By", task.claimedBy),
+    agentField("Agent Hint", task.agentHint, "task-detail-agent-hint"),
+    agentField("Claimed By", task.claimedBy, "task-detail-claimed-by"),
     task.session
       ? `<tr>
       <td style="width:170px;padding:8px 12px;color:var(--vos-text-muted, #6b7280);font-size:12px;font-weight:500;vertical-align:top;white-space:nowrap">Session</td>
@@ -1501,7 +1503,12 @@ export function renderTaskDetailPage(
       : "",
     field("Model", task.model),
     task.complexity !== null && task.complexity !== undefined
-      ? field("Complexity", String(task.complexity))
+      ? field(
+          "Complexity",
+          String(task.complexity),
+          false,
+          "task-detail-complexity",
+        )
       : "",
     task.hours !== null && task.hours !== undefined
       ? field("Hours", String(task.hours))
@@ -1509,7 +1516,14 @@ export function renderTaskDetailPage(
     task.hitl !== null && task.hitl !== undefined
       ? field("HITL", task.hitl ? "yes" : "no")
       : "",
-    task.skipCount ? field("Skip Count", String(task.skipCount)) : "",
+    task.skipCount
+      ? field(
+          "Skip Count",
+          String(task.skipCount),
+          false,
+          "task-detail-skip-count",
+        )
+      : "",
     field("Note", task.note),
     field("Blocked Reason", task.blockedReason),
     field("Merge Commit", task.mergeCommit, true),
