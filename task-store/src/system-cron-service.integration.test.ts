@@ -621,7 +621,7 @@ describeOrSkip("SystemCronService.seedDefaults (integration)", () => {
     );
     expect(def?.descriptionTemplate).toBe("custom {repo}");
     expect(def?.enabled).toBe(true);
-    expect(await service.list({ accountId: null })).toHaveLength(8);
+    expect(await service.list({ accountId: null })).toHaveLength(9);
   });
 
   it("leaves an edited patrol definition intact on re-seed", async () => {
