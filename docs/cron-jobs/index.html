@@ -183,9 +183,49 @@ the agent’s Cron Jobs card in the admin console.</p>
 <h2 id="cron-reference">Cron reference</h2>
 <p>One entry per cron on the agent’s <strong>Cron Jobs</strong> card. The info icon beside a cron in the admin
 console shows the first sentence here and links to its entry.</p>
+<h3 id="shipwright-loop">The loop (shipwright-loop)</h3>
+<p>The master switch for autonomous work. Every minute it picks the oldest ready task or pull request across the enabled phases, claims it, runs that phase, and repeats until nothing is left. Turn it off and no phase runs.</p>
+<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">The Shipwright loop</div></figcaption><div class="mt-4"><a href="/reels/shipwright-loop.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="shipwright-loop" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/shipwright-loop.sizzle.html" title="The Shipwright loop" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
+<p><strong>Schedule:</strong> Every minute. A tick that fires while the previous one is still working does nothing, so only one drain runs per agent at a time. When nothing is ready for 3 consecutive ticks, the loop skips ticks for about 5 minutes (<code>SHIPWRIGHT_LOOP_EMPTY_BACKOFF_ATTEMPTS</code> and <code>SHIPWRIGHT_LOOP_EMPTY_BACKOFF_MS</code>, default 300000), so an idle agent does not tick every minute and new work can wait longer than one minute.</p>
+<p><strong>Produces:</strong> No work of its own. Each tick it reads the five phase toggles, asks every enabled phase for candidates, and picks one winner across all tasks and pull requests: the one that has waited longest, with no priority between phases. It claims that item in the task store, dispatches the phase’s command with the exact task id or pull request, and repeats immediately until nothing is ready. Every dispatch is recorded as a run tagged with its phase and item.</p>
+<p><strong>Outcomes:</strong> Ran: one or more items were dispatched, each shown in Cron Logs as a run with its phase and item. No-op: nothing was ready; an idle tick records no run at all. Failed: a dispatch that errors or times out is recorded as an error and the loop continues with the next item.</p>
+<p><strong>Turning it off:</strong> nothing new is dispatched, whatever the phase toggles say. The phases have no schedule of their own, so the loop is the one switch that pauses the agent’s autonomous work. Toggle changes reach the agent within about a minute.</p>
+<p><strong>Guards:</strong> if another agent has already claimed the winning item, this agent skips it and selects again. A pull request that was just dispatched is not dispatched again for 25 minutes unless its commit changes. The same item dispatched three times in a row logs a warning.</p>
+<p><strong>Extending it:</strong> the five phases and the oldest-first rule are fixed. You shape the loop from outside it.</p>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>You change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>More or less autonomy</td>
+<td>The five phase toggles on the <strong>Cron Jobs</strong> card; see <a href="/docs/configuring-autonomy">Configuring Autonomy</a>.</td>
+</tr>
+<tr>
+<td>Different review and merge behaviour</td>
+<td>The agent’s policy settings, such as <code>autoPostReviews</code>, <code>allowSelfReview</code> and <code>minConfidence</code>.</td>
+</tr>
+<tr>
+<td>A different way to carry out a phase</td>
+<td><strong>Phase Methodology</strong> on the agent, which swaps the subagent a phase uses.</td>
+</tr>
+<tr>
+<td>Autonomous planning</td>
+<td>The <code>shipwright-plan</code> toggle plus the <code>SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED</code> env var.</td>
+</tr>
+<tr>
+<td>Your own scheduled work</td>
+<td>A custom cron beside the loop (<code>POST /agents/:id/crons</code>) whose prompt calls a command from any installed plugin. It runs on its own schedule and is not a loop phase.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Learn more:</strong> <a href="/docs/the-shipwright-loop">The Shipwright Loop</a> for the dispatch mechanics in full, and <a href="https://github.com/app-vitals/shipwright/blob/main/docs/extending.md">Extending Shipwright</a> for companion plugins and custom crons.</p>
 <h3 id="shipwright-dev-task">Dev task (shipwright-dev-task)</h3>
 <p>Builds the next ready task the loop selects and opens a pull request for it: code and tests, a cleanup pass, checks against the acceptance criteria, then CI. Turn it off to stop the agent starting new tasks.</p>
-<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 5 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">The dev-task phase</div></figcaption><div class="mt-4"><a href="/reels/shipwright-dev-task.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="shipwright-dev-task" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/shipwright-dev-task.sizzle.html" title="The dev-task phase" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
+<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">The dev-task phase</div></figcaption><div class="mt-4"><a href="/reels/shipwright-dev-task.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="shipwright-dev-task" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/shipwright-dev-task.sizzle.html" title="The dev-task phase" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
 <p><strong>Schedule:</strong> None of its own. <code>shipwright-loop</code> dispatches it, once a minute while there is work, with one task id. It runs only while both this toggle and <code>shipwright-loop</code> are enabled.</p>
 <p><strong>Produces:</strong> One pull request for one task. The command (<code>/shipwright:dev-task</code>) claims the task, creates a worktree on the task’s branch, and hands a brief to an implementation subagent that works test-first. It then runs a simplify pass, a spec-compliance check by a second subagent that sees only the acceptance criteria and the diff, a requirements table, the pre-ship checks (install, lint, typecheck, tests, coverage) and a docs refresh. It pushes, opens or reuses the branch’s PR, and waits for CI, attempting up to six fixes if a check fails. The task ends at <code>pr_open</code>.</p>
 <p><strong>Outcomes:</strong> Ran: a pull request is open and the task is at <code>pr_open</code>. No-op: no task was ready, so the loop dispatched nothing and no run is recorded. Failed: the task is set to <code>blocked</code> with a reason, most often <code>requirements_not_met</code>, <code>ci_max_retries_exhausted</code> or <code>implementation_blocked_after_model_escalation</code>.</p>
@@ -224,6 +264,46 @@ console shows the first sentence here and links to its entry.</p>
 </tbody>
 </table>
 <p><strong>Learn more:</strong> <a href="/docs/the-shipwright-loop">The Shipwright Loop</a> for how a task is selected, <a href="/docs/configuring-autonomy">Configuring Autonomy</a> for which phases to enable first, and the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/methodology-contracts/dev-task.md">dev-task methodology contract</a> for writing a replacement subagent.</p>
+<h3 id="shipwright-review">Review (shipwright-review)</h3>
+<p>Reviews the open pull request the loop selects: reads the change in context, keeps only findings above your confidence threshold, and posts an approval or comments to GitHub. Turn it off to review pull requests yourself.</p>
+<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">The review phase</div></figcaption><div class="mt-4"><a href="/reels/shipwright-review.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="shipwright-review" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/shipwright-review.sizzle.html" title="The review phase" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
+<p><strong>Schedule:</strong> None of its own. <code>shipwright-loop</code> dispatches it with one pull request. It runs only while both this toggle and <code>shipwright-loop</code> are enabled.</p>
+<p><strong>Produces:</strong> One review of one pull request at its current commit. The command (<code>/shipwright:review</code>) claims the pull request at that commit, checks out the branch, and gathers context: the description and commits, CI status, earlier reviews and open threads, dependency file changes and a risk rating. A reviewer subagent then reads the change against the codebase. Findings below <code>minConfidence</code> are dropped and the rest trimmed to <code>maxFindings</code>. A script computes the verdict: approve only when this pass has no critical or important finding and no earlier finding is still unanswered, otherwise comment. It never requests changes. It never edits code or merges.</p>
+<p><strong>Outcomes:</strong> Ran: a review is posted on the pull request, or staged on the agent when <code>autoPostReviews</code> is off. No-op: every open pull request already has a review at its latest commit, so the loop dispatches nothing and no run is recorded. Failed: the run is recorded as an error and the pull request stays eligible.</p>
+<p><strong>What it picks up:</strong> an open pull request, in a repo the agent works on, whose latest commit has no finished review from anyone. The author must be on the <a href="/docs/admin-console-glossary#review-author-allowlist">review author allowlist</a> when one is set. The agent’s own pull requests are skipped unless <code>allowSelfReview</code> is on.</p>
+<p><strong>Turning it off:</strong> the agent posts no reviews. With <code>allowSelfReview</code> off this is also the normal setup for an agent that only writes code while a person or a second agent reviews.</p>
+<p><strong>Extending it:</strong> five places, none of which needs a fork.</p>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>You change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Fewer or stricter findings</td>
+<td><code>minConfidence</code> (default 75) and <code>maxFindings</code> (default 5) in the agent’s policy.</td>
+</tr>
+<tr>
+<td>To approve reviews before they are posted</td>
+<td><code>autoPostReviews</code> off; reviews are staged and posted with <code>/shipwright:review-staged</code>.</td>
+</tr>
+<tr>
+<td>To limit whose pull requests are reviewed</td>
+<td>The review author allowlist on the agent.</td>
+</tr>
+<tr>
+<td>Your own review standards</td>
+<td><code>CLAUDE.md</code> in the target repo, which the reviewer never contradicts, and <code>.claude/shipwright/principles.md</code> for the test, architecture and security rules.</td>
+</tr>
+<tr>
+<td>A different reviewer, or several</td>
+<td>The agent’s <strong>Phase Methodology</strong> card, phase <code>review</code>. It accepts up to five subagent types; their findings are merged, then checked by a built-in verifier before the thresholds apply.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Learn more:</strong> <a href="/docs/configuring-autonomy">Configuring Autonomy</a> for staged reviews and the policy settings, and the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/methodology-contracts/review.md">review methodology contract</a> for writing a replacement reviewer.</p>
 <h2 id="investigating-a-cron">Investigating a cron</h2>
 <p>Sometimes a cron does something surprising — it posts nothing when you expected a result, or it
 posts something that looks wrong. Here’s what to check as an operator, using the admin console and
