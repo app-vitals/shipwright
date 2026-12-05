@@ -166,7 +166,7 @@ function renderNotificationSettingsPage(opts: {
         <p style="font-size:12px;color:var(--vos-text-muted, #6b7280);margin:-8px 0 12px 22px">Covers any session in the agents and repos you have access to — not just ones you started — from the moment you turn this on.</p>
         <div class="form-group">
           <label class="form-label" for="reminderHourLocal">Reminder hour (0–23, ${escapeHtml(opts.timezone)} time)</label>
-          ${renderHelpTip("notification-reminder-hour", "Reminder hour")}
+          ${renderHelpTip("notification-reminder-hour", "Daily reminder time")}
           <input
             id="reminderHourLocal"
             name="reminderHourLocal"
