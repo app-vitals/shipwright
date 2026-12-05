@@ -46,6 +46,11 @@ export const LOOP_CRON_DOCS: Readonly<Record<string, LoopCronDoc>> = {
       "Squash-merges the pull request the loop selects once it is approved and every check is green, marks its tasks merged, then watches CI on the merge commit. Turn it off to merge pull requests yourself.",
     docsAnchor: "shipwright-merge",
   },
+  "shipwright-plan": {
+    summary:
+      "Turns the spec task the loop selects into a plan and a queue of tasks with no one in the loop: sensible defaults are logged, real contradictions stop for a person. Off by default, and it also needs an agent environment setting.",
+    docsAnchor: "shipwright-plan",
+  },
 };
 
 /** The catalogue entry for a cron name, or undefined when it has none. */
