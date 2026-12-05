@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import { allowedHexes, lintBrand } from "../brand/brand-lint";
-import { applyBrand, brandRootBlock, extractAudio, tint } from "./build-reel";
+import {
+  applyBrand,
+  applyLogo,
+  brandRootBlock,
+  extractAudio,
+  logoLockup,
+  tint,
+} from "./build-reel";
 
 describe("tint", () => {
   test("turns a hex colour into an rgba tint", () => {
@@ -98,5 +105,57 @@ describe("extractAudio", () => {
   test("fails loudly when embedded audio is left behind", () => {
     const odd = '<audio src="data:audio/ogg;base64,AAAA"></audio>';
     expect(() => extractAudio(odd, "my-reel")).toThrow(/data: URI/);
+  });
+});
+
+describe("applyLogo", () => {
+  const reel = [
+    "<style>\nbody { margin: 0; }\n</style>",
+    '<header class="deck-bar">',
+    "    <strong>My reel</strong>",
+    '    <span id="counter"></span>',
+    "</header>",
+    '<div class="start" id="start">',
+    "  <h1>My reel</h1>",
+    "</div>",
+  ].join("\n");
+
+  test("puts the lockup in the top bar, before the title", () => {
+    const out = applyLogo(reel);
+    expect(out).toContain(
+      `<span class="sw-bar-left">${logoLockup(22)}<strong>My reel</strong></span>`,
+    );
+    expect(out).toContain('<span id="counter"></span>');
+  });
+
+  test("puts a larger lockup on the start screen, above the title", () => {
+    const out = applyLogo(reel);
+    const start = out.indexOf('<div class="start" id="start">');
+    const lockup = out.indexOf(logoLockup(34));
+    expect(lockup).toBeGreaterThan(start);
+    expect(lockup).toBeLessThan(out.indexOf("<h1>My reel</h1>"));
+  });
+
+  test("adds the lockup styles and no off-brand colour", () => {
+    const out = applyLogo(reel);
+    expect(out).toContain(".sw-lockup {");
+    expect(out).toContain("body { margin: 0; }");
+    expect(lintBrand(out, allowedHexes()).offBrandHexes).toEqual([]);
+  });
+
+  test("the lockup names the brand and uses the site icon", () => {
+    const lockup = logoLockup(22);
+    expect(lockup).toContain('aria-label="Shipwright Harness"');
+    expect(lockup).toContain('src="/shipwright-icon.svg"');
+    expect(lockup).toContain("Shipwright <span>Harness</span>");
+  });
+
+  test("fails loudly when the template markup is missing", () => {
+    expect(() => applyLogo("<style></style><p>no bar</p>")).toThrow(/deck-bar/);
+    expect(() =>
+      applyLogo(
+        '<style></style><header class="deck-bar"><strong>t</strong></header>',
+      ),
+    ).toThrow(/start screen/);
   });
 });

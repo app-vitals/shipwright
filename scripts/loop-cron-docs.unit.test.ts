@@ -114,6 +114,9 @@ describe("real cron-jobs page", () => {
       const source = join(SITE_DIR, "reels", `${name}.sizzle.json`);
       const html = readFileSync(built, "utf8");
       expect(html).toContain("<html");
+      // Every reel carries the Shipwright Harness logo: top bar and start screen.
+      expect(html.split('class="sw-lockup"').length - 1).toBe(2);
+      expect(html).toContain('src="/shipwright-icon.svg"');
       // Narration lives in files beside the reel, never as embedded base64.
       expect(html).not.toContain("base64,");
       const clips = [...html.matchAll(/<audio\b[^>]*\ssrc="([^"]+)"/g)].map(
