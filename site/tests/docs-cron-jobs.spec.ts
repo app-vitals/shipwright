@@ -43,9 +43,7 @@ test("cron-jobs page has an 'investigating a cron' section", async ({
   await expect(heading).toBeVisible();
 });
 
-test("prev navigation link is present on cron-jobs page", async ({
-  page,
-}) => {
+test("prev navigation link is present on cron-jobs page", async ({ page }) => {
   await page.goto("/docs/cron-jobs");
   // prev → admin-console
   const prevLink = page.locator("a[data-nav='prev']");
@@ -53,14 +51,59 @@ test("prev navigation link is present on cron-jobs page", async ({
   expect(await prevLink.getAttribute("href")).toBe("/docs/admin-console");
 });
 
-test("next navigation link is present on cron-jobs page", async ({
-  page,
-}) => {
+test("next navigation link is present on cron-jobs page", async ({ page }) => {
   await page.goto("/docs/cron-jobs");
   // next → system-crons
   const nextLink = page.locator("a[data-nav='next']");
   await expect(nextLink).toBeVisible();
-  expect(await nextLink.getAttribute("href")).toBe(
-    "/docs/system-crons",
-  );
+  expect(await nextLink.getAttribute("href")).toBe("/docs/system-crons");
+});
+
+// Cron reference: one anchored entry per cron, each with its narrated reel.
+
+test("cron reference has an anchored dev-task entry", async ({ page }) => {
+  await page.goto("/docs/cron-jobs#shipwright-dev-task");
+  const heading = page.locator("h3#shipwright-dev-task");
+  await expect(heading).toBeVisible();
+  for (const label of ["Schedule:", "Produces:", "Outcomes:", "Learn more:"]) {
+    await expect(page.locator("strong", { hasText: label })).not.toHaveCount(0);
+  }
+});
+
+test("dev-task entry links to a reel that is served", async ({
+  page,
+  request,
+}) => {
+  await page.goto("/docs/cron-jobs");
+  const play = page.locator('[data-reel-play="shipwright-dev-task"]');
+  await expect(play).toBeVisible();
+  const href = await play.getAttribute("href");
+  expect(href).toBe("/reels/shipwright-dev-task.sizzle.html");
+  const response = await request.get(href as string);
+  expect(response.status()).toBe(200);
+  expect(await response.text()).toContain("The dev-task phase");
+});
+
+test("the on-page reel player loads nothing until it is opened", async ({
+  page,
+}) => {
+  await page.goto("/docs/cron-jobs");
+  const details = page.locator("figure.sw-reel details");
+  await expect(details).not.toHaveAttribute("open", "");
+  await expect(details.locator("iframe")).toBeHidden();
+  await details.locator("summary").click();
+  await expect(details.locator("iframe")).toBeVisible();
+});
+
+test("the reel plays through to its last slide without errors", async ({
+  page,
+}) => {
+  const errors: string[] = [];
+  page.on("pageerror", (err) => errors.push(String(err)));
+  await page.goto("/reels/shipwright-dev-task.sizzle.html");
+  await page.locator("#begin-silent").click();
+  await expect(page.locator("#counter")).toContainText("1 / 9");
+  for (let i = 0; i < 8; i++) await page.locator("#next").click();
+  await expect(page.locator("#counter")).toContainText("9 / 9");
+  expect(errors).toEqual([]);
 });

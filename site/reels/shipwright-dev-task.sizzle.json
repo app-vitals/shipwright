@@ -1,0 +1,195 @@
+{
+  "title": "The dev-task phase",
+  "subtitle": "How a Shipwright agent turns one ready task into a pull request, and how to shape it.",
+  "slides": [
+    {
+      "id": "what-it-is",
+      "title": "One task in, one pull request out",
+      "html": [
+        "<p class=\"big\">Dev-task is the build phase of the Shipwright loop.</p>",
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Input</div><div class=\"arch-name\">A ready task</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">Phase</div><div class=\"arch-name\">dev-task</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Output</div><div class=\"arch-name\">An open PR, CI green</div></div>",
+        "</div>"
+      ],
+      "narration": "Dev-task is the part of Shipwright that writes the code. It takes one task from the queue and does not stop until there is a pull request with passing checks, or a clear reason why not. Everything else in the loop exists to feed it work or to finish what it started."
+    },
+    {
+      "id": "where-it-sits",
+      "title": "One of five phases, switched on its own",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Phase</th><th>What it does</th><th>New agent</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td>plan</td><td>Turns a spec into tasks</td><td><span class=\"badge skip\">off</span></td></tr>",
+        "    <tr><td><strong>dev-task</strong></td><td><strong>Builds a task, opens a PR</strong></td><td><span class=\"badge done\">on</span></td></tr>",
+        "    <tr><td>review</td><td>Reviews an open PR</td><td><span class=\"badge done\">on</span></td></tr>",
+        "    <tr><td>patch</td><td>Fixes review findings and CI</td><td><span class=\"badge done\">on</span></td></tr>",
+        "    <tr><td>merge</td><td>Merges an approved PR</td><td><span class=\"badge skip\">off</span></td></tr>",
+        "  </tbody>",
+        "</table>",
+        "<div class=\"callout yellow\"><div class=\"callout-title\">The loop is the master switch</div>A phase only runs while <code>shipwright-loop</code> is enabled, and the loop starts off.</div>"
+      ],
+      "narration": "The loop has five phases, and each has its own switch on the agent's cron jobs card. Turn dev-task off and the agent stops starting new tasks, while pull requests that are already open still get reviewed and patched. One thing catches people out. A phase does nothing until the loop itself is switched on.",
+      "detail": {
+        "title": "How the loop picks work",
+        "html": [
+          "<div class=\"phase-list\">",
+          "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>Read the switches</h4><p>Every minute the loop reads which phases are enabled.</p></div></div>",
+          "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>Collect candidates</h4><p>Ready tasks for dev-task, ready PRs for review, patch and merge.</p></div></div>",
+          "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>Oldest first</h4><p>One winner across tasks and PRs, by age. No phase has priority.</p></div></div>",
+          "  <div class=\"phase-item\"><div class=\"phase-num\">4</div><div class=\"phase-content\"><h4>Claim, dispatch, repeat</h4><p>The item is claimed, the phase runs, and the loop goes again until nothing is left.</p></div></div>",
+          "</div>"
+        ],
+        "narration": "Here is how a task reaches dev-task. The phase has no timer of its own. Once a minute the loop reads the switches, gathers ready tasks and ready pull requests, and picks the single oldest item across all of them. It claims that item so no other agent can take it, runs the matching phase with that exact task, and then looks again. It keeps going until the queue is empty."
+      }
+    },
+    {
+      "id": "what-is-ready",
+      "title": "What counts as a ready task",
+      "html": [
+        "<div class=\"phase-list\">",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>Status is pending</h4><p>Not claimed, not blocked, not already in a PR.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>Dependencies are finished</h4><p>Every task it depends on has merged, or shares its branch.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>No human step is waiting</h4><p>Tasks flagged for a person are skipped until the flag is cleared.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">4</div><div class=\"phase-content\"><h4>It names a branch</h4><p>The branch is where the work happens. No branch, no build.</p></div></div>",
+        "</div>"
+      ],
+      "narration": "Dev-task never goes looking for work. It is handed one task, and that task has to be ready. Ready means it is waiting, everything it depends on is finished, and it is not held for a person. If a task you expected is not being built, one of these four is almost always the reason."
+    },
+    {
+      "id": "build",
+      "title": "Build: test first, in an isolated copy",
+      "html": [
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Step 1</div><div class=\"arch-name\">Claim the task</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Step 2</div><div class=\"arch-name\">Fresh worktree</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">Step 3</div><div class=\"arch-name\">Implementation subagent</div></div>",
+        "</div>",
+        "<div class=\"formula\">failing test &rarr; passing code &rarr; refactor<div class=\"result\">&rarr; committed on the task's branch</div></div>"
+      ],
+      "narration": "The run starts by claiming the task and making a private copy of the repository on the task's branch, so nothing else is disturbed. Then it hands a brief to a separate implementation agent. That agent writes a failing test first, then the smallest code that makes it pass, then tidies up and commits.",
+      "detail": {
+        "title": "Inside the implementation step",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>The brief carries</th><th>Why</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td>Title, description, acceptance criteria</td><td>What done means</td></tr>",
+          "    <tr><td>The repo's <code>CLAUDE.md</code></td><td>Your conventions</td></tr>",
+          "    <tr><td>Detected test, lint and typecheck commands</td><td>How to verify</td></tr>",
+          "  </tbody>",
+          "</table>",
+          "<div class=\"callout blue\"><div class=\"callout-title\">When the agent reports blocked</div>The model is upgraded one step and the task is tried again: haiku, then sonnet, then opus.</div>"
+        ],
+        "narration": "Here is what the implementation agent is given. It gets the task's title, description and acceptance criteria, your repository's own instructions file, and the test and lint commands that were detected for the project. It reports back one of four results. If it says it is blocked, the phase tries again with a stronger model, one step at a time. Only when the strongest model is still stuck does the task get marked blocked for a person."
+      }
+    },
+    {
+      "id": "prove",
+      "title": "Prove: four checks before anyone sees it",
+      "html": [
+        "<div class=\"phase-list\">",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>Simplify</h4><p>Remove duplication, dead code and unclear names from the diff.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>Spec compliance</h4><p>A second agent sees only the criteria and the diff, and grades each one.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>Requirements table</h4><p>Any criterion not fully met blocks the task instead of shipping it.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">4</div><div class=\"phase-content\"><h4>Pre-ship checks and docs</h4><p>Install, lint, typecheck, tests and coverage, then a docs refresh.</p></div></div>",
+        "</div>"
+      ],
+      "narration": "Writing the code is less than half the phase. Next comes a cleanup pass over the change. Then a second agent, which has not seen how the code was written, checks it against each acceptance criterion. If any criterion is not fully met, the task is blocked rather than shipped. Last, the usual checks run locally and the docs are refreshed. None of these steps is skipped for a small change."
+    },
+    {
+      "id": "ship",
+      "title": "Ship: a pull request, then CI decides",
+      "html": [
+        "<div class=\"stats-row\">",
+        "  <div class=\"stat-card info\"><div class=\"value\">1</div><div class=\"label\">PR per branch</div></div>",
+        "  <div class=\"stat-card warn\"><div class=\"value\">6</div><div class=\"label\">CI fix attempts, at most</div></div>",
+        "  <div class=\"stat-card good\"><div class=\"value\">pr_open</div><div class=\"label\">Task status at handoff</div></div>",
+        "</div>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">CI is the arbiter</div>A local check that fails or times out is recorded, not hidden, and never stops the push.</div>"
+      ],
+      "narration": "Then it pushes and opens a pull request, or reuses the one already open for that branch. It watches your real pipeline. If a check fails, a fresh agent tries a fix, up to six times. When the pipeline is green the task moves to pull request open, and the review phase or a person takes over from there."
+    },
+    {
+      "id": "outcomes",
+      "title": "Three ways a run can end",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Outcome</th><th>What you see</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><span class=\"badge done\">Ran</span></td><td>A pull request is open and the task is at <code>pr_open</code>.</td></tr>",
+        "    <tr><td><span class=\"badge skip\">No-op</span></td><td>Nothing was ready, so the loop dispatched nothing and no run is recorded.</td></tr>",
+        "    <tr><td><span class=\"badge fix\">Failed</span></td><td>The task is <code>blocked</code> with a reason a person can act on.</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "A run ends one of three ways. Most of the time there is a pull request. When nothing is ready, nothing happens at all, and that silence is normal. When the phase cannot finish, it does not leave the task half done. It marks the task blocked and writes down why.",
+      "detail": {
+        "title": "The blocked reasons you will meet",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Reason</th><th>Meaning</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td><code>requirements_not_met</code></td><td>An acceptance criterion was still not met after the fix loop.</td></tr>",
+          "    <tr><td><code>ci_max_retries_exhausted</code></td><td>Six CI fix attempts did not turn the pipeline green.</td></tr>",
+          "    <tr><td><code>implementation_blocked_after_model_escalation</code></td><td>The strongest model could not complete the build.</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here are the three reasons you are most likely to see. The first means the work did not satisfy a criterion, which often points to a criterion that is vague or too large. The second means your pipeline kept failing after six fixes. The third means even the strongest model could not build it, and the task usually needs to be split or given more context."
+      }
+    },
+    {
+      "id": "extend",
+      "title": "Four ways to shape it without forking",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You change</th><th>Where</th><th>It affects</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>Repo instructions</strong></td><td><code>CLAUDE.md</code></td><td>How code is written</td></tr>",
+        "    <tr><td><strong>Cleanup principles</strong></td><td><code>.claude/shipwright/principles.md</code></td><td>What the simplify pass fixes</td></tr>",
+        "    <tr><td><strong>Model per task</strong></td><td>The task's <code>model</code> field</td><td>Which model builds it</td></tr>",
+        "    <tr><td><strong>Phase methodology</strong></td><td>Admin console, per agent</td><td>Which subagent implements</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "You can shape this phase in four places, and none of them needs a fork. Your repository's instructions file steers how the code is written. A principles file in the repository replaces the default cleanup rules. Each task can name the model that builds it. And for the deepest change, you can swap the implementation agent itself.",
+      "detail": {
+        "title": "Swapping the implementation agent",
+        "html": [
+          "<div class=\"before-after\">",
+          "  <div class=\"ba-card after\">",
+          "    <div class=\"ba-title\">&#10003; You can replace</div>",
+          "    <ul><li><span class=\"icon\">&#10003;</span><span>The implementation step, with any subagent your plugins provide</span></li><li><span class=\"icon\">&#10003;</span><span>Per agent, from the Phase Methodology card</span></li></ul>",
+          "  </div>",
+          "  <div class=\"ba-card before\">",
+          "    <div class=\"ba-title\">&#10007; You cannot replace</div>",
+          "    <ul><li><span class=\"icon\">&#10005;</span><span>Simplify, the compliance check, pre-ship checks, the PR and the CI gate</span></li></ul>",
+          "  </div>",
+          "</div>",
+          "<div class=\"callout blue\"><div class=\"callout-title\">The contract</div>Your subagent receives the same brief and must report <code>DONE</code>, <code>DONE_WITH_CONCERNS</code>, <code>NEEDS_CONTEXT</code> or <code>BLOCKED</code>.</div>"
+        ],
+        "narration": "Here is how the swap works. On the agent's page there is a phase methodology card. Name a subagent there, from any plugin the agent has installed, and dev-task hands the implementation step to it instead of the built-in one. Your subagent gets the same brief and must answer in the same four words. Only that one step can be swapped. The checks that follow always run. And if your subagent fails to answer, the phase falls back to the built-in one."
+      }
+    },
+    {
+      "id": "start-here",
+      "title": "Start with this phase alone",
+      "html": [
+        "<div class=\"timeline\">",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Loop on, dev-task on, the rest off</h4><p>The agent opens pull requests. People review and merge them.</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">Next</div><h4>Add review and patch</h4><p>The agent reviews its own queue and fixes what it finds.</p></div>",
+        "  <div class=\"tl-item success\"><div class=\"tl-label\">Later</div><h4>Add merge</h4><p>Approved, green pull requests land without a person.</p></div>",
+        "</div>",
+        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Dev-task is safe to run first: its only output is a pull request you can read.</div>"
+      ],
+      "narration": "If you are turning a new agent on, start here. Switch on the loop and dev-task, and leave the rest off. The agent will open pull requests and your team reviews them as usual. The worst outcome is a pull request you close. Add review and patch once you trust what it builds, and merge last."
+    }
+  ]
+}
