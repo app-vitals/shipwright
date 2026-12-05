@@ -21,7 +21,10 @@ describe("admin/src/coding tooltip mechanism", () => {
     const src = readFileSync(join(DIR, f), "utf8");
     expect(src).not.toContain("header-tooltip");
     expect(src).not.toContain("data-tip");
-    expect(src).not.toMatch(/<style[^>]*(info|tip)/i);
+    const styleBlocks = src.match(/<style[\s\S]*?<\/style>/gi) ?? [];
+    for (const block of styleBlocks) {
+      expect(block).not.toMatch(/tooltip|info-tip|cron-info|data-tip|\.tip\b/i);
+    }
     expect(src).not.toContain(".cron-info");
   });
 });
