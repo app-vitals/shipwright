@@ -1,0 +1,687 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Learn dream</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="preconnect" href="https://api.fontshare.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" />
+<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600&display=swap" />
+<style>
+:root {
+  --bg: #080E1E;
+  --surface: #0F172A;
+  --surface2: #1E293B;
+  --border: #334155;
+  --accent: #34C77B;
+  --accent-strong: #2BAE6E;
+  --accent-soft: #0F2D1E;
+  --on-accent: #080E1E;
+  --info: #4F8EF7;
+  --info-soft: rgba(79,142,247,0.14);
+  --green: #34C77B;
+  --green-soft: #0F2D1E;
+  --red: #F87171;
+  --red-soft: rgba(248,113,113,0.14);
+  --yellow: #F5B544;
+  --yellow-soft: rgba(245,181,68,0.14);
+  --text: rgba(255,255,255,0.80);
+  --heading: #FFFFFF;
+  --text-muted: rgba(255,255,255,0.50);
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-body: "General Sans", "DM Sans", system-ui, sans-serif;
+  --font-display: "Space Grotesk", system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 17px;
+  line-height: 1.5;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+/* ── Deck shell ─────────────────────────────────────────────── */
+.deck { height: 100%; display: flex; flex-direction: column; }
+.deck-bar {
+  display: flex; justify-content: space-between; align-items: center; gap: 16px;
+  padding: 10px 20px; border-bottom: 1px solid var(--border);
+  font-size: 13px; color: var(--text-muted);
+}
+.deck-bar strong { color: var(--heading); font-weight: 600; }
+.stage { flex: 1; overflow-y: auto; padding: 28px 16px; }
+.slide { display: none; max-width: 920px; margin: 0 auto; }
+.slide.active { display: block; animation: slide-in .25s ease-out; }
+@keyframes slide-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .slide.active { animation: none; } }
+.slide h2 {
+  font-size: 30px; font-weight: 700; line-height: 1.2; color: var(--heading);
+  margin-bottom: 18px; padding-bottom: 10px; border-bottom: 1px solid var(--border);
+}
+.slide h3 {
+  font-size: 13px; font-weight: 600; color: var(--text-muted);
+  text-transform: uppercase; letter-spacing: .08em; margin: 18px 0 8px;
+}
+.slide p { margin-bottom: 12px; }
+.slide ul, .slide ol { margin: 0 0 12px 22px; }
+.slide li { margin-bottom: 6px; }
+.slide img, .slide svg { max-width: 100%; height: auto; }
+.narration { display: none; }
+
+.slide-detail {
+  margin-top: 22px; padding: 18px 20px;
+  background: var(--surface); border: 1px solid var(--accent); border-radius: 10px;
+  font-size: 15px;
+}
+.slide-detail[hidden] { display: none; }
+.detail-label {
+  font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em;
+  color: var(--accent); margin-bottom: 10px;
+}
+
+/* ── Captions + controls ────────────────────────────────────── */
+.caption {
+  max-width: 920px; width: 100%; margin: 0 auto; padding: 8px 16px;
+  font-size: 14px; color: var(--text-muted); max-height: 5.2em; overflow-y: auto;
+}
+.caption[hidden] { display: none; }
+.controls {
+  border-top: 1px solid var(--border); padding: 10px 16px 14px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.progress { display: flex; gap: 4px; max-width: 920px; width: 100%; margin: 0 auto; }
+.progress button {
+  flex: 1; height: 6px; padding: 0; border: none; border-radius: 3px;
+  background: var(--border); cursor: pointer;
+}
+.progress button.done { background: var(--accent-soft); }
+.progress button.current { background: var(--accent); }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; }
+.btn {
+  font: inherit; font-size: 14px; color: var(--text); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 8px; padding: 7px 14px; cursor: pointer;
+  min-width: 44px;
+}
+.btn:hover:not(:disabled) { border-color: var(--accent); }
+.btn:focus-visible, .progress button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn:disabled { opacity: .4; cursor: default; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; }
+.btn.detail { border-color: var(--accent); color: var(--accent); }
+.btn.detail[aria-expanded="true"] { background: var(--accent-soft); }
+.btn[hidden] { display: none; }
+.spacer { width: 12px; }
+
+/* ── Start overlay ──────────────────────────────────────────── */
+.start {
+  position: fixed; inset: 0; background: var(--bg); z-index: 10;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; padding: 24px; gap: 14px;
+}
+.start[hidden] { display: none; }
+.start h1 { font-size: 40px; line-height: 1.15; font-weight: 800; color: var(--heading); max-width: 820px; }
+.start .subtitle { font-size: 18px; color: var(--text-muted); max-width: 680px; }
+.start .meta { font-size: 13px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .1em; }
+.start .btn.primary { font-size: 18px; padding: 12px 30px; margin-top: 10px; }
+.start .quiet { background: none; border: none; color: var(--text-muted); font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; }
+.start .keys { font-size: 12px; color: var(--text-muted); margin-top: 12px; }
+kbd {
+  font-family: var(--mono); font-size: 11px; background: var(--surface2);
+  border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px;
+}
+
+/* ── Components (same class names as the one-pager plugin) ──── */
+.callout { border-radius: 8px; padding: 16px 20px; margin: 14px 0; border-left: 4px solid; }
+.callout.red    { background: var(--red-soft);    border-color: var(--red); }
+.callout.green  { background: var(--green-soft);  border-color: var(--green); }
+.callout.blue   { background: var(--accent-soft); border-color: var(--accent); }
+.callout.yellow { background: var(--yellow-soft); border-color: var(--yellow); }
+.callout .callout-title {
+  font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px;
+}
+.callout.red    .callout-title { color: var(--red); }
+.callout.green  .callout-title { color: var(--green); }
+.callout.blue   .callout-title { color: var(--accent); }
+.callout.yellow .callout-title { color: var(--yellow); }
+
+.stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 16px 0; }
+.stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px 14px; text-align: center; }
+.stat-card .value { font-size: 36px; font-weight: 800; line-height: 1; margin-bottom: 8px; }
+.stat-card .label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .08em; }
+.stat-card.bad  .value { color: var(--red); }
+.stat-card.good .value { color: var(--green); }
+.stat-card.info .value { color: var(--accent); }
+.stat-card.warn .value { color: var(--yellow); }
+
+.before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+@media (max-width: 640px) { .before-after { grid-template-columns: 1fr; } }
+.ba-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px; }
+.ba-card .ba-title {
+  font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em;
+  margin-bottom: 12px; display: flex; align-items: center; gap: 8px;
+}
+.ba-card.before .ba-title { color: var(--red); }
+.ba-card.after  .ba-title { color: var(--green); }
+.ba-card ul { list-style: none; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.ba-card ul li { margin: 0; display: flex; gap: 8px; align-items: flex-start; }
+.ba-card ul li .icon { flex-shrink: 0; }
+.ba-card.before ul li .icon { color: var(--red); }
+.ba-card.after  ul li .icon { color: var(--green); }
+
+pre {
+  background: var(--surface2); border: 1px solid var(--border); border-radius: 8px;
+  padding: 14px 16px; overflow-x: auto; margin: 14px 0;
+  font-size: 14px; font-family: var(--mono); line-height: 1.55;
+}
+code {
+  font-family: var(--mono); font-size: .85em; background: var(--surface2);
+  border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px;
+}
+pre code { background: none; border: none; padding: 0; font-size: inherit; }
+.comment { color: var(--text-muted); }
+.keyword { color: var(--accent); }
+.string  { color: var(--green); }
+.number  { color: var(--yellow); }
+
+.timeline { position: relative; padding-left: 26px; margin: 14px 0; }
+.timeline::before { content: ""; position: absolute; left: 9px; top: 6px; bottom: 6px; width: 2px; background: var(--border); }
+.tl-item { position: relative; margin-bottom: 16px; }
+.tl-item::before {
+  content: ""; position: absolute; left: -22px; top: 8px; width: 10px; height: 10px;
+  border-radius: 50%; background: var(--accent); border: 2px solid var(--bg);
+}
+.tl-item.dead-end::before { background: var(--red); }
+.tl-item.success::before  { background: var(--green); }
+.tl-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: var(--text-muted); margin-bottom: 2px; }
+.tl-item h4 { font-size: 16px; font-weight: 600; margin-bottom: 2px; }
+.tl-item p  { font-size: 14px; color: var(--text-muted); margin: 0; }
+
+table { width: 100%; border-collapse: collapse; margin: 14px 0; }
+th {
+  text-align: left; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em;
+  color: var(--text-muted); border-bottom: 1px solid var(--border); padding: 8px 10px;
+}
+td { padding: 10px; border-bottom: 1px solid var(--border); font-size: 15px; vertical-align: top; }
+tr:last-child td { border-bottom: none; }
+.badge { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 2px 7px; }
+.badge.fix  { background: var(--red-soft);   color: var(--red); }
+.badge.skip { background: var(--surface2);   color: var(--text-muted); }
+.badge.done { background: var(--green-soft); color: var(--green); }
+
+.arch-flow { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 0; margin: 16px 0; }
+.arch-box {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  padding: 14px 16px; font-size: 14px; text-align: center; min-width: 130px;
+}
+.arch-box .arch-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: var(--text-muted); margin-bottom: 4px; }
+.arch-box .arch-name { font-weight: 600; }
+.arch-box.primary { border-color: var(--accent); }
+.arch-box.problem { border-color: var(--red); }
+.arch-arrow { font-size: 20px; color: var(--text-muted); padding: 0 8px; flex-shrink: 0; }
+
+.formula {
+  background: var(--surface2); border: 1px solid var(--accent); border-radius: 8px;
+  padding: 16px 20px; margin: 14px 0; font-family: var(--mono); font-size: 15px; line-height: 1.8;
+}
+.formula .result { color: var(--green); font-size: 18px; font-weight: 700; margin-top: 6px; }
+
+.phase-list { display: flex; flex-direction: column; gap: 10px; margin: 16px 0; }
+.phase-item {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  padding: 14px 18px; display: flex; gap: 14px; align-items: flex-start;
+}
+.phase-num {
+  display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px;
+  border-radius: 6px; background: var(--accent-soft); color: var(--accent);
+  font-weight: 800; font-size: 14px; flex-shrink: 0;
+}
+.phase-content h4 { font-size: 16px; font-weight: 600; margin-bottom: 2px; }
+.phase-content p  { font-size: 14px; color: var(--text-muted); margin: 0; }
+
+.big { font-size: 26px; line-height: 1.35; font-weight: 600; color: var(--heading); margin: 18px 0; }
+
+/* ── Print: every slide, detail open, narration as notes ────── */
+@media print {
+  html, body, .deck { height: auto; }
+  .deck-bar, .controls, .caption, .start { display: none !important; }
+  .stage { overflow: visible; padding: 0; }
+  .slide { display: block !important; break-inside: avoid; margin-bottom: 28px; animation: none; }
+  .slide-detail[hidden] { display: block !important; }
+  .narration { display: block; font-size: 12px; color: var(--text-muted); border-left: 2px solid var(--border); padding-left: 10px; margin-top: 10px; }
+}
+
+/* Shipwright Harness brand rules (added by site/scripts/build-reel.ts) */
+.btn.primary { color: var(--on-accent); }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
+.callout.blue { background: var(--info-soft); border-color: var(--info); }
+.callout.blue .callout-title, .stat-card.info .value, .keyword { color: var(--info); }
+.slide h2, .start h1, .big, .stat-card .value, .phase-content h4, .tl-item h4, .deck-bar strong { font-family: var(--font-display); letter-spacing: -0.01em; }
+.start h1, .stat-card .value { font-weight: 700; }
+.detail-label, .callout-title, .stat-card .label, .ba-card .ba-title, .tl-label, .arch-box .arch-label, .start .meta, th { font-family: var(--mono); font-weight: 500; }
+.caption, .phase-content p, .tl-item p, .narration { color: var(--text); }
+
+/* Shipwright Harness lockup (added by site/scripts/build-reel.ts) */
+.sw-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-display); letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.sw-lockup img { border-radius: 6px; display: block; }
+.sw-lockup b { font-weight: 700; }
+.sw-lockup span { color: var(--accent); font-weight: 500; }
+.deck-bar .sw-bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.deck-bar .sw-bar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 14px; border-left: 1px solid var(--border); }
+.deck-bar .sw-lockup { font-size: 14px; }
+.start .sw-lockup { font-size: 20px; gap: 10px; margin-bottom: 6px; }
+@media (max-width: 520px) { .deck-bar .sw-lockup b { display: none; } }
+</style>
+<style></style>
+<noscript><style>
+  html, body, .deck { height: auto; }
+  .start, .controls, .caption { display: none; }
+  .slide { display: block; margin-bottom: 40px; }
+  .slide-detail[hidden] { display: block; }
+  .narration { display: block; color: var(--text-muted); font-size: 14px; }
+</style></noscript>
+</head>
+<body>
+<div class="deck">
+  <header class="deck-bar">
+    <span class="sw-bar-left"><a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="22" height="22" /><b>Shipwright <span>Harness</span></b></a><strong>Learn dream</strong></span>
+    <span id="counter" aria-live="polite"></span>
+  </header>
+
+  <main class="stage" id="stage">
+<section class="slide" id="what-it-is" data-number="1" aria-label="How an agent learns between sessions">
+<div class="slide-main">
+<h2>How an agent learns between sessions</h2>
+<p class="big">Learn dream reads the agent's past sessions and proposes what it should remember.</p>
+<div class="arch-flow">
+  <div class="arch-box"><div class="arch-label">Input</div><div class="arch-name">Two weeks of transcripts</div></div>
+  <div class="arch-arrow">&#8594;</div>
+  <div class="arch-box primary"><div class="arch-label">Cron</div><div class="arch-name">learn-dream</div></div>
+  <div class="arch-arrow">&#8594;</div>
+  <div class="arch-box"><div class="arch-label">Output</div><div class="arch-name">Tasks, then pull requests</div></div>
+</div>
+</div>
+<p class="narration" data-part="main" data-seconds="19.30">An agent that works alone has nobody correcting it as it goes. Learn dream is how it improves anyway. Once a week it reads back through its own recent sessions, looks for the things that kept happening, and proposes changes to the instructions and docs it works from. Every proposal becomes a task, so it reaches a repository only through a normal pull request.</p>
+<audio data-part="main" preload="none" src="learn-dream/01.m4a"></audio>
+</section>
+<section class="slide" id="two-tracks" data-number="2" aria-label="Two ways to learn, one result">
+<div class="slide-main">
+<h2>Two ways to learn, one result</h2>
+<div class="before-after">
+  <div class="ba-card after">
+    <div class="ba-title">Interactive capture</div>
+    <ul><li><span class="icon">&#10003;</span><span>A person is present and corrects the agent</span></li><li><span class="icon">&#10003;</span><span>Happens in the moment</span></li><li><span class="icon">&#10003;</span><span>One clear correction is enough</span></li></ul>
+  </div>
+  <div class="ba-card after">
+    <div class="ba-title">Learn dream</div>
+    <ul><li><span class="icon">&#10003;</span><span>Nobody is present</span></li><li><span class="icon">&#10003;</span><span>Runs in batch, between sessions</span></li><li><span class="icon">&#10003;</span><span>Needs a pattern across several sessions</span></li></ul>
+  </div>
+</div>
+</div>
+<p class="narration" data-part="main" data-seconds="18.36">When a person is working with the agent, a single correction can be captured on the spot, because the person vouches for it. An unattended agent has no such witness. So learn dream uses repetition in place of a person&#x27;s judgment. Something that happened once is an anecdote. Something that happened across several sessions is worth writing down.</p>
+<audio data-part="main" preload="none" src="learn-dream/02.m4a"></audio>
+</section>
+<section class="slide" id="when-it-runs" data-number="3" aria-label="When it runs, and when it stays quiet">
+<div class="slide-main">
+<h2>When it runs, and when it stays quiet</h2>
+<div class="stats-row">
+  <div class="stat-card info"><div class="value">Weekly</div><div class="label">Sunday at 03:00</div></div>
+  <div class="stat-card info"><div class="value">14 days</div><div class="label">Of transcripts per run</div></div>
+  <div class="stat-card good"><div class="value">0</div><div class="label">Model turns when nothing is new</div></div>
+</div>
+<div class="callout blue"><div class="callout-title">Standalone</div>This cron has its own schedule. It is not a loop phase and does not need <code>shipwright-loop</code> to be on.</div>
+</div>
+<p class="narration" data-part="main" data-seconds="19.29">Unlike the pipeline phases, this cron keeps its own clock. It fires once a week and looks back two weeks, so each session is seen by two runs. Before spending anything, a small check asks whether any session has been recorded since the last successful run. If not, the run is skipped, and you will see it marked skipped in the cron log.</p>
+<audio data-part="main" preload="none" src="learn-dream/03.m4a"></audio>
+</section>
+<section class="slide" id="what-it-looks-for" data-number="4" aria-label="What it looks for">
+<div class="slide-main">
+<h2>What it looks for</h2>
+<table>
+  <thead><tr><th>Pattern across sessions</th><th>What it proposes</th></tr></thead>
+  <tbody>
+    <tr><td>The same correction or stumble</td><td>Write the rule down</td></tr>
+    <tr><td>A workflow several runs converged on</td><td>Record it as the way to do it</td></tr>
+    <tr><td>A command or path that kept failing</td><td>Document what works</td></tr>
+    <tr><td>Guidance that sessions kept overriding</td><td>Remove or correct it</td></tr>
+    <tr><td>Duplicated or contradictory lines</td><td>Merge or resolve them</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="narration" data-part="main" data-seconds="20.45">The reading is done by a dedicated agent that sees all the transcripts at once. It is looking for five kinds of pattern. Three add knowledge: a repeated mistake, a habit that emerged, a command that keeps failing. Two take knowledge away: guidance the sessions kept ignoring, and lines that repeat or contradict each other. Pruning matters as much as adding.</p>
+<audio data-part="main" preload="none" src="learn-dream/04.m4a"></audio>
+</section>
+<section class="slide" id="the-gate" data-number="5" aria-label="Three tests every learning must pass">
+<div class="slide-main">
+<h2>Three tests every learning must pass</h2>
+<div class="phase-list">
+  <div class="phase-item"><div class="phase-num">1</div><div class="phase-content"><h4>It generalizes</h4><p>It applies to future work that is different from what was just done.</p></div></div>
+  <div class="phase-item"><div class="phase-num">2</div><div class="phase-content"><h4>It is not already captured</h4><p>The code, tests, types or docs do not already enforce it.</p></div></div>
+  <div class="phase-item"><div class="phase-num">3</div><div class="phase-content"><h4>It recurred</h4><p>It showed up in several sessions, not one.</p></div></div>
+</div>
+</div>
+<div class="slide-detail" hidden>
+<div class="detail-label">A lesson, or just the task?</div>
+<table>
+  <thead><tr><th>A learning</th><th>Just the task</th></tr></thead>
+  <tbody>
+    <tr><td>"Use <code>uv</code>, not <code>pip</code>, for Python deps."</td><td>"Use <code>uv</code> to install the deps for this script."</td></tr>
+    <tr><td>"API handlers go in <code>handlers/</code>."</td><td>"Move <code>getUser</code> into <code>handlers/</code>."</td></tr>
+    <tr><td>"We pin dependency versions exactly."</td><td>"Pin this one package."</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="narration" data-part="detail" data-seconds="17.39">Here is the difference the first test is drawing. On the left are rules that would guide the next piece of work, whatever it is. On the right are instructions that only made sense for the change in front of you. If a lesson cannot be stated without naming the thing that was just edited, it is not a lesson. When it is unclear, the answer is no.</p>
+<audio data-part="detail" preload="none" src="learn-dream/05.m4a"></audio>
+<p class="narration" data-part="main" data-seconds="17.58">Most of what happens in a session is just the work, not a lesson. So every candidate has to clear three tests. Would it help on a different task. Is it missing from the code and docs already. And did it really happen more than once. Anything that fails is dropped, which keeps the instructions short enough to stay useful.</p>
+<audio data-part="main" preload="none" src="learn-dream/06.m4a"></audio>
+</section>
+<section class="slide" id="where-it-goes" data-number="6" aria-label="Where a learning goes, and how sure it must be">
+<div class="slide-main">
+<h2>Where a learning goes, and how sure it must be</h2>
+<table>
+  <thead><tr><th>Destination</th><th>Evidence required</th></tr></thead>
+  <tbody>
+    <tr><td>A skill or plugin shared across repos</td><td>Four or more sessions, on at least two days</td></tr>
+    <tr><td>A repo's <code>CLAUDE.md</code></td><td>Two to three sessions</td></tr>
+    <tr><td>A repo's docs</td><td>Two to three sessions</td></tr>
+    <tr><td>The agent's own workspace notes</td><td>Two to three sessions, and no better home</td></tr>
+  </tbody>
+</table>
+</div>
+<div class="slide-detail" hidden>
+<div class="detail-label">Two kinds of proposal</div>
+<table>
+  <thead><tr><th>Route</th><th>When</th><th>What the task holds</th></tr></thead>
+  <tbody>
+    <tr><td><span class="badge done">auto</span></td><td>The fix is obvious</td><td>The exact edit to make</td></tr>
+    <tr><td><span class="badge skip">review</span></td><td>The problem is clear, the fix is not</td><td>A description and a question for a person</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="narration" data-part="detail" data-seconds="18.78">Here is how a proposal is shaped. When the fix is obvious, the task carries the exact edit and the build phase can simply make it. When the pattern is real but the answer is not, the task describes the problem and asks a person a specific question. Either way each one lists the sessions it was drawn from, so a reviewer can check the evidence.</p>
+<audio data-part="detail" preload="none" src="learn-dream/07.m4a"></audio>
+<p class="narration" data-part="main" data-seconds="19.40">Each learning gets exactly one home, chosen in order from the widest reach to the narrowest. The wider the reach, the more proof it needs. A change to a tool that many repositories share must have shown up in at least four sessions over two days. A candidate that falls short is simply dropped. If it is real, next week&#x27;s run will find it again.</p>
+<audio data-part="main" preload="none" src="learn-dream/08.m4a"></audio>
+</section>
+<section class="slide" id="what-it-produces" data-number="7" aria-label="Nothing lands in a repo unreviewed">
+<div class="slide-main">
+<h2>Nothing lands in a repo unreviewed</h2>
+<table>
+  <thead><tr><th>Outcome</th><th>What you see</th></tr></thead>
+  <tbody>
+    <tr><td><span class="badge done">Ran</span></td><td>New tasks in the queue, plus a summary of what was dropped and why.</td></tr>
+    <tr><td><span class="badge skip">Skipped</span></td><td>No new sessions since the last run. No model turn was spent.</td></tr>
+    <tr><td><span class="badge fix">Failed</span></td><td>The run is recorded as an error, and the next run covers the same sessions again.</td></tr>
+  </tbody>
+</table>
+<div class="callout green"><div class="callout-title">The safety rule</div>The cron never edits a repository. It queues tasks, and each task becomes a pull request someone reviews.</div>
+</div>
+<p class="narration" data-part="main" data-seconds="20.99">The cron itself changes no repository. Its output is tasks. A builder checks each one against the repositories the agent is allowed to work on, and skips any that already has an open task. From there the ordinary loop takes over, so a learning is built, reviewed and merged like any other change. The only direct edits are to the agent&#x27;s own private notes.</p>
+<audio data-part="main" preload="none" src="learn-dream/09.m4a"></audio>
+</section>
+<section class="slide" id="extend" data-number="8" aria-label="How to shape it">
+<div class="slide-main">
+<h2>How to shape it</h2>
+<table>
+  <thead><tr><th>You want</th><th>You do</th></tr></thead>
+  <tbody>
+    <tr><td><strong>A different cadence or window</strong></td><td>Add a custom cron that runs the same command with <code>--since</code></td></tr>
+    <tr><td><strong>To run it right now</strong></td><td>Ask the agent to run <code>/shipwright:learn-dream</code></td></tr>
+    <tr><td><strong>Learnings captured as you work</strong></td><td>Correct the agent in a session; that track needs no recurrence</td></tr>
+    <tr><td><strong>The proposals built automatically</strong></td><td>Keep the loop and the dev-task phase on</td></tr>
+  </tbody>
+</table>
+</div>
+<div class="slide-detail" hidden>
+<div class="detail-label">The to-do list it also clears</div>
+<div class="arch-flow">
+  <div class="arch-box"><div class="arch-label">During a session</div><div class="arch-name">A note about a shared tool</div></div>
+  <div class="arch-arrow">&#8594;</div>
+  <div class="arch-box"><div class="arch-label">Parked in</div><div class="arch-name">The agent's local notes</div></div>
+  <div class="arch-arrow">&#8594;</div>
+  <div class="arch-box primary"><div class="arch-label">Learn dream</div><div class="arch-name">Routes it as a task</div></div>
+</div>
+</div>
+<p class="narration" data-part="detail" data-seconds="24.76">Here is one more job this cron does. During normal work the agent sometimes notices a problem with a shared tool, such as a plugin that lives in another repository. It does not stop to fix it. It leaves a note in its local file instead. Learn dream reads those notes and turns each one into a task for the repository that owns the tool. If that repository is outside the agent&#x27;s reach, the note is reported so a person can act on it.</p>
+<audio data-part="detail" preload="none" src="learn-dream/10.m4a"></audio>
+<p class="narration" data-part="main" data-seconds="18.84">The built-in schedule cannot be edited, but you are not stuck with it. Add a custom cron that calls the same command on your own timetable, with a shorter or longer window. You can also run it on demand. And because its output is ordinary tasks, how fast those proposals turn into pull requests depends on whether the build phase is running.</p>
+<audio data-part="main" preload="none" src="learn-dream/11.m4a"></audio>
+</section>
+<section class="slide" id="start-here" data-number="9" aria-label="When to switch it on">
+<div class="slide-main">
+<h2>When to switch it on</h2>
+<div class="timeline">
+  <div class="tl-item"><div class="tl-label">First</div><h4>Let the agent work for a couple of weeks</h4><p>It needs sessions to read before there is anything to find.</p></div>
+  <div class="tl-item"><div class="tl-label">Then</div><h4>Enable learn-dream</h4><p>It ships off. One toggle on the cron jobs card.</p></div>
+  <div class="tl-item success"><div class="tl-label">Each week</div><h4>Review what it proposes</h4><p>Small pull requests against your instructions and docs.</p></div>
+</div>
+<div class="callout green"><div class="callout-title">Takeaway</div>Learn dream trusts repetition, proposes changes as tasks, and leaves the decision to a reviewer.</div>
+</div>
+<p class="narration" data-part="main" data-seconds="17.75">This cron is off until you turn it on, and there is no rush. Give the agent a couple of weeks of real work first. Then enable it, and expect a handful of small pull requests each week that tighten your instructions or fix a stale doc. Over time the agent stops repeating its mistakes, and you can see exactly why.</p>
+<audio data-part="main" preload="none" src="learn-dream/12.m4a"></audio>
+</section>
+  </main>
+
+  <div class="caption" id="caption" aria-live="off"></div>
+
+  <footer class="controls">
+    <div class="progress" id="progress" role="group" aria-label="Slides"></div>
+    <div class="buttons">
+      <button class="btn" id="prev" type="button" aria-label="Previous slide">&#8592;</button>
+      <button class="btn primary" id="play" type="button">Play</button>
+      <button class="btn" id="next" type="button" aria-label="Next slide">&#8594;</button>
+      <span class="spacer"></span>
+      <button class="btn detail" id="detail" type="button" aria-expanded="false" hidden>More detail</button>
+      <span class="spacer"></span>
+      <button class="btn" id="speed" type="button" aria-label="Playback speed">1&times;</button>
+      <button class="btn" id="captions" type="button" aria-pressed="true">Captions</button>
+    </div>
+  </footer>
+</div>
+
+<div class="start" id="start">
+  <a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="34" height="34" /><b>Shipwright <span>Harness</span></b></a>
+  <div class="meta">9 slides &middot; about 3 minutes</div>
+  <h1>Learn dream</h1>
+  <p class="subtitle">How a Shipwright agent learns from its own past sessions, and turns what it finds into reviewed changes.</p>
+  <button class="btn primary" id="begin" type="button">&#9654; Start</button>
+  <button class="quiet" id="begin-silent" type="button">Read it without sound</button>
+  <p class="keys"><kbd>Space</kbd> play / pause &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> slides &middot; <kbd>D</kbd> more detail &middot; <kbd>C</kbd> captions</p>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var slides = Array.prototype.slice.call(document.querySelectorAll(".slide"));
+  if (!slides.length) return;
+  var byId = function (id) { return document.getElementById(id); };
+  var el = {
+    stage: byId("stage"), counter: byId("counter"), caption: byId("caption"),
+    progress: byId("progress"), prev: byId("prev"), next: byId("next"), play: byId("play"),
+    detail: byId("detail"), speed: byId("speed"), captions: byId("captions"),
+    start: byId("start"), begin: byId("begin"), beginSilent: byId("begin-silent")
+  };
+  var SPEEDS = [1, 1.25, 1.5, 2, 0.75];
+  var GAP_MS = 700;          // pause between a narration ending and the next slide
+  var synth = window.speechSynthesis || null;
+
+  var idx = 0;               // current slide
+  var part = "main";         // "main" or "detail": which layer is narrating
+  var playing = false;       // narration is running and slides auto-advance
+  var rate = 1;
+  var captionsOn = true;
+  var token = 0;             // bumped on every stop, so stale callbacks are ignored
+  var current = null;        // the <audio> element in use, if any
+  var timer = null;
+
+  function find(i, selector) { return slides[i].querySelector(selector); }
+  function narration(i, p) { return find(i, '.narration[data-part="' + p + '"]'); }
+  function detailOf(i) { return find(i, ".slide-detail"); }
+
+  function stopSound() {
+    token += 1;
+    if (current) { current.pause(); current = null; }
+    if (synth) { try { synth.cancel(); } catch (e) { /* speech unavailable */ } }
+    clearTimeout(timer);
+  }
+
+  function ended(my) {
+    if (my !== token) return;
+    current = null;
+    if (idx >= slides.length - 1) { playing = false; render(); return; }
+    timer = setTimeout(function () { if (my === token) go(idx + 1); }, GAP_MS);
+  }
+
+  // Narrate the current slide's current layer. Embedded audio when the deck has
+  // it, otherwise the browser's speech, otherwise a silent timer of spoken length.
+  function play(fromStart) {
+    stopSound();
+    var my = token;
+    var done = function () { ended(my); };
+    var text = narration(idx, part);
+    var audio = find(idx, 'audio[data-part="' + part + '"]');
+    playing = true;
+    if (audio) {
+      if (fromStart) { try { audio.currentTime = 0; } catch (e) { /* not seekable yet */ } }
+      audio.playbackRate = rate;
+      audio.onended = done;
+      current = audio;
+      var started = audio.play();
+      if (started && started.catch) {
+        started.catch(function () { if (my === token) { playing = false; current = null; render(); } });
+      }
+    } else if (synth && window.SpeechSynthesisUtterance && text) {
+      var utterance = new SpeechSynthesisUtterance(text.textContent);
+      utterance.rate = rate;
+      utterance.onend = done;
+      utterance.onerror = done;
+      synth.speak(utterance);
+    } else {
+      var seconds = text ? parseFloat(text.getAttribute("data-seconds")) || 4 : 4;
+      timer = setTimeout(done, (seconds * 1000) / rate);
+    }
+    render();
+  }
+
+  function pause() {
+    playing = false;
+    if (current) { current.pause(); clearTimeout(timer); token += 1; }
+    else { stopSound(); }
+    render();
+  }
+
+  function closeDetails() {
+    slides.forEach(function (_, i) { var d = detailOf(i); if (d) d.hidden = true; });
+    part = "main";
+  }
+
+  function go(i) {
+    idx = Math.max(0, Math.min(slides.length - 1, i));
+    closeDetails();
+    // Arriving at a slide always starts its narration from the top.
+    Array.prototype.forEach.call(slides[idx].querySelectorAll("audio"), function (a) {
+      try { a.currentTime = 0; } catch (e) { /* not seekable yet */ }
+    });
+    el.stage.scrollTop = 0;
+    if (playing) { play(true); } else { stopSound(); render(); }
+  }
+
+  function toggleDetail() {
+    var d = detailOf(idx);
+    if (!d) return;
+    if (d.hidden) {
+      d.hidden = false;
+      part = "detail";
+      play(true);
+      if (d.scrollIntoView) d.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    } else {
+      d.hidden = true;
+      part = "main";
+      stopSound();
+      playing = false;
+      render();
+    }
+  }
+
+  function render() {
+    slides.forEach(function (s, i) { s.classList.toggle("active", i === idx); });
+    el.counter.textContent = (idx + 1) + " / " + slides.length;
+    el.prev.disabled = idx === 0;
+    el.next.disabled = idx === slides.length - 1;
+    el.play.textContent = playing ? "Pause" : "Play";
+    var d = detailOf(idx);
+    el.detail.hidden = !d;
+    if (d) {
+      el.detail.textContent = d.hidden ? "More detail" : "Hide detail";
+      el.detail.setAttribute("aria-expanded", String(!d.hidden));
+    }
+    var text = narration(idx, part);
+    el.caption.textContent = text ? text.textContent : "";
+    el.caption.hidden = !captionsOn;
+    el.captions.setAttribute("aria-pressed", String(captionsOn));
+    el.speed.textContent = rate + "×";
+    Array.prototype.forEach.call(el.progress.children, function (b, i) {
+      b.classList.toggle("current", i === idx);
+      b.classList.toggle("done", i < idx);
+    });
+  }
+
+  slides.forEach(function (s, i) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("aria-label", "Slide " + (i + 1) + ": " + (s.getAttribute("aria-label") || ""));
+    b.addEventListener("click", function () { go(i); });
+    el.progress.appendChild(b);
+  });
+
+  el.prev.addEventListener("click", function () { go(idx - 1); });
+  el.next.addEventListener("click", function () { go(idx + 1); });
+  el.play.addEventListener("click", function () { if (playing) pause(); else play(false); });
+  el.detail.addEventListener("click", toggleDetail);
+  el.captions.addEventListener("click", function () { captionsOn = !captionsOn; render(); });
+  el.speed.addEventListener("click", function () {
+    rate = SPEEDS[(SPEEDS.indexOf(rate) + 1) % SPEEDS.length];
+    if (current) { current.playbackRate = rate; render(); }
+    else if (playing) { play(true); }   // speech and timers cannot change rate mid-way
+    else { render(); }
+  });
+
+  function begin(withSound) {
+    el.start.hidden = true;
+    playing = withSound;
+    go(0);
+    el.play.focus();
+  }
+  el.begin.addEventListener("click", function () { begin(true); });
+  el.beginSilent.addEventListener("click", function () { begin(false); });
+
+  document.addEventListener("keydown", function (event) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (!el.start.hidden) return;          // the Start button handles Enter / Space itself
+    var onButton = event.target && event.target.tagName === "BUTTON";
+    switch (event.key) {
+      case "ArrowRight": case "PageDown": go(idx + 1); break;
+      case "ArrowLeft": case "PageUp": go(idx - 1); break;
+      case " ":
+        if (onButton) return;              // let the focused button act
+        if (playing) pause(); else play(false);
+        break;
+      case "d": case "D": toggleDetail(); break;
+      case "c": case "C": captionsOn = !captionsOn; render(); break;
+      default: return;
+    }
+    event.preventDefault();
+  });
+
+  window.addEventListener("pagehide", stopSound);
+  render();
+  el.begin.focus();
+})();
+</script>
+</body>
+</html>

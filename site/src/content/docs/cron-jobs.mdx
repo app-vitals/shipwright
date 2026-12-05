@@ -116,19 +116,21 @@ These are the crons each agent runs for the pipeline and its own maintenance. Th
 
 | Cron | Schedule | Command | Skill | Default | What it does |
 |---|---|---|---|---|---|
-| `shipwright-plan` | every minute | `/shipwright:plan-session` | — | off | Runs an autonomous planning session for the flagged PRD task `shipwright-loop` selects. Needs both this toggle and the `SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED` env var. Inert if `shipwright-loop` is disabled. |
-| `shipwright-dev-task` | every minute | `/shipwright:dev-task` | — | **on** | Builds and ships a PR for the task `shipwright-loop` selects. Inert if `shipwright-loop` is disabled. |
-| `shipwright-review` | every minute | `/shipwright:review` | — | **on** | Reviews the PR `shipwright-loop` selects. Inert if `shipwright-loop` is disabled. |
-| `shipwright-patch` | every minute | `/shipwright:patch` | — | **on** | Patches the PR `shipwright-loop` selects. Inert if `shipwright-loop` is disabled. |
-| `shipwright-merge` | every minute | `/shipwright:merge` | — | off | Merges the approved, CI-green PR `shipwright-loop` selects. Inert if `shipwright-loop` is disabled. |
-| `shipwright-loop` | every minute | internal | — | off | Drives the five phases above — merges their candidates and dispatches exactly one winning item per phase, per tick, until the queue is dry. |
-| `learn-dream` | weekly, Sunday 03:00 | `/shipwright:learn-dream --since 14d` | — | off | Mines the last 14 days of session transcripts for durable learnings and queues each as a task-store task, not a review file. |
+| [`shipwright-plan`](#shipwright-plan) | every minute | `/shipwright:plan-session` | — | off | Runs an autonomous planning session for the flagged PRD task `shipwright-loop` selects. Needs both this toggle and the `SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED` env var. Inert if `shipwright-loop` is disabled. |
+| [`shipwright-dev-task`](#shipwright-dev-task) | every minute | `/shipwright:dev-task` | — | **on** | Builds and ships a PR for the task `shipwright-loop` selects. Inert if `shipwright-loop` is disabled. |
+| [`shipwright-review`](#shipwright-review) | every minute | `/shipwright:review` | — | **on** | Reviews the PR `shipwright-loop` selects. Inert if `shipwright-loop` is disabled. |
+| [`shipwright-patch`](#shipwright-patch) | every minute | `/shipwright:patch` | — | **on** | Patches the PR `shipwright-loop` selects. Inert if `shipwright-loop` is disabled. |
+| [`shipwright-merge`](#shipwright-merge) | every minute | `/shipwright:merge` | — | off | Merges the approved, CI-green PR `shipwright-loop` selects. Inert if `shipwright-loop` is disabled. |
+| [`shipwright-loop`](#shipwright-loop) | every minute | internal | — | off | Drives the five phases above — merges their candidates and dispatches exactly one winning item per phase, per tick, until the queue is dry. |
+| [`learn-dream`](#learn-dream) | weekly, Sunday 03:00 | `/shipwright:learn-dream --since 14d` | — | off | Mines the last 14 days of session transcripts for durable learnings and queues each as a task-store task, not a review file. |
 
 `shipwright-site-docs-freshness` isn't in the table above — its precheck and command are scoped to this repo's own marketing site rather than being useful for every agent's repo, so it's available to wire in per-agent as a custom, non-system cron rather than being seeded by default.
 
 Only three ship enabled by default: `shipwright-dev-task`, `shipwright-review`, and
 `shipwright-patch`. Everything else — including `shipwright-loop` itself — is opt-in, toggled from
 the agent's Cron Jobs card in the admin console.
+
+Each cron name in the table links to its entry in the [cron reference](#cron-reference) below, which has a narrated walkthrough of what it does, how it works and how to extend it.
 
 ## Cron reference
 
@@ -306,6 +308,35 @@ Turns the spec task the loop selects into a plan and a queue of tasks with no on
 | A person in the design loop | Leave this phase off and plan interactively. |
 
 **Learn more:** [The Shipwright Loop](/docs/the-shipwright-loop) for the double gate, and the [plan-session methodology contract](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/methodology-contracts/plan-session.md) for writing a replacement planner.
+
+<h3 id="learn-dream">Learn dream (learn-dream)</h3>
+
+Once a week, reads the agent's recent session transcripts for patterns that recurred across sessions and queues each durable learning as a task, so nothing changes in a repo without a pull request. Runs on its own schedule, not through the loop.
+
+<Reel name="learn-dream" title="Learn dream" length="3 to 4 min" />
+
+**Schedule:** Weekly, Sunday at 03:00, looking back 14 days (`/shipwright:learn-dream --since 14d`). It is standalone: it has its own schedule and does not need `shipwright-loop`. It ships disabled. Its pre-check skips the run, without spending a model turn, when no session transcript is newer than the end of the last successful run.
+
+**Produces:** Tasks, never direct changes to a repo. A dedicated subagent reads every transcript in the window and looks for patterns across sessions: a repeated correction, a workflow several runs converged on, a command that kept failing, guidance that sessions kept overriding, and duplicated or contradictory lines. Each candidate must generalize, not already be captured by the code or docs, and have recurred. It is routed to one destination, and a task builder turns it into a task after checking the repo is in the agent's scope and that no active task already covers it. The only direct edits are to the agent's own workspace notes.
+
+**Outcomes:** Ran: new tasks in the queue and a summary listing what was queued, dropped for lack of evidence, already covered, or could not be routed. No-op: the pre-check found no new sessions and the run shows as `skipped`. Failed: the run is recorded as an error; because the next run measures from the last successful one, the same sessions are covered again.
+
+**Evidence required:** two to three sessions for a repo's `CLAUDE.md` or docs, and four or more sessions across at least two days for a skill or plugin shared across repos. A candidate below its bar is dropped; a real pattern is found again by a later run.
+
+**Two kinds of proposal:** `auto` when the fix is obvious, where the task holds the exact edit, and `review` when the problem is clear but the fix is not, where the task holds a question for a person. Both list the sessions they were drawn from.
+
+**Turning it off:** the agent proposes no changes to its own instructions. Learnings are captured only when a person corrects the agent during a session. This is the default.
+
+**Extending it:** the seeded schedule cannot be edited, but the command can be run any way you like.
+
+| You want | You do |
+|---|---|
+| A different cadence or window | Add a custom cron (`POST /agents/:id/crons`) whose prompt is `/shipwright:learn-dream --since 7d`, or any other window. |
+| To run it now | Ask the agent to run `/shipwright:learn-dream`. |
+| Learnings captured as you work | Correct the agent during a session; the interactive `learning-capture` skill needs no recurrence because a person is vouching for it. |
+| The proposals built automatically | Keep `shipwright-loop` and `shipwright-dev-task` enabled; `auto` proposals are ordinary tasks. |
+
+**Learn more:** the [learn-dream command](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/commands/learn-dream.md) and the [generalization gate](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/learning-capture/references/generalization-gate.md) it applies.
 
 ## Investigating a cron
 

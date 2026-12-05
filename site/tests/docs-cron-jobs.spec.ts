@@ -68,6 +68,7 @@ const REELS = [
   { cron: "shipwright-patch", title: "The patch phase", slides: 9 },
   { cron: "shipwright-merge", title: "The merge phase", slides: 8 },
   { cron: "shipwright-plan", title: "The plan phase", slides: 9 },
+  { cron: "learn-dream", title: "Learn dream", slides: 9 },
 ];
 
 for (const { cron, title, slides } of REELS) {

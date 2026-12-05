@@ -7,9 +7,10 @@
  *   - site/src/content/docs/cron-jobs.mdx — one <h3 id> section per catalogue
  *     entry, whose first paragraph is the catalogue summary verbatim
  *
- * The catalogue is being filled in one cron at a time, so a seeded cron may
- * still have no entry; every entry that does exist must be complete. Lives at
- * the repo root because site/** is excluded from the root `bun test` scan.
+ * Every seeded cron must have an entry: a new cron added to the defaults fails
+ * here until it has a tooltip summary, a docs section and (where the section
+ * embeds one) a reel. Lives at the repo root because site/** is excluded from
+ * the root `bun test` scan.
  */
 
 import { describe, expect, test } from "bun:test";
@@ -57,6 +58,10 @@ export function checkLoopCronDocs(
     },
   );
   const names = new Set(cronNames);
+  for (const name of cronNames) {
+    if (!Object.hasOwn(catalogue, name))
+      problems.push(`seeded cron '${name}' has no catalogue entry`);
+  }
   for (const name of Object.keys(catalogue)) {
     if (!names.has(name))
       problems.push(`catalogue entry '${name}' matches no seeded cron`);
@@ -136,12 +141,18 @@ describe("real cron-jobs page", () => {
 });
 
 describe("checkLoopCronDocs drift detection (fixtures)", () => {
-  const names = ["alpha", "beta"];
+  const names = ["alpha"];
   const cat = { alpha: { summary: "Does alpha.", docsAnchor: "alpha" } };
   const good: Section[] = [{ anchor: "alpha", firstParagraph: "Does alpha." }];
 
-  test("in-sync fixture passes; a seeded cron may have no entry yet", () => {
+  test("in-sync fixture passes", () => {
     expect(checkLoopCronDocs(names, cat, good)).toEqual([]);
+  });
+
+  test("seeded cron with no catalogue entry", () => {
+    expect(checkLoopCronDocs([...names, "beta"], cat, good)).toEqual([
+      "seeded cron 'beta' has no catalogue entry",
+    ]);
   });
 
   test("catalogue entry with no page section", () => {
