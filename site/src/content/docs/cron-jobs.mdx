@@ -247,6 +247,36 @@ Fixes the pull request the loop selects: resolves merge conflicts, answers revie
 
 **Learn more:** [Configuring Autonomy](/docs/configuring-autonomy) for running patch with or without review, and the [patch methodology contract](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/methodology-contracts/patch.md) for writing a replacement fixer.
 
+<h3 id="shipwright-merge">Merge (shipwright-merge)</h3>
+
+Squash-merges the pull request the loop selects once it is approved and every check is green, marks its tasks merged, then watches CI on the merge commit. Turn it off to merge pull requests yourself.
+
+<Reel name="shipwright-merge" title="The merge phase" length="3 to 4 min" />
+
+**Schedule:** None of its own. `shipwright-loop` dispatches it with one pull request. It runs only while both this toggle and `shipwright-loop` are enabled. It ships disabled.
+
+**Produces:** One squash commit on the base branch. The command (`/shipwright:merge`) re-checks on GitHub that the pull request is still approved and that every workflow run on its latest commit is green, claims it, and squash-merges it through GitHub in the ordinary way, so branch protection and required reviews still apply. It marks every task carried by the pull request `merged`, then watches CI on the merge commit for up to ten minutes. It never deploys, runs a canary or promotes a release, and it never reverts.
+
+**Outcomes:** Ran: the pull request is merged and its tasks are at `merged`. No-op: no pull request is approved, green and complete, so the loop dispatches nothing; a pull request that stops qualifying at the last moment ends the run quietly. Failed: GitHub refused the merge, or CI failed on the merge commit, and the tasks (or the pull request record) are marked blocked with a reason for a person.
+
+**What it picks up:** an open pull request that the agent itself opened, that is approved, green on its latest commit, free of conflicts, not blocked or waiting on a person, and whose branch has no unfinished tasks. Approval is a GitHub approval, or the agent's own clean review when `allowSelfReview` is on.
+
+**After the merge:** a post-merge failure that looks like infrastructure (a runner, checkout or startup problem) is rerun once. If that fails too, or the failure is real, every task that was just merged is marked blocked with the run id. If CI is still running after ten minutes the tasks stay `merged`.
+
+**Turning it off:** the agent merges nothing. Approved pull requests wait for a person to merge them.
+
+**Extending it:** this phase has no subagent to swap, because it makes no judgment calls. You shape it through the repository.
+
+| You want | You change |
+|---|---|
+| A person to approve every merge | Require a review in GitHub branch protection. A self-review does not satisfy it; the merge is refused and reported. |
+| Stricter gates before merging | Add required checks. Every workflow run on the latest commit must be green, and no runs at all counts as not green. |
+| Fully hands-off merging | A second agent with its own GitHub identity as the reviewer, or `allowSelfReview` on where no review rule applies. |
+| Several tasks to land together | Give the tasks the same `branch`. The pull request merges only when all of them are finished. |
+| A deploy after merge | Your own pipeline on the base branch. Merge stops at the merge. |
+
+**Learn more:** [Configuring Autonomy](/docs/configuring-autonomy) for when to enable merge and the safeguards to have first.
+
 ## Investigating a cron
 
 Sometimes a cron does something surprising — it posts nothing when you expected a result, or it
