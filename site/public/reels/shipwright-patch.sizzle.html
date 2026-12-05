@@ -244,6 +244,16 @@ tr:last-child td { border-bottom: none; }
   .slide-detail[hidden] { display: block !important; }
   .narration { display: block; font-size: 12px; color: var(--text-muted); border-left: 2px solid var(--border); padding-left: 10px; margin-top: 10px; }
 }
+
+/* Shipwright Harness lockup (added by site/scripts/build-reel.ts) */
+.sw-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-body); font-weight: 700; letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.sw-lockup img { border-radius: 6px; display: block; }
+.sw-lockup span { color: var(--green); }
+.deck-bar .sw-bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.deck-bar .sw-bar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 14px; border-left: 1px solid var(--border); }
+.deck-bar .sw-lockup { font-size: 14px; }
+.start .sw-lockup { font-size: 20px; gap: 10px; margin-bottom: 6px; }
+@media (max-width: 520px) { .deck-bar .sw-lockup b { display: none; } }
 </style>
 <style></style>
 <noscript><style>
@@ -257,7 +267,7 @@ tr:last-child td { border-bottom: none; }
 <body>
 <div class="deck">
   <header class="deck-bar">
-    <strong>The patch phase</strong>
+    <span class="sw-bar-left"><a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="22" height="22" /><b>Shipwright <span>Harness</span></b></a><strong>The patch phase</strong></span>
     <span id="counter" aria-live="polite"></span>
   </header>
 
@@ -455,6 +465,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 
 <div class="start" id="start">
+  <a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="34" height="34" /><b>Shipwright <span>Harness</span></b></a>
   <div class="meta">9 slides &middot; about 3 minutes</div>
   <h1>The patch phase</h1>
   <p class="subtitle">How a Shipwright agent gets a pull request unstuck: conflicts, review findings and failing CI.</p>
