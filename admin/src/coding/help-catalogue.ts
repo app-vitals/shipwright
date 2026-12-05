@@ -7,6 +7,8 @@
  * kebab-case anchors of the glossary sections. The site docs are never imported.
  */
 
+import { renderInfoTip } from "@app-vitals/agent-admin/admin-ui-info-tip";
+
 export interface HelpEntry {
   summary: string;
   /** Fragment on the glossary page; equals the entry id. */
@@ -73,4 +75,26 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
 /** Look up a help entry; unknown ids and prototype keys (e.g. 'constructor') return undefined. */
 export function lookupHelp(id: string): HelpEntry | undefined {
   return Object.hasOwn(HELP_CATALOGUE, id) ? HELP_CATALOGUE[id] : undefined;
+}
+
+/**
+ * Render the shared info tooltip for a catalogue id (popover id `help-${id}`),
+ * linking to the glossary section. `summary` overrides the catalogue text for
+ * a page-specific variant. Unknown ids render nothing so a stale reference
+ * never breaks a page.
+ */
+export function renderHelpTip(
+  id: string,
+  label: string,
+  opts: { align?: "start" | "end"; summary?: string } = {},
+): string {
+  const entry = lookupHelp(id);
+  if (!entry) return "";
+  return renderInfoTip({
+    id: `help-${id}`,
+    label,
+    summary: opts.summary ?? entry.summary,
+    docsHref: `${HELP_GLOSSARY_URL}#${entry.anchor}`,
+    align: opts.align,
+  });
 }

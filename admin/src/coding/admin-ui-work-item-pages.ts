@@ -28,6 +28,7 @@ import {
   type CursorState,
   renderCursorPager,
 } from "./cursor-paging.ts";
+import { renderHelpTip } from "./help-catalogue.ts";
 import { ownerCellText, UNKNOWN_OWNER } from "./owner-display.ts";
 import { parseDependency } from "./parse-dependency.ts";
 import {
@@ -2858,8 +2859,8 @@ export function renderPrsPage(
               <th style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)">Task</th>
               <th style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)">State</th>
               <th style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)">Review State</th>
-              <th class="col-review-cycles" style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)"><span class="header-tooltip" data-tip="How many times this PR has been sent back for review">Review Cycles</span></th>
-              <th class="col-patch-cycles" style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)"><span class="header-tooltip" data-tip="How many times a patch was applied to address review feedback">Patch Cycles</span></th>
+              <th class="col-review-cycles" style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)">Review Cycles ${renderHelpTip("review-cycles", "Review Cycles", { align: "end" })}</th>
+              <th class="col-patch-cycles" style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)">Patch Cycles ${renderHelpTip("patch-cycles", "Patch Cycles", { align: "end" })}</th>
               <th class="col-claimed-by" style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)">Claimed By</th>
               <th style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)">Created</th>
             </tr>

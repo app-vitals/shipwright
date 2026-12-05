@@ -3525,14 +3525,23 @@ describe("renderPrsPage", () => {
     expect(alertWarningRuleCount).toBe(1);
   });
 
-  test("Review Cycles and Patch Cycles headers carry the shared header-tooltip class with a data-tip", () => {
+  test("Review Cycles and Patch Cycles headers carry a shared tooltip with a glossary link", () => {
     const html = render([PR_LIST_ITEM_1]);
-    expect(html).toMatch(
-      /<th class="col-review-cycles"[^>]*><span class="header-tooltip" data-tip="[^"]+">Review Cycles<\/span><\/th>/,
-    );
-    expect(html).toMatch(
-      /<th class="col-patch-cycles"[^>]*><span class="header-tooltip" data-tip="[^"]+">Patch Cycles<\/span><\/th>/,
-    );
+    for (const [col, id] of [
+      ["col-review-cycles", "review-cycles"],
+      ["col-patch-cycles", "patch-cycles"],
+    ] as const) {
+      const th = html.match(
+        new RegExp(`<th class="${col}"[^>]*>[\\s\\S]*?</th>`),
+      )?.[0];
+      expect(th).toContain('role="tooltip"');
+      expect(th).toContain(`id="help-${id}"`);
+      expect(th).toContain(
+        `https://shipwrightharness.com/docs/admin-console-glossary/#${id}`,
+      );
+    }
+    expect(html).not.toContain(`class="header-tooltip"`);
+    expect(html).not.toContain("data-tip=");
   });
 
   test("heartbeat-dot renders class 'fresh' when the claim is recent (AC4)", () => {
@@ -4753,9 +4762,8 @@ describe("renderPrsPage — mobile column hiding", () => {
     );
   }
 
-  // AC2: col-review-cycles class on the Review Cycles <th>. AXR-2.1 wraps
-  // the header text in a shared .header-tooltip span (data-tip), so the
-  // text is no longer the <th>'s immediate content.
+  // AC2: col-review-cycles class on the Review Cycles <th>; the header also
+  // holds a tooltip, so the text is not the <th>'s only content.
   test("Review Cycles <th> has class col-review-cycles", () => {
     const html = render();
     expect(html).toContain('class="col-review-cycles"');

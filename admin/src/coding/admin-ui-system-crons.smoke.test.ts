@@ -801,7 +801,7 @@ describe("system cron info tooltip (SCU-2.1)", () => {
       const doc = SYSTEM_CRON_DOCS[id];
       expect(html).toMatch(
         new RegExp(
-          `<button type="button"[^>]*data-cron-info="${id}"[^>]*aria-describedby="cron-info-${id}"`,
+          `<button type="button"[^>]*aria-describedby="cron-info-${id}"`,
         ),
       );
       expect(html).toContain(`id="cron-info-${id}"`);
@@ -811,13 +811,15 @@ describe("system cron info tooltip (SCU-2.1)", () => {
       );
     }
     expect(html).toContain("Learn more");
-    expect((html.match(/<style data-cron-info-style>/g) ?? []).length).toBe(1);
+    expect(html).toContain('role="tooltip"');
+    expect(html).not.toContain("data-cron-info");
+    expect(html).not.toContain("<style data-cron-info-style>");
   });
 
   it("renders no icon and no error for an unknown cron id", async () => {
     const html = await getHtml([makeCron()]);
     expect(html).toContain("Dependency audit");
-    expect(html).not.toContain("data-cron-info=");
+    expect(html).not.toContain('role="tooltip"');
     expect(html).not.toContain("cron-info-dep-audit");
     expect(html).not.toContain(`class="alert alert-error"`);
   });
