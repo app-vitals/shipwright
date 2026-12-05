@@ -350,6 +350,29 @@ const TASKS_PAGE_EXTRA_STYLES = `
     }
   `;
 
+/** Help-catalogue id for each board column header's tooltip. */
+const COLUMN_TIP_IDS: Partial<Record<string, string>> = {
+  planning: "tasks-board-planning",
+  queued: "tasks-board-queued",
+  in_progress: "tasks-board-in-progress",
+  blocked_hitl: "tasks-board-blocked-hitl",
+  ideas: "tasks-board-ideas",
+};
+
+/**
+ * Returns a function that yields a help tip (with a leading space) the first
+ * time it is called and an empty string afterwards, so a per-row/per-card
+ * action carries its tooltip once per page rather than once per row.
+ */
+function helpTipOnce(id: string, label: string): () => string {
+  let used = false;
+  return () => {
+    if (used) return "";
+    used = true;
+    return ` ${renderHelpTip(id, label)}`;
+  };
+}
+
 export function renderTasksPage(
   fetchedTasks: TaskItem[],
   filters: {
@@ -552,6 +575,12 @@ export function renderTasksPage(
   const currentListUrl = makePageUrl(pagination.state);
   const detailHrefSuffix = `?from=${encodeURIComponent(currentListUrl)}`;
 
+  const releaseTipOnce = helpTipOnce("tasks-action-release", "Release");
+  const promoteTipOnce = helpTipOnce(
+    "tasks-action-promote",
+    "Promote to initiative",
+  );
+
   const rows =
     tasks.length === 0
       ? `<tr><td colspan="${accountNames ? 13 : 12}" class="empty-state">No tasks found.</td></tr>`
@@ -621,9 +650,9 @@ export function renderTasksPage(
             t.status === "in_progress"
               ? `<form method="POST" action="/admin/tasks/${escapeHtml(t.id)}/release?from=${encodeURIComponent(currentListUrl)}" style="display:inline">
         <button type="submit" class="btn btn-secondary" style="font-size:11px;padding:3px 8px">Release</button>
-      </form>`
+      </form>${releaseTipOnce()}`
               : ""
-          }${renderPromoteForm(t, currentListUrl)}</td>`
+          }${renderPromoteForm(t, currentListUrl, promoteTipOnce)}</td>`
     }
   </tr>`;
           })
@@ -654,16 +683,26 @@ export function renderTasksPage(
     activeState === state
       ? "background:var(--vos-brand, #6366f1);color:var(--vos-on-brand, #fff);font-weight:600"
       : "background:var(--vos-surface, #fff);color:var(--vos-text-body, #374151)";
+  const stateTabs: { state: string; label: string; tipId: string }[] = [
+    { state: "ready", label: "Ready", tipId: "tasks-state-ready" },
+    {
+      state: "in_progress",
+      label: "In Progress",
+      tipId: "tasks-state-in-progress",
+    },
+    { state: "blocked", label: "Blocked", tipId: "tasks-state-blocked" },
+    { state: "closed", label: "Closed", tipId: "tasks-state-closed" },
+  ];
+  // The tip sits beside each tab link (never inside it: the tip is itself
+  // interactive) and shares the tab's background so the group reads as one.
   const stateToggle = `
-    <div style="display:flex;gap:0;border:1px solid var(--vos-border, #e5e7eb);border-radius:6px;overflow:hidden;width:fit-content">
-      <a href="/admin/tasks${makeStateParams("ready")}"
-         class="state-tab" style="font-size:12px;text-decoration:none;${tabStyle("ready")}">Ready</a>
-      <a href="/admin/tasks${makeStateParams("in_progress")}"
-         class="state-tab" style="font-size:12px;text-decoration:none;border-left:1px solid var(--vos-border, #e5e7eb);${tabStyle("in_progress")}">In Progress</a>
-      <a href="/admin/tasks${makeStateParams("blocked")}"
-         class="state-tab" style="font-size:12px;text-decoration:none;border-left:1px solid var(--vos-border, #e5e7eb);${tabStyle("blocked")}">Blocked</a>
-      <a href="/admin/tasks${makeStateParams("closed")}"
-         class="state-tab" style="font-size:12px;text-decoration:none;border-left:1px solid var(--vos-border, #e5e7eb);${tabStyle("closed")}">Closed</a>
+    <div style="display:flex;gap:0;border:1px solid var(--vos-border, #e5e7eb);border-radius:6px;width:fit-content">
+      ${stateTabs
+        .map(
+          (s, i) => `<a href="/admin/tasks${makeStateParams(s.state)}"
+         class="state-tab" style="font-size:12px;text-decoration:none;${i > 0 ? "border-left:1px solid var(--vos-border, #e5e7eb);" : ""}${tabStyle(s.state)}">${s.label}</a><span style="display:inline-flex;align-items:center;padding-right:6px;${tabStyle(s.state)}">${renderHelpTip(s.tipId, s.label)}</span>`,
+        )
+        .join("\n      ")}
     </div>`;
 
   const statusOptions = [
@@ -728,17 +767,17 @@ export function renderTasksPage(
         ${filters.ownerView ? `<input type="hidden" name="owner" value="${escapeHtml(ownerViewParam(filters.ownerView))}" />` : ""}
         ${filters.state && !filters.status ? `<input type="hidden" name="state" value="${escapeHtml(filters.state)}" />` : ""}
         <div class="form-group" style="margin-bottom:0">
-          <label class="form-label" style="font-size:11px">Status</label>
+          <label class="form-label" style="font-size:11px">Status ${renderHelpTip("tasks-filter-status", "Status")}</label>
           <select name="status" class="form-input" style="font-size:12px;padding:4px 8px">${statusOptions}</select>
         </div>
         <div class="form-group" style="margin-bottom:0">
-          <label class="form-label" style="font-size:11px">HITL</label>
+          <label class="form-label" style="font-size:11px">HITL ${renderHelpTip("tasks-filter-hitl", "HITL")}</label>
           <select name="hitl" class="form-input" style="font-size:12px;padding:4px 8px">${hitlOptions}</select>
         </div>
         ${renderKindFilterField(filters.kind)}
         ${renderIdeasToggle(filters.ideas)}
         <div class="form-group" style="margin-bottom:0">
-          <label class="form-label" style="font-size:11px">Session</label>
+          <label class="form-label" style="font-size:11px">Session ${renderHelpTip("tasks-filter-session", "Session")}</label>
           <input name="session" type="text" class="form-input" style="font-size:12px;padding:4px 8px" value="${escapeHtml(filters.session ?? "")}" placeholder="session-id"${suggestions?.sessions?.length ? ' list="sessions-list"' : ""} />
         </div>
         ${renderRepoOrgFilterFields(
@@ -746,7 +785,7 @@ export function renderTasksPage(
           { orgs: suggestions?.orgs, repos: suggestions?.repos },
         )}
         <div class="form-group" style="margin-bottom:0">
-          <label class="form-label" style="font-size:11px">Source</label>
+          <label class="form-label" style="font-size:11px">Source ${renderHelpTip("tasks-filter-source", "Source")}</label>
           <input name="source" type="text" class="form-input" style="font-size:12px;padding:4px 8px" value="${escapeHtml(filters.source ?? "")}" placeholder="source" />
         </div>
         <div class="form-group" style="margin-bottom:0">
@@ -768,12 +807,12 @@ export function renderTasksPage(
               <th>ID</th>
               <th>Title</th>
               <th>Status</th>
-              <th>Assignee</th>
+              <th>Assignee ${renderHelpTip("tasks-col-assignee", "Assignee")}</th>
               <th class="col-session">Session</th>
               ${accountHeader}<th class="col-repo">Repo</th>
-              <th class="col-source">Source</th>
-              <th>Origin</th>
-              <th>Owner</th>
+              <th class="col-source">Source ${renderHelpTip("tasks-col-source", "Source")}</th>
+              <th>Origin ${renderHelpTip("tasks-col-origin", "Origin", { align: "end" })}</th>
+              <th>Owner ${renderHelpTip("tasks-col-owner", "Owner", { align: "end" })}</th>
               <th>PR</th>
               <th class="col-created">Created</th>
               <th></th>
@@ -976,6 +1015,12 @@ function renderTasksBoard(args: {
       : `?from=${encodeURIComponent(currentBoardUrl)}`;
   const tableViewHref = `${currentBoardUrl}${currentBoardUrl.includes("?") ? "&" : "?"}view=table`;
 
+  const releaseTipOnce = helpTipOnce("tasks-action-release", "Release");
+  const promoteTipOnce = helpTipOnce(
+    "tasks-action-promote",
+    "Promote to initiative",
+  );
+
   const renderCard = (t: TaskItem): string => {
     const agentId = t.claimedBy ?? t.assignee;
     const agentCell = agentId
@@ -1022,7 +1067,7 @@ function renderTasksBoard(args: {
         ? ""
         : `<form method="POST" action="/admin/tasks/${escapeHtml(t.id)}/release" style="display:inline;margin-top:6px">
         <button type="submit" class="btn btn-secondary" style="font-size:11px;padding:3px 8px">Release</button>
-      </form>`;
+      </form>${releaseTipOnce()}`;
 
     const cardMarkup = `<div class="card"${readOnly ? "" : ` data-drawer-toggle="task-drawer-toggle-${escapeHtml(t.id)}" style="cursor:pointer"`}${prJoinAttrs}>
         <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px">
@@ -1039,7 +1084,7 @@ function renderTasksBoard(args: {
         </div>
         ${blockerBadges}${prBadge}${kindBadge}
         ${releaseForm}
-        ${readOnly ? "" : renderPromoteForm(t, currentBoardUrl)}
+        ${readOnly ? "" : renderPromoteForm(t, currentBoardUrl, promoteTipOnce)}
       </div>`;
 
     // For readOnly, render the card without drawer wrapper
@@ -1110,7 +1155,7 @@ function renderTasksBoard(args: {
         ? `<a class="btn btn-secondary load-more" rel="next" href="${escapeHtml(page.loadMoreHref)}" style="font-size:11px;padding:3px 10px;margin-top:8px;display:block;text-align:center">Load more</a>`
         : "";
       return `<div class="column" data-column="${key}">
-        <div class="column-header"><span>${label}</span><span class="column-count">${total}</span></div>
+        <div class="column-header"><span>${label}${COLUMN_TIP_IDS[key] ? ` ${renderHelpTip(COLUMN_TIP_IDS[key], label)}` : ""}</span><span class="column-count">${total}</span></div>
         ${cards}
         ${loadMore}
       </div>`;
@@ -1135,19 +1180,19 @@ function renderTasksBoard(args: {
           <summary>More filters</summary>
           <div class="more-filters-panel">
             <div class="form-group" style="margin-bottom:0">
-              <label class="form-label" style="font-size:11px">Status</label>
+              <label class="form-label" style="font-size:11px">Status ${renderHelpTip("tasks-filter-status", "Status")}</label>
               <select name="status" class="form-input" style="font-size:12px;padding:4px 8px">${statusOptions}</select>
             </div>
             <div class="form-group" style="margin-bottom:0">
-              <label class="form-label" style="font-size:11px">HITL</label>
+              <label class="form-label" style="font-size:11px">HITL ${renderHelpTip("tasks-filter-hitl", "HITL")}</label>
               <select name="hitl" class="form-input" style="font-size:12px;padding:4px 8px">${hitlOptions}</select>
             </div>
             <div class="form-group" style="margin-bottom:0">
-              <label class="form-label" style="font-size:11px">Session</label>
+              <label class="form-label" style="font-size:11px">Session ${renderHelpTip("tasks-filter-session", "Session")}</label>
               <input name="session" type="text" class="form-input" style="font-size:12px;padding:4px 8px" value="${escapeHtml(filters.session ?? "")}" placeholder="session-id"${suggestions?.sessions?.length ? ' list="sessions-list"' : ""} />
             </div>
             <div class="form-group" style="margin-bottom:0">
-              <label class="form-label" style="font-size:11px">Source</label>
+              <label class="form-label" style="font-size:11px">Source ${renderHelpTip("tasks-filter-source", "Source")}</label>
               <input name="source" type="text" class="form-input" style="font-size:12px;padding:4px 8px" value="${escapeHtml(filters.source ?? "")}" placeholder="source" />
             </div>
             <div class="form-group" style="margin-bottom:0">
@@ -1864,7 +1909,7 @@ function renderKindFilterField(selected: TaskKindFilter | undefined): string {
     )
     .join("");
   return `<div class="form-group" style="margin-bottom:0">
-          <label class="form-label" style="font-size:11px">Kind</label>
+          <label class="form-label" style="font-size:11px">Kind ${renderHelpTip("tasks-filter-kind", "Kind")}</label>
           <select name="kind" class="form-input" style="font-size:12px;padding:4px 8px">${options}</select>
         </div>`;
 }
@@ -1904,12 +1949,13 @@ export const TASK_ACTION_MESSAGES: Record<string, string> = {
 function renderPromoteForm(
   task: Pick<TaskItem, "id" | "kind">,
   returnTo: string,
+  tipOnce?: () => string,
 ): string {
   if (!promoteTargetKind(task.kind)) return "";
   return `<form method="POST" action="/admin/tasks/${escapeHtml(task.id)}/promote" style="display:inline">
         <input type="hidden" name="return" value="${escapeHtml(returnTo)}" />
         <button type="submit" class="btn btn-secondary" style="font-size:11px;padding:3px 8px">Promote to initiative</button>
-      </form>`;
+      </form>${tipOnce ? tipOnce() : ""}`;
 }
 
 const DASH_HTML = '<span style="color:var(--vos-text-faint, #9ca3af)">—</span>';
@@ -1983,7 +2029,7 @@ function renderQuickAddAccountField(
     )
     .join("");
   return `<div class="form-group" style="margin-bottom:0">
-          <label class="form-label" style="font-size:11px" for="quick-add-account">Account</label>
+          <label class="form-label" style="font-size:11px" for="quick-add-account">Account ${renderHelpTip("tasks-quick-add-account", "Account")}</label>
           <select name="accountId" id="quick-add-account" class="form-input" style="font-size:12px;padding:4px 8px"><option value="">Auto (by repo)</option>${options}</select>
         </div>`;
 }
@@ -2023,7 +2069,7 @@ function renderQuickAddForm(
           <input name="owner" type="text" class="form-input" style="font-size:12px;padding:4px 8px" value="${escapeHtml(ownerDefault)}" placeholder="owner email" />
         </div>
         <div class="form-group" style="margin-bottom:0">
-          <label class="form-label" style="font-size:11px">Kind</label>
+          <label class="form-label" style="font-size:11px">Kind ${renderHelpTip("tasks-quick-add-kind", "Kind")}</label>
           <select name="kind" id="quick-add-kind" class="form-input" style="font-size:12px;padding:4px 8px">
             <option value="initiative">Initiative</option>
             <option value="idea">Idea</option>
