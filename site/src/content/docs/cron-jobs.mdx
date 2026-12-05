@@ -141,7 +141,7 @@ The master switch for autonomous work. Every minute it picks the oldest ready ta
 
 <Reel name="shipwright-loop" title="The Shipwright loop" length="3 to 5 min" />
 
-**Schedule:** Every minute. A tick that fires while the previous one is still working does nothing, so only one drain runs per agent at a time.
+**Schedule:** Every minute. A tick that fires while the previous one is still working does nothing, so only one drain runs per agent at a time. When nothing is ready for 3 consecutive ticks, the loop skips ticks for about 5 minutes (`SHIPWRIGHT_LOOP_EMPTY_BACKOFF_ATTEMPTS` and `SHIPWRIGHT_LOOP_EMPTY_BACKOFF_MS`, default 300000), so an idle agent does not tick every minute and new work can wait longer than one minute.
 
 **Produces:** No work of its own. Each tick it reads the five phase toggles, asks every enabled phase for candidates, and picks one winner across all tasks and pull requests: the one that has waited longest, with no priority between phases. It claims that item in the task store, dispatches the phase's command with the exact task id or pull request, and repeats immediately until nothing is ready. Every dispatch is recorded as a run tagged with its phase and item.
 
