@@ -109,8 +109,8 @@ describe("renderAgentDetailPage — Recent Verification Activity rollup", () => 
     // The "passed" label appears once for the aggregate line, once for the
     // "unit" row, and once for the "lint" row (3 total); "failed" appears
     // once for the aggregate line and once for the "lint" row (2 total).
-    expect(html.split("passed").length - 1).toBe(3);
-    expect(html.split("failed").length - 1).toBe(2);
+    expect(html.split(">passed</span>").length - 1).toBe(3);
+    expect(html.split(">failed</span>").length - 1).toBe(2);
   });
 
   test("renders per-repo status breakdown when byRepo spans multiple repos", () => {
@@ -192,5 +192,50 @@ describe("renderAgentDetailPage — Recent Verification Activity rollup", () => 
       counts: { ran_passed: 4 },
     });
     expect(html).toContain("No environmental issues in recent runs");
+  });
+});
+
+describe("renderVerificationActivityCard — help tooltips (admin-ui-tooltips-7.1)", () => {
+  const html = renderVerificationActivityCard({
+    totalChecks: 10,
+    itemCount: 3,
+    counts: { ran_passed: 4, ran_failed: 1, skipped: 3, timed_out: 2 },
+    byCheckName: {
+      lint: { ran_passed: 2, skipped: 1 },
+      unit: { ran_passed: 2 },
+    },
+    byRepo: {
+      "acme/widgets": { ran_passed: 3, skipped: 2 },
+      "acme/gadgets": { ran_passed: 1, skipped: 1, timed_out: 2 },
+    },
+    environmentalByRepo: {
+      "acme/widgets": { learned_skip: 2, missing_tool: 1 },
+      "acme/gadgets": { learned_skip: 1, check_timeout: 2 },
+    },
+  });
+  const count = (id: string) => html.split(`id="help-${id}"`).length - 1;
+
+  test.each([
+    "verification-status-passed",
+    "verification-status-failed",
+    "verification-status-skipped",
+    "verification-status-timed-out",
+    "verification-environmental-issues",
+    "verification-reason-learned-skip",
+    "verification-reason-missing-tool",
+    "verification-reason-check-timeout",
+    "verification-by-repo",
+  ])("%s tooltip appears exactly once", (id) => {
+    expect(count(id)).toBe(1);
+  });
+
+  test("environmental tooltip is present on the all-clear state", () => {
+    const clear = renderVerificationActivityCard({
+      totalChecks: 1,
+      itemCount: 1,
+      counts: { ran_passed: 1 },
+    });
+    expect(clear).toContain('id="help-verification-environmental-issues"');
+    expect(clear).not.toContain("help-verification-by-repo");
   });
 });

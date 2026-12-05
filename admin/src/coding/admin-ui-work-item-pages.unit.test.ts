@@ -4443,6 +4443,115 @@ describe("renderPrDetailPage", () => {
   });
 });
 
+const count = (html: string, id: string): number =>
+  html.split(`id="help-${id}"`).length - 1;
+
+describe("renderPrsPage — help tooltips (admin-ui-tooltips-7.1)", () => {
+  const now = new Date("2026-06-01T10:05:00Z");
+  const html = renderPrsPage(
+    [PR_LIST_ITEM_1],
+    { state: "open" },
+    false,
+    USER_NAME,
+    { "agent-001": "Alpha Agent" },
+    { count: 0, total: 1, limit: 50, state: { prev: [] } },
+    "America/Los_Angeles",
+    undefined,
+    {},
+    now,
+  );
+
+  test.each([
+    "prs-tab-open",
+    "prs-tab-merged",
+    "prs-tab-blocked",
+    "pr-state",
+    "pr-review-state",
+    "review-cycles",
+    "patch-cycles",
+    "pr-claim-heartbeat",
+  ])("%s tooltip appears exactly once", (id) => {
+    expect(count(html, id)).toBe(1);
+  });
+
+  test("heartbeat dot keeps its one-word hover title", () => {
+    expect(html).toContain('class="heartbeat-dot fresh" title="fresh"');
+  });
+});
+
+describe("renderPrDetailPage — help tooltips (admin-ui-tooltips-7.1)", () => {
+  const html = renderPrDetailPage(
+    { ...PR_DETAIL, skipCount: 2, lastSkippedAt: "2026-06-11T12:00:00Z" },
+    USER_NAME,
+    {},
+    "UTC",
+  );
+
+  test.each([
+    "pr-state",
+    "pr-review-state",
+    "review-cycles",
+    "patch-cycles",
+    "pr-staged",
+    "pr-claimed-by",
+    "pr-agent-id",
+    "pr-skip-count",
+    "pr-last-heartbeat",
+  ])("%s tooltip appears exactly once", (id) => {
+    expect(count(html, id)).toBe(1);
+  });
+
+  test("tooltips are omitted for rows that are not rendered", () => {
+    const bare = renderPrDetailPage(
+      { ...PR_DETAIL, skipCount: 0, heartbeatAt: null },
+      USER_NAME,
+    );
+    expect(bare).not.toContain("help-pr-skip-count");
+    expect(bare).not.toContain("help-pr-last-heartbeat");
+  });
+});
+
+describe("renderPrDetailPage — verification card tooltips (admin-ui-tooltips-7.1)", () => {
+  const html = renderPrDetailPage(
+    PR_DETAIL,
+    USER_NAME,
+    {},
+    "UTC",
+    [],
+    [
+      mkVerificationCheck({ checkName: "a", status: "ran_passed" }),
+      mkVerificationCheck({ checkName: "b", status: "ran_passed" }),
+      mkVerificationCheck({ checkName: "c", status: "ran_failed" }),
+      mkVerificationCheck({
+        checkName: "d",
+        status: "skipped",
+        reasonCategory: "learned_skip",
+      }),
+      mkVerificationCheck({
+        checkName: "e",
+        status: "timed_out",
+        reasonCategory: "check_timeout",
+      }),
+      mkVerificationCheck({
+        checkName: "f",
+        status: "skipped",
+        reasonCategory: "learned_skip",
+      }),
+    ],
+  );
+
+  test.each([
+    "verification-status-passed",
+    "verification-status-failed",
+    "verification-status-skipped",
+    "verification-status-timed-out",
+    "verification-reason-learned-skip",
+    "verification-reason-check-timeout",
+  ])("%s tooltip appears exactly once", (id) => {
+    expect(count(html, id)).toBe(1);
+  });
+});
+
 describe("renderPrDetailPage — Verification Checks section", () => {
   function render(checks: VerificationCheckItem[] = []): string {
     return renderPrDetailPage(
@@ -4833,7 +4942,7 @@ describe("renderPrsPage — mobile column hiding", () => {
     const html = render();
     expect(html).toContain('class="col-claimed-by"');
     expect(html).toMatch(
-      /<th[^>]*class="[^"]*col-claimed-by[^"]*"[^>]*>Claimed By<\/th>/,
+      /<th[^>]*class="[^"]*col-claimed-by[^"]*"[^>]*>Claimed By[\s\S]*?<\/th>/,
     );
   });
 

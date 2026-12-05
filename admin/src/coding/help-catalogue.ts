@@ -370,8 +370,124 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
   },
   "pr-review-state": {
     summary:
-      "Where a pull request stands in review: waiting for a review, reviewed with findings, or approved.",
+      "Where a pull request stands in review: pending (waiting for a review), in progress (a review is being written), posted (reviewed, findings posted), or approved.",
     anchor: "pr-review-state",
+  },
+  "prs-tab-open": {
+    summary:
+      "Pull requests that are still open on GitHub: not yet merged or closed.",
+    anchor: "prs-tab-open",
+  },
+  "prs-tab-merged": {
+    summary: "Pull requests that have been merged into their base branch.",
+    anchor: "prs-tab-merged",
+  },
+  "prs-tab-blocked": {
+    summary:
+      "Open pull requests the agents are holding back, for example while waiting on a person or another change. The reason is shown on the pull request.",
+    anchor: "prs-tab-blocked",
+  },
+  "pr-state": {
+    summary:
+      "Where the pull request is on GitHub: open while it is still under review or checks, merged once it has landed, closed if it was dropped.",
+    anchor: "pr-state",
+  },
+  "pr-claim-heartbeat": {
+    summary:
+      "The agent currently working on this pull request. The dot shows how recently it reported progress: fresh, aging after about half the claim time limit, or stale once the limit passes and the claim can be taken over.",
+    anchor: "pr-claim-heartbeat",
+  },
+  "pr-staged": {
+    summary:
+      "Whether the agent's review is staged: written and saved but not yet posted to GitHub, waiting for a person to post it.",
+    anchor: "pr-staged",
+  },
+  "pr-skip-count": {
+    summary:
+      "How many times an agent looked at this pull request and passed on it. A rising count suggests it is stuck or cannot be worked as it stands.",
+    anchor: "pr-skip-count",
+  },
+  "pr-claimed-by": {
+    summary:
+      "The agent holding the pull request right now. Other agents leave it alone until the claim is released or goes stale.",
+    anchor: "pr-claimed-by",
+  },
+  "pr-agent-id": {
+    summary:
+      "The agent that opened or last handled the pull request. Unlike Claimed By, it stays set after the claim is released.",
+    anchor: "pr-agent-id",
+  },
+  "pr-last-heartbeat": {
+    summary:
+      "When the agent holding the claim last reported progress. A claim with an old heartbeat may be stalled and can be taken over.",
+    anchor: "pr-last-heartbeat",
+  },
+  "verification-status-passed": {
+    summary: "The check ran and succeeded.",
+    anchor: "verification-status-passed",
+  },
+  "verification-status-failed": {
+    summary:
+      "The check ran and found a problem, such as a failing test or a lint error.",
+    anchor: "verification-status-failed",
+  },
+  "verification-status-skipped": {
+    summary:
+      "The check did not run, usually because something it needs was missing. The reason is recorded with it.",
+    anchor: "verification-status-skipped",
+  },
+  "verification-status-timed-out": {
+    summary:
+      "The check started but did not finish within its time limit, so there is no pass or fail result.",
+    anchor: "verification-status-timed-out",
+  },
+  "verification-environmental-issues": {
+    summary:
+      "Why checks were skipped or timed out because of the environment rather than the code. A check that ran and found a real problem is never counted here.",
+    anchor: "verification-environmental-issues",
+  },
+  "verification-reason-missing-tool": {
+    summary:
+      "A program the check needs was not installed in the agent's environment.",
+    anchor: "verification-reason-missing-tool",
+  },
+  "verification-reason-missing-secret": {
+    summary: "A credential or token the check needs was not available.",
+    anchor: "verification-reason-missing-secret",
+  },
+  "verification-reason-missing-dependency": {
+    summary:
+      "A package or service the check relies on was not installed or reachable.",
+    anchor: "verification-reason-missing-dependency",
+  },
+  "verification-reason-not-configured": {
+    summary:
+      "The repository has no setup for this kind of check, so there was nothing to run.",
+    anchor: "verification-reason-not-configured",
+  },
+  "verification-reason-check-timeout": {
+    summary: "The check itself ran past its time limit.",
+    anchor: "verification-reason-check-timeout",
+  },
+  "verification-reason-install-timeout": {
+    summary:
+      "Installing what the check needs ran past its time limit, so the check never started.",
+    anchor: "verification-reason-install-timeout",
+  },
+  "verification-reason-resource-limit": {
+    summary:
+      "The check ran out of memory, disk, or another resource in the agent's environment.",
+    anchor: "verification-reason-resource-limit",
+  },
+  "verification-reason-learned-skip": {
+    summary:
+      "The agent skipped the check on purpose because the same check kept hitting environment problems on earlier runs.",
+    anchor: "verification-reason-learned-skip",
+  },
+  "verification-by-repo": {
+    summary:
+      "The same status counts split by repository, shown when recent activity spans more than one.",
+    anchor: "verification-by-repo",
   },
   "verification-checks": {
     summary:

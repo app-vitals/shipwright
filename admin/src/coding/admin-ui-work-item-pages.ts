@@ -2826,14 +2826,17 @@ export function renderPrsPage(
     ? "background:var(--vos-brand, #6366f1);color:var(--vos-on-brand, #fff);font-weight:600"
     : "background:var(--vos-surface, #fff);color:var(--vos-text-body, #374151)";
 
+  const tabTip = (id: string, label: string, style: string) =>
+    `<span style="display:inline-flex;align-items:center;padding-right:6px;${style}">${renderHelpTip(id, label)}</span>`;
+
   const stateToggle = `
     <div style="display:flex;gap:0;border:1px solid var(--vos-border, #e5e7eb);border-radius:6px;overflow:hidden;width:fit-content">
       <a href="/admin/prs${makeTabParams("open")}"
-         style="padding:5px 14px;font-size:12px;text-decoration:none;${tabStyle("open")}">Open</a>
+         style="padding:5px 14px;font-size:12px;text-decoration:none;${tabStyle("open")}">Open</a>${tabTip("prs-tab-open", "Open", tabStyle("open"))}
       <a href="/admin/prs${makeTabParams("merged")}"
-         style="padding:5px 14px;font-size:12px;text-decoration:none;border-left:1px solid var(--vos-border, #e5e7eb);${tabStyle("merged")}">Merged</a>
+         style="padding:5px 14px;font-size:12px;text-decoration:none;border-left:1px solid var(--vos-border, #e5e7eb);${tabStyle("merged")}">Merged</a>${tabTip("prs-tab-merged", "Merged", tabStyle("merged"))}
       <a href="/admin/prs${makeBlockedTabParams()}"
-         style="padding:5px 14px;font-size:12px;text-decoration:none;border-left:1px solid var(--vos-border, #e5e7eb);${blockedTabStyle}">Blocked</a>
+         style="padding:5px 14px;font-size:12px;text-decoration:none;border-left:1px solid var(--vos-border, #e5e7eb);${blockedTabStyle}">Blocked</a>${tabTip("prs-tab-blocked", "Blocked", blockedTabStyle)}
     </div>`;
 
   // Pagination
@@ -2919,11 +2922,11 @@ export function renderPrsPage(
               <th style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)">PR#</th>
               ${accountNames ? '<th style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)">Account</th>\n              ' : ""}<th style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)">Repo</th>
               <th style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)">Task</th>
-              <th style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)">State</th>
-              <th style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)">Review State</th>
+              <th style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)">State ${renderHelpTip("pr-state", "State")}</th>
+              <th style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)">Review State ${renderHelpTip("pr-review-state", "Review State")}</th>
               <th class="col-review-cycles" style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)">Review Cycles ${renderHelpTip("review-cycles", "Review Cycles", { align: "end" })}</th>
               <th class="col-patch-cycles" style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)">Patch Cycles ${renderHelpTip("patch-cycles", "Patch Cycles", { align: "end" })}</th>
-              <th class="col-claimed-by" style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)">Claimed By</th>
+              <th class="col-claimed-by" style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)">Claimed By ${renderHelpTip("pr-claim-heartbeat", "Claimed By", { align: "end" })}</th>
               <th style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)">Created</th>
             </tr>
           </thead>
@@ -2967,15 +2970,20 @@ export function renderPrDetailPage(
     label: string,
     value: string | null | undefined,
     mono = false,
+    tipId?: string,
   ): string {
     if (value === null || value === undefined || value === "") return "";
     return `<tr>
-      <td style="width:170px;padding:8px 12px;color:var(--vos-text-muted, #6b7280);font-size:12px;font-weight:500;vertical-align:top;white-space:nowrap">${escapeHtml(label)}</td>
+      <td style="width:170px;padding:8px 12px;color:var(--vos-text-muted, #6b7280);font-size:12px;font-weight:500;vertical-align:top;white-space:nowrap">${escapeHtml(label)}${tipId ? ` ${renderHelpTip(tipId, label)}` : ""}</td>
       <td style="padding:8px 12px;font-size:13px${mono ? ";font-family:monospace;font-size:12px" : ""}">${escapeHtml(value)}</td>
     </tr>`;
   }
 
-  function dateField(label: string, iso: string | null | undefined): string {
+  function dateField(
+    label: string,
+    iso: string | null | undefined,
+    tipId?: string,
+  ): string {
     if (!iso) return "";
     const d = new Date(iso);
     const fmt = Number.isNaN(d.getTime())
@@ -2986,7 +2994,7 @@ export function renderPrDetailPage(
           timeZone: timezone,
         });
     return `<tr>
-      <td style="width:170px;padding:8px 12px;color:var(--vos-text-muted, #6b7280);font-size:12px;font-weight:500;vertical-align:top">${escapeHtml(label)}</td>
+      <td style="width:170px;padding:8px 12px;color:var(--vos-text-muted, #6b7280);font-size:12px;font-weight:500;vertical-align:top">${escapeHtml(label)}${tipId ? ` ${renderHelpTip(tipId, label)}` : ""}</td>
       <td style="padding:8px 12px;font-size:13px" title="${escapeHtml(iso)}">${escapeHtml(fmt)}</td>
     </tr>`;
   }
@@ -3006,10 +3014,11 @@ export function renderPrDetailPage(
   function agentField(
     label: string,
     agentId: string | null | undefined,
+    tipId?: string,
   ): string {
     if (!agentId) return "";
     return `<tr>
-      <td style="width:170px;padding:8px 12px;color:var(--vos-text-muted, #6b7280);font-size:12px;font-weight:500;vertical-align:top;white-space:nowrap">${escapeHtml(label)}</td>
+      <td style="width:170px;padding:8px 12px;color:var(--vos-text-muted, #6b7280);font-size:12px;font-weight:500;vertical-align:top;white-space:nowrap">${escapeHtml(label)}${tipId ? ` ${renderHelpTip(tipId, label)}` : ""}</td>
       <td style="padding:8px 12px;font-size:13px;font-family:monospace;font-size:12px">${agentLink(agentId, agentNames[agentId] ? `${agentNames[agentId]} (${agentId})` : agentId)}</td>
     </tr>`;
   }
@@ -3026,18 +3035,20 @@ export function renderPrDetailPage(
       <td style="padding:8px 12px;font-size:13px">${linkedTasks.map((t) => taskLink(t.id)).join(", ")}</td>
     </tr>`
       : "",
-    field("State", pr.state),
-    field("Review State", pr.reviewState),
-    field("Review Cycles", String(pr.reviewCycles)),
-    field("Patch Cycles", String(pr.patchCycles)),
+    field("State", pr.state, false, "pr-state"),
+    field("Review State", pr.reviewState, false, "pr-review-state"),
+    field("Review Cycles", String(pr.reviewCycles), false, "review-cycles"),
+    field("Patch Cycles", String(pr.patchCycles), false, "patch-cycles"),
     field("Commit SHA", pr.commitSha, true),
-    field("Staged", pr.staged ? "yes" : "no"),
-    agentField("Claimed By", pr.claimedBy),
-    agentField("Agent ID", pr.agentId),
+    field("Staged", pr.staged ? "yes" : "no", false, "pr-staged"),
+    agentField("Claimed By", pr.claimedBy, "pr-claimed-by"),
+    agentField("Agent ID", pr.agentId, "pr-agent-id"),
     pr.blocked !== null && pr.blocked !== undefined
       ? field("Blocked", pr.blocked ? "yes" : "no")
       : "",
-    pr.skipCount ? field("Skip Count", String(pr.skipCount)) : "",
+    pr.skipCount
+      ? field("Skip Count", String(pr.skipCount), false, "pr-skip-count")
+      : "",
     field("Blocked Reason", pr.blockedReason),
   ]
     .filter(Boolean)
@@ -3049,7 +3060,7 @@ export function renderPrDetailPage(
     dateField("Reviewed", pr.reviewedAt),
     dateField("Patched", pr.patchedAt),
     dateField("Merged", pr.mergedAt),
-    dateField("Last Heartbeat", pr.heartbeatAt),
+    dateField("Last Heartbeat", pr.heartbeatAt, "pr-last-heartbeat"),
     pr.skipCount ? dateField("Last Skipped", pr.lastSkippedAt) : "",
     dateField("Updated", pr.updatedAt),
   ]
