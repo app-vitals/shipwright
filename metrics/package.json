@@ -12,7 +12,7 @@
     "@hono/zod-openapi": "^1.0.0",
     "@sentry/bun": "^10.63.0",
     "@sentry/hono": "^10.63.0",
-    "@app-vitals/agent-lib": "1.130.0",
+    "@app-vitals/agent-lib": "1.131.0",
     "hono": "^4.13.23",
     "openapi-fetch": "^0.17.0",
     "zod": "^4.6.7"
