@@ -30,3 +30,29 @@ Safe to deploy standalone: yes (CI gate only).
 ### Decision Log
 - Contract pairing for this task: none needed, it changes the gate script, not a contract path.
 - Enum, exported glossary function, aliases and a published-anchors test were considered and dropped as over-engineered.
+
+## Pass 2 — 2026-12-05 — specs none (planned from an investigation)
+
+### Problem
+After agent#498 added a classifier for the exported TypeScript surface, a purely additive OpenAPI change fails the breaking-change gate. Agent#489 adds MCP server paths and schemas; the gate reports it as breaking and demands two consumer tasks, so the PR is stuck.
+
+### Findings (reproduced locally on #489's head against its merge base)
+- The exported-TS classifier returns `breaking` with exactly one finding: `components.schemas`, "Type changed", in `lib/admin-types.ts`.
+- That file is generated from `admin/openapi.platform.json` (openapi-typescript). Adding schemas to the OpenAPI spec adds members to one object-typed property, which break-check reports as a changed type, so every additive API change would be flagged.
+- The OpenAPI classifier (oasdiff, agent#483) already judges the same change correctly, and agent#483 deliberately kept `lib/admin-types.ts` out of the contract paths for that reason (the workflow test asserts it). Agent#498 listed the whole `lib` directory, which brought the file back under a classifier that cannot tell an addition from a change.
+- `lib/admin-types.ts` is the only generated file under `lib`, `runtime` and `admin/src`. It is a subpath export (`./admin-types`) of the lib package.
+- Experiment: treating the `./admin-types` subpath as excluded in `planSubpaths` made the same run return `clean`. Excluded subpaths still go through `removesOrRetargetsExport`, so removing or retargeting the export is still breaking.
+
+### Design
+Exclude the generated `./admin-types` subpath from the exported-TS snapshot, using the existing excluded-subpath mechanism (with its own reason string), and ignore `lib/admin-types.ts` as an exported-surface input so a regeneration does not trigger the classifier on its own. Its content stays covered by the oasdiff classifier through `admin/openapi.platform.json` and by the CI drift gate that regenerates the file.
+
+### Tasks
+| Task | Depends on | HITL |
+|---|---|---|
+| bump-ownership-2.1 | — | |
+
+Safe to deploy standalone: yes (CI gate only).
+
+### Decision Log
+- Fix in the classifier inputs, not in break-check or the contract list: the contract list stays at directory level, and the exclusion is explicit and reasoned.
+- No dependency on bump-ownership-1.1: it is merged.
