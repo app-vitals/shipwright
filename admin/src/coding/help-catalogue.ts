@@ -223,6 +223,36 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
       "How many times the agent has pushed fixes to a task's pull request in response to review findings, conflicts, or failing checks. It resets nothing; it only counts up.",
     anchor: "patch-cycles",
   },
+  "task-detail-layer": {
+    summary:
+      "The part of the system the task changes, such as Frontend or Backend. It tells the planner which kind of agent and tests the work needs.",
+    anchor: "task-detail-layer",
+  },
+  "task-detail-agent-hint": {
+    summary:
+      "The agent the planner suggests for this task. It is only a preference: any eligible agent can still claim the task.",
+    anchor: "task-detail-agent-hint",
+  },
+  "task-detail-claimed-by": {
+    summary:
+      "The agent that currently holds the task. Nobody else can pick it up until the agent finishes, or the claim expires or is released.",
+    anchor: "task-detail-claimed-by",
+  },
+  "task-detail-complexity": {
+    summary:
+      "The planner's estimate of how hard the task is, on a 1 to 5 scale. Higher scores usually mean a more capable model and more review.",
+    anchor: "task-detail-complexity",
+  },
+  "task-detail-skip-count": {
+    summary:
+      "How many times an agent looked at this task and passed on it. A rising count suggests the task is stuck or not workable as written.",
+    anchor: "task-detail-skip-count",
+  },
+  "task-detail-dependencies": {
+    summary:
+      "Tasks that must finish before this one can start. A plain entry waits for the task to merge; @released waits until it has shipped in a release, and @deployed until the change is live.",
+    anchor: "task-detail-dependencies",
+  },
   "sessions-pager": {
     summary:
       "The sessions list loads one page at a time. Use the pager to move between pages; totals and filters apply to the whole list, not just the page on screen.",
