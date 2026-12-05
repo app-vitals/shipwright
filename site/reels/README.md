@@ -1,19 +1,21 @@
 # Reels
 
 Narrated explainer decks shown on docs pages with the `Reel` component
-(`site/src/components/Reel.astro`). Each reel is one self-contained HTML file
-that plays offline: slides, narration audio and the player are all inside it.
+(`site/src/components/Reel.astro`). Each reel is one HTML file holding the
+slides and the player, plus a folder of narration clips beside it.
 
 | File | What it is |
 |---|---|
 | `site/reels/<name>.sizzle.json` | The source: slides and narration. Edit this. |
 | `site/public/reels/<name>.sizzle.html` | The built reel, served at `/reels/<name>.sizzle.html`. Never edit by hand. |
+| `site/public/reels/<name>/NN.m4a` | The reel's narration clips, one per slide layer, loaded only when played. Built with the reel. |
 
 ## Building a reel
 
 Reels are built with the `sizzle` plugin's build script, wrapped by
 `site/scripts/build-reel.ts`, which also swaps the deck's default palette for
-the brand tokens in `site/brand/tokens.json` so the reel passes `brand-lint`:
+the brand tokens in `site/brand/tokens.json` so the reel passes `brand-lint`,
+and writes the narration out as audio files instead of embedded base64:
 
 ```bash
 cd site

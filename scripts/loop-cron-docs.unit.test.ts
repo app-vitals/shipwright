@@ -13,7 +13,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { CODING_SPECIALTY_DEFAULTS } from "../admin/src/coding/coding-specialty-defaults";
 import {
@@ -112,7 +112,18 @@ describe("real cron-jobs page", () => {
     for (const name of reels) {
       const built = join(SITE_DIR, "public", "reels", `${name}.sizzle.html`);
       const source = join(SITE_DIR, "reels", `${name}.sizzle.json`);
-      expect(readFileSync(built, "utf8")).toContain("<html");
+      const html = readFileSync(built, "utf8");
+      expect(html).toContain("<html");
+      // Narration lives in files beside the reel, never as embedded base64.
+      expect(html).not.toContain("base64,");
+      const clips = [...html.matchAll(/<audio\b[^>]*\ssrc="([^"]+)"/g)].map(
+        (m) => m[1] as string,
+      );
+      expect(clips.length).toBeGreaterThan(0);
+      for (const clip of clips) {
+        expect(clip.startsWith(`${name}/`)).toBe(true);
+        expect(existsSync(join(SITE_DIR, "public", "reels", clip))).toBe(true);
+      }
       expect(() => JSON.parse(readFileSync(source, "utf8"))).not.toThrow();
     }
   });

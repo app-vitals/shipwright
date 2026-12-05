@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { allowedHexes, lintBrand } from "../brand/brand-lint";
-import { applyBrand, brandRootBlock, tint } from "./build-reel";
+import { applyBrand, brandRootBlock, extractAudio, tint } from "./build-reel";
 
 describe("tint", () => {
   test("turns a hex colour into an rgba tint", () => {
@@ -59,5 +59,44 @@ describe("applyBrand", () => {
 
   test("fails loudly when the reel has no palette block", () => {
     expect(() => applyBrand("<style>body{}</style>")).toThrow(/:root/);
+  });
+});
+
+describe("extractAudio", () => {
+  const clip = (text: string) => Buffer.from(text).toString("base64");
+  const reel = [
+    `<audio data-part="main" preload="auto" src="data:audio/mp4;base64,${clip("one")}"></audio>`,
+    `<audio data-part="detail" preload="auto" src="data:audio/mp4;base64,${clip("two")}"></audio>`,
+    "<p>slide</p>",
+  ].join("\n");
+
+  test("moves each clip to a numbered file beside the reel", () => {
+    const { html, files } = extractAudio(reel, "my-reel");
+    expect(files.map((f) => f.path)).toEqual([
+      "my-reel/01.m4a",
+      "my-reel/02.m4a",
+    ]);
+    expect(Buffer.from(files[0]?.bytes ?? []).toString()).toBe("one");
+    expect(Buffer.from(files[1]?.bytes ?? []).toString()).toBe("two");
+    expect(html).toContain(
+      '<audio data-part="main" preload="none" src="my-reel/01.m4a"></audio>',
+    );
+    expect(html).toContain(
+      '<audio data-part="detail" preload="none" src="my-reel/02.m4a"></audio>',
+    );
+    expect(html).toContain("<p>slide</p>");
+    expect(html).not.toContain("base64");
+  });
+
+  test("a reel with no audio is returned unchanged", () => {
+    expect(extractAudio("<p>silent</p>", "my-reel")).toEqual({
+      html: "<p>silent</p>",
+      files: [],
+    });
+  });
+
+  test("fails loudly when embedded audio is left behind", () => {
+    const odd = '<audio src="data:audio/ogg;base64,AAAA"></audio>';
+    expect(() => extractAudio(odd, "my-reel")).toThrow(/data: URI/);
   });
 });

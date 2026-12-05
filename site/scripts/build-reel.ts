@@ -5,14 +5,19 @@
  * Builds one narrated reel for the docs site:
  *   site/reels/<name>.sizzle.json  ->  site/public/reels/<name>.sizzle.html
  *
- * The deck is rendered by the `sizzle` plugin's build_deck.py, then its
- * default palette is replaced with Shipwright Harness brand tokens so the
- * reel matches the site and passes brand-lint. See site/reels/README.md.
+ * The deck is rendered by the `sizzle` plugin's build_deck.py, then:
+ *   - its default palette is replaced with Shipwright Harness brand tokens so
+ *     the reel matches the site and passes brand-lint;
+ *   - the narration audio it embeds as base64 is written out as files under
+ *     site/public/reels/<name>/ and referenced by relative URL. Megabytes of
+ *     base64 text trip text scanners by chance and bloat diffs; binary audio
+ *     files do neither, and the browser fetches a clip only when it plays.
+ * See site/reels/README.md.
  *
  *   cd site && SIZZLE_PLUGIN_DIR=<path to the sizzle plugin> bun scripts/build-reel.ts <name> [--final]
  */
 
-import { existsSync, mkdirSync, renameSync } from "node:fs";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import tokens from "../brand/tokens.json";
 
@@ -62,6 +67,37 @@ export function applyBrand(html: string, t: typeof tokens = tokens): string {
   return html.replace(ROOT_BLOCK_RE, brandRootBlock(t));
 }
 
+const AUDIO_SRC_RE =
+  /(<audio\b[^>]*?)\spreload="[^"]*"([^>]*?\ssrc=")data:audio\/mp4;base64,([A-Za-z0-9+/=]+)(")/g;
+
+export interface ExtractedAudio {
+  /** The reel HTML with each embedded clip replaced by a relative URL. */
+  html: string;
+  /** Clips to write beside the reel, in document order. */
+  files: Array<{ path: string; bytes: Uint8Array }>;
+}
+
+/**
+ * Moves every embedded narration clip out of the reel into `<name>/NN.m4a`
+ * (relative to the reel) and stops the browser preloading them. Throws if any
+ * base64 audio is left behind, so a template change cannot silently ship one.
+ */
+export function extractAudio(html: string, name: string): ExtractedAudio {
+  const files: ExtractedAudio["files"] = [];
+  const out = html.replace(
+    AUDIO_SRC_RE,
+    (_m, head: string, mid: string, b64: string, tail: string) => {
+      const path = `${name}/${String(files.length + 1).padStart(2, "0")}.m4a`;
+      files.push({ path, bytes: new Uint8Array(Buffer.from(b64, "base64")) });
+      return `${head} preload="none"${mid}${path}${tail}`;
+    },
+  );
+  if (/data:audio\//.test(out)) {
+    throw new Error("extractAudio: the reel still embeds audio as a data: URI");
+  }
+  return { html: out, files };
+}
+
 if (import.meta.main) {
   const args = process.argv.slice(2);
   const name = args.find((a) => !a.startsWith("--"));
@@ -96,8 +132,16 @@ if (import.meta.main) {
   );
   if (proc.exitCode !== 0) process.exit(proc.exitCode ?? 1);
 
-  await Bun.write(built, applyBrand(await Bun.file(built).text()));
-  mkdirSync(outDir, { recursive: true });
-  renameSync(built, out);
+  const branded = applyBrand(await Bun.file(built).text());
+  const { html, files } = extractAudio(branded, name);
+  rmSync(built);
+  rmSync(join(outDir, name), { recursive: true, force: true });
+  mkdirSync(join(outDir, name), { recursive: true });
+  for (const file of files)
+    await Bun.write(join(outDir, file.path), file.bytes);
+  await Bun.write(out, html);
+  console.log(
+    `build-reel: ${files.length} audio clip(s) in ${join(outDir, name)}`,
+  );
   console.log(`build-reel: wrote ${out}`);
 }
