@@ -47,6 +47,7 @@ import {
   AgentIdParamSchema,
   ErrorSchema,
 } from "@app-vitals/agent-admin/openapi-schemas";
+import type { ToolsTokenPolicyRule } from "@app-vitals/agent-admin/tools-token-policy";
 import type { PoolLike } from "@app-vitals/agent-lib/pool-observability";
 import type { ErrorCapturingClient } from "@app-vitals/agent-lib/sentry";
 import { createRoute, type OpenAPIHono, z } from "@hono/zod-openapi";
@@ -74,6 +75,55 @@ import {
   nonMutedSessionSlugs,
   type SessionFollowService,
 } from "./session-follow-service.ts";
+
+// ─── Tools-token policy ─────────────────────────────────────────────────────────
+
+/**
+ * Tools-kind token policy for the coding routes. A tools token runs inside an
+ * agent session, so it must not repoint the agent's phases to another subagent
+ * type (PUT phase-methodology) or forge the admin queue view (POST work-queue,
+ * which only the runtime coding extension posts). Read routes skills use stay
+ * allowed, declared explicitly: since agent-admin 1.142.0 an undeclared
+ * /agents/** route is denied for tools tokens. Enforced in two places: the
+ * extension's toolsTokenPolicy hook (startAdmin's guard) and this app's own
+ * auth middleware (createCodingAdminApiApp).
+ */
+export const CODING_TOOLS_TOKEN_POLICY: readonly ToolsTokenPolicyRule[] = [
+  {
+    method: "PUT",
+    path: "/agents/{id}/phase-methodology/{phase}",
+    decision: "deny",
+    note: "a tools token could repoint its own phases to another subagent type",
+  },
+  {
+    method: "POST",
+    path: "/agents/{id}/work-queue",
+    decision: "deny",
+    note: "only the runtime coding extension posts the work queue",
+  },
+  {
+    method: "GET",
+    path: "/agents/all/cron-runs/dev-task-adherence",
+    decision: "deny",
+    note: "fleet-wide report is admin-only; no skill or script calls it with a tools token",
+  },
+  {
+    method: "GET",
+    path: "/agents/{id}/phase-methodology",
+    decision: "allow",
+  },
+  {
+    method: "GET",
+    path: "/agents/{id}/work-queue",
+    decision: "allow",
+    note: "skills read it to investigate crons",
+  },
+  {
+    method: "GET",
+    path: "/agents/{id}/dev-task-adherence",
+    decision: "allow",
+  },
+];
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -329,6 +379,7 @@ export function createCodingAdminApiApp(
     adminApiKeys,
     agentMemberService,
     callerScopeResolver,
+    toolsTokenPolicy: CODING_TOOLS_TOKEN_POLICY,
   });
   // Skips when an earlier middleware in this request (the platform API's
   // `/agents/*` auth, same deps) already authenticated the caller.
