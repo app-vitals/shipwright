@@ -136,6 +136,12 @@ export const CODING_TOOLS_TOKEN_POLICY: readonly ToolsTokenPolicyRule[] = [
   },
   {
     method: "GET",
+    path: "/agents/all/cron-runs/dev-task-adherence",
+    decision: "deny",
+    note: "fleet-wide report is admin-only; no skill or script calls it with a tools token",
+  },
+  {
+    method: "GET",
     path: "/agents/{id}/phase-methodology",
     decision: "allow",
   },
