@@ -554,7 +554,7 @@ It appears in the URL of the installation's settings page. The same App installe
 
 ### Agent detail
 
-<h4 id="system-vs-custom-crons">System vs Custom crons</h4>
+<h4 id="cron-system-vs-custom">System vs Custom crons</h4>
 
 System crons are built-in scheduled jobs the platform manages for every agent. Custom crons are ones you add yourself for work specific to that agent.
 
@@ -566,7 +566,7 @@ When a cron job runs, written as a cron expression such as every weekday at 9am.
 
 Five fields: minute, hour, day of month, month, day of week.
 
-<h4 id="cron-pre-check">Pre-check</h4>
+<h4 id="cron-precheck">Pre-check</h4>
 
 A quick script that runs before a cron job's prompt. If it finds nothing to do, the run is skipped, so you do not pay for an agent session that would have done nothing.
 
@@ -584,6 +584,18 @@ Following means a cron still tracks its template, so template changes flow into 
 
 Resetting a detached cron to its template makes it follow again and discards your local edits.
 
+<h4 id="template-row-source">Row source</h4>
+
+Where a row on the agent page comes from. template: inherited from the agent template. custom: set on this agent and overrides the template. disabled: removed from this agent and not re-added by the template. from image: baked into the agent image.
+
+Only an image update changes a from image row. See also [Badges](#badge-template).
+
+<h4 id="template-managed-by">Managed by Helm values</h4>
+
+An item with the from Helm values badge is set by `admin.templateSeed` in the deployment's Helm values. Edits made to it in the console are overwritten on the next admin restart.
+
+Items without the badge are not affected. See [from Helm values](#badge-from-helm-values).
+
 <h4 id="agent-policy">Agent Policy</h4>
 
 The rules for what the agent may do on its own, such as whether it can post reviews, merge pull requests, or deploy. It is stored with the agent and applied on each run.
@@ -596,7 +608,7 @@ Credentials the agent uses to read and update the work queue. Each token has a c
 
 Rotate a token if you think it leaked.
 
-<h4 id="owner-and-identities">Owner & identities</h4>
+<h4 id="owner-identities">Owner & identities</h4>
 
 The person responsible for the agent, plus the accounts the agent acts as, such as its Slack and GitHub identities. Ownership decides who can manage the agent.
 
@@ -637,6 +649,18 @@ Leaving it empty uses the repository's default branch.
 The list of files and settings the platform copies onto the agent so it matches what you configured. It shows what was synced and when.
 
 If something looks out of date on the agent, check the manifest for the last sync.
+
+<h4 id="repo-user-push">Repository push access</h4>
+
+Whether the GitHub user bound to this agent can push to a repository, shown as user can push or user cannot push.
+
+See [user can push](#badge-user-can-push) and [user cannot push](#badge-user-cannot-push).
+
+<h4 id="repo-uncovered">Repository not covered</h4>
+
+The agent's GitHub App installation does not cover this repository, shown as not on installation. Nothing is changed automatically.
+
+See [not on installation](#badge-not-on-installation).
 
 ### Badges
 
@@ -712,4 +736,4 @@ Set a value on the account to override the default.
 
 Mirror this list when linking from the UI:
 
-`specialty`, `runtime`, `review-author-allowlist`, `patch-author-allowlist`, `github-pat-vs-app`, `github-app-id`, `github-installation-id`, `system-vs-custom-crons`, `cron-schedule`, `cron-pre-check`, `cron-target`, `template-following-detached`, `agent-policy`, `task-store-tokens`, `owner-and-identities`, `tools-pattern`, `plugins`, `marketplaces`, `marketplace-origin`, `marketplace-ref`, `sync-manifest`, `badge-template`, `badge-custom`, `badge-disabled`, `badge-from-image`, `badge-from-helm-values`, `badge-user-can-push`, `badge-user-cannot-push`, `badge-not-on-installation`, `account-status`, `account-trial-expires`, `deployment-wide-fallback`
+`specialty`, `runtime`, `review-author-allowlist`, `patch-author-allowlist`, `github-pat-vs-app`, `github-app-id`, `github-installation-id`, `cron-system-vs-custom`, `cron-schedule`, `cron-precheck`, `cron-target`, `template-following-detached`, `template-row-source`, `template-managed-by`, `agent-policy`, `task-store-tokens`, `owner-identities`, `tools-pattern`, `plugins`, `marketplaces`, `marketplace-origin`, `marketplace-ref`, `sync-manifest`, `repo-user-push`, `repo-uncovered`, `badge-template`, `badge-custom`, `badge-disabled`, `badge-from-image`, `badge-from-helm-values`, `badge-user-can-push`, `badge-user-cannot-push`, `badge-not-on-installation`, `account-status`, `account-trial-expires`, `deployment-wide-fallback`
