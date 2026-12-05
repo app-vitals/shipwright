@@ -31,6 +31,11 @@ export const LOOP_CRON_DOCS: Readonly<Record<string, LoopCronDoc>> = {
       "Builds the next ready task the loop selects and opens a pull request for it: code and tests, a cleanup pass, checks against the acceptance criteria, then CI. Turn it off to stop the agent starting new tasks.",
     docsAnchor: "shipwright-dev-task",
   },
+  "shipwright-review": {
+    summary:
+      "Reviews the open pull request the loop selects: reads the change in context, keeps only findings above your confidence threshold, and posts an approval or comments to GitHub. Turn it off to review pull requests yourself.",
+    docsAnchor: "shipwright-review",
+  },
 };
 
 /** The catalogue entry for a cron name, or undefined when it has none. */
