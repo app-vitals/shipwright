@@ -43,6 +43,22 @@ describe("boot.ts boot sequence", () => {
     expect(positions).toEqual([...positions].sort((a, b) => a - b));
   });
 
+  it("makes the process non-dumpable before any config or secret is read", () => {
+    const hardening = position("makeProcessNonDumpable(options.prctl");
+    // Anchor on startAgent so the import line does not satisfy the check.
+    const start = position("export async function startAgent(");
+    expect(hardening).toBeGreaterThan(start);
+    const reads = [
+      "process.env.AGENT_HOME",
+      "createConfig(agentHome)",
+      "ensureAgentHome(config.paths.home)",
+    ].map((marker) => source.indexOf(marker, start));
+    for (const at of reads) {
+      expect(at).toBeGreaterThan(-1);
+      expect(hardening).toBeLessThan(at);
+    }
+  });
+
   it("calls the extension's cron-jobs hook via planCronSchedule, not classification directly", () => {
     expect(source).toContain("planCronSchedule(extension, jobs)");
   });
