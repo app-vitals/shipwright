@@ -28,7 +28,10 @@
   "cron-jobs.mdx": [
     "docs/agent-ops.md",
     "docs/platform/agent-ops.md",
-    "plugins/shipwright/skills/investigate-stuck/SKILL.md"
+    "plugins/shipwright/skills/investigate-stuck/SKILL.md",
+    "plugins/shipwright/commands/dev-task.md",
+    "plugins/shipwright/references/dev-task",
+    "plugins/shipwright/references/methodology-contracts/dev-task.md"
   ],
   "day-to-day-operations.mdx": [
     "docs/agent-web-ui.md",

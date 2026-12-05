@@ -24,7 +24,8 @@
       "!**/admin/prisma/client",
       "!**/task-store/prisma/client",
       "!**/site/.astro",
-      "!**/site/dist"
+      "!**/site/dist",
+      "!**/site/public/reels"
     ]
   },
   "overrides": [
