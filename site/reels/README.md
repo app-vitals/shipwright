@@ -33,6 +33,10 @@ import Reel from '../../components/Reel.astro'
 <Reel name="<name>" title="What the reel explains" length="3 to 5 min" />
 ```
 
+Built reels are generated output: `site/public/reels/` is excluded from Biome
+(see `biome.json`), the same as `site/dist`. Fix problems in the source deck or
+in the build script, never in the built file.
+
 ## Rules
 
 - A reel explains one feature: what it is, how it works, and how to extend it, in five minutes or less.
