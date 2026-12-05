@@ -42,6 +42,7 @@ describe("codingAdminExtension toolsTokenPolicy", () => {
         "GET /agents/{id}/phase-methodology allow",
         "GET /agents/{id}/work-queue allow",
         "GET /agents/{id}/dev-task-adherence allow",
+        "GET /agents/all/cron-runs/dev-task-adherence deny",
       ].sort(),
     );
   });
@@ -54,6 +55,21 @@ describe("codingAdminExtension toolsTokenPolicy", () => {
     expect(d("GET", "/agents/a1/phase-methodology")).toBe("allow");
     expect(d("GET", "/agents/a1/work-queue")).toBe("allow");
     expect(d("GET", "/agents/a1/dev-task-adherence")).toBe("allow");
+  });
+
+  it("explicitly denies the admin-only fleet adherence route", () => {
+    const rule = CODING_TOOLS_TOKEN_POLICY.find(
+      (r) => r.path === "/agents/all/cron-runs/dev-task-adherence",
+    );
+    expect(rule).toMatchObject({ method: "GET", decision: "deny" });
+    expect(rule?.note).toBeTruthy();
+    expect(
+      toolsTokenDecision(
+        "GET",
+        "/agents/all/cron-runs/dev-task-adherence",
+        CODING_TOOLS_TOKEN_POLICY,
+      ),
+    ).toBe("deny");
   });
 });
 
