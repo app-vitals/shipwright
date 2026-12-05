@@ -27,6 +27,38 @@ sentence summary; any extra detail follows it.</p>
 <h3 id="queue-activity">Queue &amp; Activity</h3>
 <p>The per-agent view of what the agent is working on now, what is waiting, and what its scheduled jobs
 recently did.</p>
+<h3 id="queue-upcoming">Upcoming</h3>
+<p>The ranked list of work the agent will pick up next, highest priority first.</p>
+<h3 id="queue-past">Past</h3>
+<p>The history of the agent’s scheduled job runs, newest first, with what each run did and how it ended.</p>
+<h3 id="queue-last-computed">Last computed</h3>
+<p>When the agent last reported its ranked work queue. If this is old, the list below may be out of date.</p>
+<h3 id="queue-col-type">Type</h3>
+<p>Whether a queued item is a task from the task store or a pull request.</p>
+<h3 id="queue-col-phase">Phase</h3>
+<p>The step of the delivery loop the item is waiting for: dev-task (build the task), plan (plan a session), review (review a pull request), patch (fix review findings or failing checks), or merge (merge an approved pull request).</p>
+<h3 id="queue-col-age">Age</h3>
+<p>How long the item has been waiting.</p>
+<h3 id="queue-col-eligible-agents">Eligible agents</h3>
+<p>The agents that are allowed to work this item, based on their repos and settings.</p>
+<h3 id="queue-col-queued-by">Queued by</h3>
+<p>The agents that currently have this item in their own queue. The same item is shown once even when several agents queued it.</p>
+<h3 id="queue-col-outcome">Outcome</h3>
+<p>How the run ended: completed, skipped (nothing to do), failed, or unknown (no result was recorded). Skipped runs are hidden by default; select skipped in the Outcome filter to see them.</p>
+<h3 id="queue-col-duration">Duration</h3>
+<p>How long the run took. A leading ~ means the run has no completion time, so the figure is approximate: it runs until the last heartbeat instead.</p>
+<h3 id="queue-col-last-heartbeat">Last Heartbeat</h3>
+<p>When the run last reported progress. A run that stopped reporting may be stalled or have crashed. A dash means it never reported one.</p>
+<h3 id="queue-col-tokens">Tokens</h3>
+<p>Input and output tokens the run used, summed across all models. A dash means no usage was recorded.</p>
+<h3 id="queue-col-model">Model</h3>
+<p>The AI models the run used, with the cost of each in US dollars.</p>
+<h3 id="queue-col-session">Session</h3>
+<p>The first eight characters of the run’s session id; hover for the full id. A dash means the run had no session.</p>
+<h3 id="queue-filter-cron">Cron</h3>
+<p>Limits the run history to one scheduled job. Leave it on Any to see runs from every job.</p>
+<h3 id="queue-filter-outcome">Outcome</h3>
+<p>Limits the run history to the selected outcomes. Hold Ctrl or Cmd to pick several. Skipped runs are hidden until you select skipped.</p>
 <h2 id="tasks">Tasks</h2>
 <h3 id="review-cycles">Review Cycles</h3>
 <p>How many times a task’s pull request has gone through a review pass. A high count usually means the
