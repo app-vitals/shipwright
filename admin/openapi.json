@@ -9657,6 +9657,18 @@
             "required": false,
             "name": "agentId",
             "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "example": "12345",
+              "description": "Which of the agent's GitHub Apps to report installed state for (App id or row id). Required with agentId when the agent has more than one App."
+            },
+            "required": false,
+            "description": "Which of the agent's GitHub Apps to report installed state for (App id or row id). Required with agentId when the agent has more than one App.",
+            "name": "appId",
+            "in": "query"
           }
         ],
         "responses": {

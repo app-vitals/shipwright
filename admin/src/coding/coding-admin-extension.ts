@@ -49,7 +49,6 @@ import type {
 import { PrincipalLookupService } from "@app-vitals/agent-admin/principal-lookup";
 import type { OpenWorkPort } from "@app-vitals/agent-admin/reconcile-open-work";
 import type { ServiceIntegration } from "@app-vitals/agent-admin/service-integration";
-import type { ToolsTokenPolicyRule } from "@app-vitals/agent-admin/tools-token-policy";
 import { codingAgentDetailCards } from "./admin-ui-agent-cards.ts";
 import {
   CODING_AGENT_DETAIL_ERROR_MESSAGES,
@@ -58,6 +57,7 @@ import {
 import { AgentPhaseMethodologyService } from "./agent-phase-methodology.ts";
 import { AgentWorkQueueService } from "./agent-work-queue.ts";
 import {
+  CODING_TOOLS_TOKEN_POLICY,
   codingAdminOpenApi,
   createCodingAdminApiApp,
 } from "./agents-api-coding.ts";
@@ -114,49 +114,8 @@ export function taskStoreServiceIntegration(
   };
 }
 
-/**
- * Tools-kind token policy for the coding routes. A tools token runs inside an
- * agent session, so it must not repoint the agent's phases to another subagent
- * type (PUT phase-methodology) or forge the admin queue view (POST work-queue,
- * which only the runtime coding extension posts). Read routes skills use stay
- * allowed, declared explicitly rather than left to the default.
- */
-export const CODING_TOOLS_TOKEN_POLICY: readonly ToolsTokenPolicyRule[] = [
-  {
-    method: "PUT",
-    path: "/agents/{id}/phase-methodology/{phase}",
-    decision: "deny",
-    note: "a tools token could repoint its own phases to another subagent type",
-  },
-  {
-    method: "POST",
-    path: "/agents/{id}/work-queue",
-    decision: "deny",
-    note: "only the runtime coding extension posts the work queue",
-  },
-  {
-    method: "GET",
-    path: "/agents/all/cron-runs/dev-task-adherence",
-    decision: "deny",
-    note: "fleet-wide report is admin-only; no skill or script calls it with a tools token",
-  },
-  {
-    method: "GET",
-    path: "/agents/{id}/phase-methodology",
-    decision: "allow",
-  },
-  {
-    method: "GET",
-    path: "/agents/{id}/work-queue",
-    decision: "allow",
-    note: "skills read it to investigate crons",
-  },
-  {
-    method: "GET",
-    path: "/agents/{id}/dev-task-adherence",
-    decision: "allow",
-  },
-];
+/** Defined beside the routes it governs; re-exported for existing importers. */
+export { CODING_TOOLS_TOKEN_POLICY };
 
 /**
  * The session alert sweeper (SESH-7.4). Gated on BOTH push being enabled and

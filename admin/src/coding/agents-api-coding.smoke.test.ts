@@ -678,6 +678,21 @@ describe("admin API — tools-kind token policy", () => {
     expect(get.status).toBe(200);
   });
 
+  it("app's own auth applies the coding policy without the outer guard", async () => {
+    // agent-admin >= 1.142.0 denies undeclared /agents/** routes for tools
+    // tokens in createAdminAuthMiddleware, so the app must pass its own rules.
+    const app = createCodingAdminApiApp(makeDepsWithTokenValidation(validate));
+    const get = await app.request(`/agents/${AGENT_ID}/phase-methodology`, {
+      headers: bearer(TOOLS_TOKEN),
+    });
+    expect(get.status).toBe(200);
+    const put = await app.request(
+      `/agents/${AGENT_ID}/phase-methodology/review`,
+      { method: "PUT", body: putBody, headers: bearer(TOOLS_TOKEN) },
+    );
+    expect(put.status).toBe(403);
+  });
+
   it("runtime token still posts the work queue and writes phase-methodology", async () => {
     const app = composedApp();
     const post = await app.request(`/agents/${AGENT_ID}/work-queue`, {
