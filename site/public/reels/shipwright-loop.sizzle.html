@@ -4,14 +4,23 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>The Shipwright loop</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="preconnect" href="https://api.fontshare.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" />
+<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600&display=swap" />
 <style>
 :root {
   --bg: #080E1E;
   --surface: #0F172A;
   --surface2: #1E293B;
   --border: #334155;
-  --accent: #4F8EF7;
-  --accent-soft: rgba(79,142,247,0.14);
+  --accent: #34C77B;
+  --accent-strong: #2BAE6E;
+  --accent-soft: #0F2D1E;
+  --on-accent: #080E1E;
+  --info: #4F8EF7;
+  --info-soft: rgba(79,142,247,0.14);
   --green: #34C77B;
   --green-soft: #0F2D1E;
   --red: #F87171;
@@ -23,6 +32,7 @@
   --text-muted: rgba(255,255,255,0.50);
   --mono: "JetBrains Mono", ui-monospace, monospace;
   --font-body: "General Sans", "DM Sans", system-ui, sans-serif;
+  --font-display: "Space Grotesk", system-ui, sans-serif;
 }
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
@@ -245,10 +255,21 @@ tr:last-child td { border-bottom: none; }
   .narration { display: block; font-size: 12px; color: var(--text-muted); border-left: 2px solid var(--border); padding-left: 10px; margin-top: 10px; }
 }
 
+/* Shipwright Harness brand rules (added by site/scripts/build-reel.ts) */
+.btn.primary { color: var(--on-accent); }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
+.callout.blue { background: var(--info-soft); border-color: var(--info); }
+.callout.blue .callout-title, .stat-card.info .value, .keyword { color: var(--info); }
+.slide h2, .start h1, .big, .stat-card .value, .phase-content h4, .tl-item h4, .deck-bar strong { font-family: var(--font-display); letter-spacing: -0.01em; }
+.start h1, .stat-card .value { font-weight: 700; }
+.detail-label, .callout-title, .stat-card .label, .ba-card .ba-title, .tl-label, .arch-box .arch-label, .start .meta, th { font-family: var(--mono); font-weight: 500; }
+.caption, .phase-content p, .tl-item p, .narration { color: var(--text); }
+
 /* Shipwright Harness lockup (added by site/scripts/build-reel.ts) */
-.sw-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-body); font-weight: 700; letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.sw-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-display); letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
 .sw-lockup img { border-radius: 6px; display: block; }
-.sw-lockup span { color: var(--green); }
+.sw-lockup b { font-weight: 700; }
+.sw-lockup span { color: var(--accent); font-weight: 500; }
 .deck-bar .sw-bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
 .deck-bar .sw-bar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 14px; border-left: 1px solid var(--border); }
 .deck-bar .sw-lockup { font-size: 14px; }
@@ -286,7 +307,7 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-box"><div class="arch-label">Dispatch</div><div class="arch-name">Run its phase</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="14.70">The Shipwright loop is the switch that makes an agent autonomous. It writes no code and reviews nothing. Its only job is to decide what happens next. Once a minute it finds the oldest piece of ready work, locks it, runs the right phase for it, and then looks again.</p>
+<p class="narration" data-part="main" data-seconds="14.69">The Shipwright loop is the switch that makes an agent autonomous. It writes no code and reviews nothing. Its only job is to decide what happens next. Once a minute it finds the oldest piece of ready work, locks it, runs the right phase for it, and then looks again.</p>
 <audio data-part="main" preload="none" src="shipwright-loop/01.m4a"></audio>
 </section>
 <section class="slide" id="why-one-loop" data-number="2" aria-label="Why one loop instead of five timers">
@@ -303,7 +324,7 @@ tr:last-child td { border-bottom: none; }
   </div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="19.24">There are five phases: plan, build, review, patch and merge. Each could have been its own scheduled job. The trouble is that five timers race. Two phases can reach for the same pull request, and the order of work becomes an accident. One loop removes that. There is a single place where the next item is chosen.</p>
+<p class="narration" data-part="main" data-seconds="19.25">There are five phases: plan, build, review, patch and merge. Each could have been its own scheduled job. The trouble is that five timers race. Two phases can reach for the same pull request, and the order of work becomes an accident. One loop removes that. There is a single place where the next item is chosen.</p>
 <audio data-part="main" preload="none" src="shipwright-loop/02.m4a"></audio>
 </section>
 <section class="slide" id="the-tick" data-number="3" aria-label="What happens on every tick">
@@ -402,7 +423,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <p class="narration" data-part="detail" data-seconds="23.17">Here is the checklist when a phase is switched on and nothing happens. First, check the loop itself. A phase never runs on its own, so with the loop off, every phase is idle. Second, check that something is truly ready. Third, remember the cooldown on a pull request that has not changed. And the plan phase is special. It needs its switch and a separate setting on the agent before it will run.</p>
 <audio data-part="detail" preload="none" src="shipwright-loop/08.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="16.62">Every real dispatch shows up as a run in the agent&#x27;s cron logs, tagged with its phase and the task or pull request it worked on. An idle minute leaves no trace, which is why a quiet log is normal. And one failed dispatch does not stop the loop. It is recorded, and the next item is tried.</p>
+<p class="narration" data-part="main" data-seconds="16.61">Every real dispatch shows up as a run in the agent&#x27;s cron logs, tagged with its phase and the task or pull request it worked on. An idle minute leaves no trace, which is why a quiet log is normal. And one failed dispatch does not stop the loop. It is recorded, and the next item is tried.</p>
 <audio data-part="main" preload="none" src="shipwright-loop/09.m4a"></audio>
 </section>
 <section class="slide" id="extend" data-number="8" aria-label="How to shape the loop">
