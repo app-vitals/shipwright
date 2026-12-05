@@ -216,12 +216,12 @@ describe("renderQueueActivityPage — Past section", () => {
     expect(html).toContain("<th>Cron</th>");
     expect(html).toContain("Started");
     expect(html).toContain("Duration");
-    expect(html).toContain("<th>Last Heartbeat</th>");
+    expect(html).toContain("<th>Last Heartbeat ");
     expect(html).toContain("Tokens");
     expect(html).toContain("Model");
     expect(html).toContain("<th>Phase</th>");
     expect(html).toContain("<th>Item</th>");
-    expect(html).toContain("<th>Session</th>");
+    expect(html).toContain("<th>Session ");
     expect(html).toContain("<th>Detail</th>");
     // Cost is shown inline within the Model column's badges, not as its own column.
     expect(html).not.toContain("<th>Cost</th>");
@@ -706,7 +706,7 @@ describe("renderQueueActivityPage — Past section", () => {
 
   test("renders the Session column header", () => {
     const html = render([makeRun()]);
-    expect(html).toContain("<th>Session</th>");
+    expect(html).toContain("<th>Session ");
   });
 
   test("renders a truncated sessionId (first 8 chars) with the full id in a title= tooltip", () => {
@@ -857,10 +857,10 @@ describe("renderQueueActivityPage — Upcoming section", () => {
       ],
     });
     expect(html).toContain("<th>#</th>");
-    expect(html).toContain("<th>Type</th>");
-    expect(html).toContain("<th>Phase</th>");
+    expect(html).toContain("<th>Type ");
+    expect(html).toContain("<th>Phase ");
     expect(html).toContain("<th>Item</th>");
-    expect(html).toContain("<th>Age</th>");
+    expect(html).toContain("<th>Age ");
     expect(html).toContain("First task");
     expect(html).toContain("Review PR");
   });
@@ -1255,8 +1255,8 @@ describe("renderMergedQueueActivityPage", () => {
       userName: "admin@example.com",
       now: new Date("2026-06-01T10:00:00Z"),
     });
-    expect(html).toContain("<th>Eligible agents</th>");
-    expect(html).toContain("<th>Queued by</th>");
+    expect(html).toContain("<th>Eligible agents ");
+    expect(html).toContain("<th>Queued by ");
     expect(html).toContain(
       '<a href="/admin/agents/agent-alpha" style="color:var(--vos-brand, #6366f1);text-decoration:none">Alpha Agent</a>',
     );
@@ -1459,5 +1459,103 @@ describe("admin wide pages (AWT-1.1)", () => {
       userName: "admin@example.com",
     });
     expectWide(html);
+  });
+});
+
+// ─── Help tooltips: each id exactly once per page ──────────────────────────
+
+describe("Queue & Activity help tooltips", () => {
+  const count = (html: string, id: string) =>
+    html.split(`id="help-${id}"`).length - 1;
+
+  const RUN_IDS = [
+    "queue-col-outcome",
+    "queue-col-duration",
+    "queue-col-last-heartbeat",
+    "queue-col-tokens",
+    "queue-col-model",
+    "queue-col-session",
+    "queue-filter-outcome",
+  ];
+  const SHARED_IDS = [
+    "queue-upcoming",
+    "queue-past",
+    "queue-col-type",
+    "queue-col-phase",
+    "queue-col-age",
+    ...RUN_IDS,
+  ];
+
+  const run = (overrides?: Partial<CronRunItem>): CronRunItem => ({
+    agentId: "agent-1",
+    startedAt: new Date("2026-06-01T08:00:00Z"),
+    completedAt: new Date("2026-06-01T08:00:02Z"),
+    outcome: "posted",
+    skipped: false,
+    skipReason: null,
+    error: null,
+    cron: { id: "cron-1", name: "shipwright-loop", schedule: "0 * * * *" },
+    ...overrides,
+  });
+  const item: WorkQueueItem = {
+    type: "task",
+    id: "TSK-1",
+    title: "T",
+    phase: "dev-task",
+    age: "2026-06-01T09:00:00Z",
+  };
+
+  test("single-agent page renders each tooltip id exactly once", () => {
+    const html = renderQueueActivityPage({
+      agent: { id: "agent-1", name: "A" },
+      snapshot: {
+        computedAt: new Date("2026-06-01T09:55:00Z"),
+        items: [item, item],
+      },
+      crons: [
+        { id: "cron-1", name: "shipwright-loop", schedule: "0 * * * *" },
+        { id: "cron-2", name: "other", schedule: "0 * * * *" },
+      ],
+      runs: [
+        run(),
+        run({ cron: { id: "cron-2", name: "other", schedule: "0 * * * *" } }),
+        run({ cron: { id: "cron-2", name: "other", schedule: "0 * * * *" } }),
+      ],
+      filters: {},
+      pagination: { total: 3, limit: 20, page: 1 },
+      userName: "admin@example.com",
+      now: new Date("2026-06-01T10:00:00Z"),
+    });
+    for (const id of [
+      ...SHARED_IDS,
+      "queue-last-computed",
+      "queue-filter-cron",
+    ]) {
+      expect(count(html, id)).toBe(1);
+    }
+    expect(count(html, "queue-col-eligible-agents")).toBe(0);
+    expect(count(html, "queue-col-queued-by")).toBe(0);
+  });
+
+  test("merged page renders each tooltip id exactly once", () => {
+    const html = renderMergedQueueActivityPage({
+      agents: [{ id: "agent-1", name: "A" }],
+      agentNames: { "agent-1": "A" },
+      workQueueRows: [
+        { ...item, queuedByAgentIds: ["agent-1"], eligibleAgentIds: [] },
+        { ...item, id: "TSK-2", queuedByAgentIds: [], eligibleAgentIds: [] },
+      ],
+      workQueuePagination: { total: 2, limit: 20, page: 1 },
+      runs: [run(), run()],
+      runsPagination: { total: 2, limit: 20, page: 1 },
+      userName: "admin@example.com",
+    });
+    for (const id of [
+      ...SHARED_IDS,
+      "queue-col-eligible-agents",
+      "queue-col-queued-by",
+    ]) {
+      expect(count(html, id)).toBe(1);
+    }
   });
 });

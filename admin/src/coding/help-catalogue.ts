@@ -25,6 +25,84 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
       "The per-agent view of what the agent is working on now, what is waiting, and what its scheduled jobs recently did.",
     anchor: "queue-activity",
   },
+  "queue-upcoming": {
+    summary:
+      "The ranked list of work the agent will pick up next, highest priority first.",
+    anchor: "queue-upcoming",
+  },
+  "queue-past": {
+    summary:
+      "The history of the agent's scheduled job runs, newest first, with what each run did and how it ended.",
+    anchor: "queue-past",
+  },
+  "queue-last-computed": {
+    summary:
+      "When the agent last reported its ranked work queue. If this is old, the list below may be out of date.",
+    anchor: "queue-last-computed",
+  },
+  "queue-col-type": {
+    summary:
+      "Whether a queued item is a task from the task store or a pull request.",
+    anchor: "queue-col-type",
+  },
+  "queue-col-phase": {
+    summary:
+      "The step of the delivery loop the item is waiting for: dev-task (build the task), plan (plan a session), review (review a pull request), patch (fix review findings or failing checks), or merge (merge an approved pull request).",
+    anchor: "queue-col-phase",
+  },
+  "queue-col-age": {
+    summary: "How long the item has been waiting.",
+    anchor: "queue-col-age",
+  },
+  "queue-col-eligible-agents": {
+    summary:
+      "The agents that are allowed to work this item, based on their repos and settings.",
+    anchor: "queue-col-eligible-agents",
+  },
+  "queue-col-queued-by": {
+    summary:
+      "The agents that currently have this item in their own queue. The same item is shown once even when several agents queued it.",
+    anchor: "queue-col-queued-by",
+  },
+  "queue-col-outcome": {
+    summary:
+      "How the run ended: completed, skipped (nothing to do), failed, or unknown (no result was recorded). Skipped runs are hidden by default; select skipped in the Outcome filter to see them.",
+    anchor: "queue-col-outcome",
+  },
+  "queue-col-duration": {
+    summary:
+      "How long the run took. A leading ~ means the run has no completion time, so the figure is approximate: it runs until the last heartbeat instead.",
+    anchor: "queue-col-duration",
+  },
+  "queue-col-last-heartbeat": {
+    summary:
+      "When the run last reported progress. A run that stopped reporting may be stalled or have crashed. A dash means it never reported one.",
+    anchor: "queue-col-last-heartbeat",
+  },
+  "queue-col-tokens": {
+    summary:
+      "Input and output tokens the run used, summed across all models. A dash means no usage was recorded.",
+    anchor: "queue-col-tokens",
+  },
+  "queue-col-model": {
+    summary: "The AI models the run used, with the cost of each in US dollars.",
+    anchor: "queue-col-model",
+  },
+  "queue-col-session": {
+    summary:
+      "The first eight characters of the run's session id; hover for the full id. A dash means the run had no session.",
+    anchor: "queue-col-session",
+  },
+  "queue-filter-cron": {
+    summary:
+      "Limits the run history to one scheduled job. Leave it on Any to see runs from every job.",
+    anchor: "queue-filter-cron",
+  },
+  "queue-filter-outcome": {
+    summary:
+      "Limits the run history to the selected outcomes. Hold Ctrl or Cmd to pick several. Skipped runs are hidden until you select skipped.",
+    anchor: "queue-filter-outcome",
+  },
   "review-cycles": {
     summary:
       "How many times a task's pull request has gone through a review pass. A high count usually means the reviewer keeps finding new issues after each update.",
