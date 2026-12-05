@@ -126,6 +126,50 @@ conflicts, or failing checks. It resets nothing; it only counts up.</p>
 <h3 id="sessions-pager">Sessions pager</h3>
 <p>The sessions list loads one page at a time. Use the pager to move between pages; totals and filters
 apply to the whole list, not just the page on screen.</p>
+<h3 id="sessions-section-waiting">Waiting on you</h3>
+<p>Sessions with at least one task that needs a person, such as a human-in-the-loop step or a blocked task or pull request. Work on these cannot move until someone acts.</p>
+<h3 id="sessions-section-active">Active</h3>
+<p>Sessions whose tasks are still moving, with work in progress or ready to be picked up and nothing waiting on a person.</p>
+<h3 id="sessions-section-closed">Closed</h3>
+<p>Sessions where every task has finished. They stay listed for reference.</p>
+<h3 id="sessions-open-total">Open/Total</h3>
+<p>How many of the session’s tasks are still open, out of all its tasks.</p>
+<h3 id="sessions-waiting-since">Waiting since</h3>
+<p>When the session first started waiting on a person. It is blank for sessions that are not waiting.</p>
+<h3 id="sessions-owner-view">Mine and All</h3>
+<p>Mine lists only sessions you own. All lists every session you have access to.</p>
+<h3 id="sessions-archived">Archived</h3>
+<p>Sessions you have archived are hidden from the main list. Use this view to find them again.</p>
+<h3 id="session-state">Session state</h3>
+<p>Where the session stands: Waiting needs a person, Active has work moving, Closed has every task finished, and Empty has no tasks yet.</p>
+<h3 id="session-follow">Follow</h3>
+<p>Follow a session to get notified when it starts waiting on you. Following does not change the session for anyone else.</p>
+<h3 id="session-needs-you">Needs you</h3>
+<p>The tasks in this session that are waiting on a person before the agents can continue.</p>
+<h3 id="session-needs-you-kind">Kind</h3>
+<p>Why the task is waiting: HITL needs a human to do a step, Blocked is held by a blocker, and PR blocked means its pull request is stuck.</p>
+<h3 id="session-needs-you-command">Command</h3>
+<p>The command to run in your agent session to deal with the task. Use Copy to paste it.</p>
+<h3 id="session-est-hours">Est. Hours</h3>
+<p>The planner’s estimate of effort, added up across every task in the session.</p>
+<h3 id="session-layers">Layers</h3>
+<p>How many distinct parts of the system, such as Frontend or Backend, the session’s tasks touch.</p>
+<h3 id="session-dependency-graph">Dependency graph</h3>
+<p>Shows which tasks must finish before others can start, so you can see what is blocking what.</p>
+<h3 id="session-archive">Archive</h3>
+<p>Hides the session from the main sessions list. Nothing is deleted, and you can unarchive it later.</p>
+<h3 id="session-assign-to-me">Assign to me</h3>
+<p>Makes you the owner of this session, so it appears under Mine in the sessions list.</p>
+<h3 id="session-documents-kind">Document kind</h3>
+<p>The type of planning document attached to the session, such as a product spec or a plan.</p>
+<h3 id="session-documents-pr-status">Document PR status</h3>
+<p>Whether the pull request that adds or changes the document is open, merged, or closed. Blank means no pull request is tracked.</p>
+<h3 id="notification-push">Push notifications</h3>
+<p>Browser notifications on this device, sent when a session you follow needs you. You must turn them on for each device or browser.</p>
+<h3 id="notification-auto-follow">Automatic follow</h3>
+<p>Follows every new session in the agents and repos you can access, so you do not have to follow them one by one.</p>
+<h3 id="notification-reminder-hour">Reminder hour</h3>
+<p>The hour of the day, in your time zone, after which a session that is still waiting on you sends a daily reminder.</p>
 <h2 id="prs">PRs</h2>
 <h3 id="pr-review-state">Review state</h3>
 <p>Where a pull request stands in review: waiting for a review, reviewed with findings, or approved.</p>
