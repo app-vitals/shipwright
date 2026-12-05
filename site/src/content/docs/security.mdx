@@ -178,9 +178,9 @@ Secrets can still leak into an agent's session transcripts if the model reads th
 
 ## GitHub App integration
 
-Shipwright authenticates to GitHub either as a GitHub App (recommended — `GH_APP_ID`,
-`GH_APP_INSTALLATION_ID`, `GH_APP_PRIVATE_KEY`) or, as a fallback, a personal access token
-(`GH_TOKEN`). The default GitHub App permission manifest requests exactly:
+Shipwright authenticates to GitHub either as a GitHub App (recommended — configured per agent
+in the admin UI and stored encrypted, not in environment variables; an agent can hold several)
+or, as a fallback, a personal access token (`GH_TOKEN`). The default GitHub App permission manifest requests exactly:
 
 | Permission | Access |
 |---|---|
