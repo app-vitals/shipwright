@@ -58,7 +58,7 @@
           "  <div class=\"phase-item\"><div class=\"phase-num\">5</div><div class=\"phase-content\"><h4>Pending and unclaimed?</h4><p>Queued.</p></div></div>",
           "</div>"
         ],
-        "narration": "Here is the order the board uses to place a task. The first rule that matches wins. Closed work is removed. Initiatives and ideas go to their own columns. After that, anything holding the task back sends it to the blocked column, even if an agent is working on it. Only then does the board ask whether the task is under way, or pending with no claim. A pending task that an agent has claimed but not started sits in none of the columns until it starts."
+        "narration": "Here is the order the board uses to place a task. The first rule that matches wins. Closed work is removed. Initiatives and ideas go to their own columns. After that, anything holding the task back sends it to the blocked column, even if an agent is working on it. Only then does the board ask whether the task is under way, or pending with no claim."
       }
     },
     {
@@ -157,7 +157,7 @@
         "  </tbody>",
         "</table>"
       ],
-      "narration": "The page is shaped by its filters, and each one narrows the same list. Start with the owner switch and the repository filters, because they cut the most. The last row is different. One setting names a single repository, and the console then serves a read-only table of its tasks to anyone, with no sign-in.",
+      "narration": "The page is shaped by its filters, and each one narrows the same list. Start with the owner switch and the repository filters, because they cut the most. The last row is different. One setting names a single repository, and the console then serves a read-only table of its most recently created tasks, fifty at most and never ideas, to anyone, with no sign-in.",
       "detail": {
         "title": "A filtered view is a link",
         "html": [

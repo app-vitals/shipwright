@@ -91,8 +91,8 @@ Limits the run history to the selected outcomes; hold Ctrl or Cmd to pick severa
 <h3 id="tasks-overview">Tasks</h3>
 
 The work your agents draw from, shown as a board of what is being planned, queued, in progress and
-blocked. The board holds open tasks only; switch to Table view to filter by state or status and to
-find closed ones.
+blocked. The board holds open tasks only; switch to Table view to filter by state and to find
+closed ones.
 
 <Reel name="tasks-overview" title="Reading the Tasks page: the board, the table and a task's detail" length="3 to 4 min" />
 
@@ -128,7 +128,8 @@ card with [Review Cycles](#review-cycles) and [Patch Cycles](#patch-cycles), and
 [verification checks](#verification-checks).
 
 The public board is the table on its own: no toolbar, tabs, filter form, pager or actions, and
-limited to the one configured repository.
+limited to the one configured repository. It lists that repository's most recently created tasks
+only, 50 at most, and never ideas.
 
 **What you can do here:**
 
@@ -150,14 +151,15 @@ agents and those agents' repositories, and nothing more; the public board offers
   in [Planning](#tasks-board-planning) and an idea in [Ideas](#tasks-board-ideas); any other task
   is in [Blocked-HITL](#tasks-board-blocked-hitl) if anything holds it, then
   [In Progress](#tasks-board-in-progress) if its status is `in_progress`, `pr_open` or `approved`,
-  then [Queued](#tasks-board-queued) if it is `pending` with no claim. A `pending` task an agent has
-  claimed but not yet started is in no column until it starts.
+  then [Queued](#tasks-board-queued) if it is `pending` with no claim.
 - The number on a column header is the column's full size, not the number of cards loaded. A
   column loads 50 cards at a time; **Load more** adds the next 50, up to 500 cards in a column.
 - The age on a card is the time since the task was created, not the time it has spent in its
   column.
-- The status badge is blue for `in_progress`, `pr_open` and `approved`, green for `merged`,
-  `done`, `deployed` and `released`, red for `blocked` and `cancelled`, and grey for `pending`.
+- On a board card, in the side panel and in a table row, the status badge is blue for
+  `in_progress`, `pr_open` and `approved`, green for `merged`, `done`, `deployed` and `released`,
+  red for `blocked` and `cancelled`, and grey for `pending`. On the task detail page it is blue
+  for `in_progress`, green for `done` and grey for every other status.
   [Status](#tasks-filter-status) explains the stages.
 - **Waiting: HITL** means the task waits on a person. **Blocked:** names the task it depends on,
   or gives the reason it was blocked. **PR Blocked** on a card means its pull request is held.
@@ -189,7 +191,7 @@ reached, the page shows "Task store unavailable" above an empty board or table.
 | One agent's tasks | The Agent filter, by name. It filters at most 500 fetched tasks, and the page says so |
 | Your own tasks, or everyone's | **Mine** and **All**, or `?owner=` |
 | One account's tasks (full admins) | The account selector, or `?account=` |
-| A read-only board anyone can open | Set `SHIPWRIGHT_ADMIN_PUBLIC_REPO` to one `org/repo`; it is served at `/public/tasks` and accepts `?source=` |
+| A read-only board anyone can open | Set `SHIPWRIGHT_ADMIN_PUBLIC_REPO` to one `org/repo`; it is served at `/public/tasks` and accepts `?source=`. It lists the most recently created tasks only, 50 at most, and never ideas |
 
 Every filter lives in the page address, so a filtered view can be bookmarked or shared.
 
