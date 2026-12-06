@@ -86,9 +86,9 @@
         "    <tr><td>An environment variable</td><td>Nothing in source or config refers to it</td></tr>",
         "  </tbody>",
         "</table>",
-        "<div class=\"callout blue\"><div class=\"callout-title\">One doc has a second rule</div><code>docs/testing.md</code> is also stale when the test system design it digests is newer. It is then regenerated in full.</div>"
+        "<div class=\"callout blue\"><div class=\"callout-title\">One doc has a second rule</div><code>docs/testing.md</code> is also stale when the test system design it digests is newer. When that is its only sign of staleness, it is regenerated in full.</div>"
       ],
-      "narration": "Staleness here means something checkable. The run pulls every concrete reference out of a candidate doc and verifies each one against the code. Explanations, diagrams and external links are not graded. One doc has a second rule. The testing doc is a digest of the test system design, so it is also stale when that design is newer, and it is then written again in full.",
+      "narration": "Staleness here means something checkable. The run pulls every concrete reference out of a candidate doc and verifies each one against the code. Explanations, diagrams and external links are not graded. One doc has a second rule. The testing doc is a digest of the test system design, so it is also stale when that design is newer. When that is its only sign of staleness, it is written again in full.",
       "detail": {
         "title": "How a stale section is repaired",
         "html": [

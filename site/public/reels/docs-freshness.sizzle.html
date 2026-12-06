@@ -375,7 +375,7 @@ tr:last-child td { border-bottom: none; }
     <tr><td>An environment variable</td><td>Nothing in source or config refers to it</td></tr>
   </tbody>
 </table>
-<div class="callout blue"><div class="callout-title">One doc has a second rule</div><code>docs/testing.md</code> is also stale when the test system design it digests is newer. It is then regenerated in full.</div>
+<div class="callout blue"><div class="callout-title">One doc has a second rule</div><code>docs/testing.md</code> is also stale when the test system design it digests is newer. When that is its only sign of staleness, it is regenerated in full.</div>
 </div>
 <div class="slide-detail" hidden>
 <div class="detail-label">How a stale section is repaired</div>
@@ -391,7 +391,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <p class="narration" data-part="detail" data-seconds="24.98">Here is how a broken reference is repaired. It is traced to the heading above it, and only that section is edited. Depending on what happened in the code, the section is updated, a table row is removed, the section is rewritten for the replacement, or it is deleted. Heading order, hand written explanation, diagrams and examples stay as they are. A measured number, such as a coverage figure, is replaced by a pointer to where the number lives.</p>
 <audio data-part="detail" preload="none" src="docs-freshness/06.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="21.58">Staleness here means something checkable. The run pulls every concrete reference out of a candidate doc and verifies each one against the code. Explanations, diagrams and external links are not graded. One doc has a second rule. The testing doc is a digest of the test system design, so it is also stale when that design is newer, and it is then written again in full.</p>
+<p class="narration" data-part="main" data-seconds="23.44">Staleness here means something checkable. The run pulls every concrete reference out of a candidate doc and verifies each one against the code. Explanations, diagrams and external links are not graded. One doc has a second rule. The testing doc is a digest of the test system design, so it is also stale when that design is newer. When that is its only sign of staleness, it is written again in full.</p>
 <audio data-part="main" preload="none" src="docs-freshness/07.m4a"></audio>
 </section>
 <section class="slide" id="tasks-not-edits" data-number="6" aria-label="What it queues instead of editing">
@@ -454,7 +454,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="20.65">The cron&#x27;s card gives you two controls beyond the switch. Scope decides which repositories are checked. The templates decide what the queued task says. The schedule itself is changed through the task store. And the command behind the cron is yours to run directly, either unattended for one repository, or with a person present, where it also offers to write the docs that are missing.</p>
+<p class="narration" data-part="main" data-seconds="20.64">The cron&#x27;s card gives you two controls beyond the switch. Scope decides which repositories are checked. The templates decide what the queued task says. The schedule itself is changed through the task store. And the command behind the cron is yours to run directly, either unattended for one repository, or with a person present, where it also offers to write the docs that are missing.</p>
 <audio data-part="main" preload="none" src="docs-freshness/11.m4a"></audio>
 </section>
 <section class="slide" id="start-here" data-number="9" aria-label="When to switch it on">
