@@ -19,7 +19,7 @@ export interface SystemCronDoc {
 export const SYSTEM_CRON_DOCS: Readonly<Record<string, SystemCronDoc>> = {
   "docs-freshness": {
     summary:
-      "Checks that a repo's docs still match its code, opens a pull request refreshing only the stale sections, and queues tasks for docs that are missing. While it is off, which is the default, no check is queued for any repo.",
+      "Checks that a repo's docs still match its code, opens a pull request refreshing what has gone stale, and queues tasks for docs that are missing. While it is off, which is the default, no check is queued for any repo.",
     docsAnchor: "docs-freshness",
   },
   "test-readiness": {

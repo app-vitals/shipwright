@@ -305,7 +305,7 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-box"><div class="arch-label">Output</div><div class="arch-name">A docs pull request, plus tasks</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="17.96">Code moves every day, and the docs that describe it need to move with it. Docs freshness does that for you. For each repository, it looks at what changed in the source since its last run, finds the docs that mention those changes, and refreshes only the parts that no longer hold. The result arrives as a pull request.</p>
+<p class="narration" data-part="main" data-seconds="17.57">Code moves every day, and the docs that describe it need to move with it. Docs freshness does that for you. For each repository, it looks at what changed in the source since its last run, finds the docs that mention those changes, and refreshes the parts that no longer hold. The result arrives as a pull request.</p>
 <audio data-part="main" preload="none" src="docs-freshness/01.m4a"></audio>
 </section>
 <section class="slide" id="where-it-sits" data-number="2" aria-label="A platform cron that queues work for an agent">
@@ -316,7 +316,7 @@ tr:last-child td { border-bottom: none; }
   <div class="stat-card info"><div class="value">1 task</div><div class="label">Per repo, per run</div></div>
   <div class="stat-card good"><div class="value">Off</div><div class="label">Until you enable it</div></div>
 </div>
-<div class="callout blue"><div class="callout-title">Needs an agent</div>The cron queues an ordinary task. An agent that works on that repo, with its loop running, carries it out.</div>
+<div class="callout blue"><div class="callout-title">Needs two more things</div>The platform's GitHub lookup App supplies the repo list, so it must be configured and synced. An agent that works on that repo, with its loop running, carries the task out.</div>
 </div>
 <div class="slide-detail" hidden>
 <div class="detail-label">What the switch does</div>
@@ -326,13 +326,13 @@ tr:last-child td { border-bottom: none; }
     <tr><td>Enable it</td><td>The first run is the first slot after enabling. No backlog.</td></tr>
     <tr><td>Disable it</td><td>No task is queued for any repo.</td></tr>
     <tr><td>Enable it again</td><td>Slots that passed while it was off are not replayed.</td></tr>
-    <tr><td>Nothing, and the scheduler was down</td><td>Missed slots are caught up, oldest first.</td></tr>
+    <tr><td>Nothing, and the scheduler was down or had no repo list</td><td>Missed slots are caught up, oldest first.</td></tr>
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="22.02">Here is what the switch does exactly. The scheduler wakes every minute and reads only the crons that are enabled. Turn this one on and the first run is the next scheduled time, never a backlog. Turn it off and nothing more is queued for any repository. Turn it on again and the times it missed while off are not replayed. Times missed because the scheduler itself was down are caught up, oldest first.</p>
+<p class="narration" data-part="detail" data-seconds="23.55">Here is what the switch does exactly. The scheduler reads only the crons that are enabled. Turn this one on and the first run is the next scheduled time, never a backlog. Turn it off and nothing more is queued for any repository. Turn it on again and the times it missed while off are not replayed. Times missed because the scheduler was down, or because the lookup app gave it no repository list, are caught up, oldest first.</p>
 <audio data-part="detail" preload="none" src="docs-freshness/02.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="17.35">This is a system cron, so it belongs to the platform and not to any one agent. When its time comes, a scheduler queues one ordinary task for each repository in scope. An agent that works on that repository picks the task up like any other. So two things must be on: this cron, and that agent&#x27;s loop.</p>
+<p class="narration" data-part="main" data-seconds="20.82">This is a system cron, so it belongs to the platform and not to any one agent. When its time comes, a scheduler asks the platform&#x27;s GitHub lookup app which repositories are in scope, and queues one ordinary task for each. An agent working on that repository picks it up. So three things must be working: this cron, the lookup app, and that agent&#x27;s loop.</p>
 <audio data-part="main" preload="none" src="docs-freshness/03.m4a"></audio>
 </section>
 <section class="slide" id="what-it-picks-up" data-number="3" aria-label="When a doc gets rewritten">
@@ -344,7 +344,7 @@ tr:last-child td { border-bottom: none; }
   <div class="phase-item"><div class="phase-num">3</div><div class="phase-content"><h4>A reference no longer resolves</h4><p>A path, endpoint, symbol, script or environment variable is gone.</p></div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="16.12">A doc is only rewritten when three things line up. Source files changed since the last run that finished cleanly. A doc in the docs folder names one of those files or symbols. And something that doc points at is no longer there. The very first run has no starting point, so it checks every doc once.</p>
+<p class="narration" data-part="main" data-seconds="11.27">A doc is rewritten when three things line up. Source files changed since the last run that finished cleanly. A doc in the docs folder names one of those files or symbols. And something that doc points at is no longer there.</p>
 <audio data-part="main" preload="none" src="docs-freshness/04.m4a"></audio>
 </section>
 <section class="slide" id="the-range" data-number="4" aria-label="It remembers where it stopped">
@@ -375,6 +375,7 @@ tr:last-child td { border-bottom: none; }
     <tr><td>An environment variable</td><td>Nothing in source or config refers to it</td></tr>
   </tbody>
 </table>
+<div class="callout blue"><div class="callout-title">One doc has a second rule</div><code>docs/testing.md</code> is also stale when the test system design it digests is newer. It is then regenerated in full.</div>
 </div>
 <div class="slide-detail" hidden>
 <div class="detail-label">How a stale section is repaired</div>
@@ -388,9 +389,9 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="25.64">Here is how a stale doc is repaired. Each broken reference is traced to the heading above it, and only that section is edited. Depending on what happened in the code, the section is updated, a table row is removed, the section is rewritten for the replacement, or it is deleted. Heading order, hand written explanation, diagrams and examples stay as they are. A measured number, such as a coverage figure, is replaced by a pointer to where the number lives.</p>
+<p class="narration" data-part="detail" data-seconds="24.98">Here is how a broken reference is repaired. It is traced to the heading above it, and only that section is edited. Depending on what happened in the code, the section is updated, a table row is removed, the section is rewritten for the replacement, or it is deleted. Heading order, hand written explanation, diagrams and examples stay as they are. A measured number, such as a coverage figure, is replaced by a pointer to where the number lives.</p>
 <audio data-part="detail" preload="none" src="docs-freshness/06.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="20.17">Staleness here means something checkable. The run pulls every concrete reference out of a candidate doc and verifies each one against the code. Explanations, design reasoning, diagrams and external links are left alone, because they are not claims that can be tested this way. A doc where every reference still resolves is marked current and is not touched.</p>
+<p class="narration" data-part="main" data-seconds="21.58">Staleness here means something checkable. The run pulls every concrete reference out of a candidate doc and verifies each one against the code. Explanations, diagrams and external links are not graded. One doc has a second rule. The testing doc is a digest of the test system design, so it is also stale when that design is newer, and it is then written again in full.</p>
 <audio data-part="main" preload="none" src="docs-freshness/07.m4a"></audio>
 </section>
 <section class="slide" id="tasks-not-edits" data-number="6" aria-label="What it queues instead of editing">
@@ -420,7 +421,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <p class="narration" data-part="detail" data-seconds="23.58">Here are the four checks run on each doc the cron just rewrote. Does a table copy something that has its own source of truth, such as an interface specification. Does a number disagree with the sentence that paraphrases it. Is a convention stated with no named mechanism behind it. And is there a measured figure that the next commit will make out of date. Each hit becomes a blocked task holding a specific question, and a person releases it.</p>
 <audio data-part="detail" preload="none" src="docs-freshness/08.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="17.38">The cron edits docs that already exist, and only where a reference broke. Everything beyond that becomes a task. A missing doc is queued for an agent to write. A doubtful passage, or a doc that has grown too long to split without judgment, is queued as a question for a person. The cron never writes a new doc itself.</p>
+<p class="narration" data-part="main" data-seconds="17.64">The cron edits docs that already exist, and only where they have gone stale. Everything beyond that becomes a task. A missing doc is queued for an agent to write. A doubtful passage, or a doc that has grown too long to split without judgment, is queued as a question for a person. The cron never writes a new doc itself.</p>
 <audio data-part="main" preload="none" src="docs-freshness/09.m4a"></audio>
 </section>
 <section class="slide" id="outcomes" data-number="7" aria-label="What you see after a run">
@@ -430,13 +431,13 @@ tr:last-child td { border-bottom: none; }
   <thead><tr><th>Outcome</th><th>What you see</th></tr></thead>
   <tbody>
     <tr><td><span class="badge done">Ran</span></td><td>A pull request labelled <code>cron:docs-freshness</code>, new tasks, or both.</td></tr>
-    <tr><td><span class="badge skip">No-op</span></td><td>No source change since the last run, or every candidate doc is current. Nothing is opened.</td></tr>
+    <tr><td><span class="badge skip">No-op</span></td><td>No source change since the last run, or no candidate doc was stale and nothing was filed.</td></tr>
     <tr><td><span class="badge fix">Failed</span></td><td>The run is recorded as failed, and the next run covers the same range again.</td></tr>
   </tbody>
 </table>
 <div class="callout blue"><div class="callout-title">Material changes only</div>A pull request is opened only when a doc really changed. A timestamp-only change or a pure reorder is discarded.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="19.15">Every run leaves exactly one record, whatever happened, and you can read it under recent runs on the cron&#x27;s card. A run that did work shows a pull request, new tasks, or both. A quiet run shows as a no-op. One case leaves no record at all. A repository with no docs folder is skipped, and the cron will not create one.</p>
+<p class="narration" data-part="main" data-seconds="20.82">Every run leaves exactly one record, whatever happened. The cron&#x27;s card shows the newest one for each repository, under run history by repository. The recent runs list beside it shows only when the cron fired and how many tasks it queued. One case leaves no record at all. A repository with no docs folder is skipped, and the cron will not create one.</p>
 <audio data-part="main" preload="none" src="docs-freshness/10.m4a"></audio>
 </section>
 <section class="slide" id="extend" data-number="8" aria-label="How to shape it">
@@ -453,7 +454,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="20.64">The cron&#x27;s card gives you two controls beyond the switch. Scope decides which repositories are checked. The templates decide what the queued task says. The schedule itself is changed through the task store. And the command behind the cron is yours to run directly, either unattended for one repository, or with a person present, where it also offers to write the docs that are missing.</p>
+<p class="narration" data-part="main" data-seconds="20.65">The cron&#x27;s card gives you two controls beyond the switch. Scope decides which repositories are checked. The templates decide what the queued task says. The schedule itself is changed through the task store. And the command behind the cron is yours to run directly, either unattended for one repository, or with a person present, where it also offers to write the docs that are missing.</p>
 <audio data-part="main" preload="none" src="docs-freshness/11.m4a"></audio>
 </section>
 <section class="slide" id="start-here" data-number="9" aria-label="When to switch it on">
@@ -462,9 +463,9 @@ tr:last-child td { border-bottom: none; }
 <div class="timeline">
   <div class="tl-item"><div class="tl-label">First</div><h4>Check the repo has a docs folder</h4><p>That folder is what the cron maintains. It skips a repo without one.</p></div>
   <div class="tl-item"><div class="tl-label">Then</div><h4>Enable docs-freshness and set its scope</h4><p>It ships off. One button on the System Crons page.</p></div>
-  <div class="tl-item success"><div class="tl-label">Each day</div><h4>Review a docs pull request, when there is one</h4><p>Only the sections the code has left behind.</p></div>
+  <div class="tl-item success"><div class="tl-label">Each day</div><h4>Review a docs pull request, when there is one</h4><p>The parts the code has left behind.</p></div>
 </div>
-<div class="callout green"><div class="callout-title">Takeaway</div>Docs freshness rewrites only what the code has made untrue, and queues everything else as a task.</div>
+<div class="callout green"><div class="callout-title">Takeaway</div>Docs freshness refreshes what has gone stale, and queues everything else as a task.</div>
 </div>
 <p class="narration" data-part="main" data-seconds="18.82">To start, check that the repository has a docs folder, since that is what the cron maintains. Then enable the cron and choose its scope. The first run checks every doc. After that, each run looks only at what changed since the one before, so a pull request appears only when the code has moved away from what the docs say.</p>
 <audio data-part="main" preload="none" src="docs-freshness/12.m4a"></audio>
