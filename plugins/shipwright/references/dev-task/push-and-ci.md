@@ -23,7 +23,9 @@ print a cleanup summary, PATCH `{"status":"blocked","blockedReason":"pr_creation
    action (`patch` handles it); merge main only to resolve a real conflict.
 2. Poll with the Actions API (agent PATs lack Checks API, so `gh pr checks` fails):
    `gh api "repos/$REPO/actions/runs?head_sha=$HEAD_SHA&per_page=20"`. Chained in-Bash sleep loop, 30 s × 20 polls — never a
-   scheduled wakeup (same heartbeat/reaper reason as `pre-ship-checks.md`, AGH-1.1). Judge the highest `run_number` per
+   scheduled wakeup (same heartbeat/reaper reason as `pre-ship-checks.md`, AGH-1.1). Exact shape:
+   `for i in $(seq 1 20); do RUNS=$(gh api ...); <done-check> && break; sleep 30; done`. Never start a Bash command with
+   `sleep N;` — the harness blocks a leading sleep (41 sessions hit this); put `sleep` inside the loop body after the check. Judge the highest `run_number` per
    `workflow_id`. No runs after 60 s → `⏭ No CI checks configured`. Poll timeout counts as failure.
 3. On failure collect per-job results and `gh run view {id} --log --failed | tail -200` (fall back without `--failed`);
    record `ci_checks` and a ≤100-char `ci_failures` line.
