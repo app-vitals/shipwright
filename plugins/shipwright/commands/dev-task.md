@@ -6,11 +6,13 @@ argument-hint: "<task-id>"
 # Dev Task
 
 Given a task id, fetch it from the task store, build it, verify it, ship a PR. Mechanics live in
-`plugins/shipwright/references/dev-task/`. Each step below ends with a **Proof** line:
+`${CLAUDE_PLUGIN_ROOT}/references/dev-task/`. Each step below ends with a **Proof** line:
 the observable signal that the step ran. Steps are never skipped for small or docs-only
 changes — no size exemption. Run autonomously; pause only for an unresolvable build/test failure.
 
-The mandatory-step list is `plugins/shipwright/references/required-steps/dev-task.json`.
+The mandatory-step list is `${CLAUDE_PLUGIN_ROOT}/references/required-steps/dev-task.json`.
+
+`../references/...` links below are relative to the plugin root (`${CLAUDE_PLUGIN_ROOT}`), not the session cwd.
 
 ## Arguments
 
@@ -52,7 +54,7 @@ Heartbeat again afterwards.
 
 ## Step 6: Simplify
 
-Load principles (`.claude/shipwright/principles.md`, else `plugins/shipwright/references/principles.md`),
+Load principles (`.claude/shipwright/principles.md`, else `${CLAUDE_PLUGIN_ROOT}/references/principles.md`),
 review `git diff main...HEAD`, fix DRY/dead code/naming/complexity/consistency, tally the counts
 (`simplify_*`), re-run typecheck.
 
