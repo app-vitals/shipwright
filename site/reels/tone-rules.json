@@ -1,0 +1,10 @@
+{
+  "$comment": "Phrases a reel's narration, slides or title must not use, matched case-insensitively. Add a phrase here when a reviewer rejects it, so the same wording cannot come back. Checked by scripts/reels.unit.test.ts.",
+  "bannedPhrases": [
+    "rarely sails through",
+    "sails through",
+    "as you can see",
+    "simply put",
+    "needless to say"
+  ]
+}

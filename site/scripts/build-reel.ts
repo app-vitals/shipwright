@@ -177,6 +177,39 @@ export function applyLogo(html: string): string {
     .replace("</style>", `${LOGO_CSS}</style>`);
 }
 
+/** Longest a reel may run with every detail layer opened, in seconds. */
+export const MAX_REEL_SECONDS = 300;
+
+/**
+ * Length of an .m4a clip in seconds, read from its `mvhd` header (timescale and
+ * duration). Returns 0 when the header is missing, so a caller that sums clips
+ * should treat 0 as "could not measure".
+ */
+export function m4aSeconds(bytes: Uint8Array): number {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let i = 4; i + 32 < bytes.length; i++) {
+    // "mvhd"
+    if (
+      bytes[i] !== 0x6d ||
+      bytes[i + 1] !== 0x76 ||
+      bytes[i + 2] !== 0x68 ||
+      bytes[i + 3] !== 0x64
+    )
+      continue;
+    const version = bytes[i + 4];
+    if (version === 1) {
+      if (i + 40 > bytes.length) return 0;
+      const timescale = view.getUint32(i + 24);
+      const duration = Number(view.getBigUint64(i + 28));
+      return timescale > 0 ? duration / timescale : 0;
+    }
+    const timescale = view.getUint32(i + 16);
+    const duration = view.getUint32(i + 20);
+    return timescale > 0 ? duration / timescale : 0;
+  }
+  return 0;
+}
+
 const AUDIO_SRC_RE =
   /(<audio\b[^>]*?)\spreload="[^"]*"([^>]*?\ssrc=")data:audio\/mp4;base64,([A-Za-z0-9+/=]+)(")/g;
 
@@ -247,6 +280,13 @@ if (import.meta.main) {
   );
   const { html, files } = extractAudio(branded, name);
   rmSync(built);
+  const seconds = files.reduce((sum, file) => sum + m4aSeconds(file.bytes), 0);
+  if (seconds > MAX_REEL_SECONDS) {
+    console.error(
+      `build-reel: ${name} runs ${Math.round(seconds)}s with every detail layer; the limit is ${MAX_REEL_SECONDS}s. Cut narration and rebuild.`,
+    );
+    process.exit(1);
+  }
   rmSync(join(outDir, name), { recursive: true, force: true });
   mkdirSync(join(outDir, name), { recursive: true });
   for (const file of files)
@@ -255,5 +295,7 @@ if (import.meta.main) {
   console.log(
     `build-reel: ${files.length} audio clip(s) in ${join(outDir, name)}`,
   );
-  console.log(`build-reel: wrote ${out}`);
+  console.log(
+    `build-reel: wrote ${out} (${Math.round(seconds)}s of narration, limit ${MAX_REEL_SECONDS}s)`,
+  );
 }

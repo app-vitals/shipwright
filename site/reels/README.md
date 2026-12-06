@@ -40,6 +40,17 @@ Built reels are generated output: `site/public/reels/` is excluded from Biome
 (see `biome.json`), the same as `site/dist`. Fix problems in the source deck or
 in the build script, never in the built file.
 
+## The standard and the procedure
+
+`.claude/skills/feature-help/` holds the four-part standard for a feature's help (tooltip, link,
+docs entry, reel), the step-by-step procedure, the reel outline, and the brief for the
+independent claims review. Follow it for every new reel.
+
+Checks that need no judgment are scripted: `scripts/reels.unit.test.ts` (built, branded, five
+minutes or less, slide and narration limits, banned phrases from `tone-rules.json`) and
+`site/tests/reels.spec.ts` (served, plays to the last slide, embedded on its docs page). Both
+read the list of reels from this folder, so a new reel needs no test changes.
+
 ## Rules
 
 - A reel explains one feature: what it is, how it works, and how to extend it, in five minutes or less.

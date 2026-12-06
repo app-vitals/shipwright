@@ -21,6 +21,7 @@ import {
   checkSectionDrift,
   parseSections,
   type Section,
+  sentenceCount,
 } from "./docs-drift-checker";
 
 const PAGE_PATH = join(
@@ -70,6 +71,8 @@ describe("system crons docs page", () => {
   test("catalogue docsAnchor equals the cron id", () => {
     for (const [id, doc] of Object.entries(SYSTEM_CRON_DOCS)) {
       expect(doc.docsAnchor).toBe(id);
+      // The standard: one or two sentences in the tooltip itself.
+      expect(sentenceCount(doc.summary)).toBeLessThanOrEqual(2);
     }
   });
 

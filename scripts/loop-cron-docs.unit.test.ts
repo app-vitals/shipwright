@@ -27,6 +27,7 @@ import {
   checkSectionDrift,
   parseSections,
   type Section,
+  sentenceCount,
 } from "./docs-drift-checker";
 
 const SITE_DIR = join(import.meta.dirname, "..", "site");
@@ -78,6 +79,8 @@ describe("loop cron catalogue shape", () => {
     for (const [name, doc] of Object.entries(LOOP_CRON_DOCS)) {
       expect(doc.summary.length).toBeGreaterThan(0);
       expect(doc.summary.length).toBeLessThanOrEqual(280);
+      // The standard: one or two sentences in the tooltip itself.
+      expect(sentenceCount(doc.summary)).toBeLessThanOrEqual(2);
       expect(doc.docsAnchor).toBe(name);
     }
   });
