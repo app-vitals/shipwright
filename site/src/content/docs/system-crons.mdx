@@ -57,15 +57,51 @@ Scans a repo for violations of its golden principles and queues tasks to fix the
 
 <h2 id="environments">Environments patrol</h2>
 
-Checks a repo's environment readiness (lockfile, pinned tools, preview environment, logging, error tracking, canary deploy) and queues fixes.
+Checks a repo for seven environment basics, from a committed lockfile to a staged or canary deploy, and queues one task per gap. While it is off, the default, no scan runs and nothing is queued.
 
-**Schedule:** Mondays at 03:00 UTC.
+<Reel name="environments" title="Environments patrol" length="3 to 4 min" />
 
-**Produces:** A report at `docs/patrols/environments.md` (docs PR on material change) and one task per failing environment check.
+**Schedule:** Mondays at 03:00 UTC (`0 3 * * 1`). It ships disabled. Once enabled, each fire queues one task per repo in scope: an ordinary pending `dev` task with no assignee, which an agent that has the repo in its scope picks up through its normal loop. That one task runs `/shipwright:environments-scan --repo {repo}` and then `/shipwright:environments-fix --repo {repo}`.
 
-**Outcomes:** Ran: gaps found and tasks queued. No-op: every check passes. Failed: the scan or routing errored.
+**Produces:** A report, tasks and one run record. Detection is deterministic file inspection with no network calls, and the scan changes no code. It looks for seven things:
 
-**Learn more:** [Environments patrol report](https://github.com/app-vitals/shipwright/blob/main/docs/patrols/environments.md).
+| Check | Reported when | Route |
+|---|---|---|
+| `lockfile` | A dependency manifest has no committed lockfile | auto |
+| `tool-versions` | The repo has a dependency manifest, and no tool-version file, container file or devcontainer fixes the runtime | auto |
+| `preview-environment` | There is no bring-up entry point (a compose file, Tilt or Skaffold file, or a task, make or package script target), or no CI workflow brings the stack up and runs tests against it. Both are needed | plan |
+| `structured-logging` | No structured logging library is found in the dependencies or source | review |
+| `error-tracking` | No error-tracking SDK is a dependency | review |
+| `tracing-metrics` | No OpenTelemetry, Prometheus or StatsD client is a dependency | plan |
+| `staged-canary` | No workflow or manifest stages a rollout or runs a canary | plan |
+
+The report is `docs/patrols/environments.md`: current open items only, highest priority first, at most 150 lines, with no counts, history or timestamps. It is written through a docs pull request on a `docs/environments-patrol-` branch, and only when the content has materially changed; a pure reorder opens nothing. All numbers go to the run record instead. On the system crons page, the cron's card shows the latest run record for each repo under "Run history by repository" (outcome, commit and metrics); its "Recent runs" list shows scheduler fires and how many tasks each created.
+
+Each open check then becomes one task, never bundled, with the id `environments-{check}-{repo}-{ISO week}`. A check that already has a pending, in-progress, blocked or PR-open task is skipped, so a re-run on an unchanged repo queues nothing. Only those four statuses hold a check back: once the earlier task is approved, merged, finished or cancelled, a later week queues the check again if the gap is still detected. The route decides the task's shape:
+
+| Route | Task | Who acts |
+|---|---|---|
+| auto | A pending `dev` task | An agent builds it through the normal loop |
+| review | A `dev` task created `blocked`, with a `needs-review:` reason holding the choice to make (for error tracking, which provider) | A person answers and unblocks it, then an agent builds it |
+| plan | A `prd` task marked for a person, holding a draft problem statement and the finding | A person takes it through planning, which produces the tasks agents build |
+
+**Outcomes:** Ran: at least one task was queued or the report changed; the run is recorded as `ok` with the number of findings and the count per route. No-op: nothing new was queued and the report is unchanged, because every check passes or every open check already has an active task; recorded as `no_op`. Failed: the scan, the report step or a task-store call errored; recorded as `failed`. Running it again is safe, because checks that already have an active task are skipped.
+
+**Turning it off:** the scheduler stops queuing the weekly task, so no scan runs, the report is not refreshed and no new tasks are queued. Tasks already in the queue stay there. The `environments-self-maintaining` readiness check fails for the repo while the cron is disabled or the repo is outside its scope. When it is enabled again, missed weeks are not replayed; the first run is the next scheduled slot. This is the default.
+
+**Extending it:** the definition is seeded once and your edits are kept.
+
+| You want | You do |
+|---|---|
+| Only some repos | On the system crons page, set the scope to "Only select repositories" and pick them. The default is all repositories, current and future. |
+| A different day, time or timezone | `PATCH /system-crons/environments` on the task store with `schedule` (a five-field cron expression) and `timezone` (an IANA zone). It needs an admin token. |
+| To change what the queued task says | Edit the title or description template on the system crons page. `{repo}` is the only placeholder. |
+| To run it now for one repo | Ask an agent with the repo in scope to run `/shipwright:environments-scan --repo org/repo`, then `/shipwright:environments-fix --repo org/repo`. |
+| A preview with nothing written | Add `--dry-run` to both commands: no commit, no pull request, no tasks and no run record. `--summary` on the scan prints the summary only. |
+| To move a review finding forward | Answer the question in the task's blocked reason, then call `POST /tasks/{id}/unblock`. |
+| To act on a plan finding | Take the `prd` task through `/shipwright:prd` or `/shipwright:plan-session`. |
+
+**Learn more:** the [scan](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/environments-scan/SKILL.md) and [fix](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/environments-fix/SKILL.md) skills, the [readiness catalogue](https://github.com/app-vitals/shipwright/blob/main/docs/readiness.md) these checks belong to, and Shipwright's own [environments patrol report](https://github.com/app-vitals/shipwright/blob/main/docs/patrols/environments.md).
 
 <h2 id="agent-readiness">Agent readiness</h2>
 

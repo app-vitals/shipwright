@@ -1,0 +1,184 @@
+{
+  "title": "Environments patrol",
+  "subtitle": "How Shipwright checks a repository for seven environment basics, and turns each gap into a routed task.",
+  "slides": [
+    {
+      "id": "what-it-is",
+      "title": "A weekly check of the ground a repo stands on",
+      "html": [
+        "<p class=\"big\">The environments patrol checks a repo for seven environment basics and queues one task per gap.</p>",
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Input</div><div class=\"arch-name\">A repo's files</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">System cron</div><div class=\"arch-name\">environments</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Output</div><div class=\"arch-name\">A report, and a task per gap</div></div>",
+        "</div>"
+      ],
+      "narration": "Agents do their best work in a repository that installs the same way every time, can be brought up and tested, and reports what it is doing. The environments patrol checks for those basics. It reads the repository, writes a short report of what is missing, and queues one task for each gap, so the work lands through ordinary pull requests."
+    },
+    {
+      "id": "where-it-sits",
+      "title": "Where it sits, and what its switch does",
+      "html": [
+        "<div class=\"stats-row\">",
+        "  <div class=\"stat-card info\"><div class=\"value\">Weekly</div><div class=\"label\">Monday at 03:00 UTC</div></div>",
+        "  <div class=\"stat-card info\"><div class=\"value\">1</div><div class=\"label\">Task per repo, per run</div></div>",
+        "  <div class=\"stat-card good\"><div class=\"value\">Off</div><div class=\"label\">Until you enable it</div></div>",
+        "</div>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">A system cron</div>It runs once per repository. The queued task is picked up by an agent that has the repo in its scope, through its normal loop.</div>"
+      ],
+      "narration": "This is one of the default system crons, the scheduled jobs that run once for each repository. It ships switched off. When you enable it, the scheduler queues one task per repository every Monday. That task is an ordinary one with no owner, so an agent that works on the repository has to be running its loop to pick it up."
+    },
+    {
+      "id": "what-it-checks",
+      "title": "What it looks for",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>The question</th><th>The checks</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>Does it install the same way every time?</strong></td><td>Lockfile, pinned tool versions</td></tr>",
+        "    <tr><td><strong>Can a change be brought up and tested?</strong></td><td>Preview environment</td></tr>",
+        "    <tr><td><strong>Can you tell what it is doing?</strong></td><td>Structured logging, error tracking, tracing and metrics</td></tr>",
+        "    <tr><td><strong>Does a release go out in stages?</strong></td><td>Staged or canary deploy</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "Seven checks answer four questions. Two are about a reproducible setup. One asks whether the whole stack can be started from a change and tested. Three are about seeing the running system: logs, errors, and traces or metrics. The last asks whether a release goes out in stages. A check that passes is left alone. Each one that does not becomes a finding.",
+      "detail": {
+        "title": "The seven checks, one by one",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Check</th><th>Reported when</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td><code>lockfile</code></td><td>A manifest has no committed lockfile</td></tr>",
+          "    <tr><td><code>tool-versions</code></td><td>A manifest exists, and no tool-version file, container or devcontainer</td></tr>",
+          "    <tr><td><code>preview-environment</code></td><td>No bring-up entry point, or no CI job that tests against it</td></tr>",
+          "    <tr><td><code>structured-logging</code></td><td>No structured logging library</td></tr>",
+          "    <tr><td><code>error-tracking</code></td><td>No error-tracking SDK in the dependencies</td></tr>",
+          "    <tr><td><code>tracing-metrics</code></td><td>No OpenTelemetry, Prometheus or StatsD client</td></tr>",
+          "    <tr><td><code>staged-canary</code></td><td>No workflow or manifest stages a rollout</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is what each check reads. The first two look for files: a committed lockfile, and something that fixes the runtime version, such as a tool version file or a container. The preview check needs two things together, a way to bring the stack up and a pipeline job that tests against it. The logging, error and tracing checks look for a known library. The last looks through workflow and deploy files for a staged rollout."
+      }
+    },
+    {
+      "id": "the-scan",
+      "title": "Step one: scan the files",
+      "html": [
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Reads</div><div class=\"arch-name\">File list and manifests</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">Runs</div><div class=\"arch-name\">Seven checks</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Hands on</div><div class=\"arch-name\">Findings and planned tasks</div></div>",
+        "</div>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">Deterministic</div>Detection is file inspection with no network calls. It changes no code in the repo.</div>"
+      ],
+      "narration": "The task runs two commands in order. The first is the scan. It works in its own worktree. Detection only inspects files, with no network calls and no judgment call about what counts. The scan also plans the tasks, then leaves both as a handoff for the second command."
+    },
+    {
+      "id": "the-report",
+      "title": "A short report, only when it changes",
+      "html": [
+        "<div class=\"stats-row\">",
+        "  <div class=\"stat-card info\"><div class=\"value\">150</div><div class=\"label\">Lines at most</div></div>",
+        "  <div class=\"stat-card info\"><div class=\"value\">Open</div><div class=\"label\">Items only, by priority</div></div>",
+        "  <div class=\"stat-card good\"><div class=\"value\">0</div><div class=\"label\">Pull requests when nothing changed</div></div>",
+        "</div>",
+        "<p>The report lives at <code>docs/patrols/environments.md</code> and arrives as a docs pull request.</p>"
+      ],
+      "narration": "The scan keeps one file in the repository, a list of what is open right now with the most important first. It holds no history, no counts and no dates, so it only changes when the findings do. When it does change, a docs pull request carries the update. A week with the same findings opens no pull request."
+    },
+    {
+      "id": "the-routes",
+      "title": "Step two: one task per gap, routed three ways",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Route</th><th>Checks</th><th>What is queued</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><span class=\"badge done\">auto</span></td><td>Lockfile, tool versions</td><td>A ready task an agent builds</td></tr>",
+        "    <tr><td><span class=\"badge skip\">review</span></td><td>Structured logging, error tracking</td><td>A blocked task with a question for a person</td></tr>",
+        "    <tr><td><span class=\"badge skip\">plan</span></td><td>Preview environment, tracing and metrics, staged or canary deploy</td><td>A planning task for a person</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "The second command turns findings into tasks, one per check, never bundled. Where the fix is obvious, the task is ready for an agent straight away. Where a choice is needed, such as which error tracking provider to use, the task waits with that question. And where the work is bigger than one task, a person takes it through planning first.",
+      "detail": {
+        "title": "How a gap is queued only once",
+        "html": [
+          "<div class=\"formula\">environments &middot; check &middot; repo &middot; ISO week<div class=\"result\">&rarr; the task id</div></div>",
+          "<table>",
+          "  <thead><tr><th>An earlier task for the same check is</th><th>This run</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td>Pending, in progress, blocked or in an open pull request</td><td><span class=\"badge skip\">Skips the check</span></td></tr>",
+          "    <tr><td>Approved, merged, finished or cancelled</td><td><span class=\"badge done\">Queues a task in a later ISO week, if the gap is still there</span></td></tr>",
+          "    <tr><td>Absent</td><td><span class=\"badge done\">Queues a task</span></td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is how the patrol avoids repeating itself. Every task id is built from the check, the repository and the week. Before queuing, the patrol looks at the repository's active tasks, once in the scan and again just before writing. If a check already has a task that is pending, in progress, blocked or in an open pull request, that check is skipped. So an unanswered question from last week is not asked again this week. Any other state does not hold the check back. Once the earlier task is approved or merged, a later week queues the check again if the gap is still found."
+      }
+    },
+    {
+      "id": "outcomes",
+      "title": "What you see after a run",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Outcome</th><th>What you see</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><span class=\"badge done\">Ran</span></td><td>New tasks, an updated report, or both. The run record holds the findings and the count per route.</td></tr>",
+        "    <tr><td><span class=\"badge skip\">No-op</span></td><td>Nothing new queued and the report unchanged.</td></tr>",
+        "    <tr><td><span class=\"badge fix\">Failed</span></td><td>The run is recorded as failed. Running it again is safe.</td></tr>",
+        "  </tbody>",
+        "</table>",
+        "<p>The cron's card lists each fire under <strong>Recent runs</strong>, and the latest run record per repo under <strong>Run history by repository</strong>.</p>",
+        "<div class=\"callout green\"><div class=\"callout-title\">The safety rule</div>The only file the patrol writes is its report. Findings become tasks, never direct pull requests.</div>"
+      ],
+      "narration": "Each run leaves exactly one record. The cron's card shows the latest one for each repository, under run history by repository. The recent runs list above it shows when the cron fired and how many tasks that queued. A quiet week is a good sign. It means every check passes, or every open gap already has an active task. If something errors, the run is marked failed, and because existing tasks are skipped, the next run picks up cleanly."
+    },
+    {
+      "id": "extend",
+      "title": "How to shape it",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You want</th><th>You change</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>Only some repos</strong></td><td>The scope on the system crons page</td></tr>",
+        "    <tr><td><strong>A different day or time</strong></td><td>The schedule and timezone, through the task store API</td></tr>",
+        "    <tr><td><strong>To run it now</strong></td><td>Ask an agent to run the scan, then the fix, for one repo</td></tr>",
+        "    <tr><td><strong>A preview with nothing written</strong></td><td>Add <code>--dry-run</code> to both commands</td></tr>",
+        "    <tr><td><strong>To move a review task forward</strong></td><td>Answer its question, then unblock it</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "You choose where and when it runs. Scope it to selected repositories from the console, or change its schedule through the task store. Both commands can also be run on demand for one repository, and a dry run shows what would happen without writing anything. After that, the tasks are yours to steer: answer a question to release a review task, or plan the larger ones.",
+      "detail": {
+        "title": "What the preview environment task carries",
+        "html": [
+          "<div class=\"phase-list\">",
+          "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>One bring-up script</h4><p>Used locally and by the CI pipeline alike.</p></div></div>",
+          "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>The whole stack, from the pull request's source</h4><p>In a throwaway cluster, with no real credentials.</p></div></div>",
+          "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>Tests run against it</h4><p>The smoke or canary suite, then end to end.</p></div></div>",
+          "</div>"
+        ],
+        "narration": "Here is one planning task in more detail. A missing preview environment is too large for a single change, so a person plans it. As a starting point, the task describes the pattern Shipwright uses for itself. One script brings the stack up, on a laptop and in the pipeline alike. It builds everything from the pull request's own source, in a throwaway cluster with no real credentials. Then the smoke and end to end suites run against it."
+      }
+    },
+    {
+      "id": "start-here",
+      "title": "When to switch it on",
+      "html": [
+        "<div class=\"timeline\">",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Have an agent working on the repo</h4><p>Its loop is what picks up the weekly task and the fixes.</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>Enable the environments patrol</h4><p>All repositories, or only the ones you select.</p></div>",
+        "  <div class=\"tl-item success\"><div class=\"tl-label\">Each week</div><h4>Read the report, answer the questions</h4><p>Agents build the obvious fixes. You decide the rest.</p></div>",
+        "</div>",
+        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Seven checks, one task per gap, and a person decides wherever a choice is needed.</div>"
+      ],
+      "narration": "Turn this on once an agent is working on the repository. The first run reports every gap it finds, and later runs skip any gap that already has an active task. The small fixes arrive as pull requests on their own. The choices and the larger pieces wait for you."
+    }
+  ]
+}
