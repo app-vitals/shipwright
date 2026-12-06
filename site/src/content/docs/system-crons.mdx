@@ -95,7 +95,7 @@ Finds the same logic written independently in more than one place in a repo, wat
 
 <Reel name="duplication-patrol" title="Duplication patrol" length="3 to 4 min" />
 
-**Schedule:** Mondays at 05:00 UTC (`0 5 * * 1`). It ships disabled. Each fire queues one task per repo in the cron's scope, and that task runs two commands in order: `/shipwright:duplication-scan --repo {repo}`, then `/shipwright:duplication-fix --repo {repo}`. The queued task is an ordinary `dev` task, so it runs when an agent with that repo in scope picks it up. Enabling never fires a backlog: the first run is the first slot after you enable it.
+**Schedule:** Mondays at 05:00 UTC (`0 5 * * 1`). It ships disabled. Each fire queues one task per repo in the cron's scope, and that task runs two commands in order: `/shipwright:duplication-scan --repo {repo}`, then `/shipwright:duplication-fix --repo {repo}`. The queued task is an ordinary `dev` task, so it runs when an agent with that repo in scope picks it up through the loop's dev-task phase. `shipwright-loop` also ships disabled: until it is on for such an agent, the scan tasks wait in the queue (`shipwright-dev-task` is on by default). Enabling never fires a backlog: the first run is the first slot after you enable it.
 
 **Produces:** A report at `docs/patrols/duplication.md` (docs PR on material change), tracked pattern candidates, and tasks that each carry a step-by-step migration plan. The cron itself changes no code.
 
@@ -119,7 +119,7 @@ Finds the same logic written independently in more than one place in a repo, wat
 | Only some repos covered | The cron's scope on the admin console's System Crons page: all repositories, or only selected ones | Which repos get a task on each fire. |
 | A different day, time or timezone | `PATCH /system-crons/duplication-patrol` on the task store with `schedule` (5-field cron) or `timezone` | When the cron fires. |
 | A preview, or one pattern only | Ask an agent to run `/shipwright:duplication-scan --repo org/repo --dry-run`, or `/shipwright:duplication-fix --repo org/repo --dry-run`; add `--pattern <fingerprint>` to the fix command to queue a single pattern | Neither dry run writes anything. The scan's does the full scan. The fix command's prints the tasks it would queue without checking the queue for tasks already pending or in progress, so it can list a pattern that a real run would skip. |
-| Proposals built automatically | Keep `shipwright-loop` and `shipwright-dev-task` enabled | `auto` tasks are ordinary tasks and become pull requests through the loop; `review` and `plan` tasks wait for a person. |
+| Scans run and proposals built by an agent | Turn on `shipwright-loop` for an agent with the repo in scope (it ships off) and leave `shipwright-dev-task` on (its default) | The weekly scan task and each `auto` task are ordinary tasks that only the loop's dev-task phase picks up, and `auto` tasks become pull requests that way; `review` and `plan` tasks wait for a person. |
 
 **Learn more:** [Duplication](https://github.com/app-vitals/shipwright/blob/main/docs/duplication.md) for the ledger, the fingerprint and the decisions registry, and the [duplication-scan](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/duplication-scan/SKILL.md) and [duplication-fix](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/duplication-fix/SKILL.md) skills the cron runs.
 

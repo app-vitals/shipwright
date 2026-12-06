@@ -316,9 +316,9 @@ tr:last-child td { border-bottom: none; }
   <div class="stat-card info"><div class="value">1</div><div class="label">Task per repo in scope</div></div>
   <div class="stat-card info"><div class="value">2</div><div class="label">Commands: scan, then fix</div></div>
 </div>
-<div class="callout blue"><div class="callout-title">Ships off</div>Enable it on the System Crons page. Each queued task is an ordinary dev task, so an agent with that repo in scope has to pick it up.</div>
+<div class="callout blue"><div class="callout-title">Ships off</div>Enable it on the System Crons page. Each queued task is an ordinary dev task, so it runs once an agent with that repo in scope has the loop on. The loop ships off too.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="20.17">This is a system cron, one of the per repository patrols, and it ships switched off. Once enabled, the scheduler queues one task for each repository in its scope every Monday. That task runs two commands. The first surveys the code. The second turns the patterns that are ready into proposals. Turn the cron off and no new scans are queued.</p>
+<p class="narration" data-part="main" data-seconds="25.53">This is a system cron, and it ships switched off. Once enabled, the scheduler queues one task for each repository in its scope every Monday. Each is an ordinary dev task, so it runs once an agent covering that repository has the loop on, and the loop ships off too. The task runs two commands. The first surveys the code. The second turns the ready patterns into proposals. Turn the cron off and no new scans are queued.</p>
 <audio data-part="main" preload="none" src="duplication-patrol/02.m4a"></audio>
 </section>
 <section class="slide" id="what-it-picks-up" data-number="3" aria-label="What counts as duplication">
@@ -403,7 +403,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <p class="narration" data-part="detail" data-seconds="21.61">Here is what happens between a ready finding and a queued task. First the decisions file is read again, in case someone accepted the pattern since the scan. Next each recorded occurrence is checked against the current code. Any that have gone are dropped, and if none remain the pattern is skipped. Last, the queue is searched for a pending or in progress task for the same pattern, and a pattern that has one is skipped.</p>
 <audio data-part="detail" preload="none" src="duplication-patrol/07.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="21.40">The second command queues one task for each ready pattern. The task names every occurrence, proposes the shared shape, and lays out the move in small steps, each its own pull request. Old and new keep passing the same tests throughout, so the work can pause at any point. The task is then routed by size and certainty, which decides whether an agent or a person moves first.</p>
+<p class="narration" data-part="main" data-seconds="23.03">The second command queues one task for each ready pattern. The task lists the occurrences, the first twenty if there are more, proposes the shared shape, and lays out the move in small steps, each its own pull request. Old and new keep passing the same tests throughout, so the work can pause at any point. The task is then routed by size and certainty, which decides whether an agent or a person moves first.</p>
 <audio data-part="main" preload="none" src="duplication-patrol/08.m4a"></audio>
 </section>
 <section class="slide" id="outcomes" data-number="7" aria-label="What a run leaves behind">
@@ -432,7 +432,7 @@ tr:last-child td { border-bottom: none; }
     <tr><td><strong>Only some repos covered</strong></td><td>Set the cron's scope on the System Crons page</td></tr>
     <tr><td><strong>A different day or time</strong></td><td>Update the cron's <code>schedule</code> through the task store API</td></tr>
     <tr><td><strong>A preview that writes nothing</strong></td><td>Run either command with <code>--dry-run</code></td></tr>
-    <tr><td><strong>Proposals built automatically</strong></td><td>Keep the loop and the dev-task phase on</td></tr>
+    <tr><td><strong>Scans run and proposals built by an agent</strong></td><td>Turn the loop on, and leave its dev-task phase on</td></tr>
   </tbody>
 </table>
 </div>
@@ -457,7 +457,7 @@ tr:last-child td { border-bottom: none; }
 <div class="slide-main">
 <h2>When to switch it on</h2>
 <div class="timeline">
-  <div class="tl-item"><div class="tl-label">First</div><h4>Enable it and choose the repos</h4><p>One toggle and a scope on the System Crons page.</p></div>
+  <div class="tl-item"><div class="tl-label">First</div><h4>Enable it and choose the repos</h4><p>A toggle and a scope on the System Crons page, with the loop on for an agent that covers those repos.</p></div>
   <div class="tl-item"><div class="tl-label">Runs one and two</div><h4>It watches</h4><p>Candidates are tracked. No tasks are expected yet.</p></div>
   <div class="tl-item success"><div class="tl-label">From run three</div><h4>Review what it proposes</h4><p>Merge the copies, or record a decision to keep them.</p></div>
 </div>
