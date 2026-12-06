@@ -474,6 +474,56 @@ decision.
 
 ## Agents
 
+<h3 id="agent-detail-overview">Agent detail</h3>
+
+The page for one agent, split into five sections: General, Automation, Configuration, Access and Extensions. Platform admins and the owner of the agent's account can change it; the agent's members get a read-only view.
+
+<Reel name="agent-detail-overview" title="The agent detail page" length="3 to 4 min" />
+
+**What it shows:** the agent's name as the page title, a sidebar with the five sections, and one section at a time. Each section has its own address: General is `/admin/agents/<id>`, the others add `/automation`, `/configuration`, `/access` or `/extensions`.
+
+- **General.** A header with a link back to the agents list, the agent's type and its Slack ID, and a **Sync Manifest** button for an agent that has a Slack ID. Then the **Recent Verification Activity** card, the **GitHub Installations** card, a strip of four counts (**crons active**, **missing env vars**, **members**, **repos**) and the **Danger Zone**.
+- **Automation.** The **Cron Jobs** card: a **System** table and a **Custom** table with the same columns (Schedule, Prompt, Pre-check, Target, Status, Last run, Created). The phases of `shipwright-loop` are listed under it as **Phases of shipwright-loop**.
+- **Configuration.** **Agent template**, **Env Vars** (not shown for a self-hosted agent), **Repos**, **Phase Methodology** and **Agent Policy**.
+- **Access.** **Owner & identities**, **Members**, **Author allowlist (review)**, **Author allowlist (patch)**, **Slack**, **GitHub** and **Task Store Tokens**.
+- **Extensions.** **Tools**, **Plugins**, **Marketplaces** and **MCP Servers**.
+
+**What you can do here:** platform admins and the owner of the account the agent belongs to can change everything on the page. A member of the agent can open every section but gets no forms or buttons that change anything, and does not see the Members, Slack and GitHub cards or the Danger Zone.
+
+- **Crons.** Enable or disable any cron, including a single loop phase. Add, edit and delete custom crons. A system cron has no Edit or Delete. **Logs** on a row opens [Queue & Activity](#queue-activity) filtered to that cron.
+- **Configuration.** Add and delete env vars (values are always shown masked), add and remove repos, set a subagent type per phase, and save the Agent Policy. With an agent template you can detach from it, reattach, or reset an overridden row to the template value.
+- **Access.** Add and remove members and the usernames on the two author allowlists, restrict Slack to members, connect Slack or GitHub, and create or revoke task store tokens. A new token is shown once, in a banner, straight after you create it.
+- **Extensions.** Add, enable, disable and delete tool patterns; add and delete plugins and marketplaces; manage MCP servers.
+- **General.** Sync the Slack app manifest, and delete the agent. Deleting asks for confirmation, removes the agent's env vars, crons, tools, tokens, plugins and members, terminates its pod, and cannot be undone.
+
+**How to read it:**
+
+- **The four counts.** *crons active* counts enabled top-level crons, so the loop counts once and its phases are not added. *missing env vars* counts the keys the agent's type requires that have no enabled env var on this agent; the tile is highlighted when it is above zero. *repos* is the length of the Repos list. *members* is the number of [agent members](#agent-members), and reads 0 in the read-only view because the member list is not loaded for it.
+- **Cron rows.** Status is **enabled** or **disabled**. Last run shows how long ago the cron last started, the recorded outcome as a badge (`posted`, `dm`, `silent`, `skipped` or `error`) and the number of runs today; **never** means it has not run. A run is `skipped` when it did not go ahead, for example because its [pre-check](#cron-precheck) had nothing to report. See [System vs Custom crons](#cron-system-vs-custom) and [Target](#cron-target) for the rest of the row.
+- **Row badges.** **template** and **custom** say where a row comes from: see [Row source](#template-row-source) and [Following / Detached](#template-following-detached). A repo that the agent's GitHub App does not cover is marked as described under [Repository not covered](#repo-uncovered).
+- **Recent Verification Activity.** Status counts for the agent's recent work, then the same counts per check name, per repo when more than one repo is involved, and a list of environmental issues. The statuses and reasons are defined under [Verification checks](#verification-checks) and [Environmental issues](#verification-environmental-issues).
+- **GitHub Installations.** One row per owner with a state badge: [in scope](#github-installation-in-scope), [discovered, not in scope](#github-installation-not-in-scope), [broken](#github-installation-broken) or [pinned](#github-installation-pinned). A **Stale** warning means the agent last reported more than 90 minutes ago.
+- **Phase Methodology.** One row per [phase](#phase-methodology-phase); **default** in the [Subagent Type](#phase-methodology-subagent-type) column means no override is set.
+- **The remaining cards** have their own entries: [Agent Policy](#agent-policy), [Owner & identities](#owner-identities), [Task Store Tokens](#task-store-tokens), [Restrict Slack to members](#restrict-slack-to-members), [Review author allowlist](#review-author-allowlist), [Patch author allowlist](#patch-author-allowlist), [Tools pattern](#tools-pattern), [Plugins](#plugins) and [Marketplaces](#marketplaces).
+
+**Where the data comes from:** the page is built on each load and does not refresh itself, so reload it to see a change made elsewhere.
+
+- The agent's settings, env vars, crons, tools, tokens, plugins, marketplaces and members are read from the admin service's own database. Each cron's last run and run count come from its recorded runs.
+- **Recent Verification Activity** is computed on load. It takes the work items the agent's 20 most recent cron runs were dispatched to and reads their verification checks from the task store, within the agent's own account only.
+- **GitHub Installations** shows the snapshot the agent last reported, with its report time at the bottom of the card. The admin service does not call GitHub to draw it, and the card is absent until the agent has reported once.
+
+**Extending it:** the layout is fixed; these change what the page shows.
+
+| You want | You change |
+|---|---|
+| To open one section directly | The address: `/admin/agents/<id>` for General, or add `/automation`, `/configuration`, `/access` or `/extensions`. |
+| The same rows on every agent | The agent template under **Settings > Templates**. Inherited rows carry a **template** badge; a row you edit on the agent becomes **custom** and can be reset. |
+| The Recent Verification Activity card | `SHIPWRIGHT_TASK_STORE_URL` and `SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN` on the admin service. With either unset the card is not drawn. |
+| Your own card on the page | The `agentDetailCards` hook of an admin extension. A card is placed in the `header` (above the four counts on General) or in `configuration` (after Repos). |
+| A tooltip beside a system cron's name | The `help` entry (a summary and a docs link) on that cron in the agent type's default crons. For the coding type the wording lives in `admin/src/coding/loop-cron-docs.ts`. |
+
+**Learn more:** the [agent detail walkthrough](/docs/admin-console#agent-detail--get-adminagentsid) in the admin console guide, the [cron reference](/docs/cron-jobs) for what each system cron does, and [Queue & Activity](#queue-activity) for what the agent is doing now.
+
 <h3 id="agent-members">Agent members</h3>
 
 People who can see a specific agent in the console without being full admins.

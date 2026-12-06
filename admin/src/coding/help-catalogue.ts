@@ -569,6 +569,11 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
       "Counts the job recorded on its last run for the repository, such as items scanned or tasks filed. Only the first few are shown, with the rest summarised as more.",
     anchor: "cron-run-metrics",
   },
+  "agent-detail-overview": {
+    summary:
+      "The page for one agent, split into five sections: General, Automation, Configuration, Access and Extensions. Platform admins and the owner of the agent's account can change it; the agent's members get a read-only view.",
+    anchor: "agent-detail-overview",
+  },
   "github-installation-in-scope": {
     summary:
       "The agent's GitHub App is installed on this owner and the owner is within the agent's scope, so its repositories can be worked on.",
