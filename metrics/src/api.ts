@@ -495,7 +495,7 @@ function makeCostEfficiencyHandler(
     const startMs = Date.now();
 
     try {
-      const result = await provider.query({
+      const result = await scoped(provider, c).query({
         kind: "costEfficiency",
         range: dateRange,
       });
@@ -637,8 +637,11 @@ function makeSummaryHandler(
 
     try {
       const [result, cycleTimeResult] = await Promise.all([
-        provider.query({ kind: "summary", range: dateRange }),
-        provider.query({ kind: "summaryCycleTime", range: dateRange }),
+        scoped(provider, c).query({ kind: "summary", range: dateRange }),
+        scoped(provider, c).query({
+          kind: "summaryCycleTime",
+          range: dateRange,
+        }),
       ]);
       const row = rowToObject(result) ?? {};
       const cycleTimeRow = rowToObject(cycleTimeResult) ?? {};
@@ -745,7 +748,7 @@ function makeTrendsHandler(
     const startMs = Date.now();
 
     try {
-      const result = await provider.query({
+      const result = await scoped(provider, c).query({
         kind: "trends",
         range: dateRange,
         groupBy: grouping,
@@ -823,9 +826,12 @@ function makeFeaturesHandler(
 
     try {
       const [tasksResult, ciResult, reviewsResult] = await Promise.all([
-        provider.query({ kind: "featuresTasks", range: dateRange }),
-        provider.query({ kind: "featuresCi", range: dateRange }),
-        provider.query({ kind: "featuresReviews", range: dateRange }),
+        scoped(provider, c).query({ kind: "featuresTasks", range: dateRange }),
+        scoped(provider, c).query({ kind: "featuresCi", range: dateRange }),
+        scoped(provider, c).query({
+          kind: "featuresReviews",
+          range: dateRange,
+        }),
       ]);
 
       const ciByPrefix = new Map<
@@ -931,9 +937,15 @@ function makeQueueHandler(
     try {
       const [funnelResult, cycleStartedResult, cycleMergedResult] =
         await Promise.all([
-          provider.query({ kind: "queueFunnel", range: dateRange }),
-          provider.query({ kind: "queueCycleStarted", range: dateRange }),
-          provider.query({ kind: "queueCycleMerged", range: dateRange }),
+          scoped(provider, c).query({ kind: "queueFunnel", range: dateRange }),
+          scoped(provider, c).query({
+            kind: "queueCycleStarted",
+            range: dateRange,
+          }),
+          scoped(provider, c).query({
+            kind: "queueCycleMerged",
+            range: dateRange,
+          }),
         ]);
 
       const funnelRow = rowToObject(funnelResult) ?? {};
@@ -1032,7 +1044,7 @@ function makePrOutcomesHandler(
     const dateRangeMeta = resolveDateRangeForMeta(preset, from, to);
 
     try {
-      const result = await provider.query({
+      const result = await scoped(provider, c).query({
         kind: "prOutcomes",
         range: resolveDateRange(preset, from, to),
       });
@@ -1081,14 +1093,13 @@ function makeSystemCronsHandler(
       const rangeError = validateCustomRange(from, to);
       if (rangeError) return c.json({ error: rangeError }, 400);
     }
-    if (!provider.systemCrons) {
+    const crons = scoped(provider, c).systemCrons;
+    if (!crons) {
       return c.json({ error: "system-cron metrics not supported" }, 501);
     }
 
     try {
-      const result = await provider.systemCrons(
-        resolveDateRange(preset, from, to),
-      );
+      const result = await crons(resolveDateRange(preset, from, to));
       return c.json(result, 200);
     } catch (err) {
       return handleQueryError(c, err);
@@ -1102,12 +1113,13 @@ function makeReadinessHandler(
   provider: MetricsProvider,
 ): AppHandler<typeof readinessRoute> {
   return async (c) => {
-    if (!provider.readiness) {
+    const readiness = scoped(provider, c).readiness;
+    if (!readiness) {
       return c.json({ error: "readiness not supported" }, 501);
     }
     const startMs = Date.now();
     try {
-      const result = await provider.readiness();
+      const result = await readiness();
       const now = new Date();
       return c.json(
         wrapResponse(result, {
@@ -1163,7 +1175,7 @@ function makeMergedPrsHandler(
     const startMs = Date.now();
 
     try {
-      const result = await provider.query({
+      const result = await scoped(provider, c).query({
         kind: "mergedPrsByRepo",
         range: dateRange,
         groupBy,
@@ -1324,7 +1336,7 @@ function makeCoverageHandler(
     const dateRangeMeta = resolveDateRangeForMeta(preset, from, to);
     const startMs = Date.now();
     try {
-      const result = await provider.query({
+      const result = await scoped(provider, c).query({
         kind: "coverage",
         range: resolveDateRange(preset, from, to),
       });
@@ -1387,9 +1399,38 @@ function makeCoverageHandler(
 }
 
 /**
+ * The provider with this request's account selection applied to every read:
+ * a single account is sent through to the task store and platform, all
+ * accounts (null) send none, and routes without the /metrics/* account
+ * middleware (the public surface) leave the provider's scope untouched.
+ */
+function scoped(
+  provider: MetricsProvider,
+  c: { get: (key: "accountId") => string | null | undefined },
+): MetricsProvider {
+  const account = c.get("accountId");
+  if (account === undefined) return provider;
+  const { systemCrons, readiness } = provider;
+  return {
+    query: (q) => provider.query({ ...q, account }),
+    systemCrons:
+      systemCrons && ((range) => systemCrons.call(provider, range, account)),
+    readiness: readiness && (() => readiness.call(provider, account)),
+  };
+}
+
+/** `{ accountId }` for a single selected account; empty for all accounts. */
+function accountScope(c: {
+  get: (key: "accountId") => string | null | undefined;
+}): { accountId?: string } {
+  const accountId = c.get("accountId");
+  return accountId ? { accountId } : {};
+}
+
+/**
  * Echo of the account the request was scoped to. Empty on routes without the
  * /metrics/* account middleware (the public surface), so public envelopes are
- * unchanged. Data is not yet filtered by it (account-consistency-4.3).
+ * unchanged.
  */
 function accountMeta(c: {
   get: (key: "accountId") => string | null | undefined;
@@ -1548,17 +1589,26 @@ export function createMetricsApp(
         byAgentByModelResult,
         byAgentByCronModelResult,
       ] = await Promise.all([
-        provider.query({ kind: "tokensTotals", range: dateRange }),
-        provider.query({ kind: "tokensBySessionType", range: dateRange }),
-        provider.query({ kind: "tokensByAgent", range: dateRange }),
-        provider.query({ kind: "tokensTrends", range: dateRange }),
-        provider.query({
+        scoped(provider, c).query({ kind: "tokensTotals", range: dateRange }),
+        scoped(provider, c).query({
+          kind: "tokensBySessionType",
+          range: dateRange,
+        }),
+        scoped(provider, c).query({ kind: "tokensByAgent", range: dateRange }),
+        scoped(provider, c).query({ kind: "tokensTrends", range: dateRange }),
+        scoped(provider, c).query({
           kind: "tokensByAgentBySessionType",
           range: dateRange,
         }),
-        provider.query({ kind: "tokensByAgentByCron", range: dateRange }),
-        provider.query({ kind: "tokensByAgentByModel", range: dateRange }),
-        provider.query({
+        scoped(provider, c).query({
+          kind: "tokensByAgentByCron",
+          range: dateRange,
+        }),
+        scoped(provider, c).query({
+          kind: "tokensByAgentByModel",
+          range: dateRange,
+        }),
+        scoped(provider, c).query({
           kind: "tokensByAgentByCronModel",
           range: dateRange,
         }),
@@ -1597,7 +1647,7 @@ export function createMetricsApp(
       const agentNameMap = new Map<string, string>();
       if (byAgentRaw.length > 0) {
         try {
-          const agents = await accountsClient.listAgents();
+          const agents = await accountsClient.listAgents(accountScope(c));
           for (const agent of agents) {
             agentNameMap.set(agent.id, agent.name);
           }
@@ -1659,7 +1709,10 @@ export function createMetricsApp(
         await Promise.all(
           uniqueAgentIds.map(async (agentId) => {
             try {
-              const jobs = await accountsClient.listAgentCronJobs(agentId);
+              const jobs = await accountsClient.listAgentCronJobs(
+                agentId,
+                accountScope(c),
+              );
               for (const job of jobs) {
                 const displayName =
                   job.name ??

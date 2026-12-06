@@ -258,8 +258,19 @@ export interface SystemCronRecord {
   enabled: boolean;
 }
 
+/**
+ * Account scope for a task-store read. `accountId` is sent as `?accountId=`
+ * when a single account is selected; omitted means all accounts (the metrics
+ * service's admin token is unrestricted).
+ */
+export interface AccountScope {
+  accountId?: string;
+}
+
 /** Filters for the cron-task read: originKind=cron + originRef + createdAt range. */
 export interface CronTaskQuery {
+  /** Single-account scope sent as `?accountId=`; omitted = all accounts. */
+  accountId?: string;
   /** SystemCronDefinition id (Task.originRef). */
   originRef: string;
   /** Inclusive ISO lower bound on Task.createdAt. */
@@ -288,6 +299,7 @@ export interface TaskStoreClient {
     to?: string;
     status?: string;
     repo?: string;
+    accountId?: string;
   }): Promise<TaskRecord[]>;
   listPrs(params: {
     from?: string;
@@ -295,13 +307,14 @@ export interface TaskStoreClient {
     reviewState?: string;
     repo?: string;
     state?: string;
+    accountId?: string;
   }): Promise<PrRecord[]>;
   /**
    * Every registered system-cron definition (GET /system-crons). Needs a
    * token with account-wide visibility (an admin token): agent tokens are
    * rejected, and scoped tokens see only a slice of the tasks.
    */
-  listSystemCrons(): Promise<SystemCronRecord[]>;
+  listSystemCrons(params?: AccountScope): Promise<SystemCronRecord[]>;
   /**
    * Cron-origin tasks (GET /tasks?originKind=cron&originRef=&createdFrom=
    * &createdTo=), every page. Filtered server-side on createdAt, so — unlike
@@ -313,10 +326,14 @@ export interface TaskStoreClient {
    * anchor-based client windowing — the caller joins them to tasks by
    * repo + prNumber.
    */
-  listPrsUpdatedSince(since: string): Promise<PrRecord[]>;
+  listPrsUpdatedSince(
+    since: string,
+    params?: AccountScope,
+  ): Promise<PrRecord[]>;
   /** Newest snapshot per repo (GET /coverage-snapshots/latest). */
   listLatestCoverage(params: {
     repo?: string;
+    accountId?: string;
   }): Promise<CoverageSnapshotRecord[]>;
   /**
    * Snapshot history, newest first (GET /coverage-snapshots). With `limit`
@@ -326,9 +343,10 @@ export interface TaskStoreClient {
     repo?: string;
     since?: string;
     limit?: number;
+    accountId?: string;
   }): Promise<CoverageSnapshotRecord[]>;
   /** Fleet readiness roll-up (GET /readiness/summary). */
-  getReadinessSummary(): Promise<ReadinessSummaryRecord>;
+  getReadinessSummary(params?: AccountScope): Promise<ReadinessSummaryRecord>;
 }
 
 // ─── Window filtering ─────────────────────────────────────────────────────────
@@ -501,6 +519,7 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     to?: string;
     status?: string;
     repo?: string;
+    accountId?: string;
   }): Promise<TaskRecord[]> {
     // `updatedSince`/`repo` narrow server-side to cut down what's fetched over
     // the wire, but `updatedSince` is a conservative pre-filter (inclusive-only,
@@ -511,6 +530,7 @@ export class HttpTaskStoreClient implements TaskStoreClient {
       status: params.status,
       updatedSince: params.from,
       repo: params.repo,
+      accountId: params.accountId,
     });
     return tasks.filter(
       (t) =>
@@ -524,6 +544,7 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     reviewState?: string;
     repo?: string;
     state?: string;
+    accountId?: string;
   }): Promise<PrRecord[]> {
     // Same server-side pre-filter / client-side precise-filter split as
     // listTasks() above. `state` (open|merged|closed) is a live GET /prs
@@ -534,15 +555,18 @@ export class HttpTaskStoreClient implements TaskStoreClient {
       state: params.state,
       updatedSince: params.from,
       repo: params.repo,
+      accountId: params.accountId,
     });
     return prs.filter(
       (p) => matchesRepo(p.repo, params.repo) && inWindow(prAnchor(p), params),
     );
   }
 
-  async listSystemCrons(): Promise<SystemCronRecord[]> {
+  async listSystemCrons(
+    params: AccountScope = {},
+  ): Promise<SystemCronRecord[]> {
     const res = await this.fetch<{ systemCrons?: SystemCronRecord[] }>(
-      "/system-crons",
+      `/system-crons${HttpTaskStoreClient.query({ accountId: params.accountId })}`,
     );
     return res.systemCrons ?? [];
   }
@@ -553,21 +577,27 @@ export class HttpTaskStoreClient implements TaskStoreClient {
       originRef: query.originRef,
       createdFrom: query.createdFrom,
       createdTo: query.createdTo,
+      accountId: query.accountId,
     });
   }
 
-  async listPrsUpdatedSince(since: string): Promise<PrRecord[]> {
+  async listPrsUpdatedSince(
+    since: string,
+    params: AccountScope = {},
+  ): Promise<PrRecord[]> {
     return this.fetchAllPages<PrRecord>("/prs", "prs", {
       updatedSince: since,
+      accountId: params.accountId,
     });
   }
 
   async listLatestCoverage(params: {
     repo?: string;
+    accountId?: string;
   }): Promise<CoverageSnapshotRecord[]> {
     // The latest route takes no repo filter, so scope client-side.
     const res = await this.fetch<{ snapshots?: CoverageSnapshotRecord[] }>(
-      "/coverage-snapshots/latest",
+      `/coverage-snapshots/latest${HttpTaskStoreClient.query({ accountId: params.accountId })}`,
     );
     return (res.snapshots ?? []).filter((s) =>
       matchesRepo(s.repo, params.repo),
@@ -578,8 +608,13 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     repo?: string;
     since?: string;
     limit?: number;
+    accountId?: string;
   }): Promise<CoverageSnapshotRecord[]> {
-    const baseParams = { repo: params.repo, since: params.since };
+    const baseParams = {
+      repo: params.repo,
+      since: params.since,
+      accountId: params.accountId,
+    };
     if (params.limit !== undefined) {
       const res = await this.fetch<PageEnvelope<CoverageSnapshotRecord>>(
         `/coverage-snapshots${HttpTaskStoreClient.query({
@@ -596,7 +631,11 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     );
   }
 
-  async getReadinessSummary(): Promise<ReadinessSummaryRecord> {
-    return this.fetch<ReadinessSummaryRecord>("/readiness/summary");
+  async getReadinessSummary(
+    params: AccountScope = {},
+  ): Promise<ReadinessSummaryRecord> {
+    return this.fetch<ReadinessSummaryRecord>(
+      `/readiness/summary${HttpTaskStoreClient.query({ accountId: params.accountId })}`,
+    );
   }
 }

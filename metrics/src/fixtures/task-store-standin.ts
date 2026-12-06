@@ -63,7 +63,11 @@ function prng(seed: number): () => number {
  * across the STANDIN_DAYS days ending at it. Rows come back sorted ascending
  * by (createdAt, id) — the order the store's keyset cursor walks.
  */
-export function generateDataset(seed: number, anchor: string): StandInDataset {
+export function generateDataset(
+  seed: number,
+  anchor: string,
+  accounts?: readonly string[],
+): StandInDataset {
   const rand = prng(seed);
   const end = new Date(anchor).getTime();
   const span = STANDIN_DAYS * 24 * HOUR_MS;
@@ -150,6 +154,17 @@ export function generateDataset(seed: number, anchor: string): StandInDataset {
       updatedAt: iso(mergedMs ?? created),
     } as StandInPr);
   }
+  // Opt-in multi-account ownership, assigned after generation so the random
+  // stream (and every default data set) is unchanged.
+  if (accounts?.length) {
+    const owner = (i: number) => accounts[i % accounts.length];
+    tasks.forEach((t, i) => {
+      (t as Record<string, unknown>).accountId = owner(i);
+    });
+    prs.forEach((p, i) => {
+      (p as Record<string, unknown>).accountId = owner(i);
+    });
+  }
   return { tasks, prs };
 }
 
@@ -174,6 +189,8 @@ export interface StandIn {
   /** List requests received since boot or the last reset. */
   requestCounts(): StandInRequestCounts;
   resetRequestCounts(): void;
+  /** Query strings of the list requests received (without the leading `?`). */
+  requestQueries(): string[];
   stop(): void;
 }
 
@@ -181,6 +198,12 @@ export interface StandInOptions {
   seed?: number;
   /** ISO "now" the data set is anchored to. Defaults to the current time. */
   anchor?: string;
+  /**
+   * Account ids rows are dealt across round-robin. Rows then carry an
+   * `accountId` and `?accountId=` narrows to one account (as the live store
+   * does for an admin token); without it, every row is returned.
+   */
+  accounts?: readonly string[];
   /** 0 picks a free port. */
   port?: number;
   token?: string;
@@ -209,8 +232,8 @@ const json = (body: unknown, status = 200) =>
   });
 
 const FILTERS = {
-  tasks: ["status", "repo", "originKind", "originRef"],
-  prs: ["reviewState", "state", "repo"],
+  tasks: ["status", "repo", "originKind", "originRef", "accountId"],
+  prs: ["reviewState", "state", "repo", "accountId"],
 } as const;
 
 function listRoute(
@@ -299,7 +322,9 @@ export function startTaskStoreStandIn(opts: StandInOptions = {}): StandIn {
   const dataset = generateDataset(
     opts.seed ?? STANDIN_DEFAULT_SEED,
     opts.anchor ?? new Date().toISOString(),
+    opts.accounts,
   );
+  const queries: string[] = [];
   const counts: StandInRequestCounts = { tasks: 0, prs: 0, total: 0 };
 
   const server = Bun.serve({
@@ -316,6 +341,7 @@ export function startTaskStoreStandIn(opts: StandInOptions = {}): StandIn {
         const kind = url.pathname === "/tasks" ? "tasks" : "prs";
         counts[kind]++;
         counts.total++;
+        queries.push(url.search.replace(/^\?/, ""));
         return listRoute(kind, dataset[kind] as unknown as Row[], url);
       }
       return json({ error: "Not found" }, 404);
@@ -327,7 +353,9 @@ export function startTaskStoreStandIn(opts: StandInOptions = {}): StandIn {
     token,
     dataset,
     requestCounts: () => ({ ...counts }),
+    requestQueries: () => [...queries],
     resetRequestCounts: () => {
+      queries.length = 0;
       counts.tasks = 0;
       counts.prs = 0;
       counts.total = 0;

@@ -19,6 +19,7 @@ import {
   type CronRunTokenStats,
 } from "../lib/admin-metrics-client.ts";
 import {
+  type AccountScope,
   type CoverageSnapshotRecord,
   type CronTaskQuery,
   type FetchLike,
@@ -52,6 +53,19 @@ const EMPTY_READINESS: ReadinessSummaryRecord = {
 // byte-identical date-range filtering — the double must mirror production, not
 // reimplement it.
 
+/** Owning account of a seeded row, when the fixture carries one. */
+function accountOf(row: object): string | undefined {
+  return (row as { accountId?: string }).accountId;
+}
+
+/**
+ * Account filter of the live store: no `accountId` = unrestricted; with one,
+ * only rows owned by that account (rows with no account never match).
+ */
+function inAccount(row: object, accountId: string | undefined): boolean {
+  return !accountId || accountOf(row) === accountId;
+}
+
 export class RecordedTaskStoreClient implements TaskStoreClient {
   constructor(
     private readonly tasks: TaskRecord[],
@@ -80,12 +94,16 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     return this.projected ? projectRows(rows, PR_RECORD_FIELDS) : rows;
   }
 
-  async getReadinessSummary(): Promise<ReadinessSummaryRecord> {
+  async getReadinessSummary(
+    _params?: AccountScope,
+  ): Promise<ReadinessSummaryRecord> {
     return this.readiness;
   }
 
-  async listSystemCrons(): Promise<SystemCronRecord[]> {
-    return this.systemCrons;
+  async listSystemCrons(params?: AccountScope): Promise<SystemCronRecord[]> {
+    return this.systemCrons.filter(
+      (d) => !params?.accountId || d.accountId === params.accountId,
+    );
   }
 
   async listCronTasks(query: CronTaskQuery): Promise<TaskRecord[]> {
@@ -93,6 +111,7 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     const to = Date.parse(query.createdTo);
     return this.projectTasks(
       [...this.tasks, ...this.cronTasks].filter((t) => {
+        if (!inAccount(t, query.accountId)) return false;
         if (t.originKind !== "cron" || t.originRef !== query.originRef)
           return false;
         const created = t.createdAt ? Date.parse(t.createdAt) : Number.NaN;
@@ -101,8 +120,13 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     );
   }
 
-  async listPrsUpdatedSince(_since: string): Promise<PrRecord[]> {
-    return this.projectPrs(this.prs);
+  async listPrsUpdatedSince(
+    _since: string,
+    params?: AccountScope,
+  ): Promise<PrRecord[]> {
+    return this.projectPrs(
+      this.prs.filter((p) => inAccount(p, params?.accountId)),
+    );
   }
 
   async listTasks(params: {
@@ -110,9 +134,11 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     to?: string;
     status?: string;
     repo?: string;
+    accountId?: string;
   }): Promise<TaskRecord[]> {
     return this.projectTasks(
       this.tasks.filter((t) => {
+        if (!inAccount(t, params.accountId)) return false;
         if (params.status && t.status !== params.status) return false;
         if (!matchesRepo(t.repo, params.repo)) return false;
         return inWindow(taskAnchor(t), params);
@@ -126,9 +152,11 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     reviewState?: string;
     repo?: string;
     state?: string;
+    accountId?: string;
   }): Promise<PrRecord[]> {
     return this.projectPrs(
       this.prs.filter((p) => {
+        if (!inAccount(p, params.accountId)) return false;
         if (params.reviewState && p.reviewState !== params.reviewState)
           return false;
         if (params.state && p.state !== params.state) return false;
@@ -140,12 +168,17 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
 
   async listLatestCoverage(params: {
     repo?: string;
+    accountId?: string;
   }): Promise<CoverageSnapshotRecord[]> {
+    // Like the live store, one row per (account, repo): a repo that has
+    // snapshots in two accounts appears twice when no account is selected.
     const newest = new Map<string, CoverageSnapshotRecord>();
     for (const s of this.coverage) {
+      if (!inAccount(s, params.accountId)) continue;
       if (!matchesRepo(s.repo, params.repo)) continue;
-      const cur = newest.get(s.repo);
-      if (!cur || s.measuredAt > cur.measuredAt) newest.set(s.repo, s);
+      const key = `${accountOf(s) ?? ""}\0${s.repo}`;
+      const cur = newest.get(key);
+      if (!cur || s.measuredAt > cur.measuredAt) newest.set(key, s);
     }
     return [...newest.values()].sort((a, b) => a.repo.localeCompare(b.repo));
   }
@@ -154,12 +187,14 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     repo?: string;
     since?: string;
     limit?: number;
+    accountId?: string;
   }): Promise<CoverageSnapshotRecord[]> {
     const since =
       params.since === undefined ? undefined : new Date(params.since).getTime();
     const rows = this.coverage
       .filter(
         (s) =>
+          inAccount(s, params.accountId) &&
           matchesRepo(s.repo, params.repo) &&
           (since === undefined || new Date(s.measuredAt).getTime() >= since),
       )
@@ -207,9 +242,9 @@ export class CallCountingTaskStoreClient implements TaskStoreClient {
     return this.inner.listPrs(params);
   }
 
-  listSystemCrons() {
-    this.record("listSystemCrons", undefined);
-    return this.inner.listSystemCrons();
+  listSystemCrons(params?: AccountScope) {
+    this.record("listSystemCrons", params);
+    return this.inner.listSystemCrons(params);
   }
 
   listCronTasks(query: CronTaskQuery) {
@@ -217,9 +252,9 @@ export class CallCountingTaskStoreClient implements TaskStoreClient {
     return this.inner.listCronTasks(query);
   }
 
-  listPrsUpdatedSince(since: string) {
+  listPrsUpdatedSince(since: string, params?: AccountScope) {
     this.record("listPrsUpdatedSince", since);
-    return this.inner.listPrsUpdatedSince(since);
+    return this.inner.listPrsUpdatedSince(since, params);
   }
 
   listLatestCoverage(
@@ -236,9 +271,9 @@ export class CallCountingTaskStoreClient implements TaskStoreClient {
     return this.inner.listCoverageHistory(params);
   }
 
-  getReadinessSummary() {
-    this.record("getReadinessSummary", undefined);
-    return this.inner.getReadinessSummary();
+  getReadinessSummary(params?: AccountScope) {
+    this.record("getReadinessSummary", params);
+    return this.inner.getReadinessSummary(params);
   }
 }
 

@@ -72,7 +72,8 @@ export class AccountsClientError extends Error {
 export interface AccountsClient {
   getUser(id: string): Promise<UserRecord>;
   listUsers(): Promise<UserRecord[]>;
-  listAgents(): Promise<AgentRecord[]>;
+  /** `accountId` narrows to one account's agents; omitted = all accounts. */
+  listAgents(params?: { accountId?: string }): Promise<AgentRecord[]>;
   /** POST /principals/lookup for one id; null when the platform does not know it. */
   lookupPrincipal(id: string): Promise<PrincipalRecord | null>;
   /** GET /accounts (platform-admin only). */
@@ -109,7 +110,10 @@ export interface AccountsClient {
   getTeam(id: string): Promise<unknown | null>;
   listTeams(): Promise<unknown[]>;
   listEnabledCronJobs(): Promise<unknown[]>;
-  listAgentCronJobs(agentId: string): Promise<CronJobRecord[]>;
+  listAgentCronJobs(
+    agentId: string,
+    params?: { accountId?: string },
+  ): Promise<CronJobRecord[]>;
   createAgentCronJob(agentId: string, input: unknown): Promise<unknown>;
   deleteAgentCronJob(agentId: string, cronId: string): Promise<void>;
   setAgentCronJobEnabled(
@@ -176,6 +180,10 @@ export class HttpAccountsClient implements AccountsClient {
     return res.json() as Promise<T>;
   }
 
+  private static accountQuery(accountId: string | undefined): string {
+    return accountId ? `?accountId=${encodeURIComponent(accountId)}` : "";
+  }
+
   async getUser(id: string): Promise<UserRecord> {
     return this.fetch<UserRecord>(`/accounts/users/${id}`);
   }
@@ -184,8 +192,12 @@ export class HttpAccountsClient implements AccountsClient {
     return this.fetch<UserRecord[]>("/accounts/users");
   }
 
-  async listAgents(): Promise<AgentRecord[]> {
-    return this.fetch<AgentRecord[]>("/agents");
+  async listAgents(
+    params: { accountId?: string } = {},
+  ): Promise<AgentRecord[]> {
+    return this.fetch<AgentRecord[]>(
+      `/agents${HttpAccountsClient.accountQuery(params.accountId)}`,
+    );
   }
 
   async lookupPrincipal(id: string): Promise<PrincipalRecord | null> {
@@ -328,8 +340,13 @@ export class HttpAccountsClient implements AccountsClient {
     throw new AccountsClientError(501, "not implemented");
   }
 
-  async listAgentCronJobs(agentId: string): Promise<CronJobRecord[]> {
-    return this.fetch<CronJobRecord[]>(`/agents/${agentId}/crons`);
+  async listAgentCronJobs(
+    agentId: string,
+    params: { accountId?: string } = {},
+  ): Promise<CronJobRecord[]> {
+    return this.fetch<CronJobRecord[]>(
+      `/agents/${agentId}/crons${HttpAccountsClient.accountQuery(params.accountId)}`,
+    );
   }
 
   async createAgentCronJob(

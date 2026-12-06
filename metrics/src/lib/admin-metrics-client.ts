@@ -115,10 +115,12 @@ export interface AdminMetricsClient {
   cronRunTokenStats(params: {
     from?: string;
     to?: string;
+    accountId?: string;
   }): Promise<CronRunTokenStats>;
   chatTokenStats(params: {
     from?: string;
     to?: string;
+    accountId?: string;
   }): Promise<ChatTokenStats>;
 }
 
@@ -180,6 +182,7 @@ export class HttpAdminMetricsClient implements AdminMetricsClient {
   async cronRunTokenStats(params: {
     from?: string;
     to?: string;
+    accountId?: string;
   }): Promise<CronRunTokenStats> {
     // Aggregated across all agents server-side; `:id` reserved for future scope.
     return this.fetch<CronRunTokenStats>(
@@ -190,6 +193,7 @@ export class HttpAdminMetricsClient implements AdminMetricsClient {
   async chatTokenStats(params: {
     from?: string;
     to?: string;
+    accountId?: string;
   }): Promise<ChatTokenStats> {
     // The chat-tokens endpoint uses z.string().date() (YYYY-MM-DD) — the
     // underlying table is date-only. Slice any ISO datetime strings to the
@@ -197,6 +201,7 @@ export class HttpAdminMetricsClient implements AdminMetricsClient {
     const dateParams = {
       from: params.from ? params.from.slice(0, 10) : undefined,
       to: params.to ? params.to.slice(0, 10) : undefined,
+      accountId: params.accountId,
     };
     return this.fetch<ChatTokenStats>(
       `/agents/chat-tokens/daily/stats${HttpAdminMetricsClient.query(dateParams)}`,
