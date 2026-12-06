@@ -46,6 +46,8 @@ All metric endpoints are `GET`, return JSON, and accept the same date-window que
 
 Require a bearer token (scope `"*"`) or session cookie (with `OWNER` role if required).
 
+**Account selection.** Every `/metrics/*` read is scoped to an account. `?accountId=<id>` selects one account; absent or `all` means every account the caller may see. Bearer and platform-admin callers may name any known account (`400` for an unknown id). Session users who are not platform admins are pinned to their own account: naming any other account is `403`, and naming their own is allowed. The selection is passed to the task store and the platform as `accountId`, and the response `meta.accountId` echoes it (`null` for all accounts). The public `/public/*` surface has no account selection.
+
 | Method | Path | Description |
 |---|---|---|
 | GET | `/metrics/summary` | Headline totals + average cycle time over the window. |
@@ -54,7 +56,7 @@ Require a bearer token (scope `"*"`) or session cookie (with `OWNER` role if req
 | GET | `/metrics/queue` | Shipwright v3 queue metrics: funnel counts, block rate, avg cycle time (days), avg review findings. |
 | GET | `/metrics/merged-prs` | Merged PRs grouped by repo, origin, and time bucket. Requires `groupBy` (`day` \| `week`). |
 | GET | `/metrics/coverage` | Latest test coverage per repo plus a line-coverage trend over the selected date range (CVT-3.1). Accepts `preset` / `from` / `to` like the other endpoints (defaults to `today`); the per-repo latest rows do not depend on the range. See the response shape below. |
-| GET | `/metrics/readiness` | Fleet agent-readiness roll-up (RDY-5.1): the task store's `GET /readiness/summary` passed through. Not date-range scoped. Authenticated only — no `/public/metrics/readiness` (404). See the response shape below. |
+| GET | `/metrics/readiness` | Fleet agent-readiness roll-up (RDY-5.1): the task store's `GET /readiness/summary`, scoped by `?accountId=` when one account is selected. With all accounts, a repo that appears in more than one account is collapsed to its newest score and the counts and percentage are recomputed from the merged rows. Not date-range scoped. Authenticated only — no `/public/metrics/readiness` (404). See the response shape below. |
 | GET | `/metrics/pr-outcomes` | Read-only PR outcomes per context fingerprint (PAU-1.8): `reviewState` mix, avg `reviewCycles`/`patchCycles`, median time-to-merge over the window between the fingerprint's first and last seen. Response carries `attribution: "window-correlation"` — a time-window correlation, not per-PR attribution. |
 | GET | `/metrics/system-crons` | System-cron work (SCM-8.3), one row per registered cron (0 when nothing was created in range). Honors `preset`/`from`/`to`. Per cron: `fires` (distinct slots), `tasksCreated` (SC- tasks), `buckets` derived from task status + linked PR state only (`shipped` = PR merged or task merged/deployed/released; `inFlight` = PR open <24h; `stuck` = PR open >=24h or task blocked; `failed` = task cancelled; `noOp` = task done with no PR; `pending` = the rest), and `followOn.created`/`shipped` (originKind=cron, same originRef, source != system-cron). Each count is `{ count, filter }` where `filter` holds the task-store `GET /tasks` drill-down params. `meta` has `generatedAt`, `repoCount`, `accountId`. Read with the service's own account-wide `METRICS_TASK_STORE_TOKEN` (agent tokens see only a slice). |
 | GET | `/metrics/cost-efficiency` | Fleet-wide and per-cron cost efficiency: routed cost vs. all-Opus counterfactual. Run/cron-centric. |
