@@ -316,9 +316,9 @@ tr:last-child td { border-bottom: none; }
   <div class="stat-card info"><div class="value">1</div><div class="label">Task per repo in scope</div></div>
   <div class="stat-card info"><div class="value">2</div><div class="label">Commands: scan, then fix</div></div>
 </div>
-<div class="callout blue"><div class="callout-title">Ships off</div>Enable it on the System Crons page. Each queued task is an ordinary dev task, so it runs once an agent with that repo in scope has the loop on. The loop ships off too.</div>
+<div class="callout blue"><div class="callout-title">Ships off</div>Enable it on the System Crons page. Repos are resolved through the GitHub lookup App, so no task is queued until that App is configured and has synced. Each queued task is an ordinary dev task, so it runs once an agent with that repo in scope has the loop on. The loop ships off too.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="25.53">This is a system cron, and it ships switched off. Once enabled, the scheduler queues one task for each repository in its scope every Monday. Each is an ordinary dev task, so it runs once an agent covering that repository has the loop on, and the loop ships off too. The task runs two commands. The first surveys the code. The second turns the ready patterns into proposals. Turn the cron off and no new scans are queued.</p>
+<p class="narration" data-part="main" data-seconds="25.44">This is a system cron, and it ships switched off. Once enabled, the scheduler queues one task every Monday for each repository in its scope that the GitHub lookup app can see. Until that app is configured and has synced, nothing is queued. Each runs once an agent covering that repository has the loop on, and the loop ships off too. The task runs a scan, then a fix step. Turn the cron off and no new scans are queued.</p>
 <audio data-part="main" preload="none" src="duplication-patrol/02.m4a"></audio>
 </section>
 <section class="slide" id="what-it-picks-up" data-number="3" aria-label="What counts as duplication">
@@ -371,7 +371,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout green"><div class="callout-title">Then, and only then</div>The finding becomes <code>ready_to_propose</code> and appears in the repo's report.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="15.99">A pattern is promoted only when three things are true at once. It has been seen in at least three runs. Its shape was judged consistent two runs in a row. And nobody has recorded a decision to leave it alone. On a weekly schedule, the third run is the earliest a proposal can appear.</p>
+<p class="narration" data-part="main" data-seconds="18.71">A pattern is promoted only when three things are true at once. It has been seen in at least three runs. Its shape was judged consistent two runs in a row. And nobody has recorded a decision to leave it alone. For a repository that starts with no tracked candidates, the third weekly run is the earliest a proposal can appear.</p>
 <audio data-part="main" preload="none" src="duplication-patrol/06.m4a"></audio>
 </section>
 <section class="slide" id="the-proposal" data-number="6" aria-label="Each proposal is a staged migration">
@@ -430,7 +430,7 @@ tr:last-child td { border-bottom: none; }
   <tbody>
     <tr><td><strong>A pattern left as it is</strong></td><td>Add an entry to <code>docs/duplication-decisions.md</code></td></tr>
     <tr><td><strong>Only some repos covered</strong></td><td>Set the cron's scope on the System Crons page</td></tr>
-    <tr><td><strong>A different day or time</strong></td><td>Update the cron's <code>schedule</code> through the task store API</td></tr>
+    <tr><td><strong>A different day or time</strong></td><td>Update the cron's <code>schedule</code> through the task store API, with an admin token</td></tr>
     <tr><td><strong>A preview that writes nothing</strong></td><td>Run either command with <code>--dry-run</code></td></tr>
     <tr><td><strong>Scans run and proposals built by an agent</strong></td><td>Turn the loop on, and leave its dev-task phase on</td></tr>
   </tbody>
@@ -450,20 +450,20 @@ tr:last-child td { border-bottom: none; }
 </div>
 <p class="narration" data-part="detail" data-seconds="24.38">Here is the contract for a decision. Each entry is a heading with four fields: the pattern, the decision, the reason, and when to revisit it. Only people edit this file. Both commands read it fresh on every run and match entries by meaning, not exact wording. Once the revisit condition is met, the entry stops applying and the pattern can be proposed again. If the file does not exist, the patrol runs with nothing suppressed.</p>
 <audio data-part="detail" preload="none" src="duplication-patrol/10.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="18.93">The main lever is a file of decisions in your repository. When two copies are duplicated on purpose, record that once and the patrol stops raising it. You also choose which repositories it covers, and you can move its schedule. And because the proposals are ordinary tasks, the loop decides how quickly they become pull requests.</p>
+<p class="narration" data-part="main" data-seconds="22.08">The main lever is a file of decisions in your repository. When two copies are duplicated on purpose, record that once and the patrol stops raising it. You also choose which repositories it covers, and you can move its schedule. And because the proposals routed as auto are ordinary tasks, the loop decides how quickly they become pull requests. Review and plan proposals wait for a person.</p>
 <audio data-part="main" preload="none" src="duplication-patrol/11.m4a"></audio>
 </section>
 <section class="slide" id="start-here" data-number="9" aria-label="When to switch it on">
 <div class="slide-main">
 <h2>When to switch it on</h2>
 <div class="timeline">
-  <div class="tl-item"><div class="tl-label">First</div><h4>Enable it and choose the repos</h4><p>A toggle and a scope on the System Crons page, with the loop on for an agent that covers those repos.</p></div>
-  <div class="tl-item"><div class="tl-label">Runs one and two</div><h4>It watches</h4><p>Candidates are tracked. No tasks are expected yet.</p></div>
+  <div class="tl-item"><div class="tl-label">First</div><h4>Enable it and choose the repos</h4><p>A toggle and a scope on the System Crons page, with the GitHub lookup App configured and the loop on for an agent that covers those repos.</p></div>
+  <div class="tl-item"><div class="tl-label">Runs one and two</div><h4>It watches</h4><p>On a repo that starts with no tracked candidates, new ones are tracked. No tasks are expected yet.</p></div>
   <div class="tl-item success"><div class="tl-label">From run three</div><h4>Review what it proposes</h4><p>Merge the copies, or record a decision to keep them.</p></div>
 </div>
 <div class="callout green"><div class="callout-title">Takeaway</div>Duplication patrol waits for a pattern to settle, proposes one staged migration per pattern, and leaves the call to you.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="19.26">Expect a quiet start. The first two runs only gather evidence. From the third run, proposals can begin to arrive as tasks. For each one you have two good answers. Let the migration go ahead, or write down why the copies should stay. A recorded decision keeps the patrol from raising that pattern again until its revisit condition is met.</p>
+<p class="narration" data-part="main" data-seconds="22.63">Expect a quiet start. On a repository that starts with no tracked candidates, the first two runs only gather evidence. From the third run, proposals can begin to arrive as tasks. For each one you have two good answers. Let the migration go ahead, or write down why the copies should stay. A recorded decision keeps the patrol from raising that pattern again until its revisit condition is met.</p>
 <audio data-part="main" preload="none" src="duplication-patrol/12.m4a"></audio>
 </section>
   </main>

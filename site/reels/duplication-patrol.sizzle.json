@@ -26,9 +26,9 @@
         "  <div class=\"stat-card info\"><div class=\"value\">1</div><div class=\"label\">Task per repo in scope</div></div>",
         "  <div class=\"stat-card info\"><div class=\"value\">2</div><div class=\"label\">Commands: scan, then fix</div></div>",
         "</div>",
-        "<div class=\"callout blue\"><div class=\"callout-title\">Ships off</div>Enable it on the System Crons page. Each queued task is an ordinary dev task, so it runs once an agent with that repo in scope has the loop on. The loop ships off too.</div>"
+        "<div class=\"callout blue\"><div class=\"callout-title\">Ships off</div>Enable it on the System Crons page. Repos are resolved through the GitHub lookup App, so no task is queued until that App is configured and has synced. Each queued task is an ordinary dev task, so it runs once an agent with that repo in scope has the loop on. The loop ships off too.</div>"
       ],
-      "narration": "This is a system cron, and it ships switched off. Once enabled, the scheduler queues one task for each repository in its scope every Monday. Each is an ordinary dev task, so it runs once an agent covering that repository has the loop on, and the loop ships off too. The task runs two commands. The first surveys the code. The second turns the ready patterns into proposals. Turn the cron off and no new scans are queued."
+      "narration": "This is a system cron, and it ships switched off. Once enabled, the scheduler queues one task every Monday for each repository in its scope that the GitHub lookup app can see. Until that app is configured and has synced, nothing is queued. Each runs once an agent covering that repository has the loop on, and the loop ships off too. The task runs a scan, then a fix step. Turn the cron off and no new scans are queued."
     },
     {
       "id": "what-it-picks-up",
@@ -82,7 +82,7 @@
         "</div>",
         "<div class=\"callout green\"><div class=\"callout-title\">Then, and only then</div>The finding becomes <code>ready_to_propose</code> and appears in the repo's report.</div>"
       ],
-      "narration": "A pattern is promoted only when three things are true at once. It has been seen in at least three runs. Its shape was judged consistent two runs in a row. And nobody has recorded a decision to leave it alone. On a weekly schedule, the third run is the earliest a proposal can appear."
+      "narration": "A pattern is promoted only when three things are true at once. It has been seen in at least three runs. Its shape was judged consistent two runs in a row. And nobody has recorded a decision to leave it alone. For a repository that starts with no tracked candidates, the third weekly run is the earliest a proposal can appear."
     },
     {
       "id": "the-proposal",
@@ -142,13 +142,13 @@
         "  <tbody>",
         "    <tr><td><strong>A pattern left as it is</strong></td><td>Add an entry to <code>docs/duplication-decisions.md</code></td></tr>",
         "    <tr><td><strong>Only some repos covered</strong></td><td>Set the cron's scope on the System Crons page</td></tr>",
-        "    <tr><td><strong>A different day or time</strong></td><td>Update the cron's <code>schedule</code> through the task store API</td></tr>",
+        "    <tr><td><strong>A different day or time</strong></td><td>Update the cron's <code>schedule</code> through the task store API, with an admin token</td></tr>",
         "    <tr><td><strong>A preview that writes nothing</strong></td><td>Run either command with <code>--dry-run</code></td></tr>",
         "    <tr><td><strong>Scans run and proposals built by an agent</strong></td><td>Turn the loop on, and leave its dev-task phase on</td></tr>",
         "  </tbody>",
         "</table>"
       ],
-      "narration": "The main lever is a file of decisions in your repository. When two copies are duplicated on purpose, record that once and the patrol stops raising it. You also choose which repositories it covers, and you can move its schedule. And because the proposals are ordinary tasks, the loop decides how quickly they become pull requests.",
+      "narration": "The main lever is a file of decisions in your repository. When two copies are duplicated on purpose, record that once and the patrol stops raising it. You also choose which repositories it covers, and you can move its schedule. And because the proposals routed as auto are ordinary tasks, the loop decides how quickly they become pull requests. Review and plan proposals wait for a person.",
       "detail": {
         "title": "Writing a decision",
         "html": [
@@ -170,13 +170,13 @@
       "title": "When to switch it on",
       "html": [
         "<div class=\"timeline\">",
-        "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Enable it and choose the repos</h4><p>A toggle and a scope on the System Crons page, with the loop on for an agent that covers those repos.</p></div>",
-        "  <div class=\"tl-item\"><div class=\"tl-label\">Runs one and two</div><h4>It watches</h4><p>Candidates are tracked. No tasks are expected yet.</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Enable it and choose the repos</h4><p>A toggle and a scope on the System Crons page, with the GitHub lookup App configured and the loop on for an agent that covers those repos.</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">Runs one and two</div><h4>It watches</h4><p>On a repo that starts with no tracked candidates, new ones are tracked. No tasks are expected yet.</p></div>",
         "  <div class=\"tl-item success\"><div class=\"tl-label\">From run three</div><h4>Review what it proposes</h4><p>Merge the copies, or record a decision to keep them.</p></div>",
         "</div>",
         "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Duplication patrol waits for a pattern to settle, proposes one staged migration per pattern, and leaves the call to you.</div>"
       ],
-      "narration": "Expect a quiet start. The first two runs only gather evidence. From the third run, proposals can begin to arrive as tasks. For each one you have two good answers. Let the migration go ahead, or write down why the copies should stay. A recorded decision keeps the patrol from raising that pattern again until its revisit condition is met."
+      "narration": "Expect a quiet start. On a repository that starts with no tracked candidates, the first two runs only gather evidence. From the third run, proposals can begin to arrive as tasks. For each one you have two good answers. Let the migration go ahead, or write down why the copies should stay. A recorded decision keeps the patrol from raising that pattern again until its revisit condition is met."
     }
   ]
 }
