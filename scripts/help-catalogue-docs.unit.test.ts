@@ -2,16 +2,14 @@
  * scripts/help-catalogue-docs.unit.test.ts
  *
  * Drift guard between the admin help catalogue and the Shipwright-group
- * sections (`<h3 id>`) of the glossary page (word-for-word). Platform-group
- * entries (`<h4 id>`), exported by @app-vitals/agent-admin, are checked for
- * existence only, so a platform wording edit cannot break the automated version
- * bump PR. The page is read as text, never imported.
+ * sections (`<h3 id>`) of the glossary page (word-for-word). The Platform group
+ * is rendered from the vendored docs/platform snapshot; the agent repo's own
+ * content test guarantees its anchors. The page is read as text, never imported.
  */
 
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { HELP_CATALOGUE as PLATFORM_HELP_CATALOGUE } from "@app-vitals/agent-admin/admin-ui-help-catalogue";
 import {
   HELP_CATALOGUE,
   type HelpEntry,
@@ -51,20 +49,6 @@ export function checkHelpCatalogue(
   });
 }
 
-/** Existence-only check: every platform anchor needs a glossary section. */
-export function checkPlatformAnchors(
-  catalogue: Readonly<Record<string, { anchor: string }>>,
-  sections: readonly Section[],
-): string[] {
-  const anchors = new Set(sections.map((s) => s.anchor));
-  return Object.entries(catalogue)
-    .filter(([, entry]) => !anchors.has(entry.anchor))
-    .map(
-      ([id, entry]) =>
-        `platform catalogue entry '${id}' has no glossary section '#${entry.anchor}'`,
-    );
-}
-
 describe("help catalogue shape", () => {
   test("every summary is non-empty, <=280 chars, and anchor equals id", () => {
     for (const [id, entry] of Object.entries(HELP_CATALOGUE)) {
@@ -87,29 +71,6 @@ describe("real glossary page", () => {
     const sections = parseSections(readFileSync(PAGE_PATH, "utf8"), 3);
     expect(sections.length).toBeGreaterThan(0);
     expect(checkHelpCatalogue(HELP_CATALOGUE, sections)).toEqual([]);
-  });
-});
-
-describe("platform catalogue (existence only)", () => {
-  test("every platform anchor has a glossary section in the real page", () => {
-    const sections = parseSections(readFileSync(PAGE_PATH, "utf8"), 4);
-    expect(Object.keys(PLATFORM_HELP_CATALOGUE).length).toBeGreaterThan(0);
-    expect(checkPlatformAnchors(PLATFORM_HELP_CATALOGUE, sections)).toEqual([]);
-  });
-});
-
-describe("checkPlatformAnchors (fixtures)", () => {
-  const cat = { p: { summary: "Original.", anchor: "p" } };
-
-  test("missing section fails, naming the id", () => {
-    expect(checkPlatformAnchors(cat, [])).toEqual([
-      "platform catalogue entry 'p' has no glossary section '#p'",
-    ]);
-  });
-
-  test("wording differences are ignored", () => {
-    const reworded = [{ anchor: "p", firstParagraph: "Totally different." }];
-    expect(checkPlatformAnchors(cat, reworded)).toEqual([]);
   });
 });
 
