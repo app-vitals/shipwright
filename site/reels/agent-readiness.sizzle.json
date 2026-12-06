@@ -31,9 +31,9 @@
         "    <ul><li><span class=\"icon\">&#10003;</span><span>Measures and records</span></li><li><span class=\"icon\">&#10003;</span><span>Creates no tasks</span></li><li><span class=\"icon\">&#10003;</span><span>Writes nothing to the repo</span></li></ul>",
         "  </div>",
         "</div>",
-        "<div class=\"callout blue\"><div class=\"callout-title\">Its switch</div>Ships disabled. On: every repo in scope is scored daily at 08:00 UTC. Off: scoring stops and the other crons carry on.</div>"
+        "<div class=\"callout blue\"><div class=\"callout-title\">Its switch</div>Ships disabled. On: every repo in scope that has an owning cron enabled for it is scored daily at 08:00 UTC. Off: scoring stops and the other crons carry on.</div>"
       ],
-      "narration": "Shipwright ships eight system crons. Seven of them each look after one part of a repository's health. This one only measures. It ships switched off. Turn it on, and every repository in its scope gets a fresh score each day. Turn it off, and scoring stops while the other seven carry on as before."
+      "narration": "Shipwright ships eight system crons. Seven of them each look after one part of a repository's health. This one only measures. It ships switched off. Turn it on, and every repository in its scope that has at least one of the other seven switched on for it gets a fresh score each day. Turn it off, and scoring stops while the other seven carry on as before."
     },
     {
       "id": "what-it-picks-up",

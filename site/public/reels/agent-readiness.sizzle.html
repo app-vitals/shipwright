@@ -321,9 +321,9 @@ tr:last-child td { border-bottom: none; }
     <ul><li><span class="icon">&#10003;</span><span>Measures and records</span></li><li><span class="icon">&#10003;</span><span>Creates no tasks</span></li><li><span class="icon">&#10003;</span><span>Writes nothing to the repo</span></li></ul>
   </div>
 </div>
-<div class="callout blue"><div class="callout-title">Its switch</div>Ships disabled. On: every repo in scope is scored daily at 08:00 UTC. Off: scoring stops and the other crons carry on.</div>
+<div class="callout blue"><div class="callout-title">Its switch</div>Ships disabled. On: every repo in scope that has an owning cron enabled for it is scored daily at 08:00 UTC. Off: scoring stops and the other crons carry on.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="17.01">Shipwright ships eight system crons. Seven of them each look after one part of a repository&#x27;s health. This one only measures. It ships switched off. Turn it on, and every repository in its scope gets a fresh score each day. Turn it off, and scoring stops while the other seven carry on as before.</p>
+<p class="narration" data-part="main" data-seconds="19.93">Shipwright ships eight system crons. Seven of them each look after one part of a repository&#x27;s health. This one only measures. It ships switched off. Turn it on, and every repository in its scope that has at least one of the other seven switched on for it gets a fresh score each day. Turn it off, and scoring stops while the other seven carry on as before.</p>
 <audio data-part="main" preload="none" src="agent-readiness/02.m4a"></audio>
 </section>
 <section class="slide" id="what-it-picks-up" data-number="3" aria-label="Which repos get a score">
@@ -459,7 +459,7 @@ GET /readiness/summary</code></pre>
 </div>
 <p class="narration" data-part="detail" data-seconds="24.85">Here is what each run leaves behind for other tools. The run record carries the level, the number of checks passing, failing and unknown, and a separate level for each of the seven owning crons. The repository&#x27;s level always equals the lowest of those seven. The full list of checks, each with its result, its owner and a short reason, is stored in the snapshot. The task store serves the latest snapshot for any repository on request.</p>
 <audio data-part="detail" preload="none" src="agent-readiness/10.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="18.02">The scorer has no settings of its own. What you shape is everything around it. Choose which repositories it covers, move its schedule, or ask an agent for a score on demand. To raise a level, look at which cron owns each open check and make sure that cron is running for the repository. The scorer fixes nothing itself.</p>
+<p class="narration" data-part="main" data-seconds="18.03">The scorer has no settings of its own. What you shape is everything around it. Choose which repositories it covers, move its schedule, or ask an agent for a score on demand. To raise a level, look at which cron owns each open check and make sure that cron is running for the repository. The scorer fixes nothing itself.</p>
 <audio data-part="main" preload="none" src="agent-readiness/11.m4a"></audio>
 </section>
 <section class="slide" id="start-here" data-number="9" aria-label="When to switch it on">
