@@ -1,0 +1,186 @@
+{
+  "title": "Docs freshness",
+  "subtitle": "How Shipwright keeps a repository's docs in step with its code, one small pull request at a time.",
+  "slides": [
+    {
+      "id": "what-it-is",
+      "title": "Docs that keep up with the code",
+      "html": [
+        "<p class=\"big\">Docs freshness compares a repo's docs with its code and refreshes what has drifted.</p>",
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Input</div><div class=\"arch-name\">Source changes since the last run</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">System cron</div><div class=\"arch-name\">docs-freshness</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Output</div><div class=\"arch-name\">A docs pull request, plus tasks</div></div>",
+        "</div>"
+      ],
+      "narration": "Code moves every day, and the docs that describe it need to move with it. Docs freshness does that for you. For each repository, it looks at what changed in the source since its last run, finds the docs that mention those changes, and refreshes the parts that no longer hold. The result arrives as a pull request."
+    },
+    {
+      "id": "where-it-sits",
+      "title": "A platform cron that queues work for an agent",
+      "html": [
+        "<div class=\"stats-row\">",
+        "  <div class=\"stat-card info\"><div class=\"value\">Daily</div><div class=\"label\">07:00 UTC</div></div>",
+        "  <div class=\"stat-card info\"><div class=\"value\">1 task</div><div class=\"label\">Per repo, per run</div></div>",
+        "  <div class=\"stat-card good\"><div class=\"value\">Off</div><div class=\"label\">Until you enable it</div></div>",
+        "</div>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">Needs two more things</div>The platform's GitHub lookup App supplies the repo list, so it must be configured and synced. An agent that works on that repo, with its loop running, carries the task out.</div>"
+      ],
+      "narration": "This is a system cron, so it belongs to the platform and not to any one agent. When its time comes, a scheduler asks the platform's GitHub lookup app which repositories are in scope, and queues one ordinary task for each. An agent working on that repository picks it up. So three things must be working: this cron, the lookup app, and that agent's loop.",
+      "detail": {
+        "title": "What the switch does",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>You do</th><th>What happens</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td>Enable it</td><td>The first run is the first slot after enabling. No backlog.</td></tr>",
+          "    <tr><td>Disable it</td><td>No task is queued for any repo.</td></tr>",
+          "    <tr><td>Enable it again</td><td>Slots that passed while it was off are not replayed.</td></tr>",
+          "    <tr><td>Nothing, and the scheduler was down or had no repo list</td><td>Missed slots are caught up, oldest first.</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is what the switch does exactly. The scheduler reads only the crons that are enabled. Turn this one on and the first run is the next scheduled time, never a backlog. Turn it off and nothing more is queued for any repository. Turn it on again and the times it missed while off are not replayed. Times missed because the scheduler was down, or because the lookup app gave it no repository list, are caught up, oldest first."
+      }
+    },
+    {
+      "id": "what-it-picks-up",
+      "title": "When a doc gets rewritten",
+      "html": [
+        "<div class=\"phase-list\">",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>Source changed since the last recorded run</h4><p>The range starts at the commit that run recorded.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>A doc mentions what changed</h4><p>A file in <code>docs/</code> names a changed file or symbol.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>A reference no longer resolves</h4><p>A path, endpoint, symbol, script or environment variable is gone.</p></div></div>",
+        "</div>"
+      ],
+      "narration": "A doc is rewritten when three things line up. Source files changed since the last run that finished cleanly. A doc in the docs folder names one of those files or symbols. And something that doc points at is no longer there."
+    },
+    {
+      "id": "the-range",
+      "title": "It remembers where it stopped",
+      "html": [
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Run history</div><div class=\"arch-name\">Commit of the last ok or no-op run</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">Compare</div><div class=\"arch-name\">That commit to HEAD</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Result</div><div class=\"arch-name\">Changed source files</div></div>",
+        "</div>",
+        "<div class=\"callout green\"><div class=\"callout-title\">No local state</div>The starting commit lives in the task store, per repo. Nothing is kept on the agent's disk.</div>"
+      ],
+      "narration": "Each run begins by asking the task store for this repository's last recorded run, and takes the commit from it. Everything after that commit is the range to check. A run that failed is never used as the starting point, so its range is covered again next time. Changes to the docs themselves do not count as source changes."
+    },
+    {
+      "id": "staleness",
+      "title": "What counts as stale",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Reference in the doc</th><th>Stale when</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td>A file path</td><td>The file no longer exists</td></tr>",
+        "    <tr><td>An API endpoint</td><td>No matching route handler is found</td></tr>",
+        "    <tr><td>A function, class or model name</td><td>No definition is found</td></tr>",
+        "    <tr><td>A CLI command</td><td>Its script is absent from the manifest</td></tr>",
+        "    <tr><td>An environment variable</td><td>Nothing in source or config refers to it</td></tr>",
+        "  </tbody>",
+        "</table>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">One doc has a second rule</div><code>docs/testing.md</code> is also stale when the test system design it digests is newer. When that is its only sign of staleness, it is regenerated in full.</div>"
+      ],
+      "narration": "Staleness here means something checkable. The run pulls every concrete reference out of a candidate doc and verifies each one against the code. Explanations, diagrams and external links are not graded. One doc has a second rule. The testing doc is a digest of the test system design, so it is also stale when that design is newer. When that is its only sign of staleness, it is written again in full.",
+      "detail": {
+        "title": "How a stale section is repaired",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Operation</th><th>When</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td><strong>Update</strong></td><td>The section still applies but holds stale facts</td></tr>",
+          "    <tr><td><strong>Remove row</strong></td><td>A table entry's subject is gone, with no replacement</td></tr>",
+          "    <tr><td><strong>Replace</strong></td><td>The component was wholly replaced by another</td></tr>",
+          "    <tr><td><strong>Delete section</strong></td><td>The subject is gone and the heading would be orphaned</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is how a broken reference is repaired. It is traced to the heading above it, and only that section is edited. Depending on what happened in the code, the section is updated, a table row is removed, the section is rewritten for the replacement, or it is deleted. Heading order and hand written explanation stay as they are, and so do diagrams and examples that do not reference removed code. A measured number, such as a coverage figure, is replaced by a pointer to where the number lives."
+      }
+    },
+    {
+      "id": "tasks-not-edits",
+      "title": "What it queues instead of editing",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Finding</th><th>What is queued</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td>A changed module with no doc</td><td>A task for an agent to write it</td></tr>",
+        "    <tr><td>A quality flag on a rewritten doc</td><td>A blocked task with a question for a person</td></tr>",
+        "    <tr><td>A rewritten doc over 200 lines</td><td>A split proposal, or a pointer to an API spec</td></tr>",
+        "    <tr><td>A gap across a whole subsystem</td><td>One planning task for a person</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "The cron edits docs that already exist, and only where they have gone stale. Everything beyond that becomes a task. A missing doc is queued for an agent to write. A doubtful passage, or a doc that has grown too long to split without judgment, is queued as a question for a person. The cron never writes a new doc itself.",
+      "detail": {
+        "title": "The four quality checks",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Check</th><th>What it catches</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td>Canonical-source duplication</td><td>A table that copies an API spec, the migrations folder or <code>.env.example</code></td></tr>",
+          "    <tr><td>Literal and prose mismatch</td><td>A value and its paraphrase in the same doc disagree</td></tr>",
+          "    <tr><td>Missing mechanism</td><td>A convention with no named helper, command or config key</td></tr>",
+          "    <tr><td>Measured value</td><td>An observed number, such as current coverage</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here are the four checks run on each doc the cron just rewrote. Does a table copy something that has its own source of truth, such as an interface specification. Does a number disagree with the sentence that paraphrases it. Is a convention stated with no named mechanism behind it. And is there a measured figure that the next commit will make out of date. Each hit becomes a blocked task holding a specific question, and a person releases it."
+      }
+    },
+    {
+      "id": "outcomes",
+      "title": "What you see after a run",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Outcome</th><th>What you see</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><span class=\"badge done\">Ran</span></td><td>A pull request labelled <code>cron:docs-freshness</code>, new tasks, or both.</td></tr>",
+        "    <tr><td><span class=\"badge skip\">No-op</span></td><td>No source change since the last run, or no candidate doc was stale and nothing was filed.</td></tr>",
+        "    <tr><td><span class=\"badge fix\">Failed</span></td><td>The run is recorded as failed, and the next run covers the same range again.</td></tr>",
+        "  </tbody>",
+        "</table>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">Material changes only</div>A pull request is opened only when a doc really changed. A timestamp-only change or a pure reorder is discarded.</div>"
+      ],
+      "narration": "Every run leaves exactly one record, whatever happened. The cron's card shows the newest one for each repository, under run history by repository. The recent runs list beside it shows only when the cron fired and how many tasks it queued. One case leaves no record at all. A repository with no docs folder is skipped, and the cron will not create one."
+    },
+    {
+      "id": "extend",
+      "title": "How to shape it",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You want</th><th>You change</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>Only some repos checked</strong></td><td>Scope on the cron's card</td></tr>",
+        "    <tr><td><strong>A different time or timezone</strong></td><td><code>schedule</code> and <code>timezone</code>, through the task store API</td></tr>",
+        "    <tr><td><strong>A different instruction in the task</strong></td><td>The title and description templates on the card</td></tr>",
+        "    <tr><td><strong>A check for one repo right now</strong></td><td>Ask an agent to run <code>/shipwright:research-docs --auto --repo org/repo</code></td></tr>",
+        "    <tr><td><strong>A full audit that writes missing docs</strong></td><td>Run <code>/shipwright:research-docs</code> in a session</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "The cron's card gives you two controls beyond the switch. Scope decides which repositories are checked. The templates decide what the queued task says. The schedule itself is changed through the task store. And the command behind the cron is yours to run directly, either unattended for one repository, or with a person present, where it also offers to write the docs that are missing."
+    },
+    {
+      "id": "start-here",
+      "title": "When to switch it on",
+      "html": [
+        "<div class=\"timeline\">",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Check the repo has a docs folder</h4><p>That folder is what the cron maintains. It skips a repo without one.</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>Enable docs-freshness and set its scope</h4><p>It ships off. One button on the System Crons page.</p></div>",
+        "  <div class=\"tl-item success\"><div class=\"tl-label\">Each day</div><h4>Review a docs pull request, when there is one</h4><p>The parts the code has left behind.</p></div>",
+        "</div>",
+        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Docs freshness refreshes what has gone stale, and queues everything else as a task.</div>"
+      ],
+      "narration": "To start, check that the repository has a docs folder, since that is what the cron maintains. Then enable the cron and choose its scope. The first run checks every doc. After that, each run looks only at what changed since the one before, so a pull request appears only when the code has moved away from what the docs say."
+    }
+  ]
+}
