@@ -1643,9 +1643,14 @@ test.describe("Account picker (platform admin)", () => {
     page,
   }) => {
     const requests: string[] = [];
+    // Record the page URL a request came from, so a request still in flight
+    // from the pre-switch page is not attributed to the post-switch page.
+    const fromPage: string[] = [];
     page.on("request", (req) => {
       const u = new URL(req.url());
-      if (/\/metrics\/[\w-]+$/.test(u.pathname)) requests.push(req.url());
+      if (!/\/metrics\/[\w-]+$/.test(u.pathname)) return;
+      requests.push(req.url());
+      fromPage.push(req.frame().url());
     });
     await openAs(page, { isAdmin: true });
     await scrollToSection(page, "#readiness-section");
@@ -1653,6 +1658,7 @@ test.describe("Account picker (platform admin)", () => {
     for (const r of requests) expect(r).not.toContain("accountId");
 
     requests.length = 0;
+    fromPage.length = 0;
     await Promise.all([
       page.waitForURL(/accountId=acct_a/),
       page.locator("#account-select").selectOption("acct_a"),
@@ -1660,9 +1666,12 @@ test.describe("Account picker (platform admin)", () => {
     await page.waitForLoadState("networkidle");
     await scrollToSection(page, "#readiness-section");
     await expect(page.locator("#account-select")).toHaveValue("acct_a");
-    expect(requests.length).toBeGreaterThan(0);
-    for (const r of requests) expect(r).toContain("accountId=acct_a");
-    expect(requests.some((r) => r.includes("/metrics/readiness"))).toBe(true);
+    const switched = requests.filter((_, i) =>
+      fromPage[i].includes("accountId=acct_a"),
+    );
+    expect(switched.length).toBeGreaterThan(0);
+    for (const r of switched) expect(r).toContain("accountId=acct_a");
+    expect(switched.some((r) => r.includes("/metrics/readiness"))).toBe(true);
 
     await Promise.all([
       page.waitForURL((u) => !u.search.includes("accountId")),
