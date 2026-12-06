@@ -305,7 +305,7 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-box"><div class="arch-label">Output</div><div class="arch-name">One rotation task per key</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="18.43">Leak patrol is a nightly check that runs on the agent itself. It searches the agent&#x27;s own session transcripts for the exact values of its secret environment variables. For every key it finds there, it files one task asking a person to rotate it. Nothing is rotated automatically, and the value itself is never written down.</p>
+<p class="narration" data-part="main" data-seconds="18.44">Leak patrol is a nightly check that runs on the agent itself. It searches the agent&#x27;s own session transcripts for the exact values of its secret environment variables. For every key it finds there, it files one task asking a person to rotate it. Nothing is rotated automatically, and the value itself is never written down.</p>
 <audio data-part="main" preload="none" src="leak-patrol/01.m4a"></audio>
 </section>
 <section class="slide" id="where-it-sits" data-number="2" aria-label="Where it sits, and what its switch does">
@@ -345,7 +345,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <p class="narration" data-part="detail" data-seconds="18.90">Here is what exact matching covers. For each secret, the scanner prepares the value as the agent holds it, three base sixty-four spellings, and its percent-encoded forms. Each transcript line is searched as raw text, and again as parsed data, so a value inside a nested field is still found. A finding never records the value.</p>
 <audio data-part="detail" preload="none" src="leak-patrol/03.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="22.28">Four conditions decide whether a task is filed. The variable must be marked secret on the agent. Its value must be long and varied enough to match safely, which leaves out short flags and placeholders. The exact value must appear in a transcript, and the line must fall inside the run&#x27;s window. This is exact matching only. There is no pattern sweep for keys the agent was never given.</p>
+<p class="narration" data-part="main" data-seconds="22.27">Four conditions decide whether a task is filed. The variable must be marked secret on the agent. Its value must be long and varied enough to match safely, which leaves out short flags and placeholders. The exact value must appear in a transcript, and the line must fall inside the run&#x27;s window. This is exact matching only. There is no pattern sweep for keys the agent was never given.</p>
 <audio data-part="main" preload="none" src="leak-patrol/04.m4a"></audio>
 </section>
 <section class="slide" id="the-window" data-number="4" aria-label="Each run starts where the last one did">
@@ -360,7 +360,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout blue"><div class="callout-title">First run</div>There is no earlier run to measure from, so every transcript is scanned.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="23.33">The patrol keeps no bookmark of its own. It reads the cron&#x27;s run log and takes the start time of the last run that completed. Only transcript files changed since then are opened, and lines stamped earlier than that are passed over. A line with no timestamp is always checked. The very first run has nothing to measure from, so it scans everything. The window moves each time a cron run is recorded as completed.</p>
+<p class="narration" data-part="main" data-seconds="23.32">The patrol keeps no bookmark of its own. It reads the cron&#x27;s run log and takes the start time of the last run that completed. Only transcript files changed since then are opened, and lines stamped earlier than that are passed over. A line with no timestamp is always checked. The very first run has nothing to measure from, so it scans everything. The window moves each time a cron run is recorded as completed.</p>
 <audio data-part="main" preload="none" src="leak-patrol/05.m4a"></audio>
 </section>
 <section class="slide" id="one-task-per-key" data-number="5" aria-label="One task per leaked key">
@@ -397,7 +397,7 @@ tr:last-child td { border-bottom: none; }
 <h2>Rotating the key is a person&#x27;s step</h2>
 <div class="phase-list">
   <div class="phase-item"><div class="phase-num">1</div><div class="phase-content"><h4>Replace the key at its provider</h4><p>Mint a new one and revoke the old one.</p></div></div>
-  <div class="phase-item"><div class="phase-num">2</div><div class="phase-content"><h4>Run <code>rotate-leaked-key &lt;task-id&gt;</code></h4><p>Paste the new value at the hidden prompt.</p></div></div>
+  <div class="phase-item"><div class="phase-num">2</div><div class="phase-content"><h4>Run the rotation helper with the task id</h4><p><code>bun plugins/shipwright/scripts/leak-scan/rotate.ts &lt;task-id&gt;</code>, then paste the new value at the hidden prompt.</p></div></div>
   <div class="phase-item"><div class="phase-num">3</div><div class="phase-content"><h4>Confirm and close</h4><p>Check the agent picked up the new value, then mark the task done.</p></div></div>
 </div>
 </div>

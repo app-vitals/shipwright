@@ -109,7 +109,7 @@
       "html": [
         "<div class=\"phase-list\">",
         "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>Replace the key at its provider</h4><p>Mint a new one and revoke the old one.</p></div></div>",
-        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>Run <code>rotate-leaked-key &lt;task-id&gt;</code></h4><p>Paste the new value at the hidden prompt.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>Run the rotation helper with the task id</h4><p><code>bun plugins/shipwright/scripts/leak-scan/rotate.ts &lt;task-id&gt;</code>, then paste the new value at the hidden prompt.</p></div></div>",
         "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>Confirm and close</h4><p>Check the agent picked up the new value, then mark the task done.</p></div></div>",
         "</div>"
       ],
