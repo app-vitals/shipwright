@@ -1,0 +1,191 @@
+{
+  "title": "Agent readiness",
+  "subtitle": "How Shipwright scores each repo from Level 0 to 5 on how ready it is for agents, and which cron closes each gap.",
+  "slides": [
+    {
+      "id": "what-it-is",
+      "title": "A daily score for every repo",
+      "html": [
+        "<p class=\"big\">Agent readiness scores each repo on how ready it is for agents to deliver changes on their own.</p>",
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Input</div><div class=\"arch-name\">Repo files, GitHub settings, cron run history</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">System cron</div><div class=\"arch-name\">agent-readiness</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Output</div><div class=\"arch-name\">A level from 0 to 5</div></div>",
+        "</div>"
+      ],
+      "narration": "Some repositories are easy for an agent to work in, and others are still getting there. Agent readiness measures where each one stands. Once a day it runs a fixed set of checks against a repository and records a level from zero to five. You get a score you can track over time, with every open check named."
+    },
+    {
+      "id": "where-it-sits",
+      "title": "One scorer among eight system crons",
+      "html": [
+        "<div class=\"before-after\">",
+        "  <div class=\"ba-card after\">",
+        "    <div class=\"ba-title\">Seven owning crons</div>",
+        "    <ul><li><span class=\"icon\">&#10003;</span><span>Each looks after one part of a repo's health</span></li><li><span class=\"icon\">&#10003;</span><span>Each owns a share of the checks</span></li><li><span class=\"icon\">&#10003;</span><span>The owner closes the gap</span></li></ul>",
+        "  </div>",
+        "  <div class=\"ba-card after\">",
+        "    <div class=\"ba-title\">Agent readiness</div>",
+        "    <ul><li><span class=\"icon\">&#10003;</span><span>Measures and records</span></li><li><span class=\"icon\">&#10003;</span><span>Creates no tasks</span></li><li><span class=\"icon\">&#10003;</span><span>Writes nothing to the repo</span></li></ul>",
+        "  </div>",
+        "</div>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">Its switch</div>Ships disabled. On: every repo in scope that has an owning cron enabled for it is scored daily at 08:00 UTC. Off: scoring stops and the other crons carry on.</div>"
+      ],
+      "narration": "Shipwright ships eight system crons. Seven of them each look after one part of a repository's health. This one only measures. It ships switched off. Turn it on, and every repository in its scope that has at least one of the other seven switched on for it gets a fresh score each day. Turn it off, and scoring stops while the other seven carry on as before."
+    },
+    {
+      "id": "what-it-picks-up",
+      "title": "Which repos get a score",
+      "html": [
+        "<div class=\"phase-list\">",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>The cron is enabled</h4><p>One toggle on its card on the system crons page.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>The repo is in its scope</h4><p>All repositories, or only the ones you select.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>An owning cron covers the repo</h4><p>At least one of the other seven is enabled for it.</p></div></div>",
+        "</div>"
+      ],
+      "narration": "Three things have to be true before a repository is scored. The cron is enabled. The repository is in its scope, which is every repository unless you pick a list. And at least one of the other seven crons is switched on for that repository. Without one, the run is recorded as a no-op and no score is written."
+    },
+    {
+      "id": "the-ladder",
+      "title": "Five levels, each a plain question",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Level</th><th>The question it answers</th><th>Checks</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>1</strong></td><td>Can an agent find its way around?</td><td>5</td></tr>",
+        "    <tr><td><strong>2</strong></td><td>Can it build and test locally?</td><td>9</td></tr>",
+        "    <tr><td><strong>3</strong> <span class=\"badge done\">Floor</span></td><td>Will CI catch its mistakes?</td><td>12</td></tr>",
+        "    <tr><td><strong>4</strong></td><td>Is feedback fast and the code held to a standard?</td><td>8</td></tr>",
+        "    <tr><td><strong>5</strong></td><td>Does the repo keep itself healthy?</td><td>8</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "The checks are arranged as a ladder of five levels, and each level answers a plain question. The first asks whether an agent can find its way around. The last asks whether the repository keeps itself healthy. Level three, where continuous integration catches mistakes, is the floor every repository aims for.",
+      "detail": {
+        "title": "Who owns the checks",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Owning cron</th><th>Joins at</th><th>Looks after</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td><code>docs-freshness</code></td><td>Level 1</td><td>README, agent instructions, documented commands</td></tr>",
+          "    <tr><td><code>test-readiness</code></td><td>Level 1</td><td>Test layers, speed budget, coverage</td></tr>",
+          "    <tr><td><code>entropy-patrol</code></td><td>Level 1</td><td>Linter, formatter, type checker, pre-commit</td></tr>",
+          "    <tr><td><code>security-patrol</code></td><td>Level 2</td><td>Branch protection, secret and CVE scanning</td></tr>",
+          "    <tr><td><code>environments</code></td><td>Level 2</td><td>Lockfile, pinned tools, preview environment</td></tr>",
+          "    <tr><td><code>error-patrol</code></td><td>Level 3</td><td>New or regressed errors left untriaged</td></tr>",
+          "    <tr><td><code>duplication-patrol</code></td><td>Level 5</td><td>Long-ready duplication patterns</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is who owns the checks. Every check belongs to exactly one of the seven other system crons, and that cron is the one that closes the gap. Not every cron starts at level one. Security and environments join at level two, the error patrol at level three, and the duplication patrol at level five. Below the level where a cron joins, its cells pass automatically, so a cron never holds a score down before its turn."
+      }
+    },
+    {
+      "id": "the-level-rule",
+      "title": "How the level is computed",
+      "html": [
+        "<div class=\"stats-row\">",
+        "  <div class=\"stat-card info\"><div class=\"value\">42</div><div class=\"label\">Checks in catalogue version 2</div></div>",
+        "  <div class=\"stat-card good\"><div class=\"value\">3</div><div class=\"label\">The floor every repo aims for</div></div>",
+        "  <div class=\"stat-card info\"><div class=\"value\">0</div><div class=\"label\">Points or partial credit</div></div>",
+        "</div>",
+        "<div class=\"formula\">Every check at levels 1 to N passes<div class=\"result\">&rarr; Level N</div></div>"
+      ],
+      "narration": "The rule for the level is strict and simple. A repository sits at the highest level where every check at that level, and at every level below it, passes. There are no points and no partial credit. One open check at level one means level zero, however much else is in place.",
+      "detail": {
+        "title": "What one check can report",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Result</th><th>Meaning</th><th>Counts as</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td><code>pass</code></td><td>The check is met</td><td><span class=\"badge done\">Pass</span></td></tr>",
+          "    <tr><td><code>fail</code></td><td>The check is not met</td><td><span class=\"badge fix\">Fail</span></td></tr>",
+          "    <tr><td><code>n/a</code></td><td>Does not apply to this repo, or its detector has not shipped</td><td><span class=\"badge done\">Pass</span></td></tr>",
+          "    <tr><td><code>unknown</code></td><td>Its source could not be read</td><td><span class=\"badge skip\">Last result, for 7 days</span></td></tr>",
+          "  </tbody>",
+          "</table>",
+          "<div class=\"callout blue\"><div class=\"callout-title\">When an owning cron is off for the repo</div>Only that cron's own checks on its open findings or run history are <code>n/a</code>: one or two per cron, eight across the catalogue, none for environments. Its self-maintaining check at Level 5 fails. Every other check is still scored: the clean-checkout and coverage checks read the latest test-readiness run, and fail when no run has recorded the result.</div>"
+        ],
+        "narration": "Here is what a single check can report. Pass and fail are what they sound like. Not applicable counts as a pass, and covers a check that does not fit the repository, such as a type checker for a language without one. Unknown means the source could not be read, for example when GitHub did not answer. An unknown check keeps its last known result for seven days. After that, or when there is no earlier result, it counts as failing."
+      }
+    },
+    {
+      "id": "one-run",
+      "title": "What one run does",
+      "html": [
+        "<div class=\"phase-list\">",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>Update a read-only checkout</h4><p>No branch, no commit, no pull request, no file edits.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>Run the scoring script</h4><p>File checks, GitHub settings checks and task store checks.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>Record the result</h4><p>One snapshot for the commit and one run record.</p></div></div>",
+        "</div>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">No model judgment</div>The level is whatever the script computes. The agent relays it without adjusting it.</div>"
+      ],
+      "narration": "Each run is one task for one repository. The agent brings a read-only copy of the code up to date and hands it to a scoring script. The script reads the files, the repository's settings on GitHub, and the run history of the other crons. The agent adds no judgment of its own. It relays what the script computed."
+    },
+    {
+      "id": "outcomes",
+      "title": "Three ways a run can end",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Outcome</th><th>What you see</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><span class=\"badge done\">Ran</span></td><td>A snapshot for the commit, a run marked <code>ok</code>, and a one-line note on the task with the level and counts.</td></tr>",
+        "    <tr><td><span class=\"badge skip\">No-op</span></td><td>No owning cron is enabled for the repo. The run is <code>no_op</code> and no snapshot is written.</td></tr>",
+        "    <tr><td><span class=\"badge fix\">Failed</span></td><td>The scorer stopped on an error. The run is recorded as <code>failed</code>, and the next daily run scores the repo again.</td></tr>",
+        "  </tbody>",
+        "</table>",
+        "<div class=\"callout green\"><div class=\"callout-title\">Where to read the scores</div>\"Readiness by repo\" on the metrics dashboard, when you are signed in. The public, read-only dashboard leaves it out.</div>"
+      ],
+      "narration": "Each run ends one of three ways, and the run history on the cron's card shows which. The scores themselves appear on the metrics dashboard when you are signed in. There you find the share of repositories at level three or above, a trend over twelve weeks, and a row for each repository listing the checks still open and the cron that owns each one."
+    },
+    {
+      "id": "shape-it",
+      "title": "How to shape it",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You want</th><th>You change</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>Only some repos scored</strong></td><td>Pick \"Only select repositories\" on the cron's card</td></tr>",
+        "    <tr><td><strong>A different time or cadence</strong></td><td>Patch the definition's <code>schedule</code> or <code>timezone</code> on the task store API</td></tr>",
+        "    <tr><td><strong>A score right now</strong></td><td>Ask an agent to run <code>/shipwright:agent-readiness --repo org/repo</code></td></tr>",
+        "    <tr><td><strong>A higher level</strong></td><td>Enable the cron that owns each failing check, for that repo</td></tr>",
+        "    <tr><td><strong>A new or changed check</strong></td><td>Edit the catalogue and its detector in a pull request to Shipwright</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "The scorer has no settings of its own. What you shape is everything around it. Choose which repositories it covers, move its schedule, or ask an agent for a score on demand. To raise a level, look at which cron owns each open check and make sure that cron is running for the repository. The scorer fixes nothing itself.",
+      "detail": {
+        "title": "What each run leaves for other tools",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>On the run record</th><th>What it holds</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td><code>level</code></td><td>The repo's level, 0 to 5</td></tr>",
+          "    <tr><td><code>checks_passing</code>, <code>checks_failing</code>, <code>checks_unknown</code></td><td>Counts across the catalogue</td></tr>",
+          "    <tr><td><code>level_&lt;cron_id&gt;</code></td><td>One level per owning cron</td></tr>",
+          "  </tbody>",
+          "</table>",
+          "<pre><code><span class=\"comment\"># the latest snapshot for one repo, and the fleet roll-up</span>",
+          "GET /readiness-snapshots/latest?repo=org/repo",
+          "GET /readiness/summary</code></pre>"
+        ],
+        "narration": "Here is what each run leaves behind for other tools. The run record carries the level, the number of checks passing, failing and unknown, and a separate level for each of the seven owning crons. The repository's level always equals the lowest of those seven. The full list of checks, each with its result, its owner and a short reason, is stored in the snapshot. The task store serves the latest snapshot for any repository on request."
+      }
+    },
+    {
+      "id": "start-here",
+      "title": "When to switch it on",
+      "html": [
+        "<div class=\"timeline\">",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Enable the crons that own the checks</h4><p>A repo is scored once at least one of them covers it.</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>Enable agent readiness</h4><p>It ships off. One toggle on the system crons page.</p></div>",
+        "  <div class=\"tl-item success\"><div class=\"tl-label\">Each day</div><h4>Read the level and the open checks</h4><p>Each check names the cron that owns it.</p></div>",
+        "</div>",
+        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Agent readiness measures and records. The crons that own the checks close the gaps.</div>"
+      ],
+      "narration": "Start with the crons that do the work, since a repository is scored once one of them covers it. Then switch this one on. From its next daily run you have a level for every repository it scored, and a named owner for each open check. Agent readiness measures. The owning crons close the gaps."
+    }
+  ]
+}

@@ -39,7 +39,7 @@ export const SYSTEM_CRON_DOCS: Readonly<Record<string, SystemCronDoc>> = {
   },
   "agent-readiness": {
     summary:
-      "Scores a repo against the agent-readiness catalogue and records a readiness snapshot. Creates no tasks.",
+      "Scores a repo from Level 0 to 5 against the agent-readiness catalogue and records a readiness snapshot, without creating tasks or editing files. Turned off, repos are no longer scored and their readiness reading goes stale after 7 days.",
     docsAnchor: "agent-readiness",
   },
   "security-patrol": {

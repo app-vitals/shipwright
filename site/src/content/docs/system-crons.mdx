@@ -69,15 +69,33 @@ Checks a repo's environment readiness (lockfile, pinned tools, preview environme
 
 <h2 id="agent-readiness">Agent readiness</h2>
 
-Scores a repo against the agent-readiness catalogue and records a readiness snapshot. Creates no tasks.
+Scores a repo from Level 0 to 5 against the agent-readiness catalogue and records a readiness snapshot, without creating tasks or editing files. Turned off, repos are no longer scored and their readiness reading goes stale after 7 days.
 
-**Schedule:** Daily at 08:00 UTC.
+<Reel name="agent-readiness" title="Agent readiness" length="3 to 4 min" />
 
-**Produces:** A readiness snapshot per repo with its level from 1 to 5 and the failing checks. It never creates tasks or edits files; each check has one owning cron that closes the gap.
+**Schedule:** Daily at 08:00 UTC, one task per repo in the cron's scope, each running `/shipwright:agent-readiness --repo org/repo`. It ships disabled. A repo is scored only when at least one of the seven owning crons (docs freshness, test readiness, entropy patrol, security patrol, environments patrol, error patrol, duplication patrol) is enabled for it; agent readiness itself does not count.
 
-**Outcomes:** Ran: a snapshot is recorded. No-op: not applicable, since scoring is deterministic and always records. Failed: the run is recorded as an error and no snapshot is written.
+**Produces:** One readiness snapshot per repo and commit, plus one run record. The snapshot holds the level from 0 to 5, the passing and failing counts, and every check with its result, its owning cron and a short reason. The run record carries the metrics `level`, `checks_passing`, `checks_failing`, `checks_unknown` and one `level_<cron_id>` per owning cron. Scoring is done by a deterministic script with no model judgment. It never creates tasks, opens a pull request or writes to the scanned repo; each check has exactly one owning cron that closes the gap. The scores appear under "Readiness by repo" on the signed-in metrics dashboard; the public, read-only dashboard leaves that section out.
 
-**Learn more:** [Agent readiness](https://github.com/app-vitals/shipwright/blob/main/docs/readiness.md).
+**How the level is computed:** Catalogue version 2 has 42 checks across five levels (5, 9, 12, 8 and 8). A repo's level is the highest level where every check at that level and every level below it passes. There are no points and no partial credit, and a repo with a failing Level 1 check is Level 0. Level 3 is the floor every repo aims for. A check that does not apply (`n/a`) counts as a pass. A check whose source cannot be read is `unknown`: it keeps its last known result for 7 days, then counts as failing, or counts as failing at once when there is no earlier result. When an owning cron is off for the repo, only that cron's own checks on its open findings or run history are `n/a`. There are eight such checks across the catalogue: fresh docs (docs freshness), the test suite speed budget (test readiness), high entropy findings (entropy patrol), critical and stale high security findings (security patrol), untriaged errors at 7 and 2 days (error patrol), and stale duplication patterns (duplication patrol). Environments patrol has none. The off cron's self-maintaining check fails. Every other check is still scored. Two of them, the clean-checkout check at Level 2 and the coverage check at Level 4, read the latest test-readiness run and fail when no run has recorded the result.
+
+**Outcomes:** Ran: a snapshot is recorded, the run is `ok`, and the task gets a one-line note with the level and the passing, failing and unknown counts. No-op: no owning cron is enabled for the repo, so the run is recorded as `no_op` and no snapshot is written. Failed: the scorer stopped on an error, such as a rejected post to the task store; the run is recorded as `failed`, and the next daily run scores the repo again.
+
+**Turning it off:** No new snapshots are recorded; the other system crons keep running exactly as before. The dashboard keeps each repo's last level, marks the repo stale once its latest snapshot is more than 7 days old, and leaves stale repos out of the Level 3+ percentage. This is the default.
+
+**Extending it:** the scorer has no settings of its own. What you shape is its scope, its schedule and the crons that own the checks.
+
+| You want | You do |
+|---|---|
+| Only some repos scored | On the cron's card in the admin console, set Repositories to "Only select repositories" and pick them. |
+| A different time or cadence | Change `schedule` (5-field cron) or `timezone` with `PATCH /system-crons/agent-readiness` on the task store API, using an admin token. |
+| A score right now | Ask an agent to run `/shipwright:agent-readiness --repo org/repo`. |
+| A repo that reports no-op to be scored | Enable at least one owning cron for that repo. |
+| A higher level | Read the repo's failing checks and enable the cron that owns each one for that repo; the scorer fixes nothing itself. |
+| The scores in another tool | Read `GET /readiness-snapshots/latest?repo=org/repo` for one repo or `GET /readiness/summary` for the fleet roll-up. |
+| A new or changed check | Edit the catalogue (`plugins/shipwright/scripts/readiness-catalogue.ts`) and its detector in a pull request to Shipwright. A check whose detector has not shipped returns `n/a`, so adding one never lowers a level. |
+
+**Learn more:** [Agent readiness](https://github.com/app-vitals/shipwright/blob/main/docs/readiness.md), the full catalogue of checks and owners, and the [agent-readiness skill](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/agent-readiness/SKILL.md) the cron runs.
 
 <h2 id="security-patrol">Security patrol</h2>
 
