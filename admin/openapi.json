@@ -1055,7 +1055,8 @@
                     "tool",
                     "plugin",
                     "cron",
-                    "marketplace"
+                    "marketplace",
+                    "setting"
                   ]
                 },
                 "key": {
@@ -1112,7 +1113,8 @@
               "tool",
               "plugin",
               "cron",
-              "marketplace"
+              "marketplace",
+              "setting"
             ]
           },
           "key": {
@@ -3146,6 +3148,144 @@
             "description": "Free text; `null` clears it."
           }
         }
+      },
+      "McpOAuthProbeResult": {
+        "type": "object",
+        "properties": {
+          "authType": {
+            "type": "string",
+            "enum": [
+              "none",
+              "oauth",
+              "header"
+            ],
+            "description": "`none`: no sign-in needed. `oauth`: the server supports OAuth. `header`: a pasted token or header is needed."
+          },
+          "issuer": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "supportsAutoRegistration": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "authType",
+          "issuer",
+          "scopes",
+          "supportsAutoRegistration"
+        ]
+      },
+      "McpOAuthProbeBody": {
+        "type": "object",
+        "properties": {
+          "url": {
+            "type": "string",
+            "example": "https://mcp.example.com/mcp"
+          }
+        },
+        "required": [
+          "url"
+        ]
+      },
+      "McpOAuthStartResult": {
+        "type": "object",
+        "properties": {
+          "authorizationUrl": {
+            "type": "string"
+          },
+          "expiresAt": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "authorizationUrl",
+          "expiresAt"
+        ]
+      },
+      "McpOAuthStartBody": {
+        "type": "object",
+        "properties": {
+          "clientId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "OAuth client ID registered with the provider. Omit to reuse the one stored from an earlier connect."
+          },
+          "clientSecret": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional client secret. Write-only; never returned."
+          }
+        }
+      },
+      "McpOAuthCallbackResult": {
+        "type": "object",
+        "properties": {
+          "serverId": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "connected"
+            ]
+          },
+          "scopes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "expiresAt": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "serverId",
+          "status",
+          "scopes",
+          "expiresAt"
+        ]
+      },
+      "McpOAuthDisconnectResult": {
+        "type": "object",
+        "properties": {
+          "disconnected": {
+            "type": "boolean",
+            "enum": [
+              true
+            ]
+          },
+          "revoked": {
+            "type": "boolean"
+          },
+          "revokeError": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "disconnected",
+          "revoked",
+          "revokeError"
+        ]
       },
       "CronRunTokenStats": {
         "type": "object",
@@ -5247,7 +5387,7 @@
           },
           "key": {
             "type": "string",
-            "description": "Env var name, tool pattern, plugin name or cron name (cron items need a stable, non-empty name).",
+            "description": "Env var name, tool pattern, plugin name, cron name or agent setting name (cron items need a stable, non-empty name).",
             "example": "LINEAR_API_KEY"
           },
           "payload": {
@@ -5280,7 +5420,8 @@
           "tool",
           "plugin",
           "cron",
-          "marketplace"
+          "marketplace",
+          "setting"
         ]
       },
       "PutTemplateBody": {
@@ -5319,13 +5460,13 @@
           },
           "key": {
             "type": "string",
-            "description": "Env var name, tool pattern, plugin name or cron name (cron items need a stable, non-empty name).",
+            "description": "Env var name, tool pattern, plugin name, cron name or agent setting name (cron items need a stable, non-empty name).",
             "example": "LINEAR_API_KEY"
           },
           "payload": {
             "type": "object",
             "additionalProperties": {},
-            "description": "Kind-specific fields. env: {value, secret?}; tool: {enabled?}; plugin: {version?, enabled?}; cron: {schedule, prompt, channel?, user?, silent?, enabled?, preCheck?}; marketplace: {source, ref?} (key = marketplace name).",
+            "description": "Kind-specific fields. env: {value, secret?}; tool: {enabled?}; plugin: {version?, enabled?}; cron: {schedule, prompt, channel?, user?, silent?, enabled?, preCheck?}; marketplace: {source, ref?} (key = marketplace name); setting: {value: boolean} (key = an allowlisted agent field, currently restrictSlackToMembers; applied only when an agent is created, never to existing agents).",
             "example": {
               "value": "lin_abc",
               "secret": true
@@ -8620,6 +8761,439 @@
           },
           "503": {
             "description": "MCP servers not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/{id}/mcp-oauth/probe": {
+      "post": {
+        "summary": "Probe an MCP server URL for its sign-in needs",
+        "description": "Reports whether the server needs OAuth, a pasted token or nothing, with the discovered issuer. The fetch is SSRF-guarded: blocked or unreachable URLs get 422 or 502. Only the agent's owner or an admin may call this.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpOAuthProbeBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Probe result",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpOAuthProbeResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid state, issuer or response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only the agent owner or an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "MCP server not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid or blocked request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Provider or server unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "MCP OAuth not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/{id}/mcp-servers/{serverId}/oauth/start": {
+      "post": {
+        "summary": "Start an MCP OAuth sign-in",
+        "description": "Records the sign-in request and returns the provider's authorization URL. Only the agent's owner or an admin may call this.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx0987654321"
+            },
+            "required": true,
+            "name": "serverId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/McpOAuthStartBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Authorization URL",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpOAuthStartResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid state, issuer or response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only the agent owner or an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "MCP server not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid or blocked request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Provider or server unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "MCP OAuth not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/{id}/mcp-servers/{serverId}/oauth/callback": {
+      "get": {
+        "summary": "Finish an MCP OAuth sign-in",
+        "description": "The provider redirects here. Validates state and iss, exchanges the code with the stored PKCE verifier and stores the tokens. The response never contains a code or token. Only the agent's owner or an admin may call this.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx0987654321"
+            },
+            "required": true,
+            "name": "serverId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "state",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "code",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "iss",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": false,
+            "name": "error",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Connected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpOAuthCallbackResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid state, issuer or response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only the agent owner or an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "MCP server not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid or blocked request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Provider or server unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "MCP OAuth not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/{id}/mcp-servers/{serverId}/oauth": {
+      "delete": {
+        "summary": "Disconnect an MCP OAuth sign-in",
+        "description": "Revokes the tokens at the provider (RFC 7009, best effort) and deletes the stored tokens either way; `revokeError` reports a failed revoke. Only the agent's owner or an admin may call this.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx0987654321"
+            },
+            "required": true,
+            "name": "serverId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Disconnected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpOAuthDisconnectResult"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid state, issuer or response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only the agent owner or an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "MCP server not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid or blocked request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Provider or server unreachable",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "MCP OAuth not configured",
             "content": {
               "application/json": {
                 "schema": {
