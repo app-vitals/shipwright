@@ -9,7 +9,6 @@
  *   const user = await client.getUser(userId);
  */
 
-
 // ─── Inline types (no accounts-types.ts dependency) ──────────────────────────
 
 export interface UserRecord {
@@ -24,8 +23,25 @@ export interface UserRecord {
   mercuryCounterparty?: string | null;
   ownerUserId?: string | null;
   clientId?: string | null;
+  /** Owning account; null/omitted without membership (e.g. platform admins). */
+  accountId?: string | null;
   createdAt: string;
   updatedAt: string;
+}
+
+/** A user as resolved by the platform's POST /principals/lookup. */
+export interface PrincipalRecord {
+  id: string;
+  /** Owning account; null without membership (e.g. platform admins). */
+  accountId?: string | null;
+  /** Membership role; null without membership. */
+  role?: "owner" | "member" | null;
+}
+
+/** Subset of the platform's GET /accounts rows that metrics needs. */
+export interface AccountRecord {
+  id: string;
+  name: string;
 }
 
 export interface AgentRecord {
@@ -57,6 +73,10 @@ export interface AccountsClient {
   getUser(id: string): Promise<UserRecord>;
   listUsers(): Promise<UserRecord[]>;
   listAgents(): Promise<AgentRecord[]>;
+  /** POST /principals/lookup for one id; null when the platform does not know it. */
+  lookupPrincipal(id: string): Promise<PrincipalRecord | null>;
+  /** GET /accounts (platform-admin only). */
+  listAccounts(): Promise<AccountRecord[]>;
   // Stub methods for interface completeness (used in test doubles)
   createUser(input: unknown): Promise<UserRecord>;
   updateUser(id: string, input: unknown): Promise<UserRecord>;
@@ -113,7 +133,7 @@ export interface AccountsClient {
  * platform `fetch`. Mirrors admin-metrics-client.ts's `FetchLike`. */
 export type FetchLike = (
   input: string,
-  init?: { headers?: Record<string, string> },
+  init?: { method?: string; headers?: Record<string, string>; body?: string },
 ) => Promise<{
   ok: boolean;
   status: number;
@@ -139,8 +159,12 @@ export class HttpAccountsClient implements AccountsClient {
     };
   }
 
-  private async fetch<T>(path: string): Promise<T> {
+  private async fetch<T>(
+    path: string,
+    init?: { method: string; body: string },
+  ): Promise<T> {
     const res = await this.fetchImpl(`${this.baseUrl}${path}`, {
+      ...init,
       headers: this.headers(),
     });
     if (!res.ok) {
@@ -162,6 +186,28 @@ export class HttpAccountsClient implements AccountsClient {
 
   async listAgents(): Promise<AgentRecord[]> {
     return this.fetch<AgentRecord[]>("/agents");
+  }
+
+  async lookupPrincipal(id: string): Promise<PrincipalRecord | null> {
+    const res = await this.fetch<{
+      principals: Array<PrincipalRecord & { type?: string }>;
+    }>("/principals/lookup", {
+      method: "POST",
+      body: JSON.stringify({ ids: [id] }),
+    });
+    const found = res.principals.find((p) => p.id === id && p.type !== "agent");
+    return found
+      ? {
+          id: found.id,
+          accountId: found.accountId ?? null,
+          role: found.role ?? null,
+        }
+      : null;
+  }
+
+  async listAccounts(): Promise<AccountRecord[]> {
+    const res = await this.fetch<{ accounts: AccountRecord[] }>("/accounts");
+    return res.accounts.map(({ id, name }) => ({ id, name }));
   }
 
   async createUser(_input: unknown): Promise<UserRecord> {
@@ -286,7 +332,10 @@ export class HttpAccountsClient implements AccountsClient {
     return this.fetch<CronJobRecord[]>(`/agents/${agentId}/crons`);
   }
 
-  async createAgentCronJob(_agentId: string, _input: unknown): Promise<unknown> {
+  async createAgentCronJob(
+    _agentId: string,
+    _input: unknown,
+  ): Promise<unknown> {
     throw new AccountsClientError(501, "not implemented");
   }
 

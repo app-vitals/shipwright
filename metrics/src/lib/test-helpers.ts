@@ -74,6 +74,8 @@ export function makeAccountsClientMock(
       createdAt: new Date().toISOString(),
       updatedAt: new Date().toISOString(),
     }),
+    lookupPrincipal: async () => null,
+    listAccounts: async () => [],
     createUser: notImplemented,
     updateUser: notImplemented,
     listClients: async () => [],

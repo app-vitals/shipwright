@@ -393,9 +393,9 @@ describe("HttpAccountsClient stub methods", () => {
   });
 
   test("upsertAgentEnv rejects with AccountsClientError statusCode 501", async () => {
-    await expect(
-      client.upsertAgentEnv("agent-1", {}),
-    ).rejects.toMatchObject({ statusCode: 501 });
+    await expect(client.upsertAgentEnv("agent-1", {})).rejects.toMatchObject({
+      statusCode: 501,
+    });
   });
 
   test("patchAgentEnv rejects with AccountsClientError statusCode 501", async () => {
@@ -405,9 +405,9 @@ describe("HttpAccountsClient stub methods", () => {
   });
 
   test("getAgentConfigBundle rejects with AccountsClientError statusCode 501", async () => {
-    await expect(
-      client.getAgentConfigBundle("agent-1"),
-    ).rejects.toMatchObject({ statusCode: 501 });
+    await expect(client.getAgentConfigBundle("agent-1")).rejects.toMatchObject({
+      statusCode: 501,
+    });
   });
 
   test("listAgentEnvs rejects with AccountsClientError statusCode 501", async () => {
@@ -480,5 +480,73 @@ describe("AccountsClientError", () => {
     expect(err.statusCode).toBe(503);
     expect(err.message).toBe("[503] service unavailable");
     expect(err).toBeInstanceOf(Error);
+  });
+});
+
+// ─── lookupPrincipal / listAccounts (account-consistency-4.1) ────────────────
+
+function jsonFetch(status: number, body: unknown) {
+  const calls: { url: string; method?: string; body?: string }[] = [];
+  const fetch: FetchLike = async (input, init) => {
+    calls.push({ url: input, method: init?.method, body: init?.body });
+    return {
+      ok: status >= 200 && status < 300,
+      status,
+      text: async () => JSON.stringify(body),
+      json: async () => body,
+    };
+  };
+  return { fetch, calls };
+}
+
+describe("HttpAccountsClient lookupPrincipal", () => {
+  test("POSTs /principals/lookup and maps the user's account and role", async () => {
+    const { fetch, calls } = jsonFetch(200, {
+      principals: [
+        { id: "u1", type: "user", email: "a@b.c", accountId: "acc-1", role: "owner" },
+      ],
+      notFound: [],
+    });
+    const client = new HttpAccountsClient("http://accounts", "tok", fetch);
+    expect(await client.lookupPrincipal("u1")).toEqual({
+      id: "u1",
+      accountId: "acc-1",
+      role: "owner",
+    });
+    expect(calls[0]?.url).toBe("http://accounts/principals/lookup");
+    expect(calls[0]?.method).toBe("POST");
+    expect(JSON.parse(calls[0]?.body ?? "{}")).toEqual({ ids: ["u1"] });
+  });
+
+  test("returns null for unknown ids and for agent principals", async () => {
+    const unknown = jsonFetch(200, { principals: [], notFound: ["u1"] });
+    expect(
+      await new HttpAccountsClient("http://a", "t", unknown.fetch).lookupPrincipal("u1"),
+    ).toBeNull();
+    const agent = jsonFetch(200, {
+      principals: [{ id: "u1", type: "agent", email: null }],
+      notFound: [],
+    });
+    expect(
+      await new HttpAccountsClient("http://a", "t", agent.fetch).lookupPrincipal("u1"),
+    ).toBeNull();
+  });
+
+  test("throws AccountsClientError on non-2xx", async () => {
+    const { fetch } = jsonFetch(403, "nope");
+    await expect(
+      new HttpAccountsClient("http://a", "t", fetch).lookupPrincipal("u1"),
+    ).rejects.toBeInstanceOf(AccountsClientError);
+  });
+});
+
+describe("HttpAccountsClient listAccounts", () => {
+  test("GETs /accounts and maps id and name", async () => {
+    const { fetch, calls } = jsonFetch(200, {
+      accounts: [{ id: "a", name: "A", status: "active", agentCount: 1 }],
+    });
+    const client = new HttpAccountsClient("http://accounts", "tok", fetch);
+    expect(await client.listAccounts()).toEqual([{ id: "a", name: "A" }]);
+    expect(calls[0]?.url).toBe("http://accounts/accounts");
   });
 });

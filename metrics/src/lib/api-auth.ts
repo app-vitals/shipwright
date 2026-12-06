@@ -21,6 +21,7 @@ import type { RouteConfig, RouteHandler } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { createMiddleware } from "hono/factory";
 import type { AccountsClient } from "./accounts-client.ts";
+import type { AllowedAccounts } from "./allowed-accounts.ts";
 import { ForbiddenError } from "./errors.ts";
 
 // Re-exported so existing `import type { Caller } from "./api-auth.ts"` call
@@ -28,7 +29,17 @@ import { ForbiddenError } from "./errors.ts";
 export type { Caller };
 
 // Hono env type for routes that use the auth middleware
-export type AuthEnv = { Variables: { caller: Caller } };
+export type AuthEnv = {
+  Variables: {
+    caller: Caller;
+    /** Session-cookie identity; unset for bearer / dev-auth callers. */
+    sessionUser?: { userId: string; isAdmin: boolean };
+    /** Resolved by the /metrics/* account middleware. */
+    allowedAccounts?: AllowedAccounts;
+    /** Selected account (null = caller's full allowed set); set with allowedAccounts. */
+    accountId?: string | null;
+  };
+};
 
 /**
  * Constant-time string comparison for secret tokens — avoids leaking secret

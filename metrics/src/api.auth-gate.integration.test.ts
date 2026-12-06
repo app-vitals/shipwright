@@ -105,6 +105,13 @@ function makeAccountsClientStub(
   };
   return {
     getUser: async (_id: string) => user,
+    // Session callers resolve their account through the platform lookup.
+    lookupPrincipal: async (id: string) => ({
+      id,
+      accountId: "acc-1",
+      role: role === "OWNER" ? ("owner" as const) : ("member" as const),
+    }),
+    listAccounts: async () => [{ id: "acc-1", name: "Acme" }],
     listUsers: async () => [],
     listAgents: async () => [],
     createUser: notImpl,
@@ -350,7 +357,11 @@ describe("/metrics/cost-efficiency — private app registration", () => {
       provider: makeMockProvider(),
       sessionSecret: TEST_SESSION_SECRET,
     };
-    const app = createMetricsApp(apiKeys, noopAccountsClient, deps);
+    const app = createMetricsApp(
+      apiKeys,
+      makeAccountsClientStub("MEMBER"),
+      deps,
+    );
 
     const res = await app.request("/metrics/cost-efficiency", {
       headers: { Cookie: `admin_session=${cookie}` },
