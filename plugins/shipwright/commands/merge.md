@@ -384,7 +384,9 @@ below — the merge command succeeded, but GitHub may still take a moment to ref
 `"MERGED"` state.
 
 Poll for the merge to complete — check `gh pr view {pr} --json state --jq '.state'` every
-5 seconds, up to 60 seconds. When the state becomes `"MERGED"`, capture the squash SHA:
+5 seconds, up to 60 seconds, as `for i in $(seq 1 12); do <check> && break; sleep 5; done`
+(check first, sleep inside the loop body; never start a Bash command with a standalone
+`sleep N` — the harness blocks it). When the state becomes `"MERGED"`, capture the squash SHA:
 
 ```bash
 SQUASH_SHA=$(gh api "repos/{org}/{repo}/git/refs/heads/main" --jq '.object.sha')
@@ -463,7 +465,9 @@ until the claim TTL (the post-merge CI watch below does not need it):
 
 ## Step 4: Post-Merge CI Watch
 
-Poll CI on `SQUASH_SHA` every 30 seconds for up to 10 minutes (20 polls). This watch never
+Poll CI on `SQUASH_SHA` every 30 seconds for up to 10 minutes (20 polls), shaped as
+`for i in $(seq 1 20); do <check> && break; sleep 30; done` (check first, sleep inside the loop
+body; never start a Bash command with a standalone `sleep N` — the harness blocks it). This watch never
 runs canary or promote and never marks anything deployed — it only decides whether the merged
 tasks stay `merged` or get `blocked` for a human.
 
