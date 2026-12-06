@@ -5,6 +5,7 @@ import {
   dedup,
   groupFindings,
   type LeakGroup,
+  pickSince,
 } from "./patrol.ts";
 
 const A = "synthetic-alpha-Value-9876543210";
@@ -99,14 +100,14 @@ describe("buildTaskPayload", () => {
     {
       agentId: "Agent-1",
       cronId: "leak-patrol",
-      repo: "app-vitals/shipwright",
       now: "2026-03-01T10:20:30.000Z",
     },
   );
 
   it("is a HITL task with metadata.leakPatrol", () => {
     expect(p.hitl).toBe(true);
-    expect(p.repo).toBe("app-vitals/shipwright");
+    expect(p.repo).toBeNull();
+    expect(p.assignee).toBe("Agent-1");
     expect(p.source).toBe("leak-scan");
     expect(p.originRef).toBe("leak-patrol");
     expect(p.id).toBe("leak-agent-1-key-a-20260301102030");
@@ -124,5 +125,44 @@ describe("buildTaskPayload", () => {
     const d = p.description as string;
     expect(d).toContain("## Human steps");
     expect(d).toContain(`rotate-leaked-key ${p.id}`);
+  });
+});
+
+describe("pickSince", () => {
+  const run = (startedAt: unknown, outcome = "completed", skipped = false) => ({
+    startedAt,
+    outcome,
+    skipped,
+  });
+
+  it("is undefined on the first run", () => {
+    expect(pickSince([])).toBeUndefined();
+  });
+
+  it("uses the newest completed non-skipped run's startedAt", () => {
+    expect(
+      pickSince([
+        run("2026-02-01T00:00:00Z"),
+        run("2026-02-03T00:00:00Z"),
+        run("2026-02-02T00:00:00Z"),
+      ]),
+    ).toBe("2026-02-03T00:00:00Z");
+  });
+
+  it("ignores failed, running, skipped and unparsable runs", () => {
+    expect(
+      pickSince([
+        run("2026-02-01T00:00:00Z"),
+        run("2026-02-05T00:00:00Z", "failed"),
+        run("2026-02-06T00:00:00Z", "running"),
+        run("2026-02-07T00:00:00Z", "completed", true),
+        run("garbage"),
+        run(undefined),
+      ]),
+    ).toBe("2026-02-01T00:00:00Z");
+  });
+
+  it("is undefined when only failed runs exist", () => {
+    expect(pickSince([run("2026-02-05T00:00:00Z", "failed")])).toBeUndefined();
   });
 });
