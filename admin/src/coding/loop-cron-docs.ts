@@ -59,7 +59,7 @@ export const LOOP_CRON_DOCS: Readonly<Record<string, LoopCronDoc>> = {
   },
   "leak-patrol": {
     summary:
-      "Scans the agent's own session transcripts for the values of its secret environment variables and files a task to rotate each leaked key.",
+      "Each night, scans the agent's own session transcripts for the exact values of its secret environment variables and files one task for a person to rotate each leaked key. Off by default; while it is off, no transcript is checked.",
     docsAnchor: "leak-patrol",
   },
 };
