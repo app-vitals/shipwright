@@ -121,3 +121,54 @@ Additions only. 3.1 keeps the old unique key; 3.5 adds optional parameters so ev
 
 - Chose the reviewed exemption over moving the backfill out of the migration: the backfill is additive in effect and keeps 3.1's first acceptance criterion intact.
 - 3.1 stays blocked until 3.6 merges, then is unblocked so patch reruns the PR's CI.
+
+## Pass 4 — 2026-12-06 — phase 2 (metrics)
+
+Phase 2 of `ROADMAP.md`: account scoping for the metrics service. Phase 1's platform additions (3.2 user lookup, 3.3 stats and agent-list account filter) are deployed. Passes 1-3 above are unchanged.
+
+### Design
+
+**Business logic.** Today every authenticated `/metrics/*` caller gets scope `*`, so any signed-in owner or member sees every account. A resolver derives the allowed accounts from the caller, matching the admin pages (`account-selector.ts`): bearer tokens (API keys, dashboard token, dev-auth) get all accounts; session users are looked up for role and account — a platform admin gets all, an owner or member is pinned to their own account, and a failed lookup or missing account is 403, never all. `?accountId=` narrows to one account; unknown is 400, outside the set 403. The account threads through the provider into task-store reads (`?accountId=`), platform stats and the agent and cron-name lookups. Cache keys carry the account scope, including the `isSupersetRead` comparison and the placeholder scope constant, so a cached "all" read can never narrow to serve a single-account request; the small `CoalescingCache.MAX_ENTRIES` cap (16) is raised so per-account keys do not thrash it. In "all", counts are summed and ratios recomputed from the sums; a repo in two accounts merges into one row (filter to one account for account-specific numbers).
+
+**Views.** The dashboard gets an All / single-account picker for platform admins, carried through the nine metric fetches, the readiness fetch and the admin drill-down links. Pinned users see no picker.
+
+**APIs.** Additive: optional `accountId` on every `/metrics/*` query schema; `accountId` echoed in response meta. `/public/*` unchanged.
+
+**DB.** None.
+
+**Tests.** Unit for the resolver and cache keys (including that an "all" entry is never served to a single-account request, and the raised entry cap); integration for provider scoping; smoke through `app.request()` with two accounts (pinned, admin, bearer); Playwright for the picker.
+
+### Tasks
+
+| Task | Repo | Title | Depends on | Cx | Model |
+|---|---|---|---|---|---|
+| account-consistency-4.1 | shipwright | feat: resolve allowed accounts for metrics callers | — | 4 | sonnet |
+| account-consistency-4.2 | shipwright | feat: scope metrics cache keys by account (superset read, placeholder scope, raise entry cap) | — | 3 | sonnet |
+| account-consistency-4.3 | shipwright | feat: thread the account through the metrics provider and clients | 4.1, 4.2 | 4 | sonnet |
+| account-consistency-4.4 | shipwright | test: add two-account fixtures and cross-account aggregation coverage | 4.3 | 3 | sonnet |
+| account-consistency-4.5 | shipwright | feat: add an All / single-account picker to the metrics dashboard | 4.3 | 4 | sonnet |
+| account-consistency-4.6 | shipwright | docs: document metrics account scoping | 4.5 | 1 | haiku |
+
+### Dependency Map
+
+```
+[START]
+  ├─ 4.1 resolver + accountId param
+  ├─ 4.2 account cache keys
+  │     └─ 4.3 thread account (needs 4.1, 4.2)
+  │           ├─ 4.4 two-account fixtures + tests
+  │           └─ 4.5 dashboard picker
+  │                 └─ 4.6 docs
+```
+
+### Breaking Change Safety
+
+Additions only, plus one intended narrowing: after 4.3, owners and members who see fleet-wide numbers today see only their own account's. 4.1 alone validates and echoes the account but filters nothing, so it is no worse than today; 4.2 is inert until 4.3 uses it. Safe to deploy standalone: yes for every task.
+
+### Decision Log
+
+- Allowed accounts come from the user (role and account via the 3.2 lookup), matching the other admin pages; bearer service tokens have no user and keep all accounts.
+- A failed user lookup or a user with no account is 403, not all accounts.
+- Repos appearing in two accounts merge in "All" (Dan); filter to one account for account-specific metrics.
+- Dependencies on the platform repo are already live, so no cross-repo edges (and no `@released` gates) are needed.
+- Admin-token caller inventory stays a phase 3 planning item.
