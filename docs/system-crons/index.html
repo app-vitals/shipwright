@@ -27,11 +27,52 @@ in <a href="/docs/cron-jobs#agent-loop-crons">Cron Jobs</a>.</p>
 <p>Every cron below reports one of three outcomes: <strong>ran</strong> (it did work), <strong>no-op</strong> (nothing needed
 doing), or <strong>failed</strong> (it errored and is recorded as such).</p>
 <h2 id="docs-freshness">Docs freshness</h2>
-<p>Checks that a repo’s docs still match its code and opens a PR refreshing any stale sections.</p>
-<p><strong>Schedule:</strong> Daily at 07:00 UTC.</p>
-<p><strong>Produces:</strong> A pull request that refreshes only the stale sections of the repo’s docs. It runs the docs-refresh skill in unattended mode; the skill’s own last-synced anchor decides whether anything changed since the previous run.</p>
-<p><strong>Outcomes:</strong> Ran: a docs PR was opened. No-op: docs already match the code, so nothing is opened. Failed: the run is recorded as an error and retried on the next slot.</p>
-<p><strong>Learn more:</strong> <a href="https://github.com/app-vitals/shipwright/blob/main/docs/site-docs-freshness.md">Site docs freshness</a>.</p>
+<p>Checks that a repo’s docs still match its code, opens a pull request refreshing what has gone stale, and queues tasks for docs that are missing. While it is off, which is the default, no check is queued for any repo.</p>
+<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">Docs freshness</div></figcaption><div class="mt-4"><a href="/reels/docs-freshness.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="docs-freshness" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/docs-freshness.sizzle.html" title="Docs freshness" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
+<p><strong>Schedule:</strong> Daily at 07:00 UTC (<code>0 7 * * *</code>). It ships disabled. At each slot the scheduler queues one task per repo in scope, holding <code>/shipwright:research-docs --auto --repo {repo}</code>. The repo list comes from the platform’s GitHub lookup App, with archived repos left out. Until that App is configured and has synced, or when a selected scope holds no repo it can see, nothing is queued for that slot; slots missed for lack of a listing are caught up once the App works. The task is an ordinary pending task, so an agent that works on that repo must have its loop running for the check to happen.</p>
+<p><strong>Produces:</strong> A pull request that refreshes the stale parts of the repo’s <code>docs/*.md</code> files, plus tasks for anything that needs more than a refresh.</p>
+<ul>
+<li><strong>The range.</strong> The run takes the commit of the repo’s last recorded <code>ok</code> or <code>no_op</code> run from the task store and diffs the source from there to <code>HEAD</code>. Changes under <code>docs/</code>, <code>state/</code> and <code>.github/</code> are ignored. The first run has no starting commit, so it checks every doc.</li>
+<li><strong>The candidates.</strong> Only docs that name a changed file or symbol are checked. Files under <code>docs/test-readiness/</code> are never edited.</li>
+<li><strong>Staleness.</strong> A doc is stale when a reference in it no longer resolves: a file path, an API endpoint, a function, class or model name, a script behind a CLI command, or an environment variable. Prose, diagrams, examples and external links are not graded. One doc has a second rule: <code>docs/testing.md</code> is also stale when <code>docs/test-readiness/test-system.md</code> exists and was modified more recently than it.</li>
+<li><strong>The rewrite.</strong> For a broken reference, only the sections holding it are edited. Heading order and hand-written explanation are kept, as are diagrams that don’t reference removed code. The exception is <code>docs/testing.md</code> when the newer <code>test-system.md</code> is its only staleness signal: it is regenerated in full from that file, keeping its <code>## References</code> block. If the repo’s <code>CLAUDE.md</code> has a docs reference section, its entries are kept in step.</li>
+<li><strong>The pull request.</strong> Opened from branch <code>docs/auto-refresh-YYYYMMDD</code> with the title <code>docs: auto-refresh (YYYYMMDD)</code> and the labels <code>shipwright</code> and <code>cron:docs-freshness</code>, and only when at least one doc changed materially. A timestamp-only change or a pure reorder is discarded.</li>
+<li><strong>Tasks, never automatic edits.</strong> A changed module with no doc becomes a <code>Document {module} module</code> task for an agent. Each rewritten doc gets four quality checks (a table that copies a canonical source, a value that disagrees with its own paraphrase, a convention with no named mechanism, a measured value), and each hit becomes a blocked <code>needs-review</code> task holding a question for a person. A rewritten doc over 200 lines gets a split proposal for review, or a task to convert it to a pointer when a described API spec already covers it. A gap that spans a whole subsystem becomes one planning task. The cron never writes a new doc itself.</li>
+</ul>
+<p><strong>Outcomes:</strong> Every run records one entry. The cron’s card shows the newest run for each repo in scope under <strong>Run history by repository</strong>, a collapsed table of when it finished, its outcome, its commit and its counts. <strong>Recent runs</strong> on the same card is a different list: the last five slots the cron fired and how many tasks each one queued, with no outcome. A slot that was skipped is not listed. Ran (<code>ok</code>): docs were updated or tasks were filed. No-op (<code>no_op</code>): no source file changed since the last recorded commit, or no candidate doc was stale and nothing was filed. Failed (<code>failed</code>): the run is recorded with the counts gathered so far; a failed run never moves the starting commit, so the next run covers the same range again. A repo with no <code>docs/</code> directory is skipped: no directory is created and no run is recorded.</p>
+<p><strong>Turning it off:</strong> the scheduler reads only enabled crons, so no task is queued for any repo and no scheduled docs check runs. Tasks and pull requests that already exist are unaffected. Turning it back on fires no backlog: the first run is the first slot after enabling.</p>
+<p><strong>Extending it:</strong> the staleness rules are fixed; you choose where, when and how the command runs.</p>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>You change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Only some repos checked</td>
+<td><strong>Scope</strong> on the cron’s card: all repositories, or only the ones you select.</td>
+</tr>
+<tr>
+<td>A different time or timezone</td>
+<td><code>schedule</code> and <code>timezone</code> on the definition, with <code>PATCH /system-crons/docs-freshness</code> on the task store (admin token). The card shows both but does not edit them.</td>
+</tr>
+<tr>
+<td>A different instruction in the queued task</td>
+<td>The <strong>Title template</strong> and <strong>Description template</strong> on the card. <code>{repo}</code> is the only placeholder.</td>
+</tr>
+<tr>
+<td>A check for one repo right now</td>
+<td>Ask an agent to run <code>/shipwright:research-docs --auto --repo org/repo</code>.</td>
+</tr>
+<tr>
+<td>A full audit that also writes missing docs</td>
+<td>Run <code>/shipwright:research-docs</code> in a session, optionally with a module or topic. It shows what is current, stale and missing, and waits for your approval before writing.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Learn more:</strong> the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/commands/research-docs.md">research-docs command</a> and the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/doc-refresh-recipe.md">doc refresh recipe</a> it applies.</p>
 <h2 id="test-readiness">Test readiness</h2>
 <p>Works out what a repo should test, designs the target test system, and queues tasks to close the gaps. Turn it off to stop the daily runs; tasks already queued stay in the queue.</p>
 <figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">Test readiness</div></figcaption><div class="mt-4"><a href="/reels/test-readiness.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="test-readiness" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/test-readiness.sizzle.html" title="Test readiness" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
