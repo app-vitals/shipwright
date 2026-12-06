@@ -1,0 +1,185 @@
+{
+  "title": "The plan phase",
+  "subtitle": "How a Shipwright agent turns a written spec into a queue of buildable tasks, with no one in the room.",
+  "slides": [
+    {
+      "id": "what-it-is",
+      "title": "A spec goes in, a task queue comes out",
+      "html": [
+        "<p class=\"big\">Plan is the engineering pass between an idea and the first line of code.</p>",
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Input</div><div class=\"arch-name\">A spec task</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">Phase</div><div class=\"arch-name\">plan</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Output</div><div class=\"arch-name\">A plan and its tasks</div></div>",
+        "</div>"
+      ],
+      "narration": "The other phases work on tasks. This one creates them. It takes a written spec, reads the codebase the way an engineer would, settles on a design, and breaks it into tasks small enough to ship one pull request at a time. Those tasks go straight into the queue, where the build phase picks them up."
+    },
+    {
+      "id": "two-switches",
+      "title": "It is off twice, on purpose",
+      "html": [
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Switch 1</div><div class=\"arch-name\">The plan toggle</div></div>",
+        "  <div class=\"arch-arrow\">+</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Switch 2</div><div class=\"arch-name\">An agent environment setting</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">Result</div><div class=\"arch-name\">Autonomous planning</div></div>",
+        "</div>",
+        "<div class=\"callout yellow\"><div class=\"callout-title\">Both are required</div>With either one off, the loop behaves exactly as if the plan phase did not exist.</div>"
+      ],
+      "narration": "Planning without a person is the most consequential thing the loop can do, because one plan can queue days of work. So it is guarded twice. The plan switch on the cron jobs card must be on, and a separate setting must be present in the agent's environment. Until both are true, specs are planned the usual way, by a person running the planning command."
+    },
+    {
+      "id": "what-it-picks-up",
+      "title": "Which specs it will plan",
+      "html": [
+        "<div class=\"phase-list\">",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>A task of kind <code>prd</code>, still pending</h4><p>A spec waiting for a planning pass, never ordinary build work.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>Not held for a person</h4><p>A spec flagged for a human stays with the human.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>It names a repo and a session</h4><p>Without both there is nowhere to plan it.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">4</div><div class=\"phase-content\"><h4>There is a spec to read</h4><p>A spec file for the session, or the text in the task itself.</p></div></div>",
+        "</div>"
+      ],
+      "narration": "The loop offers a spec to this phase only when it is clearly meant for it. It has to be a spec task, still waiting, and not set aside for a person. It has to say which repository and which planning session it belongs to. And there has to be something to read. If the spec turns out to be empty, the phase marks it blocked and stops, because there is no one to ask."
+    },
+    {
+      "id": "how-it-plans",
+      "title": "How it gets from spec to tasks",
+      "html": [
+        "<div class=\"phase-list\">",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>Explore the codebase</h4><p>What exists, what the change touches, what it could break.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>Research, if needed</h4><p>Project docs first, then the wider web.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>Settle a design</h4><p>One approach, written down.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">4</div><div class=\"phase-content\"><h4>Break it into tasks</h4><p>Each one shippable as its own pull request.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">5</div><div class=\"phase-content\"><h4>Flag the human steps</h4><p>Work that only a person can do is marked as such.</p></div></div>",
+        "</div>"
+      ],
+      "narration": "The planning itself follows the same steps a person would be walked through. Read the code. Look things up if the answer is not in the repository. Choose a design. Split it into tasks. Then one last pass over the list, looking for anything that is not really code at all, like creating a credential or clicking through a cloud console. Those tasks are flagged for a person so the build phase never attempts them."
+    },
+    {
+      "id": "no-one-to-ask",
+      "title": "When the spec is unclear and no one is there",
+      "html": [
+        "<div class=\"before-after\">",
+        "  <div class=\"ba-card after\">",
+        "    <div class=\"ba-title\">Soft ambiguity</div>",
+        "    <ul><li><span class=\"icon\">&#10003;</span><span>The spec is silent or vague, and a sensible default exists</span></li><li><span class=\"icon\">&#10003;</span><span>Take the default and write it in the decision log</span></li></ul>",
+        "  </div>",
+        "  <div class=\"ba-card before\">",
+        "    <div class=\"ba-title\">Hard contradiction</div>",
+        "    <ul><li><span class=\"icon\">&#10005;</span><span>The requirements conflict with each other or with the codebase</span></li><li><span class=\"icon\">&#10005;</span><span>Stop, block the spec, and say what conflicts</span></li></ul>",
+        "  </div>",
+        "</div>"
+      ],
+      "narration": "In an interactive session the planner asks questions until the design is approved. Here it cannot. So it follows one rule. If the spec leaves something open and there is a reasonable default, it takes the default and records the decision. If the spec contradicts itself in a way no default can settle, it does not guess. It stops and hands the spec back.",
+      "detail": {
+        "title": "The decision log",
+        "html": [
+          "<pre><code><span class=\"comment\">## Decision Log</span>",
+          "- Pagination style: defaulted to cursor based",
+          "  (matches the existing list endpoints)",
+          "- Where the setting lives: defaulted to the agent policy table",
+          "  (the spec named no location)</code></pre>",
+          "<div class=\"callout blue\"><div class=\"callout-title\">Every default is on the record</div>The log is part of the plan file, so a reviewer can see each choice the planner made alone.</div>"
+        ],
+        "narration": "Here is what makes an unattended plan reviewable. Every time the planner fills a gap with a default, it adds one line to a decision log saying what was open, what it chose and why. That log is saved inside the plan, next to the design and the task list. Anyone reading the plan later can see exactly where the spec was silent, and overrule a choice before much has been built on it."
+      }
+    },
+    {
+      "id": "the-tasks",
+      "title": "What every task carries",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Field</th><th>Why it matters downstream</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td>A title in commit style</td><td>It becomes the pull request title, word for word</td></tr>",
+        "    <tr><td>Two to five acceptance criteria</td><td>The build phase checks its work against them</td></tr>",
+        "    <tr><td>A test decision</td><td>Which tests are added, at which layer</td></tr>",
+        "    <tr><td>Dependencies</td><td>A task is not ready until they are done</td></tr>",
+        "    <tr><td>Complexity, one to five</td><td>It picks the model that builds the task</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "A task is more than a title. The planner writes down what done means, as a short list of checks that can be tested, including which tests must exist. It records what has to finish first. And it scores how hard the task is, which decides how capable a model builds it. Everything the later phases rely on is decided here.",
+      "detail": {
+        "title": "Complexity, models and bundles",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Complexity</th><th>Typical task</th><th>Model</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td>1 to 2</td><td>One or two files, simple logic</td><td><code>haiku</code></td></tr>",
+          "    <tr><td>3 to 4</td><td>A standard feature across several files</td><td><code>sonnet</code></td></tr>",
+          "    <tr><td>5</td><td>Architectural, a migration, a new abstraction</td><td><code>opus</code></td></tr>",
+          "  </tbody>",
+          "</table>",
+          "<div class=\"callout blue\"><div class=\"callout-title\">Bundles</div>Tightly coupled tasks can share a branch. They ship in one pull request and all run at the highest model among them.</div>"
+        ],
+        "narration": "Here is how the scoring works. Small, contained changes are given to the fastest model. Ordinary features go to the middle one. Work that changes the architecture goes to the strongest. When unsure, the planner picks the lower tier, because the build phase steps up by itself if it gets stuck. Tasks that only make sense together can share a branch, and then they land as a single pull request."
+      }
+    },
+    {
+      "id": "what-it-writes",
+      "title": "What is left behind",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Outcome</th><th>What you see</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><span class=\"badge done\">Ran</span></td><td>A plan file for the session, new tasks in the queue, the spec task closed, and a docs pull request with the plan.</td></tr>",
+        "    <tr><td><span class=\"badge skip\">No-op</span></td><td>No spec task is waiting. Nothing is dispatched.</td></tr>",
+        "    <tr><td><span class=\"badge fix\">Blocked</span></td><td>The spec was empty or contradicted itself. It is marked blocked with the reason, and no tasks are created.</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "A successful run leaves four things. A plan file with the design, the task table and the decision log. The tasks themselves, in the queue. The original spec task, now closed and linked to its plan. And a pull request that saves the plan and the spec to the repository. If the run is blocked instead, nothing is half written. No tasks appear."
+    },
+    {
+      "id": "extend",
+      "title": "How to shape the planner",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You want</th><th>You change</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>Plans that follow your architecture</strong></td><td><code>.claude/shipwright/principles.md</code> in the repo</td></tr>",
+        "    <tr><td><strong>Plans that know your conventions</strong></td><td><code>CLAUDE.md</code> and your project docs</td></tr>",
+        "    <tr><td><strong>Fewer defaults, fewer blocks</strong></td><td>A more complete spec</td></tr>",
+        "    <tr><td><strong>A different planner</strong></td><td>Phase methodology, phase <code>plan-session</code></td></tr>",
+        "    <tr><td><strong>A person in the design loop</strong></td><td>Leave this phase off and plan interactively</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "The planner is only as good as what it reads. A principles file in your repository tells it how you layer code, test and handle security. Your instructions file and docs tell it your conventions. A fuller spec means fewer guesses. You can replace the planner itself with an agent of your own. Or you can keep people in the design conversation and leave this phase off.",
+      "detail": {
+        "title": "Swapping the planner",
+        "html": [
+          "<div class=\"before-after\">",
+          "  <div class=\"ba-card after\">",
+          "    <div class=\"ba-title\">&#10003; Your subagent does</div>",
+          "    <ul><li><span class=\"icon\">&#10003;</span><span>Exploration, design and the task breakdown</span></li><li><span class=\"icon\">&#10003;</span><span>The decision log, under the same two rules</span></li></ul>",
+          "  </div>",
+          "  <div class=\"ba-card before\">",
+          "    <div class=\"ba-title\">&#10007; The phase keeps</div>",
+          "    <ul><li><span class=\"icon\">&#10005;</span><span>Finding the spec and resolving the session</span></li><li><span class=\"icon\">&#10005;</span><span>Checking the returned tasks</span></li><li><span class=\"icon\">&#10005;</span><span>Writing the plan, the queue and the docs pull request</span></li></ul>",
+          "  </div>",
+          "</div>"
+        ],
+        "narration": "Here is what a swap covers. Name a subagent for the plan session phase on the agent's phase methodology card. That agent then does the thinking: exploring, designing and splitting the work. It must hand back a plan and a task list in a fixed shape, and under the same rule about defaults and contradictions. The phase still finds the spec, checks what comes back, and does all the writing."
+      }
+    },
+    {
+      "id": "start-here",
+      "title": "When to let it plan alone",
+      "html": [
+        "<div class=\"timeline\">",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Plan interactively</h4><p>Run the planning command yourself and approve each design.</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>Read a few decision logs</h4><p>See how often your specs leave gaps.</p></div>",
+        "  <div class=\"tl-item success\"><div class=\"tl-label\">When specs are solid</div><h4>Turn on both switches</h4><p>Specs you submit become tasks without a meeting.</p></div>",
+        "</div>",
+        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Autonomous planning never guesses past a contradiction, and it writes down every default it takes.</div>"
+      ],
+      "narration": "Most teams run planning by hand for a long time, and that is fine. It is where a person adds the most. Turn this phase on when your specs are complete enough that the planning session has become a formality. From then on a spec dropped into the queue becomes buildable work by itself, with a written record of every decision made along the way."
+    }
+  ]
+}

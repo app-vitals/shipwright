@@ -1,0 +1,169 @@
+{
+  "title": "The merge phase",
+  "subtitle": "How a Shipwright agent lands an approved pull request, and what it checks before and after.",
+  "slides": [
+    {
+      "id": "what-it-is",
+      "title": "The last step: landing the change",
+      "html": [
+        "<p class=\"big\">Merge lands a pull request that is approved and green, then watches what happens next.</p>",
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Input</div><div class=\"arch-name\">Approved PR, CI green</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">Phase</div><div class=\"arch-name\">merge</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Output</div><div class=\"arch-name\">One squash commit on main</div></div>",
+        "</div>"
+      ],
+      "narration": "The merge phase closes the loop. When a pull request has been approved and every check is passing, this phase merges it, updates the task queue, and keeps an eye on the main branch for the next few minutes. It is the smallest phase, and the one teams switch on last."
+    },
+    {
+      "id": "what-qualifies",
+      "title": "Six things must all be true",
+      "html": [
+        "<div class=\"phase-list\">",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>The agent opened it</h4><p>Merge only lands the agent's own pull requests.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>It is approved</h4><p>A real GitHub approval, or a clean self-review if you allow that.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>Every check is green</h4><p>On the latest commit. No runs at all counts as not green.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">4</div><div class=\"phase-content\"><h4>No conflicts with the base branch</h4><p>A conflicted PR goes to patch instead.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">5</div><div class=\"phase-content\"><h4>Nothing is waiting on a person</h4><p>A blocked task or PR is never merged.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">6</div><div class=\"phase-content\"><h4>Every task on the branch is finished</h4><p>Tasks that share a branch land together.</p></div></div>",
+        "</div>"
+      ],
+      "narration": "The loop only offers a pull request to this phase when six conditions hold together. The agent wrote it. It is approved. Every check on the newest commit passed. It has no conflicts. Nothing on it is waiting for a person. And if several tasks share the branch, all of them are done. Miss any one and the pull request simply waits.",
+      "detail": {
+        "title": "What counts as approved",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Approval</th><th>Accepted when</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td>A GitHub approval from a reviewer</td><td>Always</td></tr>",
+          "    <tr><td>The agent's own review beginning <code>Verdict: APPROVE</code></td><td>Only when <code>allowSelfReview</code> is on</td></tr>",
+          "  </tbody>",
+          "</table>",
+          "<div class=\"callout yellow\"><div class=\"callout-title\">Branch protection still wins</div>If the repo requires a real approval, a self-review does not satisfy it and the merge is refused by GitHub.</div>"
+        ],
+        "narration": "Here is what approved means. A normal approval on GitHub always counts, whether it came from a person or from a second agent. The agent's own clean review counts only if you have switched self-review on. Even then, your repository's rules have the last word. If the branch requires an approval from someone else, GitHub refuses the merge and the agent reports that instead of forcing it."
+      }
+    },
+    {
+      "id": "preflight",
+      "title": "It checks again at the last moment",
+      "html": [
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Check 1</div><div class=\"arch-name\">Still approved?</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Check 2</div><div class=\"arch-name\">Still all green?</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">Then</div><div class=\"arch-name\">Claim and merge</div></div>",
+        "</div>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">Asked of GitHub directly</div>The pre-flight reads live state, not what the agent remembers from a minute ago.</div>"
+      ],
+      "narration": "Being selected is not enough. Just before merging, the phase asks GitHub again. Is the pull request still approved. Is every check still green on the commit that is there right now. Someone may have pushed in the meantime. Only when both answers are yes does it claim the pull request, so that no second run can merge it at the same time."
+    },
+    {
+      "id": "the-merge",
+      "title": "One squash merge, by the rules",
+      "html": [
+        "<div class=\"before-after\">",
+        "  <div class=\"ba-card after\">",
+        "    <div class=\"ba-title\">&#10003; It does</div>",
+        "    <ul><li><span class=\"icon\">&#10003;</span><span>Squash the pull request into a single commit</span></li><li><span class=\"icon\">&#10003;</span><span>Respect branch protection and required reviews</span></li><li><span class=\"icon\">&#10003;</span><span>Mark every task on the pull request merged</span></li></ul>",
+        "  </div>",
+        "  <div class=\"ba-card before\">",
+        "    <div class=\"ba-title\">&#10007; It never does</div>",
+        "    <ul><li><span class=\"icon\">&#10005;</span><span>Force a merge past a rule</span></li><li><span class=\"icon\">&#10005;</span><span>Merge someone else's pull request</span></li><li><span class=\"icon\">&#10005;</span><span>Deploy, run a canary or promote a release</span></li></ul>",
+        "  </div>",
+        "</div>"
+      ],
+      "narration": "The merge itself is a plain squash merge, done through GitHub in the ordinary way. The agent has no special powers here. Whatever your branch rules require, they still apply. When the merge goes through, every task carried by that pull request is marked merged in the queue. And that is where the phase ends. Deploying is not its job."
+    },
+    {
+      "id": "watch",
+      "title": "Then it watches the main branch",
+      "html": [
+        "<div class=\"stats-row\">",
+        "  <div class=\"stat-card info\"><div class=\"value\">10 min</div><div class=\"label\">Watching CI on the merge commit</div></div>",
+        "  <div class=\"stat-card warn\"><div class=\"value\">1</div><div class=\"label\">Rerun for an infrastructure flake</div></div>",
+        "  <div class=\"stat-card good\"><div class=\"value\">merged</div><div class=\"label\">Task status when CI is green</div></div>",
+        "</div>"
+      ],
+      "narration": "A change that was green on its branch can still break the main branch. So after merging, the phase watches the pipeline on the new commit for up to ten minutes. If it passes, there is nothing more to do. If it fails, the phase works out what kind of failure it is before raising an alarm.",
+      "detail": {
+        "title": "What happens when post-merge CI is red",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>What it finds</th><th>What it does</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td>A runner, checkout or startup problem</td><td>Reruns the failed jobs once</td></tr>",
+          "    <tr><td>The rerun fails too</td><td>Blocks the tasks, and says the failure looks like infrastructure</td></tr>",
+          "    <tr><td>A real failure</td><td>Blocks the tasks with the run id</td></tr>",
+          "    <tr><td>Still running after ten minutes</td><td>Leaves the tasks merged and says to check by hand</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is how a red pipeline after the merge is handled. If the failure looks like the build machinery rather than the code, such as a runner that never started, the failed jobs are run once more. If that also fails, or the failure is real, every task that was just merged is marked blocked with the run to look at, so a person sees it straight away. Nothing is reverted automatically. And if the pipeline is simply slow, the tasks stay merged."
+      }
+    },
+    {
+      "id": "outcomes",
+      "title": "Three ways a run can end",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Outcome</th><th>What you see</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><span class=\"badge done\">Ran</span></td><td>The PR is merged and its tasks are at <code>merged</code>.</td></tr>",
+        "    <tr><td><span class=\"badge skip\">No-op</span></td><td>No PR is approved, green and complete. Nothing is dispatched.</td></tr>",
+        "    <tr><td><span class=\"badge fix\">Blocked</span></td><td>GitHub refused the merge, or CI failed on main. A reason is recorded for a person.</td></tr>",
+        "  </tbody>",
+        "</table>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">A pre-flight miss is not a failure</div>If approval or CI changed at the last moment, the run stops quietly and the PR is offered again when it qualifies.</div>"
+      ],
+      "narration": "A merge run ends in one of three ways. The pull request lands. Or nothing qualified, so nothing happened. Or something was refused, either by GitHub at the moment of merging or by the pipeline afterwards, and the reason is written down for a person. A pull request that merely stopped qualifying is not an error. It comes back when it is ready."
+    },
+    {
+      "id": "extend",
+      "title": "How to shape it",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You want</th><th>You change</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>A person to approve every merge</strong></td><td>Require a review in GitHub branch protection</td></tr>",
+        "    <tr><td><strong>Stricter gates before merging</strong></td><td>Add required checks; all of them must be green</td></tr>",
+        "    <tr><td><strong>Fully hands-off merging</strong></td><td>A second agent as reviewer, or <code>allowSelfReview</code></td></tr>",
+        "    <tr><td><strong>Several tasks to land together</strong></td><td>Give them the same branch</td></tr>",
+        "    <tr><td><strong>A deploy after merge</strong></td><td>Your own pipeline on the main branch</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "This phase has no agent to swap, because it makes no judgment calls. You shape it through your repository. Branch rules decide who must approve. Required checks decide what must pass. A second agent, or the self-review setting, decides whether a person is in the path at all. And whatever should happen after a merge belongs in your own pipeline.",
+      "detail": {
+        "title": "Two agents instead of self-review",
+        "html": [
+          "<div class=\"arch-flow\">",
+          "  <div class=\"arch-box\"><div class=\"arch-label\">Agent A</div><div class=\"arch-name\">Builds, patches, merges</div></div>",
+          "  <div class=\"arch-arrow\">&#8594;</div>",
+          "  <div class=\"arch-box primary\"><div class=\"arch-label\">Agent B</div><div class=\"arch-name\">Reviews and approves</div></div>",
+          "  <div class=\"arch-arrow\">&#8594;</div>",
+          "  <div class=\"arch-box\"><div class=\"arch-label\">GitHub</div><div class=\"arch-name\">A real approval</div></div>",
+          "</div>",
+          "<div class=\"callout green\"><div class=\"callout-title\">Why teams choose this</div>The approval comes from a different identity, so it satisfies a required-review rule.</div>"
+        ],
+        "narration": "Here is the usual way to make merging automatic without weakening your rules. Run two agents with two different GitHub identities. One writes, patches and merges. The other only reviews. Because the approval comes from someone other than the author, GitHub treats it as a real review, and a rule that requires one is met. Self-review is simpler, but it cannot satisfy that kind of rule."
+      }
+    },
+    {
+      "id": "start-here",
+      "title": "Switch it on last",
+      "html": [
+        "<div class=\"phase-list\">",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>CI you trust</h4><p>Green must really mean safe to merge.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>A review rule that fits</h4><p>Decide whether a person, a second agent or self-review approves.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>Review and patch already running well</h4><p>Merge only finishes what they prepared.</p></div></div>",
+        "</div>",
+        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Merge adds no new judgment. It lands what your rules already allow, then tells you if main goes red.</div>"
+      ],
+      "narration": "Merge ships switched off, and it should be the last phase you enable. First make sure a green pipeline really means the change is safe. Decide who approves. Let review and patch run for a while. Then turn merge on. From that point, a task can go from the queue to the main branch with nobody touching it, inside the rules you set."
+    }
+  ]
+}

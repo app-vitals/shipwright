@@ -116,20 +116,22 @@ These are the crons each agent runs for the pipeline and its own maintenance. Th
 
 | Cron | Schedule | Command | Skill | Default | What it does |
 |---|---|---|---|---|---|
-| `shipwright-plan` | every minute | `/shipwright:plan-session` | — | off | Runs an autonomous planning session for the flagged PRD task `shipwright-loop` selects. Needs both this toggle and the `SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED` env var. Inert if `shipwright-loop` is disabled. |
-| `shipwright-dev-task` | every minute | `/shipwright:dev-task` | — | **on** | Builds and ships a PR for the task `shipwright-loop` selects. Inert if `shipwright-loop` is disabled. |
-| `shipwright-review` | every minute | `/shipwright:review` | — | **on** | Reviews the PR `shipwright-loop` selects. Inert if `shipwright-loop` is disabled. |
-| `shipwright-patch` | every minute | `/shipwright:patch` | — | **on** | Patches the PR `shipwright-loop` selects. Inert if `shipwright-loop` is disabled. |
-| `shipwright-merge` | every minute | `/shipwright:merge` | — | off | Merges the approved, CI-green PR `shipwright-loop` selects. Inert if `shipwright-loop` is disabled. |
-| `shipwright-loop` | every minute | internal | — | off | Drives the five phases above — merges their candidates and dispatches exactly one winning item per phase, per tick, until the queue is dry. |
-| `learn-dream` | weekly, Sunday 03:00 | `/shipwright:learn-dream --since 14d` | — | off | Mines the last 14 days of session transcripts for durable learnings and queues each as a task-store task, not a review file. |
-| `leak-patrol` | daily, 02:00 | `/shipwright:leak-scan --cron leak-patrol` | — | off | Scans the agent's own session transcripts for the values of its secret environment variables and files a task to rotate each leaked key. |
+| [`shipwright-plan`](#shipwright-plan) | every minute | `/shipwright:plan-session` | — | off | Runs an autonomous planning session for the flagged PRD task `shipwright-loop` selects. Needs both this toggle and the `SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED` env var. Inert if `shipwright-loop` is disabled. |
+| [`shipwright-dev-task`](#shipwright-dev-task) | every minute | `/shipwright:dev-task` | — | **on** | Builds and ships a PR for the task `shipwright-loop` selects. Inert if `shipwright-loop` is disabled. |
+| [`shipwright-review`](#shipwright-review) | every minute | `/shipwright:review` | — | **on** | Reviews the PR `shipwright-loop` selects. Inert if `shipwright-loop` is disabled. |
+| [`shipwright-patch`](#shipwright-patch) | every minute | `/shipwright:patch` | — | **on** | Patches the PR `shipwright-loop` selects. Inert if `shipwright-loop` is disabled. |
+| [`shipwright-merge`](#shipwright-merge) | every minute | `/shipwright:merge` | — | off | Merges the approved, CI-green PR `shipwright-loop` selects. Inert if `shipwright-loop` is disabled. |
+| [`shipwright-loop`](#shipwright-loop) | every minute | internal | — | off | Drives the five phases above — merges their candidates and dispatches exactly one winning item per phase, per tick, until the queue is dry. |
+| [`learn-dream`](#learn-dream) | weekly, Sunday 03:00 | `/shipwright:learn-dream --since 14d` | — | off | Mines the last 14 days of session transcripts for durable learnings and queues each as a task-store task, not a review file. |
+| [`leak-patrol`](#leak-patrol) | daily, 02:00 | `/shipwright:leak-scan --cron leak-patrol` | — | off | Scans the agent's own session transcripts for the values of its secret environment variables and files a task to rotate each leaked key. |
 
 `shipwright-site-docs-freshness` isn't in the table above — its precheck and command are scoped to this repo's own marketing site rather than being useful for every agent's repo, so it's available to wire in per-agent as a custom, non-system cron rather than being seeded by default.
 
 Only three ship enabled by default: `shipwright-dev-task`, `shipwright-review`, and
 `shipwright-patch`. Everything else — including `shipwright-loop` itself — is opt-in, toggled from
 the agent's Cron Jobs card in the admin console.
+
+Each cron name in the table links to its entry in the [cron reference](#cron-reference) below, which has a narrated walkthrough of what it does, how it works and how to extend it.
 
 ## Cron reference
 
@@ -219,6 +221,123 @@ Reviews the open pull request the loop selects: reads the change in context, kee
 
 **Learn more:** [Configuring Autonomy](/docs/configuring-autonomy) for staged reviews and the policy settings, and the [review methodology contract](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/methodology-contracts/review.md) for writing a replacement reviewer.
 
+<h3 id="shipwright-patch">Patch (shipwright-patch)</h3>
+
+Fixes the pull request the loop selects: resolves merge conflicts, answers review findings with a fix or a written rebuttal, and repairs failing CI. Turn it off to handle review feedback and broken builds yourself.
+
+<Reel name="shipwright-patch" title="The patch phase" length="3 to 4 min" />
+
+**Schedule:** None of its own. `shipwright-loop` dispatches it with one pull request. It runs only while both this toggle and `shipwright-loop` are enabled.
+
+**Produces:** Fixes pushed to one pull request's branch. The command (`/shipwright:patch`) brings a branch that is merely behind up to date, then sorts the pull request into up to three lanes, worked in this order: merge conflicts, unanswered review findings, failing CI. Each lane claims the pull request, works in a fresh worktree and hands the fix to a subagent running one model tier above the linked task's. For findings, each one is accepted, fixed a different way, or rejected with a rebuttal comment; fixed threads are resolved and rejections are recorded. For CI, a cancelled run is rerun first, and a failure that is also red on the base branch, caused outside the repo, or flaky is escalated instead of "fixed". After a push it watches CI for about five minutes and allows one further fix attempt.
+
+**Outcomes:** Ran: a new commit on the branch, resolved threads, or a rebuttal comment. No-op: no conflicts, no unanswered findings and CI is green; nothing is posted. Failed: the pull request is marked blocked with a reason (for example `main_red`, `external_ci` or `ci_flaky`) and a comment for a person, and is not dispatched again until that is cleared.
+
+**What it picks up:** an open pull request the agent itself opened, or one whose author is on the [patch author allowlist](/docs/admin-console-glossary#patch-author-allowlist), that has conflicts, unanswered findings or failing CI. Other authors' pull requests are never patched, even if the agent reviewed them.
+
+**Turning it off:** the agent pushes no fixes to open pull requests. Review findings and red builds wait for a person.
+
+**What it hands to a person:** a finding that asks for a change under `.claude/`, a reviewer repeating a finding the author already answered, and CI failures that are not this pull request's fault.
+
+**Extending it:** four places, none of which needs a fork.
+
+| You want | You change |
+|---|---|
+| It to fix other authors' pull requests | The patch author allowlist on the agent, for example a dependency bot or a second agent. |
+| Fixes in your house style | `CLAUDE.md` in the target repo. |
+| A stronger or cheaper fixer | The linked task's `model` field; patch runs one tier above it (no linked task means `sonnet`). |
+| A different fixer | The agent's **Phase Methodology** card, phase `patch`. It replaces the fix subagent in all three lanes; scope, triage, guards and the CI check after the push stay with the phase. |
+
+**Learn more:** [Configuring Autonomy](/docs/configuring-autonomy) for running patch with or without review, and the [patch methodology contract](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/methodology-contracts/patch.md) for writing a replacement fixer.
+
+<h3 id="shipwright-merge">Merge (shipwright-merge)</h3>
+
+Squash-merges the pull request the loop selects once it is approved and every check is green, marks its tasks merged, then watches CI on the merge commit. Turn it off to merge pull requests yourself.
+
+<Reel name="shipwright-merge" title="The merge phase" length="3 to 4 min" />
+
+**Schedule:** None of its own. `shipwright-loop` dispatches it with one pull request. It runs only while both this toggle and `shipwright-loop` are enabled. It ships disabled.
+
+**Produces:** One squash commit on the base branch. The command (`/shipwright:merge`) re-checks on GitHub that the pull request is still approved and that every workflow run on its latest commit is green, claims it, and squash-merges it through GitHub in the ordinary way, so branch protection and required reviews still apply. It marks every task carried by the pull request `merged`, then watches CI on the merge commit for up to ten minutes. It never deploys, runs a canary or promotes a release, and it never reverts.
+
+**Outcomes:** Ran: the pull request is merged and its tasks are at `merged`. No-op: no pull request is approved, green and complete, so the loop dispatches nothing; a pull request that stops qualifying at the last moment ends the run quietly. Failed: GitHub refused the merge, or CI failed on the merge commit, and the tasks (or the pull request record) are marked blocked with a reason for a person.
+
+**What it picks up:** an open pull request that the agent itself opened, that is approved, green on its latest commit, free of conflicts, not blocked or waiting on a person, and whose branch has no unfinished tasks. Approval is a GitHub approval, or the agent's own clean review when `allowSelfReview` is on.
+
+**After the merge:** a post-merge failure that looks like infrastructure (a runner, checkout or startup problem) is rerun once. If that fails too, or the failure is real, every task that was just merged is marked blocked with the run id. If CI is still running after ten minutes the tasks stay `merged`.
+
+**Turning it off:** the agent merges nothing. Approved pull requests wait for a person to merge them.
+
+**Extending it:** this phase has no subagent to swap, because it makes no judgment calls. You shape it through the repository.
+
+| You want | You change |
+|---|---|
+| A person to approve every merge | Require a review in GitHub branch protection. A self-review does not satisfy it; the merge is refused and reported. |
+| Stricter gates before merging | Add required checks. Every workflow run on the latest commit must be green, and no runs at all counts as not green. |
+| Fully hands-off merging | A second agent with its own GitHub identity as the reviewer, or `allowSelfReview` on where no review rule applies. |
+| Several tasks to land together | Give the tasks the same `branch`. The pull request merges only when all of them are finished. |
+| A deploy after merge | Your own pipeline on the base branch. Merge stops at the merge. |
+
+**Learn more:** [Configuring Autonomy](/docs/configuring-autonomy) for when to enable merge and the safeguards to have first.
+
+<h3 id="shipwright-plan">Plan (shipwright-plan)</h3>
+
+Turns the spec task the loop selects into a plan and a queue of tasks with no one in the loop: sensible defaults are logged, real contradictions stop for a person. Off by default, and it also needs an agent environment setting.
+
+<Reel name="shipwright-plan" title="The plan phase" length="3 to 4 min" />
+
+**Schedule:** None of its own. `shipwright-loop` dispatches it with one spec task. It is double-gated: it runs only while this toggle and `shipwright-loop` are enabled **and** the agent's environment sets `SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED` to `true`. It ships disabled, and with either gate off the loop behaves as if the phase did not exist.
+
+**Produces:** A plan and its tasks. The command (`/shipwright:plan-session {repo} {session} --autonomous {task-id}`) reads the session's spec, explores the codebase, researches where needed, settles a design and breaks it into tasks, each with a commit-style title, two to five testable acceptance criteria including a test decision, dependencies, a branch, and a complexity score that sets the model. Tasks that only a person can do are flagged `hitl`. It writes `planning/{session}/PLAN.md`, posts the tasks to the task store, closes the spec task, and opens a docs pull request carrying the plan and the spec.
+
+**Outcomes:** Ran: the plan file, new tasks in the queue, the spec task closed, and a docs pull request. No-op: no spec task is waiting, so the loop dispatches nothing. Failed: the spec task is marked blocked with a reason, `plan_session_autonomous_no_spec` when there was nothing to plan from or `plan_session_autonomous_hard_contradiction` when the spec conflicts with itself or the codebase; no tasks are created.
+
+**What it picks up:** a task of kind `prd` that is `pending`, not blocked or flagged for a person, and that names both a `repo` and a `session`. The spec is the session's spec file, or the task's description when no file exists yet.
+
+**With no one to ask:** where the spec is silent or vague and a sensible default exists, the planner takes the default and records it under a `## Decision Log` heading in `PLAN.md`. Where the requirements contradict each other or a hard codebase constraint, it stops and blocks the spec task instead of guessing.
+
+**Turning it off:** specs are planned by a person running `/shipwright:plan-session`, which iterates on the design until it is approved. This is the default.
+
+**Extending it:** five places, none of which needs a fork.
+
+| You want | You change |
+|---|---|
+| Plans that follow your architecture | `.claude/shipwright/principles.md` in the target repo; its architecture, testing and security entries shape task scope and acceptance criteria. |
+| Plans that know your conventions | `CLAUDE.md` and the project docs, which the planner reads first. |
+| Fewer defaults and fewer blocked specs | A more complete spec, for example one written with `/shipwright:prd`. |
+| A different planner | The agent's **Phase Methodology** card, phase `plan-session`. It replaces exploration, design and breakdown; finding the spec, checking the result and writing the plan, queue and docs pull request stay with the phase. |
+| A person in the design loop | Leave this phase off and plan interactively. |
+
+**Learn more:** [The Shipwright Loop](/docs/the-shipwright-loop) for the double gate, and the [plan-session methodology contract](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/methodology-contracts/plan-session.md) for writing a replacement planner.
+
+<h3 id="learn-dream">Learn dream (learn-dream)</h3>
+
+Once a week, reads the agent's recent session transcripts for patterns that recurred across sessions and queues each durable learning as a task, so nothing changes in a repo without a pull request. Runs on its own schedule, not through the loop.
+
+<Reel name="learn-dream" title="Learn dream" length="3 to 4 min" />
+
+**Schedule:** Weekly, Sunday at 03:00, looking back 14 days (`/shipwright:learn-dream --since 14d`). It is standalone: it has its own schedule and does not need `shipwright-loop`. It ships disabled. Its pre-check skips the run, without spending a model turn, when no session transcript is newer than the end of the last successful run.
+
+**Produces:** Tasks, never direct changes to a repo. A dedicated subagent reads every transcript in the window and looks for patterns across sessions: a repeated correction, a workflow several runs converged on, a command that kept failing, guidance that sessions kept overriding, and duplicated or contradictory lines. Each candidate must generalize, not already be captured by the code or docs, and have recurred. It is routed to one destination, and a task builder turns it into a task after checking the repo is in the agent's scope and that no active task already covers it. The only direct edits are to the agent's own workspace notes.
+
+**Outcomes:** Ran: new tasks in the queue and a summary listing what was queued, dropped for lack of evidence, already covered, or could not be routed. No-op: the pre-check found no new sessions and the run shows as `skipped`. Failed: the run is recorded as an error; because the next run measures from the last successful one, the same sessions are covered again.
+
+**Evidence required:** two to three sessions for a repo's `CLAUDE.md` or docs, and four or more sessions across at least two days for a skill or plugin shared across repos. A candidate below its bar is dropped; a real pattern is found again by a later run.
+
+**Two kinds of proposal:** `auto` when the fix is obvious, where the task holds the exact edit, and `review` when the problem is clear but the fix is not, where the task holds a question for a person. Both list the sessions they were drawn from.
+
+**Turning it off:** the agent proposes no changes to its own instructions. Learnings are captured only when a person corrects the agent during a session. This is the default.
+
+**Extending it:** the seeded schedule cannot be edited, but the command can be run any way you like.
+
+| You want | You do |
+|---|---|
+| A different cadence or window | Add a custom cron (`POST /agents/:id/crons`) whose prompt is `/shipwright:learn-dream --since 7d`, or any other window. |
+| To run it now | Ask the agent to run `/shipwright:learn-dream`. |
+| Learnings captured as you work | Correct the agent during a session; the interactive `learning-capture` skill needs no recurrence because a person is vouching for it. |
+| The proposals built automatically | Keep `shipwright-loop` and `shipwright-dev-task` enabled; `auto` proposals are ordinary tasks. |
+
+**Learn more:** the [learn-dream command](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/commands/learn-dream.md) and the [generalization gate](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/learning-capture/references/generalization-gate.md) it applies.
 <h3 id="leak-patrol">Leak patrol (leak-patrol)</h3>
 
 Scans the agent's own session transcripts for the values of its secret environment variables and files a task to rotate each leaked key.

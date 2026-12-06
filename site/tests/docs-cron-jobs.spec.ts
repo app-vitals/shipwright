@@ -62,12 +62,16 @@ test("next navigation link is present on cron-jobs page", async ({ page }) => {
 // Cron reference: one anchored entry per cron, each with its narrated reel.
 
 const REELS = [
-  { cron: "shipwright-loop", title: "The Shipwright loop" },
-  { cron: "shipwright-dev-task", title: "The dev-task phase" },
-  { cron: "shipwright-review", title: "The review phase" },
+  { cron: "shipwright-loop", title: "The Shipwright loop", slides: 9 },
+  { cron: "shipwright-dev-task", title: "The dev-task phase", slides: 9 },
+  { cron: "shipwright-review", title: "The review phase", slides: 9 },
+  { cron: "shipwright-patch", title: "The patch phase", slides: 9 },
+  { cron: "shipwright-merge", title: "The merge phase", slides: 8 },
+  { cron: "shipwright-plan", title: "The plan phase", slides: 9 },
+  { cron: "learn-dream", title: "Learn dream", slides: 9 },
 ];
 
-for (const { cron, title } of REELS) {
+for (const { cron, title, slides } of REELS) {
   test(`cron reference has an anchored ${cron} entry`, async ({ page }) => {
     await page.goto(`/docs/cron-jobs#${cron}`);
     await expect(page.locator(`h3#${cron}`)).toBeVisible();
@@ -94,9 +98,11 @@ for (const { cron, title } of REELS) {
     page.on("pageerror", (err) => errors.push(String(err)));
     await page.goto(`/reels/${cron}.sizzle.html`);
     await page.locator("#begin-silent").click();
-    await expect(page.locator("#counter")).toContainText("1 / 9");
-    for (let i = 0; i < 8; i++) await page.locator("#next").click();
-    await expect(page.locator("#counter")).toContainText("9 / 9");
+    await expect(page.locator("#counter")).toContainText(`1 / ${slides}`);
+    for (let i = 1; i < slides; i++) await page.locator("#next").click();
+    await expect(page.locator("#counter")).toContainText(
+      `${slides} / ${slides}`,
+    );
     expect(errors).toEqual([]);
   });
 }

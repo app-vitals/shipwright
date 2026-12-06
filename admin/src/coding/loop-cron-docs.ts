@@ -3,7 +3,8 @@
  * Plain-English catalogue of the agent's own crons (the loop, its phases and
  * the maintenance crons), shown in the info tooltip beside each row of the
  * Cron Jobs card on the agent detail page. Keys are the cron names seeded by
- * coding-specialty-defaults.ts; a cron with no entry shows no tooltip.
+ * coding-specialty-defaults.ts. Every seeded cron has an entry; the drift guard
+ * fails when one is added without it.
  *
  * Each summary is also the first paragraph of that cron's section on the docs
  * page, word for word (scripts/loop-cron-docs.unit.test.ts keeps them equal).
@@ -35,6 +36,26 @@ export const LOOP_CRON_DOCS: Readonly<Record<string, LoopCronDoc>> = {
     summary:
       "Reviews the open pull request the loop selects: reads the change in context, keeps only findings above your confidence threshold, and posts an approval or comments to GitHub. Turn it off to review pull requests yourself.",
     docsAnchor: "shipwright-review",
+  },
+  "shipwright-patch": {
+    summary:
+      "Fixes the pull request the loop selects: resolves merge conflicts, answers review findings with a fix or a written rebuttal, and repairs failing CI. Turn it off to handle review feedback and broken builds yourself.",
+    docsAnchor: "shipwright-patch",
+  },
+  "shipwright-merge": {
+    summary:
+      "Squash-merges the pull request the loop selects once it is approved and every check is green, marks its tasks merged, then watches CI on the merge commit. Turn it off to merge pull requests yourself.",
+    docsAnchor: "shipwright-merge",
+  },
+  "shipwright-plan": {
+    summary:
+      "Turns the spec task the loop selects into a plan and a queue of tasks with no one in the loop: sensible defaults are logged, real contradictions stop for a person. Off by default, and it also needs an agent environment setting.",
+    docsAnchor: "shipwright-plan",
+  },
+  "learn-dream": {
+    summary:
+      "Once a week, reads the agent's recent session transcripts for patterns that recurred across sessions and queues each durable learning as a task, so nothing changes in a repo without a pull request. Runs on its own schedule, not through the loop.",
+    docsAnchor: "learn-dream",
   },
   "leak-patrol": {
     summary:

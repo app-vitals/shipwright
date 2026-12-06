@@ -108,10 +108,14 @@ describe("cron-jobs.mdx — Agent loop crons table", () => {
     it(`includes every default cron exactly once as a table row: \`${cronName}\``, () => {
       const tableBlock = readCronJobsTableBlock();
       // Match the cron name only in the leading "Cron" column of a row, e.g.
-      // "| `shipwright-loop` |" — this avoids over-counting prose mentions of the same
+      // "| `shipwright-loop` |" or the in-page-linked form
+      // "| [`shipwright-loop`](#shipwright-loop) |" — this avoids over-counting prose mentions of the same
       // cron name inside other rows' "What it does" cells (e.g. "shipwright-loop" is
       // referenced by every pipeline-cron row's description).
-      const rowCellPattern = new RegExp(`^\\|\\s*\`${cronName}\`\\s*\\|`, "gm");
+      const rowCellPattern = new RegExp(
+        `^\\|\\s*(?:\\[\`${cronName}\`\\]\\([^)]*\\)|\`${cronName}\`)\\s*\\|`,
+        "gm",
+      );
       const occurrences = [...tableBlock.matchAll(rowCellPattern)].length;
       expect(occurrences).toBe(1);
     });
