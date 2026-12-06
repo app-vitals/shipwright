@@ -50,11 +50,11 @@ The scheduler lists repos through the platform's GitHub lookup App, so that App 
 
 Every run appends one run record with its outcome, commit and metrics, shown on the cron's card.
 
-**Outcomes:** Ran (`ok`): the phases ran, and documents were refreshed in a pull request, tasks were queued, or both. No-op (`no_op`): nothing changed materially and nothing was queued, so no pull request is opened. Failed (`failed`): a phase failed, so the later phases were skipped; the documents from the phases that finished are still published, and the pull request title names the failed phase. A run is also recorded as failed when `main` cannot be merged cleanly into an earlier open refresh pull request; that conflict is left for a person to resolve.
+**Outcomes:** Ran (`ok`): the phases ran, and documents were refreshed in a pull request, tasks were queued, or both. No-op (`no_op`): nothing changed materially and nothing was queued, so no pull request is opened. Failed (`failed`): a phase failed, so the later phases were skipped. When at least one phase finished and its document changed materially, those documents are still published and the pull request title names the failed phase. When the first phase fails, or no finished document changed materially, there is no commit and no pull request, and the failure appears only in the run record and the run's summary. A run is also recorded as failed when `main` cannot be merged cleanly into an earlier open refresh pull request; that conflict is left for a person to resolve.
 
 **Turning it off:** the scheduler stops queueing the daily task, so nothing is measured, refreshed or queued. Tasks already in the queue, the documents in the repo and any open refresh pull request stay as they are, and held rows stay unfiled until the cron runs again. Slots that pass while it is off are not replayed when you turn it back on.
 
-**Extending it:** six places, none of which needs a fork.
+**Extending it:** six settings in three places (the cron's card, the task store and the target repo), none of which needs a fork.
 
 | You change | Where | It affects |
 |---|---|---|

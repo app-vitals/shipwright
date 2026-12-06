@@ -402,7 +402,7 @@ tr:last-child td { border-bottom: none; }
   <div class="tl-item success"><div class="tl-label">A later run</div><h4>The proposal is on the default branch</h4><p>The held row is filed like any other.</p></div>
 </div>
 </div>
-<p class="narration" data-part="detail" data-seconds="23.96">Here is how a new kind of test gets approved. Suppose the design proposes a test layer the repository does not have yet. Rows that need it, and rows that depend on those, are held. They appear in the pull request under waiting on approval, and no task is written. Merging that pull request is the approval. A later run sees the proposal on the default branch and files the held rows. Rows that follow existing patterns never wait.</p>
+<p class="narration" data-part="detail" data-seconds="23.97">Here is how a new kind of test gets approved. Suppose the design proposes a test layer the repository does not have yet. Rows that need it, and rows that depend on those, are held. They appear in the pull request under waiting on approval, and no task is written. Merging that pull request is the approval. A later run sees the proposal on the default branch and files the held rows. Rows that follow existing patterns never wait.</p>
 <audio data-part="detail" preload="none" src="test-readiness/07.m4a"></audio>
 <p class="narration" data-part="main" data-seconds="23.65">The last phase sends each row one of three ways. By default, a row with a nearby test to mirror is built by an agent. A row with one open question is queued blocked, with the question attached, until a person answers it. A row too large for a single task goes to a person to plan. One exception: a change to branch protection settings is always carried out by a person. Rows already in the queue are skipped.</p>
 <audio data-part="main" preload="none" src="test-readiness/08.m4a"></audio>
@@ -415,12 +415,12 @@ tr:last-child td { border-bottom: none; }
   <tbody>
     <tr><td><span class="badge done">Ran</span></td><td>Documents refreshed in a pull request, tasks queued, or both.</td></tr>
     <tr><td><span class="badge skip">No-op</span></td><td>Nothing changed materially and nothing was queued. No pull request.</td></tr>
-    <tr><td><span class="badge fix">Failed</span></td><td>A phase failed and later phases were skipped. Finished documents are still published, and the pull request title names the failed phase.</td></tr>
+    <tr><td><span class="badge fix">Failed</span></td><td>A phase failed and later phases were skipped. Finished documents that changed materially are still published, in a pull request whose title names the failed phase. With none to publish, there is no pull request and the failure is in the run record.</td></tr>
   </tbody>
 </table>
 <div class="callout blue"><div class="callout-title">Also in the run record</div>Suite time on a fresh checkout against a 15 minute budget, and whether coverage met the floor.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="20.19">Every run leaves exactly one record, whatever happened. A normal run refreshed documents, queued tasks, or both. A quiet run found nothing new. When a phase fails, the later ones are skipped, because each builds on the one before, and the finished work is still published. The record also carries how long the test suite took on a clean checkout.</p>
+<p class="narration" data-part="main" data-seconds="27.18">Every run leaves exactly one record, whatever happened. A normal run refreshed documents, queued tasks, or both. A quiet run found nothing new. When a phase fails, the later ones are skipped, because each builds on the one before, and finished documents that changed are still published. If the first phase fails, there is nothing to publish, and the failure shows only in the run record. The record also carries how long the test suite took on a clean checkout.</p>
 <audio data-part="main" preload="none" src="test-readiness/09.m4a"></audio>
 </section>
 <section class="slide" id="shape-it" data-number="8" aria-label="How to shape it">

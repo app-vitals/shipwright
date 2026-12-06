@@ -127,12 +127,12 @@
         "  <tbody>",
         "    <tr><td><span class=\"badge done\">Ran</span></td><td>Documents refreshed in a pull request, tasks queued, or both.</td></tr>",
         "    <tr><td><span class=\"badge skip\">No-op</span></td><td>Nothing changed materially and nothing was queued. No pull request.</td></tr>",
-        "    <tr><td><span class=\"badge fix\">Failed</span></td><td>A phase failed and later phases were skipped. Finished documents are still published, and the pull request title names the failed phase.</td></tr>",
+        "    <tr><td><span class=\"badge fix\">Failed</span></td><td>A phase failed and later phases were skipped. Finished documents that changed materially are still published, in a pull request whose title names the failed phase. With none to publish, there is no pull request and the failure is in the run record.</td></tr>",
         "  </tbody>",
         "</table>",
         "<div class=\"callout blue\"><div class=\"callout-title\">Also in the run record</div>Suite time on a fresh checkout against a 15 minute budget, and whether coverage met the floor.</div>"
       ],
-      "narration": "Every run leaves exactly one record, whatever happened. A normal run refreshed documents, queued tasks, or both. A quiet run found nothing new. When a phase fails, the later ones are skipped, because each builds on the one before, and the finished work is still published. The record also carries how long the test suite took on a clean checkout."
+      "narration": "Every run leaves exactly one record, whatever happened. A normal run refreshed documents, queued tasks, or both. A quiet run found nothing new. When a phase fails, the later ones are skipped, because each builds on the one before, and finished documents that changed are still published. If the first phase fails, there is nothing to publish, and the failure shows only in the run record. The record also carries how long the test suite took on a clean checkout."
     },
     {
       "id": "shape-it",
