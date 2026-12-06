@@ -2,9 +2,10 @@
  * admin/src/coding/admin-ui-member-tasks.smoke.test.ts
  *
  * MPV-1.2 / ACM-7.8 — an agent member (non-admin, no account) sees
- * /admin/tasks scoped to their agents' repos only (assignment alone no longer
- * grants visibility).
- *   - list: only in-repo tasks; the task-store receives ?repos=
+ * /admin/tasks scoped to their agents' repos OR tasks assigned to their
+ * agents (including repo-less ones). Owners see their whole account, admins
+ * see everything.
+ *   - list: in-scope tasks; the task-store receives scopeAgentIds + scopeRepos
  *   - detail: in-scope 200, out-of-scope 404 (no existence leak)
  *   - zero memberships: 403
  *   - quick-add / promote / release stay 403 for members
@@ -24,8 +25,17 @@ const SESSION_SECRET = "test-admin-session-secret-32-bytes!";
 const MEMBER = "member@example.com";
 const LONELY = "nobody@example.com";
 
+const OWNER = "owner@example.com";
+const ADMIN = "admin@example.com";
+
 const TASKS: TaskItem[] = [
   { id: "T-own", title: "Assigned to A", status: "pending", assignee: "agt-a" },
+  {
+    id: "T-norepo-b",
+    title: "Repoless for B",
+    status: "pending",
+    assignee: "agt-b",
+  },
   {
     id: "T-repo",
     title: "Inside repo of A",
@@ -44,6 +54,13 @@ const TASKS: TaskItem[] = [
 
 const callerScopeResolver: CallerScopeResolver = async (email, isAdmin) => {
   if (isAdmin) return { kind: "all" };
+  if (email === OWNER)
+    return {
+      kind: "scoped",
+      accountId: "acct-1",
+      agentIds: ["agt-a"],
+      role: "owner",
+    };
   if (email === MEMBER)
     return { kind: "scoped", accountId: null, agentIds: ["agt-a"] };
   return { kind: "scoped", accountId: null, agentIds: [] };
@@ -63,8 +80,16 @@ function makeApp(seenParams: URLSearchParams[] = []) {
     },
     fetchTaskStoreTasks: async (params: URLSearchParams) => {
       seenParams.push(params);
-      const repos = (params.get("repos") ?? "").split(",");
-      const rows = TASKS.filter((t) => t.repo && repos.includes(t.repo));
+      const agents = (params.get("scopeAgentIds") ?? "").split(",");
+      const repos = (params.get("scopeRepos") ?? "").split(",");
+      const scoped = params.has("scopeAgentIds") || params.has("scopeRepos");
+      const rows = scoped
+        ? TASKS.filter(
+            (t) =>
+              (t.assignee && agents.includes(t.assignee)) ||
+              (t.repo && repos.includes(t.repo)),
+          )
+        : TASKS;
       return { tasks: rows, total: rows.length, limit: 50 };
     },
     fetchTaskStoreTask: async (id: string) =>
@@ -83,12 +108,13 @@ async function req(
   path: string,
   email: string,
   method = "GET",
+  isAdmin = false,
 ): Promise<Response> {
   const cookie = await sign(
     {
       userId: "sub",
       email,
-      isAdmin: false,
+      isAdmin,
       iat: Math.floor(Date.now() / 1000),
       exp: Math.floor(Date.now() / 1000) + 3600,
     },
@@ -108,16 +134,18 @@ async function req(
 }
 
 describe("member task view (MPV-1.2)", () => {
-  it("list shows only tasks in the member's agents' repos", async () => {
+  it("list shows tasks in the member's repos or assigned to their agents", async () => {
     const seen: URLSearchParams[] = [];
     const res = await req(makeApp(seen), "/admin/tasks?view=table", MEMBER);
     expect(res.status).toBe(200);
     const body = await res.text();
     expect(body).toContain("Inside repo of A");
-    expect(body).not.toContain("Assigned to A");
+    expect(body).toContain("Assigned to A");
+    expect(body).not.toContain("Repoless for B");
     expect(body).not.toContain("Unrelated other work");
-    expect(seen[0]?.get("repos")).toBe("org/a-repo");
-    expect(seen[0]?.has("scopeAgentIds")).toBe(false);
+    expect(seen[0]?.get("scopeRepos")).toBe("org/a-repo");
+    expect(seen[0]?.get("scopeAgentIds")).toBe("agt-a");
+    expect(seen[0]?.has("repos")).toBe(false);
   });
 
   it("board view is scoped too, and suggestions don't leak out-of-scope values", async () => {
@@ -132,7 +160,10 @@ describe("member task view (MPV-1.2)", () => {
 
   it("detail: in-scope task 200, out-of-scope task and missing task 404", async () => {
     const app = makeApp();
-    expect((await req(app, "/admin/tasks/T-own", MEMBER)).status).toBe(404);
+    expect((await req(app, "/admin/tasks/T-own", MEMBER)).status).toBe(200);
+    expect((await req(app, "/admin/tasks/T-norepo-b", MEMBER)).status).toBe(
+      404,
+    );
     expect((await req(app, "/admin/tasks/T-repo", MEMBER)).status).toBe(200);
     expect((await req(app, "/admin/tasks/T-other", MEMBER)).status).toBe(404);
     expect((await req(app, "/admin/tasks/T-nope", MEMBER)).status).toBe(404);
@@ -153,5 +184,33 @@ describe("member task view (MPV-1.2)", () => {
     ]) {
       expect((await req(app, path, MEMBER, "POST")).status).toBe(403);
     }
+  });
+
+  it("owner sees every account task incl. repo-less, with no repo narrowing", async () => {
+    const seen: URLSearchParams[] = [];
+    const res = await req(makeApp(seen), "/admin/tasks?view=table", OWNER);
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).toContain("Repoless for B");
+    expect(body).toContain("Unrelated other work");
+    expect(seen[0]?.has("repos")).toBe(false);
+    expect(seen[0]?.has("scopeRepos")).toBe(false);
+    expect(seen[0]?.has("scopeAgentIds")).toBe(false);
+  });
+
+  it("admin sees all tasks incl. repo-less when no account filter is set", async () => {
+    const seen: URLSearchParams[] = [];
+    const res = await req(
+      makeApp(seen),
+      "/admin/tasks?view=table",
+      ADMIN,
+      "GET",
+      true,
+    );
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).toContain("Repoless for B");
+    expect(body).toContain("Unrelated other work");
+    expect(seen[0]?.has("scopeRepos")).toBe(false);
   });
 });

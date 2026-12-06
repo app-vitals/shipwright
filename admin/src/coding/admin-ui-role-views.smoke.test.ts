@@ -141,7 +141,13 @@ function makeApp(opts: { repoLookupFails?: boolean } = {}) {
     agentRepoLookups: 0,
   };
   // A fake task store honoring ?accountId= and ?repos= like the real one.
-  const scoped = <T extends { accountId: string; repo?: string | null }>(
+  const scoped = <
+    T extends {
+      accountId: string;
+      repo?: string | null;
+      assignee?: string | null;
+    },
+  >(
     rows: T[],
     params: URLSearchParams,
     accountId?: string,
@@ -151,6 +157,18 @@ function makeApp(opts: { repoLookupFails?: boolean } = {}) {
     if (repos !== null) {
       const allowed = repos.split(",").filter(Boolean);
       out = out.filter((r) => r.repo && allowed.includes(r.repo));
+    }
+    // Member task reads: assignee in scopeAgentIds OR repo in scopeRepos.
+    const scopeRepos = params.get("scopeRepos");
+    const scopeAgents = params.get("scopeAgentIds");
+    if (scopeRepos !== null || scopeAgents !== null) {
+      const repoSet = (scopeRepos ?? "").split(",").filter(Boolean);
+      const agentSet = (scopeAgents ?? "").split(",").filter(Boolean);
+      out = out.filter(
+        (r) =>
+          (r.repo && repoSet.includes(r.repo)) ||
+          (r.assignee && agentSet.includes(r.assignee)),
+      );
     }
     return out;
   };
@@ -248,13 +266,14 @@ async function get(
 }
 
 describe("ACM-7.8 Tasks by role", () => {
-  it("member sees only in-repo tasks and the store gets ?repos=", async () => {
+  it("member sees only in-repo tasks and the store gets scope params", async () => {
     const { app, seen } = makeApp();
     const res = await get(app, "/admin/tasks?view=table", MEMBER);
     const body = await res.text();
     expect(body).toContain("Task in repo");
     expect(body).not.toContain("Task out of repo");
-    expect(seen.tasks[0]?.params.get("repos")).toBe(IN);
+    expect(seen.tasks[0]?.params.get("scopeRepos")).toBe(IN);
+    expect(seen.tasks[0]?.params.get("scopeAgentIds")).toBe("agt-a");
     expect(body).not.toContain("leaky-session");
   });
 
@@ -302,7 +321,7 @@ describe("ACM-7.8 Tasks by role", () => {
       await get(failing.app, "/admin/tasks?view=table", MEMBER)
     ).text();
     expect(failed).not.toContain("Task in repo");
-    expect(failing.seen.tasks[0]?.params.get("repos")).toBe("");
+    expect(failing.seen.tasks[0]?.params.get("scopeRepos")).toBe("");
     expect((await get(failing.app, "/admin/tasks/T-in", MEMBER)).status).toBe(
       404,
     );

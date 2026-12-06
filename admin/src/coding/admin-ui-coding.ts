@@ -121,7 +121,10 @@ import {
   type SessionForVisibility,
 } from "./session-scope.ts";
 import type { ShipwrightLoopJobService } from "./shipwright-loop-jobs.ts";
-import { AccountChoiceRequiredError } from "./task-store-fetchers.ts";
+import {
+  AccountChoiceRequiredError,
+  withTaskScope,
+} from "./task-store-fetchers.ts";
 import { fetchRecentVerificationChecks } from "./verification-checks.ts";
 import {
   type RoleViewScope,
@@ -803,7 +806,11 @@ export function createCodingAdminUIApp(
   /** The task-store fetchers narrowed to a read view's account / repo set. */
   function storeForView(view: TaskReadViewScope) {
     const q = viewScopeQuery(view);
-    return scopedTaskStore(q.accountId, q.repos);
+    return scopedTaskStore(
+      q.accountId,
+      q.repos,
+      view.kind === "member" ? view.agentIds : undefined,
+    );
   }
 
   /**
@@ -812,13 +819,23 @@ export function createCodingAdminUIApp(
    * undefined. Each route reads through these, so every task-store call it
    * makes, including PR/task joins and suggestion lookups, stays in scope.
    */
-  function scopedTaskStore(accountId: string | undefined, repos?: string[]) {
+  function scopedTaskStore(
+    accountId: string | undefined,
+    repos?: string[],
+    agentIds?: string[],
+  ) {
     return {
+      // A member's task reads match assignee in their agents OR repo in their
+      // repos (so repo-less assigned tasks show); PR reads stay repo-only.
       fetchTasks:
         fetchTaskStoreTasks &&
         ((params: URLSearchParams) =>
           fetchTaskStoreTasks(
-            repos ? withRepos(params, repos) : params,
+            repos && agentIds
+              ? withTaskScope(params, { agentIds, repos })
+              : repos
+                ? withRepos(params, repos)
+                : params,
             accountId,
           )),
       fetchTask:
@@ -1253,7 +1270,8 @@ export function createCodingAdminUIApp(
     // their scope, so existence isn't leaked.
     if (
       view.kind === "member" &&
-      (!task || !isTaskVisible(task, { agentIds: [], repos: view.repos }))
+      (!task ||
+        !isTaskVisible(task, { agentIds: view.agentIds, repos: view.repos }))
     )
       return NOT_FOUND();
     if (!task) return c.redirect("/admin/tasks?error=task_not_found", 302);
@@ -2072,7 +2090,9 @@ export function createCodingAdminUIApp(
         tzOf(c),
         linkedTasks,
         verificationChecks,
-        view.kind === "all" && accountParam !== ALL_ACCOUNTS ? accountParam : null,
+        view.kind === "all" && accountParam !== ALL_ACCOUNTS
+          ? accountParam
+          : null,
       ),
     );
   });
