@@ -114,7 +114,8 @@
           "  <thead><tr><th>An earlier task for the same check is</th><th>This run</th></tr></thead>",
           "  <tbody>",
           "    <tr><td>Pending, in progress, blocked or in an open pull request</td><td><span class=\"badge skip\">Skips the check</span></td></tr>",
-          "    <tr><td>Approved, merged, finished, cancelled or absent</td><td><span class=\"badge done\">Queues a task, if the gap is still there</span></td></tr>",
+          "    <tr><td>Approved, merged, finished or cancelled</td><td><span class=\"badge done\">Queues a task in a later ISO week, if the gap is still there</span></td></tr>",
+          "    <tr><td>Absent</td><td><span class=\"badge done\">Queues a task</span></td></tr>",
           "  </tbody>",
           "</table>"
         ],
