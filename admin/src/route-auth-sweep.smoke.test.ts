@@ -1,0 +1,96 @@
+/**
+ * admin/src/route-auth-sweep.smoke.test.ts
+ *
+ * Every route of the admin app with the coding extension mounted (platform
+ * admin UI, coding admin UI and coding API) must reject an unauthenticated
+ * request, or be on the explicit public list with a reason. Mounted in-process
+ * with fakes that throw if an unauthenticated request reaches them.
+ */
+
+import { describe, expect, it } from "bun:test";
+import {
+  assertRoutesAuthenticated,
+  type PublicRoute,
+  type SweepApp,
+} from "@app-vitals/agent-lib/route-auth-sweep";
+import { Hono } from "hono";
+import {
+  createCodingTestApp,
+  makeCodingMockDeps,
+} from "./coding/admin-ui-coding.fixtures.ts";
+import { createCodingAdminApiApp } from "./coding/agents-api-coding.ts";
+
+/** A fake service whose every method fails the test if it is reached. */
+function unreachable<T>(): T {
+  return new Proxy(
+    {},
+    {
+      get: (_t, name) => () => {
+        throw new Error(`${String(name)} must not be reached unauthenticated`);
+      },
+    },
+  ) as T;
+}
+
+const pub = (method: string, path: string, reason: string): PublicRoute => ({
+  method,
+  path,
+  reason,
+});
+
+const PUBLIC_ROUTES: PublicRoute[] = [
+  pub("GET", "/admin/manifest.webmanifest", "PWA manifest, static"),
+  pub("GET", "/admin/sw.js", "PWA service worker, static"),
+  pub("GET", "/admin/offline.html", "PWA offline page, static"),
+  pub("GET", "/admin/icons/:filename", "PWA icons, static"),
+  pub("GET", "/admin/login", "login page"),
+  pub("GET", "/admin/auth/google", "starts the Google sign-in redirect"),
+  pub("GET", "/admin/auth/okta", "starts the Okta sign-in redirect"),
+  pub("GET", "/admin/dev-login", "local-development login; 404 unless enabled"),
+  pub(
+    "GET",
+    "/admin/provision",
+    "redirects to /admin/agents/new, which requires a session",
+  ),
+  pub(
+    "POST",
+    "/admin/push/notify",
+    "service webhook authenticated by a shared bearer token, not a session; 503 when push is disabled",
+  ),
+  pub(
+    "GET",
+    "/admin/agents/:id/:section{general|automation|configuration|access|extensions}",
+    "requires a session; the sweep's placeholder segment does not match the section constraint, so it answers 404",
+  ),
+  pub("GET", "/public/tasks", "read-only public task board, repo-scoped"),
+];
+
+function makeApp(): SweepApp {
+  const root = new Hono();
+  root.route(
+    "/",
+    createCodingAdminApiApp({
+      agentService: unreachable(),
+      agentPhaseMethodologyService: unreachable(),
+      agentWorkQueueService: unreachable(),
+      devTaskAdherenceService: unreachable(),
+      sessionFollowService: unreachable(),
+      agentTokenService: { validate: async () => null } as never,
+      agentMemberService: unreachable(),
+      sessionSecret: "s".repeat(32),
+      adminApiKeys: new Map(),
+    } as never),
+  );
+  root.route("/", createCodingTestApp(makeCodingMockDeps()));
+  return root;
+}
+
+describe("admin route authentication sweep", () => {
+  it("no route answers unauthenticated requests unless declared public", async () => {
+    expect(makeApp().routes.length).toBeGreaterThan(0);
+    await assertRoutesAuthenticated(makeApp(), {
+      publicRoutes: PUBLIC_ROUTES,
+      loginPath: "/admin/login",
+    });
+  });
+});
