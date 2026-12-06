@@ -491,7 +491,7 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
   },
   "verification-checks": {
     summary:
-      "The lint, typecheck, test, and coverage results an agent records for a task before opening its pull request.",
+      "The outcome of each local check an agent ran on a task or pull request before pushing, such as install, lint, typecheck and tests. Only failed points at the code; skipped and timed out mean the agent's environment could not complete the check.",
     anchor: "verification-checks",
   },
   "system-crons": {
