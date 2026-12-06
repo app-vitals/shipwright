@@ -1,0 +1,697 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Queue and Activity</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="preconnect" href="https://api.fontshare.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" />
+<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600&display=swap" />
+<style>
+:root {
+  --bg: #080E1E;
+  --surface: #0F172A;
+  --surface2: #1E293B;
+  --border: #334155;
+  --accent: #34C77B;
+  --accent-strong: #2BAE6E;
+  --accent-soft: #0F2D1E;
+  --on-accent: #080E1E;
+  --info: #4F8EF7;
+  --info-soft: rgba(79,142,247,0.14);
+  --green: #34C77B;
+  --green-soft: #0F2D1E;
+  --red: #F87171;
+  --red-soft: rgba(248,113,113,0.14);
+  --yellow: #F5B544;
+  --yellow-soft: rgba(245,181,68,0.14);
+  --text: rgba(255,255,255,0.80);
+  --heading: #FFFFFF;
+  --text-muted: rgba(255,255,255,0.50);
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-body: "General Sans", "DM Sans", system-ui, sans-serif;
+  --font-display: "Space Grotesk", system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 17px;
+  line-height: 1.5;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+/* ── Deck shell ─────────────────────────────────────────────── */
+.deck { height: 100%; display: flex; flex-direction: column; }
+.deck-bar {
+  display: flex; justify-content: space-between; align-items: center; gap: 16px;
+  padding: 10px 20px; border-bottom: 1px solid var(--border);
+  font-size: 13px; color: var(--text-muted);
+}
+.deck-bar strong { color: var(--heading); font-weight: 600; }
+.stage { flex: 1; overflow-y: auto; padding: 28px 16px; }
+.slide { display: none; max-width: 920px; margin: 0 auto; }
+.slide.active { display: block; animation: slide-in .25s ease-out; }
+@keyframes slide-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .slide.active { animation: none; } }
+.slide h2 {
+  font-size: 30px; font-weight: 700; line-height: 1.2; color: var(--heading);
+  margin-bottom: 18px; padding-bottom: 10px; border-bottom: 1px solid var(--border);
+}
+.slide h3 {
+  font-size: 13px; font-weight: 600; color: var(--text-muted);
+  text-transform: uppercase; letter-spacing: .08em; margin: 18px 0 8px;
+}
+.slide p { margin-bottom: 12px; }
+.slide ul, .slide ol { margin: 0 0 12px 22px; }
+.slide li { margin-bottom: 6px; }
+.slide img, .slide svg { max-width: 100%; height: auto; }
+.narration { display: none; }
+
+.slide-detail {
+  margin-top: 22px; padding: 18px 20px;
+  background: var(--surface); border: 1px solid var(--accent); border-radius: 10px;
+  font-size: 15px;
+}
+.slide-detail[hidden] { display: none; }
+.detail-label {
+  font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em;
+  color: var(--accent); margin-bottom: 10px;
+}
+
+/* ── Captions + controls ────────────────────────────────────── */
+.caption {
+  max-width: 920px; width: 100%; margin: 0 auto; padding: 8px 16px;
+  font-size: 14px; color: var(--text-muted); max-height: 5.2em; overflow-y: auto;
+}
+.caption[hidden] { display: none; }
+.controls {
+  border-top: 1px solid var(--border); padding: 10px 16px 14px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.progress { display: flex; gap: 4px; max-width: 920px; width: 100%; margin: 0 auto; }
+.progress button {
+  flex: 1; height: 6px; padding: 0; border: none; border-radius: 3px;
+  background: var(--border); cursor: pointer;
+}
+.progress button.done { background: var(--accent-soft); }
+.progress button.current { background: var(--accent); }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; }
+.btn {
+  font: inherit; font-size: 14px; color: var(--text); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 8px; padding: 7px 14px; cursor: pointer;
+  min-width: 44px;
+}
+.btn:hover:not(:disabled) { border-color: var(--accent); }
+.btn:focus-visible, .progress button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn:disabled { opacity: .4; cursor: default; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; }
+.btn.detail { border-color: var(--accent); color: var(--accent); }
+.btn.detail[aria-expanded="true"] { background: var(--accent-soft); }
+.btn[hidden] { display: none; }
+.spacer { width: 12px; }
+
+/* ── Start overlay ──────────────────────────────────────────── */
+.start {
+  position: fixed; inset: 0; background: var(--bg); z-index: 10;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; padding: 24px; gap: 14px;
+}
+.start[hidden] { display: none; }
+.start h1 { font-size: 40px; line-height: 1.15; font-weight: 800; color: var(--heading); max-width: 820px; }
+.start .subtitle { font-size: 18px; color: var(--text-muted); max-width: 680px; }
+.start .meta { font-size: 13px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .1em; }
+.start .btn.primary { font-size: 18px; padding: 12px 30px; margin-top: 10px; }
+.start .quiet { background: none; border: none; color: var(--text-muted); font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; }
+.start .keys { font-size: 12px; color: var(--text-muted); margin-top: 12px; }
+kbd {
+  font-family: var(--mono); font-size: 11px; background: var(--surface2);
+  border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px;
+}
+
+/* ── Components (same class names as the one-pager plugin) ──── */
+.callout { border-radius: 8px; padding: 16px 20px; margin: 14px 0; border-left: 4px solid; }
+.callout.red    { background: var(--red-soft);    border-color: var(--red); }
+.callout.green  { background: var(--green-soft);  border-color: var(--green); }
+.callout.blue   { background: var(--accent-soft); border-color: var(--accent); }
+.callout.yellow { background: var(--yellow-soft); border-color: var(--yellow); }
+.callout .callout-title {
+  font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px;
+}
+.callout.red    .callout-title { color: var(--red); }
+.callout.green  .callout-title { color: var(--green); }
+.callout.blue   .callout-title { color: var(--accent); }
+.callout.yellow .callout-title { color: var(--yellow); }
+
+.stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 16px 0; }
+.stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px 14px; text-align: center; }
+.stat-card .value { font-size: 36px; font-weight: 800; line-height: 1; margin-bottom: 8px; }
+.stat-card .label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .08em; }
+.stat-card.bad  .value { color: var(--red); }
+.stat-card.good .value { color: var(--green); }
+.stat-card.info .value { color: var(--accent); }
+.stat-card.warn .value { color: var(--yellow); }
+
+.before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+@media (max-width: 640px) { .before-after { grid-template-columns: 1fr; } }
+.ba-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px; }
+.ba-card .ba-title {
+  font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em;
+  margin-bottom: 12px; display: flex; align-items: center; gap: 8px;
+}
+.ba-card.before .ba-title { color: var(--red); }
+.ba-card.after  .ba-title { color: var(--green); }
+.ba-card ul { list-style: none; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.ba-card ul li { margin: 0; display: flex; gap: 8px; align-items: flex-start; }
+.ba-card ul li .icon { flex-shrink: 0; }
+.ba-card.before ul li .icon { color: var(--red); }
+.ba-card.after  ul li .icon { color: var(--green); }
+
+pre {
+  background: var(--surface2); border: 1px solid var(--border); border-radius: 8px;
+  padding: 14px 16px; overflow-x: auto; margin: 14px 0;
+  font-size: 14px; font-family: var(--mono); line-height: 1.55;
+}
+code {
+  font-family: var(--mono); font-size: .85em; background: var(--surface2);
+  border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px;
+}
+pre code { background: none; border: none; padding: 0; font-size: inherit; }
+.comment { color: var(--text-muted); }
+.keyword { color: var(--accent); }
+.string  { color: var(--green); }
+.number  { color: var(--yellow); }
+
+.timeline { position: relative; padding-left: 26px; margin: 14px 0; }
+.timeline::before { content: ""; position: absolute; left: 9px; top: 6px; bottom: 6px; width: 2px; background: var(--border); }
+.tl-item { position: relative; margin-bottom: 16px; }
+.tl-item::before {
+  content: ""; position: absolute; left: -22px; top: 8px; width: 10px; height: 10px;
+  border-radius: 50%; background: var(--accent); border: 2px solid var(--bg);
+}
+.tl-item.dead-end::before { background: var(--red); }
+.tl-item.success::before  { background: var(--green); }
+.tl-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: var(--text-muted); margin-bottom: 2px; }
+.tl-item h4 { font-size: 16px; font-weight: 600; margin-bottom: 2px; }
+.tl-item p  { font-size: 14px; color: var(--text-muted); margin: 0; }
+
+table { width: 100%; border-collapse: collapse; margin: 14px 0; }
+th {
+  text-align: left; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em;
+  color: var(--text-muted); border-bottom: 1px solid var(--border); padding: 8px 10px;
+}
+td { padding: 10px; border-bottom: 1px solid var(--border); font-size: 15px; vertical-align: top; }
+tr:last-child td { border-bottom: none; }
+.badge { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 2px 7px; }
+.badge.fix  { background: var(--red-soft);   color: var(--red); }
+.badge.skip { background: var(--surface2);   color: var(--text-muted); }
+.badge.done { background: var(--green-soft); color: var(--green); }
+
+.arch-flow { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 0; margin: 16px 0; }
+.arch-box {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  padding: 14px 16px; font-size: 14px; text-align: center; min-width: 130px;
+}
+.arch-box .arch-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: var(--text-muted); margin-bottom: 4px; }
+.arch-box .arch-name { font-weight: 600; }
+.arch-box.primary { border-color: var(--accent); }
+.arch-box.problem { border-color: var(--red); }
+.arch-arrow { font-size: 20px; color: var(--text-muted); padding: 0 8px; flex-shrink: 0; }
+
+.formula {
+  background: var(--surface2); border: 1px solid var(--accent); border-radius: 8px;
+  padding: 16px 20px; margin: 14px 0; font-family: var(--mono); font-size: 15px; line-height: 1.8;
+}
+.formula .result { color: var(--green); font-size: 18px; font-weight: 700; margin-top: 6px; }
+
+.phase-list { display: flex; flex-direction: column; gap: 10px; margin: 16px 0; }
+.phase-item {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  padding: 14px 18px; display: flex; gap: 14px; align-items: flex-start;
+}
+.phase-num {
+  display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px;
+  border-radius: 6px; background: var(--accent-soft); color: var(--accent);
+  font-weight: 800; font-size: 14px; flex-shrink: 0;
+}
+.phase-content h4 { font-size: 16px; font-weight: 600; margin-bottom: 2px; }
+.phase-content p  { font-size: 14px; color: var(--text-muted); margin: 0; }
+
+.big { font-size: 26px; line-height: 1.35; font-weight: 600; color: var(--heading); margin: 18px 0; }
+
+/* ── Print: every slide, detail open, narration as notes ────── */
+@media print {
+  html, body, .deck { height: auto; }
+  .deck-bar, .controls, .caption, .start { display: none !important; }
+  .stage { overflow: visible; padding: 0; }
+  .slide { display: block !important; break-inside: avoid; margin-bottom: 28px; animation: none; }
+  .slide-detail[hidden] { display: block !important; }
+  .narration { display: block; font-size: 12px; color: var(--text-muted); border-left: 2px solid var(--border); padding-left: 10px; margin-top: 10px; }
+}
+
+/* Shipwright Harness brand rules (added by site/scripts/build-reel.ts) */
+.btn.primary { color: var(--on-accent); }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
+.callout.blue { background: var(--info-soft); border-color: var(--info); }
+.callout.blue .callout-title, .stat-card.info .value, .keyword { color: var(--info); }
+.slide h2, .start h1, .big, .stat-card .value, .phase-content h4, .tl-item h4, .deck-bar strong { font-family: var(--font-display); letter-spacing: -0.01em; }
+.start h1, .stat-card .value { font-weight: 700; }
+.detail-label, .callout-title, .stat-card .label, .ba-card .ba-title, .tl-label, .arch-box .arch-label, .start .meta, th { font-family: var(--mono); font-weight: 500; }
+.caption, .phase-content p, .tl-item p, .narration { color: var(--text); }
+
+/* Shipwright Harness lockup (added by site/scripts/build-reel.ts) */
+.sw-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-display); letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.sw-lockup img { border-radius: 6px; display: block; }
+.sw-lockup b { font-weight: 700; }
+.sw-lockup span { color: var(--accent); font-weight: 500; }
+.deck-bar .sw-bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.deck-bar .sw-bar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 14px; border-left: 1px solid var(--border); }
+.deck-bar .sw-lockup { font-size: 14px; }
+.start .sw-lockup { font-size: 20px; gap: 10px; margin-bottom: 6px; }
+@media (max-width: 520px) { .deck-bar .sw-lockup b { display: none; } }
+</style>
+<style></style>
+<noscript><style>
+  html, body, .deck { height: auto; }
+  .start, .controls, .caption { display: none; }
+  .slide { display: block; margin-bottom: 40px; }
+  .slide-detail[hidden] { display: block; }
+  .narration { display: block; color: var(--text-muted); font-size: 14px; }
+</style></noscript>
+</head>
+<body>
+<div class="deck">
+  <header class="deck-bar">
+    <span class="sw-bar-left"><a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="22" height="22" /><b>Shipwright <span>Harness</span></b></a><strong>Queue and Activity</strong></span>
+    <span id="counter" aria-live="polite"></span>
+  </header>
+
+  <main class="stage" id="stage">
+<section class="slide" id="what-it-is" data-number="1" aria-label="What is next, and what just ran">
+<div class="slide-main">
+<h2>What is next, and what just ran</h2>
+<p class="big">One page for the work an agent has waiting and the runs it has finished.</p>
+<div class="arch-flow">
+  <div class="arch-box"><div class="arch-label">Feeds it</div><div class="arch-name">The agent's loop and its cron runs</div></div>
+  <div class="arch-arrow">&#8594;</div>
+  <div class="arch-box primary"><div class="arch-label">The page</div><div class="arch-name">Queue &amp; Activity</div></div>
+  <div class="arch-arrow">&#8594;</div>
+  <div class="arch-box"><div class="arch-label">You do next</div><div class="arch-name">Open the task, pull request or run</div></div>
+</div>
+</div>
+<p class="narration" data-part="main" data-seconds="17.97">Queue and Activity answers two questions about an agent. What will it work on next, and what did its scheduled jobs just do. The agent&#x27;s loop reports its queue, every run leaves a record, and this page puts the two side by side. From here you step into a task, a pull request, or a single run.</p>
+<audio data-part="main" preload="none" src="queue-activity/01.m4a"></audio>
+</section>
+<section class="slide" id="tour" data-number="2" aria-label="The page, top to bottom">
+<div class="slide-main">
+<h2>The page, top to bottom</h2>
+<div class="phase-list">
+  <div class="phase-item"><div class="phase-num">1</div><div class="phase-content"><h4>Title and agent selector</h4><p>Switch to another agent, or to All agents.</p></div></div>
+  <div class="phase-item"><div class="phase-num">2</div><div class="phase-content"><h4>Upcoming</h4><p>The Last computed time, then the ranked queue.</p></div></div>
+  <div class="phase-item"><div class="phase-num">3</div><div class="phase-content"><h4>Past filters</h4><p>Cron and Outcome, with Filter and Reset.</p></div></div>
+  <div class="phase-item"><div class="phase-num">4</div><div class="phase-content"><h4>Run table</h4><p>20 runs to a page. Loop runs first, other jobs collapsed below.</p></div></div>
+</div>
+</div>
+<div class="slide-detail" hidden>
+<div class="detail-label">The All agents view</div>
+<table>
+  <thead><tr><th>Part</th><th>One agent</th><th>All agents</th></tr></thead>
+  <tbody>
+    <tr><td>Upcoming columns</td><td>#, Type, Phase, Item, Age</td><td>Adds Eligible agents and Queued by</td></tr>
+    <tr><td>Upcoming length</td><td>One list, up to 50 items</td><td>Paged, 20 at a time</td></tr>
+    <tr><td>Last computed</td><td>Shown</td><td>Not shown</td></tr>
+    <tr><td>Past</td><td>Loop runs first, other jobs collapsed</td><td>One table with an Agent column</td></tr>
+    <tr><td>Cron filter</td><td>Yes</td><td>No</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="narration" data-part="detail" data-seconds="23.88">Here is how the All agents view differs. Choose All agents in the selector and the page merges every agent you can see. An item that several agents reported appears once, and the Queued by column names each of them. For a pull request, Eligible agents names the agents that list its repository and have the loop switched on. Past becomes a single table with the agent in front, and the cron filter is not offered there.</p>
+<audio data-part="detail" preload="none" src="queue-activity/02.m4a"></audio>
+<p class="narration" data-part="main" data-seconds="18.00">The page reads from top to bottom in the order you need it. The title row lets you switch agents. Upcoming is the work that is waiting. Past opens with two filters, then the runs themselves, twenty to a page. On one agent&#x27;s page the loop&#x27;s runs come first, and every other job is folded away beneath them.</p>
+<audio data-part="main" preload="none" src="queue-activity/03.m4a"></audio>
+</section>
+<section class="slide" id="reading-upcoming" data-number="3" aria-label="Upcoming: the order work is taken in">
+<div class="slide-main">
+<h2>Upcoming: the order work is taken in</h2>
+<table>
+  <thead><tr><th>Column</th><th>What it holds</th></tr></thead>
+  <tbody>
+    <tr><td><strong>#</strong></td><td>Position in the queue. Row 1 is next.</td></tr>
+    <tr><td><strong>Type</strong></td><td><span class="badge done">Task</span> or <span class="badge done">PR</span></td></tr>
+    <tr><td><strong>Phase</strong></td><td>dev-task, plan, review, patch or merge</td></tr>
+    <tr><td><strong>Item</strong></td><td>The id, linked, and the title</td></tr>
+    <tr><td><strong>Age</strong></td><td>How long it has waited</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="narration" data-part="main" data-seconds="17.06">Upcoming is one queue, not one for each phase. Tasks and pull requests are ranked together by how long they have waited, and the loop takes the oldest. So row one is what the agent starts next. The phase badge tells you which step that item is waiting for, from building a task to merging a pull request.</p>
+<audio data-part="main" preload="none" src="queue-activity/04.m4a"></audio>
+</section>
+<section class="slide" id="last-computed" data-number="4" aria-label="Last computed: how fresh the list is">
+<div class="slide-main">
+<h2>Last computed: how fresh the list is</h2>
+<div class="stats-row">
+  <div class="stat-card info"><div class="value">Every pass</div><div class="label">The loop reports its queue</div></div>
+  <div class="stat-card info"><div class="value">50</div><div class="label">Items at most in one report</div></div>
+  <div class="stat-card info"><div class="value">1</div><div class="label">Snapshot kept for each agent</div></div>
+</div>
+<div class="callout blue"><div class="callout-title">A report, not a live query</div>The list stays as it was while <code>shipwright-loop</code> is off.</div>
+</div>
+<div class="slide-detail" hidden>
+<div class="detail-label">How a snapshot is made</div>
+<div class="arch-flow">
+  <div class="arch-box"><div class="arch-label">Enabled phases</div><div class="arch-name">Ready tasks and pull requests</div></div>
+  <div class="arch-arrow">&#8594;</div>
+  <div class="arch-box primary"><div class="arch-label">The loop</div><div class="arch-name">Ranks oldest first, sends the first 50</div></div>
+  <div class="arch-arrow">&#8594;</div>
+  <div class="arch-box"><div class="arch-label">Admin service</div><div class="arch-name">Keeps the newest report per agent</div></div>
+</div>
+<div class="callout blue"><div class="callout-title">During a run</div>The list is not recomputed until the run in progress ends.</div>
+</div>
+<p class="narration" data-part="detail" data-seconds="22.17">Here is where the list comes from. On each pass the loop asks every enabled phase for work that is ready, ranks it all oldest first, and sends the first fifty items to the admin service, which keeps only the newest report for each agent. Then the loop starts the top item. While that run is going the list is not recomputed, so during a long build the Last computed time can be as old as the run itself.</p>
+<audio data-part="detail" preload="none" src="queue-activity/05.m4a"></audio>
+<p class="narration" data-part="main" data-seconds="16.41">The page shows the list the agent last sent, and the agent&#x27;s loop is what sends it. On every pass the loop ranks its ready work and reports the result, even when the list is empty. Each report replaces the one before. So the time beside Last computed tells you how far to trust everything beneath it.</p>
+<audio data-part="main" preload="none" src="queue-activity/06.m4a"></audio>
+</section>
+<section class="slide" id="reading-past" data-number="5" aria-label="Past: how each run ended">
+<div class="slide-main">
+<h2>Past: how each run ended</h2>
+<table>
+  <thead><tr><th>Outcome</th><th>What it means</th></tr></thead>
+  <tbody>
+    <tr><td><span class="badge done">completed</span></td><td>The job ran to the end.</td></tr>
+    <tr><td><span class="badge skip">skipped</span></td><td>Nothing to do. Hidden until you select it.</td></tr>
+    <tr><td><span class="badge fix">failed</span></td><td>It hit an error. Detail holds the message.</td></tr>
+    <tr><td><span class="badge skip">unknown</span></td><td>No result recorded, or still running.</td></tr>
+  </tbody>
+</table>
+</div>
+<div class="slide-detail" hidden>
+<div class="detail-label">The rest of the row</div>
+<table>
+  <thead><tr><th>Column</th><th>What it tells you</th></tr></thead>
+  <tbody>
+    <tr><td>Duration</td><td>How long the run took. A leading ~ means it is measured to the last heartbeat.</td></tr>
+    <tr><td>Last Heartbeat</td><td>When the run last reported progress.</td></tr>
+    <tr><td>Tokens</td><td>Input and output, summed across models.</td></tr>
+    <tr><td>Model</td><td>Each model the run used, with its cost in US dollars.</td></tr>
+    <tr><td>Phase and Item</td><td>The loop step, and the task or pull request it worked on.</td></tr>
+    <tr><td>Session</td><td>The first eight characters of the session id.</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="narration" data-part="detail" data-seconds="21.80">Here is the rest of a run&#x27;s row. Duration is exact once a run has ended. Before that it is measured to the last heartbeat and marked with a tilde, which is how you spot a run that is still going. Tokens and Model show what the run used and what each model cost. Phase and Item name the step and the task or pull request it worked on, and Session lets you find the conversation behind it.</p>
+<audio data-part="detail" preload="none" src="queue-activity/07.m4a"></audio>
+<p class="narration" data-part="main" data-seconds="19.46">Past is the record of every scheduled job run, newest first. The badge is the result. Completed means the job ran to the end. Failed means it hit an error, and the Detail column carries the message. Skipped means there was nothing to do, and those rows stay hidden until you ask for them. Unknown means no result has been recorded yet.</p>
+<audio data-part="main" preload="none" src="queue-activity/08.m4a"></audio>
+</section>
+<section class="slide" id="acting" data-number="6" aria-label="What you can do from here">
+<div class="slide-main">
+<h2>What you can do from here</h2>
+<table>
+  <thead><tr><th>You do</th><th>What changes</th></tr></thead>
+  <tbody>
+    <tr><td>Pick an agent, or <strong>All agents</strong></td><td>Whose queue and runs you see</td></tr>
+    <tr><td>Set the <strong>Cron</strong> filter</td><td>Past shows one job's runs</td></tr>
+    <tr><td>Set the <strong>Outcome</strong> filter</td><td>Past shows the outcomes you selected</td></tr>
+    <tr><td>Follow an item link</td><td>The task in the console, or the pull request on GitHub</td></tr>
+    <tr><td>Follow a name in the Cron column</td><td>The agent's page, filtered to that job</td></tr>
+  </tbody>
+</table>
+<div class="callout blue"><div class="callout-title">Read-only</div>Nothing on this page changes an agent or its work.</div>
+</div>
+<p class="narration" data-part="main" data-seconds="17.40">This page is for looking and for finding your way. Nothing on it changes an agent. The selector changes whose data you see. The two filters narrow Past and leave Upcoming alone. Every item is a link, to the task in the console or the pull request on GitHub, and a cron name narrows the page to that one job.</p>
+<audio data-part="main" preload="none" src="queue-activity/09.m4a"></audio>
+</section>
+<section class="slide" id="looks-off" data-number="7" aria-label="When something looks off">
+<div class="slide-main">
+<h2>When something looks off</h2>
+<table>
+  <thead><tr><th>What you see</th><th>What it means</th><th>What to do</th></tr></thead>
+  <tbody>
+    <tr><td>"No work queue snapshot yet"</td><td>The loop has not reported for this agent</td><td>Enable <code>shipwright-loop</code></td></tr>
+    <tr><td>An old Last computed time</td><td>A run is in progress, or the loop is off</td><td>Look for a running row in Past</td></tr>
+    <tr><td>"No runs match the selected filters"</td><td>This page of runs holds other jobs or skipped runs</td><td>Open the groups below, or select skipped</td></tr>
+    <tr><td>unknown, with an old Last Heartbeat</td><td>The run stopped reporting before it ended</td><td>Open its item and its session</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="narration" data-part="main" data-seconds="18.77">A few patterns are worth knowing. A message in place of the Upcoming table means the loop has not reported yet, usually because it is still switched off. An old Last computed time during a long run is expected. And when the main run table looks empty, check the groups folded beneath it and the skipped outcome before deciding that nothing ran.</p>
+<audio data-part="main" preload="none" src="queue-activity/10.m4a"></audio>
+</section>
+<section class="slide" id="shaping" data-number="8" aria-label="Shaping what the page shows">
+<div class="slide-main">
+<h2>Shaping what the page shows</h2>
+<table>
+  <thead><tr><th>You want</th><th>You change</th></tr></thead>
+  <tbody>
+    <tr><td><strong>One job's runs</strong></td><td>The Cron filter, or <code>?cronId=</code> in the address</td></tr>
+    <tr><td><strong>Skipped runs, or only failures</strong></td><td>The Outcome filter, or <code>?outcome=</code></td></tr>
+    <tr><td><strong>Every agent at once</strong></td><td>All agents in the selector</td></tr>
+    <tr><td><strong>Different work in Upcoming</strong></td><td>The phase toggles on the agent's Cron Jobs card</td></tr>
+    <tr><td><strong>The queue in a script</strong></td><td><code>GET /agents/{id}/work-queue</code> on the admin API</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="narration" data-part="main" data-seconds="17.90">The layout is fixed, and you shape what it shows from three places. The filters and the page address choose which runs you see. The phase switches on the agent&#x27;s cron jobs card decide which kinds of work can enter the queue at all. And the same queue is available to scripts through the admin service, for anything you want to build on top.</p>
+<audio data-part="main" preload="none" src="queue-activity/11.m4a"></audio>
+</section>
+<section class="slide" id="start-here" data-number="9" aria-label="Where to look first">
+<div class="slide-main">
+<h2>Where to look first</h2>
+<div class="timeline">
+  <div class="tl-item"><div class="tl-label">First</div><h4>Last computed</h4><p>Is the list current?</p></div>
+  <div class="tl-item"><div class="tl-label">Then</div><h4>Row 1 of Upcoming</h4><p>What the agent starts next.</p></div>
+  <div class="tl-item success"><div class="tl-label">Then</div><h4>The newest failed run in Past</h4><p>Its Detail says what needs you.</p></div>
+</div>
+<div class="callout green"><div class="callout-title">Takeaway</div>Upcoming is what the agent reported it will do. Past is what it did. Last computed tells you how current the first one is.</div>
+</div>
+<p class="narration" data-part="main" data-seconds="16.29">Start with Last computed, so you know the list is current. Then read row one of Upcoming, because that is what the agent does next. Then scan Past for the newest failed run and read its detail. Those three looks tell you whether the agent is moving, what it is about to do, and what needs you.</p>
+<audio data-part="main" preload="none" src="queue-activity/12.m4a"></audio>
+</section>
+  </main>
+
+  <div class="caption" id="caption" aria-live="off"></div>
+
+  <footer class="controls">
+    <div class="progress" id="progress" role="group" aria-label="Slides"></div>
+    <div class="buttons">
+      <button class="btn" id="prev" type="button" aria-label="Previous slide">&#8592;</button>
+      <button class="btn primary" id="play" type="button">Play</button>
+      <button class="btn" id="next" type="button" aria-label="Next slide">&#8594;</button>
+      <span class="spacer"></span>
+      <button class="btn detail" id="detail" type="button" aria-expanded="false" hidden>More detail</button>
+      <span class="spacer"></span>
+      <button class="btn" id="speed" type="button" aria-label="Playback speed">1&times;</button>
+      <button class="btn" id="captions" type="button" aria-pressed="true">Captions</button>
+    </div>
+  </footer>
+</div>
+
+<div class="start" id="start">
+  <a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="34" height="34" /><b>Shipwright <span>Harness</span></b></a>
+  <div class="meta">9 slides &middot; about 3 minutes</div>
+  <h1>Queue and Activity</h1>
+  <p class="subtitle">How to read what a Shipwright agent will pick up next, and what its scheduled jobs just did.</p>
+  <button class="btn primary" id="begin" type="button">&#9654; Start</button>
+  <button class="quiet" id="begin-silent" type="button">Read it without sound</button>
+  <p class="keys"><kbd>Space</kbd> play / pause &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> slides &middot; <kbd>D</kbd> more detail &middot; <kbd>C</kbd> captions</p>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var slides = Array.prototype.slice.call(document.querySelectorAll(".slide"));
+  if (!slides.length) return;
+  var byId = function (id) { return document.getElementById(id); };
+  var el = {
+    stage: byId("stage"), counter: byId("counter"), caption: byId("caption"),
+    progress: byId("progress"), prev: byId("prev"), next: byId("next"), play: byId("play"),
+    detail: byId("detail"), speed: byId("speed"), captions: byId("captions"),
+    start: byId("start"), begin: byId("begin"), beginSilent: byId("begin-silent")
+  };
+  var SPEEDS = [1, 1.25, 1.5, 2, 0.75];
+  var GAP_MS = 700;          // pause between a narration ending and the next slide
+  var synth = window.speechSynthesis || null;
+
+  var idx = 0;               // current slide
+  var part = "main";         // "main" or "detail": which layer is narrating
+  var playing = false;       // narration is running and slides auto-advance
+  var rate = 1;
+  var captionsOn = true;
+  var token = 0;             // bumped on every stop, so stale callbacks are ignored
+  var current = null;        // the <audio> element in use, if any
+  var timer = null;
+
+  function find(i, selector) { return slides[i].querySelector(selector); }
+  function narration(i, p) { return find(i, '.narration[data-part="' + p + '"]'); }
+  function detailOf(i) { return find(i, ".slide-detail"); }
+
+  function stopSound() {
+    token += 1;
+    if (current) { current.pause(); current = null; }
+    if (synth) { try { synth.cancel(); } catch (e) { /* speech unavailable */ } }
+    clearTimeout(timer);
+  }
+
+  function ended(my) {
+    if (my !== token) return;
+    current = null;
+    if (idx >= slides.length - 1) { playing = false; render(); return; }
+    timer = setTimeout(function () { if (my === token) go(idx + 1); }, GAP_MS);
+  }
+
+  // Narrate the current slide's current layer. Embedded audio when the deck has
+  // it, otherwise the browser's speech, otherwise a silent timer of spoken length.
+  function play(fromStart) {
+    stopSound();
+    var my = token;
+    var done = function () { ended(my); };
+    var text = narration(idx, part);
+    var audio = find(idx, 'audio[data-part="' + part + '"]');
+    playing = true;
+    if (audio) {
+      if (fromStart) { try { audio.currentTime = 0; } catch (e) { /* not seekable yet */ } }
+      audio.playbackRate = rate;
+      audio.onended = done;
+      current = audio;
+      var started = audio.play();
+      if (started && started.catch) {
+        started.catch(function () { if (my === token) { playing = false; current = null; render(); } });
+      }
+    } else if (synth && window.SpeechSynthesisUtterance && text) {
+      var utterance = new SpeechSynthesisUtterance(text.textContent);
+      utterance.rate = rate;
+      utterance.onend = done;
+      utterance.onerror = done;
+      synth.speak(utterance);
+    } else {
+      var seconds = text ? parseFloat(text.getAttribute("data-seconds")) || 4 : 4;
+      timer = setTimeout(done, (seconds * 1000) / rate);
+    }
+    render();
+  }
+
+  function pause() {
+    playing = false;
+    if (current) { current.pause(); clearTimeout(timer); token += 1; }
+    else { stopSound(); }
+    render();
+  }
+
+  function closeDetails() {
+    slides.forEach(function (_, i) { var d = detailOf(i); if (d) d.hidden = true; });
+    part = "main";
+  }
+
+  function go(i) {
+    idx = Math.max(0, Math.min(slides.length - 1, i));
+    closeDetails();
+    // Arriving at a slide always starts its narration from the top.
+    Array.prototype.forEach.call(slides[idx].querySelectorAll("audio"), function (a) {
+      try { a.currentTime = 0; } catch (e) { /* not seekable yet */ }
+    });
+    el.stage.scrollTop = 0;
+    if (playing) { play(true); } else { stopSound(); render(); }
+  }
+
+  function toggleDetail() {
+    var d = detailOf(idx);
+    if (!d) return;
+    if (d.hidden) {
+      d.hidden = false;
+      part = "detail";
+      play(true);
+      if (d.scrollIntoView) d.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    } else {
+      d.hidden = true;
+      part = "main";
+      stopSound();
+      playing = false;
+      render();
+    }
+  }
+
+  function render() {
+    slides.forEach(function (s, i) { s.classList.toggle("active", i === idx); });
+    el.counter.textContent = (idx + 1) + " / " + slides.length;
+    el.prev.disabled = idx === 0;
+    el.next.disabled = idx === slides.length - 1;
+    el.play.textContent = playing ? "Pause" : "Play";
+    var d = detailOf(idx);
+    el.detail.hidden = !d;
+    if (d) {
+      el.detail.textContent = d.hidden ? "More detail" : "Hide detail";
+      el.detail.setAttribute("aria-expanded", String(!d.hidden));
+    }
+    var text = narration(idx, part);
+    el.caption.textContent = text ? text.textContent : "";
+    el.caption.hidden = !captionsOn;
+    el.captions.setAttribute("aria-pressed", String(captionsOn));
+    el.speed.textContent = rate + "×";
+    Array.prototype.forEach.call(el.progress.children, function (b, i) {
+      b.classList.toggle("current", i === idx);
+      b.classList.toggle("done", i < idx);
+    });
+  }
+
+  slides.forEach(function (s, i) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("aria-label", "Slide " + (i + 1) + ": " + (s.getAttribute("aria-label") || ""));
+    b.addEventListener("click", function () { go(i); });
+    el.progress.appendChild(b);
+  });
+
+  el.prev.addEventListener("click", function () { go(idx - 1); });
+  el.next.addEventListener("click", function () { go(idx + 1); });
+  el.play.addEventListener("click", function () { if (playing) pause(); else play(false); });
+  el.detail.addEventListener("click", toggleDetail);
+  el.captions.addEventListener("click", function () { captionsOn = !captionsOn; render(); });
+  el.speed.addEventListener("click", function () {
+    rate = SPEEDS[(SPEEDS.indexOf(rate) + 1) % SPEEDS.length];
+    if (current) { current.playbackRate = rate; render(); }
+    else if (playing) { play(true); }   // speech and timers cannot change rate mid-way
+    else { render(); }
+  });
+
+  function begin(withSound) {
+    el.start.hidden = true;
+    playing = withSound;
+    go(0);
+    el.play.focus();
+  }
+  el.begin.addEventListener("click", function () { begin(true); });
+  el.beginSilent.addEventListener("click", function () { begin(false); });
+
+  document.addEventListener("keydown", function (event) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (!el.start.hidden) return;          // the Start button handles Enter / Space itself
+    var onButton = event.target && event.target.tagName === "BUTTON";
+    switch (event.key) {
+      case "ArrowRight": case "PageDown": go(idx + 1); break;
+      case "ArrowLeft": case "PageUp": go(idx - 1); break;
+      case " ":
+        if (onButton) return;              // let the focused button act
+        if (playing) pause(); else play(false);
+        break;
+      case "d": case "D": toggleDetail(); break;
+      case "c": case "C": captionsOn = !captionsOn; render(); break;
+      default: return;
+    }
+    event.preventDefault();
+  });
+
+  window.addEventListener("pagehide", stopSound);
+  render();
+  el.begin.focus();
+})();
+</script>
+</body>
+</html>

@@ -19,8 +19,68 @@ with a narrated walkthrough where one exists.
 
 <h3 id="queue-activity">Queue &amp; Activity</h3>
 
-The per-agent view of what the agent is working on now, what is waiting, and what its scheduled jobs
-recently did.
+Shows what an agent will pick up next and what its scheduled jobs recently did, for one agent or for
+all of them. Upcoming is the queue each agent last reported, so it only changes while that agent's
+loop is running.
+
+<Reel name="queue-activity" title="Queue & Activity" length="3 to 4 min" />
+
+**What it shows:** From the top: the page title, with the agent selector beside it (platform admins
+also get an account selector). Then **Upcoming**: on one agent's page, a *Last computed* line and a
+table of up to 50 ranked items with the columns #, Type, Phase, Item and Age. Then **Past**: a filter
+card with Cron and Outcome, and the run table with the columns Outcome, Cron, Started, Duration, Last
+Heartbeat, Tokens, Model, Phase, Item, Session and Detail, 20 runs to a page. On one agent's page the
+main table holds the runs of `shipwright-loop`; the runs of every other scheduled job on that page sit
+below it, collapsed under the job's name with a run count. The **All agents** view merges every agent
+you can see: Upcoming gains the Eligible agents and Queued by columns and is paged 20 items at a time,
+and Past becomes one table with an Agent column in front and no Cron filter.
+
+**What you can do here:** The page is read-only; nothing on it changes an agent or its work. You can
+switch to another agent or to **All agents** with the selector, filter Past by Cron and Outcome and
+clear the filters with **Reset**, and page through the runs. A task id opens its task detail page, a
+pull request reference opens the pull request on GitHub, and a name in the Cron column filters the
+agent's page to that job. Anyone signed in can open the page for an agent they can see: platform
+admins see every agent, and other people see the agents they have been given access to (see
+[Agent members](#agent-members)).
+
+**How to read it:** Read [Upcoming](#queue-upcoming) from row 1 down: it is the order the loop takes
+work in, oldest first, and each row says what kind of item it is ([Type](#queue-col-type)), which
+step it is waiting for ([Phase](#queue-col-phase)) and how long it has waited ([Age](#queue-col-age)).
+Check [Last computed](#queue-last-computed) first, because the list is only as fresh as that time;
+while a run is in progress the list is not recomputed, so that time can be as old as the current run. In
+[Past](#queue-past), the [Outcome](#queue-col-outcome) badge is the result, and hovering it or
+reading Detail gives the skip reason or the error. A run that is still going shows as unknown with a
+[Duration](#queue-col-duration) that starts with ~, and its [Last Heartbeat](#queue-col-last-heartbeat)
+tells you whether it is still reporting. [Tokens](#queue-col-tokens), [Model](#queue-col-model) and
+[Session](#queue-col-session) say what the run cost and where to find its session. A loop tick that
+finds nothing to do records no run, so a quiet Past table on an idle agent is expected. On the All
+agents view, [Queued by](#queue-col-queued-by) lists the agents reporting the item and
+[Eligible agents](#queue-col-eligible-agents) is filled in for pull requests only; a task row shows a
+dash there. The [Cron](#queue-filter-cron) and [Outcome](#queue-filter-outcome) filters decide which
+runs you are looking at, and skipped runs stay hidden until you select them.
+
+**Where the data comes from:** Both sections are read from the admin database when the page loads;
+reload the page to refresh it. Upcoming is one snapshot per agent. The agent's loop ranks everything
+that is ready and reports the list on every pass, including a pass that finds nothing, and each
+report replaces the one before it, so there is no history. A report holds at most 50 items. Past is
+the agent's cron run records, newest first. A run's row is created when the run starts and is updated
+as it reports progress and when it ends.
+
+**Extending it:** the layout is fixed. You change what the page shows with its filters, its address,
+and the agent's own settings.
+
+| You want | You change |
+|---|---|
+| One scheduled job's runs | The **Cron** filter, or `?cronId=<cron id>` on the agent's page. The **Logs** links on the agent detail page open the page this way. |
+| Skipped runs, or only failures | The **Outcome** filter, or one `?outcome=` per value: `completed`, `skipped`, `failed`, `unknown`. With none given the page shows completed, failed and unknown. |
+| Every agent on one page | **All agents** in the agent selector, or open `/admin/queue-activity`. |
+| One account's agents (platform admins) | The account selector, or `?account=<account id>`. |
+| Different kinds of work in Upcoming | The phase toggles on the agent's **Cron Jobs** card. Only enabled phases add items to the queue, and nothing is reported while `shipwright-loop` is off. See [The loop](/docs/cron-jobs#shipwright-loop). |
+| The queue in a script | `GET /agents/{id}/work-queue` on the admin API returns the same snapshot, or 404 when the agent has not reported one. |
+
+**Learn more:** [Queue & Activity](/docs/admin-console#queue--activity--get-adminagentsidqueue-activity)
+in the console walkthrough, and [The Shipwright Loop](/docs/the-shipwright-loop) for how the queue is
+ranked and dispatched.
 
 <h3 id="queue-upcoming">Upcoming</h3>
 
