@@ -305,7 +305,7 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-box"><div class="arch-label">Output</div><div class="arch-name">Fix tasks, then resolved issues</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="16.50">Error patrol keeps a repository&#x27;s error tracker and its task queue in step. Once a day it reads the unresolved issues in Sentry, keeps the ones that belong to this repository, and queues tasks for the new and regressed ones. When a fix has gone live, it resolves the issue in Sentry for you.</p>
+<p class="narration" data-part="main" data-seconds="16.41">Error patrol keeps a repository&#x27;s error tracker and its task queue in step. Once a day it reads the unresolved issues in Sentry, keeps the ones that belong to this repository, and queues a task for each one that has no task yet. When a fix has gone live, it resolves the issue in Sentry for you.</p>
 <audio data-part="main" preload="none" src="error-patrol/01.m4a"></audio>
 </section>
 <section class="slide" id="where-it-sits" data-number="2" aria-label="A per-repo cron with one switch">
@@ -318,7 +318,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout blue"><div class="callout-title">What else must be in place</div>An agent with the repo in scope runs the task, and that agent needs <code>SENTRY_ORG</code> and <code>SENTRY_AUTH_TOKEN</code> in its environment.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="19.37">This is a system cron. The platform keeps the schedule, and you choose which repositories it covers. Each time it fires it queues one ordinary task per repository, and an agent with that repository in scope picks it up. While the switch is off, nothing is scanned, queued or resolved. The agent also needs Sentry credentials in its environment.</p>
+<p class="narration" data-part="main" data-seconds="21.17">This is a system cron. The platform keeps the schedule, and you choose which repositories it covers. Each time it fires it queues one ordinary task per repository, and an agent with that repository in scope picks it up. While the switch is off, no new patrol task is queued. One that is already in the queue still runs. The agent also needs Sentry credentials in its environment.</p>
 <audio data-part="main" preload="none" src="error-patrol/02.m4a"></audio>
 </section>
 <section class="slide" id="what-it-picks-up" data-number="3" aria-label="Which issues it acts on">
@@ -339,11 +339,11 @@ tr:last-child td { border-bottom: none; }
     <tr><td>2</td><td>Each project's <code>service</code> tag values are collected.</td></tr>
     <tr><td>3</td><td>This repo's checkout is searched for each value as a quoted string.</td></tr>
     <tr><td>4</td><td>A match counts only when nearby lines also mention Sentry and a <code>service</code> key.</td></tr>
-    <tr><td>5</td><td>No confident match: the project is unmapped. Its issues are counted and get no finding and no task.</td></tr>
+    <tr><td>5</td><td>No confident match: the project is unmapped, or stays mapped to another repo if an earlier run placed it there. Either way its issues are counted and get no finding and no task.</td></tr>
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="24.64">Here is how the patrol decides that an issue belongs to this repository. It lists the Sentry projects and the service tags on their events. Then it searches the repository for each tag as a quoted string. A match only counts when the lines around it also mention Sentry and a service setting. Anything less leaves the project unmapped. Its issues are counted, and they never get a finding or a task, because a wrong guess would file a fix against the wrong code.</p>
+<p class="narration" data-part="detail" data-seconds="29.27">Here is how the patrol decides that an issue belongs to this repository. It lists the Sentry projects and the service tags on their events. Then it searches the repository for each tag as a quoted string. A match only counts when the lines around it also mention Sentry and a service setting. Anything less leaves the project unmapped, or mapped to another repository if an earlier run placed it there. Either way its issues are counted, and they never get a finding or a task, because a wrong guess would file a fix against the wrong code.</p>
 <audio data-part="detail" preload="none" src="error-patrol/03.m4a"></audio>
 <p class="narration" data-part="main" data-seconds="18.84">Three conditions decide what gets acted on. First, the issue has to belong to this repository. Then it has to be new, meaning the patrol has never recorded it, or regressed, meaning it came back after being closed, or it is still open and happening more. Issues that are open and steady are counted and left alone.</p>
 <audio data-part="main" preload="none" src="error-patrol/04.m4a"></audio>
@@ -426,7 +426,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <p class="narration" data-part="detail" data-seconds="25.26">Here is how the patrol handles several issues with one cause. When fix suspects that two issues are related, it writes a hint on both tasks and leaves them separate. It never merges tasks on its own. If a person confirms the cluster, the oldest task survives, the others are cancelled, and the survivor carries every member issue. From then on no new task is filed for a member, and when the survivor is deployed, resolve closes all of them together.</p>
 <audio data-part="detail" preload="none" src="error-patrol/08.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="19.11">Resolve is deliberately strict. It looks up the current status of each linked task, and resolves the Sentry issue only when that task is deployed or done. A merged pull request or a published release is not enough. The fix has to be live. Once the issue is resolved, its finding is closed too, so a later reappearance counts as a regression.</p>
+<p class="narration" data-part="main" data-seconds="23.53">Resolve is deliberately strict. It looks up the current status of each linked task, and resolves the Sentry issue only when that task is deployed or done. A merged pull request or a published release is not enough. The fix has to be live. Once the issue is resolved, its finding is closed too, so a later reappearance counts as a regression. The finding keeps its link to the same task, so no second task is queued for it.</p>
 <audio data-part="main" preload="none" src="error-patrol/09.m4a"></audio>
 </section>
 <section class="slide" id="outcomes" data-number="7" aria-label="What you see after a run">
@@ -436,13 +436,13 @@ tr:last-child td { border-bottom: none; }
   <thead><tr><th>Outcome</th><th>What you see</th></tr></thead>
   <tbody>
     <tr><td><span class="badge done">Ran</span></td><td>The last step to record a run recorded findings, queued tasks or resolved issues. Its counts are the ones shown.</td></tr>
-    <tr><td><span class="badge skip">No-op</span></td><td>The last step to record a run had nothing to act on.</td></tr>
-    <tr><td><span class="badge skip">No new run</span></td><td>A step that stops early records no run. Without Sentry credentials the scan records nothing, and the card keeps the previous run.</td></tr>
+    <tr><td><span class="badge skip">No-op</span></td><td>The last step to record a run changed nothing: scan recorded nothing new, regressed or resolved, or fix routed none of the findings it loaded.</td></tr>
+    <tr><td><span class="badge skip">No new run</span></td><td>A step that stops early records no run: scan without Sentry credentials, fix when no open finding lacks a task, resolve when no open finding has a linked task. The card keeps the newest run recorded.</td></tr>
   </tbody>
 </table>
 <div class="callout green"><div class="callout-title">Safe to run again</div>Findings are keyed by Sentry issue id, and fix skips any issue that already has a task.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="24.10">On the system crons page, each repository shows its latest run with an outcome and counts. Scan, fix and resolve each record their own run, and the card shows the newest. So the outcome you see belongs to the last step that recorded one, and a busy day can still end on a no-op from resolve. If something stops a step, it records no run. It leaves the findings as they are, and a later run picks them up.</p>
+<p class="narration" data-part="main" data-seconds="24.95">On the system crons page, each repository shows its latest run with an outcome and counts. Scan, fix and resolve each record their own run, and the card shows the newest. So a busy day can still end on a no-op from resolve. Fix and resolve stop before recording when they have nothing to load, so a quiet day shows the run from scan. A stopped step leaves the findings as they are, and a later run picks them up.</p>
 <audio data-part="main" preload="none" src="error-patrol/10.m4a"></audio>
 </section>
 <section class="slide" id="extend" data-number="8" aria-label="How to shape it">
