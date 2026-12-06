@@ -20,7 +20,7 @@ firstSeen, sessions[] }`. There are no PatrolFinding rows.
 
 ## Setup: Parse Arguments
 
-- `--cron ID` — the cron id (falls back to `leak-patrol`, the coding-specialty agent cron); used as `CRON_ID`.
+- `--cron ID` — the cron's id or name (falls back to `leak-patrol`, the name of the coding-specialty agent cron); used as `CRON_ID`.
 - `--dry-run` — scan and print what would be filed; file nothing.
 
 There is no repo parameter: the scan is per-agent, and its tasks are repo-less and assigned to the agent.
@@ -36,11 +36,12 @@ environment.** Reference variables by name only.
 
 ## Step 1: Scan and File
 
-`SINCE` is derived by the script (also in `--dry-run`): it resolves the `leak-patrol` cron by
-name with `GET $SHIPWRIGHT_API_URL/agents/$SHIPWRIGHT_AGENT_ID/crons` (bearer
+`SINCE` is derived by the script (also in `--dry-run`): it resolves `CRON_ID` to a cron, matching
+its id or name, with `GET $SHIPWRIGHT_API_URL/agents/$SHIPWRIGHT_AGENT_ID/crons` (bearer
 `$SHIPWRIGHT_AGENT_API_KEY`), reads `GET /agents/{id}/crons/{cronId}/runs`, and takes the
 `startedAt` of the last run with `outcome: "completed"` that was not skipped. A failed or skipped
-run does not advance it, and the first run has no `SINCE`, so it scans every transcript. The
+run does not advance it, and the first run has no `SINCE`, so it scans every transcript. If no
+cron matches `CRON_ID` the script logs a warning and also scans every transcript. The
 agent cron run log is the record of each run; nothing else is recorded. `--since ISO` overrides.
 
 ```bash

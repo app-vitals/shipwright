@@ -12,7 +12,7 @@ The `leak-patrol` agent cron (`0 2 * * *`, seeded disabled by the coding special
 
 - **Secret set:** the agent's env vars that `GET /agents/{id}/envs` flags in `secretKeys`, with values read from `process.env`. Short or low-entropy values are skipped.
 - **Match:** exact value, in raw, base64 and URL-encoded forms. v1 is exact-match only; there is no pattern or gitleaks sweep.
-- **Window:** only transcript lines newer than the `startedAt` of the `leak-patrol` cron's last completed, non-skipped run (from `GET /agents/{id}/crons/{cronId}/runs`, cron resolved by name via `GET /agents/{id}/crons`). The first run scans everything, and a failed run does not advance the window.
+- **Window:** only transcript lines newer than the `startedAt` of the `leak-patrol` cron's last completed, non-skipped run (from `GET /agents/{id}/crons/{cronId}/runs`, cron resolved by the `--cron` value, matching its id or name, via `GET /agents/{id}/crons`). The first run scans everything, as does a run whose `--cron` matches no cron (it logs a warning), and a failed run does not advance the window.
 - **Output:** one HITL task per leaked env var (`hitl: true`, `source: leak-scan`, `repo: null`, `assignee` = the agent; agent tokens only see repo-less tasks assigned to them), carrying `metadata.leakPatrol = { agentId, envVar, firstSeen, sessions[] }`. Dedup reads `GET /tasks?assignee=<agent>&source=leak-scan&status=...`. An env var with an active leak task is skipped; once that task is closed, a new leak files a new task, so one task is one leak-and-rotate cycle.
 - **No secret values anywhere:** findings, task text and logs hold env var names, session ids, files, lines and timestamps only. The patrol refuses to post a payload containing a secret value.
 

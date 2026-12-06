@@ -264,16 +264,18 @@ async function fetchActiveTasks(
 }
 
 /**
- * The leak-patrol cron's SINCE: resolve the cron by name, read its run log and
- * take the last completed run's startedAt. Errors propagate so a flaky log
- * never silently widens or narrows the window.
+ * The leak-patrol cron's SINCE: resolve the cron by id or name, read its run
+ * log and take the last completed run's startedAt. Errors propagate so a flaky
+ * log never silently widens or narrows the window. A cron that cannot be found
+ * logs a warning and returns undefined (scan every transcript).
  */
 async function fetchSince(
   fetchFn: typeof fetch,
   apiUrl: string,
   agentId: string,
   apiKey: string,
-  cronName: string,
+  cronRef: string,
+  log: (msg: string) => void,
 ): Promise<string | undefined> {
   const base = `${apiUrl}/agents/${encodeURIComponent(agentId)}/crons`;
   const body = (await getJson(fetchFn, base, apiKey)) as unknown;
@@ -282,9 +284,14 @@ async function fetchSince(
     : ((body as { crons?: unknown } | null)?.crons ?? []);
   const cron = (Array.isArray(crons) ? crons : []).find(
     (c: { name?: unknown; id?: unknown }) =>
-      c?.name === cronName && typeof c.id === "string",
+      typeof c?.id === "string" && (c.id === cronRef || c.name === cronRef),
   ) as { id: string } | undefined;
-  if (!cron) return undefined;
+  if (!cron) {
+    log(
+      `warning: cron "${cronRef}" not found by id or name; no SINCE, scanning every transcript`,
+    );
+    return undefined;
+  }
   const runs = (await getJson(
     fetchFn,
     `${base}/${encodeURIComponent(cron.id)}/runs?limit=50`,
@@ -328,7 +335,7 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
 
   const since =
     deps.since ??
-    (await fetchSince(deps.fetchFn, apiUrl, agentId, apiKey, cronId));
+    (await fetchSince(deps.fetchFn, apiUrl, agentId, apiKey, cronId, log));
   const sinceMs = since ? Date.parse(since) : null;
   const files = listTranscripts(deps.projectsDir).filter(
     (f) => sinceMs === null || statSync(f).mtimeMs > sinceMs,

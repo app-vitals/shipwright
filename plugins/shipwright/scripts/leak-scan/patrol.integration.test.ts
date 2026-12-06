@@ -225,8 +225,58 @@ describe("runPatrol", () => {
       new URL(String(url)).pathname === "/agents/agent-1/crons"
         ? Promise.resolve(new Response("[]"))
         : s.fetchFn(url, init)) as typeof fetch;
-    await run(f);
+    const logs: string[] = [];
+    await run(f, { log: (m: string) => logs.push(m) });
     expect(s.posted.length).toBe(2);
+    expect(logs.some((m) => m.includes('cron "leak-patrol" not found'))).toBe(
+      true,
+    );
+  });
+
+  it("warns and scans everything when the named cron is not in the list", async () => {
+    const s = fakeServer(
+      [],
+      [{ startedAt: "2026-02-01T12:00:00Z", outcome: "completed" }],
+    );
+    const logs: string[] = [];
+    await run(s.fetchFn, {
+      cronId: "no-such-cron",
+      log: (m: string) => logs.push(m),
+    });
+    expect(s.posted.length).toBe(2);
+    expect(s.calls.some((c) => c.includes("/runs"))).toBe(false);
+    expect(logs.some((m) => m.includes('cron "no-such-cron" not found'))).toBe(
+      true,
+    );
+  });
+
+  it("resolves the cron by id as well as by name", async () => {
+    const runs = [
+      { startedAt: "2026-02-01T12:00:00Z", outcome: "completed", skipped: false },
+    ];
+    for (const cronId of ["c-leak", "leak-patrol"]) {
+      const s = fakeServer([], runs);
+      await run(s.fetchFn, { cronId });
+      expect(s.calls).toContain("GET /agents/agent-1/crons/c-leak/runs");
+      expect(
+        s.posted.map(
+          (p) =>
+            (p.metadata as { leakPatrol: { envVar: string } }).leakPatrol
+              .envVar,
+        ),
+      ).toEqual(["KEY_A"]);
+    }
+  });
+
+  it("posts repo: null and assignee in the /tasks/bulk body", async () => {
+    const s = fakeServer();
+    await run(s.fetchFn);
+    expect(s.calls).toContain("POST /tasks/bulk");
+    expect(s.posted.length).toBe(2);
+    for (const p of s.posted) {
+      expect(p).toHaveProperty("repo", null);
+      expect(p.assignee).toBe("agent-1");
+    }
   });
 
   it("is a no-op with no leaks and posts nothing on dry-run", async () => {
