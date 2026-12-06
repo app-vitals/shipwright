@@ -128,7 +128,7 @@ Phase 2 of `ROADMAP.md`: account scoping for the metrics service. Phase 1's plat
 
 ### Design
 
-**Business logic.** Today every authenticated `/metrics/*` caller gets scope `*`, so any signed-in owner or member sees every account. A resolver derives the allowed accounts from the caller, matching the admin pages (`account-selector.ts`): bearer tokens (API keys, dashboard token, dev-auth) get all accounts; session users are looked up for role and account — a platform admin gets all, an owner or member is pinned to their own account, and a failed lookup or missing account is 403, never all. `?accountId=` narrows to one account; unknown is 400, outside the set 403. The account threads through the provider into task-store reads (`?accountId=`), platform stats and the agent and cron-name lookups. Cache keys carry the account scope. In "all", counts are summed and ratios recomputed from the sums; a repo in two accounts merges into one row (filter to one account for account-specific numbers).
+**Business logic.** Today every authenticated `/metrics/*` caller gets scope `*`, so any signed-in owner or member sees every account. A resolver derives the allowed accounts from the caller, matching the admin pages (`account-selector.ts`): bearer tokens (API keys, dashboard token, dev-auth) get all accounts; session users are looked up for role and account — a platform admin gets all, an owner or member is pinned to their own account, and a failed lookup or missing account is 403, never all. `?accountId=` narrows to one account; unknown is 400, outside the set 403. The account threads through the provider into task-store reads (`?accountId=`), platform stats and the agent and cron-name lookups. Cache keys carry the account scope, including the `isSupersetRead` comparison and the placeholder scope constant, so a cached "all" read can never narrow to serve a single-account request; the small `CoalescingCache.MAX_ENTRIES` cap (16) is raised so per-account keys do not thrash it. In "all", counts are summed and ratios recomputed from the sums; a repo in two accounts merges into one row (filter to one account for account-specific numbers).
 
 **Views.** The dashboard gets an All / single-account picker for platform admins, carried through the nine metric fetches, the readiness fetch and the admin drill-down links. Pinned users see no picker.
 
@@ -136,14 +136,14 @@ Phase 2 of `ROADMAP.md`: account scoping for the metrics service. Phase 1's plat
 
 **DB.** None.
 
-**Tests.** Unit for the resolver and cache keys; integration for provider scoping; smoke through `app.request()` with two accounts (pinned, admin, bearer); Playwright for the picker.
+**Tests.** Unit for the resolver and cache keys (including that an "all" entry is never served to a single-account request, and the raised entry cap); integration for provider scoping; smoke through `app.request()` with two accounts (pinned, admin, bearer); Playwright for the picker.
 
 ### Tasks
 
 | Task | Repo | Title | Depends on | Cx | Model |
 |---|---|---|---|---|---|
 | account-consistency-4.1 | shipwright | feat: resolve allowed accounts for metrics callers | — | 4 | sonnet |
-| account-consistency-4.2 | shipwright | feat: scope metrics cache keys by account | — | 3 | sonnet |
+| account-consistency-4.2 | shipwright | feat: scope metrics cache keys by account (superset read, placeholder scope, raise entry cap) | — | 3 | sonnet |
 | account-consistency-4.3 | shipwright | feat: thread the account through the metrics provider and clients | 4.1, 4.2 | 4 | sonnet |
 | account-consistency-4.4 | shipwright | test: add two-account fixtures and cross-account aggregation coverage | 4.3 | 3 | sonnet |
 | account-consistency-4.5 | shipwright | feat: add an All / single-account picker to the metrics dashboard | 4.3 | 4 | sonnet |
