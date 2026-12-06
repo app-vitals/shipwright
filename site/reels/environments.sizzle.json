@@ -114,11 +114,11 @@
           "  <thead><tr><th>An earlier task for the same check is</th><th>This run</th></tr></thead>",
           "  <tbody>",
           "    <tr><td>Pending, in progress, blocked or in an open pull request</td><td><span class=\"badge skip\">Skips the check</span></td></tr>",
-          "    <tr><td>Finished, or absent</td><td><span class=\"badge done\">Queues a task</span></td></tr>",
+          "    <tr><td>Approved, merged, finished, cancelled or absent</td><td><span class=\"badge done\">Queues a task, if the gap is still there</span></td></tr>",
           "  </tbody>",
           "</table>"
         ],
-        "narration": "Here is how the patrol avoids repeating itself. Every task id is built from the check, the repository and the week. Before queuing, the patrol looks at the repository's active tasks, once in the scan and again just before writing. If a check already has a task that is pending, in progress, blocked or in an open pull request, that check is skipped. So an unanswered question from last week is not asked again this week."
+        "narration": "Here is how the patrol avoids repeating itself. Every task id is built from the check, the repository and the week. Before queuing, the patrol looks at the repository's active tasks, once in the scan and again just before writing. If a check already has a task that is pending, in progress, blocked or in an open pull request, that check is skipped. So an unanswered question from last week is not asked again this week. Any other state does not hold the check back. Once the earlier task is approved or merged, a later week queues the check again if the gap is still found."
       }
     },
     {
@@ -128,14 +128,15 @@
         "<table>",
         "  <thead><tr><th>Outcome</th><th>What you see</th></tr></thead>",
         "  <tbody>",
-        "    <tr><td><span class=\"badge done\">Ran</span></td><td>New tasks, an updated report, or both. The run records the findings and the count per route.</td></tr>",
+        "    <tr><td><span class=\"badge done\">Ran</span></td><td>New tasks, an updated report, or both. The run record holds the findings and the count per route.</td></tr>",
         "    <tr><td><span class=\"badge skip\">No-op</span></td><td>Nothing new queued and the report unchanged.</td></tr>",
         "    <tr><td><span class=\"badge fix\">Failed</span></td><td>The run is recorded as failed. Running it again is safe.</td></tr>",
         "  </tbody>",
         "</table>",
+        "<p>The cron's card lists each fire under <strong>Recent runs</strong>, and the latest run record per repo under <strong>Run history by repository</strong>.</p>",
         "<div class=\"callout green\"><div class=\"callout-title\">The safety rule</div>The only file the patrol writes is its report. Findings become tasks, never direct pull requests.</div>"
       ],
-      "narration": "Each run leaves exactly one record, which you can read under recent runs on the cron's card. A quiet week is a good sign. It means every check passes, or every open gap already has a task in flight. If something errors, the run is marked failed, and because existing tasks are skipped, the next run picks up cleanly."
+      "narration": "Each run leaves exactly one record. The cron's card shows the latest one for each repository, under run history by repository. The recent runs list above it shows when the cron fired and how many tasks that queued. A quiet week is a good sign. It means every check passes, or every open gap already has an active task. If something errors, the run is marked failed, and because existing tasks are skipped, the next run picks up cleanly."
     },
     {
       "id": "extend",
@@ -176,7 +177,7 @@
         "</div>",
         "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Seven checks, one task per gap, and a person decides wherever a choice is needed.</div>"
       ],
-      "narration": "Turn this on once an agent is working on the repository. The first run reports every gap it finds, and later runs skip any gap that already has a task. The small fixes arrive as pull requests on their own. The choices and the larger pieces wait for you."
+      "narration": "Turn this on once an agent is working on the repository. The first run reports every gap it finds, and later runs skip any gap that already has an active task. The small fixes arrive as pull requests on their own. The choices and the larger pieces wait for you."
     }
   ]
 }

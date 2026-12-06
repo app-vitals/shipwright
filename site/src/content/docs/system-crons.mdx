@@ -75,9 +75,9 @@ Checks a repo for seven environment basics, from a committed lockfile to a stage
 | `tracing-metrics` | No OpenTelemetry, Prometheus or StatsD client is a dependency | plan |
 | `staged-canary` | No workflow or manifest stages a rollout or runs a canary | plan |
 
-The report is `docs/patrols/environments.md`: current open items only, highest priority first, at most 150 lines, with no counts, history or timestamps. It is written through a docs pull request on a `docs/environments-patrol-` branch, and only when the content has materially changed; a pure reorder opens nothing. All numbers go to the run record instead.
+The report is `docs/patrols/environments.md`: current open items only, highest priority first, at most 150 lines, with no counts, history or timestamps. It is written through a docs pull request on a `docs/environments-patrol-` branch, and only when the content has materially changed; a pure reorder opens nothing. All numbers go to the run record instead. On the system crons page, the cron's card shows the latest run record for each repo under "Run history by repository" (outcome, commit and metrics); its "Recent runs" list shows scheduler fires and how many tasks each created.
 
-Each open check then becomes one task, never bundled, with the id `environments-{check}-{repo}-{ISO week}`. A check that already has a pending, in-progress, blocked or PR-open task is skipped, so a re-run on an unchanged repo queues nothing. The route decides the task's shape:
+Each open check then becomes one task, never bundled, with the id `environments-{check}-{repo}-{ISO week}`. A check that already has a pending, in-progress, blocked or PR-open task is skipped, so a re-run on an unchanged repo queues nothing. Only those four statuses hold a check back: once the earlier task is approved, merged, finished or cancelled, a later week queues the check again if the gap is still detected. The route decides the task's shape:
 
 | Route | Task | Who acts |
 |---|---|---|
