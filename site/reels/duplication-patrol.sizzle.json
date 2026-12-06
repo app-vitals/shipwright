@@ -1,0 +1,182 @@
+{
+  "title": "Duplication patrol",
+  "subtitle": "How Shipwright notices the same logic written in more than one place, and proposes one shared version.",
+  "slides": [
+    {
+      "id": "what-it-is",
+      "title": "One job, written once",
+      "html": [
+        "<p class=\"big\">Duplication patrol finds the same logic written in more than one place and proposes merging it.</p>",
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Input</div><div class=\"arch-name\">One repo's source</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">System cron</div><div class=\"arch-name\">duplication-patrol</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Output</div><div class=\"arch-name\">Tasks with a migration plan</div></div>",
+        "</div>"
+      ],
+      "narration": "As a codebase grows, the same job gets solved more than once, in different corners. Duplication patrol reads a repository once a week, notices where one responsibility has been implemented independently in several places, and proposes a single shared version. It changes no code itself. Its output is tasks, each with a plan for merging the copies safely."
+    },
+    {
+      "id": "where-it-sits",
+      "title": "A weekly patrol, one task per repo",
+      "html": [
+        "<div class=\"stats-row\">",
+        "  <div class=\"stat-card info\"><div class=\"value\">Weekly</div><div class=\"label\">Monday at 05:00 UTC</div></div>",
+        "  <div class=\"stat-card info\"><div class=\"value\">1</div><div class=\"label\">Task per repo in scope</div></div>",
+        "  <div class=\"stat-card info\"><div class=\"value\">2</div><div class=\"label\">Commands: scan, then fix</div></div>",
+        "</div>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">Ships off</div>Enable it on the System Crons page. Repos are resolved through the GitHub lookup App, so no task is queued until that App is configured and has synced. Each queued task is an ordinary dev task, so it runs once an agent with that repo in scope has the loop on. The loop ships off too.</div>"
+      ],
+      "narration": "This is a system cron, and it ships switched off. Once enabled, the scheduler queues one task every Monday for each repository in its scope that the GitHub lookup app can see. Until that app is configured and has synced, nothing is queued. Each runs once an agent covering that repository has the loop on, and the loop ships off too. The task runs a scan, then a fix step. Turn the cron off and no new scans are queued."
+    },
+    {
+      "id": "what-it-picks-up",
+      "title": "What counts as duplication",
+      "html": [
+        "<div class=\"phase-list\">",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>The same responsibility</h4><p>For example, retrying a flaky call with backoff, or paging through an API.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>In two or more places</h4><p>Different files, packages or services in the one repo.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>Written independently</h4><p>Neither implementation calls or extends the other.</p></div></div>",
+        "</div>"
+      ],
+      "narration": "The scan groups code by purpose, not by matching text. Two functions can share no lines at all and still do the same job. So this is a reading comparison made by the model, not a clone detection tool. It is also cautious. A borderline candidate is left out, because a real one will show up again next week."
+    },
+    {
+      "id": "tracked-across-runs",
+      "title": "It watches before it speaks",
+      "html": [
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Each run</div><div class=\"arch-name\">Survey the repo</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Each candidate</div><div class=\"arch-name\">Gets a fingerprint</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">Task store</div><div class=\"arch-name\">Finding: tracking</div></div>",
+        "</div>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">Ordered by activity</div>Candidates whose files changed most in the last 90 days come first.</div>"
+      ],
+      "narration": "A single reading can be wrong, so nothing is proposed from one run. Every candidate is stored as a finding in the task store and quietly tracked. Each later run that sees the same pattern adds to its record. Candidates in actively edited files rank first, since that is where keeping two copies in step costs the most.",
+      "detail": {
+        "title": "How a pattern is recognised next week",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>What happened since the last run</th><th>What the ledger does</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td>Same description, same set of files</td><td>Same fingerprint: the count goes up by one</td></tr>",
+          "    <tr><td>A copy appeared in a new file, or a file moved</td><td>New fingerprint: tracked as a new candidate</td></tr>",
+          "    <tr><td>This run did not see the pattern</td><td>The finding is kept unchanged</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is how one week's candidate is matched to the last. The fingerprint is built from the pattern's description and the sorted list of files involved. If both hold, the run counts as a repeat sighting. If the set of files changes, the pattern registers as new and starts counting again. And a pattern that one run misses is never deleted, because one miss does not prove it is gone."
+      }
+    },
+    {
+      "id": "rule-of-three",
+      "title": "The rule of three",
+      "html": [
+        "<div class=\"stats-row\">",
+        "  <div class=\"stat-card info\"><div class=\"value\">3</div><div class=\"label\">Runs that saw the pattern</div></div>",
+        "  <div class=\"stat-card info\"><div class=\"value\">2</div><div class=\"label\">Runs in a row with a stable shape</div></div>",
+        "  <div class=\"stat-card good\"><div class=\"value\">0</div><div class=\"label\">Decisions accepting it as debt</div></div>",
+        "</div>",
+        "<div class=\"callout green\"><div class=\"callout-title\">Then, and only then</div>The finding becomes <code>ready_to_propose</code> and appears in the repo's report.</div>"
+      ],
+      "narration": "A pattern is promoted only when three things are true at once. It has been seen in at least three runs. Its shape was judged consistent two runs in a row. And nobody has recorded a decision to leave it alone. For a repository that starts with no tracked candidates, the third weekly run is the earliest a proposal can appear."
+    },
+    {
+      "id": "the-proposal",
+      "title": "Each proposal is a staged migration",
+      "html": [
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">Build</div><div class=\"arch-name\">Land the shared version</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Coexist</div><div class=\"arch-name\">Move call sites one by one</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Eliminate</div><div class=\"arch-name\">Delete the old copies</div></div>",
+        "</div>",
+        "<table>",
+        "  <thead><tr><th>Route</th><th>When</th><th>Who acts</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><span class=\"badge done\">auto</span></td><td>One clear shape, one pull request</td><td>The agent</td></tr>",
+        "    <tr><td><span class=\"badge skip\">review</span></td><td>One pull request, but a question first</td><td>A person answers, then the agent</td></tr>",
+        "    <tr><td><span class=\"badge skip\">plan</span></td><td>Several pull requests or services</td><td>A person plans it</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "The second command queues one task for each ready pattern. The task lists the occurrences, the first twenty if there are more, proposes the shared shape, and lays out the move in small steps, each its own pull request. Old and new keep passing the same tests throughout, so the work can pause at any point. The task is then routed by size and certainty, which decides whether an agent or a person moves first.",
+      "detail": {
+        "title": "Three checks before anything is queued",
+        "html": [
+          "<div class=\"phase-list\">",
+          "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>Decisions, read again</h4><p>A pattern accepted as debt since the scan is skipped.</p></div></div>",
+          "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>Occurrences, checked against the code</h4><p>Stale ones are dropped. If none remain, no task is queued.</p></div></div>",
+          "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>No task already active</h4><p>A pattern with a pending or in-progress task is skipped.</p></div></div>",
+          "</div>"
+        ],
+        "narration": "Here is what happens between a ready finding and a queued task. First the decisions file is read again, in case someone accepted the pattern since the scan. Next each recorded occurrence is checked against the current code. Any that have gone are dropped, and if none remain the pattern is skipped. Last, the queue is searched for a pending or in progress task for the same pattern, and a pattern that has one is skipped."
+      }
+    },
+    {
+      "id": "outcomes",
+      "title": "What a run leaves behind",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Outcome</th><th>What you see</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><span class=\"badge done\">Ran</span></td><td>Candidates recorded, a task for each ready pattern, and a docs pull request if the report changed.</td></tr>",
+        "    <tr><td><span class=\"badge skip\">No-op</span></td><td>Nothing was observed, or no pattern is ready yet. Normal in the first two weeks.</td></tr>",
+        "    <tr><td><span class=\"badge fix\">Failed</span></td><td>A scan that fails is recorded as failed. A fix step that stops on an error logs it and may record no run. Tracked patterns stay as they were.</td></tr>",
+        "  </tbody>",
+        "</table>",
+        "<div class=\"callout green\"><div class=\"callout-title\">The safety rule</div>The patrol edits no code. It writes findings, one report and tasks.</div>"
+      ],
+      "narration": "A scan and a fix step that finish each record a run with its outcome and counts. Early on, expect the scan to run and the fix step to report nothing to do, because patterns are still being watched. The report in the repository lists only the ready patterns, and a pull request for it opens only when its content really changed."
+    },
+    {
+      "id": "extend",
+      "title": "How to shape it",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You want</th><th>You change</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>A pattern left as it is</strong></td><td>Add an entry to <code>docs/duplication-decisions.md</code></td></tr>",
+        "    <tr><td><strong>Only some repos covered</strong></td><td>Set the cron's scope on the System Crons page</td></tr>",
+        "    <tr><td><strong>A different day or time</strong></td><td>Update the cron's <code>schedule</code> through the task store API, with an admin token</td></tr>",
+        "    <tr><td><strong>A preview that writes nothing</strong></td><td>Run either command with <code>--dry-run</code></td></tr>",
+        "    <tr><td><strong>Scans run and proposals built by an agent</strong></td><td>Turn the loop on, and leave its dev-task phase on</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "The main lever is a file of decisions in your repository. When two copies are duplicated on purpose, record that once and the patrol stops raising it. You also choose which repositories it covers, and you can move its schedule. And because the proposals routed as auto are ordinary tasks, the loop decides how quickly they become pull requests. Review and plan proposals wait for a person.",
+      "detail": {
+        "title": "Writing a decision",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Field</th><th>What you write</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td><strong>Pattern</strong></td><td>The duplication this covers, concretely enough to match a finding</td></tr>",
+          "    <tr><td><strong>Decision</strong></td><td>The call you made, such as accept as debt</td></tr>",
+          "    <tr><td><strong>Rationale</strong></td><td>Why the copies are justified</td></tr>",
+          "    <tr><td><strong>Revisit</strong></td><td>A date, a threshold or an event that reopens it</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is the contract for a decision. Each entry is a heading with four fields: the pattern, the decision, the reason, and when to revisit it. Only people edit this file. Both commands read it fresh on every run and match entries by meaning, not exact wording. Once the revisit condition is met, the entry stops applying and the pattern can be proposed again. If the file does not exist, the patrol runs with nothing suppressed."
+      }
+    },
+    {
+      "id": "start-here",
+      "title": "When to switch it on",
+      "html": [
+        "<div class=\"timeline\">",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Enable it and choose the repos</h4><p>A toggle and a scope on the System Crons page, with the GitHub lookup App configured and the loop on for an agent that covers those repos.</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">Runs one and two</div><h4>It watches</h4><p>On a repo that starts with no tracked candidates, new ones are tracked. No tasks are expected yet.</p></div>",
+        "  <div class=\"tl-item success\"><div class=\"tl-label\">From run three</div><h4>Review what it proposes</h4><p>Merge the copies, or record a decision to keep them.</p></div>",
+        "</div>",
+        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Duplication patrol waits for a pattern to settle, proposes one staged migration per pattern, and leaves the call to you.</div>"
+      ],
+      "narration": "Expect a quiet start. On a repository that starts with no tracked candidates, the first two runs only gather evidence. From the third run, proposals can begin to arrive as tasks. For each one you have two good answers. Let the migration go ahead, or write down why the copies should stay. A recorded decision keeps the patrol from raising that pattern again until its revisit condition is met."
+    }
+  ]
+}
