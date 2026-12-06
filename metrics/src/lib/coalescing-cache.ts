@@ -35,7 +35,7 @@ interface CacheEntry<T> {
 
 export class CoalescingCache {
   /** Hard upper bound on tracked entries (in-flight + retained). */
-  static readonly MAX_ENTRIES = 16;
+  static readonly MAX_ENTRIES = 256;
 
   // Map iteration order is recency order: hits re-insert at the end, so the
   // first settled entry encountered is the least recently used.
