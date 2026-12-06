@@ -52,7 +52,8 @@ beforeEach(() => {
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
-function fakeServer(activeTasks: unknown[] = []) {
+function fakeServer(activeTasks: unknown[] = [], runs: unknown[] = []) {
+  const taskQueries: URLSearchParams[] = [];
   const posted: Record<string, unknown>[] = [];
   const calls: string[] = [];
   const fetchFn = (async (url: string | URL | Request, init?: RequestInit) => {
@@ -62,7 +63,15 @@ function fakeServer(activeTasks: unknown[] = []) {
       new Response(JSON.stringify(b), { status });
     if (u.pathname === "/agents/agent-1/envs")
       return json({ env: {}, secretKeys: ["KEY_A", "KEY_B", "KEY_C"] });
+    if (u.pathname === "/agents/agent-1/crons")
+      return json([
+        { id: "c-other", name: "other" },
+        { id: "c-leak", name: "leak-patrol" },
+      ]);
+    if (u.pathname === "/agents/agent-1/crons/c-leak/runs")
+      return json({ items: runs, total: runs.length });
     if (u.pathname === "/tasks") {
+      taskQueries.push(u.searchParams);
       const st = u.searchParams.get("status");
       return json({
         tasks: activeTasks.filter(
@@ -79,7 +88,7 @@ function fakeServer(activeTasks: unknown[] = []) {
     }
     return json({}, 404);
   }) as typeof fetch;
-  return { fetchFn, posted, calls };
+  return { fetchFn, posted, calls, taskQueries };
 }
 
 const run = (fetchFn: typeof fetch, extra = {}) =>
@@ -107,6 +116,8 @@ describe("runPatrol", () => {
       metadata: { leakPatrol: { sessions: string[]; firstSeen: string } };
     };
     expect(a.hitl).toBe(true);
+    expect(s.posted.every((p) => p.repo === null)).toBe(true);
+    expect(s.posted.every((p) => p.assignee === "agent-1")).toBe(true);
     expect(a.metadata.leakPatrol.sessions).toEqual(["s1", "s2"]);
     expect(a.metadata.leakPatrol.firstSeen).toBe("2026-02-01T00:00:00Z");
     const blob = JSON.stringify([s.posted, r]);
@@ -155,7 +166,67 @@ describe("runPatrol", () => {
           (p.metadata as { leakPatrol: { envVar: string } }).leakPatrol.envVar,
       ),
     ).toEqual(["KEY_A"]);
-    expect(r.machineState.scannedUntil).toBe("2026-03-01T00:00:00.000Z");
+    expect(r.outcome).toBe("ok");
+  });
+
+  it("dedups via an assignee-scoped query and finds an active repo-less task", async () => {
+    const s = fakeServer([
+      {
+        id: "t1",
+        status: "in_progress",
+        repo: null,
+        assignee: "agent-1",
+        metadata: { leakPatrol: { agentId: "agent-1", envVar: "KEY_A" } },
+      },
+    ]);
+    const r = await run(s.fetchFn);
+    expect(r.skipped).toEqual(["KEY_A"]);
+    expect(s.taskQueries.length).toBeGreaterThan(0);
+    for (const q of s.taskQueries) {
+      expect(q.get("assignee")).toBe("agent-1");
+      expect(q.get("source")).toBe("leak-scan");
+      expect(q.has("repo")).toBe(false);
+    }
+  });
+
+  it("derives SINCE from the last completed cron run's startedAt", async () => {
+    const s = fakeServer(
+      [],
+      [
+        {
+          startedAt: "2026-02-01T12:00:00Z",
+          outcome: "completed",
+          skipped: false,
+        },
+        { startedAt: "2026-02-20T00:00:00Z", outcome: "failed", skipped: false },
+      ],
+    );
+    await run(s.fetchFn);
+    // KEY_B's only hit is before the completed run's startedAt; KEY_A has s2.
+    expect(
+      s.posted.map(
+        (p) =>
+          (p.metadata as { leakPatrol: { envVar: string } }).leakPatrol.envVar,
+      ),
+    ).toEqual(["KEY_A"]);
+    expect(s.calls).toContain("GET /agents/agent-1/crons/c-leak/runs");
+  });
+
+  it("scans everything on the first run (no runs) and never calls the recorder API", async () => {
+    const s = fakeServer();
+    await run(s.fetchFn);
+    expect(s.posted.length).toBe(2);
+    expect(s.calls.some((c) => c.includes("cron-runs"))).toBe(false);
+  });
+
+  it("scans everything when the cron is not found", async () => {
+    const s = fakeServer();
+    const f = ((url: string | URL | Request, init?: RequestInit) =>
+      new URL(String(url)).pathname === "/agents/agent-1/crons"
+        ? Promise.resolve(new Response("[]"))
+        : s.fetchFn(url, init)) as typeof fetch;
+    await run(f);
+    expect(s.posted.length).toBe(2);
   });
 
   it("is a no-op with no leaks and posts nothing on dry-run", async () => {

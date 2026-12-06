@@ -33,9 +33,10 @@ describe("SKILL.md — secret map and scan", () => {
     expect(content).toContain("SHIPWRIGHT_AGENT_API_KEY");
   });
 
-  it("scans transcripts since the last run via the recorder", () => {
+  it("scans transcripts since the last completed cron run's startedAt", () => {
     expect(content).toContain("scripts/leak-scan/patrol.ts");
-    expect(content).toContain("scannedUntil");
+    expect(content).toContain("/agents/$SHIPWRIGHT_AGENT_ID/crons");
+    expect(content).toContain("startedAt");
     expect(content).toContain("~/.claude/projects");
   });
 });
@@ -45,7 +46,14 @@ describe("SKILL.md — task filing and dedup", () => {
     expect(content).toContain("hitl: true");
     expect(content).toContain("metadata.leakPatrol");
     expect(content).toContain("agentId, envVar,");
-    expect(content).toContain("app-vitals/shipwright");
+    expect(content).toContain("assignee");
+    expect(content).toContain("repo: null");
+  });
+
+  it("has no repo parameter", () => {
+    expect(content).not.toContain("--repo");
+    expect(content).not.toContain("app-vitals/shipwright");
+    expect(command).not.toContain("--repo");
   });
 
   it("points the Human steps at rotate-leaked-key", () => {
@@ -59,9 +67,9 @@ describe("SKILL.md — task filing and dedup", () => {
   });
 });
 
-describe("SKILL.md — run recording", () => {
-  it("records via the shared cron-run-recorder with default cron id leak-patrol", () => {
-    expect(content).toContain("scripts/cron-run-recorder.ts");
+describe("SKILL.md — run log", () => {
+  it("does not use the cron-run-recorder; the agent cron log is the record", () => {
+    expect(content).not.toContain("cron-run-recorder");
     expect(content).toContain("leak-patrol");
     expect(content).toContain("--dry-run");
   });

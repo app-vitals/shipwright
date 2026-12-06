@@ -4,18 +4,18 @@
  *
  * Leak-patrol runner. Builds the secret map from process.env (limited to the
  * agent's `secretKeys`), scans Claude Code transcripts since the last run, and
- * files ONE HITL task per leaked env var. Never prints, logs or persists a
+ * files ONE HITL task per leaked env var. Agent-scoped: tasks carry no repo and
+ * are assigned to the agent. Never prints, logs or persists a
  * secret value: findings carry none, and the task payload is checked against
  * the secret map before it is posted.
  *
  * CLI (called by skills/leak-scan/SKILL.md):
- *   bun patrol.ts [--since ISO] [--projects DIR] [--cron ID] [--repo org/repo]
- *                 [--dry-run] [--result FILE]
- * Prints a one-line summary; FILE gets {outcome, metrics, machineState} for
- * `cron-run-recorder.ts record`.
+ *   bun patrol.ts [--since ISO] [--projects DIR] [--cron NAME] [--dry-run]
+ * Prints a one-line summary. Without --since, the window starts at the
+ * startedAt of the cron's last completed run (agent cron run log).
  */
 
-import { statSync, writeFileSync } from "node:fs";
+import { statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
@@ -25,7 +25,6 @@ import {
   scanTranscripts,
 } from "./scanner.ts";
 
-export const DEFAULT_REPO = "app-vitals/shipwright";
 export const DEFAULT_CRON_ID = "leak-patrol";
 export const TASK_SOURCE = "leak-scan";
 export const ROTATE_COMMAND = "rotate-leaked-key";
@@ -57,6 +56,28 @@ export interface StoreTask {
   id?: string;
   status?: string;
   metadata?: { leakPatrol?: Partial<LeakMetadata> } | null;
+}
+
+export interface CronRun {
+  startedAt?: unknown;
+  outcome?: unknown;
+  skipped?: unknown;
+}
+
+/**
+ * startedAt of the newest completed, non-skipped run; undefined when there is
+ * none (first run, or only failed/skipped/running runs), which scans everything.
+ */
+export function pickSince(runs: CronRun[]): string | undefined {
+  let best: { at: string; ms: number } | undefined;
+  for (const r of runs) {
+    if (r?.outcome !== "completed" || r.skipped === true) continue;
+    if (typeof r.startedAt !== "string") continue;
+    const ms = Date.parse(r.startedAt);
+    if (Number.isNaN(ms)) continue;
+    if (!best || ms > best.ms) best = { at: r.startedAt, ms };
+  }
+  return best?.at;
 }
 
 /** name -> value for secret keys only; short/low-entropy values are dropped. */
@@ -131,7 +152,7 @@ function slug(s: string): string {
 
 export function buildTaskPayload(
   group: LeakGroup,
-  opts: { agentId: string; cronId: string; repo: string; now: string },
+  opts: { agentId: string; cronId: string; now: string },
 ): Record<string, unknown> {
   const stamp = opts.now.replace(/[^0-9]/g, "").slice(0, 14);
   const id = `leak-${slug(opts.agentId)}-${slug(group.envVar)}-${stamp}`;
@@ -162,7 +183,8 @@ export function buildTaskPayload(
     source: TASK_SOURCE,
     originKind: "cron",
     originRef: opts.cronId,
-    repo: opts.repo,
+    repo: null,
+    assignee: opts.agentId,
     kind: "dev",
     layer: "Background",
     status: "pending",
@@ -182,7 +204,6 @@ export interface PatrolDeps {
   /** Only look at transcript lines newer than this ISO timestamp. */
   since?: string;
   dryRun?: boolean;
-  repo?: string;
   cronId?: string;
   now?: () => Date;
   log?: (msg: string) => void;
@@ -191,7 +212,6 @@ export interface PatrolDeps {
 export interface PatrolResult {
   outcome: "ok" | "no_op" | "failed";
   metrics: Record<string, number>;
-  machineState: { scannedUntil: string };
   filed: string[];
   skipped: string[];
 }
@@ -219,7 +239,7 @@ async function fetchActiveTasks(
   fetchFn: typeof fetch,
   base: string,
   token: string,
-  repo: string,
+  agentId: string,
 ): Promise<StoreTask[]> {
   const out: StoreTask[] = [];
   for (const status of ACTIVE_QUERY_STATUSES) {
@@ -227,7 +247,7 @@ async function fetchActiveTasks(
     do {
       const q = new URLSearchParams({
         status,
-        repo,
+        assignee: agentId,
         source: TASK_SOURCE,
         limit: "1000",
       });
@@ -243,10 +263,39 @@ async function fetchActiveTasks(
   return out;
 }
 
+/**
+ * The leak-patrol cron's SINCE: resolve the cron by name, read its run log and
+ * take the last completed run's startedAt. Errors propagate so a flaky log
+ * never silently widens or narrows the window.
+ */
+async function fetchSince(
+  fetchFn: typeof fetch,
+  apiUrl: string,
+  agentId: string,
+  apiKey: string,
+  cronName: string,
+): Promise<string | undefined> {
+  const base = `${apiUrl}/agents/${encodeURIComponent(agentId)}/crons`;
+  const body = (await getJson(fetchFn, base, apiKey)) as unknown;
+  const crons = Array.isArray(body)
+    ? body
+    : ((body as { crons?: unknown } | null)?.crons ?? []);
+  const cron = (Array.isArray(crons) ? crons : []).find(
+    (c: { name?: unknown; id?: unknown }) =>
+      c?.name === cronName && typeof c.id === "string",
+  ) as { id: string } | undefined;
+  if (!cron) return undefined;
+  const runs = (await getJson(
+    fetchFn,
+    `${base}/${encodeURIComponent(cron.id)}/runs?limit=50`,
+    apiKey,
+  )) as { items?: unknown };
+  return pickSince(Array.isArray(runs?.items) ? (runs.items as CronRun[]) : []);
+}
+
 export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
   const log = deps.log ?? (() => {});
   const now = (deps.now ?? (() => new Date()))().toISOString();
-  const repo = deps.repo ?? DEFAULT_REPO;
   const cronId = deps.cronId ?? DEFAULT_CRON_ID;
   const apiUrl = required(deps.env, "SHIPWRIGHT_API_URL").replace(/\/$/, "");
   const agentId = required(deps.env, "SHIPWRIGHT_AGENT_ID");
@@ -266,7 +315,7 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
     ? envs.secretKeys.filter((k): k is string => typeof k === "string")
     : [];
   const secrets = buildSecretMap(deps.env, secretKeys);
-  const base = { machineState: { scannedUntil: now }, filed: [], skipped: [] };
+  const base = { filed: [], skipped: [] };
   const zero = { secrets_scanned: Object.keys(secrets).length };
   if (Object.keys(secrets).length === 0) {
     log("no scannable secret env vars; nothing to scan");
@@ -277,11 +326,14 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
     };
   }
 
-  const sinceMs = deps.since ? Date.parse(deps.since) : null;
+  const since =
+    deps.since ??
+    (await fetchSince(deps.fetchFn, apiUrl, agentId, apiKey, cronId));
+  const sinceMs = since ? Date.parse(since) : null;
   const files = listTranscripts(deps.projectsDir).filter(
     (f) => sinceMs === null || statSync(f).mtimeMs > sinceMs,
   );
-  const findings = await scanTranscripts(files, secrets, { since: deps.since });
+  const findings = await scanTranscripts(files, secrets, { since });
   const groups = groupFindings(findings, now);
   if (groups.length === 0) {
     return {
@@ -295,11 +347,11 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
     deps.fetchFn,
     storeUrl,
     storeToken,
-    repo,
+    agentId,
   );
   const { toFile, skipped } = dedup(groups, active, agentId);
   const payloads = toFile.map((g) =>
-    buildTaskPayload(g, { agentId, cronId, repo, now }),
+    buildTaskPayload(g, { agentId, cronId, now }),
   );
   const body = JSON.stringify(payloads);
   for (const v of Object.values(secrets)) {
@@ -329,7 +381,6 @@ export async function runPatrol(deps: PatrolDeps): Promise<PatrolResult> {
       filed: payloads.length,
       skipped: skipped.length,
     },
-    machineState: base.machineState,
     filed: payloads.map((p) => p.id as string),
     skipped: skipped.map((g) => g.envVar),
   };
@@ -350,21 +401,9 @@ if (import.meta.main) {
       projectsDir: arg("--projects") ?? join(homedir(), ".claude", "projects"),
       since: arg("--since"),
       dryRun: argv.includes("--dry-run"),
-      repo: arg("--repo"),
       cronId: arg("--cron"),
       log: (m) => process.stderr.write(`${m}\n`),
     });
-    const out = arg("--result");
-    if (out) {
-      writeFileSync(
-        out,
-        JSON.stringify({
-          outcome: result.outcome,
-          metrics: result.metrics,
-          machineState: result.machineState,
-        }),
-      );
-    }
     process.stdout.write(
       `LEAK SCAN: ${result.metrics.leaked} leaked, ${result.filed.length} filed, ${result.skipped.length} skipped\n`,
     );
