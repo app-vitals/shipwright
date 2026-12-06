@@ -2951,7 +2951,7 @@ describe("review.md — concise posted review (CSM-2.6)", () => {
     expect(s).toContain("covers **one issue** and leads with the fix suggestion");
   });
 
-  test("no leftover inline-fallback / always-valid-response wording (reviewer failure aborts)", () => {
+  it("no leftover inline-fallback / always-valid-response wording (reviewer failure aborts)", () => {
     const s = readFileSync(REVIEW_MD_PATH, "utf-8");
     expect(s).not.toContain("inline fallback");
     expect(s).not.toContain("SOME valid parsed response");
