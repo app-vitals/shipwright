@@ -96,19 +96,6 @@ describe("cutover-validate CLI", () => {
     expect(r.stdout).toContain("All checks passed");
   });
 
-  it("accepts GitHub App credentials in place of a PAT", async () => {
-    const r = await run({
-      env: {
-        SLACK_BOT_TOKEN: "xoxb-1",
-        GH_APP_ID: "123",
-        GH_APP_PRIVATE_KEY: "pem",
-      },
-      crons: ONE_CRON,
-    });
-    expect(r.exitCode).toBe(0);
-    expect(r.stdout).toContain("✓ github_auth");
-  });
-
   it("reports missing SLACK_BOT_TOKEN as chat-only without failing", async () => {
     const r = await run({ env: { GH_TOKEN: "ghp_1" }, crons: ONE_CRON });
     expect(r.exitCode).toBe(0);
@@ -129,15 +116,6 @@ describe("cutover-validate CLI", () => {
     expect(r.stdout).toContain("✓ SLACK_BOT_TOKEN");
     expect(r.stdout).toContain("✓ crons");
     expect(r.stderr).toContain("Validation failed");
-  });
-
-  it("treats a partial GitHub App credential set as missing", async () => {
-    const r = await run({
-      env: { SLACK_BOT_TOKEN: "xoxb-1", GH_APP_ID: "123" },
-      crons: ONE_CRON,
-    });
-    expect(r.exitCode).toBe(1);
-    expect(r.stdout).toContain("✗ github_auth");
   });
 
   it("exits 1 and reports crons failure when there are zero crons", async () => {

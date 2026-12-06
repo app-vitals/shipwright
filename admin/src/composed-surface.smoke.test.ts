@@ -130,7 +130,7 @@ describe("enterprise GitHub apps surface composes unconfigured (GHE-1.7)", () =>
     // No apps configured: the optional feature is off.
     appService: { list: async () => [], get: async () => null } as never,
     agentService: {} as never,
-    agentEnvService: {} as never,
+    agentGitHubAppService: {} as never,
     sessionSecret: "test-secret-32chars-for-ghe-api!!",
     adminApiKeys: parseAdminApiKeys(`admin:${ADMIN_KEY}:*`),
     agentTokenService: { validate: async () => null },

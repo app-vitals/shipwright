@@ -74,8 +74,3 @@ Configured via `SHIPWRIGHT_AGENT_PR_CENSUS_ENABLED` (kill switch) and `SHIPWRIGH
 | `OKTA_ISSUER` | admin UI (OIDC) | Okta OIDC issuer URL (e.g. `https://your-org.okta.com/oauth2/default`). Required to enable the `/admin/auth/okta` login flow — when unset, those routes redirect to the login page with `error=server_error` and Google login is unaffected. The login page shows only the configured providers; with neither Google nor Okta configured it shows a misconfiguration notice and no buttons. |
 | `OKTA_CLIENT_ID` | admin UI (OIDC) | Okta OIDC client ID. Required for the admin UI Okta login flow. |
 | `OKTA_CLIENT_SECRET` | admin UI (OIDC) | Okta OIDC client secret. Required for the admin UI Okta login flow. |
-| `GH_APP_ID` | GitHub App auth | GitHub App ID (integer as string). Required when using the App auth path. |
-| `GH_APP_PRIVATE_KEY` | GitHub App auth | PEM private key for the GitHub App (newlines may be `\n`-escaped). Required when using the App auth path. |
-| `GH_APP_SLUG` | GitHub App auth | URL slug of the GitHub App, persisted from the manifest-flow exchange so the install link (`https://github.com/apps/<slug>/installations/new`) can be rebuilt for additional-org installs. |
-| `GH_APP_CLIENT_ID` | GitHub App auth | OAuth client ID for the GitHub App, persisted from the manifest-flow exchange so the App's OAuth settings can be reconfigured later without redoing the manifest flow. |
-| `GH_APP_CLIENT_SECRET` | GitHub App auth | OAuth client secret for the GitHub App, persisted from the manifest-flow exchange. |

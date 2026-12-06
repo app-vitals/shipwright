@@ -158,6 +158,11 @@ function makeMockDeps(overrides?: Partial<CodingMockDeps>): CodingMockDeps {
         deleteMany: async () => ({ count: 0 }),
       },
     },
+    agentGitHubAppService: {
+      getPrimary: async () => null,
+      applyAppPatch: async () => null,
+      create: async () => ({}) as never,
+    },
     agentEnvService: {
       getByAgentId: async () => ({ env: {}, secretKeys: [] }),
       upsert: async () => {},

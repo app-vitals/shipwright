@@ -124,28 +124,10 @@ export const agentSlackVars: ConfigVar[] = [
 
 export const agentGithubVars: ConfigVar[] = [
   {
-    name: "GH_APP_ID",
-    type: "string",
-    def: "required for App auth",
-    desc: "GitHub App ID (integer as string). Env-var-only (secret).",
-  },
-  {
-    name: "GH_APP_INSTALLATION_ID",
-    type: "string",
-    def: "required for App auth",
-    desc: "Installation ID for the target org/repo. Env-var-only (secret).",
-  },
-  {
-    name: "GH_APP_PRIVATE_KEY",
-    type: "string",
-    def: "required for App auth",
-    desc: "PEM private key for the GitHub App. Env-var-only (secret).",
-  },
-  {
     name: "GH_TOKEN",
     type: "string",
     def: "—",
-    desc: "Personal Access Token. Used only when GitHub App vars are absent. Env-var-only (secret).",
+    desc: "Personal Access Token, the fallback when the agent has no GitHub App configured in admin. Env-var-only (secret).",
   },
 ];
 
