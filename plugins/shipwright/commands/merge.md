@@ -467,7 +467,10 @@ until the claim TTL (the post-merge CI watch below does not need it):
 
 Poll CI on `SQUASH_SHA` every 30 seconds for up to 10 minutes (20 polls), shaped as
 `for i in $(seq 1 20); do <check> && break; sleep 30; done` (check first, sleep inside the loop
-body; never start a Bash command with a standalone `sleep N` — the harness blocks it). This watch never
+body; never start a Bash command with a standalone `sleep N` — the harness blocks it). Run the whole
+watch as ONE foreground Bash call (`timeout: 600000`) with the sleep inside the loop; do not
+background it and then `sleep N; tail` its output, and do not start a command with `sleep N; ...`
+— the harness blocks both. Do not report MERGED while any run is still `in_progress`. This watch never
 runs canary or promote and never marks anything deployed — it only decides whether the merged
 tasks stay `merged` or get `blocked` for a human.
 
