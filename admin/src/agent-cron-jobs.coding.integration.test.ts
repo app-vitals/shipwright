@@ -115,6 +115,15 @@ const GOLDEN_CODING_CRONS: GoldenCron[] = [
     enabled: false,
     parentCron: null,
   },
+  {
+    name: "leak-patrol",
+    schedule: "0 2 * * *",
+    prompt: "/shipwright:leak-scan --cron leak-patrol",
+    silent: true,
+    preCheck: null,
+    enabled: false,
+    parentCron: null,
+  },
 ];
 
 describeOrSkip("AgentCronJobService coding golden set (integration)", () => {

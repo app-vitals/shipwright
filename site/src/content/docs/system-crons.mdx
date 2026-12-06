@@ -108,13 +108,3 @@ Finds new or regressed Sentry errors for a repo, queues fix tasks, and resolves 
 **Produces:** Findings for new or regressed unresolved error-tracker issues mapped to the repo, a fix task for each, and resolution of the issue once its fix is deployed. Three commands (scan, fix, resolve) run in order in one session.
 
 **Outcomes:** Ran: findings recorded, tasks queued, or issues resolved. No-op: no new or regressed issues. Failed: the error tracker was unreachable or a step errored.
-
-<h2 id="leak-patrol">Leak patrol</h2>
-
-Scans the agent's own session transcripts for the values of its secret environment variables and files a task to rotate each leaked key.
-
-**Schedule:** Daily at 02:00 UTC.
-
-**Produces:** One human task per leaked environment variable, deduplicated against tasks still open for that variable. Findings never contain the secret value. It checks the agent that claims the task, so enable it for one repo to scan each agent once.
-
-**Outcomes:** Ran: a leak was found and a rotation task filed. No-op: no secret value appears in a transcript. Failed: the scan or task filing errored.

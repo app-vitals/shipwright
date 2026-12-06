@@ -36,6 +36,11 @@ export const LOOP_CRON_DOCS: Readonly<Record<string, LoopCronDoc>> = {
       "Reviews the open pull request the loop selects: reads the change in context, keeps only findings above your confidence threshold, and posts an approval or comments to GitHub. Turn it off to review pull requests yourself.",
     docsAnchor: "shipwright-review",
   },
+  "leak-patrol": {
+    summary:
+      "Scans the agent's own session transcripts for the values of its secret environment variables and files a task to rotate each leaked key.",
+    docsAnchor: "leak-patrol",
+  },
 };
 
 /** The catalogue entry for a cron name, or undefined when it has none. */

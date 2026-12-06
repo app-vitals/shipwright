@@ -20,7 +20,7 @@ firstSeen, sessions[] }`. There are no PatrolFinding rows.
 
 ## Setup: Parse Arguments
 
-- `--cron ID` — the system-cron id (falls back to `leak-patrol`, the seeded system cron); used as `CRON_ID`.
+- `--cron ID` — the cron id (falls back to `leak-patrol`, the coding-specialty agent cron); used as `CRON_ID`.
 - `--dry-run` — scan and print what would be filed; file and record nothing.
 
 `REPO` is always `app-vitals/shipwright` (tasks need a repo; the leak itself is per-agent).

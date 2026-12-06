@@ -78,6 +78,13 @@ const CODING_CRONS: readonly SpecialtyDefaultCron[] = [
     silent: true,
     enabled: false,
   },
+  {
+    name: "leak-patrol",
+    schedule: "0 2 * * *",
+    prompt: "/shipwright:leak-scan --cron leak-patrol",
+    silent: true,
+    enabled: false,
+  },
 ];
 
 export const CODING_SPECIALTY_DEFAULTS: SpecialtyDefaults = {

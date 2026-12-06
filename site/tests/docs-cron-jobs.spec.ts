@@ -103,9 +103,11 @@ for (const { cron, title } of REELS) {
 
 test("every cron entry has the four reference lines", async ({ page }) => {
   await page.goto("/docs/cron-jobs");
+  // One entry per reel cron, plus leak-patrol (no reel yet).
+  const entries = REELS.length + 1;
   for (const label of ["Schedule:", "Produces:", "Outcomes:", "Learn more:"]) {
     await expect(page.locator("strong", { hasText: label })).toHaveCount(
-      REELS.length,
+      entries,
     );
   }
 });

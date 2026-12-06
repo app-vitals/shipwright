@@ -10,7 +10,7 @@ Build the secret map from this agent's `process.env` (limited to the `secretKeys
 one HITL task per leaked env var, deduped against active leak tasks. Runs on the agent itself.
 
 **Flags:**
-- `--cron ID` — system-cron id (falls back to `leak-patrol`, the seeded system cron)
+- `--cron ID` — cron id (falls back to `leak-patrol`, the coding-specialty agent cron)
 - `--dry-run` — scan and print what would be filed, but file and record nothing
 
 Invoke the leak-scan skill.
