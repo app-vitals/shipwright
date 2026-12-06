@@ -41,6 +41,8 @@ import {
   RecordedTaskStoreClient,
 } from "../providers/task-store-recorded.ts";
 
+const DEFAULT_ACCOUNT = "default";
+
 /**
  * Build an offline TaskStoreProvider over the recorded cassettes with a clock
  * anchored to call time. Always yields non-empty KPI data for the 7d/30d
@@ -386,13 +388,19 @@ export function createFixtureTaskStoreProvider(
     }),
   };
 
+  // Seeded rows belong to the "default" account, matching the account the e2e
+  // owner session is pinned to; the recorded double filters on accountId like
+  // the live store, so unowned rows would never match a scoped read.
+  const owned = <T extends object>(rows: T[]): T[] =>
+    rows.map((r) => ({ accountId: DEFAULT_ACCOUNT, ...r }));
+
   return new TaskStoreProvider(
     new RecordedTaskStoreClient(
-      TASKS,
-      PRS,
-      COVERAGE,
+      owned(TASKS),
+      owned(PRS),
+      owned(COVERAGE),
       SYSTEM_CRONS,
-      CRON_TASKS,
+      owned(CRON_TASKS),
       READINESS,
     ),
     new RecordedAdminMetricsClient(CRON_STATS, CHAT_STATS),

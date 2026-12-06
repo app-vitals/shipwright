@@ -27,7 +27,16 @@ export const DASHBOARD_TZ = "America/Los_Angeles";
 export type MetricTable = HogQLResult;
 
 /** The typed read queries the dashboard issues. */
-export type MetricQuery =
+export type MetricQuery = MetricQueryKind & {
+  /**
+   * Account the read is scoped to: an id for one account (sent to the task
+   * store and platform as `accountId`), null for all accounts (nothing sent),
+   * omitted to keep the provider's own scope (public surface).
+   */
+  account?: string | null;
+};
+
+type MetricQueryKind =
   | { kind: "summary"; range: QueryDateRange }
   | { kind: "summaryCycleTime"; range: QueryDateRange }
   | { kind: "trends"; range: QueryDateRange; groupBy: TrendsGroupBy }
@@ -118,11 +127,14 @@ export interface MetricsProvider {
    * provider implements it; the /metrics/system-crons route answers 501
    * otherwise.
    */
-  systemCrons?(range: QueryDateRange): Promise<SystemCronMetrics>;
+  systemCrons?(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<SystemCronMetrics>;
   /**
    * Fleet agent-readiness roll-up (RDY-5.1), the task store's
    * GET /readiness/summary passed through. Optional: the
    * /metrics/readiness route answers 501 when a provider lacks it.
    */
-  readiness?(): Promise<ReadinessSummaryRecord>;
+  readiness?(account?: string | null): Promise<ReadinessSummaryRecord>;
 }

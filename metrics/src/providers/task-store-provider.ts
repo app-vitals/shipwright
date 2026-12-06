@@ -231,6 +231,51 @@ function addAggregates(a: TokenAggregate, b: TokenAggregate): TokenAggregate {
   };
 }
 
+// ─── Cross-account merge ──────────────────────────────────────────────────────
+
+/** Level at which a repo counts toward percentAtOrAboveFloor (task store rule). */
+const READINESS_FLOOR_LEVEL = 3;
+
+/**
+ * Collapses repos that appear in more than one account into one row (the
+ * newest score) and recomputes repoCount, staleCount, levelDistribution and
+ * the percentage from the merged rows — counts are summed, the ratio is
+ * recomputed from them, never averaged per account. A summary with no
+ * duplicate repo is returned untouched.
+ */
+function mergeReadinessRepos(
+  summary: ReadinessSummaryRecord,
+): ReadinessSummaryRecord {
+  const newest = new Map<string, ReadinessSummaryRecord["repos"][number]>();
+  for (const r of summary.repos) {
+    const cur = newest.get(r.repo);
+    if (!cur || r.scoredAt > cur.scoredAt) newest.set(r.repo, r);
+  }
+  if (newest.size === summary.repos.length) return summary;
+  const repos = [...newest.values()];
+  const fresh = repos.filter((r) => !r.stale);
+  const levelDistribution: Record<string, number> = {};
+  for (const l of Object.keys(summary.levelDistribution)) {
+    levelDistribution[l] = 0;
+  }
+  for (const r of fresh) {
+    levelDistribution[String(r.level)] =
+      (levelDistribution[String(r.level)] ?? 0) + 1;
+  }
+  const atFloor = fresh.filter((r) => r.level >= READINESS_FLOOR_LEVEL).length;
+  return {
+    ...summary,
+    repos,
+    repoCount: fresh.length,
+    staleCount: repos.length - fresh.length,
+    levelDistribution,
+    percentAtOrAboveFloor:
+      fresh.length === 0
+        ? null
+        : Math.round((atFloor / fresh.length) * 1000) / 10,
+  };
+}
+
 // ─── Provider ─────────────────────────────────────────────────────────────────
 
 export class TaskStoreProvider implements MetricsProvider {
@@ -248,21 +293,62 @@ export class TaskStoreProvider implements MetricsProvider {
    *   reads still share one in-flight fetch.
    * @param account - optional account id. Carried in every cache key so an
    *   all-accounts read is never served to a single-account request (or one
-   *   account's to another). Omitted = all accounts; keys are unchanged.
+   *   account's to another). Omitted = all accounts; keys are unchanged. A
+   *   query's own `account` overrides it (see forAccount()).
+   * @param sharedCache - internal: the cache an account-scoped view shares
+   *   with the provider that created it.
    */
   constructor(
     private readonly taskStore: TaskStoreClient,
     private readonly admin: AdminMetricsClient,
     private readonly clock: Clock = SystemClock(),
     private readonly repo?: string,
-    cacheTtlMs = 60_000,
+    private readonly cacheTtlMs = 60_000,
     private readonly account?: string,
+    sharedCache?: CoalescingCache,
   ) {
-    this.cache = new CoalescingCache(this.clock, cacheTtlMs);
+    this.cache =
+      sharedCache ?? new CoalescingCache(this.clock, this.cacheTtlMs);
     this.accountScope = accountScope(account);
   }
 
+  private readonly views = new Map<string, TaskStoreProvider>();
+
+  /**
+   * The provider answering for `account`: this one when it already serves it,
+   * otherwise a view over the same clients and cache. Cache keys carry the
+   * account, so views never share an entry across accounts. `undefined` keeps
+   * this provider's own scope; `null` means all accounts.
+   */
+  private forAccount(account: string | null | undefined): TaskStoreProvider {
+    if (account === undefined || (account ?? undefined) === this.account) {
+      return this;
+    }
+    const key = account ?? "";
+    let view = this.views.get(key);
+    if (!view) {
+      view = new TaskStoreProvider(
+        this.taskStore,
+        this.admin,
+        this.clock,
+        this.repo,
+        this.cacheTtlMs,
+        account ?? undefined,
+        this.cache,
+      );
+      this.views.set(key, view);
+    }
+    return view;
+  }
+
+  /** `{ accountId }` for a single-account read; undefined for all accounts. */
+  private scope(): { accountId: string } | undefined {
+    return this.account ? { accountId: this.account } : undefined;
+  }
+
   async query(q: MetricQuery): Promise<MetricTable> {
+    const view = this.forAccount(q.account);
+    if (view !== this) return view.query({ ...q, account: undefined });
     // Coverage: latest per repo is range-independent; the trend uses `range`.
     if (q.kind === "coverage") {
       return this.coverage(resolveQueryRange(q.range ?? "today", this.clock));
@@ -319,16 +405,28 @@ export class TaskStoreProvider implements MetricsProvider {
    * assignee=agent OR repo IN agent repos), never the repo-scoped public
    * provider — so `this.repo` is deliberately not applied.
    */
-  async readiness(): Promise<ReadinessSummaryRecord> {
+  async readiness(account?: string | null): Promise<ReadinessSummaryRecord> {
+    const view = this.forAccount(account);
+    if (view !== this) return view.readiness();
     // Fleet-wide, read with the service's own account-wide token — like
     // systemCrons(), the repo scope of a public provider is not applied.
-    return this.cache.get(
+    const summary = await this.cache.get(
       readKey({ kind: "readiness", scope: this.accountScope }),
-      () => this.taskStore.getReadinessSummary(),
+      () => this.taskStore.getReadinessSummary(this.scope()),
     );
+    // LIMITATION: `trend` is passed through unmerged. The store's trend points
+    // are per-week aggregates (percent + repoCount) with no per-repo detail,
+    // so with all accounts selected a repo present in two accounts is counted
+    // in each account's trend and cannot be de-duplicated here.
+    return this.account ? summary : mergeReadinessRepos(summary);
   }
 
-  async systemCrons(range: QueryDateRange): Promise<SystemCronMetrics> {
+  async systemCrons(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<SystemCronMetrics> {
+    const view = this.forAccount(account);
+    if (view !== this) return view.systemCrons(range);
     const win = resolveQueryRange(range, this.clock);
     const now = this.clock.now();
     const nowMs = now.getTime();
@@ -336,7 +434,7 @@ export class TaskStoreProvider implements MetricsProvider {
     const [defs, prs] = await Promise.all([
       this.cache.get(
         readKey({ kind: "systemCrons", scope: this.accountScope }),
-        () => this.taskStore.listSystemCrons(),
+        () => this.taskStore.listSystemCrons(this.scope()),
       ),
       this.prsUpdatedSince(win.from),
     ]);
@@ -364,6 +462,7 @@ export class TaskStoreProvider implements MetricsProvider {
               originRef,
               createdFrom: win.from,
               createdTo: win.to,
+              ...this.scope(),
             }),
           ),
         ),
@@ -478,6 +577,7 @@ export class TaskStoreProvider implements MetricsProvider {
       ...read.window,
       ...read.filter,
       repo: read.repo ?? undefined,
+      accountId: read.account ?? undefined,
     };
     return this.cache.get<TaskRecord[] | PrRecord[]>(
       windowedReadKey(read),
@@ -523,7 +623,7 @@ export class TaskStoreProvider implements MetricsProvider {
   private prsUpdatedSince(since: string): Promise<PrRecord[]> {
     return this.cache.get(
       readKey({ kind: "prsUpdatedSince", since, scope: this.accountScope }),
-      () => this.taskStore.listPrsUpdatedSince(since),
+      () => this.taskStore.listPrsUpdatedSince(since, this.scope()),
     );
   }
 
@@ -961,8 +1061,13 @@ export class TaskStoreProvider implements MetricsProvider {
     const toMs = new Date(win.to).getTime();
     const scope = this.repo ?? null;
     const [latest, rawHistory] = await Promise.all([
-      this.cache.get(readKey({ kind: "coverageLatest", scope, account: this.account }), () =>
-        this.taskStore.listLatestCoverage({ repo: this.repo }),
+      this.cache.get(
+        readKey({ kind: "coverageLatest", scope, account: this.account }),
+        () =>
+          this.taskStore.listLatestCoverage({
+            repo: this.repo,
+            ...this.scope(),
+          }),
       ),
       this.cache.get(
         readKey({
@@ -975,6 +1080,7 @@ export class TaskStoreProvider implements MetricsProvider {
           this.taskStore.listCoverageHistory({
             repo: this.repo,
             since: win.from,
+            ...this.scope(),
           }),
       ),
     ]);
@@ -983,7 +1089,16 @@ export class TaskStoreProvider implements MetricsProvider {
       (h) => new Date(h.measuredAt).getTime() <= toMs,
     );
 
-    const snaps = [...latest].sort((a, b) => a.repo.localeCompare(b.repo));
+    // A repo can have a snapshot in more than one account; with all accounts
+    // selected it is one row, the newest snapshot.
+    const newestByRepo = new Map<string, (typeof latest)[number]>();
+    for (const l of latest) {
+      const cur = newestByRepo.get(l.repo);
+      if (!cur || l.measuredAt > cur.measuredAt) newestByRepo.set(l.repo, l);
+    }
+    const snaps = [...newestByRepo.values()].sort((a, b) =>
+      a.repo.localeCompare(b.repo),
+    );
     // Two newest are enough to find the snapshot before `snap` (history is
     // newest first and may include `snap` itself). One cache entry covers the
     // per-repo fan-out so it can't crowd the window reads out of the cache.
@@ -999,15 +1114,34 @@ export class TaskStoreProvider implements MetricsProvider {
       () =>
         Promise.all(
           repos.map((repo) =>
-            this.taskStore.listCoverageHistory({ repo, limit: 2 }),
+            this.taskStore.listCoverageHistory({
+              repo,
+              // Unfiltered, so a fan-out of 2 may hold only foreign rows;
+              // widen to 20 so a same-account baseline is still found.
+              limit: this.account ? 2 : 20,
+              ...this.scope(),
+            }),
           ),
         ),
     );
 
+    // Per-repo baselines are fetched without an account filter. When the rows
+    // carry `accountId` (the live store may omit it), compare only against
+    // snapshots from the latest row's account so the delta never spans
+    // accounts; without it the baseline can be another account's snapshot
+    // (known limitation of the store's coverage record shape).
+    const accountOf = (r: object) => (r as { accountId?: string }).accountId;
     const rows: unknown[][] = [];
     for (const [i, snap] of snaps.entries()) {
+      const snapAccount = accountOf(snap);
       const recent = recentByRepo[i];
-      const previous = recent.find((s) => s.commitSha !== snap.commitSha);
+      const previous = recent.find(
+        (s) =>
+          s.commitSha !== snap.commitSha &&
+          (snapAccount === undefined ||
+            accountOf(s) === undefined ||
+            accountOf(s) === snapAccount),
+      );
       const delta = previous
         ? Math.round((snap.linesPct - previous.linesPct) * 100) / 100
         : null;
@@ -1497,7 +1631,7 @@ export class TaskStoreProvider implements MetricsProvider {
           to: win.to,
           scope: this.accountScope,
         }),
-        () => this.admin.cronRunTokenStats(win),
+        () => this.admin.cronRunTokenStats({ ...win, ...this.scope() }),
       )
       .catch((e) => {
         if (e instanceof AdminMetricsClientError) {
@@ -1522,7 +1656,7 @@ export class TaskStoreProvider implements MetricsProvider {
           to: win.to,
           scope: this.accountScope,
         }),
-        () => this.admin.chatTokenStats(win),
+        () => this.admin.chatTokenStats({ ...win, ...this.scope() }),
       )
       .catch((e) => {
         if (e instanceof AdminMetricsClientError) {
