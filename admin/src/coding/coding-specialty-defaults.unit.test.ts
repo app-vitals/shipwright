@@ -23,7 +23,7 @@ describe("coding specialtyDefaults hook", () => {
     expect(defaults).toBe(CODING_SPECIALTY_DEFAULTS);
   });
 
-  it("returns exactly the 7 system crons, by name and in order", () => {
+  it("returns exactly the 8 system crons, by name and in order", () => {
     expect(crons.map((c) => c.name)).toEqual([
       "shipwright-plan",
       "shipwright-dev-task",
@@ -32,6 +32,7 @@ describe("coding specialtyDefaults hook", () => {
       "shipwright-merge",
       "shipwright-loop",
       "learn-dream",
+      "leak-patrol",
     ]);
   });
 
@@ -78,6 +79,15 @@ describe("coding specialtyDefaults hook", () => {
       expect(names).not.toContain(`${n}-patrol-maintenance`);
     }
     expect(names).toContain("learn-dream");
+  });
+
+  it("seeds leak-patrol after learn-dream, daily, disabled, silent", () => {
+    const leak = byName("leak-patrol");
+    expect(leak?.schedule).toBe("0 2 * * *");
+    expect(leak?.prompt).toBe("/shipwright:leak-scan --cron leak-patrol");
+    expect(leak?.silent).toBe(true);
+    expect(leak?.enabled).toBe(false);
+    expect(leak?.help?.docsHref).toContain("#leak-patrol");
   });
 
   it("no cron references the removed prompt-audit system", () => {

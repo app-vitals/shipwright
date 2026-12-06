@@ -146,15 +146,6 @@ export const DEFAULT_SYSTEM_CRONS: readonly CreateSystemCronInput[] = [
     descriptionTemplate:
       "/shipwright:error-scan --repo {repo}\n/shipwright:error-fix --repo {repo}\n/shipwright:error-resolve --repo {repo}\nThese three commands are not independent suggestions -- invoke each one immediately after the previous one finishes, in this same session, using the Skill tool. Do not stop after a command's own output tells you to 'run /X next' (e.g. error-scan's summary) -- that phrasing is written for a standalone manual invocation, not this chained session. Continue automatically through all three commands before doing anything else.",
   },
-  {
-    id: "leak-patrol",
-    name: "Leak patrol",
-    schedule: "0 2 * * *",
-    timezone: "UTC",
-    enabled: false,
-    titleTemplate: "Leak patrol: {repo}",
-    descriptionTemplate: "/shipwright:leak-scan --cron leak-patrol",
-  },
 ];
 
 export interface CreateSystemCronInput {

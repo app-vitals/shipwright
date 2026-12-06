@@ -8,7 +8,7 @@ Agents run Claude Code with every configured env var in scope. If the model read
 
 ## What the patrol detects
 
-The `leak-patrol` system cron (`0 2 * * *`, seeded disabled; see [Task store](./task-store.md)) runs `/shipwright:leak-scan --cron leak-patrol` **on the agent itself**, because the real env values and the transcripts live there. It is per-agent, not per-repo; scope the cron to one repo so each agent scans once.
+The `leak-patrol` agent cron (`0 2 * * *`, seeded disabled by the coding specialty defaults) runs `/shipwright:leak-scan --cron leak-patrol` **on the agent itself**, because the real env values and the transcripts live there. It is an agent-level cron on each coding agent's Cron Jobs card, not a per-repo system cron, so enabling it scans that agent once.
 
 - **Secret set:** the agent's env vars that `GET /agents/{id}/envs` flags in `secretKeys`, with values read from `process.env`. Short or low-entropy values are skipped.
 - **Match:** exact value, in raw, base64 and URL-encoded forms. v1 is exact-match only; there is no pattern or gitleaks sweep.

@@ -105,7 +105,7 @@ child row's `enabled` toggle (via `resolveLoopPhaseToggles`), and if true, dispa
 directly as part of the loop's own run. Re-enabling `shipwright-loop` is what restores real
 dispatch — not the phase cron's own schedule kicking back in.
 
-By contrast, the maintenance crons — `learn-dream`, and the entropy/error/security/duplication patrol crons —
+By contrast, the maintenance crons — `learn-dream`, `leak-patrol`, and the entropy/error/security/duplication patrol crons —
 are **standalone**. Each is fully self-contained: its own `preCheck` does its own discovery (e.g.
 querying Sentry for unresolved errors), with no dependency on
 `shipwright-loop` at all.
@@ -123,6 +123,7 @@ These are the crons each agent runs for the pipeline and its own maintenance. Th
 | `shipwright-merge` | every minute | `/shipwright:merge` | — | off | Merges the approved, CI-green PR `shipwright-loop` selects. Inert if `shipwright-loop` is disabled. |
 | `shipwright-loop` | every minute | internal | — | off | Drives the five phases above — merges their candidates and dispatches exactly one winning item per phase, per tick, until the queue is dry. |
 | `learn-dream` | weekly, Sunday 03:00 | `/shipwright:learn-dream --since 14d` | — | off | Mines the last 14 days of session transcripts for durable learnings and queues each as a task-store task, not a review file. |
+| `leak-patrol` | daily, 02:00 | `/shipwright:leak-scan --cron leak-patrol` | — | off | Scans the agent's own session transcripts for the values of its secret environment variables and files a task to rotate each leaked key. |
 
 `shipwright-site-docs-freshness` isn't in the table above — its precheck and command are scoped to this repo's own marketing site rather than being useful for every agent's repo, so it's available to wire in per-agent as a custom, non-system cron rather than being seeded by default.
 
@@ -217,6 +218,18 @@ Reviews the open pull request the loop selects: reads the change in context, kee
 | A different reviewer, or several | The agent's **Phase Methodology** card, phase `review`. It accepts up to five subagent types; their findings are merged, then checked by a built-in verifier before the thresholds apply. |
 
 **Learn more:** [Configuring Autonomy](/docs/configuring-autonomy) for staged reviews and the policy settings, and the [review methodology contract](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/methodology-contracts/review.md) for writing a replacement reviewer.
+
+<h3 id="leak-patrol">Leak patrol (leak-patrol)</h3>
+
+Scans the agent's own session transcripts for the values of its secret environment variables and files a task to rotate each leaked key.
+
+**Schedule:** Daily at 02:00 UTC. It is off by default.
+
+**Produces:** One human task per leaked environment variable, deduplicated against tasks still open for that variable. Findings never contain the secret value. It runs on the agent itself, so each agent that enables it scans its own transcripts once.
+
+**Outcomes:** Ran: a leak was found and a rotation task filed. No-op: no secret value appears in a transcript. Failed: the scan or task filing errored.
+
+**Learn more:** [Leak patrol](https://github.com/app-vitals/shipwright/blob/main/docs/leak-patrol.md).
 
 ## Investigating a cron
 

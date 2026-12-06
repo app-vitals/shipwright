@@ -522,7 +522,7 @@ describeOrSkip("SystemCronService.seedDefaults (integration)", () => {
     await prisma.$disconnect();
   });
 
-  it("seeds all nine definitions disabled in the default account", async () => {
+  it("seeds all eight definitions disabled in the default account", async () => {
     await service.seedDefaults();
     const defs = await service.list({ accountId: null });
     expect(defs.map((d) => d.id).sort()).toEqual([
@@ -532,7 +532,6 @@ describeOrSkip("SystemCronService.seedDefaults (integration)", () => {
       "entropy-patrol",
       "environments",
       "error-patrol",
-      "leak-patrol",
       "security-patrol",
       "test-readiness",
     ]);
@@ -554,10 +553,6 @@ describeOrSkip("SystemCronService.seedDefaults (integration)", () => {
     expect(schedules["error-patrol"]).toBe("0 4 * * *");
     expect(schedules["security-patrol"]).toBe("0 6 * * 1");
     expect(schedules["duplication-patrol"]).toBe("0 5 * * 1");
-    expect(schedules["leak-patrol"]).toBe("0 2 * * *");
-    expect(byId["leak-patrol"].descriptionTemplate).toBe(
-      "/shipwright:leak-scan --cron leak-patrol",
-    );
     for (const d of defs) expect(d.repoScope).toBe("all");
     expect(schedules.environments).toBe("0 3 * * 1");
     expect(schedules["agent-readiness"]).toBe("0 8 * * *");
