@@ -150,7 +150,7 @@
         "  <tbody>",
         "    <tr><td><span class=\"badge done\">Ran</span></td><td>The last step to record a run recorded findings, queued tasks or resolved issues. Its counts are the ones shown.</td></tr>",
         "    <tr><td><span class=\"badge skip\">No-op</span></td><td>The last step to record a run changed nothing: scan recorded nothing new, regressed or resolved, or fix routed none of the findings it loaded.</td></tr>",
-        "    <tr><td><span class=\"badge fix\">Failed</span></td><td>Posting a step's findings to the task store errored, and the run is recorded as failed.</td></tr>",
+        "    <tr><td><span class=\"badge fix\">Failed</span></td><td>The scan's findings could not be posted to the task store, and the run is recorded as failed.</td></tr>",
         "    <tr><td><span class=\"badge skip\">No new run</span></td><td>A step that stops early records no run: scan without Sentry credentials, fix when no open finding lacks a task, resolve when no open finding has a linked task. The card keeps the newest run recorded.</td></tr>",
         "  </tbody>",
         "</table>",
