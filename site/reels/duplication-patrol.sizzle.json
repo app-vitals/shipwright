@@ -114,7 +114,7 @@
           "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>No task already active</h4><p>A pattern with a pending or in-progress task is skipped.</p></div></div>",
           "</div>"
         ],
-        "narration": "Here is what happens between a ready finding and a queued task. First the decisions file is read again, in case someone accepted the pattern since the scan. Next each recorded occurrence is checked against the current code. Any that have gone are dropped, and if none remain the pattern is skipped. Last, the queue is searched for a pending or in progress task for the same pattern, so a proposal is never filed twice."
+        "narration": "Here is what happens between a ready finding and a queued task. First the decisions file is read again, in case someone accepted the pattern since the scan. Next each recorded occurrence is checked against the current code. Any that have gone are dropped, and if none remain the pattern is skipped. Last, the queue is searched for a pending or in progress task for the same pattern, and a pattern that has one is skipped."
       }
     },
     {
@@ -126,12 +126,12 @@
         "  <tbody>",
         "    <tr><td><span class=\"badge done\">Ran</span></td><td>Candidates recorded, a task for each ready pattern, and a docs pull request if the report changed.</td></tr>",
         "    <tr><td><span class=\"badge skip\">No-op</span></td><td>Nothing was observed, or no pattern is ready yet. Normal in the first two weeks.</td></tr>",
-        "    <tr><td><span class=\"badge fix\">Failed</span></td><td>The run is recorded as failed. Tracked patterns stay as they were.</td></tr>",
+        "    <tr><td><span class=\"badge fix\">Failed</span></td><td>A scan that fails is recorded as failed. A fix step that stops on an error logs it and may record no run. Tracked patterns stay as they were.</td></tr>",
         "  </tbody>",
         "</table>",
         "<div class=\"callout green\"><div class=\"callout-title\">The safety rule</div>The patrol edits no code. It writes findings, one report and tasks.</div>"
       ],
-      "narration": "The scan and the fix step each record a run with its outcome and counts. Early on, expect the scan to run and the fix step to report nothing to do, because patterns are still being watched. The report in the repository lists only the ready patterns, and a pull request for it opens only when its content really changed."
+      "narration": "A scan and a fix step that finish each record a run with its outcome and counts. Early on, expect the scan to run and the fix step to report nothing to do, because patterns are still being watched. The report in the repository lists only the ready patterns, and a pull request for it opens only when its content really changed."
     },
     {
       "id": "extend",
@@ -176,7 +176,7 @@
         "</div>",
         "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Duplication patrol waits for a pattern to settle, proposes one staged migration per pattern, and leaves the call to you.</div>"
       ],
-      "narration": "Expect a quiet start. The first two runs only gather evidence. From the third run, proposals can begin to arrive as tasks. For each one you have two good answers. Let the migration go ahead, or write down why the copies should stay. Either way, the same question does not come back every week."
+      "narration": "Expect a quiet start. The first two runs only gather evidence. From the third run, proposals can begin to arrive as tasks. For each one you have two good answers. Let the migration go ahead, or write down why the copies should stay. A recorded decision keeps the patrol from raising that pattern again until its revisit condition is met."
     }
   ]
 }
