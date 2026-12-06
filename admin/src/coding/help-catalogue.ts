@@ -514,6 +514,11 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
       "The list of email addresses allowed to sign in as full admins of the console.",
     anchor: "admin-allowlist",
   },
+  "settings-overview": {
+    summary:
+      "Settings groups your own preferences, your account's members and invites, and platform-wide configuration in a sidebar of three sections: Personal, Account and Platform. It lists only the pages your role may open, so a member sees fewer than an owner or a platform admin.",
+    anchor: "settings-overview",
+  },
   "cron-schedule": {
     summary:
       "When the job fires: a cron expression (minute, hour, day, month, weekday) read in the timezone shown next to it, so the same expression fires at different absolute times in different zones.",
