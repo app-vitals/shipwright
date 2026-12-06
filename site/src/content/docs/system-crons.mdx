@@ -33,15 +33,39 @@ Checks that a repo's docs still match its code and opens a PR refreshing any sta
 
 <h2 id="test-readiness">Test readiness</h2>
 
-Inventories a repo's tests, designs the ideal test system, and queues tasks to close the gaps.
+Works out what a repo should test, designs the target test system, and queues tasks to close the gaps. Turn it off to stop the daily runs; tasks already queued stay in the queue.
 
-**Schedule:** Daily at 06:00 UTC.
+<Reel name="test-readiness" title="Test readiness" length="3 to 4 min" />
 
-**Produces:** Four phase artifacts under `docs/test-readiness/` (inventory, system design, migration, roadmap) plus a task per roadmap row.
+**Schedule:** Daily at 06:00 UTC, once you enable it; it ships disabled. The admin's scheduler checks once a minute and, when a slot is due, queues one task per repo in the cron's scope with the prompt `/shipwright:test-readiness --repo {repo} --full --publish`. The task is an ordinary `dev` task, so an agent that covers the repo runs it through its normal loop. Enabling never queues a backlog: the first run is the first slot after you enable it.
 
-**Outcomes:** Ran: stale phases were regenerated and tasks queued. No-op: every artifact is fresh, so only rows waiting on approval are filed. Failed: the failing phase is recorded and the run stops there.
+**Produces:** Each run works in its own worktree of the repo and does four things.
 
-**Learn more:** [Test readiness docs](https://github.com/app-vitals/shipwright/blob/main/docs/test-readiness/).
+- **Measures.** Records the repo's coverage, then times the install and test command on a fresh checkout against a 15 minute budget and checks coverage against the floor (90% line, 80% branch). A measurement that cannot be taken is left out; it never blocks the phases.
+- **Refreshes four documents** under `docs/test-readiness/`: `test-inventory.md` (what should be tested, at which layer, how critical), `test-system.md` (the target test system), `test-migration.md` (every existing test sorted into reuse, promote, rebuild or trim, plus the net-new gaps) and `test-readiness-plan.md` (five milestones and a flat list of `T-NNN` task rows).
+- **Opens or updates one pull request** on a `docs/test-readiness-refresh-<YYYYMMDD>` branch, labelled `shipwright` and `cron:test-readiness`, only when a document changed materially. A timestamp-only change or a reorder opens nothing. If an earlier refresh pull request is still open, the run merges `main` into that branch and updates it instead of opening a second one.
+- **Queues tasks** from the roadmap rows. Each row is routed **auto** (an agent builds it), **review** (created `blocked` with a `needs-review:` question for a person, then built by an agent once unblocked) or **plan** (a `prd` task a person plans first). Rows whose task is already pending or in progress are skipped, and rows matched by the repo's decisions file are left out. Rows that need a test layer or approach the default branch does not have yet are held, listed in the pull request under "Waiting on approval", and filed on a later run once that pull request is merged.
+
+Every run appends one run record with its outcome, commit and metrics, shown on the cron's card.
+
+**Outcomes:** Ran (`ok`): the phases ran, and documents were refreshed in a pull request, tasks were queued, or both. No-op (`no_op`): nothing changed materially and nothing was queued, so no pull request is opened. Failed (`failed`): a phase failed, so the later phases were skipped; the documents from the phases that finished are still published, and the pull request title names the failed phase. A run is also recorded as failed when `main` cannot be merged cleanly into an earlier open refresh pull request; that conflict is left for a person to resolve.
+
+**Turning it off:** the scheduler stops queueing the daily task, so nothing is measured, refreshed or queued. Tasks already in the queue, the documents in the repo and any open refresh pull request stay as they are, and held rows stay unfiled until the cron runs again. Slots that pass while it is off are not replayed when you turn it back on.
+
+**Extending it:** six places, none of which needs a fork.
+
+| You change | Where | It affects |
+|---|---|---|
+| Scope | The cron's card on the system crons page: **All repositories** or **Only select repositories** | Which repos get a task each day. |
+| `--publish` | The cron's **Description template** | Remove it and the last phase becomes a preview that writes no tasks. |
+| `--full` | The cron's **Description template** | Remove it and a run starts at the first document that is missing or older than 24 hours; when all four are fresh only the queueing phase runs. |
+| Schedule and timezone | `PATCH /system-crons/:id` on the task store (admin token) with `schedule` and `timezone` | When the daily task is queued. The card shows the schedule but does not edit it. |
+| Decisions file | `.claude/shipwright/test-readiness-decisions.md` in the target repo, written by people only | A row that matches an entry is not filed until the entry's **Revisit** condition is met. |
+| Repo instructions | `CLAUDE.md` in the target repo: a `## Deploy model` section (`staged`, `direct` or `none`) and the repo's layer names | Whether canary tests are planned (only for `staged`), and the layer names the inventory uses. |
+
+To run it by hand, ask an agent to run `/shipwright:test-readiness --repo org/repo`. With no other flag the run is gated on document age and the queueing phase is a preview.
+
+**Learn more:** the [test-readiness skill](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/test-readiness/SKILL.md) the task runs, the [test-fix skill](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/test-fix/SKILL.md) for how rows are routed and held, and [Shipwright's own test-readiness documents](https://github.com/app-vitals/shipwright/blob/main/docs/test-readiness/) as an example of the output.
 
 <h2 id="entropy-patrol">Entropy patrol</h2>
 

@@ -24,7 +24,7 @@ export const SYSTEM_CRON_DOCS: Readonly<Record<string, SystemCronDoc>> = {
   },
   "test-readiness": {
     summary:
-      "Inventories a repo's tests, designs the ideal test system, and queues tasks to close the gaps.",
+      "Works out what a repo should test, designs the target test system, and queues tasks to close the gaps. Turn it off to stop the daily runs; tasks already queued stay in the queue.",
     docsAnchor: "test-readiness",
   },
   "entropy-patrol": {
