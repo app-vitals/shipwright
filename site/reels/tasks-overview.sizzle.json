@@ -46,7 +46,7 @@
         "  </tbody>",
         "</table>"
       ],
-      "narration": "Each column is one stage of the work, moving left to right from planning to waiting on a person. A task is only ever in one of them. The number beside a column name is the full size of that column, even when only the first cards are loaded. When a task closes, it leaves the board.",
+      "narration": "Each column is one stage of the work, moving left to right from planning to blocked. A task is only ever in one of them. The number beside a column name is the full size of that column, even when only the first cards are loaded. When a task closes, it leaves the board.",
       "detail": {
         "title": "How a task picks its column",
         "html": [
@@ -89,7 +89,7 @@
         "  </div>",
         "  <div class=\"ba-card after\">",
         "    <div class=\"ba-title\">Table view</div>",
-        "    <ul><li><span class=\"icon\">&#10003;</span><span>Every task, closed ones included</span></li><li><span class=\"icon\">&#10003;</span><span>Tabs: Ready, In Progress, Blocked, Closed</span></li><li><span class=\"icon\">&#10003;</span><span>50 rows a page, with a pager</span></li></ul>",
+        "    <ul><li><span class=\"icon\">&#10003;</span><span>Every task, closed ones included</span></li><li><span class=\"icon\">&#10003;</span><span>Tabs: Ready, In Progress, Blocked, Closed</span></li><li><span class=\"icon\">&#10003;</span><span>50 rows a page. Ready and Blocked list every match</span></li></ul>",
         "  </div>",
         "</div>"
       ],
@@ -117,7 +117,7 @@
         "  <thead><tr><th>Action</th><th>What it changes</th></tr></thead>",
         "  <tbody>",
         "    <tr><td><strong>Open a card</strong></td><td>A side panel with the description and pull request. The title links to the full page</td></tr>",
-        "    <tr><td><strong>Release</strong></td><td>Clears the agent&#39;s claim. An in-progress task goes back to pending</td></tr>",
+        "    <tr><td><strong>Release</strong></td><td>Offered while the status is <code>in_progress</code>. Clears the agent&#39;s claim and sets the task back to pending</td></tr>",
         "    <tr><td><strong>Quick add</strong></td><td>Creates a pending initiative or idea</td></tr>",
         "    <tr><td><strong>Promote to initiative</strong></td><td>Turns an idea into an initiative, ready to plan</td></tr>",
         "  </tbody>",
@@ -134,7 +134,7 @@
         "  <thead><tr><th>What you see</th><th>What it means</th><th>What to do</th></tr></thead>",
         "  <tbody>",
         "    <tr><td>A task you expected is missing from the board</td><td>It has closed, or a filter or Mine is hiding it</td><td>Switch to All, or open Table view and the Closed tab</td></tr>",
-        "    <tr><td>A card sits In Progress and nothing changes</td><td>The agent holding it may have stopped</td><td>Open it, check Last Heartbeat, then Release</td></tr>",
+        "    <tr><td>A card sits In Progress and nothing changes</td><td>The agent holding it may have stopped</td><td>Open it and check Last Heartbeat. If its status is <code>in_progress</code>, Release it</td></tr>",
         "    <tr><td>&ldquo;Showing up to 500 results&rdquo;</td><td>The Agent filter is applied after the tasks are fetched</td><td>Narrow by repo or session as well</td></tr>",
         "    <tr><td>&ldquo;Task store unavailable&rdquo;</td><td>The console could not reach the task store</td><td>Check the task store, then reload</td></tr>",
         "  </tbody>",
@@ -180,13 +180,13 @@
       "title": "Where to look first",
       "html": [
         "<div class=\"timeline\">",
-        "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Blocked-HITL</h4><p>The work that waits on a person, often you.</p></div>",
-        "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>In Progress</h4><p>Check the age on each card for anything that has sat too long.</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Blocked-HITL</h4><p>Work that is held: by a person, often you, by another task, or by a blocked pull request.</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>In Progress</h4><p>Open any card that has stopped changing. The age on a card counts from when the task was created.</p></div>",
         "  <div class=\"tl-item success\"><div class=\"tl-label\">Last</div><h4>Queued and Planning</h4><p>What the agents will reach next.</p></div>",
         "</div>",
-        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Read the board from the right: clear what waits on a person, and the agents keep the other columns moving.</div>"
+        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Read the board from the right: clear what waits on you, and the agents keep the other columns moving.</div>"
       ],
-      "narration": "If you only have a minute, read the board from the right. The blocked column is where work waits on a person, so start there. Then glance at what is in progress, and at what is queued behind it. Clear what waits on you, and the agents take care of the other columns."
+      "narration": "If you only have a minute, read the board from the right. The blocked column is where work is held, by a person, by another task, or by a blocked pull request, so start there. Some of those cards clear on their own when the other task finishes. Then glance at what is in progress, and at what is queued behind it. Clear what waits on you, and the agents take care of the other columns."
     }
   ]
 }

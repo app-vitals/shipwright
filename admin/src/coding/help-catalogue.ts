@@ -27,7 +27,7 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
   },
   "tasks-overview": {
     summary:
-      "The work your agents draw from, shown as a board of what is being planned, queued, in progress and waiting on a person. The board holds open tasks only; switch to Table view to filter by state or status and to find closed ones.",
+      "The work your agents draw from, shown as a board of what is being planned, queued, in progress and blocked. The board holds open tasks only; switch to Table view to filter by state or status and to find closed ones.",
     anchor: "tasks-overview",
   },
   "tasks-state-ready": {

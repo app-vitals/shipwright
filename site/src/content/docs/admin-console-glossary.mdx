@@ -91,8 +91,8 @@ Limits the run history to the selected outcomes; hold Ctrl or Cmd to pick severa
 <h3 id="tasks-overview">Tasks</h3>
 
 The work your agents draw from, shown as a board of what is being planned, queued, in progress and
-waiting on a person. The board holds open tasks only; switch to Table view to filter by state or
-status and to find closed ones.
+blocked. The board holds open tasks only; switch to Table view to filter by state or status and to
+find closed ones.
 
 <Reel name="tasks-overview" title="Reading the Tasks page: the board, the table and a task's detail" length="3 to 4 min" />
 
@@ -154,6 +154,8 @@ agents and those agents' repositories, and nothing more; the public board offers
   claimed but not yet started is in no column until it starts.
 - The number on a column header is the column's full size, not the number of cards loaded. A
   column loads 50 cards at a time; **Load more** adds the next 50, up to 500 cards in a column.
+- The age on a card is the time since the task was created, not the time it has spent in its
+  column.
 - The status badge is blue for `in_progress`, `pr_open` and `approved`, green for `merged`,
   `done`, `deployed` and `released`, red for `blocked` and `cancelled`, and grey for `pending`.
   [Status](#tasks-filter-status) explains the stages.
@@ -168,7 +170,9 @@ agents and those agents' repositories, and nothing more; the public board offers
 
 **Where the data comes from:** the task store. Every page load asks it for the tasks, one query
 per board column or one page of 50 for the table, and joins each task's pull request record for
-the PR Blocked badge. Nothing is cached and the page does not refresh itself: reload to see
+the PR Blocked badge. The [Ready](#tasks-state-ready) and [Blocked](#tasks-state-blocked) tabs are
+the exception: the task store works those two out across every task, so they list every match on
+one page with no pager, unless the Agent filter is set. Nothing is cached and the page does not refresh itself: reload to see
 changes. Agent names come from the console's own agent records. If the task store cannot be
 reached, the page shows "Task store unavailable" above an empty board or table.
 
@@ -179,7 +183,7 @@ reached, the page shows "Task store unavailable" above an empty board or table.
 | The dense table instead of the board | **Table view**, or `?view=table` |
 | One state, including closed work | A table tab, or `?state=ready`, `in_progress`, `blocked` or `closed` |
 | One exact status | The Status filter, or `?status=`. The board's list leaves out the closed statuses |
-| Only tasks that wait on a person, or none of them | The HITL filter, or `?hitl=true` or `?hitl=false` |
+| Only tasks marked as waiting on a person, or only tasks marked as not | The HITL filter, or `?hitl=true` or `?hitl=false`. No matches the mark exactly, so it also leaves out tasks where it was never set, such as quick-added ones |
 | One kind of task, or ideas shown | The Kind filter and **Show ideas**, or `?kind=` and `?ideas=1` |
 | One organisation, repository, session or source | Those filters, or `?org=`, `?repo=`, `?session=` and `?source=`. Org and Repo can repeat |
 | One agent's tasks | The Agent filter, by name. It filters at most 500 fetched tasks, and the page says so |

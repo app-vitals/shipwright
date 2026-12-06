@@ -348,7 +348,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <p class="narration" data-part="detail" data-seconds="24.34">Here is the order the board uses to place a task. The first rule that matches wins. Closed work is removed. Initiatives and ideas go to their own columns. After that, anything holding the task back sends it to the blocked column, even if an agent is working on it. Only then does the board ask whether the task is under way, or pending with no claim. A pending task that an agent has claimed but not started sits in none of the columns until it starts.</p>
 <audio data-part="detail" preload="none" src="tasks-overview/03.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="14.85">Each column is one stage of the work, moving left to right from planning to waiting on a person. A task is only ever in one of them. The number beside a column name is the full size of that column, even when only the first cards are loaded. When a task closes, it leaves the board.</p>
+<p class="narration" data-part="main" data-seconds="14.44">Each column is one stage of the work, moving left to right from planning to blocked. A task is only ever in one of them. The number beside a column name is the full size of that column, even when only the first cards are loaded. When a task closes, it leaves the board.</p>
 <audio data-part="main" preload="none" src="tasks-overview/04.m4a"></audio>
 </section>
 <section class="slide" id="a-card" data-number="4" aria-label="What a card tells you">
@@ -378,7 +378,7 @@ tr:last-child td { border-bottom: none; }
   </div>
   <div class="ba-card after">
     <div class="ba-title">Table view</div>
-    <ul><li><span class="icon">&#10003;</span><span>Every task, closed ones included</span></li><li><span class="icon">&#10003;</span><span>Tabs: Ready, In Progress, Blocked, Closed</span></li><li><span class="icon">&#10003;</span><span>50 rows a page, with a pager</span></li></ul>
+    <ul><li><span class="icon">&#10003;</span><span>Every task, closed ones included</span></li><li><span class="icon">&#10003;</span><span>Tabs: Ready, In Progress, Blocked, Closed</span></li><li><span class="icon">&#10003;</span><span>50 rows a page. Ready and Blocked list every match</span></li></ul>
   </div>
 </div>
 </div>
@@ -405,7 +405,7 @@ tr:last-child td { border-bottom: none; }
   <thead><tr><th>Action</th><th>What it changes</th></tr></thead>
   <tbody>
     <tr><td><strong>Open a card</strong></td><td>A side panel with the description and pull request. The title links to the full page</td></tr>
-    <tr><td><strong>Release</strong></td><td>Clears the agent&#39;s claim. An in-progress task goes back to pending</td></tr>
+    <tr><td><strong>Release</strong></td><td>Offered while the status is <code>in_progress</code>. Clears the agent&#39;s claim and sets the task back to pending</td></tr>
     <tr><td><strong>Quick add</strong></td><td>Creates a pending initiative or idea</td></tr>
     <tr><td><strong>Promote to initiative</strong></td><td>Turns an idea into an initiative, ready to plan</td></tr>
   </tbody>
@@ -422,7 +422,7 @@ tr:last-child td { border-bottom: none; }
   <thead><tr><th>What you see</th><th>What it means</th><th>What to do</th></tr></thead>
   <tbody>
     <tr><td>A task you expected is missing from the board</td><td>It has closed, or a filter or Mine is hiding it</td><td>Switch to All, or open Table view and the Closed tab</td></tr>
-    <tr><td>A card sits In Progress and nothing changes</td><td>The agent holding it may have stopped</td><td>Open it, check Last Heartbeat, then Release</td></tr>
+    <tr><td>A card sits In Progress and nothing changes</td><td>The agent holding it may have stopped</td><td>Open it and check Last Heartbeat. If its status is <code>in_progress</code>, Release it</td></tr>
     <tr><td>&ldquo;Showing up to 500 results&rdquo;</td><td>The Agent filter is applied after the tasks are fetched</td><td>Narrow by repo or session as well</td></tr>
     <tr><td>&ldquo;Task store unavailable&rdquo;</td><td>The console could not reach the task store</td><td>Check the task store, then reload</td></tr>
   </tbody>
@@ -458,7 +458,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="19.52">Here is why a view is easy to share. Every filter is written into the page address, so the address is the view. Set the filters you want, then bookmark the page or send the link to a colleague. They will see the same slice of work, limited to what their own role lets them read. The page does not refresh itself, so reload it to see the latest state.</p>
+<p class="narration" data-part="detail" data-seconds="19.51">Here is why a view is easy to share. Every filter is written into the page address, so the address is the view. Set the filters you want, then bookmark the page or send the link to a colleague. They will see the same slice of work, limited to what their own role lets them read. The page does not refresh itself, so reload it to see the latest state.</p>
 <audio data-part="detail" preload="none" src="tasks-overview/10.m4a"></audio>
 <p class="narration" data-part="main" data-seconds="17.22">The page is shaped by its filters, and each one narrows the same list. Start with the owner switch and the repository filters, because they cut the most. The last row is different. One setting names a single repository, and the console then serves a read-only table of its tasks to anyone, with no sign-in.</p>
 <audio data-part="main" preload="none" src="tasks-overview/11.m4a"></audio>
@@ -467,13 +467,13 @@ tr:last-child td { border-bottom: none; }
 <div class="slide-main">
 <h2>Where to look first</h2>
 <div class="timeline">
-  <div class="tl-item"><div class="tl-label">First</div><h4>Blocked-HITL</h4><p>The work that waits on a person, often you.</p></div>
-  <div class="tl-item"><div class="tl-label">Then</div><h4>In Progress</h4><p>Check the age on each card for anything that has sat too long.</p></div>
+  <div class="tl-item"><div class="tl-label">First</div><h4>Blocked-HITL</h4><p>Work that is held: by a person, often you, by another task, or by a blocked pull request.</p></div>
+  <div class="tl-item"><div class="tl-label">Then</div><h4>In Progress</h4><p>Open any card that has stopped changing. The age on a card counts from when the task was created.</p></div>
   <div class="tl-item success"><div class="tl-label">Last</div><h4>Queued and Planning</h4><p>What the agents will reach next.</p></div>
 </div>
-<div class="callout green"><div class="callout-title">Takeaway</div>Read the board from the right: clear what waits on a person, and the agents keep the other columns moving.</div>
+<div class="callout green"><div class="callout-title">Takeaway</div>Read the board from the right: clear what waits on you, and the agents keep the other columns moving.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="13.79">If you only have a minute, read the board from the right. The blocked column is where work waits on a person, so start there. Then glance at what is in progress, and at what is queued behind it. Clear what waits on you, and the agents take care of the other columns.</p>
+<p class="narration" data-part="main" data-seconds="21.22">If you only have a minute, read the board from the right. The blocked column is where work is held, by a person, by another task, or by a blocked pull request, so start there. Some of those cards clear on their own when the other task finishes. Then glance at what is in progress, and at what is queued behind it. Clear what waits on you, and the agents take care of the other columns.</p>
 <audio data-part="main" preload="none" src="tasks-overview/12.m4a"></audio>
 </section>
   </main>
