@@ -49,7 +49,7 @@ export const SYSTEM_CRON_DOCS: Readonly<Record<string, SystemCronDoc>> = {
   },
   "duplication-patrol": {
     summary:
-      "Finds the same logic written in more than one place and proposes merging it.",
+      "Finds the same logic written independently in more than one place in a repo, watches each pattern across weekly runs, and queues a task to merge it once it has recurred in a stable shape. Turn it off and no new scans are queued.",
     docsAnchor: "duplication-patrol",
   },
   "error-patrol": {
