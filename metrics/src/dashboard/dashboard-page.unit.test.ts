@@ -819,3 +819,48 @@ describe("renderDashboardPage — staged section markers", () => {
     expect(html).toContain('id="pipeline-quality-section"');
   });
 });
+
+describe("renderDashboardPage — account picker", () => {
+  const ACCOUNTS = [
+    { id: "acct_1", name: "Acme" },
+    { id: "acct_2", name: "Bolt <b>" },
+  ];
+
+  test("omits the picker when no accounts are supplied (pinned / member)", () => {
+    const html = renderDashboardPage({ ...BASE_OPTS, isOwner: true });
+    expect(html).not.toContain("account-select");
+  });
+
+  test("omits the picker in the read-only public variant", () => {
+    const html = renderDashboardPage({
+      ...BASE_OPTS,
+      readOnly: true,
+      accounts: ACCOUNTS,
+    });
+    expect(html).not.toContain("account-select");
+  });
+
+  test("renders All plus each account for platform admins, escaped", () => {
+    const html = renderDashboardPage({
+      ...BASE_OPTS,
+      isOwner: true,
+      audience: "admin",
+      accounts: ACCOUNTS,
+    });
+    expect(html).toContain('id="account-select"');
+    expect(html).toContain('<option value="all">All accounts</option>');
+    expect(html).toContain('<option value="acct_1">Acme</option>');
+    expect(html).toContain("Bolt &lt;b&gt;");
+    expect(html).not.toContain("Bolt <b>");
+  });
+
+  test("renders the admin picker (snapshot)", () => {
+    const html = renderDashboardPage({
+      ...BASE_OPTS,
+      isOwner: true,
+      audience: "admin",
+      accounts: ACCOUNTS,
+    });
+    expect(html).toMatchSnapshot();
+  });
+});

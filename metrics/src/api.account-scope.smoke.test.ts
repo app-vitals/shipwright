@@ -184,3 +184,28 @@ describe("no access", () => {
     expect((await get(app, "summary", await cookie())).status).toBe(403);
   });
 });
+
+describe("dashboard account picker visibility", () => {
+  async function page(app: ReturnType<typeof buildApp>, extra = {}) {
+    const res = await app.request("/dashboard", {
+      headers: await cookie(extra),
+    });
+    return res.text();
+  }
+
+  test("platform admin session gets the picker with every account", async () => {
+    const html = await page(buildApp(), { isAdmin: true });
+    expect(html).toContain('id="account-select"');
+    expect(html).toContain('<option value="acc-a">A</option>');
+    expect(html).toContain('<option value="acc-b">B</option>');
+  });
+
+  test("pinned owner / member sessions get no picker", async () => {
+    const app = buildApp(async (id) => ({
+      id,
+      accountId: "acc-a",
+      role: "owner",
+    }));
+    expect(await page(app)).not.toContain("account-select");
+  });
+});

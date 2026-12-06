@@ -30,6 +30,11 @@ const noopAccountsClient = {
     accountId: "default",
     role: "owner" as const,
   }),
+  // Platform-admin sessions (isAdmin claim) get an account picker fed by this.
+  listAccounts: async () => [
+    { id: "acct_a", name: "Acme" },
+    { id: "acct_b", name: "Bolt" },
+  ],
 };
 const app = createMetricsApp(apiKeys, noopAccountsClient, {
   sessionSecret,
