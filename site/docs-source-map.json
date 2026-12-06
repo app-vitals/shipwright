@@ -37,7 +37,19 @@
     "docs/extending.md",
     "plugins/shipwright/commands/review.md",
     "plugins/shipwright/references/methodology-contracts/review.md",
-    "agent/src/coding/check-review.ts"
+    "agent/src/coding/check-review.ts",
+    "plugins/shipwright/commands/patch.md",
+    "plugins/shipwright/references/patch",
+    "plugins/shipwright/references/methodology-contracts/patch.md",
+    "plugins/shipwright/commands/merge.md",
+    "agent/src/coding/check-merge.ts",
+    "plugins/shipwright/commands/plan-session.md",
+    "plugins/shipwright/references/methodology-contracts/plan-session.md",
+    "agent/src/coding/check-plan.ts",
+    "plugins/shipwright/commands/learn-dream.md",
+    "plugins/shipwright/agents/learning-dreamer.md",
+    "plugins/shipwright/scripts/check-learn-dream.ts",
+    "admin/src/coding/coding-specialty-defaults.ts"
   ],
   "day-to-day-operations.mdx": [
     "docs/agent-web-ui.md",
