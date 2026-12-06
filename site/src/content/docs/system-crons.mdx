@@ -266,10 +266,34 @@ Finds the same logic written independently in more than one place in a repo, wat
 
 <h2 id="error-patrol">Error patrol</h2>
 
-Finds new or regressed Sentry errors for a repo, queues fix tasks, and resolves issues once fixes are deployed.
+Each day, records the new and regressed Sentry errors that map to a repo, queues a fix task for each one that has no task yet, and resolves each Sentry issue once its fix is deployed. Turn it off and the schedule stops queuing patrol runs; it is off by default.
 
-**Schedule:** Daily at 04:00 UTC.
+<Reel name="error-patrol" title="Error patrol" length="3 to 4 min" />
 
-**Produces:** Findings for new or regressed unresolved error-tracker issues mapped to the repo, a fix task for each, and resolution of the issue once its fix is deployed. Three commands (scan, fix, resolve) run in order in one session.
+**Schedule:** Daily at 04:00 UTC. It is seeded disabled. Each fire queues one task per repo in the cron's scope, and an agent with that repo in scope runs it. The task runs three commands in order, in one session: `/shipwright:error-scan`, `/shipwright:error-fix` and `/shipwright:error-resolve`, each with `--repo`. The agent needs `SENTRY_ORG` and `SENTRY_AUTH_TOKEN` in its environment.
 
-**Outcomes:** Ran: findings recorded, tasks queued, or issues resolved. No-op: no new or regressed issues. Failed: the error tracker was unreachable or a step errored.
+**Produces:** Findings in the task store, tasks, and resolved Sentry issues. It writes nothing to the repo and opens no pull request itself.
+
+- **Scan** reads the unresolved issues from Sentry and keeps those whose Sentry project maps to this repo. A project maps only when one of its `service` tag values appears in the repo as a quoted string beside Sentry setup and a `service` key; anything less leaves the project unmapped, or mapped to another repo when an earlier run already placed it there. Either way its issues are counted, as `unmapped` or `other_repo`, and get no finding and no task. A kept issue is **new** when no finding exists for it, and **regressed** when its finding was resolved or suppressed and the issue is unresolved again, or the finding is open and the event count grew. Open issues whose count has not grown are counted only.
+- **Fix** reads the detail and latest stack trace from Sentry for each open finding that has no task yet. It skips an issue that already has a pending, in-progress or blocked task, drops one whose call site is gone or already fixed, and queues the rest as tasks named `error-{sentry issue id}`, at most 10 issues per run, highest event count first. Where the trace shows missing context at the call site, it adds a companion task, `error-{sentry issue id}-obs`, to improve the instrumentation. An issue that is plain noise gets the companion task alone.
+- **Resolve** looks up the current status of each finding's linked task and resolves the Sentry issue only when that task is `deployed` or `done`. `merged`, `released` and `pr_open` never resolve it. The finding is marked resolved only after the Sentry call succeeds, so the next scan counts a later reappearance as regressed.
+
+**Three routes:** `auto` when the trace shows one clear cause with an obvious fix; the task is ready and an agent builds it. `review` when the cause or the fix is unclear or a product decision is needed; the task waits as blocked with a specific question for a person. `plan` when the fix is bigger than one task; a spec task waits as blocked for a planning session. Event counts only order the queue; neither event counts nor user counts ever force a route, and when unsure the route is never `auto`.
+
+**Outcomes:** Each of the three commands records its own run, and the cron's card shows the newest run per repo. The outcome and counts on the card are therefore those of the last command that recorded one, so a day on which scan found issues and fix queued tasks can still show a no-op from resolve. Ran: that command recorded new, regressed or resolved findings, queued tasks, or resolved issues. No-op: the command ran through and changed nothing: scan recorded nothing new, regressed or resolved, or fix routed none of the findings it loaded. Failed: the scan's findings could not be posted to the task store, and that run is recorded as failed. A command that stops early records no run, and the card keeps the newest one recorded: scan stops without the Sentry credentials, fix stops when no open finding lacks a task, and resolve stops when no open finding has a linked task. On a quiet day the card therefore shows the scan's run. A failed Sentry call for one issue skips that issue only; the run is still recorded, and a later run picks the issue up.
+
+**Turning it off:** no new slots fire, so no new patrol task is queued. A patrol task that is already queued stays in the queue, and still scans, queues and resolves when an agent runs it. Slots that fall while it is disabled are not replayed when you enable it again. This is the default.
+
+**Extending it:** the three commands are fixed, and you shape the patrol around them.
+
+| You want | You change |
+|---|---|
+| Only some repos covered | **Scope** on the cron's card on the system-crons settings page: all repositories, or only the ones you select. |
+| A different time or cadence | `schedule` (a 5-field cron expression) and `timezone` on the definition, with `PATCH /system-crons/error-patrol` on the task store API. |
+| Different commands in the queued task | The **Description template** on the cron's card. `{repo}` is the only placeholder. Removing the `/shipwright:error-resolve` line, for example, leaves resolving to you. |
+| A Sentry project matched to this repo | Tag the service's events with a `service` value, and keep that value as a quoted string beside the Sentry setup in the repo. The mapping is derived again on every run. |
+| A preview with no writes | Ask the agent to run any of the three commands with `--dry-run`, for example `/shipwright:error-scan --repo org/repo --dry-run`. |
+| The obvious fixes built automatically | Keep `shipwright-loop` and `shipwright-dev-task` enabled on an agent with the repo in scope; `auto` tasks are ordinary tasks. |
+| One task for several issues with one cause | Fix writes a hint on tasks it suspects are related and never merges them itself. Ask the agent to confirm the cluster: the oldest task survives, the others are cancelled, and its deploy resolves every member issue. |
+
+**Learn more:** the [error-scan](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/error-scan/SKILL.md), [error-fix](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/error-fix/SKILL.md) and [error-resolve](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/error-resolve/SKILL.md) skills the task runs.
