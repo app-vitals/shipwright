@@ -305,7 +305,7 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-box"><div class="arch-label">Output</div><div class="arch-name">A report and fix tasks</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="19.06">Every team has rules about how its code should look. Entropy patrol is the cron that checks a repository against those rules on a schedule. It writes what it finds into a short report, and for the rules that are worth a pull request it queues a task. It never edits your code itself. Each fix lands later, through the normal loop or a plan a person writes.</p>
+<p class="narration" data-part="main" data-seconds="19.05">Every team has rules about how its code should look. Entropy patrol is the cron that checks a repository against those rules on a schedule. It writes what it finds into a short report, and for the rules that are worth a pull request it queues a task. It never edits your code itself. Each fix lands later, through the normal loop or a plan a person writes.</p>
 <audio data-part="main" preload="none" src="entropy-patrol/01.m4a"></audio>
 </section>
 <section class="slide" id="where-it-sits" data-number="2" aria-label="One task per repo, once a week">
@@ -344,7 +344,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="24.09">Here is what the defaults cover. Twelve principles carry a detection instruction, in five categories, and security is always scanned first. The last row is the tooling baseline. It asks whether the repository has a linter, a formatter, a type checker and pre-commit hooks, and whether continuous integration runs them. A repository with its own principles file uses that file in full, in place of the defaults.</p>
+<p class="narration" data-part="detail" data-seconds="28.93">Here is what the defaults cover. Twelve principles carry a detection instruction, in five categories, and security is always scanned first. The last row is the tooling baseline. It asks whether the repository has a linter, a formatter, a type checker and pre-commit hooks. It asks whether continuous integration runs the lint and the type check. And it asks whether a stricter type checking mode is available to turn on. A repository with its own principles file uses that file in full, in place of the defaults.</p>
 <audio data-part="detail" preload="none" src="entropy-patrol/03.m4a"></audio>
 <p class="narration" data-part="main" data-seconds="17.88">The scan has two sources of rules. The first is the principles file. A principle is only scanned when it carries a detection instruction. The rest are guidance for reviewers and planners. The second is a fixed baseline of tooling checks that needs no setup. Anything a person has already suppressed is removed before the report is written.</p>
 <audio data-part="main" preload="none" src="entropy-patrol/04.m4a"></audio>
@@ -471,7 +471,7 @@ suppressions:
 <div class="timeline">
   <div class="tl-item"><div class="tl-label">First</div><h4>Preview one repo</h4><p>Run the scan with <code>--dry-run</code> and read the summary.</p></div>
   <div class="tl-item"><div class="tl-label">Then</div><h4>Tune the rules and enable the cron</h4><p>Edit the principles, set the scope, and turn it on.</p></div>
-  <div class="tl-item success"><div class="tl-label">Each week</div><h4>Answer the review questions</h4><p>Agents build the rest.</p></div>
+  <div class="tl-item success"><div class="tl-label">Each week</div><h4>Answer the review questions</h4><p>Agents build the obvious fixes and the ones you unblock. Larger work waits for you to plan it.</p></div>
 </div>
 <div class="callout green"><div class="callout-title">Takeaway</div>Entropy patrol reads your rules, reports what is open, and queues one focused task per rule.</div>
 </div>

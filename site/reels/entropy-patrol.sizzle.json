@@ -56,7 +56,7 @@
           "  </tbody>",
           "</table>"
         ],
-        "narration": "Here is what the defaults cover. Twelve principles carry a detection instruction, in five categories, and security is always scanned first. The last row is the tooling baseline. It asks whether the repository has a linter, a formatter, a type checker and pre-commit hooks, and whether continuous integration runs them. A repository with its own principles file uses that file in full, in place of the defaults."
+        "narration": "Here is what the defaults cover. Twelve principles carry a detection instruction, in five categories, and security is always scanned first. The last row is the tooling baseline. It asks whether the repository has a linter, a formatter, a type checker and pre-commit hooks. It asks whether continuous integration runs the lint and the type check. And it asks whether a stricter type checking mode is available to turn on. A repository with its own principles file uses that file in full, in place of the defaults."
       }
     },
     {
@@ -184,7 +184,7 @@
         "<div class=\"timeline\">",
         "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Preview one repo</h4><p>Run the scan with <code>--dry-run</code> and read the summary.</p></div>",
         "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>Tune the rules and enable the cron</h4><p>Edit the principles, set the scope, and turn it on.</p></div>",
-        "  <div class=\"tl-item success\"><div class=\"tl-label\">Each week</div><h4>Answer the review questions</h4><p>Agents build the rest.</p></div>",
+        "  <div class=\"tl-item success\"><div class=\"tl-label\">Each week</div><h4>Answer the review questions</h4><p>Agents build the obvious fixes and the ones you unblock. Larger work waits for you to plan it.</p></div>",
         "</div>",
         "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Entropy patrol reads your rules, reports what is open, and queues one focused task per rule.</div>"
       ],
