@@ -51,11 +51,53 @@ doing), or <strong>failed</strong> (it errored and is recorded as such).</p>
 <p><strong>Outcomes:</strong> Ran: gaps found and tasks queued. No-op: every check passes. Failed: the scan or routing errored.</p>
 <p><strong>Learn more:</strong> <a href="https://github.com/app-vitals/shipwright/blob/main/docs/patrols/environments.md">Environments patrol report</a>.</p>
 <h2 id="agent-readiness">Agent readiness</h2>
-<p>Scores a repo against the agent-readiness catalogue and records a readiness snapshot. Creates no tasks.</p>
-<p><strong>Schedule:</strong> Daily at 08:00 UTC.</p>
-<p><strong>Produces:</strong> A readiness snapshot per repo with its level from 1 to 5 and the failing checks. It never creates tasks or edits files; each check has one owning cron that closes the gap.</p>
-<p><strong>Outcomes:</strong> Ran: a snapshot is recorded. No-op: not applicable, since scoring is deterministic and always records. Failed: the run is recorded as an error and no snapshot is written.</p>
-<p><strong>Learn more:</strong> <a href="https://github.com/app-vitals/shipwright/blob/main/docs/readiness.md">Agent readiness</a>.</p>
+<p>Scores a repo from Level 0 to 5 against the agent-readiness catalogue and records a readiness snapshot, without creating tasks or editing files. Turned off, repos are no longer scored and their readiness reading goes stale after 7 days.</p>
+<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">Agent readiness</div></figcaption><div class="mt-4"><a href="/reels/agent-readiness.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="agent-readiness" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/agent-readiness.sizzle.html" title="Agent readiness" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
+<p><strong>Schedule:</strong> Daily at 08:00 UTC, one task per repo in the cron’s scope, each running <code>/shipwright:agent-readiness --repo org/repo</code>. It ships disabled. A repo is scored only when at least one of the seven owning crons (docs freshness, test readiness, entropy patrol, security patrol, environments patrol, error patrol, duplication patrol) is enabled for it; agent readiness itself does not count.</p>
+<p><strong>Produces:</strong> One readiness snapshot per repo and commit, plus one run record. The snapshot holds the level from 0 to 5, the passing and failing counts, and every check with its result, its owning cron and a short reason. The run record carries the metrics <code>level</code>, <code>checks_passing</code>, <code>checks_failing</code>, <code>checks_unknown</code> and one <code>level_&lt;cron_id&gt;</code> per owning cron. Scoring is done by a deterministic script with no model judgment. It never creates tasks, opens a pull request or writes to the scanned repo; each check has exactly one owning cron that closes the gap. The scores appear under “Readiness by repo” on the signed-in metrics dashboard; the public, read-only dashboard leaves that section out.</p>
+<p><strong>How the level is computed:</strong> Catalogue version 2 has 42 checks across five levels (5, 9, 12, 8 and 8). A repo’s level is the highest level where every check at that level and every level below it passes. There are no points and no partial credit, and a repo with a failing Level 1 check is Level 0. Level 3 is the floor every repo aims for. A check that does not apply (<code>n/a</code>) counts as a pass. A check whose source cannot be read is <code>unknown</code>: it keeps its last known result for 7 days, then counts as failing, or counts as failing at once when there is no earlier result. When an owning cron is off for the repo, only that cron’s own checks on its open findings or run history are <code>n/a</code>. There are eight such checks across the catalogue: fresh docs (docs freshness), the test suite speed budget (test readiness), high entropy findings (entropy patrol), critical and stale high security findings (security patrol), untriaged errors at 7 and 2 days (error patrol), and stale duplication patterns (duplication patrol). Environments patrol has none. The off cron’s self-maintaining check fails. Every other check is still scored. Two of them, the clean-checkout check at Level 2 and the coverage check at Level 4, read the latest test-readiness run and fail when no run has recorded the result.</p>
+<p><strong>Outcomes:</strong> Ran: a snapshot is recorded, the run is <code>ok</code>, and the task gets a one-line note with the level and the passing, failing and unknown counts. No-op: no owning cron is enabled for the repo, so the run is recorded as <code>no_op</code> and no snapshot is written. Failed: the scorer stopped on an error, such as a rejected post to the task store; the run is recorded as <code>failed</code>, and the next daily run scores the repo again.</p>
+<p><strong>Turning it off:</strong> No new snapshots are recorded; the other system crons keep running exactly as before. The dashboard keeps each repo’s last level, marks the repo stale once its latest snapshot is more than 7 days old, and leaves stale repos out of the Level 3+ percentage. This is the default.</p>
+<p><strong>Extending it:</strong> the scorer has no settings of its own. What you shape is its scope, its schedule and the crons that own the checks.</p>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>You do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Only some repos scored</td>
+<td>On the cron’s card in the admin console, set Repositories to “Only select repositories” and pick them.</td>
+</tr>
+<tr>
+<td>A different time or cadence</td>
+<td>Change <code>schedule</code> (5-field cron) or <code>timezone</code> with <code>PATCH /system-crons/agent-readiness</code> on the task store API, using an admin token.</td>
+</tr>
+<tr>
+<td>A score right now</td>
+<td>Ask an agent to run <code>/shipwright:agent-readiness --repo org/repo</code>.</td>
+</tr>
+<tr>
+<td>A repo that reports no-op to be scored</td>
+<td>Enable at least one owning cron for that repo.</td>
+</tr>
+<tr>
+<td>A higher level</td>
+<td>Read the repo’s failing checks and enable the cron that owns each one for that repo; the scorer fixes nothing itself.</td>
+</tr>
+<tr>
+<td>The scores in another tool</td>
+<td>Read <code>GET /readiness-snapshots/latest?repo=org/repo</code> for one repo or <code>GET /readiness/summary</code> for the fleet roll-up.</td>
+</tr>
+<tr>
+<td>A new or changed check</td>
+<td>Edit the catalogue (<code>plugins/shipwright/scripts/readiness-catalogue.ts</code>) and its detector in a pull request to Shipwright. A check whose detector has not shipped returns <code>n/a</code>, so adding one never lowers a level.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Learn more:</strong> <a href="https://github.com/app-vitals/shipwright/blob/main/docs/readiness.md">Agent readiness</a>, the full catalogue of checks and owners, and the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/agent-readiness/SKILL.md">agent-readiness skill</a> the cron runs.</p>
 <h2 id="security-patrol">Security patrol</h2>
 <p>Scans a repo for leaked secrets, vulnerable dependencies and images, and risky patterns, then queues fix tasks, one per rule, and routes leaked credentials to a person. While it is off, which is the default, the repo is not scanned and nothing is queued.</p>
 <figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">Security patrol</div></figcaption><div class="mt-4"><a href="/reels/security-patrol.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="security-patrol" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/security-patrol.sizzle.html" title="Security patrol" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
