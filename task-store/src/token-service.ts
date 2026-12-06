@@ -180,17 +180,28 @@ export class TaskTokenService implements TokenServiceLike {
   }
 
   /**
-   * Seed a bootstrap admin token. Hashes `rawToken` and upserts it as an admin
-   * token (agentId: null) if not already present. Idempotent — safe to call on
-   * every startup. No-ops when `rawToken` is empty.
+   * Seed the bootstrap admin token. In one transaction: upserts the hash of
+   * `rawToken` as an admin token (agentId: null, label "seed") with revokedAt
+   * cleared, and revokes every other not-yet-revoked row labelled "seed" — so
+   * rotating the seed invalidates the previous value, and rotating back to an
+   * earlier value revives it. Rows with other labels are untouched.
+   * Returns the number of rows revoked. No-ops (returns 0) when `rawToken` is
+   * empty. Revocation is immediate: validate() reads the database every call.
    */
-  async seed(rawToken: string): Promise<void> {
-    if (!rawToken) return;
+  async seed(rawToken: string): Promise<number> {
+    if (!rawToken) return 0;
     const hashed = hashToken(rawToken);
-    await this.prisma.taskToken.upsert({
-      where: { token: hashed },
-      update: {},
-      create: { token: hashed, agentId: null, label: "seed" },
+    return this.prisma.$transaction(async (tx) => {
+      await tx.taskToken.upsert({
+        where: { token: hashed },
+        update: { revokedAt: null },
+        create: { token: hashed, agentId: null, label: "seed" },
+      });
+      const { count } = await tx.taskToken.updateMany({
+        where: { label: "seed", revokedAt: null, NOT: { token: hashed } },
+        data: { revokedAt: this.clock.now() },
+      });
+      return count;
     });
   }
 }

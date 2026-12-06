@@ -270,8 +270,10 @@ async function startServer(): Promise<void> {
 
   const seedToken = process.env.TASK_STORE_SEED_ADMIN_TOKEN;
   if (seedToken) {
-    await tokenService.seed(seedToken);
-    console.log("[task-store] admin seed token upserted");
+    const revoked = await tokenService.seed(seedToken);
+    console.log(
+      `[task-store] admin seed token upserted; revoked ${revoked} stale seed token(s)`,
+    );
   }
 
   // Build scope resolver when agents service URL is configured.
