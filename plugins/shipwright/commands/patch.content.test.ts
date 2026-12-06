@@ -403,6 +403,30 @@ describe("patch.md — kept guards (DTA-9.6 'keep in spine')", () => {
     expect(guard).toContain("Do NOT write the `ci:` ledger entry");
   });
 
+  it("6b.9 ci_needs_human: repo-declared escalation reads base, orders after main-red, fails open", () => {
+    const summary = norm(stepBlock("6b.9"));
+    expect(summary).toContain("`ci_needs_human:` block");
+    expect(summary).toContain(".shipwright/ci-escalations.json");
+    const guard = norm(refs["guards-ci.md"]);
+    expect(guard).toContain(
+      "contents/.shipwright/ci-escalations.json?ref={base}",
+    );
+    expect(guard).toContain("`ci_needs_human: {reason}`");
+    expect(guard).toContain("ONE PR comment");
+    expect(guard).toContain("Fail open");
+    expect(guard).toContain("/shipwright:unblock");
+    const mainRed = indexOfOrFail(guard, "**Main-red path (MRB-1.1)");
+    const declared = indexOfOrFail(guard, "(`ci_needs_human:`)");
+    const classify = indexOfOrFail(guard, "**Classify the failure**");
+    const rerun = indexOfOrFail(guard, "### One rerun");
+    expect(mainRed).toBeLessThan(declared);
+    expect(declared).toBeLessThan(classify);
+    expect(classify).toBeLessThan(rerun);
+    const section = guard.slice(declared, classify);
+    expect(section).toContain("skip 6c–6e");
+    expect(section).toContain("Do NOT write the `ci:` ledger entry");
+  });
+
   it("6b computes CI_FAILURE_SIGNATURE in the spine (6b.9 and 6d.5 depend on it)", () => {
     expect(stepBlock("6b")).toContain("CI_FAILURE_SIGNATURE");
   });

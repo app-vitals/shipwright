@@ -118,6 +118,28 @@ green, then `/shipwright:unblock`); release the claim and skip 6c–6e. **Do NOT
 entry on this path** (an unblock at the same SHA would stay settled). This path ends blocked, so it never
 ends `[silent]`. If main is green or its failures differ, continue below.
 
+**Repo-declared escalation (`ci_needs_human:`) — check second.** After the main-red path and before
+classification, rerun, and 6c, check whether the repo declared this failure as human-only. Fetch the
+list from the **base** branch (never the PR head, so a PR cannot exempt itself):
+
+```bash
+gh api "repos/{org}/{repo}/contents/.shipwright/ci-escalations.json?ref={base}" --jq .content | base64 -d
+```
+
+The file is a JSON list of `{check, logPattern, reason}` (schema:
+[ci-escalations-schema.md](../ci-escalations-schema.md)). An entry matches when a failing job named
+`check` has a 6b log matching `logPattern` (a regex). On the first match, escalate via
+`commands/references/escalation-pattern.md` (task blocked, or PR record `blocked: true` when no linked
+task) with `blockedReason` `ci_needs_human: {reason}` and temp-file slug `ci-needs-human`. Post ONE PR
+comment naming the failing check and the reason, and saying how to resume: a human or planning pass
+resolves it, then `/shipwright:unblock`. Release the claim and skip 6c–6e. **Do NOT write the `ci:` ledger
+entry on this path.** It runs before the external-CI and rerun judgments because a declared match is
+deterministic and those are model judgment. **Fail open:** no file (404), an unreadable or non-JSON file,
+a non-list document, an entry missing a string `check`, `logPattern` or `reason`, or a `logPattern` that
+is not a valid regex is ignored (skip that entry, or the whole file when unparseable) and normal
+classification continues. No match keeps current behavior. This path ends blocked, so it never ends
+`[silent]`.
+
 **Classify the failure** (read the 6b logs; same signature, same head). Exactly one of three outcomes (a failure patch cannot fix on this PR is always the second or third):
 
 1. **Caused by this PR, or you cannot tell** → write nothing and continue to 6c.
