@@ -2,8 +2,9 @@
  * task-store/src/leak-patrol-delete-migration.integration.test.ts
  *
  * Runs the exact SQL shipped in the 20261204000000_delete_leak_patrol_system_cron
- * migration against a seeded `leak-patrol` definition and asserts it is gone
- * while sibling definitions and their trigger history remain.
+ * migration against a seeded `leak-patrol` definition (plus its triggers,
+ * RepoCronRun and PatrolFinding rows) and asserts they are gone while sibling
+ * crons' rows remain.
  *
  * Requires DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST to be set; skips otherwise.
  */
@@ -46,6 +47,8 @@ async function runMigration(prisma: PrismaClient): Promise<void> {
 }
 
 async function clear(prisma: PrismaClient): Promise<void> {
+  await prisma.repoCronRun.deleteMany();
+  await prisma.patrolFinding.deleteMany();
   await prisma.systemCronTrigger.deleteMany();
   await prisma.systemCronDefinition.deleteMany();
 }
@@ -75,6 +78,29 @@ async function seedCron(
       },
     });
   }
+  await prisma.repoCronRun.create({
+    data: {
+      cronId: id,
+      repo: "app-vitals/shipwright",
+      startedAt: new Date("2026-11-23T05:00:00.000Z"),
+      finishedAt: new Date("2026-11-23T05:01:00.000Z"),
+      commitSha: "abc123",
+      outcome: "success",
+      metrics: {},
+    },
+  });
+  const seen = new Date("2026-11-23T05:00:00.000Z");
+  await prisma.patrolFinding.create({
+    data: {
+      cronId: id,
+      repo: "app-vitals/shipwright",
+      fingerprint: `fp-${id}`,
+      status: "open",
+      firstSeen: seen,
+      lastSeen: seen,
+      history: [],
+    },
+  });
 }
 
 async function counts(prisma: PrismaClient, cronId: string) {
@@ -83,6 +109,8 @@ async function counts(prisma: PrismaClient, cronId: string) {
       where: { id: cronId },
     }),
     triggers: await prisma.systemCronTrigger.count({ where: { cronId } }),
+    runs: await prisma.repoCronRun.count({ where: { cronId } }),
+    findings: await prisma.patrolFinding.count({ where: { cronId } }),
   };
 }
 
@@ -99,7 +127,7 @@ describeOrSkip("delete leak-patrol system cron migration (integration)", () => {
     await prisma.$disconnect();
   });
 
-  it("deletes the leak-patrol definition and leaves sibling rows intact", async () => {
+  it("deletes leak-patrol definition, triggers, runs and findings and leaves sibling rows intact", async () => {
     await seedCron(prisma, LEAK_ID, true);
     await seedCron(prisma, OTHER_ID, true);
 
@@ -110,10 +138,14 @@ describeOrSkip("delete leak-patrol system cron migration (integration)", () => {
     expect(await counts(prisma, LEAK_ID)).toEqual({
       definitions: 0,
       triggers: 0,
+      runs: 0,
+      findings: 0,
     });
     expect(await counts(prisma, OTHER_ID)).toEqual({
       definitions: 1,
       triggers: 1,
+      runs: 1,
+      findings: 1,
     });
   });
 
@@ -123,6 +155,8 @@ describeOrSkip("delete leak-patrol system cron migration (integration)", () => {
     expect(await counts(prisma, OTHER_ID)).toEqual({
       definitions: 1,
       triggers: 1,
+      runs: 1,
+      findings: 1,
     });
   });
 });
