@@ -1647,8 +1647,18 @@ export function createMetricsApp(
       const agentNameMap = new Map<string, string>();
       if (byAgentRaw.length > 0) {
         try {
-          const agents = await accountsClient.listAgents(accountScope(c));
+          const scope = accountScope(c);
+          const agents = await accountsClient.listAgents(scope);
           for (const agent of agents) {
+            // Defensive: with one account selected, drop agents the platform
+            // reports as belonging to a different account.
+            if (
+              scope.accountId &&
+              agent.accountId &&
+              agent.accountId !== scope.accountId
+            ) {
+              continue;
+            }
             agentNameMap.set(agent.id, agent.name);
           }
         } catch (e) {

@@ -47,6 +47,8 @@ export interface AccountRecord {
 export interface AgentRecord {
   id: string;
   name: string;
+  /** Owning account, when the platform returns it. */
+  accountId?: string | null;
 }
 
 export interface CronJobRecord {

@@ -414,6 +414,10 @@ export class TaskStoreProvider implements MetricsProvider {
       readKey({ kind: "readiness", scope: this.accountScope }),
       () => this.taskStore.getReadinessSummary(this.scope()),
     );
+    // LIMITATION: `trend` is passed through unmerged. The store's trend points
+    // are per-week aggregates (percent + repoCount) with no per-repo detail,
+    // so with all accounts selected a repo present in two accounts is counted
+    // in each account's trend and cannot be de-duplicated here.
     return this.account ? summary : mergeReadinessRepos(summary);
   }
 
@@ -1112,17 +1116,32 @@ export class TaskStoreProvider implements MetricsProvider {
           repos.map((repo) =>
             this.taskStore.listCoverageHistory({
               repo,
-              limit: 2,
+              // Unfiltered, so a fan-out of 2 may hold only foreign rows;
+              // widen to 20 so a same-account baseline is still found.
+              limit: this.account ? 2 : 20,
               ...this.scope(),
             }),
           ),
         ),
     );
 
+    // Per-repo baselines are fetched without an account filter. When the rows
+    // carry `accountId` (the live store may omit it), compare only against
+    // snapshots from the latest row's account so the delta never spans
+    // accounts; without it the baseline can be another account's snapshot
+    // (known limitation of the store's coverage record shape).
+    const accountOf = (r: object) => (r as { accountId?: string }).accountId;
     const rows: unknown[][] = [];
     for (const [i, snap] of snaps.entries()) {
+      const snapAccount = accountOf(snap);
       const recent = recentByRepo[i];
-      const previous = recent.find((s) => s.commitSha !== snap.commitSha);
+      const previous = recent.find(
+        (s) =>
+          s.commitSha !== snap.commitSha &&
+          (snapAccount === undefined ||
+            accountOf(s) === undefined ||
+            accountOf(s) === snapAccount),
+      );
       const delta = previous
         ? Math.round((snap.linesPct - previous.linesPct) * 100) / 100
         : null;

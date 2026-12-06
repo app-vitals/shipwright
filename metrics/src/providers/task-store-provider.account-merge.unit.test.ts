@@ -75,6 +75,18 @@ describe("coverage", () => {
     expect(rows[1][4]).toBe(60);
   });
 
+  test("all accounts: the delta compares snapshots of the latest row's account", async () => {
+    const t = await provider([
+      snap("acc-a", "org/shared", "2026-06-09T00:00:00.000Z", 70),
+      snap("acc-b", "org/shared", "2026-06-08T00:00:00.000Z", 20),
+      snap("acc-b", "org/shared", "2026-06-10T00:00:00.000Z", 25),
+    ]).query({ kind: "coverage", range: "7d", account: null });
+    const rows = repoRows(t);
+    expect(rows[0][4]).toBe(25);
+    // vs acc-b's own previous (20), not acc-a's newer 70.
+    expect(rows[0][7]).toBe(5);
+  });
+
   test("one account: only that account's snapshots", async () => {
     const t = await provider(snaps).query({
       kind: "coverage",

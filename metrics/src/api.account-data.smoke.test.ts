@@ -21,9 +21,16 @@ import { TaskStoreProvider } from "./providers/task-store-provider.ts";
 const SECRET = "test-session-secret-at-least-32-chars!!";
 const BEARER = "sk_test_all";
 const ANCHOR = "2026-06-10T12:00:00.000Z";
-const AGENTS: Record<string, Array<{ id: string; name: string }>> = {
-  "acc-a": [{ id: "agent-a", name: "Alpha Agent" }],
-  "acc-b": [{ id: "agent-b", name: "Beta Agent" }],
+const AGENTS: Record<
+  string,
+  Array<{ id: string; name: string; accountId?: string }>
+> = {
+  // A misbehaving upstream: acc-a's list also leaks a foreign-account agent.
+  "acc-a": [
+    { id: "agent-a", name: "Alpha Agent", accountId: "acc-a" },
+    { id: "agent-b", name: "Leaked Beta", accountId: "acc-b" },
+  ],
+  "acc-b": [{ id: "agent-b", name: "Beta Agent", accountId: "acc-b" }],
 };
 const ZERO = { input: 1, output: 1, cacheRead: 0, cacheCreation: 0, total: 2 };
 
