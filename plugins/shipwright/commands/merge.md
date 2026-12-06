@@ -473,10 +473,18 @@ tasks stay `merged` or get `blocked` for a human.
 
 ```bash
 REPO="{org}/{repo}"
-RUNS_JSON=$(gh api "repos/$REPO/actions/runs?per_page=50" \
-  --jq "[.workflow_runs[] | select(.head_sha == \"$SQUASH_SHA\") | {id, name, workflow_id, run_number, status, conclusion}]")
-ALL_GREEN=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/is-ci-green.ts" "$RUNS_JSON")
+ALL_GREEN=false
+for i in $(seq 1 20); do
+  RUNS_JSON=$(gh api "repos/$REPO/actions/runs?per_page=50" \
+    --jq "[.workflow_runs[] | select(.head_sha == \"$SQUASH_SHA\") | {id, name, workflow_id, run_number, status, conclusion}]")
+  ALL_GREEN=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/is-ci-green.ts" "$RUNS_JSON")
+  [ "$ALL_GREEN" = "true" ] && break
+  sleep 30
+done
 ```
+
+Never start a Bash command with `sleep N;` (or `sleep N && ...`) — the harness blocks
+leading sleeps. Keep the `sleep 30` inside the loop body, after the check, as above.
 
 Print progress on each poll: `[{elapsed}m] {name}: {status}/{conclusion} | ...` (use `-` for
 runs not yet seen). `is-ci-green.ts` dedups by `workflow_id` (latest `run_number`), treats
