@@ -30,9 +30,9 @@
   },
   "dependencies": {
     "@shipwright/admin": "workspace:*",
-    "@app-vitals/agent-admin": "1.165.0",
-    "@app-vitals/agent-lib": "1.165.0",
-    "@app-vitals/agent-runtime": "1.165.0",
+    "@app-vitals/agent-admin": "1.166.0",
+    "@app-vitals/agent-lib": "1.166.0",
+    "@app-vitals/agent-runtime": "1.166.0",
     "@prisma/client": "^7.0.0",
     "prisma": "^7.0.0"
   },
