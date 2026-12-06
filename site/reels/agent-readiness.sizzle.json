@@ -106,7 +106,7 @@
           "    <tr><td><code>unknown</code></td><td>Its source could not be read</td><td><span class=\"badge skip\">Last result, for 7 days</span></td></tr>",
           "  </tbody>",
           "</table>",
-          "<div class=\"callout blue\"><div class=\"callout-title\">When an owning cron is off for the repo</div>Eight checks that judge that cron's open findings or run history are <code>n/a</code>. Its self-maintaining check at Level 5 fails. Every other check is still scored: the clean-checkout and coverage checks read the latest test-readiness run, and fail when no run has recorded the result.</div>"
+          "<div class=\"callout blue\"><div class=\"callout-title\">When an owning cron is off for the repo</div>Only that cron's own checks on its open findings or run history are <code>n/a</code>: one or two per cron, eight across the catalogue, none for environments. Its self-maintaining check at Level 5 fails. Every other check is still scored: the clean-checkout and coverage checks read the latest test-readiness run, and fail when no run has recorded the result.</div>"
         ],
         "narration": "Here is what a single check can report. Pass and fail are what they sound like. Not applicable counts as a pass, and covers a check that does not fit the repository, such as a type checker for a language without one. Unknown means the source could not be read, for example when GitHub did not answer. An unknown check keeps its last known result for seven days. After that, or when there is no earlier result, it counts as failing."
       }
@@ -136,9 +136,9 @@
         "    <tr><td><span class=\"badge fix\">Failed</span></td><td>The scorer stopped on an error. The run is recorded as <code>failed</code>, and the next daily run scores the repo again.</td></tr>",
         "  </tbody>",
         "</table>",
-        "<div class=\"callout green\"><div class=\"callout-title\">Where to read the scores</div>\"Readiness by repo\" on the metrics dashboard.</div>"
+        "<div class=\"callout green\"><div class=\"callout-title\">Where to read the scores</div>\"Readiness by repo\" on the metrics dashboard, when you are signed in. The public, read-only dashboard leaves it out.</div>"
       ],
-      "narration": "Each run ends one of three ways, and the run history on the cron's card shows which. The scores themselves appear on the metrics dashboard. There you find the share of repositories at level three or above, a trend over twelve weeks, and a row for each repository listing the checks still open and the cron that owns each one."
+      "narration": "Each run ends one of three ways, and the run history on the cron's card shows which. The scores themselves appear on the metrics dashboard when you are signed in. There you find the share of repositories at level three or above, a trend over twelve weeks, and a row for each repository listing the checks still open and the cron that owns each one."
     },
     {
       "id": "shape-it",
