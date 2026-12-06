@@ -29,6 +29,12 @@ describe("SKILL.md — local task store setup (CRQ-1.2)", () => {
     expect(skillContent).toContain("SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN");
   });
 
+  it("states managed agents cannot mint tokens and the admin recipe is for operators and local/HITL", () => {
+    expect(skillContent).toMatch(/managed agent holds only/i);
+    expect(skillContent).toMatch(/cannot mint task-store tokens/i);
+    expect(skillContent).toMatch(/for an operator, and for local or HITL runs/i);
+  });
+
   it("keeps the Setup env check and the Managed section", () => {
     const setupSection = skillContent.match(
       /## Setup[\s\S]*?(?=## Authentication)/,
