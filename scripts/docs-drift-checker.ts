@@ -68,3 +68,12 @@ export function checkSectionDrift(
   }
   return problems;
 }
+
+/**
+ * Number of sentences in a tooltip summary, counted by terminal punctuation
+ * followed by a space or the end. Text with no terminal punctuation is one.
+ */
+export function sentenceCount(text: string): number {
+  const matches = text.trim().match(/[^.!?]+[.!?]+(?=\s|$)/g);
+  return matches ? matches.length : text.trim() ? 1 : 0;
+}

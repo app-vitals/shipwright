@@ -1,0 +1,91 @@
+---
+name: feature-help
+description: >-
+  This skill MUST activate whenever adding or changing the help for an admin console feature:
+  its tooltip, its entry on the docs site, or its narrated reel. Triggers on "add a tooltip",
+  "write the docs entry for this cron", "make a reel", "sizzle reel for", "bring this up to the
+  tooltip standard", "feature help", "review this reel", or any edit under `site/reels/`,
+  `site/public/reels/`, `admin/src/coding/loop-cron-docs.ts`, `admin/src/coding/system-cron-docs.ts`
+  or the cron reference sections of `site/src/content/docs/cron-jobs.mdx` and `system-crons.mdx`.
+  It holds the four-part standard, the exact procedure and commands, the tone and brand rules,
+  and the independent claims review every reel must pass before a person is asked to look.
+---
+
+# feature-help
+
+Every feature in the admin console gets the same four things. This skill is how to produce and
+check them so that a person only has to look when something is flagged.
+
+## The standard
+
+| # | Part | Rule | Enforced by |
+|---|---|---|---|
+| 1 | Tooltip | One or two sentences, at most 280 characters, plain words | catalogue unit tests |
+| 2 | Link | "Learn more" goes to the feature's own section on shipwrightharness.com | drift guard (anchor must exist) |
+| 3 | Docs entry | First paragraph is the tooltip, word for word. Then **Schedule**, **Produces**, **Outcomes**, what turning it off does, **Extending it** (a table), **Learn more** | drift guard + Playwright spec |
+| 4 | Reel | A narrated deck embedded in that section: what it is, how it works, how to extend it. Five minutes or less with every detail layer opened | `scripts/reels.unit.test.ts`, `site/tests/reels.spec.ts` |
+
+A **feature** is something a person turns on, opens or configures: a cron, a console page, a card.
+A column header, filter or badge is a *term*. Terms keep parts 1 and 2 only and link to their
+feature's page.
+
+## Before you start
+
+- Read `site/brand/BRAND.md` section 4 and the `shipwright-brand` skill. The build applies the
+  brand for you; you still need to know what correct looks like when you check the result.
+- **Write from the source, never from memory or older docs.** Open the command file, its
+  `references/` folder, any pre-check script, the seeded schedule, and the candidate provider
+  under `agent/src/coding/` if the feature is a loop phase. Keep a list of what you read.
+- This repository is public: no client names, internal hostnames, secrets or local paths.
+
+## Procedure
+
+1. **Branch from `main`, never from another feature's branch.** One feature, one pull request.
+   Before any later push, confirm the pull request is still open (`gh pr view <n> --json state`);
+   a push to a merged branch is silently lost.
+2. **Tooltip.** Add or adjust the catalogue entry (`loop-cron-docs.ts` for an agent cron,
+   `system-cron-docs.ts` for a per-repo system cron). Say what it does and what turning it off does.
+3. **Docs entry.** In the feature's section (`<h3 id>` on `cron-jobs.mdx`, `<h2 id>` on
+   `system-crons.mdx`), make the first paragraph the tooltip verbatim, then the labelled parts in
+   the table above. Add `<Reel name="<id>" title="..." length="3 to 4 min" />` directly after the
+   first paragraph. If you used a source file the page does not yet track, add it to that page's
+   list in `site/docs-source-map.json`.
+4. **Reel deck.** Write `site/reels/<id>.sizzle.json` following
+   [references/reel-outline.md](references/reel-outline.md).
+5. **Build.** From `site/`:
+   `SIZZLE_PLUGIN_DIR=<sizzle plugin dir> bun scripts/build-reel.ts <id>`
+   Never pass `--final`. The build first checks that this machine's system voice matches the
+   reference in `site/reels/voice.json` and stops if it does not: reels are built on the
+   reference Mac only, and a mismatch is a reason to stop and report, never to work around.
+   The build also fails over five minutes; cut narration and rebuild.
+6. **Scripted checks.** All must pass:
+   `bun test scripts/reels.unit.test.ts scripts/loop-cron-docs.unit.test.ts scripts/system-crons-docs.unit.test.ts scripts/docs-source-map.unit.test.ts site/scripts`,
+   `bunx biome lint . --diagnostic-level=error`, `task check-strings`, and from `site/`
+   `bun run build:check`.
+7. **Look at it.** Serve the build (`bunx astro preview --port <free port>`) and run
+   `bunx playwright test tests/reels.spec.ts tests/docs-cron-jobs.spec.ts` against it with a
+   config whose `baseURL` is that port (the default port is often taken by another worktree).
+   Then screenshot the start screen and two slides and confirm with your own eyes: the logo
+   lockup, green Start and Play buttons, the display font on headings, nothing overflowing.
+8. **Claims review.** Hand the result to a reviewer that has not seen your reasoning, with the
+   brief in [references/claims-review.md](references/claims-review.md). Fix what it flags and
+   review again, once. Anything still flagged goes in the pull request description under
+   **Needs a human** and the pull request is opened as a draft.
+9. **Pull request.** Title `docs(site): add the <feature> reel` (or `... entry with a narrated
+   reel` when the entry is new). Stage files by name. List the source files each claim was
+   verified against.
+
+## Tone
+
+- Plain, direct, engineer to engineer. No hype, no jokes, no rhetorical questions.
+- **Positive framing.** Describe what the feature does for the reader. Do not open on what goes
+  wrong, and do not use idioms that cast the reader's work as failing. A phrase a reviewer has
+  rejected goes in `site/reels/tone-rules.json`, which the tests enforce.
+- Narration is written for the ear: short sentences, no symbols, paths, code or abbreviations.
+  The slide shows; the voice explains why it matters.
+
+## What is checked by script, and what is not
+
+Scripts check structure, length, branding and banned phrases. They cannot tell whether a
+sentence is true. That is what the claims review is for, and it is the only part that needs
+judgment. A reel that passes both is ready to merge without a person watching it.

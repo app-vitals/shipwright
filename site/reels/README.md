@@ -25,8 +25,16 @@ cd site
 SIZZLE_PLUGIN_DIR=<path to the sizzle plugin> bun scripts/build-reel.ts <name>
 ```
 
-Add `--final` for the production voice (needs `ELEVENLABS_API_KEY`). Without
-it the reel uses a local voice, which is fine for review but not for release.
+### The voice
+
+Every reel is narrated in one voice: the reference Mac's system voice. It is a system voice
+that cannot be selected by name, so reels are built on that Mac. Before building, the script
+speaks the test sentence in `voice.json` and refuses to continue unless the audio matches a
+recorded fingerprint, so a changed system voice or a different machine cannot ship a reel that
+sounds different. Do not pass `--final`.
+
+To change the voice on purpose, run `bun scripts/build-reel.ts --record-voice` and then rebuild
+every reel so they all match.
 
 ## Showing a reel on a docs page
 
@@ -39,6 +47,17 @@ import Reel from '../../components/Reel.astro'
 Built reels are generated output: `site/public/reels/` is excluded from Biome
 (see `biome.json`), the same as `site/dist`. Fix problems in the source deck or
 in the build script, never in the built file.
+
+## The standard and the procedure
+
+`.claude/skills/feature-help/` holds the four-part standard for a feature's help (tooltip, link,
+docs entry, reel), the step-by-step procedure, the reel outline, and the brief for the
+independent claims review. Follow it for every new reel.
+
+Checks that need no judgment are scripted: `scripts/reels.unit.test.ts` (built, branded, five
+minutes or less, slide and narration limits, banned phrases from `tone-rules.json`) and
+`site/tests/reels.spec.ts` (served, plays to the last slide, embedded on its docs page). Both
+read the list of reels from this folder, so a new reel needs no test changes.
 
 ## Rules
 

@@ -24,7 +24,7 @@ export interface LoopCronDoc {
 export const LOOP_CRON_DOCS: Readonly<Record<string, LoopCronDoc>> = {
   "shipwright-loop": {
     summary:
-      "The master switch for autonomous work. Every minute it picks the oldest ready task or pull request across the enabled phases, claims it, runs that phase, and repeats until nothing is left. Turn it off and no phase runs.",
+      "The master switch for autonomous work: every minute it picks the oldest ready task or pull request across the enabled phases, runs that phase, and repeats until nothing is left. Turn it off and no phase runs.",
     docsAnchor: "shipwright-loop",
   },
   "shipwright-dev-task": {

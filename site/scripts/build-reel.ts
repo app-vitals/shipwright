@@ -22,9 +22,16 @@
  *   cd site && SIZZLE_PLUGIN_DIR=<path to the sizzle plugin> bun scripts/build-reel.ts <name> [--final]
  */
 
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import tokens from "../brand/tokens.json";
+import {
+  checkVoice,
+  parseVoiceReference,
+  recordVoice,
+  type Synthesize,
+} from "./reel-voice";
 
 const NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const ROOT_BLOCK_RE = /:root\s*\{[^}]*\}/;
@@ -157,7 +164,8 @@ export function applyLogo(html: string): string {
   const titleMatch =
     barAt < 0
       ? null
-      : /^(\s*)(<strong>[\s\S]*?<\/strong>)/.exec(
+      : // sizzle 2.1 wraps the title in its own (empty, when unbranded) bar group.
+        /^(\s*)(?:<span class="bar-left">)?(<strong>[\s\S]*?<\/strong>)(?:<\/span>)?/.exec(
           html.slice(barAt + BAR_OPEN.length),
         );
   if (barAt < 0 || !titleMatch) {
@@ -175,6 +183,39 @@ export function applyLogo(html: string): string {
   return withBar
     .replace(START_OPEN_RE, (open) => `${open}\n  ${logoLockup(34)}`)
     .replace("</style>", `${LOGO_CSS}</style>`);
+}
+
+/** Longest a reel may run with every detail layer opened, in seconds. */
+export const MAX_REEL_SECONDS = 300;
+
+/**
+ * Length of an .m4a clip in seconds, read from its `mvhd` header (timescale and
+ * duration). Returns 0 when the header is missing, so a caller that sums clips
+ * should treat 0 as "could not measure".
+ */
+export function m4aSeconds(bytes: Uint8Array): number {
+  const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+  for (let i = 4; i + 32 < bytes.length; i++) {
+    // "mvhd"
+    if (
+      bytes[i] !== 0x6d ||
+      bytes[i + 1] !== 0x76 ||
+      bytes[i + 2] !== 0x68 ||
+      bytes[i + 3] !== 0x64
+    )
+      continue;
+    const version = bytes[i + 4];
+    if (version === 1) {
+      if (i + 40 > bytes.length) return 0;
+      const timescale = view.getUint32(i + 24);
+      const duration = Number(view.getBigUint64(i + 28));
+      return timescale > 0 ? duration / timescale : 0;
+    }
+    const timescale = view.getUint32(i + 16);
+    const duration = view.getUint32(i + 20);
+    return timescale > 0 ? duration / timescale : 0;
+  }
+  return 0;
 }
 
 const AUDIO_SRC_RE =
@@ -208,16 +249,77 @@ export function extractAudio(html: string, name: string): ExtractedAudio {
   return { html: out, files };
 }
 
+/** Speaks a sentence with this machine's system voice (macOS `say`). */
+const sayToAiff: Synthesize = async (sentence) => {
+  const path = join(
+    tmpdir(),
+    `reel-voice-${process.pid}-${performance.now()}.aiff`,
+  );
+  const proc = Bun.spawnSync(["say", "-o", path, sentence], {
+    stdout: "ignore",
+    stderr: "pipe",
+  });
+  if (proc.exitCode !== 0) {
+    throw new Error(
+      `say failed: ${proc.stderr.toString().trim() || "no output"}`,
+    );
+  }
+  try {
+    return new Uint8Array(readFileSync(path));
+  } finally {
+    rmSync(path, { force: true });
+  }
+};
+
 if (import.meta.main) {
   const args = process.argv.slice(2);
   const name = args.find((a) => !a.startsWith("--"));
   const final = args.includes("--final");
   const pluginDir = process.env.SIZZLE_PLUGIN_DIR;
+  const voicePath = join(import.meta.dirname, "..", "reels", "voice.json");
+
+  if (args.includes("--record-voice")) {
+    // Deliberate change of reference voice. Rebuild every reel afterwards.
+    const current = parseVoiceReference(readFileSync(voicePath, "utf8"));
+    const fingerprints = await recordVoice(current.sentence, sayToAiff, 60);
+    const raw = JSON.parse(readFileSync(voicePath, "utf8"));
+    await Bun.write(
+      voicePath,
+      `${JSON.stringify({ ...raw, fingerprints }, null, 2)}\n`,
+    );
+    console.log(
+      `build-reel: recorded ${fingerprints.length} fingerprint(s) of this machine's voice in ${voicePath}. Rebuild every reel so they all match.`,
+    );
+    process.exit(0);
+  }
   if (!name || !NAME_RE.test(name)) {
     console.error(
-      "usage: bun scripts/build-reel.ts <kebab-case-name> [--final]",
+      "usage: bun scripts/build-reel.ts <kebab-case-name> [--final] | --record-voice",
     );
     process.exit(2);
+  }
+  if (!final) {
+    // Every reel must be in the same voice; see reel-voice.ts.
+    let check: Awaited<ReturnType<typeof checkVoice>>;
+    try {
+      check = await checkVoice(
+        parseVoiceReference(readFileSync(voicePath, "utf8")),
+        sayToAiff,
+      );
+    } catch (error) {
+      console.error(
+        `build-reel: could not check this machine's voice (${error instanceof Error ? error.message : error}). Reels are narrated with the reference Mac's system voice; build them there.`,
+      );
+      process.exit(1);
+    }
+    if (!check.ok) {
+      console.error(
+        "build-reel: this machine's system voice does not match the voice the published reels use (site/reels/voice.json), so nothing was built.\n" +
+          "  - Built on a different Mac, or the system voice was changed? Restore it (System Settings, Accessibility, Spoken Content, System Voice) and try again.\n" +
+          "  - Changing the voice on purpose? Run `bun scripts/build-reel.ts --record-voice`, then rebuild every reel.",
+      );
+      process.exit(1);
+    }
   }
   const builder = pluginDir ? join(pluginDir, "scripts", "build_deck.py") : "";
   if (!pluginDir || !existsSync(builder)) {
@@ -247,6 +349,13 @@ if (import.meta.main) {
   );
   const { html, files } = extractAudio(branded, name);
   rmSync(built);
+  const seconds = files.reduce((sum, file) => sum + m4aSeconds(file.bytes), 0);
+  if (seconds > MAX_REEL_SECONDS) {
+    console.error(
+      `build-reel: ${name} runs ${Math.round(seconds)}s with every detail layer; the limit is ${MAX_REEL_SECONDS}s. Cut narration and rebuild.`,
+    );
+    process.exit(1);
+  }
   rmSync(join(outDir, name), { recursive: true, force: true });
   mkdirSync(join(outDir, name), { recursive: true });
   for (const file of files)
@@ -255,5 +364,7 @@ if (import.meta.main) {
   console.log(
     `build-reel: ${files.length} audio clip(s) in ${join(outDir, name)}`,
   );
-  console.log(`build-reel: wrote ${out}`);
+  console.log(
+    `build-reel: wrote ${out} (${Math.round(seconds)}s of narration, limit ${MAX_REEL_SECONDS}s)`,
+  );
 }
