@@ -20,7 +20,17 @@ const port = Number.parseInt(process.env.METRICS_E2E_PORT ?? "3461", 10);
 const apiKeys = parseApiKeys("e2e:sk_e2e_test_key:*");
 const sessionSecret =
   process.env.SHIPWRIGHT_SESSION_SECRET ?? "e2e-test-session-secret-32b";
-const noopAccountsClient = makeAccountsClientMock(async () => []);
+// The /metrics/* account middleware resolves non-admin sessions (the e2e
+// cookie has no isAdmin claim) through lookupPrincipal; the shared mock's
+// default null would 403 every panel. Resolve the e2e user as an account owner.
+const noopAccountsClient = {
+  ...makeAccountsClientMock(async () => []),
+  lookupPrincipal: async (id: string) => ({
+    id,
+    accountId: "default",
+    role: "owner" as const,
+  }),
+};
 const app = createMetricsApp(apiKeys, noopAccountsClient, {
   sessionSecret,
   provider: createFixtureTaskStoreProvider(),
