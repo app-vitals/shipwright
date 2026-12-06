@@ -3,7 +3,8 @@
   "_notes": {},
   "admin-console-glossary.mdx": [
     "docs/agent-web-ui.md",
-    "docs/platform/agent-web-ui.md"
+    "docs/platform/agent-web-ui.md",
+    "docs/platform/admin-console-glossary.md"
   ],
   "admin-console.mdx": [
     "docs/agent-web-ui.md",
