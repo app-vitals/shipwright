@@ -26,9 +26,9 @@
         "  <div class=\"stat-card info\"><div class=\"value\">1</div><div class=\"label\">Task per repo, each time it fires</div></div>",
         "  <div class=\"stat-card info\"><div class=\"value\">Off</div><div class=\"label\">Until you enable it</div></div>",
         "</div>",
-        "<div class=\"callout blue\"><div class=\"callout-title\">Also needed</div>The task it queues is an ordinary dev task. An agent with the repo in its scope runs it through the loop.</div>"
+        "<div class=\"callout blue\"><div class=\"callout-title\">Also needed</div>The platform's GitHub lookup App, configured and synced: it supplies the repo list. And an agent with the repo in its scope, because the task it queues is an ordinary dev task run through the loop.</div>"
       ],
-      "narration": "This is a system cron, so it runs once per repository, not once per agent. It ships switched off. Once enabled, each Monday it queues one task for every repository in its scope. That task runs a scan and then a fix step. It is an ordinary task, so an agent working that repository has to be running the loop."
+      "narration": "This system cron runs once per repository, not once per agent, and ships switched off. Once enabled, each Monday it queues one task for every repository in its scope that the platform's GitHub lookup app can list. Archived repositories are left out, and while that app is not configured or has not synced, nothing is queued or recorded. Each task runs a scan, then a fix step, and needs an agent working that repository to be running the loop."
     },
     {
       "id": "what-it-checks",
@@ -102,7 +102,7 @@
           "  </tbody>",
           "</table>"
         ],
-        "narration": "Here is how an entry in the suppressions file behaves. A false positive says the scanner is wrong, and it never expires. An accepted risk says the finding is real and you are living with it for now, so it must carry an expiry date. The suggested default is ninety days. Once that date passes the entry stops working, the finding is reported again, and the scan lists the expired entry so someone can renew it or remove it."
+        "narration": "Here is how an entry in the suppressions file behaves. A false positive says the scanner is wrong, and it never expires. An accepted risk says the finding is real and you are living with it for now, so it must carry an expiry date. The suggested default is ninety days. Once that date passes the entry stops working, the finding is reported again, and the scan's summary gives a count of expired entries, so someone can renew or remove them."
       }
     },
     {
@@ -136,7 +136,7 @@
           "  </tbody>",
           "</table>"
         ],
-        "narration": "Here is the routing table in practice. An exposed credential is compromised the moment it is committed, so removing it from code is not enough. That task always goes to a person, with steps to rotate it at its source. A missing authorization check is decided case by case, because some routes are meant to be public. Some findings are recorded and queue no task. That covers findings from published images and the image scan posture rules, which are left for a person to triage. A run queues at most ten tasks, most severe first. A rule with an active task, or one closed in the last fourteen days, is skipped."
+        "narration": "Here is the routing table in practice. An exposed credential is compromised the moment it is committed, so removing it from code is not enough. That task always goes to a person, with steps to rotate it at its source. A missing authorization check is decided case by case, because some routes are meant to be public. Some findings are recorded and queue no task. A stale dependency scan, a missing software bill of materials and missing branch protection are left for a person to triage. Findings from published images and the image scan posture rules have no row in the routing table, so no task is queued for them either. A run queues at most ten tasks, most severe first. A rule with an active task, or one closed in the last fourteen days, is skipped."
       }
     },
     {
@@ -177,7 +177,7 @@
       "html": [
         "<div class=\"timeline\">",
         "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Preview one repo</h4><p>A dry run does the full scan and records nothing.</p></div>",
-        "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>Enable it for selected repos</h4><p>It ships off. One toggle and a scope on the system crons page.</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>Enable it for selected repos</h4><p>It ships off. One toggle and a scope on the system crons page, with the GitHub lookup App configured.</p></div>",
         "  <div class=\"tl-item success\"><div class=\"tl-label\">Each week</div><h4>Answer what needs a person</h4><p>Rotate credentials, answer review questions. Agents handle the mechanical fixes.</p></div>",
         "</div>",
         "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Security patrol finds, records and routes. Agents fix what is mechanical, and people decide the rest.</div>"
