@@ -1,0 +1,183 @@
+{
+  "title": "Test readiness",
+  "subtitle": "How Shipwright keeps a current plan for a repo's tests, and turns that plan into tasks.",
+  "slides": [
+    {
+      "id": "what-it-is",
+      "title": "A daily plan for a repo's tests",
+      "html": [
+        "<p class=\"big\">Test readiness works out what a repo should test, and queues the work to get there.</p>",
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Input</div><div class=\"arch-name\">A repo's code and tests</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">System cron</div><div class=\"arch-name\">test-readiness</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Output</div><div class=\"arch-name\">A roadmap, then tasks</div></div>",
+        "</div>"
+      ],
+      "narration": "Test readiness answers one question about a repository: what should be tested here, and how far is it from that today. Once a day it reads the code, designs the test system the repository ought to have, compares that with the tests that exist, and writes a roadmap. The rows of that roadmap then become tasks."
+    },
+    {
+      "id": "where-it-sits",
+      "title": "Scheduled by the platform, run by an agent",
+      "html": [
+        "<div class=\"stats-row\">",
+        "  <div class=\"stat-card info\"><div class=\"value\">Daily</div><div class=\"label\">06:00 UTC</div></div>",
+        "  <div class=\"stat-card info\"><div class=\"value\">1 task</div><div class=\"label\">Per repo, per run</div></div>",
+        "  <div class=\"stat-card good\"><div class=\"value\">Off</div><div class=\"label\">Until you enable it</div></div>",
+        "</div>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">The switch</div>On: the scheduler queues one task per repo each day. Off: it queues nothing, and tasks already in the queue stay there.</div>"
+      ],
+      "narration": "This is a system cron, so the platform keeps the schedule, not any single agent. It ships switched off. Once you enable it, a scheduler queues one ordinary task for each repository every morning. It finds those repositories through the platform's GitHub lookup app, so that app has to be set up too. An agent that covers that repository picks the task up through its normal loop. Switch it off and the daily task stops arriving."
+    },
+    {
+      "id": "what-it-picks-up",
+      "title": "Which repos get a run",
+      "html": [
+        "<div class=\"phase-list\">",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>The cron is enabled and a slot is due</h4><p>The first run is the first slot after you enable it. No backlog.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>The repo is in scope</h4><p>All repositories, or only the ones you select. Archived repos are left out.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>The platform can list the repo</h4><p>Repos come from the GitHub lookup App. Until it is configured and has synced, nothing is queued.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">4</div><div class=\"phase-content\"><h4>The prompt asks for a full, real run</h4><p><code>--full</code> runs every phase. <code>--publish</code> writes tasks.</p></div></div>",
+        "</div>"
+      ],
+      "narration": "Four things decide whether a repository gets a run. The cron has to be on, with a daily slot due. The repository has to be in scope, which means every repository unless you pick a list. And the platform has to be able to list it through its GitHub lookup app. Without that, nothing is queued. The scheduled command then carries two flags, one that runs every phase and one that queues real tasks. Both can be removed."
+    },
+    {
+      "id": "five-phases",
+      "title": "Five phases, each feeding the next",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Phase</th><th>What it writes</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>1. Inventory</strong></td><td>What should be tested, at which layer, how critical</td></tr>",
+        "    <tr><td><strong>2. Design</strong></td><td>The target test system for this repo</td></tr>",
+        "    <tr><td><strong>3. Migration</strong></td><td>Every existing test sorted against that target</td></tr>",
+        "    <tr><td><strong>4. Roadmap</strong></td><td>Milestones and a flat list of task rows</td></tr>",
+        "    <tr><td><strong>5. Queue</strong></td><td>A task in the task store for each row it files</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "The run is a chain of five phases. The first lists what should be tested and ranks it. The second designs the target test system as if starting fresh. The third sorts every existing test against that target and lists what is missing. The fourth turns it all into a roadmap. The fifth queues the roadmap as tasks.",
+      "detail": {
+        "title": "What each phase decides",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Phase</th><th>The choices it makes</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td><strong>Inventory</strong></td><td>Layer: unit, integration, smoke or E2E. Tier: critical, high or medium.</td></tr>",
+          "    <tr><td><strong>Design</strong></td><td>One coverage floor for the repo: 90% line, 80% branch.</td></tr>",
+          "    <tr><td><strong>Migration</strong></td><td>Five buckets: reuse, promote, rebuild, trim, net-new.</td></tr>",
+          "    <tr><td><strong>Roadmap</strong></td><td>Five milestones: infrastructure baseline, critical-path coverage, canary suite live, high-tier coverage, cleanup.</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is what sits behind each phase. The inventory gives every unit of code one test layer and one of three criticality tiers. The design sets a single coverage floor for the whole repository, ninety percent of lines and eighty percent of branches. The migration sorts into five buckets, from tests to keep as they are through to gaps with no test at all. The roadmap always has the same five milestones, starting with infrastructure and ending with cleanup."
+      }
+    },
+    {
+      "id": "the-pull-request",
+      "title": "The documents arrive in one pull request",
+      "html": [
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Refreshed</div><div class=\"arch-name\">Four documents in <code>docs/test-readiness/</code></div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">Check</div><div class=\"arch-name\">Did anything change materially?</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">If yes</div><div class=\"arch-name\">One labelled pull request</div></div>",
+        "</div>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">One open at a time</div>If an earlier refresh pull request is still open, the run updates that one instead of opening a second.</div>"
+      ],
+      "narration": "The four documents live in the repository, so they change through a pull request like any other file. The run opens one only when a document changed in substance. A new timestamp or a reordering does not count. And if an earlier refresh is still open, the new run adds to it, so two pull requests never compete for the same files."
+    },
+    {
+      "id": "rows-become-tasks",
+      "title": "Where each roadmap row goes",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Route</th><th>When</th><th>Who acts</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><span class=\"badge done\">Auto</span></td><td>A clear existing pattern to follow</td><td>An agent builds it</td></tr>",
+        "    <tr><td><span class=\"badge skip\">Review</span></td><td>One question needs an answer first</td><td>A person answers and unblocks, then an agent builds it</td></tr>",
+        "    <tr><td><span class=\"badge skip\">Plan</span></td><td>Bigger than one task</td><td>A person plans it first</td></tr>",
+        "    <tr><td><span class=\"badge skip\">Human-only</span></td><td>A change to branch protection settings</td><td>A person does it; no agent picks it up</td></tr>",
+        "  </tbody>",
+        "</table>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">No duplicates</div>A row whose task is already pending or in progress is skipped.</div>"
+      ],
+      "narration": "The last phase sends each row one of three ways. By default, a row with a nearby test to mirror is built by an agent. A row with one open question is queued blocked, with the question attached, until a person answers it. A row too large for a single task goes to a person to plan. One exception: a change to branch protection settings is always carried out by a person. Rows already in the queue are skipped.",
+      "detail": {
+        "title": "Rows that wait for approval",
+        "html": [
+          "<div class=\"timeline\">",
+          "  <div class=\"tl-item\"><div class=\"tl-label\">Run one</div><h4>A row needs a test layer the repo does not have</h4><p>The row is held. No task is written.</p></div>",
+          "  <div class=\"tl-item\"><div class=\"tl-label\">In review</div><h4>The pull request lists it under \"Waiting on approval\"</h4><p>Merging the pull request is the approval.</p></div>",
+          "  <div class=\"tl-item success\"><div class=\"tl-label\">A later run</div><h4>The proposal is on the default branch</h4><p>The held row is filed like any other.</p></div>",
+          "</div>"
+        ],
+        "narration": "Here is how a new kind of test gets approved. Suppose the design proposes a test layer the repository does not have yet. Rows that need it, and rows that depend on those, are held. They appear in the pull request under waiting on approval, and no task is written. Merging that pull request is the approval. A later run sees the proposal on the default branch and files the held rows. Rows that follow existing patterns never wait."
+      }
+    },
+    {
+      "id": "outcomes",
+      "title": "What a run leaves behind",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Outcome</th><th>What you see</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><span class=\"badge done\">Ran</span></td><td>Documents refreshed in a pull request, tasks queued, or both.</td></tr>",
+        "    <tr><td><span class=\"badge skip\">No-op</span></td><td>Nothing changed materially and nothing was queued. No pull request.</td></tr>",
+        "    <tr><td><span class=\"badge fix\">Failed</span></td><td>A phase failed and later phases were skipped. Finished documents that changed materially are still published, in a pull request whose title names the failed phase. With none to publish, there is no pull request and the failure is in the run record.</td></tr>",
+        "  </tbody>",
+        "</table>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">Also in the run record</div>Suite time on a fresh checkout against a 15 minute budget, and whether coverage met the floor.</div>"
+      ],
+      "narration": "Every run leaves exactly one record, whatever happened. A normal run refreshed documents, queued tasks, or both. A quiet run found nothing new. When a phase fails, the later ones are skipped, because each builds on the one before, and finished documents that changed are still published. If the first phase fails, there is nothing to publish, and the failure shows only in the run record. The record also carries how long the test suite took on a clean checkout."
+    },
+    {
+      "id": "shape-it",
+      "title": "How to shape it",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You want</th><th>You change</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>Only some repositories</strong></td><td>The scope on the cron's card</td></tr>",
+        "    <tr><td><strong>A preview, no tasks</strong></td><td>Remove <code>--publish</code> from the description template</td></tr>",
+        "    <tr><td><strong>Recent documents reused</strong></td><td>Remove <code>--full</code>; the run starts at the first document that is missing or over 24 hours old</td></tr>",
+        "    <tr><td><strong>A different time of day</strong></td><td><code>PATCH /system-crons/:id</code> on the task store, with an admin token</td></tr>",
+        "    <tr><td><strong>A row left out of the queue</strong></td><td>Add an entry to the repo's decisions file</td></tr>",
+        "    <tr><td><strong>Canary tests in the plan</strong></td><td>Declare a <code>staged</code> deploy model in the repo's <code>CLAUDE.md</code></td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "You shape this cron from three places. On its card in the admin console you choose which repositories it covers and edit the command it runs. An admin changes the schedule and timezone with a request to the task store, because the card only displays them. In the repository, a decisions file records calls you have already made, so a settled row is not queued again. And the repository's own instructions say whether canary tests belong in the plan.",
+      "detail": {
+        "title": "The decisions file",
+        "html": [
+          "<pre><code><span class=\"comment\"># .claude/shipwright/test-readiness-decisions.md</span>",
+          "### &lt;short name&gt;",
+          "",
+          "**Item:** what this entry covers",
+          "**Decision:** the call that was made",
+          "**Rationale:** why",
+          "**Revisit:** when to reconsider it</code></pre>",
+          "<div class=\"callout blue\"><div class=\"callout-title\">Written by people only</div>The cron reads this file and never edits it.</div>"
+        ],
+        "narration": "Here is the decisions file. Each entry names an item, the decision you made, the reason, and the condition for revisiting it. People write this file. The cron only reads it. On every run, each row is compared with the entries, and a row that matches is left out of the queue and counted as suppressed. Once the revisit condition is met, the row is filed again as normal."
+      }
+    },
+    {
+      "id": "start-here",
+      "title": "When to switch it on",
+      "html": [
+        "<div class=\"timeline\">",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Scope it to one repository</h4><p>Choose \"Only select repositories\" on the cron's card.</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>Enable test-readiness</h4><p>It ships off. The first run is the next daily slot.</p></div>",
+        "  <div class=\"tl-item success\"><div class=\"tl-label\">Each day</div><h4>Review the refresh pull request</h4><p>Merge what you agree with, and answer any review questions.</p></div>",
+        "</div>",
+        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Test readiness keeps a current plan for a repo's tests, and turns the plan's rows into tasks.</div>"
+      ],
+      "narration": "This cron is off until you turn it on. Start with one repository in scope, enable it, and read the first pull request it opens. That pull request is the plan. Merging it approves any new kinds of test it proposes. From then on, each daily run keeps the plan current and queues the next pieces of work."
+    }
+  ]
+}
