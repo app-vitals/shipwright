@@ -83,8 +83,12 @@ async function stopTestServer(): Promise<void> {
  * Inject a valid admin_session cookie into the page context.
  * Signs with E2E_SESSION_SECRET — must match the SHIPWRIGHT_SESSION_SECRET the server uses.
  */
-async function injectSessionCookie(page: Page): Promise<void> {
+async function injectSessionCookie(
+  page: Page,
+  claims: Record<string, unknown> = {},
+): Promise<void> {
   const payload = {
+    ...claims,
     userId: "e2e-user-id",
     email: "e2e@example.com",
     name: "E2E User",
@@ -1604,5 +1608,79 @@ test.describe("Dashboard — long table paging", () => {
     await scrollToSection(page, "#coverage-repo-table");
     await expect(page.locator("#coverage-tbody tr")).toHaveCount(2);
     await expect(page.locator(".table-pager:visible")).toHaveCount(0);
+  });
+});
+
+test.describe("Account picker (platform admin)", () => {
+  async function openAs(page: Page, claims: Record<string, unknown>, qs = "") {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page, claims);
+    await page.goto(`${BASE_URL}/dashboard${qs}`, {
+      waitUntil: "networkidle",
+    });
+  }
+
+  test("pinned owner sees no picker", async ({ page }) => {
+    await openAs(page, {});
+    await expect(page.locator("#account-select")).toHaveCount(0);
+  });
+
+  test("admin lists All plus each account, defaulting to All", async ({
+    page,
+  }) => {
+    await openAs(page, { isAdmin: true });
+    const select = page.locator("#account-select");
+    await expect(select).toBeVisible();
+    await expect(select).toHaveValue("all");
+    await expect(select.locator("option")).toHaveText([
+      "All accounts",
+      "Acme",
+      "Bolt",
+    ]);
+  });
+
+  test("switching accounts updates the URL and reloads with accountId on every fetch", async ({
+    page,
+  }) => {
+    const requests: string[] = [];
+    // Record the page URL a request came from, so a request still in flight
+    // from the pre-switch page is not attributed to the post-switch page.
+    const fromPage: string[] = [];
+    page.on("request", (req) => {
+      const u = new URL(req.url());
+      if (!/\/metrics\/[\w-]+$/.test(u.pathname)) return;
+      requests.push(req.url());
+      fromPage.push(req.frame().url());
+    });
+    await openAs(page, { isAdmin: true });
+    await scrollToSection(page, "#readiness-section");
+    expect(requests.length).toBeGreaterThan(0);
+    for (const r of requests) expect(r).not.toContain("accountId");
+
+    requests.length = 0;
+    fromPage.length = 0;
+    await Promise.all([
+      page.waitForURL(/accountId=acct_a/),
+      page.locator("#account-select").selectOption("acct_a"),
+    ]);
+    await page.waitForLoadState("networkidle");
+    await scrollToSection(page, "#readiness-section");
+    await expect(page.locator("#account-select")).toHaveValue("acct_a");
+    const switched = requests.filter((_, i) =>
+      fromPage[i].includes("accountId=acct_a"),
+    );
+    expect(switched.length).toBeGreaterThan(0);
+    for (const r of switched) expect(r).toContain("accountId=acct_a");
+    expect(switched.some((r) => r.includes("/metrics/readiness"))).toBe(true);
+
+    await Promise.all([
+      page.waitForURL((u) => !u.search.includes("accountId")),
+      page.locator("#account-select").selectOption("all"),
+    ]);
+  });
+
+  test("a shared URL preselects the account", async ({ page }) => {
+    await openAs(page, { isAdmin: true }, "?accountId=acct_b");
+    await expect(page.locator("#account-select")).toHaveValue("acct_b");
   });
 });

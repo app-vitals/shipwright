@@ -7,6 +7,9 @@
   const REFRESH_INTERVAL = 60;
 
   let currentRange = "today";
+  // Selected account (null = all). Set once at boot from `?accountId=`; a
+  // change reloads the page, so it never varies within a page view.
+  let currentAccount = null;
   let trendsChart = null;
   let lastTrendsRows = [];
   let lastTokensTrends = [];
@@ -143,9 +146,28 @@
 
   // ─── Date range helpers ───────────────────────────────────────────────────
 
-  function buildQuery(range) {
-    if (typeof range === "string") return `preset=${range}`;
-    return `from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}`;
+  /** "", "all" and missing mean every account (no param is sent). */
+  function normalizeAccountId(raw) {
+    const v = typeof raw === "string" ? raw.trim() : "";
+    return v === "" || v.toLowerCase() === "all" ? null : v;
+  }
+
+  function accountSearch(search) {
+    return normalizeAccountId(new URLSearchParams(search).get("accountId"));
+  }
+
+  function accountParam(accountId) {
+    const id = normalizeAccountId(accountId);
+    return id ? `accountId=${encodeURIComponent(id)}` : "";
+  }
+
+  function buildQuery(range, accountId) {
+    const base =
+      typeof range === "string"
+        ? `preset=${range}`
+        : `from=${encodeURIComponent(range.from)}&to=${encodeURIComponent(range.to)}`;
+    const acct = accountParam(accountId);
+    return acct ? `${base}&${acct}` : base;
   }
 
   function groupByForRange(range) {
@@ -441,18 +463,21 @@
     return body;
   }
 
+  function buildCoreUrls(apiBase, range, accountId) {
+    const q = buildQuery(range, accountId);
+    return [
+      `${apiBase}/summary?${q}`,
+      `${apiBase}/trends?${q}&groupBy=${groupByForRange(range)}`,
+    ];
+  }
+
   // Summary KPIs and trends: the only data fetched on page load and on every
   // refresh. Every other section is staged (see SECTION_REGISTRY below).
   async function fetchAll(range, signal) {
-    const API_BASE = getApiBase();
     const fetchImpl = (url) => fetch(url, { signal });
-    const q = buildQuery(range);
     const entry = (url) => ({ url, parse: (r) => r.json() });
     const [summary, trends] = await fetchConcurrent(
-      [
-        entry(`${API_BASE}/summary?${q}`),
-        entry(`${API_BASE}/trends?${q}&groupBy=${groupByForRange(range)}`),
-      ],
+      buildCoreUrls(getApiBase(), range, currentAccount).map(entry),
       fetchImpl,
     );
     return { summary, trends };
@@ -506,7 +531,10 @@
     readiness: {
       elId: "readiness-section",
       // Not range-scoped (fixed 12-week trend) but refetched with the rest.
-      path: () => "/readiness",
+      path: (q, range, accountId) => {
+        const acct = accountParam(accountId);
+        return acct ? `/readiness?${acct}` : "/readiness";
+      },
       render: (res) => updateReadiness(res),
     },
     systemCrons: {
@@ -537,9 +565,16 @@
     el.setAttribute("aria-busy", state === "loading" ? "true" : "false");
   }
 
+  function buildSectionPath(key, range, accountId) {
+    return SECTION_REGISTRY[key].path(
+      buildQuery(range, accountId),
+      range,
+      accountId,
+    );
+  }
+
   function fetchSection(key, signal, range) {
-    const q = buildQuery(range);
-    const url = `${getApiBase()}${SECTION_REGISTRY[key].path(q, range)}`;
+    const url = `${getApiBase()}${buildSectionPath(key, range, currentAccount)}`;
     return fetch(url, { signal }).then(parseMetricsResponse);
   }
 
@@ -2112,9 +2147,12 @@
    * tasks, which shipped rows are) and `owner=all` (skip the Mine default)
    * are added so the list is not silently narrowed.
    */
-  function buildAdminTasksHref(adminBase, filter) {
+  function buildAdminTasksHref(adminBase, filter, accountId) {
     const params = new URLSearchParams({ view: "table", owner: "all" });
     for (const [k, v] of Object.entries(filter ?? {})) params.set(k, v);
+    // The admin list scopes with `account` (its account-selector param).
+    const account = normalizeAccountId(accountId);
+    if (account) params.set("account", account);
     return `${String(adminBase ?? "").replace(/\/+$/, "")}/admin/tasks?${params.toString()}`;
   }
 
@@ -2128,7 +2166,11 @@
     a.className = cls;
     a.dataset.field = field;
     a.textContent = fmtInt(fc?.count);
-    a.href = buildAdminTasksHref(window.__ADMIN_BASE__ || "", fc?.filter);
+    a.href = buildAdminTasksHref(
+      window.__ADMIN_BASE__ || "",
+      fc?.filter,
+      currentAccount,
+    );
     a.title = `${label}: ${fmtInt(fc?.count)}`;
     return a;
   }
@@ -2289,6 +2331,28 @@
     });
   }
 
+  // ─── Account Picker (platform admins) ─────────────────────────────────────
+
+  // The picker only exists for platform admins. Choosing an account puts it
+  // in the URL (`?accountId=`, "all" removes it) and reloads, so every fetch
+  // and drill-down link starts from the shared, bookmarkable URL.
+  function initAccountPicker() {
+    const select = document.getElementById("account-select");
+    if (!select) return;
+    // An account the picker doesn't list falls back to all, so the URL can't
+    // drive fetches the picker doesn't show.
+    const known = [...select.options].some((o) => o.value === currentAccount);
+    if (!known) currentAccount = null;
+    select.value = currentAccount ?? "all";
+    select.addEventListener("change", () => {
+      const url = new URL(window.location.href);
+      const next = normalizeAccountId(select.value);
+      if (next) url.searchParams.set("accountId", next);
+      else url.searchParams.delete("accountId");
+      window.location.assign(url.toString());
+    });
+  }
+
   // ─── Commits-per-PR aggregation (CPP-1.4) ───────────────────────────────────
 
   /**
@@ -2361,6 +2425,11 @@
     document.addEventListener("DOMContentLoaded", () => {
       const activeBtn = document.querySelector(".date-btn.active");
       if (activeBtn) currentRange = rangeFromButton(activeBtn);
+      // No picker (pinned owner/member, public) means no client-side choice.
+      currentAccount = document.getElementById("account-select")
+        ? accountSearch(window.location.search)
+        : null;
+      initAccountPicker();
       initThemeToggle();
       initDateRangePicker();
       initMetricClicks();
@@ -2394,6 +2463,11 @@
       buildReadinessRows,
       buildReadinessTrend,
       buildAdminTasksHref,
+      normalizeAccountId,
+      accountSearch,
+      buildQuery,
+      buildCoreUrls,
+      buildSectionPath,
       fmtAsOfMeta,
       resolveTheme,
       nextTheme,

@@ -34,6 +34,40 @@ export interface DashboardPageOptions {
    * `readOnly`, otherwise "member".
    */
   audience?: ToolbarAudience;
+  /**
+   * Accounts a platform admin may pick between. Supplying a list renders the
+   * "All accounts" + per-account picker; omit it (pinned owners, members,
+   * public) and no picker is rendered. Ignored when `readOnly`.
+   */
+  accounts?: ReadonlyArray<{ id: string; name: string }>;
+}
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
+/** Account picker for platform admins; the selection lives in `?accountId=`. */
+function accountPicker(
+  accounts: DashboardPageOptions["accounts"],
+  readOnly: boolean,
+): string {
+  if (readOnly || !accounts) return "";
+  const options = accounts
+    .map(
+      (a) =>
+        `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`,
+    )
+    .join("");
+  return `<div class="account-picker">
+        <label for="account-select">Account</label>
+        <select id="account-select" aria-label="Account"><option value="all">All accounts</option>${options}</select>
+      </div>
+      `;
 }
 
 /**
@@ -285,7 +319,7 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
 
     <!-- Page Controls -->
     <div class="page-controls">
-      <div class="date-range-picker" role="group" aria-label="Date range">
+      ${accountPicker(opts.accounts, readOnly)}<div class="date-range-picker" role="group" aria-label="Date range">
         <button class="date-btn active" data-range="today" type="button">1D</button>
         <button class="date-btn" data-range="7d" type="button">7D</button>
         <button class="date-btn" data-range="30d" type="button">30D</button>

@@ -48,6 +48,8 @@ Require a bearer token (scope `"*"`) or session cookie (with `OWNER` role if req
 
 **Account selection.** Every `/metrics/*` read is scoped to an account. `?accountId=<id>` selects one account; absent or `all` means every account the caller may see. Bearer and platform-admin callers may name any known account (`400` for an unknown id). Session users who are not platform admins are pinned to their own account: naming any other account is `403`, and naming their own is allowed. The selection is passed to the task store and the platform as `accountId`, and the response `meta.accountId` echoes it (`null` for all accounts). The public `/public/*` surface has no account selection.
 
+**Dashboard account picker.** The authenticated dashboard renders an "Account" picker (`#account-select`, in `metrics/src/dashboard/dashboard-page.ts`) listing the accounts the caller may see, with "All accounts" as the default. Choosing an account reloads the page with `accountId` set in its URL, and every `/metrics/*` call the dashboard makes carries that selection. An `accountId` in the URL that the picker does not list falls back to all accounts. The public dashboard renders no picker.
+
 | Method | Path | Description |
 |---|---|---|
 | GET | `/metrics/summary` | Headline totals + average cycle time over the window. |

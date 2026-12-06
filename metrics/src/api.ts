@@ -1939,12 +1939,25 @@ export function createMetricsApp(
       }
     }
 
+    // Platform admins (session isAdmin claim) pick between accounts; owners
+    // and members are pinned to their own account and get no picker. A failed
+    // list degrades to no picker (the API still defaults to all accounts).
+    let accounts: Array<{ id: string; name: string }> | undefined;
+    if (jwtIsAdmin && accountsClient) {
+      try {
+        accounts = await accountsClient.listAccounts();
+      } catch {
+        accounts = undefined;
+      }
+    }
+
     const body = renderDashboardPage({
       userName,
       isOwner: true,
       basePath,
       adminBaseUrl,
       audience: isAdminViewer ? "admin" : "member",
+      accounts,
     });
     return new Response(body, {
       headers: { "Content-Type": "text/html; charset=utf-8" },

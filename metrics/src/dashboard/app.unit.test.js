@@ -26,6 +26,11 @@ let sortFailingChecks;
 let fmtFailingCheck;
 let buildReadinessRows;
 let buildReadinessTrend;
+let normalizeAccountId;
+let buildQuery;
+let buildCoreUrls;
+let buildSectionPath;
+let accountSearch;
 
 beforeAll(async () => {
   await import("./app.js");
@@ -46,6 +51,11 @@ beforeAll(async () => {
     fmtFailingCheck,
     buildReadinessRows,
     buildReadinessTrend,
+    normalizeAccountId,
+    buildQuery,
+    buildCoreUrls,
+    buildSectionPath,
+    accountSearch,
   } = globalThis.__dashboardAppTestExports);
 });
 
@@ -1044,5 +1054,73 @@ describe("createSectionLoader", () => {
       ["tokens", "loading"],
       ["tokens", "error"],
     ]);
+  });
+});
+
+describe("account param handling", () => {
+  test("normalizeAccountId treats empty / all / missing as no account", () => {
+    for (const v of [null, undefined, "", "  ", "all", "ALL"]) {
+      expect(normalizeAccountId(v)).toBeNull();
+    }
+    expect(normalizeAccountId(" acct_1 ")).toBe("acct_1");
+  });
+
+  test("accountSearch reads accountId from a location search string", () => {
+    expect(accountSearch("?accountId=acct_1")).toBe("acct_1");
+    expect(accountSearch("?accountId=all")).toBeNull();
+    expect(accountSearch("?x=1")).toBeNull();
+    expect(accountSearch("")).toBeNull();
+  });
+
+  test("buildQuery appends accountId only for a single account", () => {
+    expect(buildQuery("7d")).toBe("preset=7d");
+    expect(buildQuery("7d", null)).toBe("preset=7d");
+    expect(buildQuery("7d", "a b")).toBe("preset=7d&accountId=a%20b");
+    expect(buildQuery({ from: "f", to: "t" }, "x")).toBe(
+      "from=f&to=t&accountId=x",
+    );
+  });
+
+  test("core fetches (summary, trends) carry accountId; all omits it", () => {
+    const [summary, trends] = buildCoreUrls("/metrics", "30d", "acct_1");
+    expect(summary).toBe("/metrics/summary?preset=30d&accountId=acct_1");
+    expect(trends).toBe(
+      "/metrics/trends?preset=30d&accountId=acct_1&groupBy=day",
+    );
+    for (const u of buildCoreUrls("/metrics", "30d", null)) {
+      expect(u).not.toContain("accountId");
+    }
+  });
+
+  test("all seven staged sections, incl. range-less readiness, carry accountId", () => {
+    const keys = [
+      "features",
+      "tokens",
+      "mergedPrs",
+      "coverage",
+      "readiness",
+      "systemCrons",
+      "costEfficiency",
+    ];
+    for (const key of keys) {
+      expect(buildSectionPath(key, "7d", "acct_1")).toContain(
+        "accountId=acct_1",
+      );
+      expect(buildSectionPath(key, "7d", null)).not.toContain("accountId");
+    }
+    expect(buildSectionPath("readiness", "7d", "acct_1")).toBe(
+      "/readiness?accountId=acct_1",
+    );
+    expect(buildSectionPath("readiness", "7d", null)).toBe("/readiness");
+  });
+
+  test("buildAdminTasksHref carries the account as the admin `account` param", () => {
+    const url = new URL(
+      buildAdminTasksHref("", { source: "system-cron" }, "acct_1"),
+      "http://x",
+    );
+    expect(url.searchParams.get("account")).toBe("acct_1");
+    expect(url.searchParams.get("source")).toBe("system-cron");
+    expect(buildAdminTasksHref("", {}, null)).not.toContain("account");
   });
 });
