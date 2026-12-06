@@ -4462,6 +4462,7 @@ describe("renderPrsPage — help tooltips (admin-ui-tooltips-7.1)", () => {
   );
 
   test.each([
+    "prs-overview",
     "prs-tab-open",
     "prs-tab-merged",
     "prs-tab-blocked",
@@ -4472,6 +4473,13 @@ describe("renderPrsPage — help tooltips (admin-ui-tooltips-7.1)", () => {
     "pr-claim-heartbeat",
   ])("%s tooltip appears exactly once", (id) => {
     expect(count(html, id)).toBe(1);
+  });
+
+  test("the area overview tooltip sits in the page title and links to its docs entry", () => {
+    expect(html).toMatch(
+      /<h1 class="page-title"[^>]*>PRs <span class="info-tip">[\s\S]*?id="help-prs-overview"[\s\S]*?<\/h1>/,
+    );
+    expect(html).toContain("admin-console-glossary/#prs-overview");
   });
 
   test("heartbeat dot keeps its one-word hover title", () => {
@@ -4488,6 +4496,7 @@ describe("renderPrDetailPage — help tooltips (admin-ui-tooltips-7.1)", () => {
   );
 
   test.each([
+    "prs-overview",
     "pr-state",
     "pr-review-state",
     "review-cycles",

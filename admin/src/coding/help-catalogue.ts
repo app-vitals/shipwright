@@ -368,6 +368,11 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
       "The hour of the day, in your time zone, after which a session that is still waiting on you sends a daily reminder.",
     anchor: "notification-reminder-hour",
   },
+  "prs-overview": {
+    summary:
+      "The pull requests your agents are tracking, with where each one stands in review and which agent is working on it. The pages are read-only: open a row for its full record, then follow its links to GitHub, the task or the agent to act.",
+    anchor: "prs-overview",
+  },
   "pr-review-state": {
     summary:
       "Where a pull request stands in review: pending (waiting for a review), in progress (a review is being written), posted (reviewed, findings posted), or approved.",
