@@ -340,15 +340,31 @@ Once a week, reads the agent's recent session transcripts for patterns that recu
 **Learn more:** the [learn-dream command](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/commands/learn-dream.md) and the [generalization gate](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/learning-capture/references/generalization-gate.md) it applies.
 <h3 id="leak-patrol">Leak patrol (leak-patrol)</h3>
 
-Scans the agent's own session transcripts for the values of its secret environment variables and files a task to rotate each leaked key.
+Each night, scans the agent's own session transcripts for the exact values of its secret environment variables and files one task for a person to rotate each leaked key. Off by default; while it is off, no transcript is checked.
 
-**Schedule:** Daily at 02:00 UTC. It is off by default.
+<Reel name="leak-patrol" title="Leak patrol" length="3 to 4 min" />
 
-**Produces:** One human task per leaked environment variable, deduplicated against tasks still open for that variable. Findings never contain the secret value. It runs on the agent itself, so each agent that enables it scans its own transcripts once.
+**Schedule:** Daily at 02:00 (`0 2 * * *`), running `/shipwright:leak-scan --cron leak-patrol`. It is standalone: it has its own schedule and does not need `shipwright-loop`. It ships disabled and is enabled per agent, because it runs on the agent itself, where the real values and the transcripts live. It has no pre-check, so every scheduled run starts a session. Each run opens only the transcript files changed since the start of the cron's last completed run, and passes over lines whose timestamp is not newer than that. A line with no timestamp is always checked. The first run scans every transcript.
 
-**Outcomes:** Ran: a leak was found and a rotation task filed. No-op: no secret value appears in a transcript. Failed: the scan or task filing errored.
+**Produces:** One human-in-the-loop task per leaked environment variable, with no repo, assigned to the agent. The scan covers the agent's env vars that are flagged secret, skips values shorter than 8 characters or with fewer than 4 distinct characters, and matches the exact value in raw, base64 and URL-encoded form. There is no pattern sweep. The task names the variable, when it was first seen and the sessions it appeared in, and lists the steps to rotate it. Findings, task text and logs never contain the secret value, and the script refuses to post a payload that does.
 
-**Learn more:** [Leak patrol](https://github.com/app-vitals/shipwright/blob/main/docs/leak-patrol.md).
+**Outcomes:** Ran: one task per newly leaked variable and a one-line count of leaked, filed and skipped. A variable that already has a pending, in-progress or blocked leak task is skipped, not filed again. No-op: there are no scannable secret variables, or no value appears in the window; nothing is filed. Failed: a missing setting or an API error stops the scan before anything is filed. The window follows the cron's run log, not the scan's result: it advances whenever a cron run is recorded as completed, and stays put only when the run is recorded as failed (the session errored or timed out) or skipped. A scan that stops inside a session that still ends normally is logged as a completed run, so the next window starts after it.
+
+**Rotating a key:** a person does this; nothing is rotated automatically. Mint a replacement at the provider and revoke the old key, then run the `rotate-leaked-key <task-id>` helper (`plugins/shipwright/scripts/leak-scan/rotate.ts`). It reads the agent and variable from the task, prompts for the new value with echo off (the value is never accepted as an argument), updates only that key and releases the task. The agent picks up the new value on its next config sync, about a minute later.
+
+**Turning it off:** no transcript is checked and no rotation task is filed. Leak tasks already in the queue stay there. This is the default. When it is turned back on, the window still starts at the last completed run, so transcripts written in between are covered.
+
+**Extending it:** the seeded schedule cannot be edited and matching is exact-value only. You shape the patrol from outside it.
+
+| You want | You change |
+|---|---|
+| A variable included in the scan | Flag it secret on the agent's env vars (`secretKeys` on `PATCH /agents/:id/envs`). Only flagged variables are searched. |
+| A preview with nothing filed | Ask the agent to run `/shipwright:leak-scan --dry-run`. |
+| To run it now | Ask the agent to run `/shipwright:leak-scan`. |
+| A different cadence | Add a custom cron (`POST /agents/:id/crons`) whose prompt is `/shipwright:leak-scan --cron <that cron's name>`, so the window follows that cron's own run log. |
+| Fewer keys to patrol | Give the agent an MCP tool that performs the action instead of the key. A key the agent never receives cannot appear in a transcript. |
+
+**Learn more:** [Leak patrol](https://github.com/app-vitals/shipwright/blob/main/docs/leak-patrol.md) for the rotation flow, and the [leak-scan skill](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/leak-scan/SKILL.md) the cron runs.
 
 ## Investigating a cron
 

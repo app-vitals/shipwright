@@ -1,0 +1,179 @@
+{
+  "title": "Leak patrol",
+  "subtitle": "How a Shipwright agent checks its own transcripts for its secret values, and hands each rotation to a person.",
+  "slides": [
+    {
+      "id": "what-it-is",
+      "title": "A nightly check of the agent's own transcripts",
+      "html": [
+        "<p class=\"big\">Leak patrol searches the agent's transcripts for its own secret values and asks a person to rotate any key it finds.</p>",
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Input</div><div class=\"arch-name\">Session transcripts</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">Cron</div><div class=\"arch-name\">leak-patrol</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Output</div><div class=\"arch-name\">One rotation task per key</div></div>",
+        "</div>"
+      ],
+      "narration": "Leak patrol is a nightly check that runs on the agent itself. It searches the agent's own session transcripts for the exact values of its secret environment variables. For every key it finds there, it files one task asking a person to rotate it. Nothing is rotated automatically, and the value itself is never written down."
+    },
+    {
+      "id": "where-it-sits",
+      "title": "Where it sits, and what its switch does",
+      "html": [
+        "<div class=\"stats-row\">",
+        "  <div class=\"stat-card info\"><div class=\"value\">Daily</div><div class=\"label\">At 02:00</div></div>",
+        "  <div class=\"stat-card info\"><div class=\"value\">Per agent</div><div class=\"label\">Each agent scans only itself</div></div>",
+        "  <div class=\"stat-card info\"><div class=\"value\">Off</div><div class=\"label\">By default</div></div>",
+        "</div>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">Standalone</div>This cron has its own schedule. It is not a loop phase and does not need <code>shipwright-loop</code> to be on.</div>"
+      ],
+      "narration": "This cron keeps its own clock and is separate from the pipeline loop. It is an agent cron, so you switch it on for one agent at a time from that agent's cron jobs card. It runs on the agent because that is where the real values and the transcripts live. It ships switched off. While it is off, no transcript is checked."
+    },
+    {
+      "id": "what-it-picks-up",
+      "title": "What counts as a leak",
+      "html": [
+        "<div class=\"phase-list\">",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>The variable is flagged secret</h4><p>Only the agent's env vars marked secret are searched.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>The value is long and varied enough</h4><p>At least 8 characters, with at least 4 distinct characters.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>The exact value is in a transcript</h4><p>Raw, base64 or URL-encoded.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">4</div><div class=\"phase-content\"><h4>The line is in the window</h4><p>Its file changed since the last completed run started, and the line is not stamped earlier than that.</p></div></div>",
+        "</div>"
+      ],
+      "narration": "Four conditions decide whether a task is filed. The variable must be marked secret on the agent. Its value must be long and varied enough to match safely, which leaves out short flags and placeholders. The exact value must appear in a transcript, and the line must fall inside the run's window. This is exact matching only. There is no pattern sweep for keys the agent was never given.",
+      "detail": {
+        "title": "The forms it searches for",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Form</th><th>What is matched</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td><strong>Raw</strong></td><td>The value exactly as the agent holds it</td></tr>",
+          "    <tr><td><strong>Base64</strong></td><td>Padded, unpadded and URL-safe</td></tr>",
+          "    <tr><td><strong>URL-encoded</strong></td><td>The percent-encoded value</td></tr>",
+          "  </tbody>",
+          "</table>",
+          "<div class=\"callout blue\"><div class=\"callout-title\">A finding records</div>The variable name, session, file, line and timestamp. Never the value or any encoding of it.</div>"
+        ],
+        "narration": "Here is what exact matching covers. For each secret, the scanner prepares the value as the agent holds it, three base sixty-four spellings, and its percent-encoded forms. Each transcript line is searched as raw text, and again as parsed data, so a value inside a nested field is still found. A finding never records the value."
+      }
+    },
+    {
+      "id": "the-window",
+      "title": "Each run starts where the last one did",
+      "html": [
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Cron run log</div><div class=\"arch-name\">Start of the last completed run</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">Files</div><div class=\"arch-name\">Transcripts changed since then</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Lines</div><div class=\"arch-name\">Those stamped earlier are passed over</div></div>",
+        "</div>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">First run</div>There is no earlier run to measure from, so every transcript is scanned.</div>"
+      ],
+      "narration": "The patrol keeps no bookmark of its own. It reads the cron's run log and takes the start time of the last run that completed. Only transcript files changed since then are opened, and lines stamped earlier than that are passed over. A line with no timestamp is always checked. The very first run has nothing to measure from, so it scans everything. The window moves each time a cron run is recorded as completed."
+    },
+    {
+      "id": "one-task-per-key",
+      "title": "One task per leaked key",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>The task</th><th>What it holds</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>Who it is for</strong></td><td>A person: it is marked human in the loop</td></tr>",
+        "    <tr><td><strong>Where it lives</strong></td><td>No repo, assigned to the agent</td></tr>",
+        "    <tr><td><strong>What it names</strong></td><td>The variable, when it was first seen, and the sessions</td></tr>",
+        "    <tr><td><strong>What it leaves out</strong></td><td>The secret value, always</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "Findings are grouped by variable, so ten sessions showing one key still produce one task. The task is marked for a person, carries no repository, and is assigned to the agent. It names the variable, when it was first seen, and the sessions involved. Before anything is sent, the script checks the payload against every secret, and refuses to post if one is in it.",
+      "detail": {
+        "title": "When a key already has a task",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Existing leak task for that variable</th><th>What the run does</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td>Pending, in progress or blocked</td><td><span class=\"badge skip\">Skips it</span></td></tr>",
+          "    <tr><td>Done, closed or cancelled</td><td><span class=\"badge done\">Files a new task</span></td></tr>",
+          "    <tr><td>None</td><td><span class=\"badge done\">Files a new task</span></td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is how repeat findings are handled. Before filing, the patrol reads the agent's leak tasks that are pending, in progress or blocked. If one already covers the same variable on the same agent, that variable is skipped, and the run says so. Once a task is finished, a later leak of the same variable files a fresh task. So one task stands for one cycle of leak and rotation."
+      }
+    },
+    {
+      "id": "rotation",
+      "title": "Rotating the key is a person's step",
+      "html": [
+        "<div class=\"phase-list\">",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>Replace the key at its provider</h4><p>Mint a new one and revoke the old one.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>Run the rotation helper with the task id</h4><p><code>bun plugins/shipwright/scripts/leak-scan/rotate.ts &lt;task-id&gt;</code>, then paste the new value at the hidden prompt.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>Confirm and close</h4><p>Check the agent picked up the new value, then mark the task done.</p></div></div>",
+        "</div>"
+      ],
+      "narration": "Each task ends with the steps for a person. Make a new key at the provider and revoke the old one. Then run the rotation helper with the task's id. It reads the agent and the variable from the task, asks for the new value without showing it, updates only that key, and releases the task. The agent picks up the new value about a minute later.",
+      "detail": {
+        "title": "What the helper needs and guards",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Part</th><th>Contract</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td><strong>Where it runs</strong></td><td>Your machine, in an interactive terminal</td></tr>",
+          "    <tr><td><strong>What it needs</strong></td><td><code>SHIPWRIGHT_TASK_STORE_URL</code>, <code>SHIPWRIGHT_TASK_STORE_TOKEN</code>, <code>SHIPWRIGHT_API_URL</code>, <code>SHIPWRIGHT_ADMIN_API_KEY</code></td></tr>",
+          "    <tr><td><strong>The new value</strong></td><td>Typed at a no-echo prompt, never passed as an argument</td></tr>",
+          "    <tr><td><strong>What it changes</strong></td><td>Only the leaked variable, kept flagged secret</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is the contract for the rotation helper. It runs on your machine, and needs the task store address and token, the A P I address, and the admin key in your environment. The new value is only ever typed at a hidden prompt. Pass anything extra on the command line and it stops without repeating what you typed, since that text might be the secret."
+      }
+    },
+    {
+      "id": "outcomes",
+      "title": "What you see after a run",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Outcome</th><th>What you see</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><span class=\"badge done\">Ran</span></td><td>One task per newly leaked key, and a one-line count of leaked, filed and skipped.</td></tr>",
+        "    <tr><td><span class=\"badge skip\">No-op</span></td><td>No scannable secrets, or no value found. Nothing is filed.</td></tr>",
+        "    <tr><td><span class=\"badge fix\">Failed</span></td><td>A missing setting or an API error stops the scan before anything is filed. The cron run can still be recorded as completed.</td></tr>",
+        "  </tbody>",
+        "</table>",
+        "<div class=\"callout green\"><div class=\"callout-title\">The safety rule</div>The patrol never prints, logs or posts a secret value, and never rotates a key itself.</div>"
+      ],
+      "narration": "When nothing is found, the run ends on the middle row and files nothing. When a key turns up, you get a task and a short count. If a setting is missing or a call is refused, the scan stops with a short error and files nothing. If the session itself still ends normally, that run is logged as completed, and the next window starts after it. This cron has no pre-check, so every scheduled run starts a session."
+    },
+    {
+      "id": "extend",
+      "title": "How to shape it",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You want</th><th>You change</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>A variable included in the scan</strong></td><td>Flag it secret on the agent's env vars</td></tr>",
+        "    <tr><td><strong>A preview with nothing filed</strong></td><td>Ask the agent to run <code>/shipwright:leak-scan --dry-run</code></td></tr>",
+        "    <tr><td><strong>A different cadence</strong></td><td>Add a custom cron that runs the same command, with <code>--cron</code> set to its own name</td></tr>",
+        "    <tr><td><strong>Fewer keys to patrol</strong></td><td>Give the agent an MCP tool instead of the key</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "The seeded schedule is fixed, but there are four real levers. The secret flag decides which variables are searched. A dry run shows what would be filed without filing it. A custom cron runs the same command on your timetable, and naming that cron in the command makes the window follow its own run log. The strongest lever is to hand the agent a tool in place of a key."
+    },
+    {
+      "id": "start-here",
+      "title": "When to switch it on",
+      "html": [
+        "<div class=\"timeline\">",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Check which env vars are flagged secret</h4><p>Those are the only ones the patrol searches for.</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>Enable leak-patrol on the agent</h4><p>One toggle on its cron jobs card. The first run scans every transcript.</p></div>",
+        "  <div class=\"tl-item success\"><div class=\"tl-label\">Each night</div><h4>Rotate what it files</h4><p>One task per key, with the steps in the task.</p></div>",
+        "</div>",
+        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Leak patrol finds exact secret values in the agent's own transcripts, files one task per key, and leaves the rotation to a person.</div>"
+      ],
+      "narration": "This cron ships off, and turning it on is one toggle per agent. Check first that the variables you care about are flagged secret, since those are the only ones searched. The first run reads every transcript, so it can surface older sessions. After that, each night starts from the last completed run. Enable it on any agent that holds keys you would want rotated after exposure."
+    }
+  ]
+}

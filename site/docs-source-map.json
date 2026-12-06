@@ -49,7 +49,11 @@
     "plugins/shipwright/commands/learn-dream.md",
     "plugins/shipwright/agents/learning-dreamer.md",
     "plugins/shipwright/scripts/check-learn-dream.ts",
-    "admin/src/coding/coding-specialty-defaults.ts"
+    "admin/src/coding/coding-specialty-defaults.ts",
+    "plugins/shipwright/commands/leak-scan.md",
+    "plugins/shipwright/skills/leak-scan/SKILL.md",
+    "plugins/shipwright/scripts/leak-scan",
+    "docs/leak-patrol.md"
   ],
   "day-to-day-operations.mdx": [
     "docs/agent-web-ui.md",
