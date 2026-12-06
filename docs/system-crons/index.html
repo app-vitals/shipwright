@@ -451,9 +451,57 @@ doing), or <strong>failed</strong> (it errored and is recorded as such).</p>
 </table>
 <p><strong>Learn more:</strong> <a href="https://github.com/app-vitals/shipwright/blob/main/docs/duplication.md">Duplication</a> for the ledger, the fingerprint and the decisions registry, and the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/duplication-scan/SKILL.md">duplication-scan</a> and <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/duplication-fix/SKILL.md">duplication-fix</a> skills the cron runs.</p>
 <h2 id="error-patrol">Error patrol</h2>
-<p>Finds new or regressed Sentry errors for a repo, queues fix tasks, and resolves issues once fixes are deployed.</p>
-<p><strong>Schedule:</strong> Daily at 04:00 UTC.</p>
-<p><strong>Produces:</strong> Findings for new or regressed unresolved error-tracker issues mapped to the repo, a fix task for each, and resolution of the issue once its fix is deployed. Three commands (scan, fix, resolve) run in order in one session.</p>
-<p><strong>Outcomes:</strong> Ran: findings recorded, tasks queued, or issues resolved. No-op: no new or regressed issues. Failed: the error tracker was unreachable or a step errored.</p><!-- Prev/next navigation --><div class="docs-prevnext" data-astro-cid-ccykbmgk><a href="/docs/cron-jobs" data-nav="prev" data-astro-cid-ccykbmgk>← Previous</a><a href="/docs/the-shipwright-loop" data-nav="next" data-astro-cid-ccykbmgk>Next →</a></div><!-- Star CTA (STAR-1.1) — desktop-visible star ask. The sidebar's
+<p>Each day, records the new and regressed Sentry errors that map to a repo, queues a fix task for each one that has no task yet, and resolves each Sentry issue once its fix is deployed. Turn it off and the schedule stops queuing patrol runs; it is off by default.</p>
+<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">Error patrol</div></figcaption><div class="mt-4"><a href="/reels/error-patrol.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="error-patrol" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/error-patrol.sizzle.html" title="Error patrol" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
+<p><strong>Schedule:</strong> Daily at 04:00 UTC. It is seeded disabled. Each fire queues one task per repo in the cron’s scope, and an agent with that repo in scope runs it. The task runs three commands in order, in one session: <code>/shipwright:error-scan</code>, <code>/shipwright:error-fix</code> and <code>/shipwright:error-resolve</code>, each with <code>--repo</code>. The agent needs <code>SENTRY_ORG</code> and <code>SENTRY_AUTH_TOKEN</code> in its environment.</p>
+<p><strong>Produces:</strong> Findings in the task store, tasks, and resolved Sentry issues. It writes nothing to the repo and opens no pull request itself.</p>
+<ul>
+<li><strong>Scan</strong> reads the unresolved issues from Sentry and keeps those whose Sentry project maps to this repo. A project maps only when one of its <code>service</code> tag values appears in the repo as a quoted string beside Sentry setup and a <code>service</code> key; anything less leaves the project unmapped, or mapped to another repo when an earlier run already placed it there. Either way its issues are counted, as <code>unmapped</code> or <code>other_repo</code>, and get no finding and no task. A kept issue is <strong>new</strong> when no finding exists for it, and <strong>regressed</strong> when its finding was resolved or suppressed and the issue is unresolved again, or the finding is open and the event count grew. Open issues whose count has not grown are counted only.</li>
+<li><strong>Fix</strong> reads the detail and latest stack trace from Sentry for each open finding that has no task yet. It skips an issue that already has a pending, in-progress or blocked task, drops one whose call site is gone or already fixed, and queues the rest as tasks named <code>error-{sentry issue id}</code>, at most 10 issues per run, highest event count first. Where the trace shows missing context at the call site, it adds a companion task, <code>error-{sentry issue id}-obs</code>, to improve the instrumentation. An issue that is plain noise gets the companion task alone.</li>
+<li><strong>Resolve</strong> looks up the current status of each finding’s linked task and resolves the Sentry issue only when that task is <code>deployed</code> or <code>done</code>. <code>merged</code>, <code>released</code> and <code>pr_open</code> never resolve it. The finding is marked resolved only after the Sentry call succeeds, so the next scan counts a later reappearance as regressed.</li>
+</ul>
+<p><strong>Three routes:</strong> <code>auto</code> when the trace shows one clear cause with an obvious fix; the task is ready and an agent builds it. <code>review</code> when the cause or the fix is unclear or a product decision is needed; the task waits as blocked with a specific question for a person. <code>plan</code> when the fix is bigger than one task; a spec task waits as blocked for a planning session. Event counts only order the queue; neither event counts nor user counts ever force a route, and when unsure the route is never <code>auto</code>.</p>
+<p><strong>Outcomes:</strong> Each of the three commands records its own run, and the cron’s card shows the newest run per repo. The outcome and counts on the card are therefore those of the last command that recorded one, so a day on which scan found issues and fix queued tasks can still show a no-op from resolve. Ran: that command recorded new, regressed or resolved findings, queued tasks, or resolved issues. No-op: the command ran through and changed nothing: scan recorded nothing new, regressed or resolved, or fix routed none of the findings it loaded. Failed: the scan’s findings could not be posted to the task store, and that run is recorded as failed. A command that stops early records no run, and the card keeps the newest one recorded: scan stops without the Sentry credentials, fix stops when no open finding lacks a task, and resolve stops when no open finding has a linked task. On a quiet day the card therefore shows the scan’s run. A failed Sentry call for one issue skips that issue only; the run is still recorded, and a later run picks the issue up.</p>
+<p><strong>Turning it off:</strong> no new slots fire, so no new patrol task is queued. A patrol task that is already queued stays in the queue, and still scans, queues and resolves when an agent runs it. Slots that fall while it is disabled are not replayed when you enable it again. This is the default.</p>
+<p><strong>Extending it:</strong> the three commands are fixed, and you shape the patrol around them.</p>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>You change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Only some repos covered</td>
+<td><strong>Scope</strong> on the cron’s card on the system-crons settings page: all repositories, or only the ones you select.</td>
+</tr>
+<tr>
+<td>A different time or cadence</td>
+<td><code>schedule</code> (a 5-field cron expression) and <code>timezone</code> on the definition, with <code>PATCH /system-crons/error-patrol</code> on the task store API.</td>
+</tr>
+<tr>
+<td>Different commands in the queued task</td>
+<td>The <strong>Description template</strong> on the cron’s card. <code>{repo}</code> is the only placeholder. Removing the <code>/shipwright:error-resolve</code> line, for example, leaves resolving to you.</td>
+</tr>
+<tr>
+<td>A Sentry project matched to this repo</td>
+<td>Tag the service’s events with a <code>service</code> value, and keep that value as a quoted string beside the Sentry setup in the repo. The mapping is derived again on every run.</td>
+</tr>
+<tr>
+<td>A preview with no writes</td>
+<td>Ask the agent to run any of the three commands with <code>--dry-run</code>, for example <code>/shipwright:error-scan --repo org/repo --dry-run</code>.</td>
+</tr>
+<tr>
+<td>The obvious fixes built automatically</td>
+<td>Keep <code>shipwright-loop</code> and <code>shipwright-dev-task</code> enabled on an agent with the repo in scope; <code>auto</code> tasks are ordinary tasks.</td>
+</tr>
+<tr>
+<td>One task for several issues with one cause</td>
+<td>Fix writes a hint on tasks it suspects are related and never merges them itself. Ask the agent to confirm the cluster: the oldest task survives, the others are cancelled, and its deploy resolves every member issue.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Learn more:</strong> the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/error-scan/SKILL.md">error-scan</a>, <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/error-fix/SKILL.md">error-fix</a> and <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/error-resolve/SKILL.md">error-resolve</a> skills the task runs.</p><!-- Prev/next navigation --><div class="docs-prevnext" data-astro-cid-ccykbmgk><a href="/docs/cron-jobs" data-nav="prev" data-astro-cid-ccykbmgk>← Previous</a><a href="/docs/the-shipwright-loop" data-nav="next" data-astro-cid-ccykbmgk>Next →</a></div><!-- Star CTA (STAR-1.1) — desktop-visible star ask. The sidebar's
                GitHub link above only renders in the mobile-only nav, so
                desktop docs readers otherwise never see a GitHub/star link. --><div class="docs-star-cta" style="margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1px solid var(--sw-color-border-subtle);" data-astro-cid-ccykbmgk><p data-astro-cid-ccykbmgk>Finding Shipwright useful? <a href="https://github.com/app-vitals/shipwright?utm_source=shipwrightharness.com&amp;utm_medium=site&amp;utm_campaign=star_cta&amp;utm_content=docs" class="sw-btn sw-btn-secondary" data-astro-cid-ccykbmgk>Star us on GitHub ↗</a></p></div></main><!-- TOC (on-page, static) --></div></div><!-- Footer --><footer class="sw-container relative z-10 py-12"><div class="flex flex-col gap-6 pt-8 sm:flex-row sm:items-center sm:justify-between" style="border-top: 1px solid var(--sw-color-border-subtle);"><p class="sw-label flex items-center gap-2"><img src="/shipwright-icon.svg" alt="" width="20" height="20" class="rounded">Shipwright Harness by <a href="https://app-vitals.com/">App Vitals</a> · MIT-licensed · © 2026</p><nav class="flex flex-wrap gap-x-6 gap-y-2 text-sm" aria-label="Footer"><a href="/story">Story</a><a href="https://github.com/app-vitals/shipwright?utm_source=shipwrightharness.com&amp;utm_medium=site&amp;utm_campaign=star_cta&amp;utm_content=nav_footer">GitHub</a><a href="https://github.com/app-vitals/shipwright/blob/main/LICENSE">MIT License</a><a href="https://claude.com/claude-code">Claude Code</a><a href="https://github.com/app-vitals/shipwright/discussions">GitHub Discussions</a><a href="/crew/">Crew</a><a href="/vs/devin">vs Devin</a><a href="https://vitals-os.com/cal/book/discovery">Book a call</a></nav></div></footer></body></html>
