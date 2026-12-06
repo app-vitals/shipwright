@@ -1,0 +1,191 @@
+{
+  "title": "Error patrol",
+  "subtitle": "How Shipwright turns new Sentry errors into fix tasks, and resolves each issue once its fix is live.",
+  "slides": [
+    {
+      "id": "what-it-is",
+      "title": "From an error to a fix, tracked end to end",
+      "html": [
+        "<p class=\"big\">Error patrol turns a repo's new Sentry errors into fix tasks, and resolves each issue once its fix is live.</p>",
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Input</div><div class=\"arch-name\">Unresolved Sentry issues</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">System cron</div><div class=\"arch-name\">error-patrol</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Output</div><div class=\"arch-name\">Fix tasks, then resolved issues</div></div>",
+        "</div>"
+      ],
+      "narration": "Error patrol keeps a repository's error tracker and its task queue in step. Once a day it reads the unresolved issues in Sentry, keeps the ones that belong to this repository, and queues tasks for the new and regressed ones. When a fix has gone live, it resolves the issue in Sentry for you."
+    },
+    {
+      "id": "where-it-sits",
+      "title": "A per-repo cron with one switch",
+      "html": [
+        "<div class=\"stats-row\">",
+        "  <div class=\"stat-card info\"><div class=\"value\">Daily</div><div class=\"label\">04:00 UTC</div></div>",
+        "  <div class=\"stat-card info\"><div class=\"value\">1 task</div><div class=\"label\">Per repo, each time it fires</div></div>",
+        "  <div class=\"stat-card good\"><div class=\"value\">Off</div><div class=\"label\">Until you enable it</div></div>",
+        "</div>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">What else must be in place</div>An agent with the repo in scope runs the task, and that agent needs <code>SENTRY_ORG</code> and <code>SENTRY_AUTH_TOKEN</code> in its environment.</div>"
+      ],
+      "narration": "This is a system cron. The platform keeps the schedule, and you choose which repositories it covers. Each time it fires it queues one ordinary task per repository, and an agent with that repository in scope picks it up. While the switch is off, nothing is scanned, queued or resolved. The agent also needs Sentry credentials in its environment."
+    },
+    {
+      "id": "what-it-picks-up",
+      "title": "Which issues it acts on",
+      "html": [
+        "<div class=\"phase-list\">",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>It maps to this repo</h4><p>The Sentry project's <code>service</code> tag appears in the repo beside its Sentry setup.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>It is new</h4><p>No finding has been recorded for that issue yet.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>Or it has regressed</h4><p>It was resolved or suppressed and is unresolved again, or it is open and its event count grew.</p></div></div>",
+        "</div>"
+      ],
+      "narration": "Three conditions decide what gets acted on. First, the issue has to belong to this repository. Then it has to be new, meaning the patrol has never recorded it, or regressed, meaning it came back after being closed, or it is still open and happening more. Issues that are open and steady are counted and left alone.",
+      "detail": {
+        "title": "How an issue is matched to a repo",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Step</th><th>What happens</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td>1</td><td>Sentry projects are listed at run time; no project name is configured anywhere.</td></tr>",
+          "    <tr><td>2</td><td>Each project's <code>service</code> tag values are collected.</td></tr>",
+          "    <tr><td>3</td><td>This repo's checkout is searched for each value as a quoted string.</td></tr>",
+          "    <tr><td>4</td><td>A match counts only when nearby lines also mention Sentry and a <code>service</code> key.</td></tr>",
+          "    <tr><td>5</td><td>No confident match: the project is unmapped. Its issues are counted and get no finding and no task.</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is how the patrol decides that an issue belongs to this repository. It lists the Sentry projects and the service tags on their events. Then it searches the repository for each tag as a quoted string. A match only counts when the lines around it also mention Sentry and a service setting. Anything less leaves the project unmapped. Its issues are counted, and they never get a finding or a task, because a wrong guess would file a fix against the wrong code."
+      }
+    },
+    {
+      "id": "three-steps",
+      "title": "One task, three steps",
+      "html": [
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">Step 1</div><div class=\"arch-name\">Scan</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">Step 2</div><div class=\"arch-name\">Fix</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">Step 3</div><div class=\"arch-name\">Resolve</div></div>",
+        "</div>",
+        "<table>",
+        "  <thead><tr><th>Step</th><th>Reads</th><th>Writes</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td>Scan</td><td>Unresolved issues in Sentry</td><td>Findings in the task store</td></tr>",
+        "    <tr><td>Fix</td><td>Open findings, issue detail and latest trace</td><td>Tasks, linked to their findings</td></tr>",
+        "    <tr><td>Resolve</td><td>The status of each linked task</td><td>Resolved issues in Sentry</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "The task runs three commands in order, in one session. Scan only reads from Sentry and records findings in the task store. Fix turns open findings into tasks. Resolve closes the issues whose fixes are live. The patrol itself writes nothing to the repository, and each step hands off to the next through the store, so running it again is safe."
+    },
+    {
+      "id": "three-routes",
+      "title": "Fix routes every issue one of three ways",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Route</th><th>When</th><th>What is queued</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><span class=\"badge done\">auto</span></td><td>One clear cause, an obvious fix</td><td>A ready task that an agent builds</td></tr>",
+        "    <tr><td><span class=\"badge skip\">review</span></td><td>The cause or fix is unclear, or a product decision is needed</td><td>A blocked task holding a question for a person</td></tr>",
+        "    <tr><td><span class=\"badge skip\">plan</span></td><td>Bigger than one task</td><td>A blocked spec task for a planning session</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "For each finding, fix reads the issue and its latest stack trace from Sentry, then makes a judgment call. A clear cause with an obvious fix becomes a ready task. An unclear one waits with a specific question for a person. Something larger than one task waits for planning. When unsure, it never picks the automatic route.",
+      "detail": {
+        "title": "What fix checks before it queues",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Check</th><th>Result</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td>Run size</td><td>At most 10 issues a run, highest event count first</td></tr>",
+          "    <tr><td>Already has a pending, in-progress or blocked task</td><td>Skipped</td></tr>",
+          "    <tr><td>Call site gone, or already fixed</td><td>Dropped</td></tr>",
+          "    <tr><td>Sentry detail could not be fetched</td><td>Skipped this run and listed in the summary</td></tr>",
+          "    <tr><td>Missing context or plain noise in the trace</td><td>A companion task, <code>error-{issue id}-obs</code></td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is what happens before anything is queued. A run takes at most ten issues, the ones with the most events first. An issue that already has an active task is skipped. One whose code has since changed or been fixed is dropped. If the detail cannot be fetched from Sentry, the issue is skipped for this run. And when the trace shows missing context or plain noise, fix queues a companion task to improve the instrumentation. Event counts only set the order. They never force a route."
+      }
+    },
+    {
+      "id": "resolve-gate",
+      "title": "Resolve waits until the fix is live",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Linked task status</th><th>Sentry issue</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><code>deployed</code> or <code>done</code></td><td><span class=\"badge done\">Resolved</span></td></tr>",
+        "    <tr><td><code>merged</code>, <code>released</code> or <code>pr_open</code></td><td><span class=\"badge skip\">Left open</span></td></tr>",
+        "    <tr><td>Cancelled, missing, or any other status</td><td><span class=\"badge skip\">Left open</span></td></tr>",
+        "  </tbody>",
+        "</table>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">Always a live lookup</div>The task's status is read from the task store on every run, before any call to Sentry.</div>"
+      ],
+      "narration": "Resolve is deliberately strict. It looks up the current status of each linked task, and resolves the Sentry issue only when that task is deployed or done. A merged pull request or a published release is not enough. The fix has to be live. Once the issue is resolved, its finding is closed too, so a later reappearance counts as a regression.",
+      "detail": {
+        "title": "Issues that share one cause",
+        "html": [
+          "<div class=\"arch-flow\">",
+          "  <div class=\"arch-box\"><div class=\"arch-label\">Fix suspects</div><div class=\"arch-name\">A hint on both tasks</div></div>",
+          "  <div class=\"arch-arrow\">&#8594;</div>",
+          "  <div class=\"arch-box\"><div class=\"arch-label\">A person confirms</div><div class=\"arch-name\">The oldest task survives</div></div>",
+          "  <div class=\"arch-arrow\">&#8594;</div>",
+          "  <div class=\"arch-box primary\"><div class=\"arch-label\">On deploy</div><div class=\"arch-name\">Every member issue resolves</div></div>",
+          "</div>",
+          "<div class=\"callout blue\"><div class=\"callout-title\">Hints only</div>Fix never merges tasks on its own. Confirming a cluster is a decision for a person.</div>"
+        ],
+        "narration": "Here is how the patrol handles several issues with one cause. When fix suspects that two issues are related, it writes a hint on both tasks and leaves them separate. It never merges tasks on its own. If a person confirms the cluster, the oldest task survives, the others are cancelled, and the survivor carries every member issue. From then on no new task is filed for a member, and when the survivor is deployed, resolve closes all of them together."
+      }
+    },
+    {
+      "id": "outcomes",
+      "title": "What you see after a run",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Outcome</th><th>What you see</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><span class=\"badge done\">Ran</span></td><td>Findings recorded, tasks queued or issues resolved, with the counts on the repo's latest run.</td></tr>",
+        "    <tr><td><span class=\"badge skip\">No-op</span></td><td>Nothing was new, regressed or resolved.</td></tr>",
+        "    <tr><td><span class=\"badge fix\">Failed</span></td><td>A step stopped early. Without Sentry credentials the scan records nothing; a failed call for one issue skips that issue only.</td></tr>",
+        "  </tbody>",
+        "</table>",
+        "<div class=\"callout green\"><div class=\"callout-title\">Safe to run again</div>Findings are keyed by Sentry issue id, and fix skips any issue that already has a task.</div>"
+      ],
+      "narration": "On the system crons page, each repository shows its latest run with an outcome and counts. A quiet day shows a no-op. If something stops a step, the patrol does not guess. It leaves the findings as they are, and a later run picks them up."
+    },
+    {
+      "id": "extend",
+      "title": "How to shape it",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You want</th><th>You change</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>Only some repos covered</strong></td><td>Scope on the cron's card</td></tr>",
+        "    <tr><td><strong>A different time or cadence</strong></td><td><code>schedule</code> and <code>timezone</code> on the definition, through the task store API</td></tr>",
+        "    <tr><td><strong>Different commands in the task</strong></td><td>The description template on the cron's card</td></tr>",
+        "    <tr><td><strong>A project matched to this repo</strong></td><td>The <code>service</code> value, quoted beside the repo's Sentry setup</td></tr>",
+        "    <tr><td><strong>A preview with no writes</strong></td><td>Run any of the three commands with <code>--dry-run</code></td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "Scope decides which repositories the patrol covers. The schedule, and the text of the task it queues, can both be changed. If a project is not being matched, make its service tag visible in the repository's Sentry setup. And every command has a dry run, so you can preview it before it writes anything."
+    },
+    {
+      "id": "start-here",
+      "title": "When to switch it on",
+      "html": [
+        "<div class=\"timeline\">",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Report to Sentry with a service tag</h4><p>Give the agent its Sentry credentials.</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>Enable error-patrol and set its scope</h4><p>It is seeded off. Keep the loop and the dev-task phase on so auto fixes are built.</p></div>",
+        "  <div class=\"tl-item success\"><div class=\"tl-label\">Each day</div><h4>Answer the questions it raises</h4><p>Review and plan tasks wait for you; the rest become pull requests.</p></div>",
+        "</div>",
+        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Error patrol acts only on issues it can tie to a repo, queues the work as tasks, and resolves an issue only when its fix is live.</div>"
+      ],
+      "narration": "Turn this on once a service reports to Sentry with a service tag, and the agent has its Sentry credentials. Enable the cron, pick the repositories, and keep the build phase running so the obvious fixes become pull requests. Your part is answering the questions it raises."
+    }
+  ]
+}

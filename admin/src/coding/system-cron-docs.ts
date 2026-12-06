@@ -54,7 +54,7 @@ export const SYSTEM_CRON_DOCS: Readonly<Record<string, SystemCronDoc>> = {
   },
   "error-patrol": {
     summary:
-      "Finds new or regressed Sentry errors for a repo, queues fix tasks, and resolves issues once fixes are deployed.",
+      "Each day, finds new or regressed Sentry errors that map to a repo, queues fix tasks for them, and resolves each Sentry issue once its fix is deployed. Turn it off and nothing is scanned, queued or resolved; it is off by default.",
     docsAnchor: "error-patrol",
   },
 };
