@@ -100,7 +100,7 @@ all. The only way a pipeline cron dispatches is indirectly: <code>shipwright-loo
 child row’s <code>enabled</code> toggle (via <code>resolveLoopPhaseToggles</code>), and if true, dispatches that phase
 directly as part of the loop’s own run. Re-enabling <code>shipwright-loop</code> is what restores real
 dispatch — not the phase cron’s own schedule kicking back in.</p>
-<p>By contrast, the maintenance crons — <code>learn-dream</code>, and the entropy/error/security/duplication patrol crons —
+<p>By contrast, the maintenance crons — <code>learn-dream</code>, <code>leak-patrol</code>, and the entropy/error/security/duplication patrol crons —
 are <strong>standalone</strong>. Each is fully self-contained: its own <code>preCheck</code> does its own discovery (e.g.
 querying Sentry for unresolved errors), with no dependency on
 <code>shipwright-loop</code> at all.</p>
@@ -173,6 +173,14 @@ querying Sentry for unresolved errors), with no dependency on
 <td>—</td>
 <td>off</td>
 <td>Mines the last 14 days of session transcripts for durable learnings and queues each as a task-store task, not a review file.</td>
+</tr>
+<tr>
+<td><code>leak-patrol</code></td>
+<td>daily, 02:00</td>
+<td><code>/shipwright:leak-scan --cron leak-patrol</code></td>
+<td>—</td>
+<td>off</td>
+<td>Scans the agent’s own session transcripts for the values of its secret environment variables and files a task to rotate each leaked key.</td>
 </tr>
 </tbody>
 </table>
@@ -304,6 +312,12 @@ console shows the first sentence here and links to its entry.</p>
 </tbody>
 </table>
 <p><strong>Learn more:</strong> <a href="/docs/configuring-autonomy">Configuring Autonomy</a> for staged reviews and the policy settings, and the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/methodology-contracts/review.md">review methodology contract</a> for writing a replacement reviewer.</p>
+<h3 id="leak-patrol">Leak patrol (leak-patrol)</h3>
+<p>Scans the agent’s own session transcripts for the values of its secret environment variables and files a task to rotate each leaked key.</p>
+<p><strong>Schedule:</strong> Daily at 02:00 UTC. It is off by default.</p>
+<p><strong>Produces:</strong> One human task per leaked environment variable, deduplicated against tasks still open for that variable. Findings never contain the secret value. It runs on the agent itself, so each agent that enables it scans its own transcripts once.</p>
+<p><strong>Outcomes:</strong> Ran: a leak was found and a rotation task filed. No-op: no secret value appears in a transcript. Failed: the scan or task filing errored.</p>
+<p><strong>Learn more:</strong> <a href="https://github.com/app-vitals/shipwright/blob/main/docs/leak-patrol.md">Leak patrol</a>.</p>
 <h2 id="investigating-a-cron">Investigating a cron</h2>
 <p>Sometimes a cron does something surprising — it posts nothing when you expected a result, or it
 posts something that looks wrong. Here’s what to check as an operator, using the admin console and

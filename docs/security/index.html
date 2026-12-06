@@ -302,7 +302,7 @@ is stored, and its scope:</p>
 </tr>
 </tbody>
 </table>
-<p>Secrets can still leak into an agent’s session transcripts if the model reads them. The leak patrol scans for exact values of the agent’s secret env vars and files a human task to rotate each one. For keys the agent doesn’t need to hold, prefer MCP, ideally a proxy MCP layer that keeps the real keys out of the agent entirely. See <a href="https://github.com/app-vitals/shipwright/blob/main/docs/leak-patrol.md">Leak patrol</a>.</p>
+<p>Secrets can still leak into an agent’s session transcripts if the model reads them. The leak patrol, an agent cron you enable per agent from its Cron Jobs card, scans for exact values of the agent’s secret env vars and files a human task to rotate each one. For keys the agent doesn’t need to hold, prefer MCP, ideally a proxy MCP layer that keeps the real keys out of the agent entirely. See <a href="https://github.com/app-vitals/shipwright/blob/main/docs/leak-patrol.md">Leak patrol</a>.</p>
 <h2 id="github-app-integration">GitHub App integration</h2>
 <p>Shipwright authenticates to GitHub either as a GitHub App (recommended — configured per agent
 in the admin UI and stored encrypted, not in environment variables; an agent can hold several)
