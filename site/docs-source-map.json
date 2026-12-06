@@ -118,6 +118,8 @@
     "docs/test-readiness",
     "docs/site-docs-freshness.md",
     "plugins/shipwright/skills/security-scan/SKILL.md",
+    "plugins/shipwright/skills/security-fix/SKILL.md",
+    "admin/src/coding/system-cron-scheduler.ts",
     "plugins/shipwright/skills/error-scan/SKILL.md",
     "plugins/shipwright/skills/leak-scan/SKILL.md"
   ],

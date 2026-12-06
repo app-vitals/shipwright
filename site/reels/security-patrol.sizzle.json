@@ -1,0 +1,188 @@
+{
+  "title": "Security patrol",
+  "subtitle": "How Shipwright scans a repo for security findings each week and turns them into routed tasks.",
+  "slides": [
+    {
+      "id": "what-it-is",
+      "title": "A weekly security scan that ends in tasks",
+      "html": [
+        "<p class=\"big\">Security patrol scans one repo, records what it finds, and queues a task for each rule.</p>",
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Input</div><div class=\"arch-name\">One repo and its history</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">System cron</div><div class=\"arch-name\">security-patrol</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Output</div><div class=\"arch-name\">Findings, then routed tasks</div></div>",
+        "</div>"
+      ],
+      "narration": "Security patrol is a scheduled check on one repository at a time. It looks for leaked secrets, vulnerable dependencies and images, and risky patterns in code and workflows. It changes no code itself. It records what it finds in the task store, then queues tasks. Mechanical fixes arrive as ordinary pull requests, and the rest go to a person."
+    },
+    {
+      "id": "where-it-sits",
+      "title": "Where it sits, and what the switch does",
+      "html": [
+        "<div class=\"stats-row\">",
+        "  <div class=\"stat-card info\"><div class=\"value\">Mondays</div><div class=\"label\">06:00 UTC</div></div>",
+        "  <div class=\"stat-card info\"><div class=\"value\">1</div><div class=\"label\">Task per repo, each time it fires</div></div>",
+        "  <div class=\"stat-card info\"><div class=\"value\">Off</div><div class=\"label\">Until you enable it</div></div>",
+        "</div>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">Also needed</div>The platform's GitHub lookup App, configured and synced: it supplies the repo list. And an agent with the repo in its scope, because the task it queues is an ordinary dev task run through the loop.</div>"
+      ],
+      "narration": "This system cron runs once per repository, not once per agent, and ships switched off. Once enabled, each Monday it queues one task for every repository in its scope that the platform's GitHub lookup app can list. Archived repositories are left out, and while that app is not configured or has not synced, nothing is queued or recorded. Each task runs a scan, then a fix step, and needs an agent working that repository to be running the loop."
+    },
+    {
+      "id": "what-it-checks",
+      "title": "What it checks, in three tiers",
+      "html": [
+        "<div class=\"phase-list\">",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>Scanning tools</h4><p>Secrets in the full git history, known vulnerabilities, and GitHub Actions workflow problems.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>Judgment checks</h4><p>Missing authorization checks, weak comparison of secrets, hardcoded credentials.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>Posture</h4><p><code>SECURITY.md</code>, an SBOM, branch protection, and scan workflows that exist and ran recently.</p></div></div>",
+        "</div>"
+      ],
+      "narration": "The scan works in three tiers. The first runs scanning tools, including a secret scan across the whole git history, so a secret that was committed and later removed is still caught. The second is the agent reading code for patterns tools miss. The third asks whether the repository has its basic safeguards in place.",
+      "detail": {
+        "title": "The tools behind tier one",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Tool</th><th>Pinned version</th><th>What it covers</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td><strong>gitleaks</strong></td><td>8.27.2</td><td>Secrets, full history</td></tr>",
+          "    <tr><td><strong>Grype</strong></td><td>0.116.0</td><td>Vulnerabilities in the file tree</td></tr>",
+          "    <tr><td><strong>Syft</strong></td><td>1.27.1</td><td>The SBOM</td></tr>",
+          "    <tr><td><strong>zizmor</strong></td><td>1.27.0</td><td>GitHub Actions workflows</td></tr>",
+          "    <tr><td><strong>Your workflows</strong></td><td>Their own pins</td><td>Dependency and published-image reports</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is what the first tier runs. Each tool is a pinned version, downloaded and checked against a known checksum before it is used. If a download or a checksum fails, only that tool is skipped, the gap is named in the summary, and the scan carries on. Dependency and image results come from reports your own workflows publish. From those, only high and critical vulnerabilities that already have a fix are recorded."
+      }
+    },
+    {
+      "id": "findings",
+      "title": "Findings live in the task store",
+      "html": [
+        "<p class=\"big\">One finding per rule, per repo, per week. Nothing is written to the repo.</p>",
+        "<table>",
+        "  <thead><tr><th>Compared with the store</th><th>Meaning</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><span class=\"badge fix\">New</span></td><td>No stored finding for this rule, repo and week</td></tr>",
+        "    <tr><td><span class=\"badge fix\">Regressed</span></td><td>It was resolved, or its count grew</td></tr>",
+        "    <tr><td><span class=\"badge skip\">Unchanged</span></td><td>Still open, count has not grown</td></tr>",
+        "    <tr><td><span class=\"badge done\">Resolved</span></td><td>Open before, absent from this run</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "Nothing is written to the repository. Results are grouped by rule and stored as findings in the task store, each keyed by rule, repository and week. A run compares its findings with the stored ones by that key, and labels each one new, regressed, unchanged or resolved."
+    },
+    {
+      "id": "suppressions",
+      "title": "Decisions a person made are kept",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>File in the scanned repo</th><th>Quiets</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><code>.shipwright/suppressions.yml</code></td><td>Dependency, Grype and posture findings</td></tr>",
+        "    <tr><td><code>.gitleaksignore</code></td><td>Secret findings a person confirmed as false positives</td></tr>",
+        "    <tr><td><code>.github/zizmor.yml</code></td><td>Workflow findings accepted as risk</td></tr>",
+        "  </tbody>",
+        "</table>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">Reviewed like code</div>Each file lives in the repo, so an entry takes effect when its pull request merges.</div>"
+      ],
+      "narration": "Before anything is recorded, the scan applies the decisions people have already made. A finding someone judged a false positive, or a risk they chose to accept, is dropped and never becomes a record. Those decisions live in files inside the repository, so they are reviewed like any other change. The fix step checks the suppressions file a second time before it queues anything.",
+      "detail": {
+        "title": "Two kinds of suppression",
+        "html": [
+          "<table>",
+          "  <thead><tr><th></th><th><code>false_positive</code></th><th><code>accepted_risk</code></th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td><strong>Meaning</strong></td><td>The scanner is wrong</td><td>Real, but tolerated</td></tr>",
+          "    <tr><td><strong>Expiry date</strong></td><td>Not allowed</td><td>Required</td></tr>",
+          "    <tr><td><strong>Lifetime</strong></td><td>Never expires</td><td>Suggested default is 90 days</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is how an entry in the suppressions file behaves. A false positive says the scanner is wrong, and it never expires. An accepted risk says the finding is real and you are living with it for now, so it must carry an expiry date. The suggested default is ninety days. Once that date passes the entry stops working, the finding is reported again, and the scan's summary gives a count of expired entries, so someone can renew or remove them."
+      }
+    },
+    {
+      "id": "routing",
+      "title": "One task per rule, routed four ways",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Route</th><th>When</th><th>Who acts</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><span class=\"badge done\">auto</span></td><td>The fix is mechanical</td><td>An agent, through the loop</td></tr>",
+        "    <tr><td><span class=\"badge skip\">review</span></td><td>The right fix is unclear</td><td>A person answers, then an agent</td></tr>",
+        "    <tr><td><span class=\"badge skip\">plan</span></td><td>Bigger than one task</td><td>A person plans it first</td></tr>",
+        "    <tr><td><span class=\"badge fix\">credential</span></td><td>A secret was exposed</td><td>A person rotates it</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "The fix step reads the open findings and rechecks each one against the current code, since the repository may have moved on. Then it queues one task per rule, never a bundle. Mechanical fixes go straight to the agents. Anything that needs judgment waits for a person. And when unsure, it leans toward asking, never toward acting alone.",
+      "detail": {
+        "title": "Which rule takes which route",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Finding</th><th>Route</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td>Secret in history, hardcoded credential</td><td><span class=\"badge fix\">credential</span></td></tr>",
+          "    <tr><td>Dependency or file-tree vulnerability</td><td><span class=\"badge done\">auto</span></td></tr>",
+          "    <tr><td>Workflow lint, weak secret comparison</td><td><span class=\"badge done\">auto</span></td></tr>",
+          "    <tr><td>Missing <code>SECURITY.md</code> or dependency scan</td><td><span class=\"badge done\">auto</span></td></tr>",
+          "    <tr><td>Missing authorization check</td><td>auto, review or plan</td></tr>",
+          "    <tr><td>Stale dependency scan, no SBOM, no branch protection</td><td>Not queued</td></tr>",
+          "    <tr><td>Published-image findings, image-scan posture</td><td>Not queued</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is the routing table in practice. An exposed credential is compromised the moment it is committed, so removing it from code is not enough. That task always goes to a person, with steps to rotate it at its source. A missing authorization check is decided case by case, because some routes are meant to be public. Some findings are recorded and queue no task. A stale dependency scan, a missing software bill of materials and missing branch protection are left for a person to triage. Findings from published images and the image scan posture rules have no row in the routing table, so no task is queued for them either. A run queues at most ten tasks, most severe first. A rule with an active task, or one closed in the last fourteen days, is skipped."
+      }
+    },
+    {
+      "id": "outcomes",
+      "title": "What you see after a run",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Outcome</th><th>What you see</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><span class=\"badge done\">Ran</span></td><td>Findings recorded and tasks queued, with counts per route on the repo's run row.</td></tr>",
+        "    <tr><td><span class=\"badge skip\">No-op</span></td><td>Nothing new, regressed or resolved, or nothing to route.</td></tr>",
+        "    <tr><td><span class=\"badge fix\">Failed</span></td><td>The findings could not be saved to the task store. A rerun is safe.</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "The scan and the fix step each record a run, and the system crons page shows the latest one for every repository with its outcome, commit and counts. If the fix step cannot read the task store, it stops without queuing anything. A scanning tool that could not be fetched does not fail the run. It is listed as skipped. And a rerun never doubles up, because rules that already have a task are passed over."
+    },
+    {
+      "id": "extend",
+      "title": "How to shape it",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You want</th><th>You change</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>Only some repos scanned</strong></td><td>The cron's scope on the system crons page</td></tr>",
+        "    <tr><td><strong>A different schedule</strong></td><td>The definition's <code>schedule</code> and <code>timezone</code>, through the task store API</td></tr>",
+        "    <tr><td><strong>A known finding to stay quiet</strong></td><td>An entry in <code>.shipwright/suppressions.yml</code></td></tr>",
+        "    <tr><td><strong>Dependencies and images covered</strong></td><td>Add the two scan workflows from their templates</td></tr>",
+        "    <tr><td><strong>A preview first</strong></td><td>Run the scan with <code>--dry-run</code></td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "The rule set and the routing table are fixed, and what you shape is everything around them. Choose which repositories it covers. Move the schedule. Record the findings you have already judged. And give it more to read, by adding the dependency and image scan workflows to a repository. When a repository with dependencies has no dependency scanner in its workflows, the patrol queues a task to add one."
+    },
+    {
+      "id": "start-here",
+      "title": "When to switch it on",
+      "html": [
+        "<div class=\"timeline\">",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Preview one repo</h4><p>A dry run does the full scan and records nothing.</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>Enable it for selected repos</h4><p>It ships off. One toggle and a scope on the system crons page, with the GitHub lookup App configured.</p></div>",
+        "  <div class=\"tl-item success\"><div class=\"tl-label\">Each week</div><h4>Answer what needs a person</h4><p>Rotate credentials, answer review questions. Agents handle the mechanical fixes.</p></div>",
+        "</div>",
+        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Security patrol finds, records and routes. Agents fix what is mechanical, and people decide the rest.</div>"
+      ],
+      "narration": "Start with a dry run on one repository to see what it would record. Then enable the cron for the repositories you care about most. Each Monday records that week's findings and queues tasks for the rules not already covered. Your part is the list that needs a person."
+    }
+  ]
+}
