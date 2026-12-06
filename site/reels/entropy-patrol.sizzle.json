@@ -1,0 +1,194 @@
+{
+  "title": "Entropy patrol",
+  "subtitle": "How Shipwright checks a repo against its own rules each week, and turns what it finds into reviewed changes.",
+  "slides": [
+    {
+      "id": "what-it-is",
+      "title": "A weekly check against your own rules",
+      "html": [
+        "<p class=\"big\">Entropy patrol scans a repo against its golden principles and queues the fixes worth a pull request.</p>",
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Input</div><div class=\"arch-name\">A repo and its principles</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">System cron</div><div class=\"arch-name\">entropy-patrol</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Output</div><div class=\"arch-name\">A report and fix tasks</div></div>",
+        "</div>"
+      ],
+      "narration": "Every team has rules about how its code should look. Entropy patrol is the cron that checks a repository against those rules on a schedule. It writes what it finds into a short report, and for the rules that are worth a pull request it queues a task. It never edits your code itself. Every fix arrives as a normal, reviewed change."
+    },
+    {
+      "id": "where-it-sits",
+      "title": "One task per repo, once a week",
+      "html": [
+        "<div class=\"stats-row\">",
+        "  <div class=\"stat-card info\"><div class=\"value\">Weekly</div><div class=\"label\">Mondays at 04:00 UTC</div></div>",
+        "  <div class=\"stat-card info\"><div class=\"value\">1</div><div class=\"label\">Task per repo in scope</div></div>",
+        "  <div class=\"stat-card good\"><div class=\"value\">Off</div><div class=\"label\">Until you enable it</div></div>",
+        "</div>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">What else must be on</div>The GitHub lookup App, so the scheduler can list repos, and an agent whose scope includes the repo, to run the task.</div>"
+      ],
+      "narration": "This is a system cron, so it belongs to the platform and runs per repository. It ships disabled. When you enable it, the scheduler queues one ordinary task for each repository in scope every Monday morning. An agent that works on that repository picks the task up through its normal loop. While the switch is off, nothing is scanned and nothing is queued."
+    },
+    {
+      "id": "what-it-checks",
+      "title": "What it checks",
+      "html": [
+        "<div class=\"phase-list\">",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>Principles with a detection instruction</h4><p>The repo's own <code>.claude/shipwright/principles.md</code>, or the defaults.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>A built-in tooling baseline</h4><p>Six checks that run on every repo with no configuration.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>Minus what you have suppressed</h4><p>Findings listed in <code>.shipwright/suppressions.yml</code> are dropped.</p></div></div>",
+        "</div>"
+      ],
+      "narration": "The scan has two sources of rules. The first is the principles file. A principle is only scanned when it carries a detection instruction. The rest are guidance for reviewers and planners. The second is a fixed baseline of tooling checks that needs no setup. Anything a person has already suppressed is removed before the report is written.",
+      "detail": {
+        "title": "The default rules",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Category</th><th>Scanned by default</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td>Security</td><td>Hardcoded secrets, webhook signature checks, workflow job timeouts</td></tr>",
+          "    <tr><td>Dead code</td><td>Dead exports, unreferenced files, commented-out blocks</td></tr>",
+          "    <tr><td>TODO debt</td><td>TODO, FIXME and HACK comments, and stale ones</td></tr>",
+          "    <tr><td>Inconsistent patterns</td><td>Duplicated utilities, architecture layering</td></tr>",
+          "    <tr><td>Documentation gaps</td><td>Undocumented exports, missing README sections</td></tr>",
+          "    <tr><td>Tooling</td><td>Linter, formatter, type checker, pre-commit hooks, CI lint and type check, stricter mode</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is what the defaults cover. Twelve principles carry a detection instruction, in five categories, and security is always scanned first. The last row is the tooling baseline. It asks whether the repository has a linter, a formatter, a type checker and pre-commit hooks, and whether continuous integration runs them. A repository with its own principles file uses that file in full, in place of the defaults."
+      }
+    },
+    {
+      "id": "the-scan",
+      "title": "Step one: scan and report",
+      "html": [
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Reads</div><div class=\"arch-name\">A fresh worktree of the repo</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">entropy-scan</div><div class=\"arch-name\">Category by category</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Writes</div><div class=\"arch-name\">docs/patrols/entropy.md</div></div>",
+        "</div>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">Docs pull request</div>Opened only when the report materially changed. A reorder alone opens nothing.</div>"
+      ],
+      "narration": "The task runs two commands in order. The first is the scan. It works in its own worktree and reads files only. Its one output in the repository is a single report of open items, highest priority first. If the report has not changed, nothing is committed. If it has, the scan opens a docs pull request, or updates the one already open."
+    },
+    {
+      "id": "the-filter",
+      "title": "Step two: decide what becomes a task",
+      "html": [
+        "<div class=\"phase-list\">",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>Keep the PR-worthy rules</h4><p>Other findings stay in the report for a person to handle.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>Check each finding again</h4><p>Against the current repo and the suppressions file.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>Group by rule</h4><p>One task per rule. A rule with an active task is skipped.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">4</div><div class=\"phase-content\"><h4>Queue up to 10</h4><p>Highest severity first.</p></div></div>",
+        "</div>"
+      ],
+      "narration": "The second command reads the findings and decides which ones become work. Each principle says whether it is worth a pull request. Findings are confirmed against the code as it is now, then grouped, so one rule becomes one focused task. A rule that already has a task waiting is left alone, which means running twice never queues the same work twice."
+    },
+    {
+      "id": "three-routes",
+      "title": "Three routes for a fix",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Route</th><th>When</th><th>Who acts</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><span class=\"badge done\">auto</span></td><td>The fix is obvious</td><td>An agent, through the normal loop</td></tr>",
+        "    <tr><td><span class=\"badge skip\">review</span></td><td>It needs one human decision</td><td>A person answers and unblocks, then an agent builds it</td></tr>",
+        "    <tr><td><span class=\"badge skip\">plan</span></td><td>It is bigger than one pull request</td><td>A person plans it into tasks</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "Every task takes one of three routes, so a person is asked only where judgment is needed. Obvious fixes go straight to the agents. A fix that turns on one decision is created blocked, with the exact question in it. Work that spans several pull requests becomes a planning task. In every case the code change itself still goes through review.",
+      "detail": {
+        "title": "How the route is chosen",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>The rule says</th><th>Route</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td><code>HITL: never</code></td><td>auto</td></tr>",
+          "    <tr><td><code>HITL: always</code></td><td>review</td></tr>",
+          "    <tr><td><code>HITL: per-finding</code></td><td>auto when the fix is mechanical, review when there is more than one reasonable approach</td></tr>",
+          "    <tr><td>A tooling baseline check</td><td>auto, except stricter mode, which is review</td></tr>",
+          "    <tr><td>Any rule, when the fix is multi-PR or architectural</td><td>plan</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is where the route comes from. Each principle carries a field that says whether a person must be involved. Never means the fix is unambiguous, such as removing a dead export. Always means a person acts first. A committed secret is the clear case, because the credential must be rotated before the code is cleaned up. Per finding leaves it to the agent's judgment of that group."
+      }
+    },
+    {
+      "id": "outcomes",
+      "title": "What you see after a run",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Outcome</th><th>What you see</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><span class=\"badge done\">Ran</span></td><td>Open items found. The report is refreshed if it changed, and new tasks are queued for rules without one.</td></tr>",
+        "    <tr><td><span class=\"badge skip\">No-op</span></td><td>The scan found no open items, and nothing was queued.</td></tr>",
+        "    <tr><td><span class=\"badge fix\">Failed</span></td><td>The scan, the report or the queueing errored. The run is recorded as failed.</td></tr>",
+        "  </tbody>",
+        "</table>",
+        "<div class=\"callout green\"><div class=\"callout-title\">One record per run</div>Finding counts by severity and tasks per route are stored with the run, not in the repo.</div>"
+      ],
+      "narration": "Each run leaves exactly one record for the repository, whatever happened. That record holds the numbers: how many findings at each severity, how many were suppressed, and how many tasks went down each route. The report in the repository stays free of counts and history, so it only changes when the open items change."
+    },
+    {
+      "id": "extend",
+      "title": "How to shape it",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You want</th><th>You change</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>Only some repos</strong></td><td>The cron's scope on the system-crons page</td></tr>",
+        "    <tr><td><strong>Your own rules</strong></td><td><code>.claude/shipwright/principles.md</code> in the repo</td></tr>",
+        "    <tr><td><strong>A rule to queue tasks, or not</strong></td><td>Its <code>PR-worthy</code> and <code>HITL</code> fields</td></tr>",
+        "    <tr><td><strong>To accept one finding</strong></td><td><code>.shipwright/suppressions.yml</code> in the repo</td></tr>",
+        "    <tr><td><strong>A preview</strong></td><td>Run both commands with <code>--dry-run</code></td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "Most of the shaping happens in the repository being scanned, so it is reviewed like any other change. Copy the default principles into the repository and edit them. Your file then replaces the defaults in full. Mark a rule as worth a pull request, or not. Record a finding you have decided to accept. And choose which repositories the cron covers from the admin console.",
+      "detail": {
+        "title": "Adding a rule and accepting a finding",
+        "html": [
+          "<pre><code><span class=\"comment\"># .claude/shipwright/principles.md</span>",
+          "### `no_console_log_in_prod`",
+          "",
+          "**Domain:** architecture",
+          "**Severity:** medium",
+          "",
+          "console.log calls in non-test source files.",
+          "",
+          "**Detection:** Search .ts files under src/ for console.log() calls.",
+          "**PR-worthy:** true",
+          "**HITL:** never",
+          "",
+          "<span class=\"comment\"># .shipwright/suppressions.yml</span>",
+          "suppressions:",
+          "  - rule: entropy",
+          "    match: { file: src/billing/invoice.ts, symbol: buildInvoice }",
+          "    status: false_positive",
+          "    reason: Intentional duplication",
+          "    addedBy: dan",
+          "    date: 2026-01-03</code></pre>"
+        ],
+        "narration": "Here is what the two files look like. A principle is a heading with an identifier, a domain, a severity and a sentence of prose. Add a detection instruction and the patrol scans for it. The last two fields decide whether it queues a task and which route it takes. A suppression names a file and a symbol, never a line number, so it keeps matching as the file is edited. An accepted risk must also carry an expiry date."
+      }
+    },
+    {
+      "id": "start-here",
+      "title": "When to switch it on",
+      "html": [
+        "<div class=\"timeline\">",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Preview one repo</h4><p>Run the scan with <code>--dry-run</code> and read the summary.</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>Tune the rules and enable the cron</h4><p>Edit the principles, set the scope, and turn it on.</p></div>",
+        "  <div class=\"tl-item success\"><div class=\"tl-label\">Each week</div><h4>Answer the review questions</h4><p>Agents build the rest.</p></div>",
+        "</div>",
+        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Entropy patrol reads your rules, reports what is open, and queues one focused task per rule for review.</div>"
+      ],
+      "narration": "A good way to start is a dry run on one repository, which shows what would be found without opening or queueing anything. Adjust the principles until the findings match what your team cares about. Then enable the cron for the repositories you choose. From there, each week brings a small set of focused tasks, and the report shows what is still open."
+    }
+  ]
+}

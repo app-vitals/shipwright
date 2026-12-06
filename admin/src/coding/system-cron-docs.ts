@@ -29,7 +29,7 @@ export const SYSTEM_CRON_DOCS: Readonly<Record<string, SystemCronDoc>> = {
   },
   "entropy-patrol": {
     summary:
-      "Scans a repo for violations of its golden principles and queues tasks to fix the ones worth a PR.",
+      "Scans a repo against its golden principles and a built-in tooling baseline, then queues one task for each violated rule that is worth a pull request. While it is off, the repo is not scanned and no entropy tasks are queued.",
     docsAnchor: "entropy-patrol",
   },
   environments: {

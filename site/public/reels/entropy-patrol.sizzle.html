@@ -1,0 +1,700 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Entropy patrol</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="preconnect" href="https://api.fontshare.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" />
+<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600&display=swap" />
+<style>
+:root {
+  --bg: #080E1E;
+  --surface: #0F172A;
+  --surface2: #1E293B;
+  --border: #334155;
+  --accent: #34C77B;
+  --accent-strong: #2BAE6E;
+  --accent-soft: #0F2D1E;
+  --on-accent: #080E1E;
+  --info: #4F8EF7;
+  --info-soft: rgba(79,142,247,0.14);
+  --green: #34C77B;
+  --green-soft: #0F2D1E;
+  --red: #F87171;
+  --red-soft: rgba(248,113,113,0.14);
+  --yellow: #F5B544;
+  --yellow-soft: rgba(245,181,68,0.14);
+  --text: rgba(255,255,255,0.80);
+  --heading: #FFFFFF;
+  --text-muted: rgba(255,255,255,0.50);
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-body: "General Sans", "DM Sans", system-ui, sans-serif;
+  --font-display: "Space Grotesk", system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 17px;
+  line-height: 1.5;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+/* ── Deck shell ─────────────────────────────────────────────── */
+.deck { height: 100%; display: flex; flex-direction: column; }
+.deck-bar {
+  display: flex; justify-content: space-between; align-items: center; gap: 16px;
+  padding: 10px 20px; border-bottom: 1px solid var(--border);
+  font-size: 13px; color: var(--text-muted);
+}
+.deck-bar strong { color: var(--heading); font-weight: 600; }
+.stage { flex: 1; overflow-y: auto; padding: 28px 16px; }
+.slide { display: none; max-width: 920px; margin: 0 auto; }
+.slide.active { display: block; animation: slide-in .25s ease-out; }
+@keyframes slide-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .slide.active { animation: none; } }
+.slide h2 {
+  font-size: 30px; font-weight: 700; line-height: 1.2; color: var(--heading);
+  margin-bottom: 18px; padding-bottom: 10px; border-bottom: 1px solid var(--border);
+}
+.slide h3 {
+  font-size: 13px; font-weight: 600; color: var(--text-muted);
+  text-transform: uppercase; letter-spacing: .08em; margin: 18px 0 8px;
+}
+.slide p { margin-bottom: 12px; }
+.slide ul, .slide ol { margin: 0 0 12px 22px; }
+.slide li { margin-bottom: 6px; }
+.slide img, .slide svg { max-width: 100%; height: auto; }
+.narration { display: none; }
+
+.slide-detail {
+  margin-top: 22px; padding: 18px 20px;
+  background: var(--surface); border: 1px solid var(--accent); border-radius: 10px;
+  font-size: 15px;
+}
+.slide-detail[hidden] { display: none; }
+.detail-label {
+  font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em;
+  color: var(--accent); margin-bottom: 10px;
+}
+
+/* ── Captions + controls ────────────────────────────────────── */
+.caption {
+  max-width: 920px; width: 100%; margin: 0 auto; padding: 8px 16px;
+  font-size: 14px; color: var(--text-muted); max-height: 5.2em; overflow-y: auto;
+}
+.caption[hidden] { display: none; }
+.controls {
+  border-top: 1px solid var(--border); padding: 10px 16px 14px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.progress { display: flex; gap: 4px; max-width: 920px; width: 100%; margin: 0 auto; }
+.progress button {
+  flex: 1; height: 6px; padding: 0; border: none; border-radius: 3px;
+  background: var(--border); cursor: pointer;
+}
+.progress button.done { background: var(--accent-soft); }
+.progress button.current { background: var(--accent); }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; }
+.btn {
+  font: inherit; font-size: 14px; color: var(--text); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 8px; padding: 7px 14px; cursor: pointer;
+  min-width: 44px;
+}
+.btn:hover:not(:disabled) { border-color: var(--accent); }
+.btn:focus-visible, .progress button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn:disabled { opacity: .4; cursor: default; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; }
+.btn.detail { border-color: var(--accent); color: var(--accent); }
+.btn.detail[aria-expanded="true"] { background: var(--accent-soft); }
+.btn[hidden] { display: none; }
+.spacer { width: 12px; }
+
+/* ── Start overlay ──────────────────────────────────────────── */
+.start {
+  position: fixed; inset: 0; background: var(--bg); z-index: 10;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; padding: 24px; gap: 14px;
+}
+.start[hidden] { display: none; }
+.start h1 { font-size: 40px; line-height: 1.15; font-weight: 800; color: var(--heading); max-width: 820px; }
+.start .subtitle { font-size: 18px; color: var(--text-muted); max-width: 680px; }
+.start .meta { font-size: 13px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .1em; }
+.start .btn.primary { font-size: 18px; padding: 12px 30px; margin-top: 10px; }
+.start .quiet { background: none; border: none; color: var(--text-muted); font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; }
+.start .keys { font-size: 12px; color: var(--text-muted); margin-top: 12px; }
+kbd {
+  font-family: var(--mono); font-size: 11px; background: var(--surface2);
+  border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px;
+}
+
+/* ── Components (same class names as the one-pager plugin) ──── */
+.callout { border-radius: 8px; padding: 16px 20px; margin: 14px 0; border-left: 4px solid; }
+.callout.red    { background: var(--red-soft);    border-color: var(--red); }
+.callout.green  { background: var(--green-soft);  border-color: var(--green); }
+.callout.blue   { background: var(--accent-soft); border-color: var(--accent); }
+.callout.yellow { background: var(--yellow-soft); border-color: var(--yellow); }
+.callout .callout-title {
+  font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px;
+}
+.callout.red    .callout-title { color: var(--red); }
+.callout.green  .callout-title { color: var(--green); }
+.callout.blue   .callout-title { color: var(--accent); }
+.callout.yellow .callout-title { color: var(--yellow); }
+
+.stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 16px 0; }
+.stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px 14px; text-align: center; }
+.stat-card .value { font-size: 36px; font-weight: 800; line-height: 1; margin-bottom: 8px; }
+.stat-card .label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .08em; }
+.stat-card.bad  .value { color: var(--red); }
+.stat-card.good .value { color: var(--green); }
+.stat-card.info .value { color: var(--accent); }
+.stat-card.warn .value { color: var(--yellow); }
+
+.before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+@media (max-width: 640px) { .before-after { grid-template-columns: 1fr; } }
+.ba-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px; }
+.ba-card .ba-title {
+  font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em;
+  margin-bottom: 12px; display: flex; align-items: center; gap: 8px;
+}
+.ba-card.before .ba-title { color: var(--red); }
+.ba-card.after  .ba-title { color: var(--green); }
+.ba-card ul { list-style: none; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.ba-card ul li { margin: 0; display: flex; gap: 8px; align-items: flex-start; }
+.ba-card ul li .icon { flex-shrink: 0; }
+.ba-card.before ul li .icon { color: var(--red); }
+.ba-card.after  ul li .icon { color: var(--green); }
+
+pre {
+  background: var(--surface2); border: 1px solid var(--border); border-radius: 8px;
+  padding: 14px 16px; overflow-x: auto; margin: 14px 0;
+  font-size: 14px; font-family: var(--mono); line-height: 1.55;
+}
+code {
+  font-family: var(--mono); font-size: .85em; background: var(--surface2);
+  border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px;
+}
+pre code { background: none; border: none; padding: 0; font-size: inherit; }
+.comment { color: var(--text-muted); }
+.keyword { color: var(--accent); }
+.string  { color: var(--green); }
+.number  { color: var(--yellow); }
+
+.timeline { position: relative; padding-left: 26px; margin: 14px 0; }
+.timeline::before { content: ""; position: absolute; left: 9px; top: 6px; bottom: 6px; width: 2px; background: var(--border); }
+.tl-item { position: relative; margin-bottom: 16px; }
+.tl-item::before {
+  content: ""; position: absolute; left: -22px; top: 8px; width: 10px; height: 10px;
+  border-radius: 50%; background: var(--accent); border: 2px solid var(--bg);
+}
+.tl-item.dead-end::before { background: var(--red); }
+.tl-item.success::before  { background: var(--green); }
+.tl-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: var(--text-muted); margin-bottom: 2px; }
+.tl-item h4 { font-size: 16px; font-weight: 600; margin-bottom: 2px; }
+.tl-item p  { font-size: 14px; color: var(--text-muted); margin: 0; }
+
+table { width: 100%; border-collapse: collapse; margin: 14px 0; }
+th {
+  text-align: left; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em;
+  color: var(--text-muted); border-bottom: 1px solid var(--border); padding: 8px 10px;
+}
+td { padding: 10px; border-bottom: 1px solid var(--border); font-size: 15px; vertical-align: top; }
+tr:last-child td { border-bottom: none; }
+.badge { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 2px 7px; }
+.badge.fix  { background: var(--red-soft);   color: var(--red); }
+.badge.skip { background: var(--surface2);   color: var(--text-muted); }
+.badge.done { background: var(--green-soft); color: var(--green); }
+
+.arch-flow { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 0; margin: 16px 0; }
+.arch-box {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  padding: 14px 16px; font-size: 14px; text-align: center; min-width: 130px;
+}
+.arch-box .arch-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: var(--text-muted); margin-bottom: 4px; }
+.arch-box .arch-name { font-weight: 600; }
+.arch-box.primary { border-color: var(--accent); }
+.arch-box.problem { border-color: var(--red); }
+.arch-arrow { font-size: 20px; color: var(--text-muted); padding: 0 8px; flex-shrink: 0; }
+
+.formula {
+  background: var(--surface2); border: 1px solid var(--accent); border-radius: 8px;
+  padding: 16px 20px; margin: 14px 0; font-family: var(--mono); font-size: 15px; line-height: 1.8;
+}
+.formula .result { color: var(--green); font-size: 18px; font-weight: 700; margin-top: 6px; }
+
+.phase-list { display: flex; flex-direction: column; gap: 10px; margin: 16px 0; }
+.phase-item {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  padding: 14px 18px; display: flex; gap: 14px; align-items: flex-start;
+}
+.phase-num {
+  display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px;
+  border-radius: 6px; background: var(--accent-soft); color: var(--accent);
+  font-weight: 800; font-size: 14px; flex-shrink: 0;
+}
+.phase-content h4 { font-size: 16px; font-weight: 600; margin-bottom: 2px; }
+.phase-content p  { font-size: 14px; color: var(--text-muted); margin: 0; }
+
+.big { font-size: 26px; line-height: 1.35; font-weight: 600; color: var(--heading); margin: 18px 0; }
+
+/* ── Print: every slide, detail open, narration as notes ────── */
+@media print {
+  html, body, .deck { height: auto; }
+  .deck-bar, .controls, .caption, .start { display: none !important; }
+  .stage { overflow: visible; padding: 0; }
+  .slide { display: block !important; break-inside: avoid; margin-bottom: 28px; animation: none; }
+  .slide-detail[hidden] { display: block !important; }
+  .narration { display: block; font-size: 12px; color: var(--text-muted); border-left: 2px solid var(--border); padding-left: 10px; margin-top: 10px; }
+}
+
+/* Shipwright Harness brand rules (added by site/scripts/build-reel.ts) */
+.btn.primary { color: var(--on-accent); }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
+.callout.blue { background: var(--info-soft); border-color: var(--info); }
+.callout.blue .callout-title, .stat-card.info .value, .keyword { color: var(--info); }
+.slide h2, .start h1, .big, .stat-card .value, .phase-content h4, .tl-item h4, .deck-bar strong { font-family: var(--font-display); letter-spacing: -0.01em; }
+.start h1, .stat-card .value { font-weight: 700; }
+.detail-label, .callout-title, .stat-card .label, .ba-card .ba-title, .tl-label, .arch-box .arch-label, .start .meta, th { font-family: var(--mono); font-weight: 500; }
+.caption, .phase-content p, .tl-item p, .narration { color: var(--text); }
+
+/* Shipwright Harness lockup (added by site/scripts/build-reel.ts) */
+.sw-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-display); letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.sw-lockup img { border-radius: 6px; display: block; }
+.sw-lockup b { font-weight: 700; }
+.sw-lockup span { color: var(--accent); font-weight: 500; }
+.deck-bar .sw-bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.deck-bar .sw-bar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 14px; border-left: 1px solid var(--border); }
+.deck-bar .sw-lockup { font-size: 14px; }
+.start .sw-lockup { font-size: 20px; gap: 10px; margin-bottom: 6px; }
+@media (max-width: 520px) { .deck-bar .sw-lockup b { display: none; } }
+</style>
+<style></style>
+<noscript><style>
+  html, body, .deck { height: auto; }
+  .start, .controls, .caption { display: none; }
+  .slide { display: block; margin-bottom: 40px; }
+  .slide-detail[hidden] { display: block; }
+  .narration { display: block; color: var(--text-muted); font-size: 14px; }
+</style></noscript>
+</head>
+<body>
+<div class="deck">
+  <header class="deck-bar">
+    <span class="sw-bar-left"><a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="22" height="22" /><b>Shipwright <span>Harness</span></b></a><strong>Entropy patrol</strong></span>
+    <span id="counter" aria-live="polite"></span>
+  </header>
+
+  <main class="stage" id="stage">
+<section class="slide" id="what-it-is" data-number="1" aria-label="A weekly check against your own rules">
+<div class="slide-main">
+<h2>A weekly check against your own rules</h2>
+<p class="big">Entropy patrol scans a repo against its golden principles and queues the fixes worth a pull request.</p>
+<div class="arch-flow">
+  <div class="arch-box"><div class="arch-label">Input</div><div class="arch-name">A repo and its principles</div></div>
+  <div class="arch-arrow">&#8594;</div>
+  <div class="arch-box primary"><div class="arch-label">System cron</div><div class="arch-name">entropy-patrol</div></div>
+  <div class="arch-arrow">&#8594;</div>
+  <div class="arch-box"><div class="arch-label">Output</div><div class="arch-name">A report and fix tasks</div></div>
+</div>
+</div>
+<p class="narration" data-part="main" data-seconds="17.77">Every team has rules about how its code should look. Entropy patrol is the cron that checks a repository against those rules on a schedule. It writes what it finds into a short report, and for the rules that are worth a pull request it queues a task. It never edits your code itself. Every fix arrives as a normal, reviewed change.</p>
+<audio data-part="main" preload="none" src="entropy-patrol/01.m4a"></audio>
+</section>
+<section class="slide" id="where-it-sits" data-number="2" aria-label="One task per repo, once a week">
+<div class="slide-main">
+<h2>One task per repo, once a week</h2>
+<div class="stats-row">
+  <div class="stat-card info"><div class="value">Weekly</div><div class="label">Mondays at 04:00 UTC</div></div>
+  <div class="stat-card info"><div class="value">1</div><div class="label">Task per repo in scope</div></div>
+  <div class="stat-card good"><div class="value">Off</div><div class="label">Until you enable it</div></div>
+</div>
+<div class="callout blue"><div class="callout-title">What else must be on</div>The GitHub lookup App, so the scheduler can list repos, and an agent whose scope includes the repo, to run the task.</div>
+</div>
+<p class="narration" data-part="main" data-seconds="19.50">This is a system cron, so it belongs to the platform and runs per repository. It ships disabled. When you enable it, the scheduler queues one ordinary task for each repository in scope every Monday morning. An agent that works on that repository picks the task up through its normal loop. While the switch is off, nothing is scanned and nothing is queued.</p>
+<audio data-part="main" preload="none" src="entropy-patrol/02.m4a"></audio>
+</section>
+<section class="slide" id="what-it-checks" data-number="3" aria-label="What it checks">
+<div class="slide-main">
+<h2>What it checks</h2>
+<div class="phase-list">
+  <div class="phase-item"><div class="phase-num">1</div><div class="phase-content"><h4>Principles with a detection instruction</h4><p>The repo's own <code>.claude/shipwright/principles.md</code>, or the defaults.</p></div></div>
+  <div class="phase-item"><div class="phase-num">2</div><div class="phase-content"><h4>A built-in tooling baseline</h4><p>Six checks that run on every repo with no configuration.</p></div></div>
+  <div class="phase-item"><div class="phase-num">3</div><div class="phase-content"><h4>Minus what you have suppressed</h4><p>Findings listed in <code>.shipwright/suppressions.yml</code> are dropped.</p></div></div>
+</div>
+</div>
+<div class="slide-detail" hidden>
+<div class="detail-label">The default rules</div>
+<table>
+  <thead><tr><th>Category</th><th>Scanned by default</th></tr></thead>
+  <tbody>
+    <tr><td>Security</td><td>Hardcoded secrets, webhook signature checks, workflow job timeouts</td></tr>
+    <tr><td>Dead code</td><td>Dead exports, unreferenced files, commented-out blocks</td></tr>
+    <tr><td>TODO debt</td><td>TODO, FIXME and HACK comments, and stale ones</td></tr>
+    <tr><td>Inconsistent patterns</td><td>Duplicated utilities, architecture layering</td></tr>
+    <tr><td>Documentation gaps</td><td>Undocumented exports, missing README sections</td></tr>
+    <tr><td>Tooling</td><td>Linter, formatter, type checker, pre-commit hooks, CI lint and type check, stricter mode</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="narration" data-part="detail" data-seconds="24.09">Here is what the defaults cover. Twelve principles carry a detection instruction, in five categories, and security is always scanned first. The last row is the tooling baseline. It asks whether the repository has a linter, a formatter, a type checker and pre-commit hooks, and whether continuous integration runs them. A repository with its own principles file uses that file in full, in place of the defaults.</p>
+<audio data-part="detail" preload="none" src="entropy-patrol/03.m4a"></audio>
+<p class="narration" data-part="main" data-seconds="17.88">The scan has two sources of rules. The first is the principles file. A principle is only scanned when it carries a detection instruction. The rest are guidance for reviewers and planners. The second is a fixed baseline of tooling checks that needs no setup. Anything a person has already suppressed is removed before the report is written.</p>
+<audio data-part="main" preload="none" src="entropy-patrol/04.m4a"></audio>
+</section>
+<section class="slide" id="the-scan" data-number="4" aria-label="Step one: scan and report">
+<div class="slide-main">
+<h2>Step one: scan and report</h2>
+<div class="arch-flow">
+  <div class="arch-box"><div class="arch-label">Reads</div><div class="arch-name">A fresh worktree of the repo</div></div>
+  <div class="arch-arrow">&#8594;</div>
+  <div class="arch-box primary"><div class="arch-label">entropy-scan</div><div class="arch-name">Category by category</div></div>
+  <div class="arch-arrow">&#8594;</div>
+  <div class="arch-box"><div class="arch-label">Writes</div><div class="arch-name">docs/patrols/entropy.md</div></div>
+</div>
+<div class="callout blue"><div class="callout-title">Docs pull request</div>Opened only when the report materially changed. A reorder alone opens nothing.</div>
+</div>
+<p class="narration" data-part="main" data-seconds="20.70">The task runs two commands in order. The first is the scan. It works in its own worktree and reads files only. Its one output in the repository is a single report of open items, highest priority first. If the report has not changed, nothing is committed. If it has, the scan opens a docs pull request, or updates the one already open.</p>
+<audio data-part="main" preload="none" src="entropy-patrol/05.m4a"></audio>
+</section>
+<section class="slide" id="the-filter" data-number="5" aria-label="Step two: decide what becomes a task">
+<div class="slide-main">
+<h2>Step two: decide what becomes a task</h2>
+<div class="phase-list">
+  <div class="phase-item"><div class="phase-num">1</div><div class="phase-content"><h4>Keep the PR-worthy rules</h4><p>Other findings stay in the report for a person to handle.</p></div></div>
+  <div class="phase-item"><div class="phase-num">2</div><div class="phase-content"><h4>Check each finding again</h4><p>Against the current repo and the suppressions file.</p></div></div>
+  <div class="phase-item"><div class="phase-num">3</div><div class="phase-content"><h4>Group by rule</h4><p>One task per rule. A rule with an active task is skipped.</p></div></div>
+  <div class="phase-item"><div class="phase-num">4</div><div class="phase-content"><h4>Queue up to 10</h4><p>Highest severity first.</p></div></div>
+</div>
+</div>
+<p class="narration" data-part="main" data-seconds="19.70">The second command reads the findings and decides which ones become work. Each principle says whether it is worth a pull request. Findings are confirmed against the code as it is now, then grouped, so one rule becomes one focused task. A rule that already has a task waiting is left alone, which means running twice never queues the same work twice.</p>
+<audio data-part="main" preload="none" src="entropy-patrol/06.m4a"></audio>
+</section>
+<section class="slide" id="three-routes" data-number="6" aria-label="Three routes for a fix">
+<div class="slide-main">
+<h2>Three routes for a fix</h2>
+<table>
+  <thead><tr><th>Route</th><th>When</th><th>Who acts</th></tr></thead>
+  <tbody>
+    <tr><td><span class="badge done">auto</span></td><td>The fix is obvious</td><td>An agent, through the normal loop</td></tr>
+    <tr><td><span class="badge skip">review</span></td><td>It needs one human decision</td><td>A person answers and unblocks, then an agent builds it</td></tr>
+    <tr><td><span class="badge skip">plan</span></td><td>It is bigger than one pull request</td><td>A person plans it into tasks</td></tr>
+  </tbody>
+</table>
+</div>
+<div class="slide-detail" hidden>
+<div class="detail-label">How the route is chosen</div>
+<table>
+  <thead><tr><th>The rule says</th><th>Route</th></tr></thead>
+  <tbody>
+    <tr><td><code>HITL: never</code></td><td>auto</td></tr>
+    <tr><td><code>HITL: always</code></td><td>review</td></tr>
+    <tr><td><code>HITL: per-finding</code></td><td>auto when the fix is mechanical, review when there is more than one reasonable approach</td></tr>
+    <tr><td>A tooling baseline check</td><td>auto, except stricter mode, which is review</td></tr>
+    <tr><td>Any rule, when the fix is multi-PR or architectural</td><td>plan</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="narration" data-part="detail" data-seconds="20.31">Here is where the route comes from. Each principle carries a field that says whether a person must be involved. Never means the fix is unambiguous, such as removing a dead export. Always means a person acts first. A committed secret is the clear case, because the credential must be rotated before the code is cleaned up. Per finding leaves it to the agent&#x27;s judgment of that group.</p>
+<audio data-part="detail" preload="none" src="entropy-patrol/07.m4a"></audio>
+<p class="narration" data-part="main" data-seconds="19.07">Every task takes one of three routes, so a person is asked only where judgment is needed. Obvious fixes go straight to the agents. A fix that turns on one decision is created blocked, with the exact question in it. Work that spans several pull requests becomes a planning task. In every case the code change itself still goes through review.</p>
+<audio data-part="main" preload="none" src="entropy-patrol/08.m4a"></audio>
+</section>
+<section class="slide" id="outcomes" data-number="7" aria-label="What you see after a run">
+<div class="slide-main">
+<h2>What you see after a run</h2>
+<table>
+  <thead><tr><th>Outcome</th><th>What you see</th></tr></thead>
+  <tbody>
+    <tr><td><span class="badge done">Ran</span></td><td>Open items found. The report is refreshed if it changed, and new tasks are queued for rules without one.</td></tr>
+    <tr><td><span class="badge skip">No-op</span></td><td>The scan found no open items, and nothing was queued.</td></tr>
+    <tr><td><span class="badge fix">Failed</span></td><td>The scan, the report or the queueing errored. The run is recorded as failed.</td></tr>
+  </tbody>
+</table>
+<div class="callout green"><div class="callout-title">One record per run</div>Finding counts by severity and tasks per route are stored with the run, not in the repo.</div>
+</div>
+<p class="narration" data-part="main" data-seconds="17.25">Each run leaves exactly one record for the repository, whatever happened. That record holds the numbers: how many findings at each severity, how many were suppressed, and how many tasks went down each route. The report in the repository stays free of counts and history, so it only changes when the open items change.</p>
+<audio data-part="main" preload="none" src="entropy-patrol/09.m4a"></audio>
+</section>
+<section class="slide" id="extend" data-number="8" aria-label="How to shape it">
+<div class="slide-main">
+<h2>How to shape it</h2>
+<table>
+  <thead><tr><th>You want</th><th>You change</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Only some repos</strong></td><td>The cron's scope on the system-crons page</td></tr>
+    <tr><td><strong>Your own rules</strong></td><td><code>.claude/shipwright/principles.md</code> in the repo</td></tr>
+    <tr><td><strong>A rule to queue tasks, or not</strong></td><td>Its <code>PR-worthy</code> and <code>HITL</code> fields</td></tr>
+    <tr><td><strong>To accept one finding</strong></td><td><code>.shipwright/suppressions.yml</code> in the repo</td></tr>
+    <tr><td><strong>A preview</strong></td><td>Run both commands with <code>--dry-run</code></td></tr>
+  </tbody>
+</table>
+</div>
+<div class="slide-detail" hidden>
+<div class="detail-label">Adding a rule and accepting a finding</div>
+<pre><code><span class="comment"># .claude/shipwright/principles.md</span>
+### `no_console_log_in_prod`
+
+**Domain:** architecture
+**Severity:** medium
+
+console.log calls in non-test source files.
+
+**Detection:** Search .ts files under src/ for console.log() calls.
+**PR-worthy:** true
+**HITL:** never
+
+<span class="comment"># .shipwright/suppressions.yml</span>
+suppressions:
+  - rule: entropy
+    match: { file: src/billing/invoice.ts, symbol: buildInvoice }
+    status: false_positive
+    reason: Intentional duplication
+    addedBy: dan
+    date: 2026-01-03</code></pre>
+</div>
+<p class="narration" data-part="detail" data-seconds="23.77">Here is what the two files look like. A principle is a heading with an identifier, a domain, a severity and a sentence of prose. Add a detection instruction and the patrol scans for it. The last two fields decide whether it queues a task and which route it takes. A suppression names a file and a symbol, never a line number, so it keeps matching as the file is edited. An accepted risk must also carry an expiry date.</p>
+<audio data-part="detail" preload="none" src="entropy-patrol/10.m4a"></audio>
+<p class="narration" data-part="main" data-seconds="20.42">Most of the shaping happens in the repository being scanned, so it is reviewed like any other change. Copy the default principles into the repository and edit them. Your file then replaces the defaults in full. Mark a rule as worth a pull request, or not. Record a finding you have decided to accept. And choose which repositories the cron covers from the admin console.</p>
+<audio data-part="main" preload="none" src="entropy-patrol/11.m4a"></audio>
+</section>
+<section class="slide" id="start-here" data-number="9" aria-label="When to switch it on">
+<div class="slide-main">
+<h2>When to switch it on</h2>
+<div class="timeline">
+  <div class="tl-item"><div class="tl-label">First</div><h4>Preview one repo</h4><p>Run the scan with <code>--dry-run</code> and read the summary.</p></div>
+  <div class="tl-item"><div class="tl-label">Then</div><h4>Tune the rules and enable the cron</h4><p>Edit the principles, set the scope, and turn it on.</p></div>
+  <div class="tl-item success"><div class="tl-label">Each week</div><h4>Answer the review questions</h4><p>Agents build the rest.</p></div>
+</div>
+<div class="callout green"><div class="callout-title">Takeaway</div>Entropy patrol reads your rules, reports what is open, and queues one focused task per rule for review.</div>
+</div>
+<p class="narration" data-part="main" data-seconds="18.48">A good way to start is a dry run on one repository, which shows what would be found without opening or queueing anything. Adjust the principles until the findings match what your team cares about. Then enable the cron for the repositories you choose. From there, each week brings a small set of focused tasks, and the report shows what is still open.</p>
+<audio data-part="main" preload="none" src="entropy-patrol/12.m4a"></audio>
+</section>
+  </main>
+
+  <div class="caption" id="caption" aria-live="off"></div>
+
+  <footer class="controls">
+    <div class="progress" id="progress" role="group" aria-label="Slides"></div>
+    <div class="buttons">
+      <button class="btn" id="prev" type="button" aria-label="Previous slide">&#8592;</button>
+      <button class="btn primary" id="play" type="button">Play</button>
+      <button class="btn" id="next" type="button" aria-label="Next slide">&#8594;</button>
+      <span class="spacer"></span>
+      <button class="btn detail" id="detail" type="button" aria-expanded="false" hidden>More detail</button>
+      <span class="spacer"></span>
+      <button class="btn" id="speed" type="button" aria-label="Playback speed">1&times;</button>
+      <button class="btn" id="captions" type="button" aria-pressed="true">Captions</button>
+    </div>
+  </footer>
+</div>
+
+<div class="start" id="start">
+  <a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="34" height="34" /><b>Shipwright <span>Harness</span></b></a>
+  <div class="meta">9 slides &middot; about 3 minutes</div>
+  <h1>Entropy patrol</h1>
+  <p class="subtitle">How Shipwright checks a repo against its own rules each week, and turns what it finds into reviewed changes.</p>
+  <button class="btn primary" id="begin" type="button">&#9654; Start</button>
+  <button class="quiet" id="begin-silent" type="button">Read it without sound</button>
+  <p class="keys"><kbd>Space</kbd> play / pause &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> slides &middot; <kbd>D</kbd> more detail &middot; <kbd>C</kbd> captions</p>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var slides = Array.prototype.slice.call(document.querySelectorAll(".slide"));
+  if (!slides.length) return;
+  var byId = function (id) { return document.getElementById(id); };
+  var el = {
+    stage: byId("stage"), counter: byId("counter"), caption: byId("caption"),
+    progress: byId("progress"), prev: byId("prev"), next: byId("next"), play: byId("play"),
+    detail: byId("detail"), speed: byId("speed"), captions: byId("captions"),
+    start: byId("start"), begin: byId("begin"), beginSilent: byId("begin-silent")
+  };
+  var SPEEDS = [1, 1.25, 1.5, 2, 0.75];
+  var GAP_MS = 700;          // pause between a narration ending and the next slide
+  var synth = window.speechSynthesis || null;
+
+  var idx = 0;               // current slide
+  var part = "main";         // "main" or "detail": which layer is narrating
+  var playing = false;       // narration is running and slides auto-advance
+  var rate = 1;
+  var captionsOn = true;
+  var token = 0;             // bumped on every stop, so stale callbacks are ignored
+  var current = null;        // the <audio> element in use, if any
+  var timer = null;
+
+  function find(i, selector) { return slides[i].querySelector(selector); }
+  function narration(i, p) { return find(i, '.narration[data-part="' + p + '"]'); }
+  function detailOf(i) { return find(i, ".slide-detail"); }
+
+  function stopSound() {
+    token += 1;
+    if (current) { current.pause(); current = null; }
+    if (synth) { try { synth.cancel(); } catch (e) { /* speech unavailable */ } }
+    clearTimeout(timer);
+  }
+
+  function ended(my) {
+    if (my !== token) return;
+    current = null;
+    if (idx >= slides.length - 1) { playing = false; render(); return; }
+    timer = setTimeout(function () { if (my === token) go(idx + 1); }, GAP_MS);
+  }
+
+  // Narrate the current slide's current layer. Embedded audio when the deck has
+  // it, otherwise the browser's speech, otherwise a silent timer of spoken length.
+  function play(fromStart) {
+    stopSound();
+    var my = token;
+    var done = function () { ended(my); };
+    var text = narration(idx, part);
+    var audio = find(idx, 'audio[data-part="' + part + '"]');
+    playing = true;
+    if (audio) {
+      if (fromStart) { try { audio.currentTime = 0; } catch (e) { /* not seekable yet */ } }
+      audio.playbackRate = rate;
+      audio.onended = done;
+      current = audio;
+      var started = audio.play();
+      if (started && started.catch) {
+        started.catch(function () { if (my === token) { playing = false; current = null; render(); } });
+      }
+    } else if (synth && window.SpeechSynthesisUtterance && text) {
+      var utterance = new SpeechSynthesisUtterance(text.textContent);
+      utterance.rate = rate;
+      utterance.onend = done;
+      utterance.onerror = done;
+      synth.speak(utterance);
+    } else {
+      var seconds = text ? parseFloat(text.getAttribute("data-seconds")) || 4 : 4;
+      timer = setTimeout(done, (seconds * 1000) / rate);
+    }
+    render();
+  }
+
+  function pause() {
+    playing = false;
+    if (current) { current.pause(); clearTimeout(timer); token += 1; }
+    else { stopSound(); }
+    render();
+  }
+
+  function closeDetails() {
+    slides.forEach(function (_, i) { var d = detailOf(i); if (d) d.hidden = true; });
+    part = "main";
+  }
+
+  function go(i) {
+    idx = Math.max(0, Math.min(slides.length - 1, i));
+    closeDetails();
+    // Arriving at a slide always starts its narration from the top.
+    Array.prototype.forEach.call(slides[idx].querySelectorAll("audio"), function (a) {
+      try { a.currentTime = 0; } catch (e) { /* not seekable yet */ }
+    });
+    el.stage.scrollTop = 0;
+    if (playing) { play(true); } else { stopSound(); render(); }
+  }
+
+  function toggleDetail() {
+    var d = detailOf(idx);
+    if (!d) return;
+    if (d.hidden) {
+      d.hidden = false;
+      part = "detail";
+      play(true);
+      if (d.scrollIntoView) d.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    } else {
+      d.hidden = true;
+      part = "main";
+      stopSound();
+      playing = false;
+      render();
+    }
+  }
+
+  function render() {
+    slides.forEach(function (s, i) { s.classList.toggle("active", i === idx); });
+    el.counter.textContent = (idx + 1) + " / " + slides.length;
+    el.prev.disabled = idx === 0;
+    el.next.disabled = idx === slides.length - 1;
+    el.play.textContent = playing ? "Pause" : "Play";
+    var d = detailOf(idx);
+    el.detail.hidden = !d;
+    if (d) {
+      el.detail.textContent = d.hidden ? "More detail" : "Hide detail";
+      el.detail.setAttribute("aria-expanded", String(!d.hidden));
+    }
+    var text = narration(idx, part);
+    el.caption.textContent = text ? text.textContent : "";
+    el.caption.hidden = !captionsOn;
+    el.captions.setAttribute("aria-pressed", String(captionsOn));
+    el.speed.textContent = rate + "×";
+    Array.prototype.forEach.call(el.progress.children, function (b, i) {
+      b.classList.toggle("current", i === idx);
+      b.classList.toggle("done", i < idx);
+    });
+  }
+
+  slides.forEach(function (s, i) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("aria-label", "Slide " + (i + 1) + ": " + (s.getAttribute("aria-label") || ""));
+    b.addEventListener("click", function () { go(i); });
+    el.progress.appendChild(b);
+  });
+
+  el.prev.addEventListener("click", function () { go(idx - 1); });
+  el.next.addEventListener("click", function () { go(idx + 1); });
+  el.play.addEventListener("click", function () { if (playing) pause(); else play(false); });
+  el.detail.addEventListener("click", toggleDetail);
+  el.captions.addEventListener("click", function () { captionsOn = !captionsOn; render(); });
+  el.speed.addEventListener("click", function () {
+    rate = SPEEDS[(SPEEDS.indexOf(rate) + 1) % SPEEDS.length];
+    if (current) { current.playbackRate = rate; render(); }
+    else if (playing) { play(true); }   // speech and timers cannot change rate mid-way
+    else { render(); }
+  });
+
+  function begin(withSound) {
+    el.start.hidden = true;
+    playing = withSound;
+    go(0);
+    el.play.focus();
+  }
+  el.begin.addEventListener("click", function () { begin(true); });
+  el.beginSilent.addEventListener("click", function () { begin(false); });
+
+  document.addEventListener("keydown", function (event) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (!el.start.hidden) return;          // the Start button handles Enter / Space itself
+    var onButton = event.target && event.target.tagName === "BUTTON";
+    switch (event.key) {
+      case "ArrowRight": case "PageDown": go(idx + 1); break;
+      case "ArrowLeft": case "PageUp": go(idx - 1); break;
+      case " ":
+        if (onButton) return;              // let the focused button act
+        if (playing) pause(); else play(false);
+        break;
+      case "d": case "D": toggleDetail(); break;
+      case "c": case "C": captionsOn = !captionsOn; render(); break;
+      default: return;
+    }
+    event.preventDefault();
+  });
+
+  window.addEventListener("pagehide", stopSound);
+  render();
+  el.begin.focus();
+})();
+</script>
+</body>
+</html>
