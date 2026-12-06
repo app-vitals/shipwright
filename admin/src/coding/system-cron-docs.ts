@@ -44,7 +44,7 @@ export const SYSTEM_CRON_DOCS: Readonly<Record<string, SystemCronDoc>> = {
   },
   "security-patrol": {
     summary:
-      "Scans a repo for leaked secrets, vulnerable dependencies and images, and risky patterns, then queues fix tasks.",
+      "Scans a repo for leaked secrets, vulnerable dependencies and images, and risky patterns, then queues fix tasks, one per rule, and routes leaked credentials to a person. While it is off, which is the default, the repo is not scanned and nothing is queued.",
     docsAnchor: "security-patrol",
   },
   "duplication-patrol": {

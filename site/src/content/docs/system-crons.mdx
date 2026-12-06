@@ -81,13 +81,35 @@ Scores a repo against the agent-readiness catalogue and records a readiness snap
 
 <h2 id="security-patrol">Security patrol</h2>
 
-Scans a repo for leaked secrets, vulnerable dependencies and images, and risky patterns, then queues fix tasks.
+Scans a repo for leaked secrets, vulnerable dependencies and images, and risky patterns, then queues fix tasks, one per rule, and routes leaked credentials to a person. While it is off, which is the default, the repo is not scanned and nothing is queued.
 
-**Schedule:** Mondays at 06:00 UTC.
+<Reel name="security-patrol" title="Security patrol" length="3 to 4 min" />
 
-**Produces:** Findings recorded in the task store across three tiers (secrets and dependencies, container and image vulnerabilities, workflow and code patterns), then one fix task per rule group. Credential rotation findings are always routed to a human.
+**Schedule:** Mondays at 06:00 UTC (`0 6 * * 1`). It ships disabled. Each fire queues one task per repo in the cron's scope, and that task runs `/shipwright:security-scan --repo {repo}` and then `/shipwright:security-fix --repo {repo}`. It is an ordinary dev task, so an agent with the repo in its scope picks it up through the loop.
 
-**Outcomes:** Ran: findings recorded and fix tasks queued. No-op: no open findings. Failed: a scanner or the routing step errored; findings already recorded are kept.
+**Produces:** Findings recorded in the task store, one per rule per repo per week, and nothing written to the repo. The scan has three tiers. Tier 1 runs pinned, checksum-verified tools (gitleaks over the full git history, Grype for vulnerabilities in the file tree, Syft for an SBOM, zizmor over the GitHub Actions workflows) and reads the reports the repo's own `dependency-scan.yml` and `image-scan.yml` workflows publish, keeping High and Critical vulnerabilities that have a fix. Tier 2 is judgment checks for missing authorization checks, weak comparison of secrets, and hardcoded credentials. Tier 3 is posture: `SECURITY.md`, an SBOM, branch protection, and, where they apply, whether those two workflows exist and ran recently. The fix step then queues one task per rule, at most 10 per run with the highest severity first.
+
+**Routes:** `auto` is a ready dev task for a mechanical fix, such as a dependency bump or pinning an action. `review` is a dev task created blocked with a question for a person, used when an authorization finding has more than one plausible fix. `plan` is a planning task for a fix bigger than one task. A leaked or hardcoded credential is always a human task with rotation steps, picked up with `/shipwright:hitl`, because only rotating or revoking it at its source fixes it.
+
+**Outcomes:** The scan and the fix step each record a run, shown per repo on the system crons page with its outcome, commit and counts. Ran: findings were recorded as new, regressed, unchanged or resolved, and tasks were queued. No-op: nothing is new, regressed or resolved, or nothing was routed. Failed: the task store could not be read or written, so the step stops; nothing is queued without the duplicate check, and a rerun is safe because findings are saved by fingerprint and rules that already have a task are skipped. A tool that cannot be downloaded or verified is skipped and named in the summary; it does not fail the run.
+
+**Not queued:** a rule that already has an active task, or one closed in the last 14 days, is skipped. A stale dependency scan, a missing SBOM and missing branch protection are recorded and left for a person to triage. Findings from published images and the image-scan posture rules are recorded too; the routing table has no row for them, so no task is queued.
+
+**Turning it off:** the repo is no longer scanned and no new tasks are queued. Findings already recorded and tasks already queued stay as they are. Turning it back on starts from the next scheduled slot; slots missed while it was off are not run. This is the default.
+
+**Extending it:** the patrol's rule set and routing table are fixed, and these are the points you can change.
+
+| You want | You do |
+|---|---|
+| Only some repos scanned | On the system crons page, set the cron's scope to **Only select repositories** and tick them. |
+| A different schedule or timezone | `PATCH /system-crons/security-patrol` on the task store with `schedule` (5-field cron) and `timezone` (IANA), using an admin token. |
+| A known finding to stay quiet | Add an entry to `.shipwright/suppressions.yml` in the scanned repo through a pull request: `false_positive`, or `accepted_risk` with an `expires` date. It covers dependency, Grype and posture findings. |
+| A secret or workflow finding to stay quiet | Use the tool's own file: `.gitleaksignore` for gitleaks, `.github/zizmor.yml` for zizmor. |
+| Dependency vulnerabilities reported | Add `.github/workflows/dependency-scan.yml` from the template. When no dependency scanner is found in CI, the patrol queues that task itself. |
+| Published images scanned | Add `.github/workflows/image-scan.yml` from the template; the scan reads its `image-scan-report` artifact. |
+| To preview without recording | Ask the agent to run `/shipwright:security-scan --repo org/repo --dry-run`; it runs the full scan and prints what it would record. `/shipwright:security-fix --repo org/repo --dry-run` prints how the findings already in the store would be routed. |
+
+**Learn more:** the [security-scan](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/security-scan/SKILL.md) and [security-fix](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/security-fix/SKILL.md) skills, [finding suppressions](https://github.com/app-vitals/shipwright/blob/main/docs/suppressions.md), and the [dependency-scan](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/dependency-scan-workflow-template.md) and [image-scan](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/image-scan-workflow-template.md) workflow templates.
 
 <h2 id="duplication-patrol">Duplication patrol</h2>
 
