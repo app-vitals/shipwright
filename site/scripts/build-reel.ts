@@ -22,9 +22,16 @@
  *   cd site && SIZZLE_PLUGIN_DIR=<path to the sizzle plugin> bun scripts/build-reel.ts <name> [--final]
  */
 
-import { existsSync, mkdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import tokens from "../brand/tokens.json";
+import {
+  checkVoice,
+  parseVoiceReference,
+  recordVoice,
+  type Synthesize,
+} from "./reel-voice";
 
 const NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const ROOT_BLOCK_RE = /:root\s*\{[^}]*\}/;
@@ -242,16 +249,77 @@ export function extractAudio(html: string, name: string): ExtractedAudio {
   return { html: out, files };
 }
 
+/** Speaks a sentence with this machine's system voice (macOS `say`). */
+const sayToAiff: Synthesize = async (sentence) => {
+  const path = join(
+    tmpdir(),
+    `reel-voice-${process.pid}-${performance.now()}.aiff`,
+  );
+  const proc = Bun.spawnSync(["say", "-o", path, sentence], {
+    stdout: "ignore",
+    stderr: "pipe",
+  });
+  if (proc.exitCode !== 0) {
+    throw new Error(
+      `say failed: ${proc.stderr.toString().trim() || "no output"}`,
+    );
+  }
+  try {
+    return new Uint8Array(readFileSync(path));
+  } finally {
+    rmSync(path, { force: true });
+  }
+};
+
 if (import.meta.main) {
   const args = process.argv.slice(2);
   const name = args.find((a) => !a.startsWith("--"));
   const final = args.includes("--final");
   const pluginDir = process.env.SIZZLE_PLUGIN_DIR;
+  const voicePath = join(import.meta.dirname, "..", "reels", "voice.json");
+
+  if (args.includes("--record-voice")) {
+    // Deliberate change of reference voice. Rebuild every reel afterwards.
+    const current = parseVoiceReference(readFileSync(voicePath, "utf8"));
+    const fingerprints = await recordVoice(current.sentence, sayToAiff, 60);
+    const raw = JSON.parse(readFileSync(voicePath, "utf8"));
+    await Bun.write(
+      voicePath,
+      `${JSON.stringify({ ...raw, fingerprints }, null, 2)}\n`,
+    );
+    console.log(
+      `build-reel: recorded ${fingerprints.length} fingerprint(s) of this machine's voice in ${voicePath}. Rebuild every reel so they all match.`,
+    );
+    process.exit(0);
+  }
   if (!name || !NAME_RE.test(name)) {
     console.error(
-      "usage: bun scripts/build-reel.ts <kebab-case-name> [--final]",
+      "usage: bun scripts/build-reel.ts <kebab-case-name> [--final] | --record-voice",
     );
     process.exit(2);
+  }
+  if (!final) {
+    // Every reel must be in the same voice; see reel-voice.ts.
+    let check: Awaited<ReturnType<typeof checkVoice>>;
+    try {
+      check = await checkVoice(
+        parseVoiceReference(readFileSync(voicePath, "utf8")),
+        sayToAiff,
+      );
+    } catch (error) {
+      console.error(
+        `build-reel: could not check this machine's voice (${error instanceof Error ? error.message : error}). Reels are narrated with the reference Mac's system voice; build them there.`,
+      );
+      process.exit(1);
+    }
+    if (!check.ok) {
+      console.error(
+        "build-reel: this machine's system voice does not match the voice the published reels use (site/reels/voice.json), so nothing was built.\n" +
+          "  - Built on a different Mac, or the system voice was changed? Restore it (System Settings, Accessibility, Spoken Content, System Voice) and try again.\n" +
+          "  - Changing the voice on purpose? Run `bun scripts/build-reel.ts --record-voice`, then rebuild every reel.",
+      );
+      process.exit(1);
+    }
   }
   const builder = pluginDir ? join(pluginDir, "scripts", "build_deck.py") : "";
   if (!pluginDir || !existsSync(builder)) {

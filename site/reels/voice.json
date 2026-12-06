@@ -1,0 +1,9 @@
+{
+  "$comment": "The reference voice for every reel. build-reel.ts speaks `sentence` with the building Mac's system voice and refuses to build unless the result matches one of `fingerprints` (see site/scripts/reel-voice.ts). The voice is a system voice that cannot be selected by name, so reels are built on the reference Mac. To change the voice on purpose, run `bun scripts/build-reel.ts --record-voice` from site/ and rebuild every reel.",
+  "sentence": "Shipwright Harness voice check: one task in, one pull request out.",
+  "fingerprints": [
+    "88aff72454fc368b579c2a065a4a66ac1badf4a6275dd7e26152a862a10ff403",
+    "bff75c4a26e2b6069fb96c620c5f79417e5b38e4ae76de06e38ef7e64da3147f",
+    "e16ba92a88526b153ffef83a537cbd069740aaa5b6db814c351c2f23db86f44a"
+  ]
+}

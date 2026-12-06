@@ -54,8 +54,10 @@ feature's page.
    [references/reel-outline.md](references/reel-outline.md).
 5. **Build.** From `site/`:
    `SIZZLE_PLUGIN_DIR=<sizzle plugin dir> bun scripts/build-reel.ts <id>`
-   Use the default local voice. Never pass `--final`. The build fails over five minutes; cut
-   narration and rebuild.
+   Never pass `--final`. The build first checks that this machine's system voice matches the
+   reference in `site/reels/voice.json` and stops if it does not: reels are built on the
+   reference Mac only, and a mismatch is a reason to stop and report, never to work around.
+   The build also fails over five minutes; cut narration and rebuild.
 6. **Scripted checks.** All must pass:
    `bun test scripts/reels.unit.test.ts scripts/loop-cron-docs.unit.test.ts scripts/system-crons-docs.unit.test.ts scripts/docs-source-map.unit.test.ts site/scripts`,
    `bunx biome lint . --diagnostic-level=error`, `task check-strings`, and from `site/`
