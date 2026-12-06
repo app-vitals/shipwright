@@ -111,7 +111,7 @@
           "    <tr><td><code>HITL: always</code></td><td>review</td></tr>",
           "    <tr><td><code>HITL: per-finding</code></td><td>auto when the fix is mechanical, review when there is more than one reasonable approach</td></tr>",
           "    <tr><td>A tooling baseline check</td><td>auto, except stricter mode, which is review</td></tr>",
-          "    <tr><td>Any rule, when the fix is multi-PR or architectural</td><td>plan</td></tr>",
+          "    <tr><td><code>HITL: per-finding</code>, when the fix is multi-PR or architectural</td><td>plan</td></tr>",
           "  </tbody>",
           "</table>"
         ],
