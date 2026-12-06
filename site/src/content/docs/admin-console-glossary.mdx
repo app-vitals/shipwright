@@ -6,12 +6,14 @@ order: 4
 ---
 
 import PlatformGlossary from '../../../../docs/platform/admin-console-glossary.md'
+import Reel from '../../components/Reel.astro'
 
 # Admin Console Glossary
 
 Short definitions for the terms you see in the [admin console](/docs/admin-console). Each term has a
-stable anchor, so tooltips in the UI can link straight to it. Each entry starts with a one-to-three
-sentence summary; any extra detail follows it.
+stable anchor, so tooltips in the UI can link straight to it. Each entry starts with a one or two
+sentence summary; any extra detail follows it. The first entry in a group is that area's overview,
+with a narrated walkthrough where one exists.
 
 ## Queue & activity
 
@@ -62,7 +64,7 @@ How long the run took. A leading ~ means the run has no completion time, so the 
 
 <h3 id="queue-col-last-heartbeat">Last Heartbeat</h3>
 
-When the run last reported progress. A run that stopped reporting may be stalled or have crashed. A dash means it never reported one.
+When the run last reported progress; a dash means it never reported one. A run that stopped reporting may be stalled or have crashed.
 
 <h3 id="queue-col-tokens">Tokens</h3>
 
@@ -82,7 +84,7 @@ Limits the run history to one scheduled job. Leave it on Any to see runs from ev
 
 <h3 id="queue-filter-outcome">Outcome</h3>
 
-Limits the run history to the selected outcomes. Hold Ctrl or Cmd to pick several. Skipped runs are hidden until you select skipped.
+Limits the run history to the selected outcomes; hold Ctrl or Cmd to pick several. Skipped runs are hidden until you select skipped.
 
 ## Tasks
 
@@ -498,7 +500,7 @@ One step of the agent's delivery pipeline, such as planning, building, or review
 
 <h3 id="phase-methodology-subagent-type">Subagent Type</h3>
 
-The kind of helper agent that handles the phase. Default means the built-in choice. Only the review phase accepts a comma-separated list of up to five.
+The kind of helper agent that handles the phase; Default means the built-in choice. Only the review phase accepts a comma-separated list of up to five.
 
 ## Settings
 

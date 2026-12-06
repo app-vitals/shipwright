@@ -5,8 +5,9 @@ description: >-
   its tooltip, its entry on the docs site, or its narrated reel. Triggers on "add a tooltip",
   "write the docs entry for this cron", "make a reel", "sizzle reel for", "bring this up to the
   tooltip standard", "feature help", "review this reel", or any edit under `site/reels/`,
-  `site/public/reels/`, `admin/src/coding/loop-cron-docs.ts`, `admin/src/coding/system-cron-docs.ts`
-  or the cron reference sections of `site/src/content/docs/cron-jobs.mdx` and `system-crons.mdx`.
+  `site/public/reels/`, `admin/src/coding/loop-cron-docs.ts`, `admin/src/coding/system-cron-docs.ts`, an area overview
+  in `admin/src/coding/help-catalogue.ts` or `admin-console-glossary.mdx`, or the cron reference
+  sections of `site/src/content/docs/cron-jobs.mdx` and `system-crons.mdx`.
   It holds the four-part standard, the exact procedure and commands, the tone and brand rules,
   and the independent claims review every reel must pass before a person is asked to look.
 ---
@@ -28,6 +29,17 @@ check them so that a person only has to look when something is flagged.
 A **feature** is something a person turns on, opens or configures: a cron, a console page, a card.
 A column header, filter or badge is a *term*. Terms keep parts 1 and 2 only and link to their
 feature's page.
+
+## Two kinds of feature
+
+| Kind | Tooltip catalogue | Docs entry | Entry format |
+|---|---|---|---|
+| **Cron** (agent cron or per-repo system cron) | `loop-cron-docs.ts` or `system-cron-docs.ts` | its `<h3 id>` on `cron-jobs.mdx` or `<h2 id>` on `system-crons.mdx` | Schedule, Produces, Outcomes, turning it off, Extending it, Learn more |
+| **Console area** (a page or card of the admin console) | `help-catalogue.ts` | an overview `<h3 id>` at the top of the area's group on `admin-console-glossary.mdx` | see [references/console-area.md](references/console-area.md) |
+
+The procedure below is written for crons. For a console area, read
+[references/console-area.md](references/console-area.md) first: it replaces steps 2 to 4 and
+says where the header tooltip goes.
 
 ## Before you start
 
@@ -59,7 +71,8 @@ feature's page.
    reference Mac only, and a mismatch is a reason to stop and report, never to work around.
    The build also fails over five minutes; cut narration and rebuild.
 6. **Scripted checks.** All must pass:
-   `bun test scripts/reels.unit.test.ts scripts/loop-cron-docs.unit.test.ts scripts/system-crons-docs.unit.test.ts scripts/docs-source-map.unit.test.ts site/scripts`,
+   `bun test scripts/reels.unit.test.ts scripts/loop-cron-docs.unit.test.ts scripts/system-crons-docs.unit.test.ts scripts/help-catalogue-docs.unit.test.ts scripts/docs-source-map.unit.test.ts site/scripts`
+   (for a console area, also the unit or smoke test file of the page you added the tooltip to),
    `bunx biome lint . --diagnostic-level=error`, `task check-strings`, and from `site/`
    `bun run build:check`.
 7. **Look at it.** Serve the build (`bunx astro preview --port <free port>`) and run
