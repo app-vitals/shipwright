@@ -24,7 +24,8 @@ print a cleanup summary, PATCH `{"status":"blocked","blockedReason":"pr_creation
 2. Poll with the Actions API, never `gh pr checks` (it fails with 403 `statusCheckRollup` on some installations, and right after a
    push it prints `no checks reported` before any workflow registers, which does not mean no CI). Use one foreground Bash call
    with `timeout: 600000` and no `sleep N; cmd` prefix (the harness blocks that form; 41 sessions hit it): a `for i in $(seq 1 20)`
-   loop querying `RUNS=$(gh api "repos/$REPO/actions/runs?head_sha=$HEAD_SHA&per_page=20")`, breaking when the list is empty
+   loop querying `RUNS=$(gh api "repos/$REPO/actions/runs?head_sha=$HEAD_SHA&per_page=20" --jq .workflow_runs)` (an array, as
+   `is-ci-green.ts` requires), breaking when the list is empty
    after 3 polls (~60 s) or all runs are completed, with `sleep 30` inside the loop body after the check. Then judge with
    `bun run "${CLAUDE_PLUGIN_ROOT}/scripts/is-ci-green.ts" "$RUNS"`. Never use a scheduled wakeup (same heartbeat/reaper reason as
    `pre-ship-checks.md`, AGH-1.1). Judge the highest `run_number` per `workflow_id`. Only an empty list after 60 s means
