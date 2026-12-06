@@ -24,7 +24,7 @@ REPO="{org}/{repo}"
 HEAD_SHA=$(gh pr view {pr} --repo {org}/{repo} --json headRefOid -q '.headRefOid')
 ```
 
-On **each** iteration renew the heartbeat, then fetch runs:
+Run the wait as one in-Bash loop, `for i in $(seq 1 10); do <check> && break; sleep 30; done`, and never begin a Bash call with a standalone `sleep N` followed by other commands. On **each** iteration renew the heartbeat, then fetch runs:
 
 ```bash
 curl -s -o /dev/null -X POST \
@@ -34,6 +34,8 @@ curl -s -o /dev/null -X POST \
 RUNS_JSON=$(gh api "repos/$REPO/actions/runs?head_sha=$HEAD_SHA&per_page=20" \
   --jq '[.workflow_runs[] | {id, name, workflow_id, run_number, status, conclusion}]')
 ```
+
+The agent token cannot use the Checks API, so poll via `gh api repos/$REPO/actions/runs`, not `gh pr checks`.
 
 Filter to `head_sha == HEAD_SHA`; keep polling while any run is `queued`, `in_progress`, or `waiting`.
 Deduplication (latest run per `workflow_id`) is handled inside the shared classifier (CIG-1.1).
