@@ -34,7 +34,7 @@ export const SYSTEM_CRON_DOCS: Readonly<Record<string, SystemCronDoc>> = {
   },
   environments: {
     summary:
-      "Checks a repo's environment readiness (lockfile, pinned tools, preview environment, logging, error tracking, canary deploy) and queues fixes.",
+      "Checks a repo for seven environment basics, from a committed lockfile to a staged or canary deploy, and queues one task per gap. While it is off, the default, no scan runs and nothing is queued.",
     docsAnchor: "environments",
   },
   "agent-readiness": {
