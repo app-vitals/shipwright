@@ -52,7 +52,7 @@
           "  <thead><tr><th>Check</th><th>Reported when</th></tr></thead>",
           "  <tbody>",
           "    <tr><td><code>lockfile</code></td><td>A manifest has no committed lockfile</td></tr>",
-          "    <tr><td><code>tool-versions</code></td><td>No tool-version file, container or devcontainer</td></tr>",
+          "    <tr><td><code>tool-versions</code></td><td>A manifest exists, and no tool-version file, container or devcontainer</td></tr>",
           "    <tr><td><code>preview-environment</code></td><td>No bring-up entry point, or no CI job that tests against it</td></tr>",
           "    <tr><td><code>structured-logging</code></td><td>No structured logging library</td></tr>",
           "    <tr><td><code>error-tracking</code></td><td>No error-tracking SDK in the dependencies</td></tr>",
@@ -77,7 +77,7 @@
         "</div>",
         "<div class=\"callout blue\"><div class=\"callout-title\">Deterministic</div>Detection is file inspection with no network calls. It changes no code in the repo.</div>"
       ],
-      "narration": "The task runs two commands in order. The first is the scan. It works in its own worktree and inspects files, with no network calls and no judgment call about what counts. The scan also plans the tasks, then leaves both as a handoff for the second command."
+      "narration": "The task runs two commands in order. The first is the scan. It works in its own worktree. Detection only inspects files, with no network calls and no judgment call about what counts. The scan also plans the tasks, then leaves both as a handoff for the second command."
     },
     {
       "id": "the-report",

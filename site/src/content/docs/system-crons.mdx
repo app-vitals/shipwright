@@ -63,12 +63,12 @@ Checks a repo for seven environment basics, from a committed lockfile to a stage
 
 **Schedule:** Mondays at 03:00 UTC (`0 3 * * 1`). It ships disabled. Once enabled, each fire queues one task per repo in scope: an ordinary pending `dev` task with no assignee, which an agent that has the repo in its scope picks up through its normal loop. That one task runs `/shipwright:environments-scan --repo {repo}` and then `/shipwright:environments-fix --repo {repo}`.
 
-**Produces:** A report, tasks and one run record. The scan is deterministic file inspection with no network calls, and it changes no code. It looks for seven things:
+**Produces:** A report, tasks and one run record. Detection is deterministic file inspection with no network calls, and the scan changes no code. It looks for seven things:
 
 | Check | Reported when | Route |
 |---|---|---|
 | `lockfile` | A dependency manifest has no committed lockfile | auto |
-| `tool-versions` | No tool-version file, container file or devcontainer fixes the runtime | auto |
+| `tool-versions` | The repo has a dependency manifest, and no tool-version file, container file or devcontainer fixes the runtime | auto |
 | `preview-environment` | There is no bring-up entry point (a compose file, Tilt or Skaffold file, or a task, make or package script target), or no CI workflow brings the stack up and runs tests against it. Both are needed | plan |
 | `structured-logging` | No structured logging library is found in the dependencies or source | review |
 | `error-tracking` | No error-tracking SDK is a dependency | review |
