@@ -1,0 +1,192 @@
+{
+  "title": "The Tasks page",
+  "subtitle": "How to read the board, the table and a task's detail in the Shipwright admin console.",
+  "slides": [
+    {
+      "id": "what-it-is",
+      "title": "Where the work lives",
+      "html": [
+        "<p class=\"big\">The Tasks page shows every piece of work your agents can pick up, and where each one stands.</p>",
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Feeds it</div><div class=\"arch-name\">Plans, crons and people</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">The page</div><div class=\"arch-name\">Tasks</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">What you do next</div><div class=\"arch-name\">Open, release or clear the way</div></div>",
+        "</div>"
+      ],
+      "narration": "Everything a Shipwright agent builds starts as a task. Plans create them, scheduled jobs create them, and people add them by hand. The Tasks page is where you see all of that work in one place. You open it to answer two questions. What is moving, and what is waiting on me."
+    },
+    {
+      "id": "a-tour",
+      "title": "The page, top to bottom",
+      "html": [
+        "<div class=\"phase-list\">",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>Header</h4><p>The title, the account selector for full admins, and the Table view button.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>Mine and All</h4><p>Your own tasks, or everyone&#39;s.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>Quick add</h4><p>A one-line form for a new initiative or idea.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">4</div><div class=\"phase-content\"><h4>Filters</h4><p>Org, Repo, Kind and Show ideas. The rest sit under More filters.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">5</div><div class=\"phase-content\"><h4>The columns</h4><p>One card per task, grouped by where the task stands.</p></div></div>",
+        "</div>"
+      ],
+      "narration": "The page opens on the board. Reading down, you get the header, then a switch between your own tasks and everyone's. Next comes a short form for adding work, and a row of filters. Below all that are the columns, which is where you will spend your time. A button in the header swaps the columns for a table."
+    },
+    {
+      "id": "the-columns",
+      "title": "Four columns, and a fifth on request",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Column</th><th>What is in it</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>Planning</strong></td><td>Initiatives still being planned into tasks</td></tr>",
+        "    <tr><td><strong>Queued</strong></td><td>Ready tasks that no agent has started</td></tr>",
+        "    <tr><td><strong>In Progress</strong></td><td>Tasks being built, or with a pull request not yet merged</td></tr>",
+        "    <tr><td><strong>Blocked-HITL</strong></td><td>Tasks held by another task, a person, or a blocked pull request</td></tr>",
+        "    <tr><td><strong>Ideas</strong></td><td>Rough ideas. Only shown when Show ideas is ticked</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "Each column is one stage of the work, moving left to right from planning to waiting on a person. A task is only ever in one of them. The number beside a column name is the full size of that column, even when only the first cards are loaded. When a task closes, it leaves the board.",
+      "detail": {
+        "title": "How a task picks its column",
+        "html": [
+          "<div class=\"phase-list\">",
+          "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>Closed?</h4><p>Merged, done, deployed, released or cancelled tasks are off the board.</p></div></div>",
+          "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>Initiative or idea?</h4><p>Planning or Ideas, whatever else is true of it.</p></div></div>",
+          "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>Anything holding it?</h4><p>Status blocked, an unfinished dependency, a human step, or a blocked pull request: Blocked-HITL.</p></div></div>",
+          "  <div class=\"phase-item\"><div class=\"phase-num\">4</div><div class=\"phase-content\"><h4>Under way?</h4><p>Status in_progress, pr_open or approved: In Progress.</p></div></div>",
+          "  <div class=\"phase-item\"><div class=\"phase-num\">5</div><div class=\"phase-content\"><h4>Pending and unclaimed?</h4><p>Queued.</p></div></div>",
+          "</div>"
+        ],
+        "narration": "Here is the order the board uses to place a task. The first rule that matches wins. Closed work is removed. Initiatives and ideas go to their own columns. After that, anything holding the task back sends it to the blocked column, even if an agent is working on it. Only then does the board ask whether the task is under way, or pending with no claim. A pending task that an agent has claimed but not started sits in none of the columns until it starts."
+      }
+    },
+    {
+      "id": "a-card",
+      "title": "What a card tells you",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Badge</th><th>Meaning</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><span class=\"badge skip\">pending</span></td><td>The task&#39;s status. Every card has one</td></tr>",
+        "    <tr><td><span class=\"badge fix\">Waiting: HITL</span></td><td>A person has to act before it can move</td></tr>",
+        "    <tr><td><span class=\"badge fix\">Blocked: &hellip;</span></td><td>The task it depends on, or the reason it was blocked</td></tr>",
+        "    <tr><td><span class=\"badge fix\">PR Blocked</span></td><td>Its pull request is being held, with the reason</td></tr>",
+        "    <tr><td><span class=\"badge skip\">PRD</span> <span class=\"badge skip\">Initiative</span> <span class=\"badge skip\">Idea</span></td><td>The kind of task. No badge means code work</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "A card carries the task's title, its status, and a line of context: the repository, the agent, the session, the pull request and how old the task is. The badges underneath are the part to read first. They say why a task is not moving, and whether the next step belongs to an agent or to you."
+    },
+    {
+      "id": "board-or-table",
+      "title": "The board for now, the table for everything",
+      "html": [
+        "<div class=\"before-after\">",
+        "  <div class=\"ba-card after\">",
+        "    <div class=\"ba-title\">Board</div>",
+        "    <ul><li><span class=\"icon\">&#10003;</span><span>Open tasks only</span></li><li><span class=\"icon\">&#10003;</span><span>One column per stage</span></li><li><span class=\"icon\">&#10003;</span><span>50 cards a column, then Load more</span></li></ul>",
+        "  </div>",
+        "  <div class=\"ba-card after\">",
+        "    <div class=\"ba-title\">Table view</div>",
+        "    <ul><li><span class=\"icon\">&#10003;</span><span>Every task, closed ones included</span></li><li><span class=\"icon\">&#10003;</span><span>Tabs: Ready, In Progress, Blocked, Closed</span></li><li><span class=\"icon\">&#10003;</span><span>50 rows a page, with a pager</span></li></ul>",
+        "  </div>",
+        "</div>"
+      ],
+      "narration": "The two views answer different questions. The board is about today, so it leaves finished work out. The table is the full record. It adds a tab for closed tasks, and columns for where a task came from and who owns it. When you are looking for something that already shipped, go to the table.",
+      "detail": {
+        "title": "The statuses behind the tabs",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Group</th><th>Statuses</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td><strong>Open</strong></td><td><code>pending</code>, <code>in_progress</code>, <code>pr_open</code>, <code>approved</code>, <code>blocked</code></td></tr>",
+          "    <tr><td><strong>In Progress tab</strong></td><td><code>in_progress</code>, <code>pr_open</code>, <code>approved</code></td></tr>",
+          "    <tr><td><strong>Closed tab</strong></td><td><code>merged</code>, <code>done</code>, <code>deployed</code>, <code>released</code>, <code>cancelled</code></td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is what sits under the tabs. A task has one of ten statuses. Five are open and five are closed. The in progress tab gathers the three statuses where an agent or a pull request is active. The closed tab gathers the five final ones, from merged through to cancelled. The status filter picks exactly one status instead of a group. On the board that filter lists the open statuses only, because a closed task has no column to appear in."
+      }
+    },
+    {
+      "id": "acting-on-it",
+      "title": "What you can do from here",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Action</th><th>What it changes</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>Open a card</strong></td><td>A side panel with the description and pull request. The title links to the full page</td></tr>",
+        "    <tr><td><strong>Release</strong></td><td>Clears the agent&#39;s claim. An in-progress task goes back to pending</td></tr>",
+        "    <tr><td><strong>Quick add</strong></td><td>Creates a pending initiative or idea</td></tr>",
+        "    <tr><td><strong>Promote to initiative</strong></td><td>Turns an idea into an initiative, ready to plan</td></tr>",
+        "  </tbody>",
+        "</table>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">Who can act</div>Full admins and account owners. Agent members read only.</div>"
+      ],
+      "narration": "Most visits are for reading, but four actions live here. Opening a card shows the task without leaving the board. Release takes a task back from an agent so another one can pick it up. Quick add captures an initiative or an idea in one line. And promote moves an idea forward when you decide it is worth planning."
+    },
+    {
+      "id": "looks-off",
+      "title": "When something looks off",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>What you see</th><th>What it means</th><th>What to do</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td>A task you expected is missing from the board</td><td>It has closed, or a filter or Mine is hiding it</td><td>Switch to All, or open Table view and the Closed tab</td></tr>",
+        "    <tr><td>A card sits In Progress and nothing changes</td><td>The agent holding it may have stopped</td><td>Open it, check Last Heartbeat, then Release</td></tr>",
+        "    <tr><td>&ldquo;Showing up to 500 results&rdquo;</td><td>The Agent filter is applied after the tasks are fetched</td><td>Narrow by repo or session as well</td></tr>",
+        "    <tr><td>&ldquo;Task store unavailable&rdquo;</td><td>The console could not reach the task store</td><td>Check the task store, then reload</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "A few things are worth recognising on sight. The usual surprise is a missing task, and the cause is nearly always a filter or the fact that the board hides closed work. A card that never changes deserves a closer look at its detail page. The two banners are the page telling you its own limits."
+    },
+    {
+      "id": "shaping-it",
+      "title": "Shaping what the page shows",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You want</th><th>You change</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>Only your tasks, or everyone&#39;s</strong></td><td>Mine and All</td></tr>",
+        "    <tr><td><strong>One organisation or repository</strong></td><td>The Org and Repo filters</td></tr>",
+        "    <tr><td><strong>Tasks that need a person</strong></td><td>The HITL filter, set to Yes</td></tr>",
+        "    <tr><td><strong>Ideas on the board</strong></td><td>Tick Show ideas</td></tr>",
+        "    <tr><td><strong>A read-only board anyone can open</strong></td><td>Set <code>SHIPWRIGHT_ADMIN_PUBLIC_REPO</code></td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "The page is shaped by its filters, and each one narrows the same list. Start with the owner switch and the repository filters, because they cut the most. The last row is different. One setting names a single repository, and the console then serves a read-only table of its tasks to anyone, with no sign-in.",
+      "detail": {
+        "title": "A filtered view is a link",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>In the address</th><th>Effect</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td><code>view=table</code></td><td>The table instead of the board</td></tr>",
+          "    <tr><td><code>state=</code> or <code>status=</code></td><td>One tab, or one exact status</td></tr>",
+          "    <tr><td><code>org=</code>, <code>repo=</code></td><td>One or more of each</td></tr>",
+          "    <tr><td><code>hitl=</code>, <code>kind=</code>, <code>ideas=1</code></td><td>Human steps, kind of task, ideas shown</td></tr>",
+          "    <tr><td><code>session=</code>, <code>source=</code>, <code>agent=</code>, <code>owner=</code></td><td>One session, source, agent name or owner</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is why a view is easy to share. Every filter is written into the page address, so the address is the view. Set the filters you want, then bookmark the page or send the link to a colleague. They will see the same slice of work, limited to what their own role lets them read. The page does not refresh itself, so reload it to see the latest state."
+      }
+    },
+    {
+      "id": "where-to-start",
+      "title": "Where to look first",
+      "html": [
+        "<div class=\"timeline\">",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Blocked-HITL</h4><p>The work that waits on a person, often you.</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>In Progress</h4><p>Check the age on each card for anything that has sat too long.</p></div>",
+        "  <div class=\"tl-item success\"><div class=\"tl-label\">Last</div><h4>Queued and Planning</h4><p>What the agents will reach next.</p></div>",
+        "</div>",
+        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Read the board from the right: clear what waits on a person, and the agents keep the other columns moving.</div>"
+      ],
+      "narration": "If you only have a minute, read the board from the right. The blocked column is where work waits on a person, so start there. Then glance at what is in progress, and at what is queued behind it. Clear what waits on you, and the agents take care of the other columns."
+    }
+  ]
+}

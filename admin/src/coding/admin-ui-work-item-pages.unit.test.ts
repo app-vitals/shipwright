@@ -7284,6 +7284,25 @@ describe("renderTasksPage — help tooltips (admin-ui-tooltips-5.1)", () => {
     for (const id of TABLE_ONLY) expect(count(html, id)).toBe(0);
   });
 
+  test("the page title carries the area overview tooltip exactly once on every Tasks page", () => {
+    const pages = [
+      render("board"),
+      render("table"),
+      render("table", true),
+      render("board", false, []),
+    ];
+    for (const html of pages) {
+      expect(count(html, "tasks-overview")).toBe(1);
+      // Beside the title, never inside the heading itself.
+      expect(html).toMatch(
+        /<h1 class="page-title" style="margin:0">Tasks<\/h1>\s*<span[^>]*>[\s\S]{0,400}?id="help-tasks-overview"/,
+      );
+      expect(html).toContain(
+        "https://shipwrightharness.com/docs/admin-console-glossary/#tasks-overview",
+      );
+    }
+  });
+
   test("tooltips link to the glossary and use the shared component", () => {
     for (const view of ["table", "board"] as const) {
       const html = render(view);

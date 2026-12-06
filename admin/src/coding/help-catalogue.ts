@@ -25,6 +25,11 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
       "The per-agent view of what the agent is working on now, what is waiting, and what its scheduled jobs recently did.",
     anchor: "queue-activity",
   },
+  "tasks-overview": {
+    summary:
+      "The work your agents draw from, shown as a board of what is being planned, queued, in progress and waiting on a person. The board holds open tasks only; switch to Table view to filter by state or status and to find closed ones.",
+    anchor: "tasks-overview",
+  },
   "tasks-state-ready": {
     summary:
       "Tasks that are waiting to be picked up and have nothing blocking them.",
