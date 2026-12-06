@@ -307,7 +307,7 @@ export const agentDevVars: ConfigVar[] = [
     name: "TASK_STORE_SEED_ADMIN_TOKEN",
     type: "string",
     def: "—",
-    desc: "Bootstrap admin token seeded into the task-store on startup. Used only in local dev (task stack) to provision a bootstrapped admin token without manual token creation. Ignored if empty.",
+    desc: "Bootstrap admin token seeded into the task-store on startup. Used only in local dev (task stack) to provision a bootstrapped admin token without manual token creation. Authoritative: rotating it revokes other non-revoked tokens labelled seed (including API-created ones); environments sharing a database with different seeds revoke each other. Ignored if empty.",
   },
 ];
 

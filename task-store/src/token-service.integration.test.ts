@@ -70,6 +70,47 @@ describeOrSkip("TaskTokenService.seed() (integration)", () => {
     const tokens = await prisma.taskToken.findMany();
     expect(tokens).toHaveLength(0);
   });
+
+  it("rotation revokes the previous seed and returns the count", async () => {
+    expect(await tokenService.seed("seed-a")).toBe(0);
+    expect(await tokenService.seed("seed-b")).toBe(1);
+
+    expect(await tokenService.validate("seed-a")).toBeNull();
+    expect((await tokenService.validate("seed-b"))?.agentId).toBeNull();
+  });
+
+  it("rotating back clears revokedAt so the earlier seed works again", async () => {
+    await tokenService.seed("seed-a");
+    await tokenService.seed("seed-b");
+    expect(await tokenService.seed("seed-a")).toBe(1);
+
+    expect(await tokenService.validate("seed-a")).not.toBeNull();
+    expect(await tokenService.validate("seed-b")).toBeNull();
+  });
+
+  it("an unset seed revokes nothing", async () => {
+    await tokenService.seed("seed-a");
+    expect(await tokenService.seed("")).toBe(0);
+    expect(await tokenService.validate("seed-a")).not.toBeNull();
+  });
+
+  it("leaves other labels and already-revoked rows untouched", async () => {
+    const other = await tokenService.create("ci");
+    const old = await tokenService.create("seed");
+    const revokedAt = new Date("2026-01-01T00:00:00Z");
+    await prisma.taskToken.update({
+      where: { id: old.token.id },
+      data: { revokedAt },
+    });
+
+    expect(await tokenService.seed("seed-a")).toBe(0);
+
+    expect(await tokenService.validate(other.rawToken)).not.toBeNull();
+    const row = await prisma.taskToken.findUnique({
+      where: { id: old.token.id },
+    });
+    expect(row?.revokedAt?.getTime()).toBe(revokedAt.getTime());
+  });
 });
 
 describeOrSkip("TaskTokenService readOnly scope (integration)", () => {
