@@ -890,8 +890,7 @@ passes through unchanged. Merge BEFORE applying any policy threshold.
 
 The merged object conforms to the unchanged review contract shape (`summary`, `findings[]`,
 `strengths[]`, `recommendation`, `recommendation_reason`, `priorFindingsStatus[]`), so Steps
-8-11 consume it exactly as they would a single reviewer's response. Step 7 must still end with
-SOME valid parsed response (or the inline fallback) as required above.
+8-11 consume it exactly as they would a single reviewer's response.
 
 **Compute the rating (RSK-2.1).** After the Merge/Verify above (or directly for a single
 reviewer), combine `RISK_SIGNALS` (Step 6.1) with `RISK_ASSESSMENTS`:
