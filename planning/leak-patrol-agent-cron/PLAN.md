@@ -32,7 +32,9 @@ the `RepoCronRun` ledger:
 - Admin UI: members are narrowed by `repo=` only (`admin-ui-coding.ts`), so repo-less assigned
   tasks are hidden. Task 3.1 switches the member views to the existing `withTaskScope`
   (`scopeAgentIds` OR `scopeRepos`), owners see their whole account, admins see all unless an
-  account filter is set. A repo filter still hides null-repo tasks (expected).
+  account filter is set. A repo filter still hides null-repo tasks (expected). `withTaskScope`
+  only fixes list queries; the detail and session views have their own repo-only gates (see
+  3.1 scope below).
 
 ### Tasks
 
@@ -42,6 +44,60 @@ the `RepoCronRun` ledger:
 | leak-patrol-agent-cron-1.2 | feat: delete the account-level leak-patrol row | 1.1 (same PR) | feat/leak-patrol-agent-cron-move |
 | leak-patrol-agent-cron-3.1 | fix: show repo-less assigned tasks in the admin task views | — | fix/leak-patrol-agent-cron-3-1-repoless-task-view |
 | leak-patrol-agent-cron-2.1 | refactor: make leak-scan agent-scoped | 1.1, 3.1 | feat/leak-patrol-agent-cron-2-1-agent-scoped-scan |
+
+### Task scope notes
+
+**1.1 scope (tooltip re-home and docs/test updates).** Besides the `CODING_CRONS` add and
+`DEFAULT_SYSTEM_CRONS` removal, the same PR updates:
+- `admin/src/coding/system-cron-docs.ts` (drop the `leak-patrol` entry) and
+  `admin/src/coding/loop-cron-docs.ts` (add it). `scripts/loop-cron-docs.unit.test.ts` requires
+  every `LOOP_CRON_DOCS` entry to match a section on the site cron-jobs page, so the
+  `<h2 id="leak-patrol">` section moves from `site/src/content/docs/system-crons.mdx` (line 112)
+  to the page that `loop-cron-docs` anchors to; `scripts/system-crons-docs.unit.test.ts` fails
+  once the cron leaves `DEFAULT_SYSTEM_CRONS` unless the old section is removed.
+- `docs/task-store.md` (line 215: seeded count "nine" and the `leak-patrol` clause) and
+  `docs/leak-patrol.md` (line 11: no longer a system cron, no "scope to one repo" advice).
+- `task-store/src/system-cron-service.integration.test.ts` (~line 535-559: id list and
+  schedule/description assertions for `leak-patrol`).
+- Specialty-defaults tests: `admin/src/coding/coding-specialty-defaults.unit.test.ts` (names
+  list, ~lines 34 and 80) and `admin/src/agent-cron-jobs.coding.integration.test.ts` (coding cron
+  names, ~line 312), plus `system-cron-docs.unit.test.ts` if it enumerates ids.
+
+Acceptance: the tests above pass; `leak-patrol` appears in the coding defaults and not in the
+account seed; no docs reference it as an account-level system cron.
+
+**3.1 scope (all member repo-gated call sites, not only the list).** In
+`admin/src/coding/admin-ui-coding.ts`:
+- List query: use `withTaskScope` (as designed above).
+- Task detail (~line 1256): `isTaskVisible(task, { agentIds: [], repos: view.repos })` must pass
+  the member's agent ids so an assigned repo-less task is visible; otherwise it is listed and
+  then 404s on open.
+- Session task fetch post-filter (~line 1553): `t.repo && view.repos.includes(t.repo)` must also
+  admit tasks whose `assignee` is in the member's agent ids (and `withRepos` at ~1547 must not
+  exclude them server-side).
+- Re-check the other `view.repos` sites (~1647, 1798, 1845) and note any that touch tasks.
+
+Acceptance criteria: a member whose agent is the assignee of a `repo: null` task (1) sees it in
+the task list, (2) can open `/admin/tasks/<id>` (200, not 404), (3) sees it in a session view
+when it belongs to a session; a member of a different agent still gets 404 on the detail page;
+add smoke tests next to `admin-ui-member-tasks.smoke.test.ts` covering both cases.
+
+**2.1 scope (skill, script, tests).**
+- `plugins/shipwright/skills/leak-scan/SKILL.md`: drop `REPO` and the `--repo "$REPO"` argument
+  (~line 53), change the dedup read to `?assignee=<agent>&source=leak-scan&status=...` without
+  `repo=` (~line 70), create tasks with `repo: null` and `assignee`, and update the `--cron`
+  fallback text (it is no longer "the seeded system cron").
+- `plugins/shipwright/scripts/leak-scan/patrol.ts`: remove `DEFAULT_REPO` (hardcoded
+  `app-vitals/shipwright`), the `--repo` flag and `deps.repo`, and the `--repo` passed to
+  `cron-run-recorder` (no `RepoCronRun`); task payload gets `repo: null`.
+- Tests: `patrol.unit.test.ts`, `patrol.integration.test.ts`, and
+  `skills/leak-scan/SKILL.content.test.ts`.
+- Run-log lookup: `fetchLastRunAnchor` in `scripts/check-learn-dream.ts` is not reusable as is.
+  It hardcodes `LEARN_DREAM_CRON_NAME` (unexported) and anchors on `completedAt`, whereas leak-scan
+  needs the last completed run's `startedAt`. Decision: add a small local helper in `patrol.ts`
+  with the same flow (`GET /agents/{id}/crons`, find by name, `GET .../runs?limit=N`, filter
+  `outcome === "completed" && !skipped`, newest `startedAt`), returning null (full-window scan)
+  on any failure. Extracting a shared parameterized helper is optional and out of scope.
 
 ```
 [START]
