@@ -1,0 +1,691 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Docs freshness</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+<link rel="preconnect" href="https://api.fontshare.com" crossorigin />
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" />
+<link rel="stylesheet" href="https://api.fontshare.com/v2/css?f[]=general-sans@400,500,600&display=swap" />
+<style>
+:root {
+  --bg: #080E1E;
+  --surface: #0F172A;
+  --surface2: #1E293B;
+  --border: #334155;
+  --accent: #34C77B;
+  --accent-strong: #2BAE6E;
+  --accent-soft: #0F2D1E;
+  --on-accent: #080E1E;
+  --info: #4F8EF7;
+  --info-soft: rgba(79,142,247,0.14);
+  --green: #34C77B;
+  --green-soft: #0F2D1E;
+  --red: #F87171;
+  --red-soft: rgba(248,113,113,0.14);
+  --yellow: #F5B544;
+  --yellow-soft: rgba(245,181,68,0.14);
+  --text: rgba(255,255,255,0.80);
+  --heading: #FFFFFF;
+  --text-muted: rgba(255,255,255,0.50);
+  --mono: "JetBrains Mono", ui-monospace, monospace;
+  --font-body: "General Sans", "DM Sans", system-ui, sans-serif;
+  --font-display: "Space Grotesk", system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { height: 100%; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-body);
+  font-size: 17px;
+  line-height: 1.5;
+  -webkit-print-color-adjust: exact;
+  print-color-adjust: exact;
+}
+
+/* ── Deck shell ─────────────────────────────────────────────── */
+.deck { height: 100%; display: flex; flex-direction: column; }
+.deck-bar {
+  display: flex; justify-content: space-between; align-items: center; gap: 16px;
+  padding: 10px 20px; border-bottom: 1px solid var(--border);
+  font-size: 13px; color: var(--text-muted);
+}
+.deck-bar strong { color: var(--heading); font-weight: 600; }
+.stage { flex: 1; overflow-y: auto; padding: 28px 16px; }
+.slide { display: none; max-width: 920px; margin: 0 auto; }
+.slide.active { display: block; animation: slide-in .25s ease-out; }
+@keyframes slide-in { from { opacity: 0; transform: translateY(6px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .slide.active { animation: none; } }
+.slide h2 {
+  font-size: 30px; font-weight: 700; line-height: 1.2; color: var(--heading);
+  margin-bottom: 18px; padding-bottom: 10px; border-bottom: 1px solid var(--border);
+}
+.slide h3 {
+  font-size: 13px; font-weight: 600; color: var(--text-muted);
+  text-transform: uppercase; letter-spacing: .08em; margin: 18px 0 8px;
+}
+.slide p { margin-bottom: 12px; }
+.slide ul, .slide ol { margin: 0 0 12px 22px; }
+.slide li { margin-bottom: 6px; }
+.slide img, .slide svg { max-width: 100%; height: auto; }
+.narration { display: none; }
+
+.slide-detail {
+  margin-top: 22px; padding: 18px 20px;
+  background: var(--surface); border: 1px solid var(--accent); border-radius: 10px;
+  font-size: 15px;
+}
+.slide-detail[hidden] { display: none; }
+.detail-label {
+  font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em;
+  color: var(--accent); margin-bottom: 10px;
+}
+
+/* ── Captions + controls ────────────────────────────────────── */
+.caption {
+  max-width: 920px; width: 100%; margin: 0 auto; padding: 8px 16px;
+  font-size: 14px; color: var(--text-muted); max-height: 5.2em; overflow-y: auto;
+}
+.caption[hidden] { display: none; }
+.controls {
+  border-top: 1px solid var(--border); padding: 10px 16px 14px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.progress { display: flex; gap: 4px; max-width: 920px; width: 100%; margin: 0 auto; }
+.progress button {
+  flex: 1; height: 6px; padding: 0; border: none; border-radius: 3px;
+  background: var(--border); cursor: pointer;
+}
+.progress button.done { background: var(--accent-soft); }
+.progress button.current { background: var(--accent); }
+.buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; align-items: center; }
+.btn {
+  font: inherit; font-size: 14px; color: var(--text); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 8px; padding: 7px 14px; cursor: pointer;
+  min-width: 44px;
+}
+.btn:hover:not(:disabled) { border-color: var(--accent); }
+.btn:focus-visible, .progress button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.btn:disabled { opacity: .4; cursor: default; }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: var(--bg); font-weight: 700; }
+.btn.detail { border-color: var(--accent); color: var(--accent); }
+.btn.detail[aria-expanded="true"] { background: var(--accent-soft); }
+.btn[hidden] { display: none; }
+.spacer { width: 12px; }
+
+/* ── Start overlay ──────────────────────────────────────────── */
+.start {
+  position: fixed; inset: 0; background: var(--bg); z-index: 10;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  text-align: center; padding: 24px; gap: 14px;
+}
+.start[hidden] { display: none; }
+.start h1 { font-size: 40px; line-height: 1.15; font-weight: 800; color: var(--heading); max-width: 820px; }
+.start .subtitle { font-size: 18px; color: var(--text-muted); max-width: 680px; }
+.start .meta { font-size: 13px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .1em; }
+.start .btn.primary { font-size: 18px; padding: 12px 30px; margin-top: 10px; }
+.start .quiet { background: none; border: none; color: var(--text-muted); font: inherit; font-size: 13px; cursor: pointer; text-decoration: underline; }
+.start .keys { font-size: 12px; color: var(--text-muted); margin-top: 12px; }
+kbd {
+  font-family: var(--mono); font-size: 11px; background: var(--surface2);
+  border: 1px solid var(--border); border-radius: 4px; padding: 1px 5px;
+}
+
+/* ── Components (same class names as the one-pager plugin) ──── */
+.callout { border-radius: 8px; padding: 16px 20px; margin: 14px 0; border-left: 4px solid; }
+.callout.red    { background: var(--red-soft);    border-color: var(--red); }
+.callout.green  { background: var(--green-soft);  border-color: var(--green); }
+.callout.blue   { background: var(--accent-soft); border-color: var(--accent); }
+.callout.yellow { background: var(--yellow-soft); border-color: var(--yellow); }
+.callout .callout-title {
+  font-weight: 700; font-size: 12px; text-transform: uppercase; letter-spacing: .08em; margin-bottom: 6px;
+}
+.callout.red    .callout-title { color: var(--red); }
+.callout.green  .callout-title { color: var(--green); }
+.callout.blue   .callout-title { color: var(--accent); }
+.callout.yellow .callout-title { color: var(--yellow); }
+
+.stats-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 14px; margin: 16px 0; }
+.stat-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px 14px; text-align: center; }
+.stat-card .value { font-size: 36px; font-weight: 800; line-height: 1; margin-bottom: 8px; }
+.stat-card .label { font-size: 12px; color: var(--text-muted); text-transform: uppercase; letter-spacing: .08em; }
+.stat-card.bad  .value { color: var(--red); }
+.stat-card.good .value { color: var(--green); }
+.stat-card.info .value { color: var(--accent); }
+.stat-card.warn .value { color: var(--yellow); }
+
+.before-after { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin: 16px 0; }
+@media (max-width: 640px) { .before-after { grid-template-columns: 1fr; } }
+.ba-card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; padding: 18px; }
+.ba-card .ba-title {
+  font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em;
+  margin-bottom: 12px; display: flex; align-items: center; gap: 8px;
+}
+.ba-card.before .ba-title { color: var(--red); }
+.ba-card.after  .ba-title { color: var(--green); }
+.ba-card ul { list-style: none; margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.ba-card ul li { margin: 0; display: flex; gap: 8px; align-items: flex-start; }
+.ba-card ul li .icon { flex-shrink: 0; }
+.ba-card.before ul li .icon { color: var(--red); }
+.ba-card.after  ul li .icon { color: var(--green); }
+
+pre {
+  background: var(--surface2); border: 1px solid var(--border); border-radius: 8px;
+  padding: 14px 16px; overflow-x: auto; margin: 14px 0;
+  font-size: 14px; font-family: var(--mono); line-height: 1.55;
+}
+code {
+  font-family: var(--mono); font-size: .85em; background: var(--surface2);
+  border: 1px solid var(--border); border-radius: 4px; padding: 1px 6px;
+}
+pre code { background: none; border: none; padding: 0; font-size: inherit; }
+.comment { color: var(--text-muted); }
+.keyword { color: var(--accent); }
+.string  { color: var(--green); }
+.number  { color: var(--yellow); }
+
+.timeline { position: relative; padding-left: 26px; margin: 14px 0; }
+.timeline::before { content: ""; position: absolute; left: 9px; top: 6px; bottom: 6px; width: 2px; background: var(--border); }
+.tl-item { position: relative; margin-bottom: 16px; }
+.tl-item::before {
+  content: ""; position: absolute; left: -22px; top: 8px; width: 10px; height: 10px;
+  border-radius: 50%; background: var(--accent); border: 2px solid var(--bg);
+}
+.tl-item.dead-end::before { background: var(--red); }
+.tl-item.success::before  { background: var(--green); }
+.tl-label { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: var(--text-muted); margin-bottom: 2px; }
+.tl-item h4 { font-size: 16px; font-weight: 600; margin-bottom: 2px; }
+.tl-item p  { font-size: 14px; color: var(--text-muted); margin: 0; }
+
+table { width: 100%; border-collapse: collapse; margin: 14px 0; }
+th {
+  text-align: left; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em;
+  color: var(--text-muted); border-bottom: 1px solid var(--border); padding: 8px 10px;
+}
+td { padding: 10px; border-bottom: 1px solid var(--border); font-size: 15px; vertical-align: top; }
+tr:last-child td { border-bottom: none; }
+.badge { display: inline-block; font-size: 11px; font-weight: 700; border-radius: 4px; padding: 2px 7px; }
+.badge.fix  { background: var(--red-soft);   color: var(--red); }
+.badge.skip { background: var(--surface2);   color: var(--text-muted); }
+.badge.done { background: var(--green-soft); color: var(--green); }
+
+.arch-flow { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 0; margin: 16px 0; }
+.arch-box {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  padding: 14px 16px; font-size: 14px; text-align: center; min-width: 130px;
+}
+.arch-box .arch-label { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; color: var(--text-muted); margin-bottom: 4px; }
+.arch-box .arch-name { font-weight: 600; }
+.arch-box.primary { border-color: var(--accent); }
+.arch-box.problem { border-color: var(--red); }
+.arch-arrow { font-size: 20px; color: var(--text-muted); padding: 0 8px; flex-shrink: 0; }
+
+.formula {
+  background: var(--surface2); border: 1px solid var(--accent); border-radius: 8px;
+  padding: 16px 20px; margin: 14px 0; font-family: var(--mono); font-size: 15px; line-height: 1.8;
+}
+.formula .result { color: var(--green); font-size: 18px; font-weight: 700; margin-top: 6px; }
+
+.phase-list { display: flex; flex-direction: column; gap: 10px; margin: 16px 0; }
+.phase-item {
+  background: var(--surface); border: 1px solid var(--border); border-radius: 8px;
+  padding: 14px 18px; display: flex; gap: 14px; align-items: flex-start;
+}
+.phase-num {
+  display: inline-flex; align-items: center; justify-content: center; width: 30px; height: 30px;
+  border-radius: 6px; background: var(--accent-soft); color: var(--accent);
+  font-weight: 800; font-size: 14px; flex-shrink: 0;
+}
+.phase-content h4 { font-size: 16px; font-weight: 600; margin-bottom: 2px; }
+.phase-content p  { font-size: 14px; color: var(--text-muted); margin: 0; }
+
+.big { font-size: 26px; line-height: 1.35; font-weight: 600; color: var(--heading); margin: 18px 0; }
+
+/* ── Print: every slide, detail open, narration as notes ────── */
+@media print {
+  html, body, .deck { height: auto; }
+  .deck-bar, .controls, .caption, .start { display: none !important; }
+  .stage { overflow: visible; padding: 0; }
+  .slide { display: block !important; break-inside: avoid; margin-bottom: 28px; animation: none; }
+  .slide-detail[hidden] { display: block !important; }
+  .narration { display: block; font-size: 12px; color: var(--text-muted); border-left: 2px solid var(--border); padding-left: 10px; margin-top: 10px; }
+}
+
+/* Shipwright Harness brand rules (added by site/scripts/build-reel.ts) */
+.btn.primary { color: var(--on-accent); }
+.btn.primary:hover:not(:disabled) { background: var(--accent-strong); border-color: var(--accent-strong); }
+.callout.blue { background: var(--info-soft); border-color: var(--info); }
+.callout.blue .callout-title, .stat-card.info .value, .keyword { color: var(--info); }
+.slide h2, .start h1, .big, .stat-card .value, .phase-content h4, .tl-item h4, .deck-bar strong { font-family: var(--font-display); letter-spacing: -0.01em; }
+.start h1, .stat-card .value { font-weight: 700; }
+.detail-label, .callout-title, .stat-card .label, .ba-card .ba-title, .tl-label, .arch-box .arch-label, .start .meta, th { font-family: var(--mono); font-weight: 500; }
+.caption, .phase-content p, .tl-item p, .narration { color: var(--text); }
+
+/* Shipwright Harness lockup (added by site/scripts/build-reel.ts) */
+.sw-lockup { display: inline-flex; align-items: center; gap: 8px; color: var(--heading); font-family: var(--font-display); letter-spacing: -0.01em; text-decoration: none; white-space: nowrap; }
+.sw-lockup img { border-radius: 6px; display: block; }
+.sw-lockup b { font-weight: 700; }
+.sw-lockup span { color: var(--accent); font-weight: 500; }
+.deck-bar .sw-bar-left { display: flex; align-items: center; gap: 14px; min-width: 0; }
+.deck-bar .sw-bar-left strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding-left: 14px; border-left: 1px solid var(--border); }
+.deck-bar .sw-lockup { font-size: 14px; }
+.start .sw-lockup { font-size: 20px; gap: 10px; margin-bottom: 6px; }
+@media (max-width: 520px) { .deck-bar .sw-lockup b { display: none; } }
+</style>
+<style></style>
+<noscript><style>
+  html, body, .deck { height: auto; }
+  .start, .controls, .caption { display: none; }
+  .slide { display: block; margin-bottom: 40px; }
+  .slide-detail[hidden] { display: block; }
+  .narration { display: block; color: var(--text-muted); font-size: 14px; }
+</style></noscript>
+</head>
+<body>
+<div class="deck">
+  <header class="deck-bar">
+    <span class="sw-bar-left"><a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="22" height="22" /><b>Shipwright <span>Harness</span></b></a><strong>Docs freshness</strong></span>
+    <span id="counter" aria-live="polite"></span>
+  </header>
+
+  <main class="stage" id="stage">
+<section class="slide" id="what-it-is" data-number="1" aria-label="Docs that keep up with the code">
+<div class="slide-main">
+<h2>Docs that keep up with the code</h2>
+<p class="big">Docs freshness compares a repo's docs with its code and refreshes what has drifted.</p>
+<div class="arch-flow">
+  <div class="arch-box"><div class="arch-label">Input</div><div class="arch-name">Source changes since the last run</div></div>
+  <div class="arch-arrow">&#8594;</div>
+  <div class="arch-box primary"><div class="arch-label">System cron</div><div class="arch-name">docs-freshness</div></div>
+  <div class="arch-arrow">&#8594;</div>
+  <div class="arch-box"><div class="arch-label">Output</div><div class="arch-name">A docs pull request, plus tasks</div></div>
+</div>
+</div>
+<p class="narration" data-part="main" data-seconds="17.96">Code moves every day, and the docs that describe it need to move with it. Docs freshness does that for you. For each repository, it looks at what changed in the source since its last run, finds the docs that mention those changes, and refreshes only the parts that no longer hold. The result arrives as a pull request.</p>
+<audio data-part="main" preload="none" src="docs-freshness/01.m4a"></audio>
+</section>
+<section class="slide" id="where-it-sits" data-number="2" aria-label="A platform cron that queues work for an agent">
+<div class="slide-main">
+<h2>A platform cron that queues work for an agent</h2>
+<div class="stats-row">
+  <div class="stat-card info"><div class="value">Daily</div><div class="label">07:00 UTC</div></div>
+  <div class="stat-card info"><div class="value">1 task</div><div class="label">Per repo, per run</div></div>
+  <div class="stat-card good"><div class="value">Off</div><div class="label">Until you enable it</div></div>
+</div>
+<div class="callout blue"><div class="callout-title">Needs an agent</div>The cron queues an ordinary task. An agent that works on that repo, with its loop running, carries it out.</div>
+</div>
+<div class="slide-detail" hidden>
+<div class="detail-label">What the switch does</div>
+<table>
+  <thead><tr><th>You do</th><th>What happens</th></tr></thead>
+  <tbody>
+    <tr><td>Enable it</td><td>The first run is the first slot after enabling. No backlog.</td></tr>
+    <tr><td>Disable it</td><td>No task is queued for any repo.</td></tr>
+    <tr><td>Enable it again</td><td>Slots that passed while it was off are not replayed.</td></tr>
+    <tr><td>Nothing, and the scheduler was down</td><td>Missed slots are caught up, oldest first.</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="narration" data-part="detail" data-seconds="22.02">Here is what the switch does exactly. The scheduler wakes every minute and reads only the crons that are enabled. Turn this one on and the first run is the next scheduled time, never a backlog. Turn it off and nothing more is queued for any repository. Turn it on again and the times it missed while off are not replayed. Times missed because the scheduler itself was down are caught up, oldest first.</p>
+<audio data-part="detail" preload="none" src="docs-freshness/02.m4a"></audio>
+<p class="narration" data-part="main" data-seconds="17.35">This is a system cron, so it belongs to the platform and not to any one agent. When its time comes, a scheduler queues one ordinary task for each repository in scope. An agent that works on that repository picks the task up like any other. So two things must be on: this cron, and that agent&#x27;s loop.</p>
+<audio data-part="main" preload="none" src="docs-freshness/03.m4a"></audio>
+</section>
+<section class="slide" id="what-it-picks-up" data-number="3" aria-label="When a doc gets rewritten">
+<div class="slide-main">
+<h2>When a doc gets rewritten</h2>
+<div class="phase-list">
+  <div class="phase-item"><div class="phase-num">1</div><div class="phase-content"><h4>Source changed since the last recorded run</h4><p>The range starts at the commit that run recorded.</p></div></div>
+  <div class="phase-item"><div class="phase-num">2</div><div class="phase-content"><h4>A doc mentions what changed</h4><p>A file in <code>docs/</code> names a changed file or symbol.</p></div></div>
+  <div class="phase-item"><div class="phase-num">3</div><div class="phase-content"><h4>A reference no longer resolves</h4><p>A path, endpoint, symbol, script or environment variable is gone.</p></div></div>
+</div>
+</div>
+<p class="narration" data-part="main" data-seconds="16.12">A doc is only rewritten when three things line up. Source files changed since the last run that finished cleanly. A doc in the docs folder names one of those files or symbols. And something that doc points at is no longer there. The very first run has no starting point, so it checks every doc once.</p>
+<audio data-part="main" preload="none" src="docs-freshness/04.m4a"></audio>
+</section>
+<section class="slide" id="the-range" data-number="4" aria-label="It remembers where it stopped">
+<div class="slide-main">
+<h2>It remembers where it stopped</h2>
+<div class="arch-flow">
+  <div class="arch-box"><div class="arch-label">Run history</div><div class="arch-name">Commit of the last ok or no-op run</div></div>
+  <div class="arch-arrow">&#8594;</div>
+  <div class="arch-box primary"><div class="arch-label">Compare</div><div class="arch-name">That commit to HEAD</div></div>
+  <div class="arch-arrow">&#8594;</div>
+  <div class="arch-box"><div class="arch-label">Result</div><div class="arch-name">Changed source files</div></div>
+</div>
+<div class="callout green"><div class="callout-title">No local state</div>The starting commit lives in the task store, per repo. Nothing is kept on the agent's disk.</div>
+</div>
+<p class="narration" data-part="main" data-seconds="17.70">Each run begins by asking the task store for this repository&#x27;s last recorded run, and takes the commit from it. Everything after that commit is the range to check. A run that failed is never used as the starting point, so its range is covered again next time. Changes to the docs themselves do not count as source changes.</p>
+<audio data-part="main" preload="none" src="docs-freshness/05.m4a"></audio>
+</section>
+<section class="slide" id="staleness" data-number="5" aria-label="What counts as stale">
+<div class="slide-main">
+<h2>What counts as stale</h2>
+<table>
+  <thead><tr><th>Reference in the doc</th><th>Stale when</th></tr></thead>
+  <tbody>
+    <tr><td>A file path</td><td>The file no longer exists</td></tr>
+    <tr><td>An API endpoint</td><td>No matching route handler is found</td></tr>
+    <tr><td>A function, class or model name</td><td>No definition is found</td></tr>
+    <tr><td>A CLI command</td><td>Its script is absent from the manifest</td></tr>
+    <tr><td>An environment variable</td><td>Nothing in source or config refers to it</td></tr>
+  </tbody>
+</table>
+</div>
+<div class="slide-detail" hidden>
+<div class="detail-label">How a stale section is repaired</div>
+<table>
+  <thead><tr><th>Operation</th><th>When</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Update</strong></td><td>The section still applies but holds stale facts</td></tr>
+    <tr><td><strong>Remove row</strong></td><td>A table entry's subject is gone, with no replacement</td></tr>
+    <tr><td><strong>Replace</strong></td><td>The component was wholly replaced by another</td></tr>
+    <tr><td><strong>Delete section</strong></td><td>The subject is gone and the heading would be orphaned</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="narration" data-part="detail" data-seconds="25.64">Here is how a stale doc is repaired. Each broken reference is traced to the heading above it, and only that section is edited. Depending on what happened in the code, the section is updated, a table row is removed, the section is rewritten for the replacement, or it is deleted. Heading order, hand written explanation, diagrams and examples stay as they are. A measured number, such as a coverage figure, is replaced by a pointer to where the number lives.</p>
+<audio data-part="detail" preload="none" src="docs-freshness/06.m4a"></audio>
+<p class="narration" data-part="main" data-seconds="20.17">Staleness here means something checkable. The run pulls every concrete reference out of a candidate doc and verifies each one against the code. Explanations, design reasoning, diagrams and external links are left alone, because they are not claims that can be tested this way. A doc where every reference still resolves is marked current and is not touched.</p>
+<audio data-part="main" preload="none" src="docs-freshness/07.m4a"></audio>
+</section>
+<section class="slide" id="tasks-not-edits" data-number="6" aria-label="What it queues instead of editing">
+<div class="slide-main">
+<h2>What it queues instead of editing</h2>
+<table>
+  <thead><tr><th>Finding</th><th>What is queued</th></tr></thead>
+  <tbody>
+    <tr><td>A changed module with no doc</td><td>A task for an agent to write it</td></tr>
+    <tr><td>A quality flag on a rewritten doc</td><td>A blocked task with a question for a person</td></tr>
+    <tr><td>A rewritten doc over 200 lines</td><td>A split proposal, or a pointer to an API spec</td></tr>
+    <tr><td>A gap across a whole subsystem</td><td>One planning task for a person</td></tr>
+  </tbody>
+</table>
+</div>
+<div class="slide-detail" hidden>
+<div class="detail-label">The four quality checks</div>
+<table>
+  <thead><tr><th>Check</th><th>What it catches</th></tr></thead>
+  <tbody>
+    <tr><td>Canonical-source duplication</td><td>A table that copies an API spec, the migrations folder or <code>.env.example</code></td></tr>
+    <tr><td>Literal and prose mismatch</td><td>A value and its paraphrase in the same doc disagree</td></tr>
+    <tr><td>Missing mechanism</td><td>A convention with no named helper, command or config key</td></tr>
+    <tr><td>Measured value</td><td>An observed number, such as current coverage</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="narration" data-part="detail" data-seconds="23.58">Here are the four checks run on each doc the cron just rewrote. Does a table copy something that has its own source of truth, such as an interface specification. Does a number disagree with the sentence that paraphrases it. Is a convention stated with no named mechanism behind it. And is there a measured figure that the next commit will make out of date. Each hit becomes a blocked task holding a specific question, and a person releases it.</p>
+<audio data-part="detail" preload="none" src="docs-freshness/08.m4a"></audio>
+<p class="narration" data-part="main" data-seconds="17.38">The cron edits docs that already exist, and only where a reference broke. Everything beyond that becomes a task. A missing doc is queued for an agent to write. A doubtful passage, or a doc that has grown too long to split without judgment, is queued as a question for a person. The cron never writes a new doc itself.</p>
+<audio data-part="main" preload="none" src="docs-freshness/09.m4a"></audio>
+</section>
+<section class="slide" id="outcomes" data-number="7" aria-label="What you see after a run">
+<div class="slide-main">
+<h2>What you see after a run</h2>
+<table>
+  <thead><tr><th>Outcome</th><th>What you see</th></tr></thead>
+  <tbody>
+    <tr><td><span class="badge done">Ran</span></td><td>A pull request labelled <code>cron:docs-freshness</code>, new tasks, or both.</td></tr>
+    <tr><td><span class="badge skip">No-op</span></td><td>No source change since the last run, or every candidate doc is current. Nothing is opened.</td></tr>
+    <tr><td><span class="badge fix">Failed</span></td><td>The run is recorded as failed, and the next run covers the same range again.</td></tr>
+  </tbody>
+</table>
+<div class="callout blue"><div class="callout-title">Material changes only</div>A pull request is opened only when a doc really changed. A timestamp-only change or a pure reorder is discarded.</div>
+</div>
+<p class="narration" data-part="main" data-seconds="19.15">Every run leaves exactly one record, whatever happened, and you can read it under recent runs on the cron&#x27;s card. A run that did work shows a pull request, new tasks, or both. A quiet run shows as a no-op. One case leaves no record at all. A repository with no docs folder is skipped, and the cron will not create one.</p>
+<audio data-part="main" preload="none" src="docs-freshness/10.m4a"></audio>
+</section>
+<section class="slide" id="extend" data-number="8" aria-label="How to shape it">
+<div class="slide-main">
+<h2>How to shape it</h2>
+<table>
+  <thead><tr><th>You want</th><th>You change</th></tr></thead>
+  <tbody>
+    <tr><td><strong>Only some repos checked</strong></td><td>Scope on the cron's card</td></tr>
+    <tr><td><strong>A different time or timezone</strong></td><td><code>schedule</code> and <code>timezone</code>, through the task store API</td></tr>
+    <tr><td><strong>A different instruction in the task</strong></td><td>The title and description templates on the card</td></tr>
+    <tr><td><strong>A check for one repo right now</strong></td><td>Ask an agent to run <code>/shipwright:research-docs --auto --repo org/repo</code></td></tr>
+    <tr><td><strong>A full audit that writes missing docs</strong></td><td>Run <code>/shipwright:research-docs</code> in a session</td></tr>
+  </tbody>
+</table>
+</div>
+<p class="narration" data-part="main" data-seconds="20.64">The cron&#x27;s card gives you two controls beyond the switch. Scope decides which repositories are checked. The templates decide what the queued task says. The schedule itself is changed through the task store. And the command behind the cron is yours to run directly, either unattended for one repository, or with a person present, where it also offers to write the docs that are missing.</p>
+<audio data-part="main" preload="none" src="docs-freshness/11.m4a"></audio>
+</section>
+<section class="slide" id="start-here" data-number="9" aria-label="When to switch it on">
+<div class="slide-main">
+<h2>When to switch it on</h2>
+<div class="timeline">
+  <div class="tl-item"><div class="tl-label">First</div><h4>Check the repo has a docs folder</h4><p>That folder is what the cron maintains. It skips a repo without one.</p></div>
+  <div class="tl-item"><div class="tl-label">Then</div><h4>Enable docs-freshness and set its scope</h4><p>It ships off. One button on the System Crons page.</p></div>
+  <div class="tl-item success"><div class="tl-label">Each day</div><h4>Review a docs pull request, when there is one</h4><p>Only the sections the code has left behind.</p></div>
+</div>
+<div class="callout green"><div class="callout-title">Takeaway</div>Docs freshness rewrites only what the code has made untrue, and queues everything else as a task.</div>
+</div>
+<p class="narration" data-part="main" data-seconds="18.82">To start, check that the repository has a docs folder, since that is what the cron maintains. Then enable the cron and choose its scope. The first run checks every doc. After that, each run looks only at what changed since the one before, so a pull request appears only when the code has moved away from what the docs say.</p>
+<audio data-part="main" preload="none" src="docs-freshness/12.m4a"></audio>
+</section>
+  </main>
+
+  <div class="caption" id="caption" aria-live="off"></div>
+
+  <footer class="controls">
+    <div class="progress" id="progress" role="group" aria-label="Slides"></div>
+    <div class="buttons">
+      <button class="btn" id="prev" type="button" aria-label="Previous slide">&#8592;</button>
+      <button class="btn primary" id="play" type="button">Play</button>
+      <button class="btn" id="next" type="button" aria-label="Next slide">&#8594;</button>
+      <span class="spacer"></span>
+      <button class="btn detail" id="detail" type="button" aria-expanded="false" hidden>More detail</button>
+      <span class="spacer"></span>
+      <button class="btn" id="speed" type="button" aria-label="Playback speed">1&times;</button>
+      <button class="btn" id="captions" type="button" aria-pressed="true">Captions</button>
+    </div>
+  </footer>
+</div>
+
+<div class="start" id="start">
+  <a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="34" height="34" /><b>Shipwright <span>Harness</span></b></a>
+  <div class="meta">9 slides &middot; about 3 minutes</div>
+  <h1>Docs freshness</h1>
+  <p class="subtitle">How Shipwright keeps a repository&#x27;s docs in step with its code, one small pull request at a time.</p>
+  <button class="btn primary" id="begin" type="button">&#9654; Start</button>
+  <button class="quiet" id="begin-silent" type="button">Read it without sound</button>
+  <p class="keys"><kbd>Space</kbd> play / pause &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> slides &middot; <kbd>D</kbd> more detail &middot; <kbd>C</kbd> captions</p>
+</div>
+
+<script>
+(function () {
+  "use strict";
+  var slides = Array.prototype.slice.call(document.querySelectorAll(".slide"));
+  if (!slides.length) return;
+  var byId = function (id) { return document.getElementById(id); };
+  var el = {
+    stage: byId("stage"), counter: byId("counter"), caption: byId("caption"),
+    progress: byId("progress"), prev: byId("prev"), next: byId("next"), play: byId("play"),
+    detail: byId("detail"), speed: byId("speed"), captions: byId("captions"),
+    start: byId("start"), begin: byId("begin"), beginSilent: byId("begin-silent")
+  };
+  var SPEEDS = [1, 1.25, 1.5, 2, 0.75];
+  var GAP_MS = 700;          // pause between a narration ending and the next slide
+  var synth = window.speechSynthesis || null;
+
+  var idx = 0;               // current slide
+  var part = "main";         // "main" or "detail": which layer is narrating
+  var playing = false;       // narration is running and slides auto-advance
+  var rate = 1;
+  var captionsOn = true;
+  var token = 0;             // bumped on every stop, so stale callbacks are ignored
+  var current = null;        // the <audio> element in use, if any
+  var timer = null;
+
+  function find(i, selector) { return slides[i].querySelector(selector); }
+  function narration(i, p) { return find(i, '.narration[data-part="' + p + '"]'); }
+  function detailOf(i) { return find(i, ".slide-detail"); }
+
+  function stopSound() {
+    token += 1;
+    if (current) { current.pause(); current = null; }
+    if (synth) { try { synth.cancel(); } catch (e) { /* speech unavailable */ } }
+    clearTimeout(timer);
+  }
+
+  function ended(my) {
+    if (my !== token) return;
+    current = null;
+    if (idx >= slides.length - 1) { playing = false; render(); return; }
+    timer = setTimeout(function () { if (my === token) go(idx + 1); }, GAP_MS);
+  }
+
+  // Narrate the current slide's current layer. Embedded audio when the deck has
+  // it, otherwise the browser's speech, otherwise a silent timer of spoken length.
+  function play(fromStart) {
+    stopSound();
+    var my = token;
+    var done = function () { ended(my); };
+    var text = narration(idx, part);
+    var audio = find(idx, 'audio[data-part="' + part + '"]');
+    playing = true;
+    if (audio) {
+      if (fromStart) { try { audio.currentTime = 0; } catch (e) { /* not seekable yet */ } }
+      audio.playbackRate = rate;
+      audio.onended = done;
+      current = audio;
+      var started = audio.play();
+      if (started && started.catch) {
+        started.catch(function () { if (my === token) { playing = false; current = null; render(); } });
+      }
+    } else if (synth && window.SpeechSynthesisUtterance && text) {
+      var utterance = new SpeechSynthesisUtterance(text.textContent);
+      utterance.rate = rate;
+      utterance.onend = done;
+      utterance.onerror = done;
+      synth.speak(utterance);
+    } else {
+      var seconds = text ? parseFloat(text.getAttribute("data-seconds")) || 4 : 4;
+      timer = setTimeout(done, (seconds * 1000) / rate);
+    }
+    render();
+  }
+
+  function pause() {
+    playing = false;
+    if (current) { current.pause(); clearTimeout(timer); token += 1; }
+    else { stopSound(); }
+    render();
+  }
+
+  function closeDetails() {
+    slides.forEach(function (_, i) { var d = detailOf(i); if (d) d.hidden = true; });
+    part = "main";
+  }
+
+  function go(i) {
+    idx = Math.max(0, Math.min(slides.length - 1, i));
+    closeDetails();
+    // Arriving at a slide always starts its narration from the top.
+    Array.prototype.forEach.call(slides[idx].querySelectorAll("audio"), function (a) {
+      try { a.currentTime = 0; } catch (e) { /* not seekable yet */ }
+    });
+    el.stage.scrollTop = 0;
+    if (playing) { play(true); } else { stopSound(); render(); }
+  }
+
+  function toggleDetail() {
+    var d = detailOf(idx);
+    if (!d) return;
+    if (d.hidden) {
+      d.hidden = false;
+      part = "detail";
+      play(true);
+      if (d.scrollIntoView) d.scrollIntoView({ behavior: "smooth", block: "nearest" });
+    } else {
+      d.hidden = true;
+      part = "main";
+      stopSound();
+      playing = false;
+      render();
+    }
+  }
+
+  function render() {
+    slides.forEach(function (s, i) { s.classList.toggle("active", i === idx); });
+    el.counter.textContent = (idx + 1) + " / " + slides.length;
+    el.prev.disabled = idx === 0;
+    el.next.disabled = idx === slides.length - 1;
+    el.play.textContent = playing ? "Pause" : "Play";
+    var d = detailOf(idx);
+    el.detail.hidden = !d;
+    if (d) {
+      el.detail.textContent = d.hidden ? "More detail" : "Hide detail";
+      el.detail.setAttribute("aria-expanded", String(!d.hidden));
+    }
+    var text = narration(idx, part);
+    el.caption.textContent = text ? text.textContent : "";
+    el.caption.hidden = !captionsOn;
+    el.captions.setAttribute("aria-pressed", String(captionsOn));
+    el.speed.textContent = rate + "×";
+    Array.prototype.forEach.call(el.progress.children, function (b, i) {
+      b.classList.toggle("current", i === idx);
+      b.classList.toggle("done", i < idx);
+    });
+  }
+
+  slides.forEach(function (s, i) {
+    var b = document.createElement("button");
+    b.type = "button";
+    b.setAttribute("aria-label", "Slide " + (i + 1) + ": " + (s.getAttribute("aria-label") || ""));
+    b.addEventListener("click", function () { go(i); });
+    el.progress.appendChild(b);
+  });
+
+  el.prev.addEventListener("click", function () { go(idx - 1); });
+  el.next.addEventListener("click", function () { go(idx + 1); });
+  el.play.addEventListener("click", function () { if (playing) pause(); else play(false); });
+  el.detail.addEventListener("click", toggleDetail);
+  el.captions.addEventListener("click", function () { captionsOn = !captionsOn; render(); });
+  el.speed.addEventListener("click", function () {
+    rate = SPEEDS[(SPEEDS.indexOf(rate) + 1) % SPEEDS.length];
+    if (current) { current.playbackRate = rate; render(); }
+    else if (playing) { play(true); }   // speech and timers cannot change rate mid-way
+    else { render(); }
+  });
+
+  function begin(withSound) {
+    el.start.hidden = true;
+    playing = withSound;
+    go(0);
+    el.play.focus();
+  }
+  el.begin.addEventListener("click", function () { begin(true); });
+  el.beginSilent.addEventListener("click", function () { begin(false); });
+
+  document.addEventListener("keydown", function (event) {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (!el.start.hidden) return;          // the Start button handles Enter / Space itself
+    var onButton = event.target && event.target.tagName === "BUTTON";
+    switch (event.key) {
+      case "ArrowRight": case "PageDown": go(idx + 1); break;
+      case "ArrowLeft": case "PageUp": go(idx - 1); break;
+      case " ":
+        if (onButton) return;              // let the focused button act
+        if (playing) pause(); else play(false);
+        break;
+      case "d": case "D": toggleDetail(); break;
+      case "c": case "C": captionsOn = !captionsOn; render(); break;
+      default: return;
+    }
+    event.preventDefault();
+  });
+
+  window.addEventListener("pagehide", stopSound);
+  render();
+  el.begin.focus();
+})();
+</script>
+</body>
+</html>
