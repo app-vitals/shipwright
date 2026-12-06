@@ -186,7 +186,7 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
   },
   "queue-col-last-heartbeat": {
     summary:
-      "When the run last reported progress. A run that stopped reporting may be stalled or have crashed. A dash means it never reported one.",
+      "When the run last reported progress; a dash means it never reported one. A run that stopped reporting may be stalled or have crashed.",
     anchor: "queue-col-last-heartbeat",
   },
   "queue-col-tokens": {
@@ -210,7 +210,7 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
   },
   "queue-filter-outcome": {
     summary:
-      "Limits the run history to the selected outcomes. Hold Ctrl or Cmd to pick several. Skipped runs are hidden until you select skipped.",
+      "Limits the run history to the selected outcomes; hold Ctrl or Cmd to pick several. Skipped runs are hidden until you select skipped.",
     anchor: "queue-filter-outcome",
   },
   "review-cycles": {
@@ -596,7 +596,7 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
   },
   "phase-methodology-subagent-type": {
     summary:
-      "The kind of helper agent that handles the phase. Default means the built-in choice. Only the review phase accepts a comma-separated list of up to five.",
+      "The kind of helper agent that handles the phase; Default means the built-in choice. Only the review phase accepts a comma-separated list of up to five.",
     anchor: "phase-methodology-subagent-type",
   },
 };

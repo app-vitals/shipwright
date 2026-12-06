@@ -19,6 +19,7 @@ import {
   checkSectionDrift,
   parseSections,
   type Section,
+  sentenceCount,
 } from "./docs-drift-checker";
 
 const PAGE_PATH = join(
@@ -54,6 +55,8 @@ describe("help catalogue shape", () => {
     for (const [id, entry] of Object.entries(HELP_CATALOGUE)) {
       expect(entry.summary.length).toBeGreaterThan(0);
       expect(entry.summary.length).toBeLessThanOrEqual(280);
+      // The standard: one or two sentences in the tooltip itself.
+      expect(sentenceCount(entry.summary)).toBeLessThanOrEqual(2);
       expect(entry.anchor).toBe(id);
     }
   });
