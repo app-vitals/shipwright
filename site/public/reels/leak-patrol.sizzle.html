@@ -305,7 +305,7 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-box"><div class="arch-label">Output</div><div class="arch-name">One rotation task per key</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="18.44">Leak patrol is a nightly check that runs on the agent itself. It searches the agent&#x27;s own session transcripts for the exact values of its secret environment variables. For every key it finds there, it files one task asking a person to rotate it. Nothing is rotated automatically, and the value itself is never written down.</p>
+<p class="narration" data-part="main" data-seconds="18.43">Leak patrol is a nightly check that runs on the agent itself. It searches the agent&#x27;s own session transcripts for the exact values of its secret environment variables. For every key it finds there, it files one task asking a person to rotate it. Nothing is rotated automatically, and the value itself is never written down.</p>
 <audio data-part="main" preload="none" src="leak-patrol/01.m4a"></audio>
 </section>
 <section class="slide" id="where-it-sits" data-number="2" aria-label="Where it sits, and what its switch does">
@@ -328,7 +328,7 @@ tr:last-child td { border-bottom: none; }
   <div class="phase-item"><div class="phase-num">1</div><div class="phase-content"><h4>The variable is flagged secret</h4><p>Only the agent's env vars marked secret are searched.</p></div></div>
   <div class="phase-item"><div class="phase-num">2</div><div class="phase-content"><h4>The value is long and varied enough</h4><p>At least 8 characters, with at least 4 distinct characters.</p></div></div>
   <div class="phase-item"><div class="phase-num">3</div><div class="phase-content"><h4>The exact value is in a transcript</h4><p>Raw, base64 or URL-encoded.</p></div></div>
-  <div class="phase-item"><div class="phase-num">4</div><div class="phase-content"><h4>The line is new</h4><p>Written after the last completed run started.</p></div></div>
+  <div class="phase-item"><div class="phase-num">4</div><div class="phase-content"><h4>The line is in the window</h4><p>Its file changed since the last completed run started, and the line is not stamped earlier than that.</p></div></div>
 </div>
 </div>
 <div class="slide-detail" hidden>
@@ -343,9 +343,9 @@ tr:last-child td { border-bottom: none; }
 </table>
 <div class="callout blue"><div class="callout-title">A finding records</div>The variable name, session, file, line and timestamp. Never the value or any encoding of it.</div>
 </div>
-<p class="narration" data-part="detail" data-seconds="18.89">Here is what exact matching covers. For each secret, the scanner prepares the value as the agent holds it, three base sixty-four spellings, and its percent-encoded forms. Each transcript line is searched as raw text, and again as parsed data, so a value inside a nested field is still found. A finding never records the value.</p>
+<p class="narration" data-part="detail" data-seconds="18.90">Here is what exact matching covers. For each secret, the scanner prepares the value as the agent holds it, three base sixty-four spellings, and its percent-encoded forms. Each transcript line is searched as raw text, and again as parsed data, so a value inside a nested field is still found. A finding never records the value.</p>
 <audio data-part="detail" preload="none" src="leak-patrol/03.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="21.26">Four conditions decide whether a task is filed. The variable must be marked secret on the agent. Its value must be long and varied enough to match safely, which leaves out short flags and placeholders. The exact value must appear in a transcript, and the line must be new. This is exact matching only. There is no pattern sweep for keys the agent was never given.</p>
+<p class="narration" data-part="main" data-seconds="22.28">Four conditions decide whether a task is filed. The variable must be marked secret on the agent. Its value must be long and varied enough to match safely, which leaves out short flags and placeholders. The exact value must appear in a transcript, and the line must fall inside the run&#x27;s window. This is exact matching only. There is no pattern sweep for keys the agent was never given.</p>
 <audio data-part="main" preload="none" src="leak-patrol/04.m4a"></audio>
 </section>
 <section class="slide" id="the-window" data-number="4" aria-label="Each run starts where the last one did">
@@ -356,11 +356,11 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-arrow">&#8594;</div>
   <div class="arch-box primary"><div class="arch-label">Files</div><div class="arch-name">Transcripts changed since then</div></div>
   <div class="arch-arrow">&#8594;</div>
-  <div class="arch-box"><div class="arch-label">Lines</div><div class="arch-name">Only those newer than that time</div></div>
+  <div class="arch-box"><div class="arch-label">Lines</div><div class="arch-name">Those stamped earlier are passed over</div></div>
 </div>
 <div class="callout blue"><div class="callout-title">First run</div>There is no earlier run to measure from, so every transcript is scanned.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="19.07">The patrol keeps no bookmark of its own. It reads the cron&#x27;s run log and takes the start time of the last run that completed. Only transcript files changed since then are opened, and only newer lines are checked. The very first run has nothing to measure from, so it scans everything. A failed or skipped run does not move the window.</p>
+<p class="narration" data-part="main" data-seconds="23.33">The patrol keeps no bookmark of its own. It reads the cron&#x27;s run log and takes the start time of the last run that completed. Only transcript files changed since then are opened, and lines stamped earlier than that are passed over. A line with no timestamp is always checked. The very first run has nothing to measure from, so it scans everything. The window moves each time a cron run is recorded as completed.</p>
 <audio data-part="main" preload="none" src="leak-patrol/05.m4a"></audio>
 </section>
 <section class="slide" id="one-task-per-key" data-number="5" aria-label="One task per leaked key">
@@ -426,12 +426,12 @@ tr:last-child td { border-bottom: none; }
   <tbody>
     <tr><td><span class="badge done">Ran</span></td><td>One task per newly leaked key, and a one-line count of leaked, filed and skipped.</td></tr>
     <tr><td><span class="badge skip">No-op</span></td><td>No scannable secrets, or no value found. Nothing is filed.</td></tr>
-    <tr><td><span class="badge fix">Failed</span></td><td>A missing setting or an API error stops the run before anything is filed.</td></tr>
+    <tr><td><span class="badge fix">Failed</span></td><td>A missing setting or an API error stops the scan before anything is filed. The cron run can still be recorded as completed.</td></tr>
   </tbody>
 </table>
 <div class="callout green"><div class="callout-title">The safety rule</div>The patrol never prints, logs or posts a secret value, and never rotates a key itself.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="19.59">Most nights end on the middle row: nothing found, and nothing filed. When a key does turn up, you get a task and a short count. If a setting is missing or a call is refused, the run stops with a short error and files nothing. There is no pre-check on this cron, so every scheduled run starts a session, even when the answer is nothing.</p>
+<p class="narration" data-part="main" data-seconds="23.65">When nothing is found, the run ends on the middle row and files nothing. When a key turns up, you get a task and a short count. If a setting is missing or a call is refused, the scan stops with a short error and files nothing. If the session itself still ends normally, that run is logged as completed, and the next window starts after it. This cron has no pre-check, so every scheduled run starts a session.</p>
 <audio data-part="main" preload="none" src="leak-patrol/10.m4a"></audio>
 </section>
 <section class="slide" id="extend" data-number="8" aria-label="How to shape it">
@@ -460,7 +460,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout green"><div class="callout-title">Takeaway</div>Leak patrol finds exact secret values in the agent's own transcripts, files one task per key, and leaves the rotation to a person.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="20.18">This cron ships off, and turning it on is one toggle per agent. Check first that the variables you care about are flagged secret, since those are the only ones searched. The first run reads every transcript, so it can surface older sessions. After that, each night covers only what is new. Enable it on any agent that holds keys you would want rotated after exposure.</p>
+<p class="narration" data-part="main" data-seconds="20.66">This cron ships off, and turning it on is one toggle per agent. Check first that the variables you care about are flagged secret, since those are the only ones searched. The first run reads every transcript, so it can surface older sessions. After that, each night starts from the last completed run. Enable it on any agent that holds keys you would want rotated after exposure.</p>
 <audio data-part="main" preload="none" src="leak-patrol/12.m4a"></audio>
 </section>
   </main>
