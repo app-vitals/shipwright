@@ -46,9 +46,25 @@ All metric endpoints are `GET`, return JSON, and accept the same date-window que
 
 Require a bearer token (scope `"*"`) or session cookie (with `OWNER` role if required).
 
-**Account selection.** Every `/metrics/*` read is scoped to an account. `?accountId=<id>` selects one account; absent or `all` means every account the caller may see. Bearer and platform-admin callers may name any known account (`400` for an unknown id). Session users who are not platform admins are pinned to their own account: naming any other account is `403`, and naming their own is allowed. The selection is passed to the task store and the platform as `accountId`, and the response `meta.accountId` echoes it (`null` for all accounts). The public `/public/*` surface has no account selection.
+**Account selection.** Every `/metrics/*` read is scoped to an account. `?accountId=<id>` selects one account; absent, empty or `all` means every account the caller may see. Who sees which accounts:
 
-**Dashboard account picker.** The authenticated dashboard renders an "Account" picker (`#account-select`, in `metrics/src/dashboard/dashboard-page.ts`) listing the accounts the caller may see, with "All accounts" as the default. Choosing an account reloads the page with `accountId` set in its URL, and every `/metrics/*` call the dashboard makes carries that selection. An `accountId` in the URL that the picker does not list falls back to all accounts. The public dashboard renders no picker.
+| Caller | Allowed accounts | Naming an account |
+|---|---|---|
+| Bearer API key / dashboard token | all | any known account |
+| Platform-admin session (`isAdmin` claim) | all | any known account |
+| Owner or member session | own account only | own account only |
+
+Rules and failures:
+
+- An unknown account id is `400` (`Unknown account`) for callers who may see all accounts.
+- Owners and members are pinned: omitting `accountId` (or sending `all`) resolves to their own account, and naming another account is `403` (`Account not allowed`).
+- The caller's account comes from a platform lookup. A failed lookup, a user with no account, or a role other than owner/member is `403` — never silently widened to all accounts.
+- The selection is passed to the task store and the platform as `accountId`, and the response `meta.accountId` echoes it (`null` for all accounts).
+- The public `/public/*` surface has no account selection.
+
+**Cross-account aggregation.** With all accounts selected, the metrics service reads every account and merges: counts and sums add together, and ratios (for example the readiness percentage) are recomputed from the merged counts, never averaged per account. A repo that exists in more than one account is collapsed to a single row using its newest snapshot, for `/metrics/readiness` (newest `scoredAt`) and `/metrics/coverage` (newest `measuredAt`). Known limitations: the readiness `trend` is passed through unmerged (weekly aggregates have no per-repo detail, so a repo in two accounts counts in each), and a coverage delta compares against a snapshot from the same account when the store reports one.
+
+**Dashboard account picker.** Only platform admins get the "Account" picker (`#account-select`, in `metrics/src/dashboard/dashboard-page.ts`); it lists "All accounts" (the default) plus every account. Owners and members are pinned to their own account and see no picker, as does the public dashboard. Choosing an account reloads the page with `accountId` set in its URL, and every `/metrics/*` call the dashboard makes carries that selection. An `accountId` in the URL that the picker does not list falls back to all accounts. If listing accounts fails the picker is omitted and the API default (all accounts the caller may see) applies.
 
 | Method | Path | Description |
 |---|---|---|
@@ -292,6 +308,7 @@ The `/metrics/*` endpoints accept **either** credential:
 
 - **Bearer API key** — tokens parsed from `METRICS_API_KEYS`, a comma-separated `name:token:scope` registry (same format as the admin's `SHIPWRIGHT_ADMIN_API_KEYS`; scope `*` = admin). On a chart deploy it is only set when `metrics.apiKeys.existingSecret` is configured — point it at the Secret the admin reads its registry from so the admin bearer works on both services; unset, only session-cookie access works and bearers get `401`. Scoped tokens (scope `!== "*"`) are rejected with `403` on metrics routes.
 - **Session cookie** (`admin_session`) — when `METRICS_REQUIRE_OWNER_ROLE=true` and an accounts client is configured, the caller's role is checked and non-`OWNER` users get `403`.
+- **Account scope** — both credentials are further limited to the accounts the caller may see; see "Account selection" under API Endpoints.
 
 The **dashboard** is protected by the session cookie middleware; an invalid/absent session redirects to `/admin/login`. In offline mode (`METRICS_OFFLINE=true`), session auth is skipped entirely and `/dashboard` is served as "Offline User".
 
