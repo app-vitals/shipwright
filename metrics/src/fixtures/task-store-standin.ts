@@ -291,6 +291,9 @@ function listRoute(
   const matches = rows.filter((r) => {
     for (const f of FILTERS[kind]) {
       const v = q.get(f);
+      // A data set without account ownership is unrestricted: `?accountId=`
+      // only narrows rows the stand-in dealt across accounts.
+      if (f === "accountId" && !("accountId" in r)) continue;
       if (v && r[f] !== v) return false;
     }
     if (updatedSince && r.updatedAt < updatedSince) return false;
