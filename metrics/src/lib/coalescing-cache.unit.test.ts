@@ -145,15 +145,15 @@ describe("CoalescingCache", () => {
     expect(await cache.get("k", fn)).toBe(2);
   });
 
-  test("never holds more than MAX_ENTRIES (16) entries", async () => {
+  test("never holds more than MAX_ENTRIES (256) entries", async () => {
     const clock = FixedClock("2026-06-10T12:00:00.000Z");
     const cache = new CoalescingCache(clock, 60_000);
-    for (let i = 0; i < 40; i++) {
+    for (let i = 0; i < CoalescingCache.MAX_ENTRIES + 24; i++) {
       await cache.get(`k${i}`, () => Promise.resolve(i));
       expect(cache.size).toBeLessThanOrEqual(CoalescingCache.MAX_ENTRIES);
     }
-    expect(CoalescingCache.MAX_ENTRIES).toBe(16);
-    expect(cache.size).toBe(16);
+    expect(CoalescingCache.MAX_ENTRIES).toBe(256);
+    expect(cache.size).toBe(256);
   });
 
   test("evicts the least-recently-used settled entry when full", async () => {
@@ -164,7 +164,9 @@ describe("CoalescingCache", () => {
       calls[k] = (calls[k] ?? 0) + 1;
       return Promise.resolve(k);
     };
-    for (let i = 0; i < 16; i++) await cache.get(`k${i}`, mk(`k${i}`));
+    for (let i = 0; i < CoalescingCache.MAX_ENTRIES; i++) {
+      await cache.get(`k${i}`, mk(`k${i}`));
+    }
     // Touch k0 so k1 becomes the LRU.
     await cache.get("k0", mk("k0"));
     await cache.get("new", mk("new"));
@@ -172,6 +174,41 @@ describe("CoalescingCache", () => {
     expect(calls.k0).toBe(1); // retained
     await cache.get("k1", mk("k1"));
     expect(calls.k1).toBe(2); // evicted
+  });
+
+  test("N accounts x the read shapes do not evict in-flight entries", async () => {
+    const clock = FixedClock("2026-06-10T12:00:00.000Z");
+    const cache = new CoalescingCache(clock, 60_000);
+    const accounts = 20;
+    const shapes = 8;
+    const resolvers: Array<(v: number) => void> = [];
+    let calls = 0;
+    const pending: Promise<number>[] = [];
+    for (let a = 0; a < accounts; a++) {
+      for (let s = 0; s < shapes; s++) {
+        pending.push(
+          cache.get(`acct${a}:shape${s}`, () => {
+            calls++;
+            return new Promise<number>((r) => resolvers.push(r));
+          }),
+        );
+      }
+    }
+    expect(accounts * shapes).toBeLessThan(CoalescingCache.MAX_ENTRIES);
+    expect(cache.size).toBe(accounts * shapes);
+    // Every key is still tracked: a repeat call shares the in-flight promise.
+    for (let a = 0; a < accounts; a++) {
+      for (let s = 0; s < shapes; s++) {
+        const again = cache.get(`acct${a}:shape${s}`, () => {
+          calls++;
+          return Promise.resolve(-1);
+        });
+        expect(again).toBe(pending[a * shapes + s]);
+      }
+    }
+    expect(calls).toBe(accounts * shapes);
+    for (const r of resolvers) r(1);
+    await Promise.all(pending);
   });
 
   test("sweeps expired entries on every write", async () => {
@@ -189,22 +226,22 @@ describe("CoalescingCache", () => {
     const cache = new CoalescingCache(clock, 60_000);
     const resolvers: Array<(v: number) => void> = [];
     let calls = 0;
-    const pending = Array.from({ length: 16 }, (_, i) =>
+    const pending = Array.from({ length: CoalescingCache.MAX_ENTRIES }, (_, i) =>
       cache.get(`p${i}`, () => {
         calls++;
         return new Promise<number>((r) => resolvers.push(r));
       }),
     );
-    expect(cache.size).toBe(16);
+    expect(cache.size).toBe(CoalescingCache.MAX_ENTRIES);
     // Cache is full of in-flight entries; a new write must not evict them.
     expect(await cache.get("extra", () => Promise.resolve(-1))).toBe(-1);
-    expect(cache.size).toBe(16);
+    expect(cache.size).toBe(CoalescingCache.MAX_ENTRIES);
     const again = cache.get("p0", () => {
       calls++;
       return Promise.resolve(-2);
     });
     expect(again).toBe(pending[0]);
-    expect(calls).toBe(16);
+    expect(calls).toBe(CoalescingCache.MAX_ENTRIES);
     for (const r of resolvers) r(1);
     await Promise.all(pending);
   });

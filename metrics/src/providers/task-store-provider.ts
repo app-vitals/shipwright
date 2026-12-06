@@ -57,7 +57,7 @@ import type {
   SystemCronMetricsRow,
 } from "../metrics-provider.ts";
 import {
-  ACCOUNT_SCOPE,
+  accountScope,
   deriveSubset,
   isSupersetRead,
   type ReadFilter,
@@ -235,6 +235,8 @@ function addAggregates(a: TokenAggregate, b: TokenAggregate): TokenAggregate {
 
 export class TaskStoreProvider implements MetricsProvider {
   private readonly cache: CoalescingCache;
+  /** Cache-key scope for account-wide reads (see accountScope()). */
+  private readonly accountScope: string;
 
   /**
    * @param repo - optional `org/repo` scope. When set (public mode), every
@@ -244,6 +246,9 @@ export class TaskStoreProvider implements MetricsProvider {
    *   task-store read. Defaults to 60000ms (the server passes
    *   SHIPWRIGHT_METRICS_CACHE_TTL_MS). 0 disables retention while concurrent
    *   reads still share one in-flight fetch.
+   * @param account - optional account id. Carried in every cache key so an
+   *   all-accounts read is never served to a single-account request (or one
+   *   account's to another). Omitted = all accounts; keys are unchanged.
    */
   constructor(
     private readonly taskStore: TaskStoreClient,
@@ -251,8 +256,10 @@ export class TaskStoreProvider implements MetricsProvider {
     private readonly clock: Clock = SystemClock(),
     private readonly repo?: string,
     cacheTtlMs = 60_000,
+    private readonly account?: string,
   ) {
     this.cache = new CoalescingCache(this.clock, cacheTtlMs);
+    this.accountScope = accountScope(account);
   }
 
   async query(q: MetricQuery): Promise<MetricTable> {
@@ -316,7 +323,7 @@ export class TaskStoreProvider implements MetricsProvider {
     // Fleet-wide, read with the service's own account-wide token — like
     // systemCrons(), the repo scope of a public provider is not applied.
     return this.cache.get(
-      readKey({ kind: "readiness", scope: ACCOUNT_SCOPE }),
+      readKey({ kind: "readiness", scope: this.accountScope }),
       () => this.taskStore.getReadinessSummary(),
     );
   }
@@ -328,7 +335,7 @@ export class TaskStoreProvider implements MetricsProvider {
 
     const [defs, prs] = await Promise.all([
       this.cache.get(
-        readKey({ kind: "systemCrons", scope: ACCOUNT_SCOPE }),
+        readKey({ kind: "systemCrons", scope: this.accountScope }),
         () => this.taskStore.listSystemCrons(),
       ),
       this.prsUpdatedSince(win.from),
@@ -348,7 +355,7 @@ export class TaskStoreProvider implements MetricsProvider {
         originRefs,
         createdFrom: win.from,
         createdTo: win.to,
-        scope: ACCOUNT_SCOPE,
+        scope: this.accountScope,
       }),
       () =>
         Promise.all(
@@ -458,6 +465,7 @@ export class TaskStoreProvider implements MetricsProvider {
       resource,
       window: { from: win.from, to: win.to },
       repo: this.repo ?? null,
+      account: this.account ?? null,
       filter,
     };
   }
@@ -514,7 +522,7 @@ export class TaskStoreProvider implements MetricsProvider {
    */
   private prsUpdatedSince(since: string): Promise<PrRecord[]> {
     return this.cache.get(
-      readKey({ kind: "prsUpdatedSince", since, scope: ACCOUNT_SCOPE }),
+      readKey({ kind: "prsUpdatedSince", since, scope: this.accountScope }),
       () => this.taskStore.listPrsUpdatedSince(since),
     );
   }
@@ -953,11 +961,16 @@ export class TaskStoreProvider implements MetricsProvider {
     const toMs = new Date(win.to).getTime();
     const scope = this.repo ?? null;
     const [latest, rawHistory] = await Promise.all([
-      this.cache.get(readKey({ kind: "coverageLatest", scope }), () =>
+      this.cache.get(readKey({ kind: "coverageLatest", scope, account: this.account }), () =>
         this.taskStore.listLatestCoverage({ repo: this.repo }),
       ),
       this.cache.get(
-        readKey({ kind: "coverageHistory", since: win.from, scope }),
+        readKey({
+          kind: "coverageHistory",
+          since: win.from,
+          scope,
+          account: this.account,
+        }),
         () =>
           this.taskStore.listCoverageHistory({
             repo: this.repo,
@@ -976,7 +989,13 @@ export class TaskStoreProvider implements MetricsProvider {
     // per-repo fan-out so it can't crowd the window reads out of the cache.
     const repos = snaps.map((s) => s.repo);
     const recentByRepo = await this.cache.get(
-      readKey({ kind: "coverageRecent", repos, limit: 2, scope }),
+      readKey({
+        kind: "coverageRecent",
+        repos,
+        limit: 2,
+        scope,
+        account: this.account,
+      }),
       () =>
         Promise.all(
           repos.map((repo) =>
@@ -1476,7 +1495,7 @@ export class TaskStoreProvider implements MetricsProvider {
           kind: "cronRunTokenStats",
           from: win.from,
           to: win.to,
-          scope: ACCOUNT_SCOPE,
+          scope: this.accountScope,
         }),
         () => this.admin.cronRunTokenStats(win),
       )
@@ -1501,7 +1520,7 @@ export class TaskStoreProvider implements MetricsProvider {
           kind: "chatTokenStats",
           from: win.from,
           to: win.to,
-          scope: ACCOUNT_SCOPE,
+          scope: this.accountScope,
         }),
         () => this.admin.chatTokenStats(win),
       )

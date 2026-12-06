@@ -28,6 +28,16 @@ import {
 export const ACCOUNT_SCOPE = "@account";
 
 /**
+ * Scope marker for an account-wide read made on behalf of `account`. With no
+ * account (null/undefined = all accounts) this is plain ACCOUNT_SCOPE, so keys
+ * are unchanged; with an account id it is distinct per account, so an "all"
+ * result can never be served to a single-account request or across accounts.
+ */
+export function accountScope(account?: string | null): string {
+  return account ? `${ACCOUNT_SCOPE}:${account}` : ACCOUNT_SCOPE;
+}
+
+/**
  * Stable cache key for a read shape: properties are sorted and undefined
  * values dropped, so property order never changes the key.
  */
@@ -58,6 +68,8 @@ export interface WindowedRead {
   /** Repo scope; null means every repo the token can see. */
   repo: string | null;
   filter: ReadFilter;
+  /** Account scope; null/undefined means all accounts. */
+  account?: string | null;
 }
 
 function sortedFilter(filter: ReadFilter): ReadFilter {
@@ -76,6 +88,7 @@ export function windowedReadKey(r: WindowedRead): string {
     from: r.window.from,
     to: r.window.to,
     scope: r.repo,
+    account: r.account || undefined,
     filter: sortedFilter(r.filter),
   });
 }
@@ -83,7 +96,7 @@ export function windowedReadKey(r: WindowedRead): string {
 /**
  * True only when every row `requested` could return is provably among the
  * rows `cached` returned: same resource, same window start (so the server's
- * updatedSince pre-filter is identical), same repo scope, a window end at or
+ * updatedSince pre-filter is identical), same repo and account scope, a window end at or
  * after the requested one, and a cached server filter that is unset or equal
  * on every field (never narrower than or different from the request).
  */
@@ -93,6 +106,7 @@ export function isSupersetRead(
 ): boolean {
   if (cached.resource !== requested.resource) return false;
   if (cached.repo !== requested.repo) return false;
+  if ((cached.account || null) !== (requested.account || null)) return false;
   if (cached.window.from !== requested.window.from) return false;
   if (Date.parse(cached.window.to) < Date.parse(requested.window.to)) {
     return false;

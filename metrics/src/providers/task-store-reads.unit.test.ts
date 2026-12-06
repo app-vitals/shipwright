@@ -8,6 +8,7 @@ import { describe, expect, test } from "bun:test";
 import type { PrRecord, TaskRecord } from "../lib/task-store-client.ts";
 import {
   ACCOUNT_SCOPE,
+  accountScope,
   deriveSubset,
   isSupersetRead,
   readKey,
@@ -82,6 +83,32 @@ describe("windowedReadKey", () => {
     ).toBe(
       windowedReadKey(prRead({}, { reviewState: "approved", state: "merged" })),
     );
+  });
+});
+
+describe("account scope", () => {
+  test("accountScope is ACCOUNT_SCOPE with no account and distinct per account", () => {
+    expect(accountScope()).toBe(ACCOUNT_SCOPE);
+    expect(accountScope(null)).toBe(ACCOUNT_SCOPE);
+    expect(accountScope("acct-a")).not.toBe(ACCOUNT_SCOPE);
+    expect(accountScope("acct-a")).not.toBe(accountScope("acct-b"));
+  });
+
+  test("windowedReadKey: no account behaves as today; accounts never share a key", () => {
+    const legacy = windowedReadKey(prRead());
+    expect(windowedReadKey(prRead({ account: null }))).toBe(legacy);
+    expect(windowedReadKey(prRead({ account: "acct-a" }))).not.toBe(legacy);
+    expect(windowedReadKey(prRead({ account: "acct-a" }))).not.toBe(
+      windowedReadKey(prRead({ account: "acct-b" })),
+    );
+  });
+
+  test("isSupersetRead is false across accounts, true within one", () => {
+    const narrow = prRead({ account: "acct-a" }, { state: "merged" });
+    expect(isSupersetRead(prRead({ account: null }), narrow)).toBe(false);
+    expect(isSupersetRead(prRead({ account: "acct-b" }), narrow)).toBe(false);
+    expect(isSupersetRead(prRead({ account: "acct-a" }), narrow)).toBe(true);
+    expect(isSupersetRead(prRead(), prRead({}, { state: "merged" }))).toBe(true);
   });
 });
 
