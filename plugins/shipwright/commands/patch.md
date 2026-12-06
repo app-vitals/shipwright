@@ -127,7 +127,7 @@ Logs, prompt and upsert body: [lane-ci.md](../references/patch/lane-ci.md); guar
   print the `✓ ... rerun succeeded` line, skip 6c. Rerun `cancelled`/`failure`/inconclusive → collect `{repeated-timeout-context}`.
   **Proof:** `gh run rerun` plus the poll, or the gate did not hold.
 - **6b.9** Out-of-scope CI judgment (SLS-2.2, ACM-11.2): failing jobs also failing on base's latest completed CI run → `main_red:` block (MRB-1.1).
-  Cause outside this repo → `external_ci:` block. Possibly intermittent → one recorded rerun per head (`ci-retry:` marker, 6b.8 poll): pass →
+  Base-branch `.shipwright/ci-escalations.json` match (failing check + log regex) → `ci_needs_human:` block ([schema](../references/ci-escalations-schema.md)). Cause outside this repo → `external_ci:` block. Possibly intermittent → one recorded rerun per head (`ci-retry:` marker, 6b.8 poll): pass →
   release and skip 6c; fail again → `ci_flaky:` block. Blocks use escalation-pattern plus one resume comment; never write the `ci:` ledger entry.
   Caused by this PR, or unsure → write nothing. **Proof:** the block PATCH and comment, the rerun result, or proceeding to 6c.
 - **6c** Heartbeat, then dispatch the CI-fix subagent (skeleton 4), plus the REPEATED TIMEOUT/HANG note after 6b.8. **Proof:** an Agent dispatch.
