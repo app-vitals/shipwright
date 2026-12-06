@@ -23,6 +23,12 @@ import {
 } from "./formatters.ts";
 import type { AccountsClient, UserRecord } from "./lib/accounts-client.ts";
 import {
+  AccountSelectionError,
+  type AllowedAccounts,
+  resolveAccountSelection,
+  resolveAllowedAccounts,
+} from "./lib/allowed-accounts.ts";
+import {
   type AppHandler,
   type AuthEnv,
   type Caller,
@@ -30,7 +36,7 @@ import {
 } from "./lib/api-auth.ts";
 import { ErrorSchema } from "./lib/api-schemas.ts";
 import { registerWithAuthz } from "./lib/api-utils.ts";
-import { makeOnError } from "./lib/errors.ts";
+import { ApiError, makeOnError } from "./lib/errors.ts";
 import {
   createSessionMiddleware,
   SESSION_COOKIE,
@@ -41,6 +47,7 @@ import type {
   TrendsGroupBy,
 } from "./metrics-provider.ts";
 import {
+  AccountIdQuerySchema,
   CostEfficiencyResultSchema,
   CoverageResultSchema,
   DateRangeQuerySchema,
@@ -380,6 +387,7 @@ const readinessRoute = createRoute({
   summary: "Fleet agent-readiness roll-up",
   description:
     "The task store's fleet readiness summary: percent of repos at Level 3+, per-repo level and failing checks (each with its owner cron and whether that owner is running), and a 12-week trend. Not date-range scoped. Authenticated only; there is no public variant.",
+  request: { query: AccountIdQuerySchema },
   responses: {
     200: {
       description: "Readiness summary",
@@ -598,6 +606,7 @@ function makeCostEfficiencyHandler(
             dateRange: dateRangeMeta,
             generatedAt: new Date().toISOString(),
             queryTimeMs: Date.now() - startMs,
+            ...accountMeta(c),
           },
         ),
         200,
@@ -705,6 +714,7 @@ function makeSummaryHandler(
             dateRange: dateRangeMeta,
             generatedAt: new Date().toISOString(),
             queryTimeMs: Date.now() - startMs,
+            ...accountMeta(c),
           },
         ),
         200,
@@ -782,6 +792,7 @@ function makeTrendsHandler(
             dateRange: dateRangeMeta,
             generatedAt: new Date().toISOString(),
             queryTimeMs: Date.now() - startMs,
+            ...accountMeta(c),
           },
         ),
         200,
@@ -888,6 +899,7 @@ function makeFeaturesHandler(
             dateRange: dateRangeMeta,
             generatedAt: new Date().toISOString(),
             queryTimeMs: Date.now() - startMs,
+            ...accountMeta(c),
           },
         ),
         200,
@@ -990,6 +1002,7 @@ function makeQueueHandler(
             dateRange: dateRangeMeta,
             generatedAt: new Date().toISOString(),
             queryTimeMs: Date.now() - startMs,
+            ...accountMeta(c),
           },
         ),
         200,
@@ -1101,6 +1114,7 @@ function makeReadinessHandler(
           dateRange: resolveDateRangeForMeta(undefined, undefined, undefined),
           generatedAt: now.toISOString(),
           queryTimeMs: Date.now() - startMs,
+          ...accountMeta(c),
         }),
         200,
       );
@@ -1280,6 +1294,7 @@ function makeMergedPrsHandler(
             dateRange: dateRangeMeta,
             generatedAt: new Date().toISOString(),
             queryTimeMs: Date.now() - startMs,
+            ...accountMeta(c),
           },
         ),
         200,
@@ -1360,6 +1375,7 @@ function makeCoverageHandler(
             dateRange: dateRangeMeta,
             generatedAt: nowIso,
             queryTimeMs: Date.now() - startMs,
+            ...accountMeta(c),
           },
         ),
         200,
@@ -1368,6 +1384,18 @@ function makeCoverageHandler(
       return handleQueryError(c, err);
     }
   };
+}
+
+/**
+ * Echo of the account the request was scoped to. Empty on routes without the
+ * /metrics/* account middleware (the public surface), so public envelopes are
+ * unchanged. Data is not yet filtered by it (account-consistency-4.3).
+ */
+function accountMeta(c: {
+  get: (key: "accountId") => string | null | undefined;
+}): { accountId?: string | null } {
+  const accountId = c.get("accountId");
+  return accountId === undefined ? {} : { accountId };
 }
 
 // ─── Handler factory ─────────────────────────────────────────────────────────
@@ -1441,6 +1469,37 @@ export function createMetricsApp(
           dashboardToken,
         ),
   );
+
+  // Resolve the caller's allowed accounts and validate `?accountId=` (400
+  // unknown, 403 outside the set). Runs after auth, so the METRICS_REQUIRE_OWNER_ROLE
+  // gate still applies first. Bearer / dev-auth callers have no sessionUser
+  // and keep all accounts.
+  app.use("/metrics/*", async (c, next) => {
+    const session = c.get("sessionUser");
+    let allowed: AllowedAccounts;
+    try {
+      allowed = await resolveAllowedAccounts(
+        session ? { kind: "session", ...session } : { kind: "bearer" },
+        accountsClient,
+      );
+      c.set("allowedAccounts", allowed);
+      c.set(
+        "accountId",
+        await resolveAccountSelection(allowed, c.req.query("accountId"), () =>
+          accountsClient.listAccounts(),
+        ),
+      );
+    } catch (err) {
+      if (err instanceof AccountSelectionError) {
+        return c.json({ error: err.message }, err.status);
+      }
+      if (err instanceof ApiError) {
+        return c.json({ error: err.message }, 403);
+      }
+      throw err;
+    }
+    return next();
+  });
 
   // Metrics combined-auth middleware accepts either an admin bearer token
   // (scope === "*", scoped tokens already 403'd above) or an OWNER session
@@ -1671,6 +1730,7 @@ export function createMetricsApp(
             dateRange: dateRangeMeta,
             generatedAt: new Date().toISOString(),
             queryTimeMs: Date.now() - startMs,
+            ...accountMeta(c),
           },
         ),
         200,
@@ -1906,6 +1966,7 @@ function createCombinedAuthMiddleware(
               }
             }
             c.set("caller", { name: email, scope: "*" });
+            c.set("sessionUser", { userId, isAdmin: payload.isAdmin === true });
             return next();
           }
         } catch {

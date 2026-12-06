@@ -7,7 +7,15 @@ import { z } from "@hono/zod-openapi";
 
 // ─── Request schemas ─────────────────────────────────────────────────────────
 
-export const DateRangeQuerySchema = z.object({
+export const AccountIdQuerySchema = z.object({
+  accountId: z.string().min(1).optional().openapi({
+    description:
+      "Restrict to one account the caller may read; 400 if unknown, 403 if outside the caller's accounts. Absent (or 'all') means every account the caller may read.",
+    example: "clx1acc",
+  }),
+});
+
+export const DateRangeQuerySchema = AccountIdQuerySchema.extend({
   preset: z.enum(["today", "7d", "30d", "90d"]).optional().openapi({
     description: "Preset date range",
     example: "7d",
@@ -574,6 +582,10 @@ const MetaSchema = z
     }),
     generatedAt: z.string().openapi({ example: "2026-04-03T12:00:00.000Z" }),
     queryTimeMs: z.number().openapi({ example: 42 }),
+    accountId: z.string().nullable().optional().openapi({
+      description:
+        "Account the request was scoped to; null for the caller's full set. Omitted on public routes.",
+    }),
   })
   .openapi("ResponseMeta");
 
