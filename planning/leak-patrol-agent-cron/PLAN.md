@@ -53,8 +53,10 @@ the `RepoCronRun` ledger:
   `admin/src/coding/loop-cron-docs.ts` (add it). `scripts/loop-cron-docs.unit.test.ts` requires
   every `LOOP_CRON_DOCS` entry to match a section on the site cron-jobs page, so the
   `<h2 id="leak-patrol">` section moves from `site/src/content/docs/system-crons.mdx` (line 112)
-  to the page that `loop-cron-docs` anchors to; `scripts/system-crons-docs.unit.test.ts` fails
-  once the cron leaves `DEFAULT_SYSTEM_CRONS` unless the old section is removed.
+  to `site/src/content/docs/cron-jobs.mdx`; `scripts/system-crons-docs.unit.test.ts` fails
+  once the cron leaves `DEFAULT_SYSTEM_CRONS` unless the old section is removed. The moved
+  section must be an `<h3 id="leak-patrol">` (the test parses `<h3 id>` sections; `system-crons.mdx`
+  uses h2), and its first paragraph must equal the `LOOP_CRON_DOCS` summary verbatim.
 - `docs/task-store.md` (line 215: seeded count "nine" and the `leak-patrol` clause) and
   `docs/leak-patrol.md` (line 11: no longer a system cron, no "scope to one repo" advice).
 - `task-store/src/system-cron-service.integration.test.ts` (~line 535-559: id list and
@@ -65,6 +67,19 @@ the `RepoCronRun` ledger:
 
 Acceptance: the tests above pass; `leak-patrol` appears in the coding defaults and not in the
 account seed; no docs reference it as an account-level system cron.
+
+**1.2 scope (migration).** Add a task-store Prisma data-only migration modelled on
+`task-store/prisma/migrations/20261202000000_retire_consolidation_patrol/migration.sql`.
+`SystemCronTrigger.cronId` is `ON DELETE RESTRICT`, so a bare delete of the definition fails when
+any trigger row exists. In order, idempotent: `DELETE FROM "SystemCronTrigger"`, `"RepoCronRun"`
+and `"PatrolFinding"` `WHERE "cronId" = 'leak-patrol'`, then `DELETE FROM "SystemCronDefinition"
+WHERE "id" = 'leak-patrol'`.
+
+Acceptance criteria: the migration applies cleanly on a DB that has `leak-patrol` trigger,
+`RepoCronRun` and `PatrolFinding` rows, and on one with none (idempotent); afterwards no
+`SystemCronDefinition` row with id `leak-patrol` exists; `seedDefaults()` does not re-insert it
+(covered by the 1.1 removal from `DEFAULT_SYSTEM_CRONS` and asserted in
+`system-cron-service.integration.test.ts`).
 
 **3.1 scope (all member repo-gated call sites, not only the list).** In
 `admin/src/coding/admin-ui-coding.ts`:
@@ -83,10 +98,14 @@ when it belongs to a session; a member of a different agent still gets 404 on th
 add smoke tests next to `admin-ui-member-tasks.smoke.test.ts` covering both cases.
 
 **2.1 scope (skill, script, tests).**
-- `plugins/shipwright/skills/leak-scan/SKILL.md`: drop `REPO` and the `--repo "$REPO"` argument
-  (~line 53), change the dedup read to `?assignee=<agent>&source=leak-scan&status=...` without
+- `plugins/shipwright/skills/leak-scan/SKILL.md`: drop `REPO` (line 26) and every
+  `--repo "$REPO"` argument: `patrol.ts` (~line 53) and `cron-run-recorder` `prior` (~line 43) and
+  `record` (~line 90), change the dedup read to `?assignee=<agent>&source=leak-scan&status=...` without
   `repo=` (~line 70), create tasks with `repo: null` and `assignee`, and update the `--cron`
-  fallback text (it is no longer "the seeded system cron").
+  fallback text (it is no longer "the seeded system cron"; lines 13 and 23 of the command and the
+  matching skill text).
+- `plugins/shipwright/commands/leak-scan.md`: line 13 (and line 23) describe `--cron` as falling
+  back to `leak-patrol`, "the seeded system cron"; reword to the agent cron.
 - `plugins/shipwright/scripts/leak-scan/patrol.ts`: remove `DEFAULT_REPO` (hardcoded
   `app-vitals/shipwright`), the `--repo` flag and `deps.repo`, and the `--repo` passed to
   `cron-run-recorder` (no `RepoCronRun`); task payload gets `repo: null`.
