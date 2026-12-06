@@ -204,6 +204,12 @@ export interface StandInOptions {
    * does for an admin token); without it, every row is returned.
    */
   accounts?: readonly string[];
+  /**
+   * Serve this data set instead of the generated one (e.g. the hand-built
+   * two-account fixture). Rows must carry `updatedAt`; `seed`/`accounts` are
+   * ignored.
+   */
+  dataset?: StandInDataset;
   /** 0 picks a free port. */
   port?: number;
   token?: string;
@@ -322,11 +328,13 @@ function listRoute(
 /** Boot the stand-in on loopback. Caller owns `stop()`. */
 export function startTaskStoreStandIn(opts: StandInOptions = {}): StandIn {
   const token = opts.token ?? STANDIN_TOKEN;
-  const dataset = generateDataset(
-    opts.seed ?? STANDIN_DEFAULT_SEED,
-    opts.anchor ?? new Date().toISOString(),
-    opts.accounts,
-  );
+  const dataset =
+    opts.dataset ??
+    generateDataset(
+      opts.seed ?? STANDIN_DEFAULT_SEED,
+      opts.anchor ?? new Date().toISOString(),
+      opts.accounts,
+    );
   const queries: string[] = [];
   const counts: StandInRequestCounts = { tasks: 0, prs: 0, total: 0 };
 
