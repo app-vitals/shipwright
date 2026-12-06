@@ -1,6 +1,6 @@
 {
   "title": "Entropy patrol",
-  "subtitle": "How Shipwright checks a repo against its own rules each week, and turns what it finds into reviewed changes.",
+  "subtitle": "How Shipwright checks a repo against its own rules each week, and turns what it finds into focused tasks.",
   "slides": [
     {
       "id": "what-it-is",
@@ -15,7 +15,7 @@
         "  <div class=\"arch-box\"><div class=\"arch-label\">Output</div><div class=\"arch-name\">A report and fix tasks</div></div>",
         "</div>"
       ],
-      "narration": "Every team has rules about how its code should look. Entropy patrol is the cron that checks a repository against those rules on a schedule. It writes what it finds into a short report, and for the rules that are worth a pull request it queues a task. It never edits your code itself. Every fix arrives as a normal, reviewed change."
+      "narration": "Every team has rules about how its code should look. Entropy patrol is the cron that checks a repository against those rules on a schedule. It writes what it finds into a short report, and for the rules that are worth a pull request it queues a task. It never edits your code itself. Each fix lands later, through the normal loop or a plan a person writes."
     },
     {
       "id": "where-it-sits",
@@ -100,7 +100,7 @@
         "  </tbody>",
         "</table>"
       ],
-      "narration": "Every task takes one of three routes, so a person is asked only where judgment is needed. Obvious fixes go straight to the agents. A fix that turns on one decision is created blocked, with the exact question in it. Work that spans several pull requests becomes a planning task. In every case the code change itself still goes through review.",
+      "narration": "Every task takes one of three routes, so a person is asked only where judgment is needed. Obvious fixes go straight to the agents. A fix that turns on one decision is created blocked, with the exact question in it. Work that spans several pull requests becomes a planning task. In every case this cron only queues the task. The fix itself lands later, through the normal loop or a human plan.",
       "detail": {
         "title": "How the route is chosen",
         "html": [
@@ -125,14 +125,14 @@
         "<table>",
         "  <thead><tr><th>Outcome</th><th>What you see</th></tr></thead>",
         "  <tbody>",
-        "    <tr><td><span class=\"badge done\">Ran</span></td><td>Open items found. The report is refreshed if it changed, and new tasks are queued for rules without one.</td></tr>",
-        "    <tr><td><span class=\"badge skip\">No-op</span></td><td>The scan found no open items, and nothing was queued.</td></tr>",
+        "    <tr><td><span class=\"badge done\">Ran</span></td><td>Tasks were queued, or the scan found open items. The report is refreshed if it changed.</td></tr>",
+        "    <tr><td><span class=\"badge skip\">No-op</span></td><td>Nothing open and nothing queued. A run with open items but none worth a pull request can also show here.</td></tr>",
         "    <tr><td><span class=\"badge fix\">Failed</span></td><td>The scan, the report or the queueing errored. The run is recorded as failed.</td></tr>",
         "  </tbody>",
         "</table>",
-        "<div class=\"callout green\"><div class=\"callout-title\">One record per run</div>Finding counts by severity and tasks per route are stored with the run, not in the repo.</div>"
+        "<div class=\"callout green\"><div class=\"callout-title\">What the run record holds</div>Finding counts by severity and tasks per route are stored with the run, not in the repo.</div>"
       ],
-      "narration": "Each run leaves exactly one record for the repository, whatever happened. That record holds the numbers: how many findings at each severity, how many were suppressed, and how many tasks went down each route. The report in the repository stays free of counts and history, so it only changes when the open items change."
+      "narration": "The second command records each run once for the repository. A run that stops before that step, such as a scan skipped over a merge conflict, can leave no record. The record holds the numbers: how many findings at each severity, how many were suppressed, and how many tasks went down each route. The report in the repository stays free of counts and history, so it only changes when the open items change."
     },
     {
       "id": "extend",
@@ -142,14 +142,14 @@
         "  <thead><tr><th>You want</th><th>You change</th></tr></thead>",
         "  <tbody>",
         "    <tr><td><strong>Only some repos</strong></td><td>The cron's scope on the system-crons page</td></tr>",
-        "    <tr><td><strong>Your own rules</strong></td><td><code>.claude/shipwright/principles.md</code> in the repo</td></tr>",
+        "    <tr><td><strong>Your own rules</strong></td><td><code>.claude/shipwright/principles.md</code>, merged to the repo's main branch</td></tr>",
         "    <tr><td><strong>A rule to queue tasks, or not</strong></td><td>Its <code>PR-worthy</code> and <code>HITL</code> fields</td></tr>",
         "    <tr><td><strong>To accept one finding</strong></td><td><code>.shipwright/suppressions.yml</code> in the repo</td></tr>",
         "    <tr><td><strong>A preview</strong></td><td>Run both commands with <code>--dry-run</code></td></tr>",
         "  </tbody>",
         "</table>"
       ],
-      "narration": "Most of the shaping happens in the repository being scanned, so it is reviewed like any other change. Copy the default principles into the repository and edit them. Your file then replaces the defaults in full. Mark a rule as worth a pull request, or not. Record a finding you have decided to accept. And choose which repositories the cron covers from the admin console.",
+      "narration": "Most of the shaping happens in the repository being scanned, so it is versioned with the code. Add a copy of the default principles to the repository, edit it, and merge it. Each scan starts from the main branch, so once your file is there it replaces the defaults in full. Mark a rule as worth a pull request, or not. Record a finding you have decided to accept. And choose which repositories the cron covers from the admin console.",
       "detail": {
         "title": "Adding a rule and accepting a finding",
         "html": [
@@ -186,7 +186,7 @@
         "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>Tune the rules and enable the cron</h4><p>Edit the principles, set the scope, and turn it on.</p></div>",
         "  <div class=\"tl-item success\"><div class=\"tl-label\">Each week</div><h4>Answer the review questions</h4><p>Agents build the rest.</p></div>",
         "</div>",
-        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Entropy patrol reads your rules, reports what is open, and queues one focused task per rule for review.</div>"
+        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Entropy patrol reads your rules, reports what is open, and queues one focused task per rule.</div>"
       ],
       "narration": "A good way to start is a dry run on one repository, which shows what would be found without opening or queueing anything. Adjust the principles until the findings match what your team cares about. Then enable the cron for the repositories you choose. From there, each week brings a small set of focused tasks, and the report shows what is still open."
     }
