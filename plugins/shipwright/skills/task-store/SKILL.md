@@ -34,7 +34,9 @@ Missing env vars or other prerequisites? Run `scripts/doctor.sh` from a clone of
 
 On managed Shipwright agents, `SHIPWRIGHT_TASK_STORE_URL` and `SHIPWRIGHT_TASK_STORE_TOKEN` are provisioned automatically by the agent harness via deployment-time configuration and set as agent env vars in the Shipwright admin UI.
 
-If you need to mint additional scoped tokens on a managed setup, use the admin token (`SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN`):
+A managed agent holds only its own scoped `SHIPWRIGHT_TASK_STORE_TOKEN` and cannot mint task-store tokens: the token routes require an admin token and answer `403` to scoped tokens. Use the token the harness provisions; do not try to mint another.
+
+The recipe below is for an operator, and for local or HITL runs where you hold an admin token (`SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN`):
 
 ```bash
 # Local / HITL use — omit agentId so the token is unscoped.
