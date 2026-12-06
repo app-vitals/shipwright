@@ -2681,7 +2681,22 @@ describe("review.md — Step 7 merges and dedupes parallel reviewer findings (MP
     expect(step8).toContain(
       "thresholds apply after merging, never per reviewer",
     );
-    expect(step8).toContain("lowest merged `agreement` first");
+    // Old "removing lowest confidence first" trimming wording replaced by the severity-first cap.
+    expect(step8).not.toContain("removing lowest confidence first");
+    expect(step8).toContain("then merged `agreement`");
+  });
+
+  it("Step 8 never caps critical findings and counts withheld findings", () => {
+    const step8Idx = content.indexOf("## Step 8: Score and Classify Findings");
+    const step8 = content.slice(step8Idx, content.indexOf("## Step 9")).replace(/\s+/g, " ");
+    expect(step8).toContain("never cap critical findings");
+    expect(step8).toContain("Order what remains by severity");
+    expect(step8).toContain("`WITHHELD_BELOW_FLOOR`");
+    expect(step8).toContain("`WITHHELD_OVER_CAP`");
+    const flat = content.replace(/\s+/g, " ");
+    expect(flat).toContain("**Withheld**:");
+    expect(flat).toContain("were not posted.");
+    expect(flat).toContain("add nothing when both are zero");
   });
 });
 

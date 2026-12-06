@@ -524,8 +524,11 @@ describe("review-lean.md — kept guards (DTA-10.4 'keep in spine')", () => {
   it("Step 8 computes CURRENT_PASS_HAS_BLOCKING_FINDINGS after thresholds", () => {
     const block = norm(section("Steps 8-10.5"));
     expect(block).toContain(
-      "Drop findings below `min_confidence`, trim to `max_findings`",
+      "Drop findings below `min_confidence` (count `WITHHELD_BELOW_FLOOR`), order by severity, then confidence, then agreement, cap at `max_findings` but never cap `critical` findings",
     );
+    // Old "trim to max_findings (lowest confidence first)" wording replaced: the cap is severity-first.
+    expect(block).toContain("were not posted.");
+    expect(block).toContain("`WITHHELD_OVER_CAP`");
     expect(block).toContain(
       "`CURRENT_PASS_HAS_BLOCKING_FINDINGS` = any remaining `important`/`critical` finding",
     );
