@@ -158,6 +158,19 @@ describe("applyLogo", () => {
     expect(lockup).toContain("Shipwright <span>Harness</span>");
   });
 
+  test("handles the newer sizzle template, which wraps the bar title", () => {
+    const newer = reel.replace(
+      "    <strong>My reel</strong>",
+      '    <span class="bar-left"><strong>My reel</strong></span>',
+    );
+    const out = applyLogo(newer);
+    expect(out).toContain(
+      `<span class="sw-bar-left">${logoLockup(22)}<strong>My reel</strong></span>`,
+    );
+    expect(out).not.toContain('class="bar-left"');
+    expect(out.split('class="sw-lockup"').length - 1).toBe(2);
+  });
+
   test("fails loudly when the template markup is missing", () => {
     expect(() => applyLogo("<style></style><p>no bar</p>")).toThrow(/deck-bar/);
     expect(() =>

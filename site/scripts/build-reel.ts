@@ -157,7 +157,8 @@ export function applyLogo(html: string): string {
   const titleMatch =
     barAt < 0
       ? null
-      : /^(\s*)(<strong>[\s\S]*?<\/strong>)/.exec(
+      : // sizzle 2.1 wraps the title in its own (empty, when unbranded) bar group.
+        /^(\s*)(?:<span class="bar-left">)?(<strong>[\s\S]*?<\/strong>)(?:<\/span>)?/.exec(
           html.slice(barAt + BAR_OPEN.length),
         );
   if (barAt < 0 || !titleMatch) {
