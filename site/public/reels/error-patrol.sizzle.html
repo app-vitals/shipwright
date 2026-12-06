@@ -343,7 +343,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="29.27">Here is how the patrol decides that an issue belongs to this repository. It lists the Sentry projects and the service tags on their events. Then it searches the repository for each tag as a quoted string. A match only counts when the lines around it also mention Sentry and a service setting. Anything less leaves the project unmapped, or mapped to another repository if an earlier run placed it there. Either way its issues are counted, and they never get a finding or a task, because a wrong guess would file a fix against the wrong code.</p>
+<p class="narration" data-part="detail" data-seconds="29.26">Here is how the patrol decides that an issue belongs to this repository. It lists the Sentry projects and the service tags on their events. Then it searches the repository for each tag as a quoted string. A match only counts when the lines around it also mention Sentry and a service setting. Anything less leaves the project unmapped, or mapped to another repository if an earlier run placed it there. Either way its issues are counted, and they never get a finding or a task, because a wrong guess would file a fix against the wrong code.</p>
 <audio data-part="detail" preload="none" src="error-patrol/03.m4a"></audio>
 <p class="narration" data-part="main" data-seconds="18.84">Three conditions decide what gets acted on. First, the issue has to belong to this repository. Then it has to be new, meaning the patrol has never recorded it, or regressed, meaning it came back after being closed, or it is still open and happening more. Issues that are open and steady are counted and left alone.</p>
 <audio data-part="main" preload="none" src="error-patrol/04.m4a"></audio>
@@ -367,7 +367,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="19.85">The task runs three commands in order, in one session. Scan only reads from Sentry and records findings in the task store. Fix turns open findings into tasks. Resolve closes the issues whose fixes are live. The patrol itself writes nothing to the repository, and each step hands off to the next through the store, so running it again is safe.</p>
+<p class="narration" data-part="main" data-seconds="19.84">The task runs three commands in order, in one session. Scan only reads from Sentry and records findings in the task store. Fix turns open findings into tasks. Resolve closes the issues whose fixes are live. The patrol itself writes nothing to the repository, and each step hands off to the next through the store, so running it again is safe.</p>
 <audio data-part="main" preload="none" src="error-patrol/05.m4a"></audio>
 </section>
 <section class="slide" id="three-routes" data-number="5" aria-label="Fix routes every issue one of three ways">
@@ -424,9 +424,9 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout blue"><div class="callout-title">Hints only</div>Fix never merges tasks on its own. Confirming a cluster is a decision for a person.</div>
 </div>
-<p class="narration" data-part="detail" data-seconds="25.26">Here is how the patrol handles several issues with one cause. When fix suspects that two issues are related, it writes a hint on both tasks and leaves them separate. It never merges tasks on its own. If a person confirms the cluster, the oldest task survives, the others are cancelled, and the survivor carries every member issue. From then on no new task is filed for a member, and when the survivor is deployed, resolve closes all of them together.</p>
+<p class="narration" data-part="detail" data-seconds="27.56">Here is how the patrol handles several issues with one cause. When fix suspects that two issues are related, it writes a hint on both tasks and leaves them separate. It never merges tasks on its own. If a person confirms the cluster, the oldest task survives, the others are cancelled, and the survivor carries every member issue. While the survivor is pending, in progress or blocked, no new task is filed for a member, and when the survivor is deployed, resolve closes all of them together.</p>
 <audio data-part="detail" preload="none" src="error-patrol/08.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="23.53">Resolve is deliberately strict. It looks up the current status of each linked task, and resolves the Sentry issue only when that task is deployed or done. A merged pull request or a published release is not enough. The fix has to be live. Once the issue is resolved, its finding is closed too, so a later reappearance counts as a regression. The finding keeps its link to the same task, so no second task is queued for it.</p>
+<p class="narration" data-part="main" data-seconds="19.11">Resolve is deliberately strict. It looks up the current status of each linked task, and resolves the Sentry issue only when that task is deployed or done. A merged pull request or a published release is not enough. The fix has to be live. Once the issue is resolved, its finding is closed too, so a later reappearance counts as a regression.</p>
 <audio data-part="main" preload="none" src="error-patrol/09.m4a"></audio>
 </section>
 <section class="slide" id="outcomes" data-number="7" aria-label="What you see after a run">
@@ -437,6 +437,7 @@ tr:last-child td { border-bottom: none; }
   <tbody>
     <tr><td><span class="badge done">Ran</span></td><td>The last step to record a run recorded findings, queued tasks or resolved issues. Its counts are the ones shown.</td></tr>
     <tr><td><span class="badge skip">No-op</span></td><td>The last step to record a run changed nothing: scan recorded nothing new, regressed or resolved, or fix routed none of the findings it loaded.</td></tr>
+    <tr><td><span class="badge fix">Failed</span></td><td>Posting a step's findings to the task store errored, and the run is recorded as failed.</td></tr>
     <tr><td><span class="badge skip">No new run</span></td><td>A step that stops early records no run: scan without Sentry credentials, fix when no open finding lacks a task, resolve when no open finding has a linked task. The card keeps the newest run recorded.</td></tr>
   </tbody>
 </table>

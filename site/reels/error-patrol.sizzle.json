@@ -125,7 +125,7 @@
         "</table>",
         "<div class=\"callout blue\"><div class=\"callout-title\">Always a live lookup</div>The task's status is read from the task store on every run, before any call to Sentry.</div>"
       ],
-      "narration": "Resolve is deliberately strict. It looks up the current status of each linked task, and resolves the Sentry issue only when that task is deployed or done. A merged pull request or a published release is not enough. The fix has to be live. Once the issue is resolved, its finding is closed too, so a later reappearance counts as a regression. The finding keeps its link to the same task, so no second task is queued for it.",
+      "narration": "Resolve is deliberately strict. It looks up the current status of each linked task, and resolves the Sentry issue only when that task is deployed or done. A merged pull request or a published release is not enough. The fix has to be live. Once the issue is resolved, its finding is closed too, so a later reappearance counts as a regression.",
       "detail": {
         "title": "Issues that share one cause",
         "html": [
@@ -138,7 +138,7 @@
           "</div>",
           "<div class=\"callout blue\"><div class=\"callout-title\">Hints only</div>Fix never merges tasks on its own. Confirming a cluster is a decision for a person.</div>"
         ],
-        "narration": "Here is how the patrol handles several issues with one cause. When fix suspects that two issues are related, it writes a hint on both tasks and leaves them separate. It never merges tasks on its own. If a person confirms the cluster, the oldest task survives, the others are cancelled, and the survivor carries every member issue. From then on no new task is filed for a member, and when the survivor is deployed, resolve closes all of them together."
+        "narration": "Here is how the patrol handles several issues with one cause. When fix suspects that two issues are related, it writes a hint on both tasks and leaves them separate. It never merges tasks on its own. If a person confirms the cluster, the oldest task survives, the others are cancelled, and the survivor carries every member issue. While the survivor is pending, in progress or blocked, no new task is filed for a member, and when the survivor is deployed, resolve closes all of them together."
       }
     },
     {
@@ -150,6 +150,7 @@
         "  <tbody>",
         "    <tr><td><span class=\"badge done\">Ran</span></td><td>The last step to record a run recorded findings, queued tasks or resolved issues. Its counts are the ones shown.</td></tr>",
         "    <tr><td><span class=\"badge skip\">No-op</span></td><td>The last step to record a run changed nothing: scan recorded nothing new, regressed or resolved, or fix routed none of the findings it loaded.</td></tr>",
+        "    <tr><td><span class=\"badge fix\">Failed</span></td><td>Posting a step's findings to the task store errored, and the run is recorded as failed.</td></tr>",
         "    <tr><td><span class=\"badge skip\">No new run</span></td><td>A step that stops early records no run: scan without Sentry credentials, fix when no open finding lacks a task, resolve when no open finding has a linked task. The card keeps the newest run recorded.</td></tr>",
         "  </tbody>",
         "</table>",
