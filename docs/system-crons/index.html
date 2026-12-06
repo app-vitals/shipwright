@@ -133,11 +133,53 @@ doing), or <strong>failed</strong> (it errored and is recorded as such).</p>
 <p>To run it by hand, ask an agent to run <code>/shipwright:test-readiness --repo org/repo</code>. With no other flag the run is gated on document age and the queueing phase is a preview.</p>
 <p><strong>Learn more:</strong> the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/test-readiness/SKILL.md">test-readiness skill</a> the task runs, the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/test-fix/SKILL.md">test-fix skill</a> for how rows are routed and held, and <a href="https://github.com/app-vitals/shipwright/blob/main/docs/test-readiness/">Shipwright’s own test-readiness documents</a> as an example of the output.</p>
 <h2 id="entropy-patrol">Entropy patrol</h2>
-<p>Scans a repo for violations of its golden principles and queues tasks to fix the ones worth a PR.</p>
-<p><strong>Schedule:</strong> Mondays at 04:00 UTC.</p>
-<p><strong>Produces:</strong> A report at <code>docs/patrols/entropy.md</code> (docs PR on material change) and one task per violated principle, routed as auto, review, or plan.</p>
-<p><strong>Outcomes:</strong> Ran: violations found and tasks queued. No-op: no violations, or nothing PR-worthy. Failed: the scan or routing errored and no run is recorded.</p>
-<p><strong>Learn more:</strong> <a href="https://github.com/app-vitals/shipwright/blob/main/docs/patrols/entropy.md">Entropy patrol report</a>.</p>
+<p>Scans a repo against its golden principles and a built-in tooling baseline, then queues one task for each violated rule that is worth a pull request. While it is off, the repo is not scanned and no entropy tasks are queued.</p>
+<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">Entropy patrol</div></figcaption><div class="mt-4"><a href="/reels/entropy-patrol.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="entropy-patrol" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/entropy-patrol.sizzle.html" title="Entropy patrol" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
+<p><strong>Schedule:</strong> Mondays at 04:00 UTC. It is seeded disabled. Once enabled, each fire queues one task per repo in the cron’s scope, and that task runs <code>/shipwright:entropy-scan --repo {repo}</code> followed by <code>/shipwright:entropy-fix --repo {repo}</code>. Enabling never fires a backlog: the first fire is the first slot after you enable it. The scheduler needs the GitHub lookup App to list the account’s repos, and an agent whose scope includes the repo runs the task through the normal loop.</p>
+<p><strong>Produces:</strong> A report at <code>docs/patrols/entropy.md</code> listing the open items, highest priority first; a docs PR is opened only when its content materially changed. Then one task per violated rule, never one per finding and never a direct code change. The scan covers every principle that has a <code>**Detection:**</code> field, plus a built-in tooling baseline (linter, formatter, type checker, pre-commit hooks, CI running lint and type check, stricter mode) that needs no configuration. Only rules marked <code>**PR-worthy:** true</code>, and the tooling baseline, become tasks. Each finding is checked against the current repo again before it is filed, a rule that already has an active task is skipped, and a run queues at most 10 tasks, highest severity first.</p>
+<p><strong>Three routes:</strong> <code>auto</code> when the fix is obvious, a pending task that agents build through the normal loop; <code>review</code> when it needs one human decision, a task created blocked with a <code>needs-review:</code> question; and <code>plan</code> when the work is bigger than one pull request, a <code>prd</code> task for a person to take through <code>/shipwright:prd</code> or <code>/shipwright:plan-session</code>. A hardcoded secret always goes to review, because the credential has to be rotated first.</p>
+<p><strong>Outcomes:</strong> Ran: tasks were queued, or the scan found open items; the report is refreshed if it changed and tasks are queued for rules that are PR-worthy and not already active. No-op: the scan found no open items and nothing was queued. A run that finds open items but none worth a pull request queues nothing, and the fix skill’s instructions differ on that case, so it can be recorded as either Ran or No-op. Failed: the scan, the report step or the queueing errored, and the run is recorded as <code>failed</code>. <code>/shipwright:entropy-fix</code> records each run once for the repo, with the finding counts by severity and the number of tasks per route. A run that stops before that step can leave no record: a scan skipped because an open report branch would not merge cleanly, a fix run that finds no scan handoff, or an account the scheduler skips because the GitHub lookup App is not configured.</p>
+<p><strong>Turning it off:</strong> no new runs fire, so the repo is not scanned, <code>docs/patrols/entropy.md</code> is no longer refreshed and no entropy tasks are queued. Tasks already in the queue stay there. Slots that pass while it is off are not replayed when you turn it back on. This is the default.</p>
+<p><strong>Extending it:</strong> the scan reads its rules from the repo, so most changes are a file in that repo.</p>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>You do</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>To cover only some repos</td>
+<td>Set the cron’s scope to “Only select repositories” on the system-crons page.</td>
+</tr>
+<tr>
+<td>Your own rules, or fewer of them</td>
+<td>Add a copy of the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/principles.md">default principles</a> at <code>.claude/shipwright/principles.md</code>, edit it, and merge it to the repo’s main branch. <code>/shipwright:entropy-scan --repo org/repo --init</code> makes that copy in the agent’s scan worktree and stops; it does not commit, push or open a PR. Once merged it replaces the defaults entirely, so an entry you remove is no longer scanned.</td>
+</tr>
+<tr>
+<td>A new rule that is scanned</td>
+<td>Add an entry with a <code>**Detection:**</code> instruction. Set <code>**PR-worthy:**</code> to choose whether it queues a task and <code>**HITL:**</code> (<code>never</code>, <code>always</code> or <code>per-finding</code>) to choose how it is routed.</td>
+</tr>
+<tr>
+<td>To accept one finding</td>
+<td>Add an <code>entropy</code> entry to <code>.shipwright/suppressions.yml</code> in the scanned repo, matched on <code>file</code> and <code>symbol</code>. An <code>accepted_risk</code> entry needs an <code>expires</code> date.</td>
+</tr>
+<tr>
+<td>To preview without queueing</td>
+<td>Ask the agent to run <code>/shipwright:entropy-scan --repo org/repo --dry-run</code>, then <code>/shipwright:entropy-fix --repo org/repo --dry-run</code>.</td>
+</tr>
+<tr>
+<td>A different day or time</td>
+<td>Change <code>schedule</code> or <code>timezone</code> with <code>PATCH /system-crons/entropy-patrol</code> on the task store, using an admin token.</td>
+</tr>
+<tr>
+<td>To see the trend</td>
+<td>Ask the agent to run <code>/shipwright:entropy-scan --repo org/repo --trend</code>, which reads the recorded runs.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Learn more:</strong> the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/entropy-scan/SKILL.md">entropy-scan skill</a>, the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/entropy-fix/SKILL.md">entropy-fix skill</a>, the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/principles.md">default principles</a>, <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/entropy-scan/references/customization.md">customizing principles</a>, and this repository’s own <a href="https://github.com/app-vitals/shipwright/blob/main/docs/patrols/entropy.md">entropy patrol report</a>.</p>
 <h2 id="environments">Environments patrol</h2>
 <p>Checks a repo for seven environment basics, from a committed lockfile to a staged or canary deploy, and queues one task per gap. While it is off, the default, no scan runs and nothing is queued.</p>
 <figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">Environments patrol</div></figcaption><div class="mt-4"><a href="/reels/environments.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="environments" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/environments.sizzle.html" title="Environments patrol" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
