@@ -100,15 +100,15 @@
           "<table>",
           "  <thead><tr><th>Check</th><th>Result</th></tr></thead>",
           "  <tbody>",
-          "    <tr><td>Run size</td><td>At most 10 issues a run, highest event count first</td></tr>",
           "    <tr><td>Already has a pending, in-progress or blocked task</td><td>Skipped</td></tr>",
           "    <tr><td>Call site gone, or already fixed</td><td>Dropped</td></tr>",
           "    <tr><td>Sentry detail could not be fetched</td><td>Skipped this run and listed in the summary</td></tr>",
-          "    <tr><td>Missing context or plain noise in the trace</td><td>A companion task, <code>error-{issue id}-obs</code></td></tr>",
+          "    <tr><td>More than 10 issues remain</td><td>The 10 with the highest event count are queued this run</td></tr>",
+          "    <tr><td>Missing context or plain noise in the trace</td><td>A companion task, <code>error-{issue id}-obs</code>; for plain noise it is the only task</td></tr>",
           "  </tbody>",
           "</table>"
         ],
-        "narration": "Here is what happens before anything is queued. A run takes at most ten issues, the ones with the most events first. An issue that already has an active task is skipped. One whose code has since changed or been fixed is dropped. If the detail cannot be fetched from Sentry, the issue is skipped for this run. And when the trace shows missing context or plain noise, fix queues a companion task to improve the instrumentation. Event counts only set the order. They never force a route."
+        "narration": "Here is what happens before anything is queued. An issue that already has an active task is skipped. One whose code has since changed or been fixed is dropped. If the detail cannot be fetched from Sentry, the issue is skipped for this run. Of the issues that remain, a run queues at most ten, the ones with the most events first. When the trace shows missing context, fix queues a companion task to improve the instrumentation. An issue that is plain noise gets the companion task alone. Event counts only set the order. They never force a route."
       }
     },
     {
@@ -148,14 +148,14 @@
         "<table>",
         "  <thead><tr><th>Outcome</th><th>What you see</th></tr></thead>",
         "  <tbody>",
-        "    <tr><td><span class=\"badge done\">Ran</span></td><td>Findings recorded, tasks queued or issues resolved, with the counts on the repo's latest run.</td></tr>",
-        "    <tr><td><span class=\"badge skip\">No-op</span></td><td>Nothing was new, regressed or resolved.</td></tr>",
-        "    <tr><td><span class=\"badge fix\">Failed</span></td><td>A step stopped early. Without Sentry credentials the scan records nothing; a failed call for one issue skips that issue only.</td></tr>",
+        "    <tr><td><span class=\"badge done\">Ran</span></td><td>The last step to record a run recorded findings, queued tasks or resolved issues. Its counts are the ones shown.</td></tr>",
+        "    <tr><td><span class=\"badge skip\">No-op</span></td><td>The last step to record a run had nothing to act on.</td></tr>",
+        "    <tr><td><span class=\"badge skip\">No new run</span></td><td>A step that stops early records no run. Without Sentry credentials the scan records nothing, and the card keeps the previous run.</td></tr>",
         "  </tbody>",
         "</table>",
         "<div class=\"callout green\"><div class=\"callout-title\">Safe to run again</div>Findings are keyed by Sentry issue id, and fix skips any issue that already has a task.</div>"
       ],
-      "narration": "On the system crons page, each repository shows its latest run with an outcome and counts. A quiet day shows a no-op. If something stops a step, the patrol does not guess. It leaves the findings as they are, and a later run picks them up."
+      "narration": "On the system crons page, each repository shows its latest run with an outcome and counts. Scan, fix and resolve each record their own run, and the card shows the newest. So the outcome you see belongs to the last step that recorded one, and a busy day can still end on a no-op from resolve. If something stops a step, it records no run. It leaves the findings as they are, and a later run picks them up."
     },
     {
       "id": "extend",
