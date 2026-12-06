@@ -94,3 +94,29 @@ mcp-proxy-1.2 ──────────┘ (into 3.2)
 - Warning first, error in the sweep: the roughly 200 existing sites would otherwise fail CI on landing.
 - One sweep PR so the one-time breaking flag is paired once.
 - `@released` gate kept: tasks in app-vitals/agent reach `released`.
+
+## Pass 4 — 2026-12-06 — no registered spec (exported Zod schema constants)
+
+### Problem
+Adding a field to an exported Zod schema constant is reported as a breaking change by the exported-TypeScript classifier, because the inferred ZodObject type text changes. Seen on agent#510 (two nullable columns and the matching fields on the MCP server schemas): three schema constants flagged, the OpenAPI and Prisma classifiers clean. The named-options convention does not help, since these are constants, not option bags.
+
+### Experiment
+On a throwaway branch with the real classifier, eight scenarios (add optional field, add required request field, remove field, remove schema export, rename schema, change schema kind, remove a non-schema export, change a function signature), each run with and without break-check's `acknowledgedChanges` set to `@app-vitals/agent-admin#*Schema`. Without it all eight are breaking. With it the six schema scenarios are clean and the two controls stay breaking. The acknowledgment is name based and unconditional, so it also hides schema export removal, rename and kind change. A name-only comparison of exported `*Schema` constants between the merge base and head correctly flags removal and rename and nothing else.
+
+### Design
+1. Add the acknowledgment for `*Schema` to the break-check config the script generates, scoped per package.
+2. Add a name guard: any exported `*Schema` constant present at the merge base and absent at head applies the pairing rule. Plain name matching, no type parsing; the name listing is an injected dependency so it is unit-testable.
+3. Accepted gap, documented: a field removal or kind change on a schema that is not wired into the OpenAPI spec is not flagged (oasdiff covers schemas that are).
+
+### Tasks
+
+| Task | Title | Repo | Depends on | Complexity | Model |
+|------|-------|------|------------|-----------|-------|
+| 4.1 | fix(ci): stop flagging Zod schema constant type changes in the exported-TS classifier | app-vitals/agent | — | 3 | sonnet |
+
+Safe to deploy standalone: yes (CI gate only).
+
+### Decision Log
+- Acknowledgment plus name guard over a text filter: uses the tool's own setting, fewer lines, nothing parsed from report text.
+- Over pairing every schema change: schemas change often and each pairing holds the bump branches in both consumer repos.
+- Rule: if a fourth noisy classifier class appears, stop adding exceptions and reconsider scope (classify only the subpaths consumers import) with real import data first.
