@@ -2504,68 +2504,37 @@ describe("review.md — Step 7 dispatches the phase-methodology-configured subag
     expect(lower).toContain("invalid/nonexistent");
   });
 
-  it("built-in-default failure after retry falls back to the existing inline main-thread review (preserved, unchanged)", () => {
-    const step7Section = extractStep7Section(content);
-    expect(step7Section).toContain("**Built-in default**");
-    expect(step7Section).toContain(
-      "fall back to an inline review\n  in the main thread using the same rules",
+  // The old chain (override -> built-in substitute -> inline main-thread review) let a review
+  // post, even an APPROVE, although a configured reviewer never ran. A reviewer still failing
+  // after its one retry now fails the whole review.
+  it("a reviewer still failing after its retry aborts the review: release, one line naming it, skip-reason, silent, stop", () => {
+    const section = extractStep7Section(content).replace(/\s+/g, " ");
+    expect(section).toContain("If the retry still fails, the review fails");
+    expect(section).toContain("naming the reviewer");
+    expect(section).toContain("/prs/${PR_RECORD_ID}/release");
+    expect(section).toContain(
+      "[skip-reason:review:reviewer-failed:{subagent_type}:{pr}]",
     );
-    expect(step7Section).toContain("agents/code-reviewer.md");
-    expect(step7Section).toContain("unchanged from before this task");
+    expect(section).toContain("immediately before `[silent]`");
+    expect(section).toContain("no review file");
+    expect(section).toContain("no later step runs");
   });
 
-  it("configured-override failure after retry falls back to dispatching the built-in shipwright:code-reviewer fresh, not an inline review", () => {
-    const step7Section = extractStep7Section(content);
-    expect(step7Section).toContain("**Configured override**");
-    expect(step7Section.toLowerCase()).toContain(
-      "do not attempt an inline main-thread review",
-    );
-    expect(step7Section).toContain(
-      "dispatch the\n  built-in `shipwright:code-reviewer` subagent fresh",
-    );
+  it("the abort covers the built-in reviewer too and leaves no substitute or inline fallback", () => {
+    const section = extractStep7Section(content);
+    const lower = section.toLowerCase();
+    expect(lower).toContain("configured or built-in");
+    expect(lower).not.toContain("inline main-thread");
+    expect(lower).not.toContain("terminal fallback");
+    expect(lower).not.toContain("fresh built-in");
+    expect(lower).not.toContain("used as a fallback");
+    expect(lower).not.toContain("was dropped");
+    expect(lower).not.toContain("never leave");
   });
 
-  it("prints a one-line note when the configured-subagent fallback fires", () => {
-    const step7Section = extractStep7Section(content);
-    expect(step7Section).toContain("Print a one-line note");
-    expect(step7Section).toContain(
-      "failed after retry and the built-in reviewer was used as\n  a fallback",
-    );
-  });
-
-  it("a failed fresh built-in dispatch reuses the built-in retry-then-inline procedure, terminating at the inline review", () => {
-    const step7Section = extractStep7Section(content);
-    expect(step7Section).toContain(
-      "**If that fresh built-in dispatch also fails**",
-    );
-    expect(step7Section).toContain(
-      "governed by the **Built-in default** branch above",
-    );
-    expect(step7Section).toContain("its own single retry");
-    expect(step7Section).toContain(
-      "fall back to the inline main-thread review",
-    );
-    expect(step7Section).toContain("terminal fallback");
-  });
-
-  it("bounds the fallback chain -- no re-dispatch of the failed override, no looping", () => {
-    const step7Section = extractStep7Section(content);
-    expect(step7Section).toContain(
-      "Do not re-dispatch `{REVIEW_SUBAGENT_TYPE}` again",
-    );
-    expect(step7Section).toContain(
-      "override → override retry → built-in → built-in retry →\n  inline",
-    );
-  });
-
-  it("documents that Step 7 always ends with a valid parsed response so Steps 9-11's claim-owning PATCH calls never hang", () => {
-    const step7Section = extractStep7Section(content);
-    const lower = step7Section.toLowerCase();
-    expect(lower).toContain("never leave\nstep 7 without one");
-    expect(lower).toContain("steps 9-11's claim-owning patch calls");
-    expect(step7Section).toContain("reviewedCommitSha");
-    expect(step7Section).toContain("reviewState");
-    expect(step7Section).toContain("reviewedAt");
+  it("repeats rely on the loop skip tracking, not a new mechanism", () => {
+    const section = extractStep7Section(content).replace(/\s+/g, " ");
+    expect(section).toContain("SKIP_BLOCK_THRESHOLD");
   });
 
   it("Step 7 references the RVM-1.1 methodology contract doc as the wire shape any dispatched subagent must satisfy", () => {
@@ -2610,26 +2579,24 @@ describe("review.md — Step 7 fans out multiple reviewers in parallel (MPS-2.1)
     expect(section).toContain("synchronous and blocking");
   });
 
-  it("per-reviewer failure retries once with the same subagent_type, then drops with a one-line note", () => {
+  it("per-reviewer failure retries once, then any reviewer still failing fails the whole review (no drop, no survivors)", () => {
     const section = extractMultiSection();
     expect(section).toContain(
       "retried once by re-dispatching the same `subagent_type`",
     );
-    expect(section).toContain("drop that reviewer and print a one-line note");
-  });
-
-  it("all-failed falls back to the built-in -> retry -> inline chain; survivors proceed otherwise", () => {
-    const section = extractMultiSection();
-    expect(section).toContain("every reviewer in `REVIEWERS` is dropped");
-    expect(section).toContain("built-in → retry → inline");
-    expect(section).toContain("proceeds with the surviving responses");
-  });
-
-  it("keeps the single-entry RVM-1.2 wording intact and the section inside Step 7", () => {
-    const step7Section = extractStep7Section(content);
-    expect(step7Section).toContain(
-      "override → override retry → built-in → built-in retry →\n  inline",
+    expect(section).toContain("fails the whole review");
+    expect(section).toContain("/prs/${PR_RECORD_ID}/release");
+    expect(section).toContain(
+      "[skip-reason:review:reviewer-failed:{subagent_type}:{pr}]",
     );
+    expect(section).not.toContain("proceeds with the surviving responses");
+    expect(section).not.toContain("was dropped");
+    expect(section).not.toContain("built-in → retry → inline");
+  });
+
+  it("keeps the single-entry RVM-1.2 section and the multi section inside Step 7", () => {
+    const step7Section = extractStep7Section(content);
+    expect(step7Section).toContain("#### Malformed or Failed Response (RVM-1.2)");
     expect(step7Section).toContain("subagent_type: REVIEW_SUBAGENT_TYPE");
   });
 });
