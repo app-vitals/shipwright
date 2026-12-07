@@ -54,6 +54,8 @@ Also observed but not declared in CLAUDE.md: `.github/workflows/test-*.sh` — p
 | `metrics/src/providers/task-store-recorded.ts` (fixture-backed provider) | 2. Service-boundary code | integration | medium | n/a |
 | `metrics/src/fixtures/task-store-fixtures.ts` (offline cassette-backed provider for `METRICS_OFFLINE`) | 2. Service-boundary code (composes recorded doubles) | integration | medium | n/a |
 | `metrics/src/fixtures/task-store-standin.ts` (seeded loopback task-store stand-in for the dashboard page-load budget; own `*.unit.test.ts`) | (test infra — excluded from inventory) | — | — | n/a |
+| `metrics/src/fixtures/two-account-fixtures.ts` (hand-built two-account data set for the account-consistency ratio checks) | (test infra — excluded from inventory) | — | — | n/a |
+| `.claude/workflows/feature-help.js`, `.claude/workflows/feature-help-resolve.js` (agent workflow scripts for help-doc authoring) | (dev tooling — excluded from inventory) | — | — | n/a |
 | `metrics/src/secrets.ts` (env-first, GCP Secret Manager fallback) | 2. Service-boundary code / 5. external integration | integration (recorded fixture) | high | n/a |
 | `metrics/src/api.ts` (`/metrics/*` Hono sub-app) | 3. HTTP route | smoke | critical | n/a |
 | `metrics/src/server.ts` (process entrypoint, mode wiring) | 3. HTTP route (entrypoint) | smoke | critical | n/a |
@@ -224,6 +226,7 @@ Also observed but not declared in CLAUDE.md: `.github/workflows/test-*.sh` — p
 | `scripts/local-store.sh` (boots a local task store via Docker; fake-docker `local-store.unit.test.ts`) | 2. Service-boundary code (shell) | unit (fake docker, shell layer) | medium | n/a |
 | `site/scripts/indexnow.mjs` (post-deploy IndexNow ping; `site/tests/indexnow.spec.ts`) | 2. Service-boundary code (external HTTP) | e2e (Playwright spec) | medium | n/a |
 | `site/scripts/build-reel.ts` (builds the sizzle-reel assets from `site/reels/*.sizzle.json`; own `build-reel.unit.test.ts`), `site/src/components/Reel.astro` (presentational; covered via page-level spec) | 1. Pure business logic (build) / presentational | unit | medium | n/a |
+| `site/scripts/reel-voice.ts` (reel narration voice-fingerprint guard compared against `site/reels/voice.json`; `build-reel.ts` refuses to build on mismatch; own `reel-voice.unit.test.ts`) | 1. Pure business logic (fingerprint compare/retry) | unit | medium | n/a |
 | `admin/src/coding/reconcile-open-work.ts` (GHE-3.6 `OpenWorkPort`: list + block an agent's open tasks/PRs on removed repos via task-store admin token) | 2. Service-boundary code (internal HTTP) | integration | high | n/a |
 | `admin/src/coding/coding-admin-extension.ts`, `agents-api-coding.ts`, `shipwright-loop-jobs.ts` (coding routes + loop-job seeding behind the extension) | 3. HTTP route / 2. service-boundary | smoke (routes) / integration (loop jobs) | high | n/a |
 | `admin/src/coding/admin-ui-{agent-cards,queue-pages,verification-cards,work-item-pages}.ts` (pure server-rendered HTML) | 1. Pure business logic (render) | unit | medium | n/a |
@@ -293,6 +296,7 @@ Also observed but not declared in CLAUDE.md: `.github/workflows/test-*.sh` — p
 | `plugins/shipwright/scripts/environments-scan.ts` (RDY-3.2 environments patrol detection, doc rendering, task planning) | 2. Service-boundary code (repo file reads) + 1. pure planners | unit (planners) / integration (scan) | medium | n/a |
 | `plugins/shipwright/scripts/cron-run-recorder.ts` (PCR-2.1 records one `RepoCronRun` per invocation and serves prior state; replaces agent-local `state/*.json`) | 2. Service-boundary code (task-store HTTP, injected client) | integration | high | n/a |
 | `plugins/shipwright/scripts/check-patrol-docs.ts` (pre-commit validity check for `docs/patrols/<patrol>.md`) | 1. Pure business logic | unit | medium | n/a |
+| `plugins/shipwright/scripts/account-id.ts` (shared account resolution for task-store writers: agent token sends nothing, admin token needs a flag or `SHIPWRIGHT_ACCOUNT_ID`, otherwise throws; own `account-id.unit.test.ts`) | 1. Pure business logic | unit | high (a wrong account on a task-store write misroutes data across accounts) | n/a |
 | `plugins/shipwright/scripts/error-patrol/{cli,repo-filter}.ts` (PCR-3.4 per-repo error-scan core: Sentry fetch, project-to-repo filter, diff vs prior findings) | 2. Service-boundary code (injected Sentry client; `cli.ts` is a thin wrapper) | integration | medium | n/a |
 | `plugins/shipwright/scripts/error-patrol/cluster.ts` (error-fix clustering helpers — `isIssueActive` dedup over `metadata.errorPatrol.memberIssueIds`, `relatedIssueIds` hints ignored; pure, no I/O) | 1. Pure business logic | unit | medium | n/a |
 | `task-store/src/repo-cron-run-service.ts` (PCR-1.1 append-only per-repo system-cron run record; migration `20261127000000_add_repo_cron_run`) | 2. Service-boundary code (real DB) | integration | high | n/a |
