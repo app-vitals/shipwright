@@ -100,6 +100,37 @@ function form(fields: Record<string, string>) {
   };
 }
 
+describe("GET /admin/settings/system-crons read-only fields", () => {
+  const render = async (timezone?: string) => {
+    const app = createCodingTestApp({
+      ...makeCodingMockDeps(),
+      ...makeStore(),
+      ...(timezone ? { timezone } : {}),
+    });
+    const res = await app.request(PATH, {
+      headers: { Cookie: await adminCookie() },
+    });
+    return res.text();
+  };
+
+  it("shows templates and schedule as plain text, with no template inputs in the form", async () => {
+    const html = await render();
+    expect(html).toContain('data-title-template>Audit: {repo}<');
+    expect(html).toContain("data-description-template>Audit {repo} deps.<");
+    expect(html).toContain("<code data-cron-schedule>0 9 * * 1</code>");
+    expect(html).not.toContain('name="titleTemplate"');
+    expect(html).not.toContain('name="descriptionTemplate"');
+    expect(html).toContain('name="repoScope"');
+  });
+
+  it("renders the next run in the deployment timezone", async () => {
+    const utc = await render("UTC");
+    const tokyo = await render("Asia/Tokyo");
+    expect(utc).toMatch(/data-next-run>[^<]*UTC</);
+    expect(tokyo).toMatch(/data-next-run>[^<]*GMT\+9</);
+  });
+});
+
 describe("GET /admin/settings/system-crons", () => {
   it("lists definitions with toggle and template fields; no banner when the lookup App exists", async () => {
     const app = createCodingTestApp({
