@@ -329,13 +329,13 @@ tr:last-child td { border-bottom: none; }
     <tr><td><strong>Stat cards</strong></td><td>Total Tasks, Est. Hours, Layers</td></tr>
     <tr><td><strong>Needs you</strong></td><td>Shown only while the session is waiting</td></tr>
     <tr><td><strong>Tasks</strong></td><td>Grouped as Ready, In Progress, Blocked, Closed</td></tr>
-    <tr><td><strong>Dependency graph</strong></td><td>Shown when tasks depend on each other</td></tr>
+    <tr><td><strong>Dependency graph</strong></td><td>One node per task, shown whenever the session has a task</td></tr>
   </tbody>
 </table>
 </div>
 <p class="narration" data-part="detail" data-seconds="25.25">Here is the detail page from the top. The header carries the session&#x27;s state and the follow button. Under it are the owner, the repositories and the actions you are allowed to take. The documents table lists the session&#x27;s planning documents, when it has any. Three cards size the work. The needs you table appears only while the session is waiting. The task table groups every task by where it stands, and the graph at the bottom shows which tasks must finish first.</p>
 <audio data-part="detail" preload="none" src="sessions-overview/02.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="19.37">The list page starts with a switch between your own sessions and everyone&#x27;s, followed by the filters. Below that, every session sits in one of three tables, and the order of the tables is the order of urgency. A session&#x27;s name opens its detail page. Notification settings is a separate page, under settings, and it belongs to you alone.</p>
+<p class="narration" data-part="main" data-seconds="19.35">The list page starts with a switch between your own sessions and everyone&#x27;s, followed by the filters. Below that, every session sits in one of three tables, and the order of the tables is the order of urgency. A session&#x27;s name opens its detail page. Notification settings is a separate page, under settings, and it belongs to you alone.</p>
 <audio data-part="main" preload="none" src="sessions-overview/03.m4a"></audio>
 </section>
 <section class="slide" id="states" data-number="3" aria-label="Four states, three tables">
@@ -365,7 +365,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <p class="narration" data-part="detail" data-seconds="22.91">Here is the rule behind the waiting state. An open task counts when its status is blocked, when its pull request is marked blocked, or when it is a human in the loop task with nothing else holding it. If more than one applies, the kind shown follows that same order. A task that only depends on unfinished work does not count, because no person is needed yet. Finished tasks never count, whatever flags they carry.</p>
 <audio data-part="detail" preload="none" src="sessions-overview/04.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="15.21">Nobody sets a session&#x27;s state by hand. It is worked out from the session&#x27;s tasks each time the page loads. One task that needs a person is enough to make the whole session waiting, even while agents keep going on the rest. That is why the first table deserves your attention before the other two.</p>
+<p class="narration" data-part="main" data-seconds="15.22">Nobody sets a session&#x27;s state by hand. It is worked out from the session&#x27;s tasks each time the page loads. One task that needs a person is enough to make the whole session waiting, even while agents keep going on the rest. That is why the first table deserves your attention before the other two.</p>
 <audio data-part="main" preload="none" src="sessions-overview/05.m4a"></audio>
 </section>
 <section class="slide" id="columns" data-number="4" aria-label="Three columns carry the progress">
@@ -397,7 +397,7 @@ tr:last-child td { border-bottom: none; }
 </table>
 <p>Each row also has Since, a link to the Task, and a link to the PR when there is one.</p>
 </div>
-<p class="narration" data-part="main" data-seconds="16.83">On a waiting session, this table is the part to read first. It lists only the tasks that need a person, says why, and gives you the command that deals with each one. Press copy, paste it into your own agent session, and work through the step there. When the last row is cleared, the session leaves the waiting table.</p>
+<p class="narration" data-part="main" data-seconds="16.81">On a waiting session, this table is the part to read first. It lists only the tasks that need a person, says why, and gives you the command that deals with each one. Press copy, paste it into your own agent session, and work through the step there. When the last row is cleared, the session leaves the waiting table.</p>
 <audio data-part="main" preload="none" src="sessions-overview/07.m4a"></audio>
 </section>
 <section class="slide" id="acting" data-number="6" aria-label="What you can do from here">

@@ -41,7 +41,7 @@
           "    <tr><td><strong>Stat cards</strong></td><td>Total Tasks, Est. Hours, Layers</td></tr>",
           "    <tr><td><strong>Needs you</strong></td><td>Shown only while the session is waiting</td></tr>",
           "    <tr><td><strong>Tasks</strong></td><td>Grouped as Ready, In Progress, Blocked, Closed</td></tr>",
-          "    <tr><td><strong>Dependency graph</strong></td><td>Shown when tasks depend on each other</td></tr>",
+          "    <tr><td><strong>Dependency graph</strong></td><td>One node per task, shown whenever the session has a task</td></tr>",
           "  </tbody>",
           "</table>"
         ],
