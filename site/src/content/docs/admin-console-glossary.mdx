@@ -493,8 +493,31 @@ When the agent holding the claim last reported progress. A claim with an old hea
 
 <h3 id="verification-checks">Verification checks</h3>
 
-The lint, typecheck, test, and coverage results an agent records for a task before opening its pull
-request.
+The outcome of each local check an agent ran on a task or pull request before pushing, such as install, lint, typecheck and tests. Passed and failed mean the check ran to a result; skipped and timed out mean it did not, and any reason recorded with it says why.
+
+<Reel name="verification-checks" title="Reading the verification cards" length="3 to 4 min" />
+
+**What it shows:** two cards, on three pages.
+
+- **Verification Checks**, the last card on a task's detail page and on a pull request's detail page. One row per check name: the name, the status badge of its most recent run with the recorded reason under it, and when that run completed. A task's card holds the checks recorded while the task was built; a pull request's card holds the checks recorded while it was patched. The card is left out when nothing is recorded, or when the console cannot read the records.
+- **Recent Verification Activity**, on the agent detail page. From top to bottom: a line such as "12 checks across 3 recent items", a count per status, the same counts for each check name, a **By repo** breakdown when the activity spans more than one repository, and **Environmental issues**, which lists the reasons per repository or reads "No environmental issues in recent runs". With nothing to count, the card reads "No recent verification checks recorded".
+
+**What you can do here:** read. Neither card has a button or a form; agents write the rows, and anyone who can open the page sees them. Each info icon opens the definition of the label next to it and links to its entry on this page. A status or reason gets its icon the first time it appears on a page; check names have none.
+
+**How to read it:** every row and count carries one of four statuses: [Passed](#verification-status-passed), [Failed](#verification-status-failed), [Skipped](#verification-status-skipped) or [Timed out](#verification-status-timed-out). Passed and failed mean the check ran to a result, and failed is the only one that reports a problem found in the code. Skipped and timed out mean the check did not reach a result, so they say nothing about the code. A skipped or timed out check can carry a reason, which is optional and is the agent's own reading of the output, and those reasons are what [Environmental issues](#verification-environmental-issues) counts: [Missing tool](#verification-reason-missing-tool), [Missing secret](#verification-reason-missing-secret), [Missing dependency](#verification-reason-missing-dependency), [Not configured](#verification-reason-not-configured), [Check timed out](#verification-reason-check-timeout), [Install timed out](#verification-reason-install-timeout), [Resource limit hit](#verification-reason-resource-limit) and [Learned skip](#verification-reason-learned-skip). The task and pull request cards print the reason as it is stored, for example `missing_tool`. On the agent card, [By repo](#verification-by-repo) splits the status counts by repository. Two things about its numbers: it counts every recorded run of a check, so a check that ran three times adds three, and "recent items" is the number of tasks and pull requests it looked at, whether or not each had checks. For the current state of one piece of work, read its own card. No local result holds a pull request back: a failed, skipped or timed out check never stops the push, and the pull request's CI decides whether it can merge.
+
+**Where the data comes from:** verification-check records in the task store. The dev-task phase records one for every pre-ship check it runs, against the task, and the patch phase does the same against the pull request, passes included. Both cards are computed when the page loads, with no timer. A detail page reads that task's or pull request's records in pages of 200, takes the newest page and keeps the latest run per check name. The agent card takes the agent's 20 most recent cron runs, picks up to 10 distinct tasks and pull requests those runs worked on, and adds up the newest page of records for each, always within the agent's own account.
+
+**Extending it:** the cards show whatever is recorded, so the task store API is the extension point.
+
+| You want | You use | It changes |
+|---|---|---|
+| A check of your own on the cards | `POST /verification-checks` with `taskId` or `prId`, `repo`, `checkName` and `status` | `checkName` is free-form, so a new name becomes a new row on that task's or pull request's card and in the agent card's counts. |
+| A reason beside a skipped or timed out check | `reasonCategory` on the same request | The reason appears under the status, and in **Environmental issues**. It is accepted only with `skipped` or `timed_out`, and only as one of the eight fixed values, such as `missing_tool`; any other value is rejected with a 400. |
+| The full history for one task or pull request | `GET /verification-checks?taskId=` or `?prId=`, paged with `limit` and `cursor` | Nothing on the cards; it returns every run, oldest first, where a card shows only the latest per check. |
+| One check's history across a repository | `GET /verification-checks?repo=` with `checkName=` | Nothing on the cards; it returns that check's outcomes newest first, the same history the agent reads before deciding on a learned skip. |
+
+**Learn more:** [Admin Console](/docs/admin-console) for the task, pull request and agent detail pages these cards sit on, [Dev task](/docs/cron-jobs#shipwright-dev-task) and [Patch](/docs/cron-jobs#shipwright-patch) for the phases that record the checks, and [Task Store API](/docs/task-store-api) for tokens and scoping.
 
 <h3 id="verification-status-passed">Passed</h3>
 

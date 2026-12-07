@@ -3111,7 +3111,8 @@ describe("renderTaskDetailPage — Verification Checks section", () => {
       }),
     ]);
     expect(html).toContain("passed");
-    expect(html).not.toContain("failed");
+    // The badge, not the word: the card title's help tooltip names the statuses.
+    expect(html).not.toContain(">failed</span>");
   });
 
   test("a skipped check with a reasonCategory renders the reason", () => {
@@ -4597,7 +4598,8 @@ describe("renderPrDetailPage — Verification Checks section", () => {
       }),
     ]);
     expect(html).toContain("passed");
-    expect(html).not.toContain("timed out");
+    // The badge, not the words: the card title's help tooltip names the statuses.
+    expect(html).not.toContain(">timed out</span>");
     expect(html).not.toContain("install_timeout");
   });
 
