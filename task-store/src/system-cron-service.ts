@@ -123,7 +123,7 @@ export const DEFAULT_SYSTEM_CRONS: readonly CreateSystemCronInput[] = [
   {
     id: "security-patrol",
     name: "Security patrol",
-    schedule: "0 6 * * 1",
+    schedule: "0 6 * * *",
     timezone: "UTC",
     enabled: false,
     titleTemplate: "Security patrol: {repo}",
