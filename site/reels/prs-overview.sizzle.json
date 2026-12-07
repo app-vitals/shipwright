@@ -52,11 +52,11 @@
           "  <thead><tr><th>Column</th><th>Goes up when</th><th>Then</th></tr></thead>",
           "  <tbody>",
           "    <tr><td><strong>Review Cycles</strong></td><td>A review is completed</td><td>Review State becomes posted, or approved when the reviewer approves</td></tr>",
-          "    <tr><td><strong>Patch Cycles</strong></td><td>The agent pushes a patch</td><td>Review State returns to pending when the commit changed</td></tr>",
+          "    <tr><td><strong>Patch Cycles</strong></td><td>The agent completes a patch pass</td><td>Review State returns to pending when the commit changed</td></tr>",
           "  </tbody>",
           "</table>"
         ],
-        "narration": "Here is how the two counters beside the states move. Review Cycles goes up each time a review is completed, and the review state becomes posted or approved. Patch Cycles goes up each time the agent pushes fixes. When that patch brings a new commit, the review state returns to pending, so the pull request is reviewed again. Low numbers mean a short review. Higher numbers mean the reviewer and the author went back and forth."
+        "narration": "Here is how the two counters move. Review Cycles goes up each time a review is completed, and the review state becomes posted or approved. Patch Cycles goes up each time the agent completes a patch pass, even one that pushed nothing. When the pass brings a new commit, the review state returns to pending, so the pull request is reviewed again. Low numbers mean a short review. Higher numbers mean more back and forth."
       }
     },
     {
@@ -148,7 +148,7 @@
         "  </tbody>",
         "</table>"
       ],
-      "narration": "Four signals are worth a second look. A stale dot means an agent has not reported within the claim limit. Counts that keep climbing mean a review that is not converging, and the conversation on GitHub will show why. A blocked badge is waiting for a decision from you. And a warning banner means the list itself could not be loaded, so what is shown may be empty."
+      "narration": "Four signals are worth a second look. A stale dot means an agent has not reported within the claim limit. Counts that keep climbing mean a review that is not converging, and the review on GitHub will show why. A blocked badge means the agents are holding it back, and its reason says whether it needs you. And a warning banner means the list itself could not be loaded, so what is shown may be empty."
     },
     {
       "id": "shaping",
@@ -176,9 +176,9 @@
         "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>Check the Blocked tab</h4><p>Each row is waiting on a person or another change.</p></div>",
         "  <div class=\"tl-item success\"><div class=\"tl-label\">When one needs you</div><h4>Open the row</h4><p>Read the reason and the timeline, then follow the link.</p></div>",
         "</div>",
-        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>State is GitHub, Review State is the agents, and the Blocked tab is your queue.</div>"
+        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>State is GitHub, Review State is the agents, and the Blocked tab is what the agents are holding back.</div>"
       ],
-      "narration": "Start on the Open tab. A glance down the review states and the claim dots tells you whether work is flowing. Then look at the Blocked tab, because that is the list waiting on a person. When a row needs you, open it, read the reason and the timeline, and follow the link to where the decision is made."
+      "narration": "Start on the Open tab. A glance down the review states and the claim dots tells you whether work is flowing. Then look at the Blocked tab, because that is the list the agents are holding back, waiting on a person or on another change. When a row needs you, open it, read the reason and the timeline, and follow the link to where the decision is made."
     }
   ]
 }

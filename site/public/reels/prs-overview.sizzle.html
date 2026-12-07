@@ -340,11 +340,11 @@ tr:last-child td { border-bottom: none; }
   <thead><tr><th>Column</th><th>Goes up when</th><th>Then</th></tr></thead>
   <tbody>
     <tr><td><strong>Review Cycles</strong></td><td>A review is completed</td><td>Review State becomes posted, or approved when the reviewer approves</td></tr>
-    <tr><td><strong>Patch Cycles</strong></td><td>The agent pushes a patch</td><td>Review State returns to pending when the commit changed</td></tr>
+    <tr><td><strong>Patch Cycles</strong></td><td>The agent completes a patch pass</td><td>Review State returns to pending when the commit changed</td></tr>
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="23.36">Here is how the two counters beside the states move. Review Cycles goes up each time a review is completed, and the review state becomes posted or approved. Patch Cycles goes up each time the agent pushes fixes. When that patch brings a new commit, the review state returns to pending, so the pull request is reviewed again. Low numbers mean a short review. Higher numbers mean the reviewer and the author went back and forth.</p>
+<p class="narration" data-part="detail" data-seconds="23.21">Here is how the two counters move. Review Cycles goes up each time a review is completed, and the review state becomes posted or approved. Patch Cycles goes up each time the agent completes a patch pass, even one that pushed nothing. When the pass brings a new commit, the review state returns to pending, so the pull request is reviewed again. Low numbers mean a short review. Higher numbers mean more back and forth.</p>
 <audio data-part="detail" preload="none" src="prs-overview/03.m4a"></audio>
 <p class="narration" data-part="main" data-seconds="22.59">Every row carries two states, and they answer different questions. State is GitHub&#x27;s view: open, merged or closed. Review State is the agents&#x27; view of the review. Pending means it is waiting for a review. In progress means one is being written. Posted means findings went up. Approved means the reviewer is satisfied. Reading the two side by side tells you what happens next.</p>
 <audio data-part="main" preload="none" src="prs-overview/04.m4a"></audio>
@@ -419,7 +419,7 @@ tr:last-child td { border-bottom: none; }
 </table>
 <div class="callout blue"><div class="callout-title">Read-only</div>Neither page changes a pull request.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="21.39">Everything on these pages is a way of looking, or a link out. Tabs and filters only change the view. The links take you to the task behind a pull request, to the agent holding it, or to GitHub, where you can read the review and comment. What you see depends on your role. An admin sees every account, an owner sees their own, and a member sees their agents&#x27; repositories.</p>
+<p class="narration" data-part="main" data-seconds="21.38">Everything on these pages is a way of looking, or a link out. Tabs and filters only change the view. The links take you to the task behind a pull request, to the agent holding it, or to GitHub, where you can read the review and comment. What you see depends on your role. An admin sees every account, an owner sees their own, and a member sees their agents&#x27; repositories.</p>
 <audio data-part="main" preload="none" src="prs-overview/09.m4a"></audio>
 </section>
 <section class="slide" id="looks-off" data-number="7" aria-label="When something looks off">
@@ -435,7 +435,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="19.90">Four signals are worth a second look. A stale dot means an agent has not reported within the claim limit. Counts that keep climbing mean a review that is not converging, and the conversation on GitHub will show why. A blocked badge is waiting for a decision from you. And a warning banner means the list itself could not be loaded, so what is shown may be empty.</p>
+<p class="narration" data-part="main" data-seconds="21.80">Four signals are worth a second look. A stale dot means an agent has not reported within the claim limit. Counts that keep climbing mean a review that is not converging, and the review on GitHub will show why. A blocked badge means the agents are holding it back, and its reason says whether it needs you. And a warning banner means the list itself could not be loaded, so what is shown may be empty.</p>
 <audio data-part="main" preload="none" src="prs-overview/10.m4a"></audio>
 </section>
 <section class="slide" id="shaping" data-number="8" aria-label="Shaping the list">
@@ -463,9 +463,9 @@ tr:last-child td { border-bottom: none; }
   <div class="tl-item"><div class="tl-label">Then</div><h4>Check the Blocked tab</h4><p>Each row is waiting on a person or another change.</p></div>
   <div class="tl-item success"><div class="tl-label">When one needs you</div><h4>Open the row</h4><p>Read the reason and the timeline, then follow the link.</p></div>
 </div>
-<div class="callout green"><div class="callout-title">Takeaway</div>State is GitHub, Review State is the agents, and the Blocked tab is your queue.</div>
+<div class="callout green"><div class="callout-title">Takeaway</div>State is GitHub, Review State is the agents, and the Blocked tab is what the agents are holding back.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="16.17">Start on the Open tab. A glance down the review states and the claim dots tells you whether work is flowing. Then look at the Blocked tab, because that is the list waiting on a person. When a row needs you, open it, read the reason and the timeline, and follow the link to where the decision is made.</p>
+<p class="narration" data-part="main" data-seconds="19.29">Start on the Open tab. A glance down the review states and the claim dots tells you whether work is flowing. Then look at the Blocked tab, because that is the list the agents are holding back, waiting on a person or on another change. When a row needs you, open it, read the reason and the timeline, and follow the link to where the decision is made.</p>
 <audio data-part="main" preload="none" src="prs-overview/12.m4a"></audio>
 </section>
   </main>
