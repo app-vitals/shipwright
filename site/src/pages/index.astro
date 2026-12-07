@@ -15,14 +15,12 @@ import {
 } from "../consts";
 import BaseLayout from "../layouts/BaseLayout.astro";
 
-// Devin-alternative repositioning (D1): the new canonical H1/tagline
-// hierarchy. See site/brand/MESSAGING.md §1.
-const heroH1 = "The open source alternative to Devin.";
+// Software-factory positioning (Dan+Dave 2026-11-29; hero swap 2026-12-07).
+// The Devin-alternative phrase moved from the H1 to the subhead.
+// See site/brand/MESSAGING.md §1.
+const heroH1 = "The open source software factory for Claude Code.";
 const heroSubhead =
-  "The only MIT-throughout, spec-to-deploy autonomous software factory that runs entirely in your own cloud.";
-// Prior canonical tagline — demoted, not deleted (site/brand/MESSAGING.md §1).
-const priorTagline =
-  "The open-source autonomous software factory for Claude Code.";
+  "MIT-licensed, spec-to-deploy, and runs entirely in your own cloud. An open source alternative to Devin.";
 const pageTitle = "Shipwright by App Vitals — Open Source Software Factory for Claude Code";
 const pageDescription =
   "Shipwright is the MIT-licensed, spec-to-deploy autonomous software factory that " +
@@ -369,13 +367,10 @@ const differentiators = [
   <section class="relative z-10 pt-12 pb-12 text-center">
     <p class="sw-label">Built on Claude Code</p>
     <h1 class="sw-display mt-4 max-w-3xl mx-auto">
-      The open source alternative to <span class="sw-gradient-text">Devin</span>.
+      The open source <span class="sw-gradient-text">software factory</span> for Claude Code.
     </h1>
     <p class="mt-6 max-w-2xl mx-auto text-lg" style="color: var(--sw-color-text-muted);">
       {heroSubhead}
-    </p>
-    <p class="mt-2 max-w-2xl mx-auto text-sm" style="color: var(--sw-color-text-muted);">
-      {priorTagline}
     </p>
 
     <!-- Star CTA (STAR-1.1) — the site's first ask for a star; everything
