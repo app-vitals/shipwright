@@ -53,6 +53,7 @@ interface Setup {
 const ENV = {
   SHIPWRIGHT_TASK_STORE_URL: "https://store.example/",
   SHIPWRIGHT_TASK_STORE_TOKEN: "tok",
+  SHIPWRIGHT_ACCOUNT_ID: "acct-env",
 };
 
 function setup(s: Setup) {
@@ -322,6 +323,7 @@ describe("--record", () => {
     expect(posts[0]?.url).toBe("https://store.example/coverage-snapshots");
     expect(posts[0]?.headers.Authorization).toBe("Bearer tok");
     expect(JSON.parse(posts[0]?.body as string)).toEqual({
+      accountId: "acct-env",
       repo: REPO,
       branch: "main",
       commitSha: "a",
@@ -588,7 +590,8 @@ describe("source hygiene", () => {
       "utf8",
     )
       .replaceAll("shipwright-coverage", "")
-      .replaceAll(/SHIPWRIGHT_TASK_STORE_(URL|TOKEN)/g, "");
+      .replaceAll(/SHIPWRIGHT_TASK_STORE_(URL|TOKEN)/g, "")
+      .replaceAll(/SHIPWRIGHT_(ACCOUNT_ID|AGENT_ID)/g, "");
     // Assembled so this file never contains a banned pattern verbatim.
     const names = [
       "app-" + "vitals",
@@ -733,5 +736,60 @@ describe("coverage drop guard", () => {
       false,
       true,
     ]);
+  });
+});
+
+describe("account on recorded snapshots", () => {
+  const two = [
+    art(1, "a", "2026-01-01T00:00:00Z"),
+    art(2, "b", "2026-01-02T00:00:00Z"),
+  ];
+  const posts = (reqs: HttpRequest[]) =>
+    reqs
+      .filter((q) => q.method === "POST")
+      .map((q) => JSON.parse(q.body as string) as Record<string, unknown>);
+  const rec = { ...opts, record: true };
+
+  it("sends accountId from SHIPWRIGHT_ACCOUNT_ID in the POST body", async () => {
+    const { deps, reqs } = setup({ artifacts: two });
+    await readCoverageSummary(rec, deps);
+    expect(posts(reqs).every((b) => b.accountId === "acct-env")).toBe(true);
+  });
+
+  it("--account-id wins over the env", async () => {
+    const { deps, reqs } = setup({ artifacts: two });
+    await readCoverageSummary({ ...rec, accountId: "acct-flag" }, deps);
+    expect(posts(reqs).every((b) => b.accountId === "acct-flag")).toBe(true);
+  });
+
+  it("admin token with no account: record_failed naming SHIPWRIGHT_ACCOUNT_ID, no POST", async () => {
+    const { deps, reqs } = setup({
+      artifacts: two,
+      env: { ...ENV, SHIPWRIGHT_ACCOUNT_ID: "" },
+    });
+    const r = asResults(await readCoverageSummary(rec, deps));
+    expect(posts(reqs)).toHaveLength(0);
+    for (const x of r) {
+      expect(x.record?.status).toBe("record_failed");
+      expect((x.record as { error: string }).error).toMatch(
+        /SHIPWRIGHT_ACCOUNT_ID or --account-id/,
+      );
+    }
+  });
+
+  it("agent token: no accountId is sent", async () => {
+    const { deps, reqs } = setup({
+      artifacts: two,
+      env: { ...ENV, SHIPWRIGHT_AGENT_ID: "agent-1" },
+    });
+    await readCoverageSummary({ ...rec, accountId: "ignored" }, deps);
+    expect(posts(reqs)).toHaveLength(2);
+    expect(posts(reqs).every((b) => !("accountId" in b))).toBe(true);
+  });
+
+  it("parseArgs reads --account-id", () => {
+    expect(parseArgs(["--repo", REPO, "--account-id", "a1"]).accountId).toBe(
+      "a1",
+    );
   });
 });

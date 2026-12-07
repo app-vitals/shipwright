@@ -1,7 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   filterLegacy,
   loadPriorState,
+  main,
   parseLegacyShape,
   type RecorderDeps,
   type RunContext,
@@ -462,5 +466,115 @@ describe("legacy import", () => {
       h.deps,
     );
     expect(h.deleted).toEqual([]);
+  });
+});
+
+// ─── Account on writes ────────────────────────────────────────────────────────
+
+describe("account on record writes", () => {
+  const saved = { ...process.env };
+  const tmp: string[] = [];
+  afterEach(() => {
+    for (const k of [
+      "SHIPWRIGHT_AGENT_ID",
+      "SHIPWRIGHT_ACCOUNT_ID",
+    ]) {
+      if (saved[k] === undefined) delete process.env[k];
+      else process.env[k] = saved[k];
+    }
+    for (const d of tmp.splice(0)) rmSync(d, { recursive: true, force: true });
+  });
+
+  function resultFile(): string {
+    const d = mkdtempSync(join(tmpdir(), "rec-acct-"));
+    tmp.push(d);
+    const f = join(d, "result.json");
+    writeFileSync(
+      f,
+      JSON.stringify({
+        outcome: "ok",
+        metrics: { n: 1 },
+        findings: [
+          { fingerprint: "fp", status: "open", detail: {} },
+        ],
+      }),
+    );
+    return f;
+  }
+  const argv = (f: string, extra: string[] = []) => [
+    "record",
+    "--cron",
+    "duplication-patrol",
+    "--repo",
+    REPO,
+    "--commit",
+    "abc123",
+    "--result",
+    f,
+    ...extra,
+  ];
+  const writes = (s: ReturnType<typeof fakeStore>) =>
+    s.calls.filter((c) => c.method === "POST");
+
+  test("SHIPWRIGHT_ACCOUNT_ID is sent as accountId on the run and findings POSTs", async () => {
+    delete process.env.SHIPWRIGHT_AGENT_ID;
+    process.env.SHIPWRIGHT_ACCOUNT_ID = " acct-1 ";
+    const store = fakeStore({});
+    const { deps } = makeDeps(store);
+    expect(await main(argv(resultFile()), deps)).toBe(0);
+    expect(writes(store)).toHaveLength(2);
+    expect(writes(store).every((c) => c.body?.accountId === "acct-1")).toBe(
+      true,
+    );
+  });
+
+  test("--account-id wins over the env", async () => {
+    delete process.env.SHIPWRIGHT_AGENT_ID;
+    process.env.SHIPWRIGHT_ACCOUNT_ID = "acct-env";
+    const store = fakeStore({});
+    const { deps } = makeDeps(store);
+    await main(argv(resultFile(), ["--account-id", "acct-flag"]), deps);
+    expect(writes(store).every((c) => c.body?.accountId === "acct-flag")).toBe(
+      true,
+    );
+  });
+
+  test("admin token with no account fails before any write", async () => {
+    delete process.env.SHIPWRIGHT_AGENT_ID;
+    delete process.env.SHIPWRIGHT_ACCOUNT_ID;
+    const store = fakeStore({});
+    const { deps } = makeDeps(store);
+    await expect(main(argv(resultFile()), deps)).rejects.toThrow(
+      /SHIPWRIGHT_ACCOUNT_ID or --account-id/,
+    );
+    expect(store.calls).toHaveLength(0);
+  });
+
+  test("agent token: no accountId is sent even if one is configured", async () => {
+    process.env.SHIPWRIGHT_AGENT_ID = "agent-1";
+    process.env.SHIPWRIGHT_ACCOUNT_ID = "acct-env";
+    const store = fakeStore({});
+    const { deps } = makeDeps(store);
+    await main(argv(resultFile(), ["--account-id", "x"]), deps);
+    expect(writes(store)).toHaveLength(2);
+    expect(writes(store).every((c) => !("accountId" in (c.body ?? {})))).toBe(
+      true,
+    );
+  });
+
+  test("prior (read-only) needs no account", async () => {
+    delete process.env.SHIPWRIGHT_AGENT_ID;
+    delete process.env.SHIPWRIGHT_ACCOUNT_ID;
+    const store = fakeStore({ latest: null });
+    const { deps } = makeDeps(store);
+    const out = process.stdout.write.bind(process.stdout);
+    process.stdout.write = (() => true) as typeof process.stdout.write;
+    try {
+      expect(
+        await main(["prior", "--cron", "c", "--repo", REPO], deps),
+      ).toBe(0);
+    } finally {
+      process.stdout.write = out;
+    }
   });
 });
