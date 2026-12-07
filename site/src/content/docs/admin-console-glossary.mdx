@@ -40,18 +40,19 @@ switch to another agent or to **All agents** with the selector, filter Past by C
 clear the filters with **Reset**, and page through the runs. A task id opens its task detail page, a
 pull request reference opens the pull request on GitHub, and a name in the Cron column filters the
 agent's page to that job. Anyone signed in can open the page for an agent they can see: platform
-admins see every agent, and other people see the agents they have been given access to (see
-[Agent members](#agent-members)).
+admins see every agent, an account owner sees every agent in their account, and other people see the
+agents they have been added to (see [Agent members](#agent-members)).
 
 **How to read it:** Read [Upcoming](#queue-upcoming) from row 1 down: it is the order the loop takes
 work in, oldest first, and each row says what kind of item it is ([Type](#queue-col-type)), which
 step it is waiting for ([Phase](#queue-col-phase)) and how long it has waited ([Age](#queue-col-age)).
 Check [Last computed](#queue-last-computed) first, because the list is only as fresh as that time;
-while a run is in progress the list is not recomputed, so that time can be as old as the current run. In
+while a run is in progress the list is not recomputed, so that time can be as old as the current run,
+and on an idle agent it can be a few minutes old because the loop pauses between checks. In
 [Past](#queue-past), the [Outcome](#queue-col-outcome) badge is the result, and hovering it or
-reading Detail gives the skip reason or the error. A run that is still going shows as unknown with a
-[Duration](#queue-col-duration) that starts with ~, and its [Last Heartbeat](#queue-col-last-heartbeat)
-tells you whether it is still reporting. [Tokens](#queue-col-tokens), [Model](#queue-col-model) and
+reading Detail gives the skip reason or the error. A run that is still going shows as unknown. Once it has reported progress, its
+[Duration](#queue-col-duration) starts with ~ and its [Last Heartbeat](#queue-col-last-heartbeat)
+tells you whether it is still reporting; until its first progress report both cells show a dash. [Tokens](#queue-col-tokens), [Model](#queue-col-model) and
 [Session](#queue-col-session) say what the run cost and where to find its session. A loop tick that
 finds nothing to do records no run, so a quiet Past table on an idle agent is expected. On the All
 agents view, [Queued by](#queue-col-queued-by) lists the agents reporting the item and
@@ -61,8 +62,11 @@ runs you are looking at, and skipped runs stay hidden until you select them.
 
 **Where the data comes from:** Both sections are read from the admin database when the page loads;
 reload the page to refresh it. Upcoming is one snapshot per agent. The agent's loop ranks everything
-that is ready and reports the list on every pass, including a pass that finds nothing, and each
-report replaces the one before it, so there is no history. A report holds at most 50 items. Past is
+that is ready and reports the list on every pass that looks for work, including a pass that finds
+nothing, and each report replaces the one before it, so there is no history. After three passes in a
+row find nothing, the loop pauses for five minutes by default before it looks again, and it reports
+nothing during that pause, so *Last computed* on an idle agent can be about five minutes old. A
+report holds at most 50 items. Past is
 the agent's cron run records, newest first. A run's row is created when the run starts and is updated
 as it reports progress and when it ends.
 
@@ -75,7 +79,7 @@ and the agent's own settings.
 | Skipped runs, or only failures | The **Outcome** filter, or one `?outcome=` per value: `completed`, `skipped`, `failed`, `unknown`. With none given the page shows completed, failed and unknown. |
 | Every agent on one page | **All agents** in the agent selector, or open `/admin/queue-activity`. |
 | One account's agents (platform admins) | The account selector, or `?account=<account id>`. |
-| Different kinds of work in Upcoming | The phase toggles on the agent's **Cron Jobs** card. Only enabled phases add items to the queue, and nothing is reported while `shipwright-loop` is off. See [The loop](/docs/cron-jobs#shipwright-loop). |
+| Different kinds of work in Upcoming | The phase toggles on the agent's **Cron Jobs** card. Only enabled phases add items to the queue, and the plan phase adds items only when the agent's environment also sets `SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED` to `true`. Nothing is reported while `shipwright-loop` is off. See [The loop](/docs/cron-jobs#shipwright-loop). |
 | The queue in a script | `GET /agents/{id}/work-queue` on the admin API returns the same snapshot, or 404 when the agent has not reported one. |
 
 **Learn more:** [Queue & Activity](/docs/admin-console#queue--activity--get-adminagentsidqueue-activity)

@@ -68,13 +68,13 @@
       "title": "Last computed: how fresh the list is",
       "html": [
         "<div class=\"stats-row\">",
-        "  <div class=\"stat-card info\"><div class=\"value\">Every pass</div><div class=\"label\">The loop reports its queue</div></div>",
+        "  <div class=\"stat-card info\"><div class=\"value\">Every pass</div><div class=\"label\">That looks for work reports the queue</div></div>",
         "  <div class=\"stat-card info\"><div class=\"value\">50</div><div class=\"label\">Items at most in one report</div></div>",
         "  <div class=\"stat-card info\"><div class=\"value\">1</div><div class=\"label\">Snapshot kept for each agent</div></div>",
         "</div>",
-        "<div class=\"callout blue\"><div class=\"callout-title\">A report, not a live query</div>The list stays as it was while <code>shipwright-loop</code> is off.</div>"
+        "<div class=\"callout blue\"><div class=\"callout-title\">A report, not a live query</div>The list stays as it was while <code>shipwright-loop</code> is off, and while an idle loop pauses between checks.</div>"
       ],
-      "narration": "The page shows the list the agent last sent, and the agent's loop is what sends it. On every pass the loop ranks its ready work and reports the result, even when the list is empty. Each report replaces the one before. So the time beside Last computed tells you how far to trust everything beneath it.",
+      "narration": "The page shows the list the agent last sent, and the agent's loop is what sends it. On every pass that looks for work, the loop ranks what is ready and reports the result, even when the list is empty. After three empty passes in a row it pauses for five minutes before looking again. Each report replaces the one before. So the time beside Last computed tells you how far to trust everything beneath it.",
       "detail": {
         "title": "How a snapshot is made",
         "html": [
@@ -111,7 +111,7 @@
           "<table>",
           "  <thead><tr><th>Column</th><th>What it tells you</th></tr></thead>",
           "  <tbody>",
-          "    <tr><td>Duration</td><td>How long the run took. A leading ~ means it is measured to the last heartbeat.</td></tr>",
+          "    <tr><td>Duration</td><td>How long the run took. A leading ~ means it is measured to the last heartbeat. A dash means no heartbeat yet.</td></tr>",
           "    <tr><td>Last Heartbeat</td><td>When the run last reported progress.</td></tr>",
           "    <tr><td>Tokens</td><td>Input and output, summed across models.</td></tr>",
           "    <tr><td>Model</td><td>Each model the run used, with its cost in US dollars.</td></tr>",
@@ -120,7 +120,7 @@
           "  </tbody>",
           "</table>"
         ],
-        "narration": "Here is the rest of a run's row. Duration is exact once a run has ended. Before that it is measured to the last heartbeat and marked with a tilde, which is how you spot a run that is still going. Tokens and Model show what the run used and what each model cost. Phase and Item name the step and the task or pull request it worked on, and Session lets you find the conversation behind it."
+        "narration": "Here is the rest of a run's row. Duration is exact once a run has ended. Before that, once the run has reported progress, it is measured to the last heartbeat and marked with a tilde. Until its first report it shows a dash. Tokens and Model show what the run used and what each model cost. Phase and Item name the step and the task or pull request it worked on, and Session lets you find the conversation behind it."
       }
     },
     {
@@ -149,13 +149,13 @@
         "  <thead><tr><th>What you see</th><th>What it means</th><th>What to do</th></tr></thead>",
         "  <tbody>",
         "    <tr><td>\"No work queue snapshot yet\"</td><td>The loop has not reported for this agent</td><td>Enable <code>shipwright-loop</code></td></tr>",
-        "    <tr><td>An old Last computed time</td><td>A run is in progress, or the loop is off</td><td>Look for a running row in Past</td></tr>",
+        "    <tr><td>An old Last computed time</td><td>A run is in progress, an idle loop is pausing between checks, or the loop is off</td><td>Look for a running row in Past. A few minutes on an idle agent is expected</td></tr>",
         "    <tr><td>\"No runs match the selected filters\"</td><td>This page of runs holds other jobs or skipped runs</td><td>Open the groups below, or select skipped</td></tr>",
         "    <tr><td>unknown, with an old Last Heartbeat</td><td>The run stopped reporting before it ended</td><td>Open its item and its session</td></tr>",
         "  </tbody>",
         "</table>"
       ],
-      "narration": "A few patterns are worth knowing. A message in place of the Upcoming table means the loop has not reported yet, usually because it is still switched off. An old Last computed time during a long run is expected. And when the main run table looks empty, check the groups folded beneath it and the skipped outcome before deciding that nothing ran."
+      "narration": "A few patterns are worth knowing. A message in place of the Upcoming table means the loop has not reported yet, usually because it is still switched off. An old Last computed time is expected during a long run, and so is one a few minutes old on an agent with nothing to do. And when the main run table looks empty, check the groups folded beneath it and the skipped outcome before deciding that nothing ran."
     },
     {
       "id": "shaping",
@@ -167,12 +167,12 @@
         "    <tr><td><strong>One job's runs</strong></td><td>The Cron filter, or <code>?cronId=</code> in the address</td></tr>",
         "    <tr><td><strong>Skipped runs, or only failures</strong></td><td>The Outcome filter, or <code>?outcome=</code></td></tr>",
         "    <tr><td><strong>Every agent at once</strong></td><td>All agents in the selector</td></tr>",
-        "    <tr><td><strong>Different work in Upcoming</strong></td><td>The phase toggles on the agent's Cron Jobs card</td></tr>",
+        "    <tr><td><strong>Different work in Upcoming</strong></td><td>The phase toggles on the agent's Cron Jobs card. Plan also needs <code>SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED</code></td></tr>",
         "    <tr><td><strong>The queue in a script</strong></td><td><code>GET /agents/{id}/work-queue</code> on the admin API</td></tr>",
         "  </tbody>",
         "</table>"
       ],
-      "narration": "The layout is fixed, and you shape what it shows from three places. The filters and the page address choose which runs you see. The phase switches on the agent's cron jobs card decide which kinds of work can enter the queue at all. And the same queue is available to scripts through the admin service, for anything you want to build on top."
+      "narration": "The layout is fixed, and you shape what it shows from three places. The filters and the page address choose which runs you see. The phase switches on the agent's cron jobs card decide which kinds of work can enter the queue at all. Planning work also needs a setting in the agent's environment that allows autonomous planning. And the same queue is available to scripts through the admin service."
     },
     {
       "id": "start-here",
