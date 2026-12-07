@@ -110,7 +110,7 @@ Severity mapping:
 - `important` — confidence 75–89 (likely problems)
 - `suggestion` — confidence 50–74 (valid but lower impact)
 
-Do not emit findings below confidence 50. The main thread applies the caller's `min_confidence` threshold and trims to `max_findings`.
+Do not emit findings below confidence 50. The main thread applies the caller's `min_confidence` threshold and caps at `max_findings` (never capping critical).
 
 If no findings meet the threshold: return an empty `findings` array and set `recommendation` to `APPROVE`.
 

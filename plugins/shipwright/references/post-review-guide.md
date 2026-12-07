@@ -67,6 +67,10 @@ by a short one-liner. A good body is:
 - **COMMENT**: "Verdict: COMMENT — A few issues to address before merging." + one-line
   summary of the most important finding.
 
+When findings were withheld (below `min_confidence` or over `max_findings`), append one short
+sentence after the verdict one-liner, e.g. "2 findings below the confidence floor (75) and 1 over
+the cap (5) were not posted." Add nothing when both counts are zero.
+
 Don't enumerate findings in the body -- the author sees both body and inline comments.
 
 **This literal phrase is load-bearing, not stylistic.** `agent/src/check-patch.ts`'s

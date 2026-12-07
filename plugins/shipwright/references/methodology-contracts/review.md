@@ -94,7 +94,7 @@ A single JSON object:
   - `severity` — `critical` / `important` / `suggestion`, mapped from `confidence`
     (`critical` = 90-100, `important` = 75-89, `suggestion` = 50-74).
   - `confidence` — 0-100. Findings below 50 should not be emitted at all; the caller applies
-    the `min_confidence` threshold it passed in and trims to `max_findings`.
+    the `min_confidence` threshold it passed in and caps at `max_findings` (severity, then confidence, then agreement; critical findings are never capped).
   - `category` — one of `bug`, `security`, `api-break`, `acceptance-criteria`,
     `silent-failure`, `claude-md`, `quality`, `test-readiness`, `architecture`.
   - `description` — enough context for the caller to format the finding without re-deriving
@@ -136,7 +136,7 @@ reviewers:
   that fails is retried once, then dropped; if all fail, the built-in fallback chain runs.
 - **Merge** — the caller dedupes findings across reviewers (same file, lines within 3, similar
   title), keeping the highest severity and the highest confidence, and records an agreement
-  count used only as a `max_findings` tie-break. `priorFindingsStatus[]` is merged
+  count used only as a `max_findings` cap tie-break. `priorFindingsStatus[]` is merged
   conservatively: a prior finding is `resolved` only if every reporting reviewer attests it.
   Thresholds (`min_confidence`, `max_findings`) are applied after the merge, not per reviewer.
 - **Verifier** — when more than one reviewer's response was merged, the caller runs the fixed

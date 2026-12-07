@@ -388,3 +388,12 @@ describe("code-reviewer.md — optional riskAssessment output", () => {
     expect(reviewerContent).toContain("Never use author-based");
   });
 });
+
+describe("code-reviewer.md — severity-first cap", () => {
+  it("describes capping at max_findings with critical findings exempt (replaces old trimming wording)", () => {
+    const c = readFileSync(CODE_REVIEWER_PATH, "utf-8");
+    expect(c).not.toContain("and trims to `max_findings`");
+    expect(c).toContain("caps at `max_findings`");
+    expect(c).toContain("never capping critical");
+  });
+});

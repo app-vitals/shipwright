@@ -885,8 +885,8 @@ passes through unchanged. Merge BEFORE applying any policy threshold.
 - **Agreement count.** Record `agreement` = the number of DISTINCT reviewers that reported a
   member of the group, in a main-thread side map keyed by the merged finding. It is NOT added
   to the finding object (the review contract output shape is unchanged); use it only to break
-  ties when Step 8 trims to `max_findings` (higher `agreement` kept first among equal
-  `confidence`).
+  ties when Step 8 applies the `max_findings` cap (higher `agreement` kept first among equal
+  severity and `confidence`).
 - **Non-duplicates** pass through unchanged, with `agreement` = 1.
 - **`priorFindingsStatus[]`.** Merge conservatively, per `ref`: `resolved: true` only if EVERY
   surviving reviewer that returned an entry for that `ref` attested `resolved: true`; if any
@@ -956,13 +956,17 @@ acceptance-criteria check). This step applies the policy thresholds resolved in 
 
 Apply policy thresholds to the subagent's `findings[]` (for a multi-reviewer run, the MERGED
 `findings[]` from Step 7's Merge, minus any dropped by Verify — thresholds apply after merging, never per reviewer):
-- Drop findings below `min_confidence` (default 75)
-- Trim to `max_findings` (default 5), removing lowest confidence first (ties: lowest merged
-  `agreement` first)
+- Drop findings below `min_confidence` (default 75) first; count them as `WITHHELD_BELOW_FLOOR`
+- Order what remains by severity (`critical`, `important`, `suggestion`), then confidence, then
+  merged `agreement` (all descending)
+- Cap at `max_findings` (default 5) in that order, but **never cap critical findings**: keep every
+  `critical` finding even when that exceeds `max_findings`, and fill the remaining slots (up to
+  `max_findings` in total) with the rest in that order. Count the findings removed by the cap as
+  `WITHHELD_OVER_CAP`
 - Group remaining findings by their `severity` field (`critical`, `important`, `suggestion`)
 
 **Keep it tight.** A good review has 2-5 actionable items. If the subagent returned
-more, trim to the highest-confidence few.
+more, the cap keeps the most severe, then most confident, few.
 
 **Compute `CURRENT_PASS_HAS_BLOCKING_FINDINGS`** from the threshold-filtered findings above:
 `true` if any remaining finding is `important` or `critical` severity, else `false`. This is
@@ -1036,6 +1040,8 @@ ordinary findings.}
 **Recommendation**: {merge|review|hold}
 **Flags**: {breakingChange, securityRelevant, productionImpact — whichever apply, or "none"}
 **Reasoning**: {DEPENDENCY_RISK_ANALYSIS.reasoning}
+
+**Withheld**: {WITHHELD_BELOW_FLOOR} below the confidence floor ({min_confidence}), {WITHHELD_OVER_CAP} over the cap ({max_findings})
 
 ## Critical Issues ({count})
 
@@ -1386,6 +1392,12 @@ Write `$WORKSPACE_ROOT/state/reviews/pr_review_{pr}.json`:
 
 For a COMMENT verdict, the `body` follows the same convention, e.g.
 `"body": "Verdict: COMMENT — {one-line summary of the most important finding}"`.
+
+**Withheld-findings sentence.** When `WITHHELD_BELOW_FLOOR` or `WITHHELD_OVER_CAP` is above zero,
+append one short sentence to the `body` after the `Verdict: ...` lead-in, e.g. `2 findings below the
+confidence floor (75) and 1 over the cap (5) were not posted.` (omit a clause whose count is zero;
+add nothing when both are zero). The body still leads with the `Verdict: ...` label and does not
+enumerate findings.
 
 **Concise posted review (CSM-2.6).** The posted `body` is verdict-first: the literal
 `Verdict: ...` label, then the 1-3 findings that matter most in one line each, then (if
