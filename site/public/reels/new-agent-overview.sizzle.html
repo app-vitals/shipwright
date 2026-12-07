@@ -305,7 +305,7 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-box"><div class="arch-label">You land on</div><div class="arch-name">The agent's page</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="18.38">This is the page where an agent begins. It looks long, but only three choices are needed to create one: a name, a specialty, and a runtime. The rest of the form is a set of shortcuts for things you can also do afterwards on the agent&#x27;s own page. So you can fill in a little now and come back for the rest.</p>
+<p class="narration" data-part="main" data-seconds="24.35">This is the page where an agent begins. It looks long, but only a few choices are needed: a name, a specialty, and a runtime. A platform admin also picks the account when several exist, and an account owner&#x27;s specialty is already set. The rest of the form is a set of shortcuts for things you can also do afterwards on the agent&#x27;s own page. So you can fill in a little now and come back for the rest.</p>
 <audio data-part="main" preload="none" src="new-agent-overview/01.m4a"></audio>
 </section>
 <section class="slide" id="a-tour" data-number="2" aria-label="A tour, top to bottom">
@@ -345,7 +345,7 @@ tr:last-child td { border-bottom: none; }
   <div class="phase-item"><div class="phase-num">4</div><div class="phase-content"><h4>Provisions, then seeds crons</h4><p>Cluster resources for in-cluster, then the specialty's built-in crons.</p></div></div>
 </div>
 </div>
-<p class="narration" data-part="detail" data-seconds="25.36">Here is what happens when you press create. The service checks the request before it writes anything. It then creates the agent together with its tools, plugins, repositories, allowlists and members as a single unit, so a problem in any of them leaves nothing behind. Credentials are stored next, so an in-cluster agent starts with them in place. If the cluster step cannot complete, the new agent is removed again, and you can retry with the same name.</p>
+<p class="narration" data-part="detail" data-seconds="25.35">Here is what happens when you press create. The service checks the request before it writes anything. It then creates the agent together with its tools, plugins, repositories, allowlists and members as a single unit, so a problem in any of them leaves nothing behind. Credentials are stored next, so an in-cluster agent starts with them in place. If the cluster step cannot complete, the new agent is removed again, and you can retry with the same name.</p>
 <audio data-part="detail" preload="none" src="new-agent-overview/03.m4a"></audio>
 <p class="narration" data-part="main" data-seconds="17.75">Runtime is the choice that changes the rest of the form. With an in-cluster agent, the admin service builds everything the agent needs to run, and it can set up Slack and GitHub for you in the same step. With a self-hosted agent, you start the container yourself, so the form only records the agent and leaves those sections out.</p>
 <audio data-part="main" preload="none" src="new-agent-overview/04.m4a"></audio>
@@ -373,7 +373,7 @@ tr:last-child td { border-bottom: none; }
 <table>
   <thead><tr><th>Kind</th><th>Key</th><th>Default</th><th>Applies to</th></tr></thead>
   <tbody>
-    <tr><td colspan="4">One row for each default a new agent inherits</td></tr>
+    <tr><td colspan="4">One row for each template default</td></tr>
   </tbody>
 </table>
 <div class="callout blue"><div class="callout-title">Start without the template (opt out)</div>The agent gets only its built-in defaults and ignores later template changes until you reattach it.</div>
@@ -392,7 +392,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <p class="narration" data-part="detail" data-seconds="26.37">Here is how to read the finer points of that table. A secret default is masked, so you can tell it is set without seeing it. Platform admins also get a box for overrides. A value entered there wins over the template for this agent and stays fixed when the template changes later. Each line is a key, then an equals sign, then the value, which may be left empty. Blank lines and comment lines are skipped. A line without a valid key returns you to the form with a message.</p>
 <audio data-part="detail" preload="none" src="new-agent-overview/06.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="16.61">Near the bottom, a table lists what the new agent will inherit before you add anything. These rows come from the agent templates for your deployment and account. Reading them tells you what you do not need to set by hand. If you want a bare agent, tick the opt out box, and it starts with only what its specialty provides.</p>
+<p class="narration" data-part="main" data-seconds="23.73">Near the bottom, a table lists template defaults. A platform admin sees the rows of every agent template, for every account and agent type. An account owner sees the rows of their own account&#x27;s templates, and not the deployment-wide ones. The applies to column shows whether a row covers one account or all accounts, and which agent type. If you want a bare agent, tick the opt out box, and it starts with only what its specialty provides.</p>
 <audio data-part="main" preload="none" src="new-agent-overview/07.m4a"></audio>
 </section>
 <section class="slide" id="acting-on-it" data-number="6" aria-label="What each connection choice does">
@@ -419,7 +419,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <p class="narration" data-part="detail" data-seconds="21.30">Here is the order when you ask for both at once. Anything you typed for GitHub is saved first. Then you go to Slack, since that step needs your approval in the browser. If you asked for a new GitHub App, that starts once you are back. If saving the GitHub details did not work, the Slack step still goes ahead, and a warning is shown when you return so you can enter them again on the agent&#x27;s page.</p>
 <audio data-part="detail" preload="none" src="new-agent-overview/08.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="18.51">For an in-cluster agent, the form can carry you straight into connecting Slack and GitHub. Two of the choices finish on this page, because you supply everything they need. The other two hand you to Slack or to GitHub to approve the new app, and bring you back afterwards. Skipping is the default for GitHub, and it costs you nothing.</p>
+<p class="narration" data-part="main" data-seconds="18.50">For an in-cluster agent, the form can carry you straight into connecting Slack and GitHub. Two of the choices finish on this page, because you supply everything they need. The other two hand you to Slack or to GitHub to approve the new app, and bring you back afterwards. Skipping is the default for GitHub, and it costs you nothing.</p>
 <audio data-part="main" preload="none" src="new-agent-overview/09.m4a"></audio>
 </section>
 <section class="slide" id="when-something-looks-off" data-number="7" aria-label="When something looks off">
@@ -463,9 +463,9 @@ tr:last-child td { border-bottom: none; }
   <div class="tl-item"><div class="tl-label">Then</div><h4>A Claude credential and one repo</h4><p>Enough for the agent to run and have somewhere to work.</p></div>
   <div class="tl-item success"><div class="tl-label">Later</div><h4>Slack, GitHub and the allowlists</h4><p>From the agent's page, once it is up.</p></div>
 </div>
-<div class="callout green"><div class="callout-title">Takeaway</div>Three choices create the agent. Everything else on the form is optional and can be added later.</div>
+<div class="callout green"><div class="callout-title">Takeaway</div>A name, a specialty and a runtime create the agent. A platform admin also picks the account when more than one exists, and an account owner's specialty is already set. Everything else on the form is optional and can be added later.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="14.51">Start with the runtime, because it decides how much of the form applies to you. Add a Claude credential and a repository if you have them to hand. Then create the agent and talk to it from the chat tab. Connect Slack and GitHub from its page when you are ready for it to work alongside your team.</p>
+<p class="narration" data-part="main" data-seconds="14.52">Start with the runtime, because it decides how much of the form applies to you. Add a Claude credential and a repository if you have them to hand. Then create the agent and talk to it from the chat tab. Connect Slack and GitHub from its page when you are ready for it to work alongside your team.</p>
 <audio data-part="main" preload="none" src="new-agent-overview/12.m4a"></audio>
 </section>
   </main>
