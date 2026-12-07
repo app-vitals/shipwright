@@ -204,7 +204,7 @@ UPDATED_SINCE=$(date -u -d '14 days ago' +%Y-%m-%dT%H:%M:%SZ 2>/dev/null || date
 curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
   "$SHIPWRIGHT_TASK_STORE_URL/tasks?status=done&repo={url-encoded-repo}&updatedSince=$UPDATED_SINCE" | jq '.tasks'
 ```
-The 14-day window is long enough to span the weekly security-patrol cadence at least twice, but
+The 14-day window is long enough to span two full weeks of daily security-patrol runs, but
 short enough that a genuinely-regressed finding from months ago still gets re-filed rather than
 silently suppressed forever.
 

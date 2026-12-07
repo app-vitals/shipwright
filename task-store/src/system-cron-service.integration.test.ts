@@ -569,7 +569,7 @@ describeOrSkip("SystemCronService.reconcileDefaults (integration)", () => {
     const schedules = Object.fromEntries(defs.map((d) => [d.id, d.schedule]));
     expect(schedules["entropy-patrol"]).toBe("0 4 * * 1");
     expect(schedules["error-patrol"]).toBe("0 4 * * *");
-    expect(schedules["security-patrol"]).toBe("0 6 * * 1");
+    expect(schedules["security-patrol"]).toBe("0 6 * * *");
     expect(schedules["duplication-patrol"]).toBe("0 5 * * 1");
     for (const d of defs) expect(d.repoScope).toBe("all");
     expect(schedules.environments).toBe("0 3 * * 1");
