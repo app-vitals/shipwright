@@ -662,6 +662,52 @@ decision.
 
 ## Agents
 
+<h3 id="new-agent-overview">New agent form</h3>
+
+The form that creates an agent: name it, pick its specialty and choose where it runs. The Slack and GitHub connections, repositories and allowlists are optional here and can be added later from the agent's page.
+
+<Reel name="new-agent-overview" title="The new agent form" length="3 to 4 min" />
+
+**What it shows:** the page titled **New Agent**, at `/admin/agents/new`. Platform admins open it from **+ New agent** on the Agents list; the list shows that button to platform admins only, so an account owner opens the page by its address. From top to bottom:
+
+1. A link back to the Agents list, and a red banner when the last submit was rejected.
+2. For an account owner, an **Agent quota** card: how many agents the account may still create, and what to have ready (a Slack App Configuration Token unless one is stored, a GitHub org with an App or a personal access token, and a Claude API key or OAuth token).
+3. **Agent name**, the only field you must type.
+4. **Specialty**, a picker of the agent types this deployment offers, including **Coding Agent**. Account owners do not see it: their agents are always the deployment's default type. A platform admin also sees an **Account** picker when more than one account exists.
+5. **Runtime**: **Provisioned in-cluster** or **Self-hosted**.
+6. **Claude Code OAuth Token** and **Anthropic API Key**, both optional here. They are not shown when the deployment uses Anthropic workload identity federation.
+7. **Repos**, **Author allowlist (review)** and **Patch author allowlist**, one entry per line.
+8. For the in-cluster runtime only: **Restrict Slack to members**, a **Slack** box with **Connect Slack**, and a **GitHub Authentication** box with **Skip**, **Personal Access Token**, **Create GitHub App** and **Use existing GitHub App**.
+9. **Agent template**: a table of template defaults (Kind, Key, Default, Applies to), an **Env overrides** box for platform admins, and **Start without the template (opt out)**. A platform admin sees the rows of every agent template, for every account and agent type; an account owner sees the rows of their own account's templates only, not the deployment-wide ones. **Applies to** shows whether a row covers one account or all accounts, and which agent type.
+10. **Create agent** and **Cancel**.
+
+**What you can do here:** create one agent. Platform admins choose any specialty and, when several accounts exist, the account. Account owners create the default type in their own account, up to its quota. Account members cannot open the page. On submit the admin service creates the agent, seeds its tools and plugins from the agent template (or from the specialty's built-in defaults when you opt out), attaches the repositories, allowlists and members, stores the Claude credentials, creates the cluster resources for an in-cluster agent, and seeds the specialty's built-in crons. You then land on the agent's page. If you ticked **Connect Slack** you are sent to Slack first to authorize the app, and if you chose **Create GitHub App** you are sent to GitHub to create the App in your organization.
+
+**How to read it:**
+
+- The two runtimes are explained under [Runtime](#runtime). When **Provisioned in-cluster** is greyed out, a note under it says in-cluster provisioning is not enabled on this admin service, and **Self-hosted** is preselected. Choosing **Self-hosted** hides the Slack and GitHub boxes: the admin service sets those connections up only for agents it provisions, and a self-hosted agent uses its machine's local git configuration for GitHub.
+- [Specialty](#specialty) decides which tools, plugins and built-in crons the agent starts with.
+- The two allowlists are separate lists: see [Review author allowlist](#review-author-allowlist) and [Patch author allowlist](#patch-author-allowlist).
+- [Restrict Slack to members](#restrict-slack-to-members) reveals a **Member emails** box when ticked. The people you list become [agent members](#agent-members); with the box ticked and no members, no one can reach the agent over Slack.
+- For the GitHub choices, see [Personal Access Token vs GitHub App](#github-pat-vs-app), [App ID](#github-app-id) and [Installation ID](#github-installation-id).
+- In the **Agent template** table, a secret value shows as `***`. Opting out creates the agent detached from the template: it starts with only its built-in defaults and ignores later template changes until you use **Reattach to template** on the agent's page, which keeps the rows you added yourself.
+- A rejected submit creates nothing: a missing name, a repository not written as `org/repo`, an allowlist entry that is not a GitHub login, a full quota, or a failed cluster provision all return you to the form with the reason in the banner. A Slack or GitHub connection that fails is different: the agent already exists, so you land on its page with the error and can connect again from there.
+
+**Where the data comes from:** the admin service builds the page when it loads; nothing on it refreshes. The specialty list comes from the platform's built-in type plus the types an extension declares, which is how **Coding Agent** appears. The quota is the account's agent limit minus its current agent count at load, and it is checked again when you submit. The template table is read from the agent templates at load. The form posts to the same create routine as `POST /agents`.
+
+**Extending it:** the form has no settings of its own; what it offers follows the deployment.
+
+| You want | You change |
+|---|---|
+| **Provisioned in-cluster** to be selectable | Set `SHIPWRIGHT_K8S_PROVISIONING=enabled` on the admin service. |
+| A different type for account owners, also listed in the picker | Set `SHIPWRIGHT_DEFAULT_AGENT_TYPE` on the admin service. |
+| Every new agent to start with the same defaults | Edit the agent templates at `/admin/settings/templates`. |
+| Slack connections without pasting a token each time | Store a Slack App Configuration Token at `/admin/settings/slack-config-token`. |
+| More agents in an account | A platform admin raises **Max agents** on the account, under **Accounts** in Settings. |
+| To create agents from a script | Call `POST /agents` with an admin API key. It runs the same create routine and accepts the name, specialty, runtime, repositories, allowlists, members, Claude credentials, account, env values and template opt-out, under its own field names. It has no Slack or GitHub connection fields; make those connections separately. |
+
+**Learn more:** the [Agents section of the console walkthrough](/docs/admin-console#agents), [Deploying to cloud](/docs/deploying-to-cloud) for in-cluster provisioning, and [Slack integration](/docs/slack-integration).
+
 <h3 id="agent-detail-overview">Agent detail</h3>
 
 The page for one agent, split into five sections: General, Automation, Configuration, Access and Extensions. Platform admins and the owner of the agent's account can change it; the agent's members get a read-only view.

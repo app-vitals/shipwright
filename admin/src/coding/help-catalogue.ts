@@ -609,6 +609,11 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
       "This installation is fixed in the agent's configuration, so it is used as set instead of being discovered automatically.",
     anchor: "github-installation-pinned",
   },
+  "new-agent-overview": {
+    summary:
+      "The form that creates an agent: name it, pick its specialty and choose where it runs. The Slack and GitHub connections, repositories and allowlists are optional here and can be added later from the agent's page.",
+    anchor: "new-agent-overview",
+  },
   "phase-methodology-phase": {
     summary:
       "One step of the agent's delivery pipeline, such as planning, building, or review. Each phase can have its own subagent type.",
