@@ -16,6 +16,7 @@ import type {
   SystemCronsFetchers,
 } from "./admin-ui-system-crons.ts";
 import { CODING_SETTINGS_NAV_ITEMS } from "./coding-settings-nav.ts";
+import { HELP_GLOSSARY_URL, lookupHelp } from "./help-catalogue.ts";
 import { SYSTEM_CRON_DOCS } from "./system-cron-docs.ts";
 
 /** Base deps plus what the platform merges in from the extension at composition time. */
@@ -883,6 +884,28 @@ describe("system cron settings help tooltips (admin-ui-tooltips-8.1)", () => {
   it("outputs no help tooltips when there are no crons", async () => {
     const html = await getHtml([]);
     expect(html).not.toContain('id="help-cron-');
+  });
+
+  it("renders the page's own help tooltip once under the title, with or without crons", async () => {
+    const summary = lookupHelp("system-crons")?.summary ?? "";
+    expect(summary.length).toBeGreaterThan(0);
+    for (const seed of [
+      [],
+      [makeCron({ id: "a", name: "A" }), makeCron({ id: "b", name: "B" })],
+    ]) {
+      const html = await getHtml(seed);
+      expect(html.split('id="help-system-crons"').length - 1).toBe(1);
+      expect(html).toContain('aria-label="About System crons"');
+      expect(html).toContain(summary);
+      expect(html).toContain(`${HELP_GLOSSARY_URL}#system-crons`);
+      // Directly after the layout's H1, ahead of the cards.
+      expect(html.indexOf("data-page-help")).toBeGreaterThan(
+        html.indexOf("<h1>System crons</h1>"),
+      );
+      const firstCard = html.indexOf("data-system-cron=");
+      if (firstCard !== -1)
+        expect(html.indexOf("data-page-help")).toBeLessThan(firstCard);
+    }
   });
 });
 
