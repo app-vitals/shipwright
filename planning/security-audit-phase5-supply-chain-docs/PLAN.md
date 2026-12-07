@@ -14,7 +14,7 @@ Approach: eleven small tasks, mostly docs and CI, plus one real feature: system-
 
 **Image scan (1.5).** The image scan runs daily (05:00 UTC, an hour ahead of the patrol), report-only, with its workflow template and docs. The dependency scan stays weekly: Renovate and Dependabot cover fixable vulnerabilities, and its value is tracking the ones with no patched version.
 
-**Release tooling (1.6).** The chart release stamps the latest release tag into every service's image pin, but `mcp-server` was missing from the three service lists (the pin mapping, the stamp loop and the daily drift check), so its committed pin is never updated and Renovate is told to leave it alone. It is added to all three, with a note on pinning its base image by digest.
+**Release tooling (1.6).** The chart release stamps the latest release tag into every service's image pin, but `mcp-server` was missing from the release tooling in four places: the pin mapping, the stamp loop, the daily drift check, and the release trigger itself. The trigger gap means an `mcp-server` release never starts a chart publish: `service_for_tag` in `.github/workflows/lib/chart-tag-utils.sh` has no `mcp-server-v*` case, and `on.push.tags` in `.github/workflows/chart-release.yml` omits `mcp-server-v*`. Its committed pin (`mcpServer.image.tag` in `charts/shipwright/values.yaml`) is therefore never updated and Renovate is told to leave it alone. It is added to all four (tag trigger, `service_for_tag` case `mcp-server-v*) echo "mcp-server"`, pin mapping, stamp loop, drift check), with a note on pinning its base image by digest.
 
 **Guidance documents.** `repo-config` now recommends 1 required approval from a separate identity, with more secure and single actor sections (2.1); `SECURITY.md` says only the latest release is supported (2.2); the leak patrol doc gets a transcript retention note naming `cleanupPeriodDays` (2.3); the GitHub App doc states that a public App can be installed by any organization (3.1); the tools help tip warns about unscoped Bash and the web tools (3.2). Default tools are not changed.
 
@@ -37,7 +37,7 @@ Approach: eleven small tasks, mostly docs and CI, plus one real feature: system-
 | 1.3 | shipwright | feat: show system cron settings read-only with the next run in the viewer's timezone | 1.2 | 3 | sonnet |
 | 1.4 | shipwright | feat: run the security patrol daily | 1.1 | 1 | haiku |
 | 1.5 | shipwright | ci: run the image scan daily | | 1 | haiku |
-| 1.6 | shipwright | ci: stamp the mcp-server image pin at chart release and document its base image | | 3 | sonnet |
+| 1.6 | shipwright | ci: trigger chart release on mcp-server tags, stamp its image pin and document its base image | | 3 | sonnet |
 | 2.1 | shipwright | docs: rewrite the repo-config approval guidance | | 3 | sonnet |
 | 2.2 | shipwright | docs: update the SECURITY.md supported versions | | 1 | haiku |
 | 2.3 | shipwright | docs: add a transcript retention note to the leak patrol doc | | 1 | haiku |
@@ -57,5 +57,5 @@ Approach: eleven small tasks, mostly docs and CI, plus one real feature: system-
 
 - 1.2 starts rejecting edits to default system crons through the API (a documented behavior until now) and timezone values other than UTC; 1.1 and 1.3 remove the console path for the same edits. Existing rows are already UTC; the reconcile corrects drift on the next boot.
 - 1.4 changes how often the patrol runs for every deployment that has it enabled (more model usage); the schedule reaches existing definitions through 1.1.
-- 1.6 makes the published chart pin `mcp-server` to its latest release.
+- 1.6 makes an `mcp-server` release tag trigger a chart publish, and the published chart pin `mcpServer.image.tag` to its latest release.
 - Safe to deploy standalone: yes for every task; 1.2 and 1.4 are ordered after the reconcile, and 1.3 after 1.2.
