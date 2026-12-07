@@ -165,7 +165,7 @@
         "  </tbody>",
         "</table>"
       ],
-      "narration": "The list is driven entirely by its address. Every tab and filter you choose is written into the link, so a view you find useful can be bookmarked or sent to a colleague. It opens with the same tabs and filters for them, and shows the rows their role allows. The task store serves the same records over its own interface, for when you would like a script to read them."
+      "narration": "The list is driven entirely by its address. Every tab and filter you choose is written into the link, so a view you find useful can be bookmarked or sent to a colleague. For someone who can see the same account, it opens with the same tabs and filters, and shows the rows their role allows. The task store serves the same records over its own interface, for when you would like a script to read them."
     },
     {
       "id": "start-here",
