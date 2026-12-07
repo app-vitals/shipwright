@@ -264,7 +264,7 @@ describe("dashboard chart.js asset — session gated", () => {
     const res = await app.request("/dashboard/chart.js", {
       redirect: "manual",
     });
-    expect(res.status).not.toBe(200);
+    expect([302, 401]).toContain(res.status);
   });
 });
 
