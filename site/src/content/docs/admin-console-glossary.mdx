@@ -445,7 +445,12 @@ The schedule and timezone are shown on each card but are not edited on this page
 - The line under the button gives the [Schedule](#cron-schedule) with its timezone and the [Scope](#cron-scope); the [Repositories](#cron-repositories) choice is what sets the scope.
 - The [Title template](#cron-title-template) and [Description template](#cron-description-template) become the title and body of every task the cron queues.
 - In the checklist, the [archived](#cron-repo-archived) and [not in the current listing](#cron-repo-not-listed) badges mark repositories the cron will leave out when it fires.
-- [Recent runs](#cron-recent-runs) answers "did it fire": one line per fire. "This cron has not fired yet" on an enabled cron means no scheduled time has come due since it was enabled, or the scheduler could not list repositories for it, which is what the lookup App banner signals.
+- [Recent runs](#cron-recent-runs) answers "did it fire": one line per fire, with the number of tasks it created. That number is the repositories the fire actually covered, so it is lower than the Scope count when a ticked repository is archived or not in the current listing. A scheduled time is only recorded when it queues tasks, so "This cron has not fired yet" on an enabled cron means one of these:
+  - No scheduled time has come due since it was enabled.
+  - The scheduler could not list repositories for the account: the lookup App is not configured (the banner), the listing has not finished its first sync, or the listing request failed.
+  - The listing has no unarchived repositories.
+  - The cron is set to **Only select repositories** and none of the ticked ones is still listed and unarchived.
+  - The attempt to queue the tasks failed, which leaves nothing recorded.
 - The run history heading counts repositories as ran, failed and never run. Each row gives the last run's time, its [Outcome](#cron-run-outcome), the [Commit](#cron-run-commit) and its [Metrics](#cron-run-metrics). A row that says **Unavailable** means the history could not be loaded for that cron on this visit.
 
 **Where the data comes from:** everything is read when the page loads; reload to refresh it.
@@ -461,7 +466,7 @@ The schedule and timezone are shown on each card but are not edited on this page
 | A different title or body on the queued tasks | The **Title template** and **Description template** on the card. `{repo}` is the only placeholder. |
 | A cron to cover only some repositories | **Repositories** set to **Only select repositories** on the card |
 | A different schedule or timezone | `PATCH /system-crons/:id` on the task store with an admin token: `schedule` is a five-field cron expression, `timezone` an IANA zone |
-| A system cron of your own | `POST /system-crons` on the task store with an admin token. It gets a card on this page like the defaults, and is created enabled unless you send `enabled: false`. |
+| A system cron of your own | `POST /system-crons?accountId=` on the task store with an admin token. The cron belongs to that account, or to the default account when `accountId` is left out, and gets a card on this page, like the defaults, while that account is the one selected. It is created enabled unless you send `enabled: false`. |
 | More than five fires of history | `GET /system-crons/:id/triggers?limit=` on the task store, up to 50 per call |
 | Every run record for a repository, not only the latest | `GET /cron-runs?cronId=&repo=` on the task store |
 

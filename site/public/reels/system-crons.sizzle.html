@@ -370,7 +370,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <p class="narration" data-part="detail" data-seconds="24.31">Here is the rule the scheduler follows. About once a minute, the admin service looks for enabled crons with a scheduled time that has come due. It counts from whichever is later, the last fire or the moment the cron was enabled. So switching a cron on never releases a backlog. Times missed while the service was down are fired when it returns, oldest first. Each scheduled time is claimed once, so a fire never creates the same tasks twice.</p>
 <audio data-part="detail" preload="none" src="system-crons/05.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="16.14">Recent runs answers the first question you will have, which is whether the cron fired. Each line is one fire, with the time it was scheduled for and the number of tasks it created. That number should match the repositories in scope. Until the first scheduled time arrives, the list says the cron has not fired yet.</p>
+<p class="narration" data-part="main" data-seconds="22.54">Recent runs answers the first question you will have, which is whether the cron fired. Each line is one fire, with the time it was scheduled for and the number of tasks it created. That number is the repositories the fire actually covered, so it can be lower than the scope count when a selected repository is archived or no longer listed. Until the first scheduled time arrives, the list says the cron has not fired yet.</p>
 <audio data-part="main" preload="none" src="system-crons/06.m4a"></audio>
 </section>
 <section class="slide" id="run-history" data-number="5" aria-label="Run history: what happened on each repository">
@@ -427,13 +427,13 @@ tr:last-child td { border-bottom: none; }
   <thead><tr><th>You see</th><th>It means</th><th>Do this</th></tr></thead>
   <tbody>
     <tr><td>A banner about the GitHub lookup App</td><td>Repositories cannot be listed, so crons wait</td><td>Follow its link to GitHub Enterprise settings</td></tr>
-    <tr><td><em>This cron has not fired yet</em></td><td>No scheduled time has come due since it was enabled</td><td>Check the schedule and its timezone</td></tr>
+    <tr><td><em>This cron has not fired yet</em></td><td>No scheduled time has come due yet, or a fire had no listed, unarchived repository to cover, or did not complete</td><td>Check the schedule and timezone, then the badges in the checklist</td></tr>
     <tr><td>A <em>not in the current listing</em> badge</td><td>A ticked repository was renamed, removed, or is out of the App's reach</td><td>Untick it, or restore the App's access</td></tr>
     <tr><td>A row that says <em>Unavailable</em></td><td>Run history could not be loaded on this visit</td><td>Reload the page</td></tr>
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="17.90">The page tells you plainly when a cron is waiting on something. The banner at the top is the important one. System crons find their repositories through the platform&#x27;s GitHub lookup App, so until that App is set up, they have nowhere to run. The other three signals are local to one card, and each points to a short next step.</p>
+<p class="narration" data-part="main" data-seconds="24.11">The page tells you when a cron is waiting on something. The banner is the important one. System crons find their repositories through the platform&#x27;s GitHub lookup App, so until that App is set up, they have nowhere to run. The other three are local to one card. A cron that has not fired is either still waiting for its scheduled time, or had no listed, unarchived repository to cover. A fire that queues nothing is not recorded.</p>
 <audio data-part="main" preload="none" src="system-crons/10.m4a"></audio>
 </section>
 <section class="slide" id="shaping-it" data-number="8" aria-label="Shaping it beyond the page">
@@ -445,11 +445,11 @@ tr:last-child td { border-bottom: none; }
     <tr><td><strong>Different wording on the tasks</strong></td><td>The two templates on the card</td></tr>
     <tr><td><strong>Fewer repositories</strong></td><td>Repositories, set to Only select repositories</td></tr>
     <tr><td><strong>A different schedule or timezone</strong></td><td><code>PATCH /system-crons/:id</code> on the task store, with an admin token</td></tr>
-    <tr><td><strong>A cron of your own</strong></td><td><code>POST /system-crons</code> on the task store, with an admin token</td></tr>
+    <tr><td><strong>A cron of your own</strong></td><td><code>POST /system-crons?accountId=</code> on the task store, with an admin token</td></tr>
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="17.46">Two of these you do on the card. The other two go through the task store, which owns the definitions. An admin can change when a cron fires, or create a new one with its own schedule and templates. A cron you create appears on this page as another card, and fans out across repositories in the same way as the defaults.</p>
+<p class="narration" data-part="main" data-seconds="21.86">Two of these you do on the card. The other two go through the task store, which owns the definitions. An admin can change when a cron fires, or create a new one. A cron you create belongs to one account, the one named in the request, or the default account when none is named. It appears as another card while that account is selected, and fans out across repositories in the same way as the defaults.</p>
 <audio data-part="main" preload="none" src="system-crons/11.m4a"></audio>
 </section>
 <section class="slide" id="where-to-start" data-number="9" aria-label="Where to start">
