@@ -11,7 +11,7 @@ import Reel from '../../components/Reel.astro'
 
 # System Crons
 
-System crons are scheduled jobs that run per repo, owned by the platform and seeded disabled. Enable
+System crons are scheduled jobs that run per repo, owned by the platform and added disabled. Enable
 the ones you want from the admin console; each fire queues one task per selected repo. This page is
 the reference for each default system cron. The agent's own loop crons are a different set, covered
 in [Cron Jobs](/docs/cron-jobs#agent-loop-crons).
@@ -45,8 +45,8 @@ Checks that a repo's docs still match its code, opens a pull request refreshing 
 | You want | You change |
 |---|---|
 | Only some repos checked | **Scope** on the cron's card: all repositories, or only the ones you select. |
-| A different time or timezone | `schedule` and `timezone` on the definition, with `PATCH /system-crons/docs-freshness` on the task store (admin token). The card shows both but does not edit them. |
-| A different instruction in the queued task | The **Title template** and **Description template** on the card. `{repo}` is the only placeholder. |
+| A different time or timezone | Not editable on the default definition: the schedule and timezone are managed by the platform (a `PATCH` naming them returns `422`), and every system cron runs in UTC. Create your own system cron definition (`POST /system-crons`) with the schedule you want. |
+| A different instruction in the queued task | Not editable on the default definition: the templates are managed by the platform (a `PATCH` naming them returns `422`) and shown read-only on the card. Create your own system cron definition (`POST /system-crons`) with the instruction you want. |
 | A check for one repo right now | Ask an agent to run `/shipwright:research-docs --auto --repo org/repo`. |
 | A full audit that also writes missing docs | Run `/shipwright:research-docs` in a session, optionally with a module or topic. It shows what is current, stale and missing, and waits for your approval before writing. |
 
@@ -80,9 +80,9 @@ Every run appends one run record with its outcome, commit and metrics, shown on 
 | You change | Where | It affects |
 |---|---|---|
 | Scope | The cron's card on the system crons page: **All repositories** or **Only select repositories** | Which repos get a task each day. |
-| `--publish` | The cron's **Description template** | Remove it and the last phase becomes a preview that writes no tasks. |
-| `--full` | The cron's **Description template** | Remove it and a run starts at the first document that is missing or older than 24 hours; when all four are fresh only the queueing phase runs. |
-| Schedule and timezone | `PATCH /system-crons/:id` on the task store (admin token) with `schedule` and `timezone` | When the daily task is queued. The card shows the schedule but does not edit it. |
+| `--publish` | Part of the cron's **Description template**, which is managed by the platform and read-only | A custom definition without it: the last phase becomes a preview that writes no tasks. |
+| `--full` | Part of the cron's **Description template**, which is managed by the platform and read-only | A custom definition without it: a run starts at the first document that is missing or older than 24 hours; when all four are fresh only the queueing phase runs. |
+| Schedule and timezone | Not editable on the default definition: the schedule and timezone are managed by the platform (a `PATCH` naming them returns `422`), and every system cron runs in UTC. Create your own system cron definition (`POST /system-crons`) with the schedule you want. | When the daily task is queued. |
 | Decisions file | `.claude/shipwright/test-readiness-decisions.md` in the target repo, written by people only | A row that matches an entry is not filed until the entry's **Revisit** condition is met. |
 | Repo instructions | `CLAUDE.md` in the target repo: a `## Deploy model` section (`staged`, `direct` or `none`) and a section declaring the repo's code layer structure (for example handler, service, data) | Whether canary tests are planned (only for `staged`), and the names the inventory uses for the repo's code layers when it classifies and reports; without a declaration it falls back to handler, service and data. This does not rename the test layers (unit, integration, smoke, E2E). |
 
@@ -115,7 +115,7 @@ Scans a repo against its golden principles and a built-in tooling baseline, then
 | A new rule that is scanned | Add an entry with a `**Detection:**` instruction. Set `**PR-worthy:**` to choose whether it queues a task and `**HITL:**` (`never`, `always` or `per-finding`) to choose how it is routed. |
 | To accept one finding | Add an `entropy` entry to `.shipwright/suppressions.yml` in the scanned repo, matched on `file` and `symbol`. An `accepted_risk` entry needs an `expires` date. |
 | To preview without queueing | Ask the agent to run `/shipwright:entropy-scan --repo org/repo --dry-run`, then `/shipwright:entropy-fix --repo org/repo --dry-run`. |
-| A different day or time | Change `schedule` or `timezone` with `PATCH /system-crons/entropy-patrol` on the task store, using an admin token. |
+| A different day or time | Not editable on the default definition: the schedule and timezone are managed by the platform (a `PATCH` naming them returns `422`), and every system cron runs in UTC. Create your own system cron definition (`POST /system-crons`) with the schedule you want. |
 | To see the trend | Ask the agent to run `/shipwright:entropy-scan --repo org/repo --trend`, which reads the recorded runs. |
 
 **Learn more:** the [entropy-scan skill](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/entropy-scan/SKILL.md), the [entropy-fix skill](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/entropy-fix/SKILL.md), the [default principles](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/principles.md), [customizing principles](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/entropy-scan/references/customization.md), and this repository's own [entropy patrol report](https://github.com/app-vitals/shipwright/blob/main/docs/patrols/entropy.md).
@@ -154,13 +154,13 @@ Each open check then becomes one task, never bundled, with the id `environments-
 
 **Turning it off:** the scheduler stops queuing the weekly task, so no scan runs, the report is not refreshed and no new tasks are queued. Tasks already in the queue stay there. The `environments-self-maintaining` readiness check fails for the repo while the cron is disabled or the repo is outside its scope. When it is enabled again, missed weeks are not replayed; the first run is the next scheduled slot. This is the default.
 
-**Extending it:** the definition is seeded once and your edits are kept.
+**Extending it:** the name, schedule, timezone and templates are managed by the platform: the API rejects edits to them with `422`, and they are reapplied from code at every boot. Your enable state and repo scope are kept. To customize the job, create your own system cron definition.
 
 | You want | You do |
 |---|---|
 | Only some repos | On the system crons page, set the scope to "Only select repositories" and pick them. The default is all repositories, current and future. |
-| A different day, time or timezone | `PATCH /system-crons/environments` on the task store with `schedule` (a five-field cron expression) and `timezone` (an IANA zone). It needs an admin token. |
-| To change what the queued task says | Edit the title or description template on the system crons page. `{repo}` is the only placeholder. |
+| A different day, time or timezone | Not editable on the default definition: the schedule and timezone are managed by the platform (a `PATCH` naming them returns `422`), and every system cron runs in UTC. Create your own system cron definition (`POST /system-crons`) with the schedule you want. |
+| To change what the queued task says | Not editable on the default definition: the templates are managed by the platform (a `PATCH` naming them returns `422`) and shown read-only on the card. Create your own system cron definition (`POST /system-crons`) with the instruction you want. |
 | To run it now for one repo | Ask an agent with the repo in scope to run `/shipwright:environments-scan --repo org/repo`, then `/shipwright:environments-fix --repo org/repo`. |
 | A preview with nothing written | Add `--dry-run` to both commands: no commit, no pull request, no tasks and no run record. `--summary` on the scan prints the summary only. |
 | To move a review finding forward | Answer the question in the task's blocked reason, then call `POST /tasks/{id}/unblock`. |
@@ -189,7 +189,7 @@ Scores a repo from Level 0 to 5 against the agent-readiness catalogue and record
 | You want | You do |
 |---|---|
 | Only some repos scored | On the cron's card in the admin console, set Repositories to "Only select repositories" and pick them. |
-| A different time or cadence | Change `schedule` (5-field cron) or `timezone` with `PATCH /system-crons/agent-readiness` on the task store API, using an admin token. |
+| A different time or cadence | Not editable on the default definition: the schedule and timezone are managed by the platform (a `PATCH` naming them returns `422`), and every system cron runs in UTC. Create your own system cron definition (`POST /system-crons`) with the schedule you want. |
 | A score right now | Ask an agent to run `/shipwright:agent-readiness --repo org/repo`. |
 | A repo that reports no-op to be scored | Enable at least one owning cron for that repo. |
 | A higher level | Read the repo's failing checks and enable the cron that owns each one for that repo; the scorer fixes nothing itself. |
@@ -204,9 +204,9 @@ Scans a repo for leaked secrets, vulnerable dependencies and images, and risky p
 
 <Reel name="security-patrol" title="Security patrol" length="3 to 4 min" />
 
-**Schedule:** Mondays at 06:00 UTC (`0 6 * * 1`). It ships disabled. Each fire queues one task per repo in the cron's scope that the platform's GitHub lookup App lists, with archived repos dropped, and that task runs `/shipwright:security-scan --repo {repo}` and then `/shipwright:security-fix --repo {repo}`. It is an ordinary dev task, so an agent with the repo in its scope picks it up through the loop. Enabling the cron is not enough on its own: while the lookup App is not configured, has not synced, or its listing fails, nothing is queued and nothing is recorded.
+**Schedule:** Daily at 06:00 UTC (`0 6 * * *`). It ships disabled. Each fire queues one task per repo in the cron's scope that the platform's GitHub lookup App lists, with archived repos dropped, and that task runs `/shipwright:security-scan --repo {repo}` and then `/shipwright:security-fix --repo {repo}`. It is an ordinary dev task, so an agent with the repo in its scope picks it up through the loop. Enabling the cron is not enough on its own: while the lookup App is not configured, has not synced, or its listing fails, nothing is queued and nothing is recorded.
 
-**Produces:** Findings recorded in the task store, one per rule per repo per week, and nothing written to the repo. A finding's fingerprint includes the ISO week, and a run classifies each finding as new, regressed, unchanged or resolved by comparing fingerprints with what is stored. The scan has three tiers. Tier 1 runs pinned, checksum-verified tools (gitleaks over the full git history, Grype for vulnerabilities in the file tree, Syft for an SBOM, zizmor over the GitHub Actions workflows) and reads the reports the repo's own `dependency-scan.yml` and `image-scan.yml` workflows publish, keeping High and Critical vulnerabilities that have a fix. Tier 2 is judgment checks for missing authorization checks, weak comparison of secrets, and hardcoded credentials. Tier 3 is posture: `SECURITY.md`, an SBOM, branch protection, and, where they apply, whether those two workflows exist and ran recently. The fix step then queues one task per rule, at most 10 per run with the highest severity first.
+**Produces:** Findings recorded in the task store, one per rule per repo per week, and nothing written to the repo. The patrol runs daily, and repeat runs in the same week update the same findings rather than adding new ones. A finding's fingerprint includes the ISO week, and a run classifies each finding as new, regressed, unchanged or resolved by comparing fingerprints with what is stored. The scan has three tiers. Tier 1 runs pinned, checksum-verified tools (gitleaks over the full git history, Grype for vulnerabilities in the file tree, Syft for an SBOM, zizmor over the GitHub Actions workflows) and reads the reports the repo's own `dependency-scan.yml` and `image-scan.yml` workflows publish, keeping High and Critical vulnerabilities that have a fix. Tier 2 is judgment checks for missing authorization checks, weak comparison of secrets, and hardcoded credentials. Tier 3 is posture: `SECURITY.md`, an SBOM, branch protection, and, where they apply, whether those two workflows exist and ran recently. The fix step then queues one task per rule, at most 10 per run with the highest severity first.
 
 **Routes:** `auto` is a ready dev task for a mechanical fix, such as a dependency bump or pinning an action. `review` is a dev task created blocked with a question for a person, used when an authorization finding has more than one plausible fix, unclear intent or no precedent in the repo, when any finding cannot be confirmed by a literal check against the current code, and when a vulnerable dependency has no patched version. `plan` is a planning task for a fix bigger than one task. A leaked or hardcoded credential is always a human task with rotation steps, picked up with `/shipwright:hitl`, because only rotating or revoking it at its source fixes it. So `auto`, and `review` once a person unblocks it, end in a pull request; `plan` and credential tasks do not start as one.
 
@@ -221,7 +221,7 @@ Scans a repo for leaked secrets, vulnerable dependencies and images, and risky p
 | You want | You do |
 |---|---|
 | Only some repos scanned | On the system crons page, set the cron's scope to **Only select repositories** and tick them. |
-| A different schedule or timezone | `PATCH /system-crons/security-patrol` on the task store with `schedule` (5-field cron) and `timezone` (IANA), using an admin token. |
+| A different schedule or timezone | Not editable on the default definition: the schedule and timezone are managed by the platform (a `PATCH` naming them returns `422`), and every system cron runs in UTC. Create your own system cron definition (`POST /system-crons`) with the schedule you want. |
 | A known finding to stay quiet | Add an entry to `.shipwright/suppressions.yml` in the scanned repo through a pull request: `false_positive`, or `accepted_risk` with an `expires` date. It covers dependency, Grype and posture findings. |
 | A secret or workflow finding to stay quiet | Use the tool's own file: `.gitleaksignore` for gitleaks, `.github/zizmor.yml` for zizmor. |
 | Dependency vulnerabilities reported | Add `.github/workflows/dependency-scan.yml` from the template. When the repo has dependency manifests and no dependency scanner is found in any CI workflow, the patrol queues that task itself. |
@@ -258,7 +258,7 @@ Finds the same logic written independently in more than one place in a repo, wat
 |---|---|---|
 | A pattern left as it is | Add an entry to `docs/duplication-decisions.md` in the target repo, with the fields **Pattern**, **Decision**, **Rationale** and **Revisit** | The scan stops promoting that pattern and the fix step skips it, until its Revisit condition is met. The file is edited by people only and is read fresh on every run. |
 | Only some repos covered | The cron's scope on the admin console's System Crons page: all repositories, or only selected ones | Which repos get a task on each fire. |
-| A different day, time or timezone | `PATCH /system-crons/duplication-patrol` on the task store with `schedule` (5-field cron) or `timezone`. The route is admin-only: an agent token gets a 403 | When the cron fires. |
+| A different day, time or timezone | Not editable on the default definition: the schedule and timezone are managed by the platform (a `PATCH` naming them returns `422`), and every system cron runs in UTC. Create your own system cron definition (`POST /system-crons`) with the schedule you want. | When the cron fires. |
 | A preview, or one pattern only | Ask an agent to run `/shipwright:duplication-scan --repo org/repo --dry-run`, or `/shipwright:duplication-fix --repo org/repo --dry-run`; add `--pattern <fingerprint>` to the fix command to queue a single pattern | Neither dry run writes anything. The scan's does the full scan. The fix command's prints the tasks it would queue without checking the queue for tasks already pending or in progress, so it can list a pattern that a real run would skip. |
 | Scans run and proposals built by an agent | Turn on `shipwright-loop` for an agent with the repo in scope (it ships off) and leave `shipwright-dev-task` on (its default) | The weekly scan task and each `auto` task are ordinary tasks that only the loop's dev-task phase picks up, and `auto` tasks become pull requests that way; `review` and `plan` tasks wait for a person. |
 
@@ -289,8 +289,8 @@ Each day, records the new and regressed Sentry errors that map to a repo, queues
 | You want | You change |
 |---|---|
 | Only some repos covered | **Scope** on the cron's card on the system-crons settings page: all repositories, or only the ones you select. |
-| A different time or cadence | `schedule` (a 5-field cron expression) and `timezone` on the definition, with `PATCH /system-crons/error-patrol` on the task store API. |
-| Different commands in the queued task | The **Description template** on the cron's card. `{repo}` is the only placeholder. Removing the `/shipwright:error-resolve` line, for example, leaves resolving to you. |
+| A different time or cadence | Not editable on the default definition: the schedule and timezone are managed by the platform (a `PATCH` naming them returns `422`), and every system cron runs in UTC. Create your own system cron definition (`POST /system-crons`) with the schedule you want. |
+| Different commands in the queued task | Not editable on the default definition: the templates are managed by the platform (a `PATCH` naming them returns `422`) and shown read-only on the card. Create your own system cron definition (`POST /system-crons`) with the instruction you want. |
 | A Sentry project matched to this repo | Tag the service's events with a `service` value, and keep that value as a quoted string beside the Sentry setup in the repo. The mapping is derived again on every run. |
 | A preview with no writes | Ask the agent to run any of the three commands with `--dry-run`, for example `/shipwright:error-scan --repo org/repo --dry-run`. |
 | The obvious fixes built automatically | Keep `shipwright-loop` and `shipwright-dev-task` enabled on an agent with the repo in scope; `auto` tasks are ordinary tasks. |

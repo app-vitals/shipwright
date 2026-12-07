@@ -246,7 +246,7 @@ export function renderVerificationChecksCard(
     })
     .join("");
   return `<div class="card" style="margin-bottom:16px">
-      <div style="font-size:12px;font-weight:600;color:var(--vos-text-body, #374151);margin-bottom:8px;text-transform:uppercase;letter-spacing:.05em">Verification Checks</div>
+      <div style="font-size:12px;font-weight:600;color:var(--vos-text-body, #374151);margin-bottom:8px;text-transform:uppercase;letter-spacing:.05em">Verification Checks ${renderHelpTip("verification-checks", "Verification Checks")}</div>
       <table class="detail-table"><tbody>
         ${rows}
       </tbody></table>
@@ -280,7 +280,7 @@ export function renderVerificationActivityCard(
   if (!summary) return "";
   if (summary.totalChecks === 0) {
     return `<div class="card">
-      <div class="card-title">Recent Verification Activity</div>
+      <div class="card-title">Recent Verification Activity ${renderHelpTip("verification-checks", "Recent Verification Activity")}</div>
       <div style="font-size:13px;color:var(--vos-text-muted, #6b7280)">No recent verification checks recorded</div>
     </div>`;
   }
@@ -347,7 +347,7 @@ export function renderVerificationActivityCard(
       <div>${environmentalRows}</div>`;
 
   return `<div class="card">
-      <div class="card-title">Recent Verification Activity</div>
+      <div class="card-title">Recent Verification Activity ${renderHelpTip("verification-checks", "Recent Verification Activity")}</div>
       <div style="font-size:13px;color:var(--vos-text-muted, #6b7280);margin-bottom:10px">${summary.totalChecks} check${summary.totalChecks === 1 ? "" : "s"} across ${summary.itemCount} recent item${summary.itemCount === 1 ? "" : "s"}</div>
       <div style="margin-bottom:10px">${badges}</div>
       <div>${checkNameRows}</div>

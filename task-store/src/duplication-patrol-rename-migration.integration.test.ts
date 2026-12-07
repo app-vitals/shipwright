@@ -5,7 +5,7 @@
  * the boot seeder. Seeds an ENABLED definition under the retired cron id with
  * a claimed trigger slot, recorded runs and tracked findings (alongside rows
  * for an unrelated cron that must survive), runs the exact SQL shipped in
- * migration.sql, then runs SystemCronService.seedDefaults() the way boot
+ * migration.sql, then runs SystemCronService.reconcileDefaults() the way boot
  * does. Asserts no definition/trigger/run/finding row carries the old id and
  * a disabled `duplication-patrol` definition exists. No data is backfilled:
  * tracking under the new id starts from zero.
@@ -149,7 +149,7 @@ describeOrSkip(
       await runMigration(prisma);
       // Idempotent: a re-run is a no-op.
       await runMigration(prisma);
-      await new SystemCronService(prisma).seedDefaults();
+      await new SystemCronService(prisma).reconcileDefaults();
 
       expect(await rowsFor(prisma, OLD_ID)).toEqual({
         definitions: 0,

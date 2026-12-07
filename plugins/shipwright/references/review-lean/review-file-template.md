@@ -68,6 +68,8 @@ DEPENDENCY_RISK_ANALYSIS and never folded into the Critical/Important/Suggestion
 **Flags**: {breakingChange, securityRelevant, productionImpact — whichever apply, or "none"}
 **Reasoning**: {DEPENDENCY_RISK_ANALYSIS.reasoning}
 
+**Withheld**: {WITHHELD_BELOW_FLOOR} below the confidence floor ({min_confidence}), {WITHHELD_OVER_CAP} over the cap ({max_findings})
+
 ## Critical Issues ({count})
 
 ### 1. {Issue title}

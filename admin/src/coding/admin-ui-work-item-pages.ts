@@ -350,6 +350,17 @@ const TASKS_PAGE_EXTRA_STYLES = `
     }
   `;
 
+/**
+ * The Tasks page title with the area's overview tooltip beside it. Shared by
+ * the board, the table and the public read-only table, so each page carries
+ * the tooltip exactly once. The wrapper keeps the tip next to the title when
+ * the header row spreads its children apart.
+ */
+const TASKS_PAGE_TITLE_HTML = `<div style="display:flex;align-items:center;gap:6px">
+        <h1 class="page-title" style="margin:0">Tasks</h1>
+        ${renderHelpTip("tasks-overview", "Tasks")}
+      </div>`;
+
 /** Help-catalogue id for each board column header's tooltip. */
 const COLUMN_TIP_IDS: Partial<Record<string, string>> = {
   planning: "tasks-board-planning",
@@ -748,7 +759,7 @@ export function renderTasksPage(
     body: `${readOnly ? "" : renderAdminToolbar(userName, "/admin/tasks")}
   <div class="vos-page vos-page-wide">
     <div class="page-header" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
-      <h1 class="page-title" style="margin:0">Tasks</h1>
+      ${TASKS_PAGE_TITLE_HTML}
       ${readOnly ? "" : stateToggle}
       ${readOnly ? "" : (opts?.accountSelectorHtml ?? "")}
     </div>
@@ -1212,7 +1223,7 @@ function renderTasksBoard(args: {
     body: `${readOnly ? "" : renderAdminToolbar(userName, "/admin/tasks")}
   <div class="vos-page vos-page-wide tasks-board-page">
     <div class="page-header" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;justify-content:space-between">
-      <h1 class="page-title" style="margin:0">Tasks</h1>
+      ${TASKS_PAGE_TITLE_HTML}
       ${readOnly ? "" : (args.accountSelectorHtml ?? "")}
       ${readOnly ? "" : `<a href="${tableViewHref}" class="btn btn-secondary" style="font-size:12px">Table view</a>`}
     </div>
@@ -2873,7 +2884,7 @@ export function renderPrsPage(
     body: `${renderAdminToolbar(userName, "/admin/prs")}
   <div class="vos-page vos-page-wide">
     <div class="page-header" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
-      <h1 class="page-title" style="margin:0">PRs</h1>
+      <h1 class="page-title" style="margin:0">PRs ${renderHelpTip("prs-overview", "PRs")}</h1>
       ${stateToggle}${opts?.accountSelectorHtml ? `\n      ${opts.accountSelectorHtml}` : ""}
     </div>
     ${degradedHtml}
@@ -3086,7 +3097,7 @@ export function renderPrDetailPage(
   <div class="vos-page vos-page-wide">
     <div class="page-header" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
       <a href="/admin/prs${escapeHtml(backQs)}" style="color:var(--vos-text-muted, #6b7280);font-size:13px;text-decoration:none">← PRs</a>
-      <h1 class="page-title" style="margin:0;flex:1">${escapeHtml(pr.repo)} #${escapeHtml(String(pr.prNumber))}</h1>
+      <h1 class="page-title" style="margin:0;flex:1">${escapeHtml(pr.repo)} #${escapeHtml(String(pr.prNumber))} ${renderHelpTip("prs-overview", "PRs")}</h1>
       <span class="badge badge-gray">${escapeHtml(pr.state)}</span>
     </div>
     <div style="margin-top:4px;margin-bottom:16px;font-family:monospace;font-size:11px;color:var(--vos-text-faint, #9ca3af)">${escapeHtml(pr.id)}</div>

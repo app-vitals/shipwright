@@ -575,7 +575,7 @@ export function renderSessionsListPage(
     body: `${renderAdminToolbar(userName, SESSIONS_LIST_PATH)}
   <div class="vos-page vos-page-wide">
     <div class="page-header">
-      <h1 class="page-title">Sessions</h1>
+      <h1 class="page-title">Sessions ${renderHelpTip("sessions-overview", "Sessions")}</h1>
     </div>
     ${degradedHtml}
     ${accountSelectorHtml}

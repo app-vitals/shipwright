@@ -25,6 +25,11 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
       "The per-agent view of what the agent is working on now, what is waiting, and what its scheduled jobs recently did.",
     anchor: "queue-activity",
   },
+  "tasks-overview": {
+    summary:
+      "The work your agents draw from, shown as a board of what is being planned, queued, in progress and blocked. The board holds open tasks only; switch to Table view to filter by state and to find closed ones.",
+    anchor: "tasks-overview",
+  },
   "tasks-state-ready": {
     summary:
       "Tasks that are waiting to be picked up and have nothing blocking them.",
@@ -253,6 +258,11 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
       "Tasks that must finish before this one can start. A plain entry waits for the task to merge; @released waits until it has shipped in a release, and @deployed until the change is live.",
     anchor: "task-detail-dependencies",
   },
+  "sessions-overview": {
+    summary:
+      "Each session is one batch of work: a set of tasks tracked together until every task has finished. Start with Waiting on you, where at least one open task needs a person.",
+    anchor: "sessions-overview",
+  },
   "sessions-pager": {
     summary:
       "The sessions list loads one page at a time. Use the pager to move between pages; totals and filters apply to the whole list, not just the page on screen.",
@@ -367,6 +377,11 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
     summary:
       "The hour of the day, in your time zone, after which a session that is still waiting on you sends a daily reminder.",
     anchor: "notification-reminder-hour",
+  },
+  "prs-overview": {
+    summary:
+      "The pull requests your agents are tracking, with where each one stands in review and which agent is working on it. The pages are read-only: open a row for its full record, then follow its links to GitHub, the task or the agent to act.",
+    anchor: "prs-overview",
   },
   "pr-review-state": {
     summary:
@@ -491,7 +506,7 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
   },
   "verification-checks": {
     summary:
-      "The lint, typecheck, test, and coverage results an agent records for a task before opening its pull request.",
+      "The outcome of each local check an agent ran on a task or pull request before pushing, such as install, lint, typecheck and tests. Passed and failed mean the check ran to a result; skipped and timed out mean it did not, and any reason recorded with it says why.",
     anchor: "verification-checks",
   },
   "system-crons": {
@@ -568,6 +583,11 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
     summary:
       "Counts the job recorded on its last run for the repository, such as items scanned or tasks filed. Only the first few are shown, with the rest summarised as more.",
     anchor: "cron-run-metrics",
+  },
+  "agent-detail-overview": {
+    summary:
+      "The page for one agent, split into five sections: General, Automation, Configuration, Access and Extensions. Platform admins and the owner of the agent's account can change it; the agent's members get a read-only view.",
+    anchor: "agent-detail-overview",
   },
   "github-installation-in-scope": {
     summary:

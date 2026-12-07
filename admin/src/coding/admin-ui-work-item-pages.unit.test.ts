@@ -3111,7 +3111,8 @@ describe("renderTaskDetailPage — Verification Checks section", () => {
       }),
     ]);
     expect(html).toContain("passed");
-    expect(html).not.toContain("failed");
+    // The badge, not the word: the card title's help tooltip names the statuses.
+    expect(html).not.toContain(">failed</span>");
   });
 
   test("a skipped check with a reasonCategory renders the reason", () => {
@@ -4462,6 +4463,7 @@ describe("renderPrsPage — help tooltips (admin-ui-tooltips-7.1)", () => {
   );
 
   test.each([
+    "prs-overview",
     "prs-tab-open",
     "prs-tab-merged",
     "prs-tab-blocked",
@@ -4472,6 +4474,13 @@ describe("renderPrsPage — help tooltips (admin-ui-tooltips-7.1)", () => {
     "pr-claim-heartbeat",
   ])("%s tooltip appears exactly once", (id) => {
     expect(count(html, id)).toBe(1);
+  });
+
+  test("the area overview tooltip sits in the page title and links to its docs entry", () => {
+    expect(html).toMatch(
+      /<h1 class="page-title"[^>]*>PRs <span class="info-tip">[\s\S]*?id="help-prs-overview"[\s\S]*?<\/h1>/,
+    );
+    expect(html).toContain("admin-console-glossary/#prs-overview");
   });
 
   test("heartbeat dot keeps its one-word hover title", () => {
@@ -4488,6 +4497,7 @@ describe("renderPrDetailPage — help tooltips (admin-ui-tooltips-7.1)", () => {
   );
 
   test.each([
+    "prs-overview",
     "pr-state",
     "pr-review-state",
     "review-cycles",
@@ -4597,7 +4607,8 @@ describe("renderPrDetailPage — Verification Checks section", () => {
       }),
     ]);
     expect(html).toContain("passed");
-    expect(html).not.toContain("timed out");
+    // The badge, not the words: the card title's help tooltip names the statuses.
+    expect(html).not.toContain(">timed out</span>");
     expect(html).not.toContain("install_timeout");
   });
 
@@ -7282,6 +7293,25 @@ describe("renderTasksPage — help tooltips (admin-ui-tooltips-5.1)", () => {
       expect(count(html, id)).toBe(1);
     }
     for (const id of TABLE_ONLY) expect(count(html, id)).toBe(0);
+  });
+
+  test("the page title carries the area overview tooltip exactly once on every Tasks page", () => {
+    const pages = [
+      render("board"),
+      render("table"),
+      render("table", true),
+      render("board", false, []),
+    ];
+    for (const html of pages) {
+      expect(count(html, "tasks-overview")).toBe(1);
+      // Beside the title, never inside the heading itself.
+      expect(html).toMatch(
+        /<h1 class="page-title" style="margin:0">Tasks<\/h1>\s*<span[^>]*>[\s\S]{0,400}?id="help-tasks-overview"/,
+      );
+      expect(html).toContain(
+        "https://shipwrightharness.com/docs/admin-console-glossary/#tasks-overview",
+      );
+    }
   });
 
   test("tooltips link to the glossary and use the shared component", () => {

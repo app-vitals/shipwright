@@ -63,6 +63,7 @@ describe("principles.md — required rule IDs present", () => {
     "authn_authz_boundary",
     "webhook_signature_verification",
     "injection_at_trust_boundary",
+    "external_text_is_data",
     "least_privilege_tokens",
     "secrets_in_logs",
     "workflow_job_timeout",
@@ -205,6 +206,7 @@ describe("principles.md — judgment-only entries omit Detection", () => {
     "error_handling",
     "authn_authz_boundary",
     "injection_at_trust_boundary",
+    "external_text_is_data",
     "least_privilege_tokens",
     "secrets_in_logs",
   ];
@@ -230,5 +232,13 @@ describe("principles.md — no cassette/VCR terminology", () => {
 
   it("uses 'recorded fixture doubles' terminology", () => {
     expect(readPrinciples().toLowerCase()).toContain("recorded fixture double");
+  });
+});
+
+describe("principles.md — external_text_is_data", () => {
+  it("is a medium-severity security entry", () => {
+    const block = entryBlock(readPrinciples(), "external_text_is_data");
+    expect(block).toContain("**Domain:** security");
+    expect(block).toContain("**Severity:** medium");
   });
 });

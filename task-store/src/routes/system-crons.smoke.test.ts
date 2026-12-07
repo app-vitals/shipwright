@@ -89,7 +89,8 @@ function fakeService(
     },
     async update(id, patch, accountId) {
       calls.push({ method: "update", args: [id, patch, accountId] });
-      if (id !== DEF.id) throw new NotFoundError("system cron not found");
+      if (id !== DEF.id && id !== "docs-freshness")
+        throw new NotFoundError("system cron not found");
       return { ...DEF, ...patch } as SystemCronDefinition;
     },
     async setEnabled(id, enabled, accountId) {
@@ -267,6 +268,42 @@ describe("POST /system-crons", () => {
   });
 });
 
+describe("POST /system-crons timezone", () => {
+  it("422s a non-UTC timezone", async () => {
+    const res = await makeApp(fakeService()).request(
+      req("/system-crons", {
+        method: "POST",
+        body: {
+          id: "dep-audit",
+          name: "n",
+          schedule: "0 9 * * 1",
+          timezone: "Europe/Paris",
+          titleTemplate: "t",
+          descriptionTemplate: "d",
+        },
+      }),
+    );
+    expect(res.status).toBe(422);
+  });
+
+  it("accepts UTC", async () => {
+    const res = await makeApp(fakeService()).request(
+      req("/system-crons", {
+        method: "POST",
+        body: {
+          id: "dep-audit",
+          name: "n",
+          schedule: "0 9 * * 1",
+          timezone: "UTC",
+          titleTemplate: "t",
+          descriptionTemplate: "d",
+        },
+      }),
+    );
+    expect(res.status).toBe(201);
+  });
+});
+
 describe("repoScope / repos passthrough (CRS-1.1)", () => {
   it("POST forwards repoScope and repos to the service", async () => {
     const service = fakeService();
@@ -333,6 +370,64 @@ describe("PATCH /system-crons/:id", () => {
       { schedule: "0 10 * * *" },
       null,
     ]);
+  });
+
+  // System-owned fields of a platform default are read-only, so these cases
+  // replace any test that edits a default definition's schedule or timezone.
+  for (const [field, value] of [
+    ["name", "x"],
+    ["schedule", "0 10 * * *"],
+    ["timezone", "UTC"],
+    ["titleTemplate", "t {repo}"],
+    ["descriptionTemplate", "d {repo}"],
+  ] as const) {
+    it(`422s ${field} on a default definition, naming the field`, async () => {
+      const service = fakeService();
+      const res = await makeApp(service).request(
+        req("/system-crons/docs-freshness", {
+          method: "PATCH",
+          body: { [field]: value },
+        }),
+      );
+      expect(res.status).toBe(422);
+      const { error } = (await res.json()) as { error: string };
+      expect(error).toContain(field);
+      expect(error).toContain("managed by the platform");
+      expect(service.calls.filter((c) => c.method === "update")).toHaveLength(
+        0,
+      );
+    });
+  }
+
+  it("still updates repoScope/repos on a default definition", async () => {
+    const service = fakeService();
+    const res = await makeApp(service).request(
+      req("/system-crons/docs-freshness", {
+        method: "PATCH",
+        body: { repoScope: "selected", repos: ["acme/widgets"] },
+      }),
+    );
+    expect(res.status).toBe(200);
+  });
+
+  it("422s a non-UTC timezone on a custom definition", async () => {
+    const res = await makeApp(fakeService()).request(
+      req("/system-crons/dep-audit", {
+        method: "PATCH",
+        body: { timezone: "America/New_York" },
+      }),
+    );
+    expect(res.status).toBe(422);
+  });
+
+  it("accepts timezone UTC on a custom definition", async () => {
+    const res = await makeApp(fakeService()).request(
+      req("/system-crons/dep-audit", {
+        method: "PATCH",
+        body: { timezone: "UTC", name: "n" },
+      }),
+    );
+    expect(res.status).toBe(200);
   });
 
   it("404s an unknown id", async () => {

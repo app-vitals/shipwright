@@ -60,8 +60,6 @@ function makeStore(seed: SystemCronItem[] = [makeCron()]) {
     patchSystemCron: async (
       id: string,
       patch: {
-        titleTemplate?: string;
-        descriptionTemplate?: string;
         repoScope?: "all" | "selected";
         repos?: string[];
       },
@@ -101,6 +99,37 @@ function form(fields: Record<string, string>) {
     body: new URLSearchParams(fields).toString(),
   };
 }
+
+describe("GET /admin/settings/system-crons read-only fields", () => {
+  const render = async (timezone?: string) => {
+    const app = createCodingTestApp({
+      ...makeCodingMockDeps(),
+      ...makeStore(),
+      ...(timezone ? { timezone } : {}),
+    });
+    const res = await app.request(PATH, {
+      headers: { Cookie: await adminCookie() },
+    });
+    return res.text();
+  };
+
+  it("shows templates and schedule as plain text, with no template inputs in the form", async () => {
+    const html = await render();
+    expect(html).toContain('data-title-template>Audit: {repo}<');
+    expect(html).toContain("data-description-template>Audit {repo} deps.<");
+    expect(html).toContain("<code data-cron-schedule>0 9 * * 1</code>");
+    expect(html).not.toContain('name="titleTemplate"');
+    expect(html).not.toContain('name="descriptionTemplate"');
+    expect(html).toContain('name="repoScope"');
+  });
+
+  it("renders the next run in the deployment timezone", async () => {
+    const utc = await render("UTC");
+    const tokyo = await render("Asia/Tokyo");
+    expect(utc).toMatch(/data-next-run>[^<]*UTC</);
+    expect(tokyo).toMatch(/data-next-run>[^<]*GMT\+9</);
+  });
+});
 
 describe("GET /admin/settings/system-crons", () => {
   it("lists definitions with toggle and template fields; no banner when the lookup App exists", async () => {
@@ -250,7 +279,9 @@ describe("POST toggle and template edit", () => {
     expect(store.crons[0]?.enabled).toBe(true);
   });
 
-  it("saves edited templates and shows the flash on the redirected page", async () => {
+  // Templates are platform-owned (the task store 422s edits to a default's
+  // templates), so the form must never forward them; only scope is saved.
+  it("saves scope only, never forwarding template fields, and shows the flash", async () => {
     const store = makeStore();
     const app = createCodingTestApp({ ...makeCodingMockDeps(), ...store });
     const cookie = await adminCookie();
@@ -258,6 +289,7 @@ describe("POST toggle and template edit", () => {
       ...form({
         titleTemplate: "New {repo}",
         descriptionTemplate: "Do {repo}",
+        repoScope: "all",
       }),
       headers: {
         Cookie: cookie,
@@ -268,28 +300,14 @@ describe("POST toggle and template edit", () => {
     expect(res.headers.get("location")).toBe(
       `${PATH}?account=acct-a&notice=saved`,
     );
-    expect(store.crons[0]?.titleTemplate).toBe("New {repo}");
+    expect(store.crons[0]?.titleTemplate).not.toBe("New {repo}");
+    expect(store.calls.some((c) => c.includes("Template"))).toBe(false);
     const page = await (
       await app.request(`${PATH}?account=acct-a&notice=saved`, {
         headers: { Cookie: cookie },
       })
     ).text();
-    expect(page).toContain("Templates saved.");
-  });
-
-  it("rejects an empty template with a 400 and does not call the task-store", async () => {
-    const store = makeStore();
-    const app = createCodingTestApp({ ...makeCodingMockDeps(), ...store });
-    const res = await app.request(`${PATH}/dep-audit${Q}`, {
-      ...form({ titleTemplate: "  ", descriptionTemplate: "ok" }),
-      headers: {
-        Cookie: await adminCookie(),
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-    });
-    expect(res.status).toBe(400);
-    expect(await res.text()).toContain("Title template must not be empty.");
-    expect(store.calls.filter((c) => !c.startsWith("list "))).toEqual([]);
+    expect(page).toContain("Scope saved.");
   });
 
   it("redirects with an error code when the definition is missing or the store is unavailable", async () => {
