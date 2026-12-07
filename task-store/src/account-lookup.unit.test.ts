@@ -11,6 +11,9 @@ import {
   type AccountRepoLookupResult,
   chooseAccountForRepos,
   createAccountLookup,
+  createStandaloneAccountLookup,
+  parseStandaloneAccountId,
+  resolveAccountLookupFromEnv,
 } from "./account-lookup.ts";
 import { AccountChoiceRequiredError } from "./errors.ts";
 
@@ -166,5 +169,74 @@ describe("createAccountLookup", () => {
         Response.json({ repos: "x" })) as unknown as typeof fetch,
     });
     await expect(lookup(["org/repo-a"])).rejects.toThrow("malformed");
+  });
+});
+
+describe("parseStandaloneAccountId", () => {
+  it("is undefined when unset or blank", () => {
+    expect(parseStandaloneAccountId(undefined)).toBeUndefined();
+    expect(parseStandaloneAccountId("")).toBeUndefined();
+    expect(parseStandaloneAccountId("   ")).toBeUndefined();
+  });
+
+  it("trims a configured value", () => {
+    expect(parseStandaloneAccountId("  acme ")).toBe("acme");
+  });
+});
+
+describe("createStandaloneAccountLookup", () => {
+  it("answers every repo set with the configured single account", async () => {
+    const lookup = createStandaloneAccountLookup("acme");
+    expect(await chooseAccountForRepos(lookup, [])).toBe("acme");
+    expect(await chooseAccountForRepos(lookup, ["o/a", "o/b"])).toBe("acme");
+  });
+});
+
+describe("resolveAccountLookupFromEnv", () => {
+  const warnings: string[] = [];
+  const warn = (m: string) => warnings.push(m);
+  const noFetch = { fetch: (async () => new Response("{}")) as never };
+
+  it("uses the admin lookup when URL and key are set, ignoring the account id", () => {
+    const r = resolveAccountLookupFromEnv(
+      {
+        SHIPWRIGHT_TASK_STORE_AGENTS_URL: "http://admin",
+        SHIPWRIGHT_TASK_STORE_AGENTS_API_KEY: "k",
+        SHIPWRIGHT_TASK_STORE_ACCOUNT_ID: "acme",
+      },
+      warn,
+      noFetch,
+    );
+    expect(r.mode).toBe("admin");
+    expect(r.lookup).toBeDefined();
+  });
+
+  it("uses the configured account in standalone mode", async () => {
+    const r = resolveAccountLookupFromEnv(
+      { SHIPWRIGHT_TASK_STORE_ACCOUNT_ID: " acme " },
+      warn,
+    );
+    expect(r.mode).toBe("standalone");
+    expect(r.accountId).toBe("acme");
+    expect(r.lookup && (await chooseAccountForRepos(r.lookup, []))).toBe(
+      "acme",
+    );
+  });
+
+  it("falls back to default (no lookup) and warns when nothing is configured", () => {
+    warnings.length = 0;
+    const r = resolveAccountLookupFromEnv({}, warn);
+    expect(r.mode).toBe("default");
+    expect(r.lookup).toBeUndefined();
+    expect(warnings).toHaveLength(1);
+    expect(warnings[0]).toContain("SHIPWRIGHT_TASK_STORE_ACCOUNT_ID");
+  });
+
+  it("treats a blank account id as unset", () => {
+    const r = resolveAccountLookupFromEnv(
+      { SHIPWRIGHT_TASK_STORE_ACCOUNT_ID: "  " },
+      warn,
+    );
+    expect(r.mode).toBe("default");
   });
 });

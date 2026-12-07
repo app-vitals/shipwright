@@ -110,7 +110,8 @@ trap 'exit 0' TERM INT
 start task-store /srv/shipwright task-store/src/main.ts \
   PORT="$TASK_STORE_PORT" \
   DATABASE_URL_SHIPWRIGHT_TASK_STORE="$(dsn shipwright_task_store)" \
-  TASK_STORE_SEED_ADMIN_TOKEN="$TASK_STORE_TOKEN"
+  TASK_STORE_SEED_ADMIN_TOKEN="$TASK_STORE_TOKEN" \
+  SHIPWRIGHT_TASK_STORE_ACCOUNT_ID=default
 
 start chat /srv/chat chat/src/main.ts \
   PORT="$CHAT_PORT" \
@@ -136,6 +137,18 @@ start admin /srv/shipwright admin/src/main.ts \
   SHIPWRIGHT_CHAT_SERVICE_ADMIN_TOKEN="$CHAT_ADMIN_TOKEN"
 
 wait_http admin "http://127.0.0.1:$ADMIN_PORT/health/ready"
+
+# --- default account --------------------------------------------------------
+# The admin has migrated its schema by now. Create the account that the
+# task-store's SHIPWRIGHT_TASK_STORE_ACCOUNT_ID=default names; the accounts API
+# cannot set an id, so insert directly. Idempotent across restarts.
+# maxAgents is a per-account agent quota (0 would refuse every agent).
+psql_admin -d shipwright_admin <<'SQL'
+INSERT INTO "Account" ("id", "name", "status", "maxAgents", "createdAt", "updatedAt")
+VALUES ('default', 'Default', 'active', 1000, CURRENT_TIMESTAMP, CURRENT_TIMESTAMP)
+ON CONFLICT ("id") DO NOTHING;
+SQL
+log "default account ready"
 
 start metrics /srv/shipwright metrics/src/server.ts \
   METRICS_API_PORT="$METRICS_PORT" \

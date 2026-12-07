@@ -49,7 +49,7 @@ Callers that hold an admin token should name the account instead of relying on t
 | `quickstart-clean-box` workflow | `SHIPWRIGHT_ACCOUNT_ID` (`default`) as `?accountId=` |
 | `bump-agent` workflow (read-only) | optional repo variable `TASK_STORE_ACCOUNT_ID`; unset looks in every account on purpose |
 
-Agent tokens always write to their own account and never call the lookup. System-cron tasks keep their definition's account. Without the admin URL and key configured (a deployment with no accounts) admin creates keep `default`.
+Agent tokens always write to their own account and never call the lookup. System-cron tasks keep their definition's account. Without the admin URL and key configured (a standalone store), admin creates use the account named by `SHIPWRIGHT_TASK_STORE_ACCOUNT_ID` (trimmed; blank counts as unset) in place of the lookup, and `?accountId=` still wins. When that is unset too, admin creates keep `default` and startup logs a warning: the fallback is temporary and the variable will become required. The local image and `task store:local` set it to `default`.
 
 The single-session routes (`GET`/`PATCH /sessions/:slug`, the planning lock) let an admin omit `?accountId=` when exactly one account holds that slug; several accounts is a `422` listing them (`reason: "session_in_several_accounts"`).
 
