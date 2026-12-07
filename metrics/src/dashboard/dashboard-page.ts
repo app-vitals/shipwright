@@ -563,7 +563,7 @@ ${costEfficiencySection}
   </div>
 
   <script>window.__METRICS_BASE__ = ${JSON.stringify(base)}; window.__ADMIN_BASE__ = ${JSON.stringify(opts.adminBaseUrl ?? "")};</script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+  <script src="${base}/dashboard/chart.js"></script>
   <script src="${base}/dashboard/app.js"></script>
 </body>
 </html>`;

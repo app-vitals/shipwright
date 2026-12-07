@@ -12,6 +12,8 @@ The metrics service exposes pipeline telemetry two ways: machine-readable JSON u
 
 Entrypoint: `metrics/src/server.ts` (standalone Bun server, default port **3460**). The app factory `createMetricsApp()` in `metrics/src/api.ts` is what tests drive via `app.request()`.
 
+The dashboard's Chart.js is vendored, not fetched from a CDN: the service serves the Chart.js version pinned in `metrics/package.json` from its installed package at `/dashboard/chart.js` (and `/public/dashboard/chart.js` on the public mount). The dashboard shells reference only these local paths, so the page loads no third-party script host.
+
 ## Running locally
 
 **Preferred — offline mode** (no credentials needed):
@@ -80,7 +82,8 @@ Rules and failures:
 | GET | `/metrics/cost-efficiency` | Fleet-wide and per-cron cost efficiency: routed cost vs. all-Opus counterfactual. Run/cron-centric. |
 | GET | `/metrics/tokens` | Token usage — totals, by agent, by session type, by agent + session type, by agent + cron, by agent + model, by agent + cron + model, and trends; each group includes a `cost` field (USD). |
 | GET | `/dashboard` | Server-rendered dashboard HTML (session-gated). |
-| GET | `/dashboard/*` | Static dashboard assets (`styles.css`, `app.js`). |
+| GET | `/dashboard/*` | Static dashboard assets (`styles.css`, `app.js`, and `chart.js`, the pinned Chart.js bundle). |
+| GET | `/dashboard/chart.js` | Pinned Chart.js 4.6.3 UMD bundle, served from the installed `chart.js` package (1-day `Cache-Control`). The shells load it from here, not from a CDN. Session-gated like the rest of `/dashboard`. |
 
 ### Public routes (`/public/*`)
 
@@ -95,6 +98,7 @@ Rules and failures:
 | GET | `/public/metrics/merged-prs` | Merged PRs grouped by repo, origin, and time bucket, scoped to the configured public repo. Requires `groupBy` (`day` \| `week`). |
 | GET | `/public/metrics/cost-efficiency` | Fleet-wide and per-cron cost efficiency: routed cost vs. all-Opus counterfactual. Run/cron-centric. |
 | GET | `/public/dashboard` | Server-rendered dashboard HTML (no session required). |
+| GET | `/public/dashboard/chart.js` | Same pinned Chart.js 4.6.3 bundle as `/dashboard/chart.js`, unauthenticated (1-day `Cache-Control`). |
 | GET | `/public/metrics/tokens` | Not available on public routes — returns `404`. |
 
 ### `/metrics/coverage` response shape

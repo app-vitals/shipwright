@@ -50,13 +50,15 @@ const PUBLIC_APP_ROUTES: PublicRoute[] = [
     path,
     reason: "read-only public dashboard",
   })),
-  ...["/public/dashboard/styles.css", "/public/dashboard/app.js"].map(
-    (path) => ({
-      method: "GET",
-      path,
-      reason: "public dashboard static asset",
-    }),
-  ),
+  ...[
+    "/public/dashboard/styles.css",
+    "/public/dashboard/app.js",
+    "/public/dashboard/chart.js",
+  ].map((path) => ({
+    method: "GET",
+    path,
+    reason: "public dashboard static asset",
+  })),
 ];
 
 function makeMetricsApp() {
