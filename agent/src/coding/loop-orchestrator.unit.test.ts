@@ -2742,6 +2742,40 @@ describe("createLoopOrchestrator", () => {
     ]);
   });
 
+  test("a [skip-reason:review:reviewer-failed:{subagent_type}:{pr}] silent run is recorded as a skip (skipRun AND recordSkip) with the parsed reason", async () => {
+    const consumed = new Set<string>();
+    const { reporter, skips } = makeRecordingReporter();
+    const { recordSkip, resetSkip, recordCalls } = makeRecordingSkipTracker();
+    const devTaskCandidates = [task("SWC-1.1", "2026-01-01T00:00:00Z")];
+    const reason = "review:reviewer-failed:acme:custom-reviewer:42";
+    const { runner } = makeDrainingRunner(
+      { devTask: devTaskCandidates },
+      consumed,
+      [
+        {
+          result: `Reviewer acme:custom-reviewer failed after retry.\n[skip-reason:${reason}]\n[silent]`,
+        },
+      ],
+    );
+    const deps = makeDeps({
+      devTaskCandidates,
+      runner,
+      reporter,
+      consumed,
+      recordSkip,
+      resetSkip,
+    });
+    const loop = createLoopOrchestrator(deps);
+
+    await loop([job("shipwright-dev-task", true)]);
+
+    expect(skips).toHaveLength(1);
+    expect(skips[0].skipReason).toBe(reason);
+    expect(recordCalls).toEqual([
+      { itemType: "task", recordId: "SWC-1.1", reason },
+    ]);
+  });
+
   test("a [skip-reason:dev-task:same-branch-sibling-busy:feat/x] (old pre-rename marker) dispatch calls skipRun AND recordSkip with the parsed reason", async () => {
     const consumed = new Set<string>();
     const { reporter, skips } = makeRecordingReporter();
