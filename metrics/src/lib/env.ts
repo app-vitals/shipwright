@@ -93,3 +93,17 @@ export function getCacheTtlMs(): number {
   }
   return Number(trimmed);
 }
+
+/**
+ * Read METRICS_TASK_STORE_ACCOUNT_ID — the account the metrics service's
+ * task-store token reads, sent as `?accountId=` on every task-store call that
+ * names no account of its own (an admin token otherwise reads every account).
+ * Unset, blank or the literal `all` means all accounts, chosen on purpose.
+ * The service only reads, so no write ever depends on a fallback account.
+ */
+export function getTaskStoreAccountId(
+  env: Record<string, string | undefined> = process.env,
+): string | undefined {
+  const v = (env.METRICS_TASK_STORE_ACCOUNT_ID ?? "").trim();
+  return v === "" || v === "all" ? undefined : v;
+}

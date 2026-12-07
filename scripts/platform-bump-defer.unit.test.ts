@@ -136,3 +136,24 @@ describe("decide", () => {
     ).rejects.toThrow(/unusable task id/);
   });
 });
+
+describe("decide account scope", () => {
+  test("TASK_STORE_ACCOUNT_ID is sent as ?accountId= on every lookup", async () => {
+    const calls: URL[] = [];
+    await decide(
+      fakeFetch({}, calls),
+      { ...ENV, TASK_STORE_ACCOUNT_ID: " acct-1 " },
+      REPO,
+      BRANCH,
+    );
+    expect(calls.length).toBe(3);
+    for (const u of calls)
+      expect(u.searchParams.get("accountId")).toBe("acct-1");
+  });
+
+  test("unset reads every account (no accountId param)", async () => {
+    const calls: URL[] = [];
+    await decide(fakeFetch({}, calls), ENV, REPO, BRANCH);
+    for (const u of calls) expect(u.searchParams.has("accountId")).toBe(false);
+  });
+});

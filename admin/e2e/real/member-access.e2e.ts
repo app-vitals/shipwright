@@ -12,11 +12,13 @@
 
 import { expect, type Page, test } from "@playwright/test";
 import {
+  ACCOUNT_A,
+  ACCOUNT_B,
   ADMIN_URL,
   QUEUE_TITLES,
   TASK_STORE_ADMIN_TOKEN,
-  TASK_STORE_URL,
   TITLES,
+  taskStoreUrlFor,
   USERS,
 } from "./config.ts";
 import { signIn } from "./cookies.ts";
@@ -50,8 +52,11 @@ async function bodyText(page: Page, url: string): Promise<string> {
   return page.locator("body").innerText();
 }
 
-async function storedTask(id: string): Promise<{ status: string }> {
-  const res = await fetch(`${TASK_STORE_URL}/tasks/${id}`, {
+async function storedTask(
+  id: string,
+  accountId: string,
+): Promise<{ status: string }> {
+  const res = await fetch(taskStoreUrlFor(`/tasks/${id}`, accountId), {
     headers: { Authorization: `Bearer ${TASK_STORE_ADMIN_TOKEN}` },
   });
   expect(res.status).toBe(200);
@@ -143,10 +148,15 @@ test.describe("member with a repo-scoped agent", () => {
       });
       expect(REFUSED, url).toContain(res.status());
     }
-    expect((await storedTask(OUTSIDE_IDS.task)).status).toBe("pending");
-    expect((await storedTask(OUTSIDE_IDS.otherTask)).status).toBe("pending");
+    expect((await storedTask(OUTSIDE_IDS.task, ACCOUNT_A)).status).toBe(
+      "pending",
+    );
+    expect((await storedTask(OUTSIDE_IDS.otherTask, ACCOUNT_B)).status).toBe(
+      "pending",
+    );
+    // All accounts on purpose: a hijack must not show up in any of them.
     const sessions = await fetch(
-      `${TASK_STORE_URL}/sessions?state=all&limit=100`,
+      taskStoreUrlFor("/sessions?state=all&limit=100", "all"),
       { headers: { Authorization: `Bearer ${TASK_STORE_ADMIN_TOKEN}` } },
     );
     const body = JSON.stringify(await sessions.json());

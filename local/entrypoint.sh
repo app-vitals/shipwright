@@ -144,7 +144,8 @@ start metrics /srv/shipwright metrics/src/server.ts \
   METRICS_ADMIN_URL="http://127.0.0.1:$ADMIN_PORT" \
   METRICS_ADMIN_APP_URL="http://localhost:$ADMIN_PORT" \
   METRICS_TASK_STORE_URL="http://127.0.0.1:$TASK_STORE_PORT" \
-  METRICS_TASK_STORE_TOKEN="$TASK_STORE_TOKEN"
+  METRICS_TASK_STORE_TOKEN="$TASK_STORE_TOKEN" \
+  METRICS_TASK_STORE_ACCOUNT_ID=default
 
 wait_http metrics "http://127.0.0.1:$METRICS_PORT/health"
 

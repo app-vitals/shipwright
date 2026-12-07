@@ -409,3 +409,65 @@ describe("HttpTaskStoreClient readiness summary (RDY-5.1)", () => {
     await expect(client.getReadinessSummary()).rejects.toThrow();
   });
 });
+
+describe("HttpTaskStoreClient default account", () => {
+  const empty =
+    (calls: string[]): FetchLike =>
+    async (input) => {
+      calls.push(input);
+      return {
+        ok: true,
+        status: 200,
+        text: async () => "",
+        json: async () => ({
+          tasks: [],
+          prs: [],
+          snapshots: [],
+          systemCrons: [],
+          nextCursor: null,
+        }),
+      };
+    };
+
+  test("sends the configured account when the call names none", async () => {
+    const calls: string[] = [];
+    const client = new HttpTaskStoreClient(
+      "http://store",
+      "tok",
+      empty(calls),
+      "acct-1",
+    );
+    await client.listTasks({});
+    await client.listPrs({});
+    await client.listSystemCrons();
+    await client.listLatestCoverage({});
+    await client.getReadinessSummary();
+    expect(calls.length).toBe(5);
+    for (const c of calls) {
+      expect(new URL(c).searchParams.get("accountId")).toBe("acct-1");
+    }
+  });
+
+  test("a per-request account wins over the configured one", async () => {
+    const calls: string[] = [];
+    const client = new HttpTaskStoreClient(
+      "http://store",
+      "tok",
+      empty(calls),
+      "acct-1",
+    );
+    await client.listTasks({ accountId: "acct-2" });
+    expect(new URL(calls[0] as string).searchParams.get("accountId")).toBe(
+      "acct-2",
+    );
+  });
+
+  test("with no configured account nothing is added (all accounts)", async () => {
+    const calls: string[] = [];
+    const client = new HttpTaskStoreClient("http://store", "tok", empty(calls));
+    await client.listTasks({});
+    expect(new URL(calls[0] as string).searchParams.has("accountId")).toBe(
+      false,
+    );
+  });
+});

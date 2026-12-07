@@ -10,11 +10,12 @@
 
 import { expect, test } from "@playwright/test";
 import {
+  ACCOUNT_B,
   ADMIN_URL,
   QUEUE_TITLES,
   TASK_STORE_ADMIN_TOKEN,
-  TASK_STORE_URL,
   TITLES,
+  taskStoreUrlFor,
   USERS,
 } from "./config.ts";
 import { signIn } from "./cookies.ts";
@@ -112,12 +113,16 @@ test("writes against other-account items are refused and change nothing", async 
     });
     expect(REFUSED, url).toContain(res.status());
   }
-  const task = await fetch(`${TASK_STORE_URL}/tasks/e2e-task-other`, {
-    headers: { Authorization: `Bearer ${TASK_STORE_ADMIN_TOKEN}` },
-  });
+  const task = await fetch(
+    taskStoreUrlFor("/tasks/e2e-task-other", ACCOUNT_B),
+    {
+      headers: { Authorization: `Bearer ${TASK_STORE_ADMIN_TOKEN}` },
+    },
+  );
   expect(((await task.json()) as { status: string }).status).toBe("pending");
+  // All accounts on purpose: a hijack must not show up in any of them.
   const sessions = await fetch(
-    `${TASK_STORE_URL}/sessions?state=all&limit=100`,
+    taskStoreUrlFor("/sessions?state=all&limit=100", "all"),
     { headers: { Authorization: `Bearer ${TASK_STORE_ADMIN_TOKEN}` } },
   );
   expect(JSON.stringify(await sessions.json())).not.toContain("hijacked");

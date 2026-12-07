@@ -438,10 +438,23 @@ export class HttpTaskStoreClient implements TaskStoreClient {
   private readonly apiKey: string;
   private readonly fetchImpl: FetchLike;
 
-  constructor(baseUrl: string, apiKey: string, fetchImpl?: FetchLike) {
+  /**
+   * @param defaultAccountId account sent as `?accountId=` on every call that
+   *   names none (METRICS_TASK_STORE_ACCOUNT_ID); undefined = all accounts.
+   */
+  constructor(
+    baseUrl: string,
+    apiKey: string,
+    fetchImpl?: FetchLike,
+    private readonly defaultAccountId?: string,
+  ) {
     this.baseUrl = baseUrl.replace(/\/$/, "");
     this.apiKey = apiKey;
     this.fetchImpl = fetchImpl ?? (globalThis.fetch as unknown as FetchLike);
+  }
+
+  private account(requested?: string): string | undefined {
+    return requested ?? this.defaultAccountId;
   }
 
   private headers(): Record<string, string> {
@@ -530,7 +543,7 @@ export class HttpTaskStoreClient implements TaskStoreClient {
       status: params.status,
       updatedSince: params.from,
       repo: params.repo,
-      accountId: params.accountId,
+      accountId: this.account(params.accountId),
     });
     return tasks.filter(
       (t) =>
@@ -555,7 +568,7 @@ export class HttpTaskStoreClient implements TaskStoreClient {
       state: params.state,
       updatedSince: params.from,
       repo: params.repo,
-      accountId: params.accountId,
+      accountId: this.account(params.accountId),
     });
     return prs.filter(
       (p) => matchesRepo(p.repo, params.repo) && inWindow(prAnchor(p), params),
@@ -566,7 +579,7 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     params: AccountScope = {},
   ): Promise<SystemCronRecord[]> {
     const res = await this.fetch<{ systemCrons?: SystemCronRecord[] }>(
-      `/system-crons${HttpTaskStoreClient.query({ accountId: params.accountId })}`,
+      `/system-crons${HttpTaskStoreClient.query({ accountId: this.account(params.accountId) })}`,
     );
     return res.systemCrons ?? [];
   }
@@ -577,7 +590,7 @@ export class HttpTaskStoreClient implements TaskStoreClient {
       originRef: query.originRef,
       createdFrom: query.createdFrom,
       createdTo: query.createdTo,
-      accountId: query.accountId,
+      accountId: this.account(query.accountId),
     });
   }
 
@@ -587,7 +600,7 @@ export class HttpTaskStoreClient implements TaskStoreClient {
   ): Promise<PrRecord[]> {
     return this.fetchAllPages<PrRecord>("/prs", "prs", {
       updatedSince: since,
-      accountId: params.accountId,
+      accountId: this.account(params.accountId),
     });
   }
 
@@ -597,7 +610,7 @@ export class HttpTaskStoreClient implements TaskStoreClient {
   }): Promise<CoverageSnapshotRecord[]> {
     // The latest route takes no repo filter, so scope client-side.
     const res = await this.fetch<{ snapshots?: CoverageSnapshotRecord[] }>(
-      `/coverage-snapshots/latest${HttpTaskStoreClient.query({ accountId: params.accountId })}`,
+      `/coverage-snapshots/latest${HttpTaskStoreClient.query({ accountId: this.account(params.accountId) })}`,
     );
     return (res.snapshots ?? []).filter((s) =>
       matchesRepo(s.repo, params.repo),
@@ -613,7 +626,7 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     const baseParams = {
       repo: params.repo,
       since: params.since,
-      accountId: params.accountId,
+      accountId: this.account(params.accountId),
     };
     if (params.limit !== undefined) {
       const res = await this.fetch<PageEnvelope<CoverageSnapshotRecord>>(
@@ -635,7 +648,7 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     params: AccountScope = {},
   ): Promise<ReadinessSummaryRecord> {
     return this.fetch<ReadinessSummaryRecord>(
-      `/readiness/summary${HttpTaskStoreClient.query({ accountId: params.accountId })}`,
+      `/readiness/summary${HttpTaskStoreClient.query({ accountId: this.account(params.accountId) })}`,
     );
   }
 }

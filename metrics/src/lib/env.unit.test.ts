@@ -4,13 +4,13 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { validateRequiredEnv } from "./env.ts";
-
 import {
   getCacheTtlMs,
   getPublicMode,
   getPublicRepo,
+  getTaskStoreAccountId,
   validatePublicModeEnv,
+  validateRequiredEnv,
 } from "./env.ts";
 
 describe("validateRequiredEnv", () => {
@@ -203,5 +203,26 @@ describe("getCacheTtlMs", () => {
       process.env[VAR] = bad;
       expect(() => getCacheTtlMs()).toThrow(VAR);
     }
+  });
+});
+
+describe("getTaskStoreAccountId", () => {
+  it("is undefined (all accounts, explicit) when unset or blank", () => {
+    expect(getTaskStoreAccountId({})).toBeUndefined();
+    expect(
+      getTaskStoreAccountId({ METRICS_TASK_STORE_ACCOUNT_ID: "  " }),
+    ).toBeUndefined();
+  });
+
+  it("returns the trimmed configured account", () => {
+    expect(
+      getTaskStoreAccountId({ METRICS_TASK_STORE_ACCOUNT_ID: " acct-1 " }),
+    ).toBe("acct-1");
+  });
+
+  it("treats the literal `all` as all accounts", () => {
+    expect(
+      getTaskStoreAccountId({ METRICS_TASK_STORE_ACCOUNT_ID: "all" }),
+    ).toBeUndefined();
   });
 });
