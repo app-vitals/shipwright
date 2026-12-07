@@ -48,6 +48,7 @@ Callers that hold an admin token should name the account instead of relying on t
 | Real-services e2e harness | reads pass `?accountId=` for the seeded account; the hijack checks read all accounts on purpose |
 | `quickstart-clean-box` workflow | `SHIPWRIGHT_ACCOUNT_ID` (`default`) as `?accountId=` |
 | `bump-agent` workflow (read-only) | optional repo variable `TASK_STORE_ACCOUNT_ID`; unset looks in every account on purpose |
+| Plugin scripts (cron-run-recorder, agent-readiness-scorer, coverage-summary) | `SHIPWRIGHT_ACCOUNT_ID` (admin tokens only; agent tokens ignore it) |
 
 Agent tokens always write to their own account and never call the lookup. System-cron tasks keep their definition's account. Without the admin URL and key configured (a standalone store), admin creates use the account named by `SHIPWRIGHT_TASK_STORE_ACCOUNT_ID` (trimmed; blank counts as unset) in place of the lookup, and `?accountId=` still wins. When that is unset too, admin creates keep `default` and startup logs a warning: the fallback is temporary and the variable will become required. The local image and `task store:local` set it to `default`.
 

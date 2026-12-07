@@ -21,13 +21,16 @@
  *   agent-readiness-scorer.ts --repo org/repo --root DIR [--commit SHA]
  *     --root is a checkout of the repo; --commit defaults to `git rev-parse HEAD`
  *     in it. Needs SHIPWRIGHT_TASK_STORE_URL / SHIPWRIGHT_TASK_STORE_TOKEN and an
- *     authenticated `gh` CLI. [--task ID] [--scheduled-for ISO] Prints {level, passing, failing,
+ *     authenticated `gh` CLI. Admin tokens also need an account for the two
+ *     POSTs: [--account-id ID] or SHIPWRIGHT_ACCOUNT_ID (agent tokens, which set
+ *     SHIPWRIGHT_AGENT_ID, send none). [--task ID] [--scheduled-for ISO] Prints {level, passing, failing,
  *     unknown} JSON, or {outcome: "no_op"}.
  */
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { resolveAccountId } from "./account-id.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import {
   buildProductionDeps as buildRecorderDeps,
@@ -312,6 +315,7 @@ export async function runScorer(opts: RunScorerOptions): Promise<Score | null> {
           "Content-Type": "application/json",
         },
         body: JSON.stringify({
+          ...(deps.accountId ? { accountId: deps.accountId } : {}),
           repo: opts.repo,
           commitSha: opts.commitSha,
           level: score.level,
@@ -521,7 +525,7 @@ if (import.meta.main) {
     const root = flag("root");
     if (!repo || !root) {
       process.stderr.write(
-        "usage: agent-readiness-scorer.ts --repo org/repo --root DIR [--commit SHA] [--task ID] [--scheduled-for ISO]\n",
+        "usage: agent-readiness-scorer.ts --repo org/repo --root DIR [--commit SHA] [--task ID] [--scheduled-for ISO] [--account-id ID]\n",
       );
       process.exit(2);
     }
@@ -533,7 +537,13 @@ if (import.meta.main) {
     if (!commitSha)
       throw new Error("could not resolve commit SHA; pass --commit");
     const clock = SystemClock();
-    const recorderDeps = buildRecorderDeps(clock);
+    const recorderDeps: RecorderDeps = {
+      ...buildRecorderDeps(clock),
+      accountId: resolveAccountId({
+        flag: flag("account-id"),
+        flagName: "--account-id",
+      }),
+    };
     const taskId = flag("task");
     const score = await runScorer({
       repo,

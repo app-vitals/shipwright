@@ -7,6 +7,13 @@
 //
 // CLI:
 //   bun run coverage-summary.ts --repo owner/repo [--record] [--max-backfill 50]
+//                               [--account-id ID]
+//
+// Env: SHIPWRIGHT_TASK_STORE_URL / SHIPWRIGHT_TASK_STORE_TOKEN for --record.
+// With an admin token, --record also needs an account: --account-id or
+// SHIPWRIGHT_ACCOUNT_ID, sent as `accountId` in the POST body; without one
+// the commit's outcome is `record_failed`. Agent tokens (SHIPWRIGHT_AGENT_ID
+// set) send no accountId.
 //
 // measuredAt is the artifact's `created_at` (when the coverage was uploaded).
 //
@@ -31,6 +38,7 @@ import {
   isExcludedPath,
   parseExclusionConfig,
 } from "./coverage/exclusions.ts";
+import { resolveAccountId } from "./account-id.ts";
 import { detectFormat } from "./coverage/detect.ts";
 import { normalizeReports, type ReportFile } from "./coverage/normalize.ts";
 import type { NormalizedCoverage } from "./coverage/types.ts";
@@ -320,10 +328,25 @@ async function recordResult(
   deps: ReaderDeps,
   repo: string,
   r: CommitResult,
+  accountFlag?: string,
 ): Promise<RecordOutcome> {
   const cfg = storeConfig(deps.env);
   if (!cfg) return { status: "record_skipped" };
+  let accountId: string | undefined;
+  try {
+    accountId = resolveAccountId({
+      flag: accountFlag,
+      flagName: "--account-id",
+      env: deps.env,
+    });
+  } catch (e) {
+    return {
+      status: "record_failed",
+      error: e instanceof Error ? e.message : String(e),
+    };
+  }
   const body: Record<string, unknown> = {
+    ...(accountId ? { accountId } : {}),
     repo,
     branch: r.branch,
     commitSha: r.commitSha,
@@ -368,6 +391,8 @@ export interface Options {
   repo: string;
   record: boolean;
   maxBackfill: number;
+  /** `--account-id`; admin-token recording falls back to SHIPWRIGHT_ACCOUNT_ID. */
+  accountId?: string;
 }
 
 export async function readCoverageSummary(
@@ -508,7 +533,7 @@ export async function readCoverageSummary(
   }
 
   if (opts.record) {
-    for (const r of results) r.record = await recordResult(deps, repo, r);
+    for (const r of results) r.record = await recordResult(deps, repo, r, opts.accountId);
   }
   return results;
 }
@@ -519,10 +544,12 @@ export function parseArgs(argv: string[]): Options {
   let repo = "";
   let record = false;
   let maxBackfill = DEFAULT_MAX_BACKFILL;
+  let accountId: string | undefined;
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
     if (arg === "--repo") repo = argv[++i] ?? "";
     else if (arg === "--record") record = true;
+    else if (arg === "--account-id") accountId = argv[++i] ?? "";
     else if (arg === "--max-backfill") {
       const n = Number(argv[++i]);
       if (!Number.isInteger(n) || n < 1) {
@@ -534,7 +561,7 @@ export function parseArgs(argv: string[]): Options {
   if (!/^[^/\s]+\/[^/\s]+$/.test(repo)) {
     throw new Error("--repo {owner}/{repo} is required");
   }
-  return { repo, record, maxBackfill };
+  return { repo, record, maxBackfill, accountId };
 }
 
 function listFiles(dir: string): string[] {

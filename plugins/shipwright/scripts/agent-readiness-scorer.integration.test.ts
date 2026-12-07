@@ -378,6 +378,36 @@ describe("runScorer", () => {
     };
   }
 
+  test("admin token: accountId rides the snapshot and run POST bodies", async () => {
+    const { calls, fetchFn } = recorded();
+    await runScorer({
+      repo: REPO,
+      commitSha: SHA,
+      reader: dirReader(root),
+      detectorDeps: detectorDeps(fetchFn),
+      recorderDeps: { ...recorderDeps(fetchFn), accountId: "acct-1" },
+    });
+    const posts = calls.filter((c) => c.method === "POST");
+    expect(posts.map((p) => p.path)).toEqual(
+      expect.arrayContaining(["/readiness-snapshots", "/cron-runs"]),
+    );
+    expect(posts.every((p) => p.body?.accountId === "acct-1")).toBe(true);
+  });
+
+  test("agent token: no accountId on any POST body", async () => {
+    const { calls, fetchFn } = recorded();
+    await runScorer({
+      repo: REPO,
+      commitSha: SHA,
+      reader: dirReader(root),
+      detectorDeps: detectorDeps(fetchFn),
+      recorderDeps: recorderDeps(fetchFn),
+    });
+    const posts = calls.filter((c) => c.method === "POST");
+    expect(posts.length).toBeGreaterThan(0);
+    expect(posts.every((p) => !("accountId" in (p.body ?? {})))).toBe(true);
+  });
+
   test("the run record carries one finite level_<cron_id> metric per cron", async () => {
     const { calls, fetchFn } = recorded();
     await runScorer({
