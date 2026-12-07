@@ -43,7 +43,7 @@ name: image-scan
 
 on:
   schedule:
-    - cron: "0 6 * * 1" # weekly
+    - cron: "0 5 * * *" # daily, 05:00 UTC (an hour before the security patrol reads the report)
   workflow_dispatch:
 
 permissions:

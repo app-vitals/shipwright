@@ -35,7 +35,12 @@
 
 import { type Clock, SystemClock } from "./clock.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
-import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
+import {
+  BadRequestError,
+  ConflictError,
+  NotFoundError,
+  UnprocessableEntityError,
+} from "./errors.ts";
 import type {
   Prisma,
   PrismaClient,
@@ -67,8 +72,10 @@ export const SYSTEM_CRON_TASK_SOURCE = "system-cron";
  * ids disabled, and re-applies the system-owned fields (name, schedule,
  * titleTemplate, descriptionTemplate, timezone) from this list whenever a row
  * has drifted. Operator-owned fields (enabled, enabledAt, repoScope, repos,
- * accountId) are never changed. To customize a definition, create your own
- * via POST /system-crons; ids outside this list are never touched.
+ * accountId) are never changed. The PATCH API enforces the same split: for an
+ * id in this list only repoScope/repos are accepted (422 otherwise). To
+ * customize a definition, create your own via POST /system-crons; ids outside
+ * this list are never touched.
  * Schedules match the agent-level crons they replace.
  */
 export const DEFAULT_SYSTEM_CRONS: readonly CreateSystemCronInput[] = [
@@ -262,16 +269,6 @@ function isUniqueViolation(err: unknown): boolean {
   );
 }
 
-/** True when `tz` is an IANA zone this runtime recognizes. */
-function isValidTimezone(tz: string): boolean {
-  try {
-    new Intl.DateTimeFormat("en-US", { timeZone: tz });
-    return true;
-  } catch {
-    return false;
-  }
-}
-
 /** Five whitespace-separated cron fields. Semantics are the scheduler's. */
 const CRON_SCHEDULE_RE = /^\S+(\s+\S+){4}$/;
 
@@ -292,12 +289,46 @@ function validateSchedule(value: unknown): string {
   return schedule;
 }
 
-function validateTimezone(value: unknown): string {
-  const tz = requireNonEmpty("timezone", value);
-  if (!isValidTimezone(tz)) {
-    throw new BadRequestError(`timezone '${tz}' is not a valid IANA timezone`);
+const SYSTEM_OWNED_FIELDS = [
+  "name",
+  "schedule",
+  "timezone",
+  "titleTemplate",
+  "descriptionTemplate",
+] as const;
+
+/**
+ * Definitions whose id is in DEFAULT_SYSTEM_CRONS are owned by the platform:
+ * operators may only change repoScope/repos (and enable/disable via their own
+ * routes). Any system-owned field in a PATCH for such an id is a 422 naming the
+ * field. Ids created via POST keep their editable fields.
+ */
+export function assertPatchAllowed(
+  id: string,
+  patch: Record<string, unknown>,
+): void {
+  if (!DEFAULT_SYSTEM_CRONS.some((d) => d.id === id)) return;
+  for (const field of SYSTEM_OWNED_FIELDS) {
+    if (patch[field] !== undefined) {
+      throw new UnprocessableEntityError(
+        `${field} is managed by the platform for system cron '${id}' and cannot be changed; only repoScope and repos are editable`,
+      );
+    }
   }
-  return tz;
+}
+
+/**
+ * Timezone is no longer a setting: system crons are scheduled in UTC. The
+ * column stays (the scheduler reads the stored value), but create and update
+ * accept only the literal "UTC".
+ */
+export function validateTimezone(value: unknown): "UTC" {
+  if (value !== "UTC") {
+    throw new UnprocessableEntityError(
+      'timezone must be "UTC" — system crons are always scheduled in UTC',
+    );
+  }
+  return "UTC";
 }
 
 /** Validates and de-duplicates the repos list, preserving first-seen order. */
@@ -432,6 +463,7 @@ export class SystemCronService implements SystemCronServiceLike {
     patch: UpdateSystemCronInput,
     accountId: string | null,
   ): Promise<SystemCronDefinition> {
+    assertPatchAllowed(id, patch);
     const existing = await this.findScoped(id, accountId);
     const data: Prisma.SystemCronDefinitionUpdateInput = {};
     if (patch.repoScope !== undefined || patch.repos !== undefined) {

@@ -2694,7 +2694,8 @@ export const SystemCronDefinitionSchema = z
     }),
     timezone: z.string().openapi({
       example: "UTC",
-      description: "IANA timezone the schedule is evaluated in.",
+      description:
+        "Always UTC — timezone is not a setting; the column is kept for the scheduler.",
     }),
     enabled: z.boolean().openapi({ example: true }),
     enabledAt: z.string().datetime().nullable().openapi({
@@ -2779,10 +2780,10 @@ export const CreateSystemCronBodySchema = z
     id: z.string().openapi({ example: "dep-audit" }),
     name: z.string().openapi({ example: "Dependency audit" }),
     schedule: z.string().openapi({ example: "0 9 * * 1" }),
-    timezone: z
-      .string()
-      .optional()
-      .openapi({ example: "UTC", description: "Defaults to UTC." }),
+    timezone: z.string().optional().openapi({
+      example: "UTC",
+      description: 'Optional; only the literal "UTC" is accepted (else 422).',
+    }),
     enabled: z
       .boolean()
       .optional()
@@ -2809,11 +2810,22 @@ export const CreateSystemCronBodySchema = z
 /** Request body for PATCH /system-crons/:id — every field optional. */
 export const PatchSystemCronBodySchema = z
   .object({
-    name: z.string().optional(),
-    schedule: z.string().optional(),
-    timezone: z.string().optional(),
-    titleTemplate: z.string().optional(),
-    descriptionTemplate: z.string().optional(),
+    name: z.string().optional().openapi({
+      description: "Custom definitions only; 422 for platform default ids.",
+    }),
+    schedule: z.string().optional().openapi({
+      description: "Custom definitions only; 422 for platform default ids.",
+    }),
+    timezone: z.string().optional().openapi({
+      description:
+        'Never editable: 422 for platform default ids; for custom ids only the literal "UTC" is accepted.',
+    }),
+    titleTemplate: z.string().optional().openapi({
+      description: "Custom definitions only; 422 for platform default ids.",
+    }),
+    descriptionTemplate: z.string().optional().openapi({
+      description: "Custom definitions only; 422 for platform default ids.",
+    }),
     repoScope: z.enum(["all", "selected"]).optional(),
     repos: z.array(z.string()).optional(),
   })

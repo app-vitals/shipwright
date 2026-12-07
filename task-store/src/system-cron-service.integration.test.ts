@@ -450,12 +450,30 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
 
     const patched = await service.update(
       CRON_ID,
-      { schedule: "0 10 * * 1", timezone: "America/New_York" },
+      { schedule: "0 10 * * 1", timezone: "UTC" },
       "acct-scr",
     );
     expect(patched.schedule).toBe("0 10 * * 1");
-    expect(patched.timezone).toBe("America/New_York");
+    expect(patched.timezone).toBe("UTC");
     expect(patched.name).toBe("Audit");
+
+    // Timezone is UTC-only on create and update.
+    await expect(
+      service.update(CRON_ID, { timezone: "America/New_York" }, "acct-scr"),
+    ).rejects.toMatchObject({ statusCode: 422 });
+    await expect(
+      service.create(
+        {
+          id: `${CRON_ID}-tz`,
+          name: "tz",
+          schedule: "0 9 * * *",
+          timezone: "America/New_York",
+          titleTemplate: "t",
+          descriptionTemplate: "d",
+        },
+        "acct-scr",
+      ),
+    ).rejects.toMatchObject({ statusCode: 422 });
 
     const disabled = await service.setEnabled(CRON_ID, false, null);
     expect(disabled.enabled).toBe(false);
@@ -601,22 +619,47 @@ describeOrSkip("SystemCronService.reconcileDefaults (integration)", () => {
     expect(t).toContain("Continue automatically");
   });
 
-  // Replaces the old "never overwrites an operator's edits" seed tests: system
-  // owned fields are now re-applied from code at boot, so edits to them are
-  // intentionally reverted. Operator-owned fields are still preserved.
+  it("rejects system-owned fields on a default definition and allows repoScope/repos", async () => {
+    await service.reconcileDefaults();
+    for (const patch of [
+      { name: "Custom" },
+      { schedule: "0 9 * * 2" },
+      { timezone: "UTC" },
+      { titleTemplate: "x {repo}" },
+      { descriptionTemplate: "x {repo}" },
+    ]) {
+      const field = Object.keys(patch)[0];
+      await expect(
+        service.update("docs-freshness", patch, null),
+      ).rejects.toMatchObject({
+        statusCode: 422,
+        message: expect.stringContaining(field),
+      });
+    }
+    const ok = await service.update(
+      "docs-freshness",
+      { repoScope: "selected", repos: ["acme/widgets"] },
+      null,
+    );
+    expect(ok.repoScope).toBe("selected");
+    expect(ok.repos).toEqual(["acme/widgets"]);
+  });
+
+  // The update API can no longer edit a default's system-owned fields, so drift
+  // is simulated directly in the DB (e.g. a row left over from an older
+  // release) to verify reconcile still re-applies them from code at boot.
   it("re-applies drifted system-owned fields from the defaults", async () => {
     await service.reconcileDefaults();
-    await service.update(
-      "docs-freshness",
-      {
+    await prisma.systemCronDefinition.update({
+      where: { id: "docs-freshness" },
+      data: {
         name: "Custom",
         schedule: "0 9 * * 2",
         timezone: "America/New_York",
         titleTemplate: "custom title {repo}",
         descriptionTemplate: "custom {repo}",
       },
-      null,
-    );
+    });
     await service.reconcileDefaults();
     const def = (await service.list({ accountId: null })).find(
       (d) => d.id === "docs-freshness",
@@ -634,13 +677,15 @@ describeOrSkip("SystemCronService.reconcileDefaults (integration)", () => {
   it("never changes operator-owned fields (enabled, enabledAt, scope, repos)", async () => {
     await service.reconcileDefaults();
     await service.setEnabled("entropy-patrol", true, null);
+    // schedule drift is written directly: the API rejects schedule edits on a
+    // platform default.
+    await prisma.systemCronDefinition.update({
+      where: { id: "entropy-patrol" },
+      data: { schedule: "0 9 * * 2" },
+    });
     await service.update(
       "entropy-patrol",
-      {
-        schedule: "0 9 * * 2",
-        repoScope: "selected",
-        repos: ["acme/widgets"],
-      },
+      { repoScope: "selected", repos: ["acme/widgets"] },
       null,
     );
     const before = await prisma.systemCronDefinition.findUniqueOrThrow({
@@ -711,7 +756,11 @@ describeOrSkip("SystemCronService.reconcileDefaults (integration)", () => {
   it("is idempotent: a second run writes nothing (updatedAt, enabledAt kept)", async () => {
     await service.reconcileDefaults();
     await service.setEnabled("docs-freshness", true, null);
-    await service.update("docs-freshness", { name: "Drifted" }, null);
+    // Direct write: the API rejects name edits on a platform default.
+    await prisma.systemCronDefinition.update({
+      where: { id: "docs-freshness" },
+      data: { name: "Drifted" },
+    });
     await service.reconcileDefaults();
     const first = await prisma.systemCronDefinition.findMany({
       orderBy: { id: "asc" },

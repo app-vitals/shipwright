@@ -3968,7 +3968,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * List system-cron definitions — admin-only
+     * List system-cron definitions
      * @description Returns `{ systemCrons }`, ordered by id. `?enabled=true|false` filters by enabled state; `?accountId=` narrows to one account (omitted: every account).
      */
     get: {
@@ -3994,21 +3994,12 @@ export interface paths {
             "application/json": components["schemas"]["SystemCronListResponse"];
           };
         };
-        /** @description Forbidden — system-cron routes are admin-only */
-        403: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
       };
     };
     put?: never;
     /**
      * Create a system-cron definition — admin-only
-     * @description Creates a definition in `?accountId=` (default: 'default'). `id` must be a lowercase slug; it is embedded in every generated task id. `schedule` must be a 5-field cron expression and `timezone` (default UTC) a valid IANA zone. `repoScope` (default `all`) is `all` or `selected`; `selected` requires a non-empty, de-duplicated `repos` list of org/repo (max 500); `all` ignores `repos`. A duplicate id is `409`.
+     * @description Creates a definition in `?accountId=` (default: 'default'). `id` must be a lowercase slug; it is embedded in every generated task id. `schedule` must be a 5-field cron expression. `timezone` is optional and accepted only as the literal `UTC` (anything else is `422`); it is always stored as UTC. `repoScope` (default `all`) is `all` or `selected`; `selected` requires a non-empty, de-duplicated `repos` list of org/repo (max 500); `all` ignores `repos`. A duplicate id is `409`.
      */
     post: {
       parameters: {
@@ -4044,7 +4035,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Forbidden — system-cron routes are admin-only */
+        /** @description Forbidden — system-cron write routes are admin-only */
         403: {
           headers: {
             [name: string]: unknown;
@@ -4055,6 +4046,15 @@ export interface paths {
         };
         /** @description Conflict — a definition with this id already exists */
         409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Unprocessable — a platform-managed field was sent for a default definition (names the field), or timezone was not the literal UTC */
+        422: {
           headers: {
             [name: string]: unknown;
           };
@@ -4085,7 +4085,7 @@ export interface paths {
     head?: never;
     /**
      * Update a system-cron definition — admin-only
-     * @description Updates any of `name`, `schedule`, `timezone`, `titleTemplate`, `descriptionTemplate`, `repoScope`, `repos` (`repoScope` is `all` or `selected`; `selected` needs a non-empty `repos` of org/repo, de-duplicated and capped; `all` clears `repos`); omitted fields are untouched. Use /enable and /disable to toggle `enabled`.
+     * @description Updates `repoScope` and `repos` on any definition (`repoScope` is `all` or `selected`; `selected` needs a non-empty `repos` of org/repo, de-duplicated and capped; `all` clears `repos`). Definitions whose id is a platform default are owned by the platform: `name`, `schedule`, `timezone`, `titleTemplate` and `descriptionTemplate` are rejected with `422` naming the field. Definitions created via POST may also update `name`, `schedule`, `titleTemplate` and `descriptionTemplate`; `timezone` is accepted only as `UTC` (else `422`). Omitted fields are untouched. Use /enable and /disable to toggle `enabled`.
      */
     patch: {
       parameters: {
@@ -4123,7 +4123,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Forbidden — system-cron routes are admin-only */
+        /** @description Forbidden — system-cron write routes are admin-only */
         403: {
           headers: {
             [name: string]: unknown;
@@ -4134,6 +4134,15 @@ export interface paths {
         };
         /** @description Not found — no such definition, or it is outside the ?accountId= scope */
         404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Unprocessable — a platform-managed field was sent for a default definition (names the field), or timezone was not the literal UTC */
+        422: {
           headers: {
             [name: string]: unknown;
           };
@@ -4181,7 +4190,7 @@ export interface paths {
             "application/json": components["schemas"]["SystemCronDefinition"];
           };
         };
-        /** @description Forbidden — system-cron routes are admin-only */
+        /** @description Forbidden — system-cron write routes are admin-only */
         403: {
           headers: {
             [name: string]: unknown;
@@ -4243,7 +4252,7 @@ export interface paths {
             "application/json": components["schemas"]["SystemCronDefinition"];
           };
         };
-        /** @description Forbidden — system-cron routes are admin-only */
+        /** @description Forbidden — system-cron write routes are admin-only */
         403: {
           headers: {
             [name: string]: unknown;
@@ -4327,7 +4336,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Forbidden — system-cron routes are admin-only */
+        /** @description Forbidden — system-cron write routes are admin-only */
         403: {
           headers: {
             [name: string]: unknown;
@@ -4370,7 +4379,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Most recent claimed slot of a system cron — admin-only
+     * Most recent claimed slot of a system cron
      * @description Returns `{ scheduledFor }`: the max claimed `scheduledFor` (whole-second UTC ISO) across the definition's triggers, or `null` when it has never fired. Read-only; used by the scheduler's catch-up.
      */
     get: {
@@ -4394,15 +4403,6 @@ export interface paths {
           };
           content: {
             "application/json": components["schemas"]["LastTriggerResponse"];
-          };
-        };
-        /** @description Forbidden — system-cron routes are admin-only */
-        403: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
           };
         };
         /** @description Not found — no such definition, or it is outside the ?accountId= scope */
@@ -4432,7 +4432,7 @@ export interface paths {
       cookie?: never;
     };
     /**
-     * Recent claimed slots of a system cron — admin-only
+     * Recent claimed slots of a system cron
      * @description Returns `{ triggers, nextCursor }`: the definition's claimed slots newest first (by `scheduledFor`, `createdAt` desc tie-break), each `{ scheduledFor, claimedAt, taskCount }`. `claimedAt` is when the slot was claimed. `?limit=` is 1-50 (default 5); out-of-range or non-integer values are `400`. Read-only; skipped ticks are not recorded. `nextCursor` is an opaque cursor — pass it back as `?cursor=` for the next page; `null` on the last page; a malformed cursor is a `400`.
      */
     get: {
@@ -4464,15 +4464,6 @@ export interface paths {
         };
         /** @description Bad request — invalid or missing fields */
         400: {
-          headers: {
-            [name: string]: unknown;
-          };
-          content: {
-            "application/json": components["schemas"]["Error"];
-          };
-        };
-        /** @description Forbidden — system-cron routes are admin-only */
-        403: {
           headers: {
             [name: string]: unknown;
           };
@@ -6521,7 +6512,7 @@ export interface components {
        */
       schedule: string;
       /**
-       * @description IANA timezone the schedule is evaluated in.
+       * @description Always UTC — timezone is not a setting; the column is kept for the scheduler.
        * @example UTC
        */
       timezone: string;
@@ -6575,7 +6566,7 @@ export interface components {
       /** @example 0 9 * * 1 */
       schedule: string;
       /**
-       * @description Defaults to UTC.
+       * @description Optional; only the literal "UTC" is accepted (else 422).
        * @example UTC
        */
       timezone?: string;
@@ -6603,10 +6594,15 @@ export interface components {
       repos?: string[];
     };
     PatchSystemCronBody: {
+      /** @description Custom definitions only; 422 for platform default ids. */
       name?: string;
+      /** @description Custom definitions only; 422 for platform default ids. */
       schedule?: string;
+      /** @description Never editable: 422 for platform default ids; for custom ids only the literal "UTC" is accepted. */
       timezone?: string;
+      /** @description Custom definitions only; 422 for platform default ids. */
       titleTemplate?: string;
+      /** @description Custom definitions only; 422 for platform default ids. */
       descriptionTemplate?: string;
       /** @enum {string} */
       repoScope?: "all" | "selected";

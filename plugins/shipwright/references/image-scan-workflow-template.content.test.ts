@@ -38,6 +38,10 @@ describe("image-scan-workflow-template.md", () => {
     expect(content).toContain("`image-scan-report`");
   });
 
+  it("schedules the scan daily", () => {
+    expect(content).toContain('cron: "0 5 * * *"');
+  });
+
   it("documents the per-image report naming", () => {
     expect(content).toContain("grype-<image>.json");
   });

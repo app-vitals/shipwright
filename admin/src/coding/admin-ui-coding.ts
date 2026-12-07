@@ -1789,6 +1789,7 @@ export function createCodingAdminUIApp(
     setSystemCronEnabled,
     githubEnterpriseApi,
     githubLookup,
+    timezone,
     listAccounts: async () =>
       (await listAccounts?.())?.map((a) => ({ id: a.id, name: a.name })) ?? [],
   });

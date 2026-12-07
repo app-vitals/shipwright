@@ -29,6 +29,10 @@ describe("image-scan.yml", () => {
     expect("workflow_dispatch" in wf.on).toBe(true);
   });
 
+  it("runs the scheduled scan daily", () => {
+    expect(text).toMatch(/cron: "0 5 \* \* \*"/);
+  });
+
   it("uses least-privilege permissions", () => {
     expect(wf.permissions).toEqual({ contents: "read", packages: "read" });
   });
