@@ -44,7 +44,7 @@ merge. Merge BEFORE applying any policy threshold.
   `description`, and `suggestion`. Set the merged `confidence` to the group's maximum. Severities never average.
 - **Agreement count.** Record `agreement` = the number of DISTINCT reviewers that reported a member of the group, in a
   main-thread side map keyed by the merged finding. It is NOT added to the finding object; use it only to break ties when
-  Step 8 trims to `max_findings` (higher `agreement` kept first among equal `confidence`).
+  Step 8 applies the `max_findings` cap (higher `agreement` kept first among equal severity and `confidence`).
 - **Non-duplicates** pass through unchanged, with `agreement` = 1.
 - **`priorFindingsStatus[]`.** Merge conservatively, per `ref`: `resolved: true` only if EVERY surviving reviewer that
   returned an entry for that `ref` attested `resolved: true`; if any said `false`, the merged entry is `resolved: false`

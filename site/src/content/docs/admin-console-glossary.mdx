@@ -88,6 +88,117 @@ Limits the run history to the selected outcomes; hold Ctrl or Cmd to pick severa
 
 ## Tasks
 
+<h3 id="tasks-overview">Tasks</h3>
+
+The work your agents draw from, shown as a board of what is being planned, queued, in progress and
+blocked. The board holds open tasks only; switch to Table view to filter by state and to find
+closed ones.
+
+<Reel name="tasks-overview" title="Reading the Tasks page: the board, the table and a task's detail" length="3 to 4 min" />
+
+**What it shows:** the Tasks page opens on the board. From top to bottom:
+
+1. The header: the page title, the account selector (full admins only), and the **Table view**
+   button.
+2. The **Mine** and **All** switch. With no choice made, the page opens on Mine when you own at
+   least one task, and on All otherwise.
+3. The quick-add form: Title, Notes, Repo, Session, Owner and [Kind](#tasks-quick-add-kind), plus
+   [Account](#tasks-quick-add-account) when there is more than one account to choose from.
+4. The filter row: Org, Repo, [Kind](#tasks-filter-kind) and **Show ideas**, with
+   [Status](#tasks-filter-status), [HITL](#tasks-filter-hitl), [Session](#tasks-filter-session),
+   [Source](#tasks-filter-source) and Agent under **More filters**.
+5. The columns: [Planning](#tasks-board-planning), [Queued](#tasks-board-queued),
+   [In Progress](#tasks-board-in-progress) and [Blocked-HITL](#tasks-board-blocked-hitl), plus
+   [Ideas](#tasks-board-ideas) when Show ideas is ticked. Each card shows the task's title, status,
+   id, repo, agent, session, pull request and age.
+
+The table view replaces the columns with one row per task and adds four state tabs:
+[Ready](#tasks-state-ready), [In Progress](#tasks-state-in-progress),
+[Blocked](#tasks-state-blocked) and [Closed](#tasks-state-closed). Its columns are ID, Title,
+Status, [Assignee](#tasks-col-assignee), Session, Repo, [Source](#tasks-col-source),
+[Origin](#tasks-col-origin), [Owner](#tasks-col-owner), PR and Created; full admins also get an
+Account column.
+
+A task's detail page shows, when the task has them: a Blockers card, the Description, the
+Acceptance Criteria, a table of fields (including [Layer](#task-detail-layer),
+[Agent Hint](#task-detail-agent-hint), [Claimed By](#task-detail-claimed-by),
+[Complexity](#task-detail-complexity), [Skip Count](#task-detail-skip-count) and
+[Dependencies](#task-detail-dependencies)), a Timeline of its timestamps, a Pull Request Review
+card with [Review Cycles](#review-cycles) and [Patch Cycles](#patch-cycles), and its
+[verification checks](#verification-checks).
+
+The public board is the table on its own: no toolbar, tabs, filter form, pager or actions, and
+limited to the one configured repository. It lists that repository's most recently created tasks
+only, 50 at most, and never ideas.
+
+**What you can do here:**
+
+- Open a task. Clicking a board card opens a side panel with its description and pull request;
+  the title and id link to the full detail page. In the table, the whole row is the link.
+- [Release](#tasks-action-release) a task whose status is `in_progress`. The claim is cleared and
+  the task goes back to `pending`.
+- Add an initiative or an idea with the quick-add form. It is created as `pending` with the source
+  `admin-quick-add`.
+- [Promote](#tasks-action-promote) an idea to an initiative. On an initiative's detail page, a
+  **Plan this initiative** card gives the two commands that turn it into planned work.
+
+Full admins and account owners can take these actions. Agent members can read the tasks of their
+agents and those agents' repositories, and nothing more; the public board offers no actions.
+
+**How to read it:**
+
+- A task sits in one column at a time. A closed task leaves the board. Otherwise an initiative is
+  in [Planning](#tasks-board-planning) and an idea in [Ideas](#tasks-board-ideas); any other task
+  is in [Blocked-HITL](#tasks-board-blocked-hitl) if anything holds it, then
+  [In Progress](#tasks-board-in-progress) if its status is `in_progress`, `pr_open` or `approved`,
+  then [Queued](#tasks-board-queued) if it is `pending` with no claim.
+- The number on a column header is the column's full size, not the number of cards loaded. A
+  column loads 50 cards at a time; **Load more** adds the next 50, up to 500 cards in a column.
+- The age on a card is the time since the task was created, not the time it has spent in its
+  column.
+- On a board card, in the side panel and in a table row, the status badge is blue for
+  `in_progress`, `pr_open` and `approved`, green for `merged`, `done`, `deployed` and `released`,
+  red for `blocked` and `cancelled`, and grey for `pending`. On the task detail page it is blue
+  for `in_progress`, green for `done` and grey for every other status.
+  [Status](#tasks-filter-status) explains the stages.
+- **Waiting: HITL** means the task waits on a person. **Blocked:** names the task it depends on,
+  or gives the reason it was blocked. **PR Blocked** on a card means its pull request is held.
+- **PRD**, **Initiative** and **Idea** badges mark the task's [Kind](#tasks-filter-kind); a task
+  with no badge is ordinary code work.
+- [Assignee](#tasks-col-assignee) is an agent and [Owner](#tasks-col-owner) is a person.
+- The four table tabs and the board columns group tasks a little differently, so use each one's
+  own entry: [Blocked](#tasks-state-blocked) against
+  [Blocked-HITL](#tasks-board-blocked-hitl), for example.
+
+**Where the data comes from:** the task store. Every page load asks it for the tasks, one query
+per board column or one page of 50 for the table, and joins each task's pull request record for
+the PR Blocked badge. The [Ready](#tasks-state-ready) and [Blocked](#tasks-state-blocked) tabs are
+the exception: the task store works those two out across every task, so they list every match on
+one page with no pager, unless the Agent filter is set. Nothing is cached and the page does not refresh itself: reload to see
+changes. Agent names come from the console's own agent records. If the task store cannot be
+reached, the page shows "Task store unavailable" above an empty board or table.
+
+**Extending it:**
+
+| You want | You change |
+|---|---|
+| The dense table instead of the board | **Table view**, or `?view=table` |
+| One state, including closed work | A table tab, or `?state=ready`, `in_progress`, `blocked` or `closed` |
+| One exact status | The Status filter, or `?status=`. The board's list leaves out the closed statuses |
+| Only tasks marked as waiting on a person, or only tasks marked as not | The HITL filter, or `?hitl=true` or `?hitl=false`. No matches the mark exactly, so it also leaves out tasks where it was never set, such as quick-added ones |
+| One kind of task, or ideas shown | The Kind filter and **Show ideas**, or `?kind=` and `?ideas=1` |
+| One organisation, repository, session or source | Those filters, or `?org=`, `?repo=`, `?session=` and `?source=`. Org and Repo can repeat |
+| One agent's tasks | The Agent filter, by name. It filters at most 500 fetched tasks, and the page says so |
+| Your own tasks, or everyone's | **Mine** and **All**, or `?owner=` |
+| One account's tasks (full admins) | The account selector, or `?account=` |
+| A read-only board anyone can open | Set `SHIPWRIGHT_ADMIN_PUBLIC_REPO` to one `org/repo`; it is served at `/public/tasks` and accepts `?source=`. It lists the most recently created tasks only, 50 at most, and never ideas |
+
+Every filter lives in the page address, so a filtered view can be bookmarked or shared.
+
+**Learn more:** [Admin console: Tasks](/docs/admin-console#tasks) walks through the list, the task
+detail page and the public board. [Sessions](#session-state) group tasks into plans, and
+[Queue & Activity](#queue-activity) shows what each agent will pick up next.
+
 <h3 id="review-cycles">Review Cycles</h3>
 
 How many times a task's pull request has gone through a review pass. A high count usually means the
@@ -212,6 +323,33 @@ Which account the new task belongs to. Auto (by repo) picks the account that own
 
 ## Sessions
 
+<h3 id="sessions-overview">Sessions</h3>
+
+Each session is one batch of work: a set of tasks tracked together until every task has finished. Start with Waiting on you, where at least one open task needs a person.
+
+<Reel name="sessions-overview" title="The Sessions pages" length="3 to 4 min" />
+
+**What it shows:** Three pages. The Sessions list (`/admin/sessions`) has, from the top, the [Mine and All](#sessions-owner-view) switch, a filter form (Search, Agent, Org, Repo, Sort, and the [Archived](#sessions-archived) button), then three tables: [Waiting on you](#sessions-section-waiting), [Active](#sessions-section-active) and [Closed](#sessions-section-closed), each with its count, and the [pager](#sessions-pager). Every row shows Session, Owner, Agents, Repos, [Open/Total](#sessions-open-total), [Waiting since](#sessions-waiting-since), Last activity and a Follow button; platform admins also get an account selector and an Account column. Session detail (`/admin/sessions/:id`) has the [state](#session-state) badge and [Follow](#session-follow) button in the header, then the owner and repos, the actions, a Documents table when the session has planning documents, three stat cards (Total Tasks, [Est. Hours](#session-est-hours), [Layers](#session-layers)), the [Needs you](#session-needs-you) table while the session is waiting, the task table grouped into Ready, In Progress, Blocked and Closed, and the [dependency graph](#session-dependency-graph), which has one node for every task and appears whenever the session has at least one task. Notification settings (`/admin/settings/notifications`) has three cards: [Push notifications](#notification-push), Session follow preferences, and Followed sessions.
+
+**What you can do here:** Anyone who can see a session can open it, Follow or unfollow it, copy the [command](#session-needs-you-command) for a waiting task, and use [Assign to me](#session-assign-to-me) (offered when you are not already the owner). [Archive](#session-archive), Unarchive and Rename are in the Admin actions card, shown to platform admins and to an account's owners for their own account's sessions; members do not get them. A blank Rename clears the title, and the list then shows the session's slug. There is no delete. On Notification settings each person sets their own push toggle, [Automatic follow](#notification-auto-follow) and [Reminder hour](#notification-reminder-hour), and can unfollow from the Followed sessions table. An admin sees every session; an account's owners see their account's sessions; a member sees the sessions whose repos are all among their agents' repos.
+
+**How to read it:** A session's [state](#session-state) decides its table. It is Waiting when at least one open task needs a person; the [Kind](#session-needs-you-kind) column on the detail page says which of the three reasons applies. A task that is only waiting for another task to finish does not make a session Waiting. [Open/Total](#sessions-open-total) reaching zero open is what moves a session to Closed. [Waiting since](#sessions-waiting-since) is the earliest update time among the waiting tasks, and the list sorts by it unless you pick another order. The pager's total, and the count shown beside it, cover every session matching your filters. That includes archived and Empty sessions, which are in none of the three tables, so the total can be larger than the three tables added together across pages. An Empty session has no tasks and appears in none of the three tables. On the Documents table, read [Document kind](#session-documents-kind) and [Document PR status](#session-documents-pr-status).
+
+**Where the data comes from:** Sessions, their tasks and their planning documents are read from the task store each time a page loads; the state, counts and timestamps are computed from the session's tasks at that moment, so reload to refresh. If the task store cannot be reached the page still renders, with a "Task store unavailable" banner. Follows and notification preferences are stored by the admin service. Notifications are sent by a background sweep in the admin service that runs every 60 seconds by default, and only when Web Push and the task store connection are both configured: one push the first time a followed session is found waiting, at most one reminder on each later day once your reminder hour has passed, and one when the session closes, after which the follow is removed. The task store archives a session by itself once every task has finished and nothing in it has changed for 30 days, checking hourly, and a new task written to an archived session brings it back.
+
+**Extending it:**
+
+| You want | You change |
+|---|---|
+| A narrower list | The filter form, or the same values in the URL: `q`, `agent`, `org`, `repo`, `sort` (`waitingSince`, `lastActivityAt` or `createdAt`), `owner` (`all` or an owner id) and `archived=true`. A filtered URL can be bookmarked. |
+| More rows per page | `limit` in the URL; the default is 50. The pager, the Mine and All switch, the Archived button and the filter form do not keep `limit`, so add it again after using them. |
+| Sessions archived sooner, later or never | `SHIPWRIGHT_TASK_STORE_SESSION_ARCHIVE_AFTER_DAYS` on the task store (default 30; 0 turns automatic archiving off). |
+| Notifications checked more or less often | `SHIPWRIGHT_ADMIN_SESSION_ALERT_INTERVAL_MS` on the admin service (default 60000). |
+| Fewer sessions followed for you | Turn off [Automatic follow](#notification-auto-follow), then follow sessions one by one. |
+| Reminders at a different time | [Reminder hour](#notification-reminder-hour), a whole hour from 0 to 23; the default is 9. |
+
+**Learn more:** [Session detail](/docs/admin-console#session-detail--get-adminsessionsid) in the admin console walkthrough.
+
 <h3 id="sessions-pager">Sessions pager</h3>
 
 The sessions list loads one page at a time. Use the pager to move between pages; totals and filters
@@ -307,6 +445,33 @@ The hour of the day, in your time zone, after which a session that is still wait
 
 ## PRs
 
+<h3 id="prs-overview">PRs</h3>
+
+The pull requests your agents are tracking, with where each one stands in review and which agent is working on it. The pages are read-only: open a row for its full record, then follow its links to GitHub, the task or the agent to act.
+
+<Reel name="prs-overview" title="The PRs pages" length="4 to 5 min" />
+
+**What it shows:** two pages. The **PRs** list has, from the top: the **Open**, **Merged** and **Blocked** tabs; a filter card with **Org** and **Repo** and, under **More filters**, **State**, **Review State** and **Task ID**; then a table with one row per pull request and the columns PR#, Repo, Task, State, Review State, Review Cycles, Patch Cycles, Claimed By and Created. Below the table a pager shows how many rows are shown out of the total, 50 to a page, newest first. The **PR detail** page opens from a row: a header with the repo, the number and a state badge, a card of fields (ID, Repo, PR Number, Task, State, Review State, Review Cycles, Patch Cycles, Commit SHA, Staged, Claimed By, Agent ID, and Blocked, Skip Count and Blocked Reason when they apply), a **Timeline** card (Created, Claimed, Reviewed, Patched, Merged, Last Heartbeat, Last Skipped, Updated; only the dates that are set), and a **Verification Checks** card when checks were recorded for the pull request.
+
+**What you can do here:** switch tabs, filter, page through the list, and open a row. From a row or the detail page, follow the links to the linked task, to the agent that holds the claim, and (on the detail page) to the pull request on GitHub. Neither page changes a pull request. Who sees what follows your role: an admin sees every account, with an account selector and an Account column; an account owner sees their account's pull requests; a member sees only pull requests in the repos their agents work on.
+
+**How to read it:** read a row from left to right. [State](#pr-state) is where the pull request is on GitHub, and [Review state](#pr-review-state) is where it stands with the reviewing agent. [Review Cycles](#review-cycles) and [Patch Cycles](#patch-cycles) count the rounds so far. In the list, [Claimed By](#pr-claim-heartbeat) names the agent working on it now, with a dot for how recently it reported progress, measured against the default claim time limit of 65 minutes; a dash means no agent holds it. The tabs are [Open](#prs-tab-open), [Merged](#prs-tab-merged) and [Blocked](#prs-tab-blocked); with no tab selected the list shows every state. A **Waiting: Blocked** badge beside the state marks a pull request that is itself blocked, and hovering over it shows the reason. The Blocked tab also lists open pull requests whose linked task is blocked, so a row there can appear without the badge. On the detail page, see [Staged](#pr-staged), [Skip Count](#pr-skip-count), [Claimed By](#pr-claimed-by), [Agent ID](#pr-agent-id) and [Last Heartbeat](#pr-last-heartbeat), and the [verification statuses](#verification-checks) for the checks card.
+
+**Where the data comes from:** the pull request records in the task store, which the agents write as they claim, review, patch and merge. Each page is read when it loads and does not refresh itself, so reload to see the latest. The linked tasks are looked up at the same moment by repo and pull request number. If the task store cannot be reached, the list shows the banner "PR store unavailable — data shown may be stale or empty."
+
+**Extending it:** the list is driven by its URL, so any view can be bookmarked or linked.
+
+| You want | You do |
+|---|---|
+| One repo's or one org's pull requests | Pick them under **Org** and **Repo**, or add `?repo=` or `?org=` to `/admin/prs`. Both can be repeated. |
+| Only pull requests at one review stage | **More filters**, then **Review State**, or `?reviewState=pending`, `in_progress`, `posted` or `approved`. |
+| The pull request for one task | **More filters**, then **Task ID**, or `?taskId=`. |
+| Everything the agents are holding back | The **Blocked** tab, or `?state=open&blocked=true`. |
+| The same records from a script | `GET /prs` on the task store, described in the [PRs API](/docs/prs-api). |
+| To clear a block | Run `/shipwright:unblock`, or call `POST /prs/:id/unblock` on the task store when the pull request itself is blocked; it returns `409` when it is not. |
+
+**Learn more:** the [PRs section of the console walkthrough](/docs/admin-console#prs) and the [PRs API](/docs/prs-api).
+
 <h3 id="pr-review-state">Review state</h3>
 
 Where a pull request stands in review: pending (waiting for a review), in progress (a review is being written), posted (reviewed, findings posted), or approved.
@@ -355,8 +520,31 @@ When the agent holding the claim last reported progress. A claim with an old hea
 
 <h3 id="verification-checks">Verification checks</h3>
 
-The lint, typecheck, test, and coverage results an agent records for a task before opening its pull
-request.
+The outcome of each local check an agent ran on a task or pull request before pushing, such as install, lint, typecheck and tests. Passed and failed mean the check ran to a result; skipped and timed out mean it did not, and any reason recorded with it says why.
+
+<Reel name="verification-checks" title="Reading the verification cards" length="3 to 4 min" />
+
+**What it shows:** two cards, on three pages.
+
+- **Verification Checks**, the last card on a task's detail page and on a pull request's detail page. One row per check name: the name, the status badge of its most recent run with the recorded reason under it, and when that run completed. A task's card holds the checks recorded while the task was built; a pull request's card holds the checks recorded while it was patched. The card is left out when nothing is recorded, or when the console cannot read the records.
+- **Recent Verification Activity**, on the agent detail page. From top to bottom: a line such as "12 checks across 3 recent items", a count per status, the same counts for each check name, a **By repo** breakdown when the activity spans more than one repository, and **Environmental issues**, which lists the reasons per repository or reads "No environmental issues in recent runs". With nothing to count, the card reads "No recent verification checks recorded".
+
+**What you can do here:** read. Neither card has a button or a form; agents write the rows, and anyone who can open the page sees them. Each info icon opens the definition of the label next to it and links to its entry on this page. A status or reason gets its icon the first time it appears on a page; check names have none.
+
+**How to read it:** every row and count carries one of four statuses: [Passed](#verification-status-passed), [Failed](#verification-status-failed), [Skipped](#verification-status-skipped) or [Timed out](#verification-status-timed-out). Passed and failed mean the check ran to a result, and failed is the only one that reports a problem found in the code. Skipped and timed out mean the check did not reach a result, so they say nothing about the code. A skipped or timed out check can carry a reason, which is optional and is the agent's own reading of the output, and those reasons are what [Environmental issues](#verification-environmental-issues) counts: [Missing tool](#verification-reason-missing-tool), [Missing secret](#verification-reason-missing-secret), [Missing dependency](#verification-reason-missing-dependency), [Not configured](#verification-reason-not-configured), [Check timed out](#verification-reason-check-timeout), [Install timed out](#verification-reason-install-timeout), [Resource limit hit](#verification-reason-resource-limit) and [Learned skip](#verification-reason-learned-skip). The task and pull request cards print the reason as it is stored, for example `missing_tool`. On the agent card, [By repo](#verification-by-repo) splits the status counts by repository. Two things about its numbers: it counts every recorded run of a check, so a check that ran three times adds three, and "recent items" is the number of tasks and pull requests it looked at, whether or not each had checks. For the current state of one piece of work, read its own card. No local result holds a pull request back: a failed, skipped or timed out check never stops the push, and the pull request's CI decides whether it can merge.
+
+**Where the data comes from:** verification-check records in the task store. The dev-task phase records one for every pre-ship check it runs, against the task, and the patch phase does the same against the pull request, passes included. Both cards are computed when the page loads, with no timer. A detail page reads that task's or pull request's records in pages of 200, takes the newest page and keeps the latest run per check name. The agent card takes the agent's 20 most recent cron runs, picks up to 10 distinct tasks and pull requests those runs worked on, and adds up the newest page of records for each, always within the agent's own account.
+
+**Extending it:** the cards show whatever is recorded, so the task store API is the extension point.
+
+| You want | You use | It changes |
+|---|---|---|
+| A check of your own on the cards | `POST /verification-checks` with `taskId` or `prId`, `repo`, `checkName` and `status` | `checkName` is free-form, so a new name becomes a new row on that task's or pull request's card and in the agent card's counts. |
+| A reason beside a skipped or timed out check | `reasonCategory` on the same request | The reason appears under the status, and in **Environmental issues**. It is accepted only with `skipped` or `timed_out`, and only as one of the eight fixed values, such as `missing_tool`; any other value is rejected with a 400. |
+| The full history for one task or pull request | `GET /verification-checks?taskId=` or `?prId=`, paged with `limit` and `cursor` | Nothing on the cards; it returns every run, oldest first, where a card shows only the latest per check. |
+| One check's history across a repository | `GET /verification-checks?repo=` with `checkName=` | Nothing on the cards; it returns that check's outcomes newest first, the same history the agent reads before deciding on a learned skip. |
+
+**Learn more:** [Admin Console](/docs/admin-console) for the task, pull request and agent detail pages these cards sit on, [Dev task](/docs/cron-jobs#shipwright-dev-task) and [Patch](/docs/cron-jobs#shipwright-patch) for the phases that record the checks, and [Task Store API](/docs/task-store-api) for tokens and scoping.
 
 <h3 id="verification-status-passed">Passed</h3>
 
@@ -525,6 +713,56 @@ Alerts the console raises when a session or task needs a person, such as a block
 decision.
 
 ## Agents
+
+<h3 id="agent-detail-overview">Agent detail</h3>
+
+The page for one agent, split into five sections: General, Automation, Configuration, Access and Extensions. Platform admins and the owner of the agent's account can change it; the agent's members get a read-only view.
+
+<Reel name="agent-detail-overview" title="The agent detail page" length="3 to 4 min" />
+
+**What it shows:** the agent's name as the page title, a sidebar with the five sections, and one section at a time. Each section has its own address: General is `/admin/agents/<id>`, the others add `/automation`, `/configuration`, `/access` or `/extensions`.
+
+- **General.** A header with a link back to the agents list, the agent's type and its Slack ID, and a **Sync Manifest** button for an agent that has a Slack ID. Then the **Recent Verification Activity** card, the **GitHub Installations** card, a strip of four counts (**crons active**, **missing env vars**, **members**, **repos**) and the **Danger Zone**.
+- **Automation.** The **Cron Jobs** card: a **System** table and a **Custom** table with the same columns (Schedule, Prompt, Pre-check, Target, Status, Last run, Created). The phases of `shipwright-loop` are listed under it as **Phases of shipwright-loop**.
+- **Configuration.** **Agent template**, **Env Vars** (not shown for a self-hosted agent), **Repos**, **Phase Methodology** and **Agent Policy**.
+- **Access.** **Owner & identities**, **Members**, **Author allowlist (review)**, **Author allowlist (patch)**, **Slack**, **GitHub** and **Task Store Tokens**.
+- **Extensions.** **Tools**, **Plugins**, **Marketplaces** and **MCP Servers**.
+
+**What you can do here:** platform admins can change everything on the page. The owner of the account the agent belongs to manages the agent with the same controls, apart from a few GitHub ones drawn for platform admins only: the GitHub username row under Owner & identities, the sync and GitHub Apps parts of the GitHub card, and the preview of open work shown before a repo is removed. A member of the agent can open every section but gets no forms or buttons that change anything, and does not see the Members, Slack and GitHub cards or the Danger Zone.
+
+- **Crons.** Enable or disable any cron, including a single loop phase. Add, edit and delete custom crons. A system cron has no Edit or Delete. **Logs** on a row opens [Queue & Activity](#queue-activity) filtered to that cron.
+- **Configuration.** Add and delete env vars (values are always shown masked), add and remove repos, set a subagent type per phase, and save the Agent Policy. With an agent template you can detach from it, reattach, or reset an overridden row to the template value.
+- **Access.** Add and remove members and the usernames on the two author allowlists, restrict Slack to members, connect Slack or GitHub, and create or revoke task store tokens. A new token is shown once, in a banner, straight after you create it.
+- **Extensions.** Add, enable, disable and delete tool patterns; add and delete plugins and marketplaces; manage MCP servers.
+- **General.** Sync the Slack app manifest, and delete the agent. Deleting asks for confirmation, removes the agent's env vars, crons, tools, tokens, plugins and members, terminates its pod, and cannot be undone.
+
+**How to read it:**
+
+- **The four counts.** *crons active* counts enabled top-level crons, so the loop counts once and its phases are not added. *missing env vars* counts the keys the agent's type requires that have no enabled env var on this agent; the tile is highlighted when it is above zero. *repos* is the length of the Repos list. *members* is the number of [agent members](#agent-members), and reads 0 in the read-only view because the member list is not loaded for it.
+- **Cron rows.** Status is **enabled** or **disabled**. Last run shows how long ago the cron last started, the recorded outcome as a badge (such as `posted`, `dm`, `silent`, `skipped` or `error`, with `unknown` when the run has no outcome recorded) and the number of runs today, printed as a plain count such as *3 runs*; **never** means no run is recorded for that row. Today starts at midnight UTC, whatever timezone the console shows dates in. A phase row under the loop has no time and no run count. The loop records the runs of its phases on its own row, so a phase row reads **never** unless a run is recorded under the phase itself, when it shows only the outcome badge. A run is `skipped` when it did not go ahead, for example because its [pre-check](#cron-precheck) had nothing to report. See [System vs Custom crons](#cron-system-vs-custom) and [Target](#cron-target) for the rest of the row.
+- **Row badges.** **template** and **custom** say where a row comes from: see [Row source](#template-row-source) and [Following / Detached](#template-following-detached). A repo that the agent's GitHub App does not cover is marked as described under [Repository not covered](#repo-uncovered).
+- **Recent Verification Activity.** Status counts for the agent's recent work, then the same counts per check name, per repo when more than one repo is involved, and a list of environmental issues. The statuses and reasons are defined under [Verification checks](#verification-checks) and [Environmental issues](#verification-environmental-issues).
+- **GitHub Installations.** One row per owner with a state badge: [in scope](#github-installation-in-scope), [discovered, not in scope](#github-installation-not-in-scope), [broken](#github-installation-broken) or [pinned](#github-installation-pinned). A **Stale** warning means the agent last reported more than 90 minutes ago.
+- **Phase Methodology.** One row per [phase](#phase-methodology-phase); **default** in the [Subagent Type](#phase-methodology-subagent-type) column means no override is set.
+- **The remaining cards** have their own entries: [Agent Policy](#agent-policy), [Owner & identities](#owner-identities), [Task Store Tokens](#task-store-tokens), [Restrict Slack to members](#restrict-slack-to-members), [Review author allowlist](#review-author-allowlist), [Patch author allowlist](#patch-author-allowlist), [Tools pattern](#tools-pattern), [Plugins](#plugins) and [Marketplaces](#marketplaces).
+
+**Where the data comes from:** the page is built on each load and does not refresh itself, so reload it to see a change made elsewhere.
+
+- The agent's settings, env vars, crons, tools, tokens, plugins, marketplaces and members are read from the admin service's own database. Each cron's last run and run count come from its recorded runs.
+- **Recent Verification Activity** is computed on load. It looks at the agent's 20 most recent cron runs, takes the first 10 distinct tasks and pull requests they were dispatched to, newest run first, and reads the verification checks of those from the task store, within the agent's own account only.
+- **GitHub Installations** shows the snapshot the agent last reported, with its report time at the bottom of the card. The admin service does not call GitHub to draw it, and the card is absent until the agent has reported once.
+
+**Extending it:** the layout is fixed; these change what the page shows.
+
+| You want | You change |
+|---|---|
+| To open one section directly | The address: `/admin/agents/<id>` for General, or add `/automation`, `/configuration`, `/access` or `/extensions`. |
+| The same rows on every agent a template covers | The agent template under **Settings > Templates**. A template covers one account or the whole deployment, and one specialty or every specialty; an agent detached from it no longer receives its changes. Inherited rows carry a **template** badge; a row you edit on the agent becomes **custom** and can be reset. |
+| The Recent Verification Activity card | `SHIPWRIGHT_TASK_STORE_URL` and `SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN` on the admin service. With either unset the card is not drawn. |
+| Your own card on the page | The `agentDetailCards` hook of an admin extension. A card is placed in the `header` (above the four counts on General) or in `configuration` (after Repos). |
+| A tooltip beside a system cron's name | The `help` entry (a summary and a docs link) on that cron in the agent type's default crons. For the coding type the wording lives in `admin/src/coding/loop-cron-docs.ts`. |
+
+**Learn more:** the [agent detail walkthrough](/docs/admin-console#agent-detail--get-adminagentsid) in the admin console guide, the [cron reference](/docs/cron-jobs) for what each system cron does, and [Queue & Activity](#queue-activity) for what the agent is doing now.
 
 <h3 id="agent-members">Agent members</h3>
 

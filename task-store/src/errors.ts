@@ -52,6 +52,13 @@ export class BadRequestError extends ApiError {
   }
 }
 
+export class UnprocessableEntityError extends ApiError {
+  constructor(message = "Unprocessable entity") {
+    super(422, message);
+    this.name = "UnprocessableEntityError";
+  }
+}
+
 export class UnauthorizedError extends ApiError {
   constructor(message = "Unauthorized") {
     super(401, message);

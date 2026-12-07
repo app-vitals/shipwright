@@ -1,8 +1,10 @@
 /**
  * admin/src/coding/admin-ui-system-crons.ts
  * GET/POST /admin/settings/system-crons — admin-only settings page for the
- * task-store's system-cron definitions (SCR-1.4): an enable toggle and
- * editable title/description templates per definition, plus a banner linking
+ * task-store's system-cron definitions (SCR-1.4): an enable toggle, repo scope,
+ * and the platform-owned title/description templates shown read-only per
+ * definition (name, schedule, timezone and templates are managed by the
+ * platform; the task store rejects edits with 422), plus a banner linking
  * to /admin/settings/github-enterprise while the GitHub lookup App is not
  * configured (system crons fan out over the repos that App can see).
  *
@@ -39,7 +41,8 @@ import {
 } from "./account-selector.ts";
 import { renderHelpTip } from "./help-catalogue.ts";
 import { SYSTEM_CRONS_DOCS_URL, systemCronDocs } from "./system-cron-docs.ts";
-import { validateScopeForm, validateTemplateForm } from "./system-cron-form.ts";
+import { validateScopeForm } from "./system-cron-form.ts";
+import { nextSlot } from "./system-cron-schedule.ts";
 import {
   formatMetrics,
   formatScheduledFor,
@@ -138,8 +141,6 @@ export interface SystemCronsFetchers {
   patchSystemCron?: (
     id: string,
     patch: {
-      titleTemplate?: string;
-      descriptionTemplate?: string;
       repoScope?: "all" | "selected";
       repos?: string[];
     },
@@ -177,12 +178,16 @@ export interface SystemCronsDeps extends SystemCronsFetchers {
   githubLookup?: RepositoryLookup;
   /** The accounts the platform admin may pick from; absent → none. */
   listAccounts?: () => Promise<SelectableAccount[]>;
+  /** Deployment-default display timezone, used when the request has none. */
+  timezone?: string;
 }
+
+const DEFAULT_TIMEZONE = "UTC";
 
 const NOTICES: Record<string, string> = {
   enabled: "System cron enabled.",
   disabled: "System cron disabled.",
-  saved: "Templates saved.",
+  saved: "Scope saved.",
 };
 
 const ERRORS: Record<string, string> = {
@@ -204,6 +209,10 @@ interface PageOpts {
   repoHistory?: Record<string, RepoRunHistory>;
   /** The one account this page renders; null when there is none to show. */
   account: SelectableAccount | null;
+  /** IANA timezone the next run is rendered in (the viewer's, else the deployment default). */
+  timezone?: string;
+  /** Clock for the next-run computation; defaults to the current time. */
+  now?: Date;
   /** The shared account selector (platform admins); "" otherwise. */
   accountSelectorHtml?: string;
   degraded: boolean;
@@ -214,8 +223,6 @@ interface PageOpts {
   /** Submitted-but-invalid values, keyed by cron id, to re-fill the form. */
   draft?: {
     id: string;
-    titleTemplate: string;
-    descriptionTemplate: string;
     repoScope?: string;
     repos?: string[];
   };
@@ -474,11 +481,21 @@ function renderPageHelp(): string {
   return `<p data-page-help style="font-size:13px;color:var(--vos-text-muted, #6b7280);margin:0 0 12px">About this page ${renderHelpTip("system-crons", "System crons")}</p>`;
 }
 
+/** The cron's next slot, shown in the viewer's timezone; the schedule itself is UTC. */
+function renderNextRun(c: SystemCronItem, opts: PageOpts): string {
+  const timeZone = opts.timezone ?? DEFAULT_TIMEZONE;
+  try {
+    const next = nextSlot(c.schedule, c.timezone || "UTC", opts.now ?? new Date());
+    if (!next) return "Never";
+    return `${escapeHtml(next.toLocaleString("en-US", { timeZone, timeZoneName: "short" }))}`;
+  } catch {
+    return "Unavailable";
+  }
+}
+
 function renderCronCard(c: SystemCronItem, opts: PageOpts): string {
   const id = encodeURIComponent(c.id);
   const draft = opts.draft?.id === c.id ? opts.draft : undefined;
-  const title = draft?.titleTemplate ?? c.titleTemplate;
-  const description = draft?.descriptionTemplate ?? c.descriptionTemplate;
   const toggleLabel = c.enabled ? "Disable" : "Enable";
   const q = opts.account
     ? `?${ACCOUNT_PARAM}=${encodeURIComponent(opts.account.id)}`
@@ -491,17 +508,19 @@ function renderCronCard(c: SystemCronItem, opts: PageOpts): string {
     <form method="POST" action="${SYSTEM_CRONS_SETTINGS_PATH}/${id}/${c.enabled ? "disable" : "enable"}${q}" style="margin:0 0 12px">
       <button type="submit" class="btn btn-secondary" style="font-size:12px">${toggleLabel}</button>
     </form>
-    <p style="font-size:12px;color:var(--vos-text-muted, #6b7280);margin:0 0 12px">Account <span data-cron-account>${escapeHtml(opts.account?.name ?? "")}</span> · Schedule <code>${escapeHtml(c.schedule)}</code> (${escapeHtml(c.timezone)}) · Scope <span data-scope-summary>${escapeHtml(scopeSummary(c))}</span></p>
+    <p style="font-size:12px;color:var(--vos-text-muted, #6b7280);margin:0 0 12px">Account <span data-cron-account>${escapeHtml(opts.account?.name ?? "")}</span> · Scope <span data-scope-summary>${escapeHtml(scopeSummary(c))}</span></p>
+    <dl data-system-fields style="font-size:13px;margin:0 0 12px">
+      <dt class="form-label">Schedule (UTC)</dt>
+      <dd style="margin:0 0 8px"><code data-cron-schedule>${escapeHtml(c.schedule)}</code></dd>
+      <dt class="form-label">Next run</dt>
+      <dd style="margin:0 0 8px" data-next-run>${renderNextRun(c, opts)}</dd>
+      <dt class="form-label">Title template</dt>
+      <dd style="margin:0 0 8px" data-title-template>${escapeHtml(c.titleTemplate)}</dd>
+      <dt class="form-label">Description template</dt>
+      <dd style="margin:0 0 8px;white-space:pre-wrap" data-description-template>${escapeHtml(c.descriptionTemplate)}</dd>
+    </dl>
+    <p style="font-size:12px;color:var(--vos-text-muted, #6b7280);margin:0 0 12px">Managed by the platform (read-only). <code>{repo}</code> is replaced with the org/repo; nothing else is evaluated.</p>
     <form method="POST" action="${SYSTEM_CRONS_SETTINGS_PATH}/${id}${q}">
-      <div class="form-group">
-        <label class="form-label" for="titleTemplate-${escapeHtml(c.id)}">Title template</label>
-        <input id="titleTemplate-${escapeHtml(c.id)}" name="titleTemplate" type="text" class="form-input" value="${escapeHtml(title)}" />
-      </div>
-      <div class="form-group">
-        <label class="form-label" for="descriptionTemplate-${escapeHtml(c.id)}">Description template</label>
-        <textarea id="descriptionTemplate-${escapeHtml(c.id)}" name="descriptionTemplate" class="form-input" rows="4">${escapeHtml(description)}</textarea>
-        <p style="font-size:12px;color:var(--vos-text-muted, #6b7280);margin:4px 0 0"><code>{repo}</code> is replaced with the org/repo; nothing else is evaluated.</p>
-      </div>
       ${renderScopeControl(c, draft, opts.repoListing)}
       <button type="submit" class="btn btn-primary">Save</button>
     </form>
@@ -708,6 +727,7 @@ export function registerSystemCronsRoutes(
           params: new URL(c.req.url).searchParams,
           allowAll: false,
         }),
+        timezone: c.var.timezone ?? deps.timezone,
         degraded,
         lookupConfigured: await lookupAppConfigured(c),
         ...rest,
@@ -817,28 +837,18 @@ export function registerSystemCronsRoutes(
       } catch {
         form = new FormData();
       }
-      const raw = {
-        titleTemplate: form.get("titleTemplate")?.toString(),
-        descriptionTemplate: form.get("descriptionTemplate")?.toString(),
-      };
       const rawScope = {
         repoScope: form.get("repoScope")?.toString(),
         repos: form.getAll("repos").map((r) => r.toString()),
       };
-      const result = validateTemplateForm(raw);
       const scope = validateScopeForm(rawScope);
-      if (!result.ok || !scope.ok) {
+      if (!scope.ok) {
         const resolved = await resolveAccount(c);
         if (resolved instanceof Response) return resolved;
         return renderPage(c, resolved, {
-          error: [
-            ...(result.ok ? [] : result.errors),
-            ...(scope.ok ? [] : scope.errors),
-          ].join(" "),
+          error: scope.errors.join(" "),
           draft: {
             id,
-            titleTemplate: raw.titleTemplate ?? "",
-            descriptionTemplate: raw.descriptionTemplate ?? "",
             repoScope: rawScope.repoScope,
             repos: rawScope.repos,
           },
@@ -848,7 +858,7 @@ export function registerSystemCronsRoutes(
       try {
         const updated = await deps.patchSystemCron(
           id,
-          { ...result.value, ...scope.value },
+          { ...scope.value },
           w.accountId,
         );
         if (updated === null) return fail(w.accountId, "not_found");

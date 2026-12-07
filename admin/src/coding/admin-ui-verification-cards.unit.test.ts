@@ -12,6 +12,7 @@ import {
 } from "@app-vitals/agent-admin/admin-ui-pages";
 import {
   renderVerificationActivityCard,
+  renderVerificationChecksCard,
   type VerificationActivitySummary,
 } from "./admin-ui-verification-cards.ts";
 
@@ -237,5 +238,55 @@ describe("renderVerificationActivityCard — help tooltips (admin-ui-tooltips-7.
     });
     expect(clear).toContain('id="help-verification-environmental-issues"');
     expect(clear).not.toContain("help-verification-by-repo");
+  });
+});
+
+describe("verification cards — area overview tooltip (verification-checks)", () => {
+  const TIP = 'id="help-verification-checks"';
+  const count = (html: string) => html.split(TIP).length - 1;
+
+  test("Recent Verification Activity shows it once beside the title", () => {
+    const html = renderVerificationActivityCard({
+      totalChecks: 3,
+      itemCount: 1,
+      counts: { ran_passed: 2, skipped: 1 },
+      environmentalByRepo: { "acme/widgets": { missing_tool: 1 } },
+    });
+    expect(count(html)).toBe(1);
+    expect(html.indexOf(TIP)).toBeLessThan(html.indexOf("1 recent item"));
+    expect(html).toContain("admin-console-glossary/#verification-checks");
+  });
+
+  test("Recent Verification Activity shows it once on the empty state", () => {
+    const html = renderVerificationActivityCard({
+      totalChecks: 0,
+      itemCount: 0,
+      counts: {},
+    });
+    expect(count(html)).toBe(1);
+  });
+
+  test("Verification Checks shows it once beside the title, and no card means no tooltip", () => {
+    const html = renderVerificationChecksCard(
+      [
+        {
+          id: "vc-1",
+          taskId: "TS-1",
+          prRecordId: null,
+          repo: "acme/widgets",
+          checkName: "lint",
+          status: "skipped",
+          reasonCategory: "missing_tool",
+          learnedFromCategory: null,
+          durationMs: null,
+          at: "2026-01-01T00:00:00.000Z",
+          createdAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+      "UTC",
+    );
+    expect(count(html)).toBe(1);
+    expect(html.indexOf(TIP)).toBeLessThan(html.indexOf(">lint</td>"));
+    expect(renderVerificationChecksCard([], "UTC")).toBe("");
   });
 });

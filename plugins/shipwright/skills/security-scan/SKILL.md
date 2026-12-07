@@ -153,7 +153,7 @@ root); only the tool binaries' own location moves.
 ### 3.0 Exclude Scan-Environment Noise (before running any tool below)
 
 Two non-codebase environment artifacts have repeatedly caused **false-positive** grype-cve /
-osv-cve noise across weekly scans: a stale `node_modules/` left over from a previously-fixed
+osv-cve noise across repeated scans: a stale `node_modules/` left over from a previously-fixed
 dependency pin, and a leftover `worktrees/` side-checkout nested inside the repo root (e.g.
 from a worktree created with a relative instead of absolute target path). Neither is
 codebase content — both must be excluded from every Tier 1 scan target so environment

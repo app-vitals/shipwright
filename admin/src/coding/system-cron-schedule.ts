@@ -228,3 +228,29 @@ export function dueSlots(
   }
   return slots;
 }
+
+const DAY_MS = 24 * 60 * MINUTE_MS;
+/** Widening search windows: a frequent schedule hits in the first, a Feb-29 one in the last. */
+const NEXT_SLOT_WINDOW_DAYS = [1, 31, 366, 366, 366, 366, 366, 366, 366];
+
+/**
+ * The first slot of `schedule` (evaluated in `timeZone`) strictly after
+ * `after`, or null when none occurs within about eight years (an impossible
+ * date such as Feb 31). Throws on an invalid schedule or timezone.
+ */
+export function nextSlot(
+  schedule: string | CronSpec,
+  timeZone: string,
+  after: Date,
+): Date | null {
+  const spec =
+    typeof schedule === "string" ? parseCronSchedule(schedule) : schedule;
+  let from = after;
+  for (const days of NEXT_SLOT_WINDOW_DAYS) {
+    const until = new Date(from.getTime() + days * DAY_MS);
+    const [first] = dueSlots(spec, timeZone, from, until);
+    if (first) return first;
+    from = until;
+  }
+  return null;
+}

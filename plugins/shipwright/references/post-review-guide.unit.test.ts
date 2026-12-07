@@ -34,3 +34,12 @@ describe("post-review-guide.md — CPF-2.2 verdict phrase requirement", () => {
     expect(mentionsLoadBearing).toBe(true);
   });
 });
+
+describe("post-review-guide.md — withheld-findings sentence", () => {
+  it("appends a withheld-count sentence only when counts are above zero, without enumerating findings", () => {
+    const flat = content.replace(/\s+/g, " ");
+    expect(flat).toContain("were not posted.");
+    expect(flat).toContain("Add nothing when both counts are zero");
+    expect(flat).toContain("Don't enumerate findings in the body");
+  });
+});

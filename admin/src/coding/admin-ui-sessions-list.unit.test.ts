@@ -109,6 +109,7 @@ describe("renderSessionsListPage — help tooltips (admin-ui-tooltips-6.1)", () 
     html.split(`id="help-${id}"`).length - 1;
 
   test.each([
+    "sessions-overview",
     "sessions-section-waiting",
     "sessions-section-active",
     "sessions-section-closed",
@@ -123,6 +124,7 @@ describe("renderSessionsListPage — help tooltips (admin-ui-tooltips-6.1)", () 
   test("archived view renders the archived and column tips once", () => {
     const html = render(true);
     for (const id of [
+      "sessions-overview",
       "sessions-archived",
       "sessions-open-total",
       "sessions-waiting-since",
@@ -130,5 +132,13 @@ describe("renderSessionsListPage — help tooltips (admin-ui-tooltips-6.1)", () 
       expect(count(html, id)).toBe(1);
     }
     expect(count(html, "sessions-section-waiting")).toBe(0);
+  });
+
+  test("the overview tooltip sits in the page title and links to its docs section", () => {
+    const html = render(false);
+    const title =
+      html.match(/<h1 class="page-title">[\s\S]*?<\/h1>/)?.[0] ?? "";
+    expect(title).toContain('id="help-sessions-overview"');
+    expect(title).toContain("admin-console-glossary/#sessions-overview");
   });
 });
