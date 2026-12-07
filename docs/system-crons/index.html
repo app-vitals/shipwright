@@ -56,11 +56,11 @@ doing), or <strong>failed</strong> (it errored and is recorded as such).</p>
 </tr>
 <tr>
 <td>A different time or timezone</td>
-<td>Not editable on the default definition: the schedule and timezone are reapplied from code at boot. Create your own system cron definition (<code>POST /system-crons</code>) with the schedule you want.</td>
+<td>Not editable on the default definition: the schedule and timezone are managed by the platform (a <code>PATCH</code> naming them returns <code>422</code>), and every system cron runs in UTC. Create your own system cron definition (<code>POST /system-crons</code>) with the schedule you want.</td>
 </tr>
 <tr>
 <td>A different instruction in the queued task</td>
-<td>The <strong>Title template</strong> and <strong>Description template</strong> on the card. <code>{repo}</code> is the only placeholder.</td>
+<td>Not editable on the default definition: the templates are managed by the platform (a <code>PATCH</code> naming them returns <code>422</code>) and shown read-only on the card. Create your own system cron definition (<code>POST /system-crons</code>) with the instruction you want.</td>
 </tr>
 <tr>
 <td>A check for one repo right now</td>
@@ -105,17 +105,17 @@ doing), or <strong>failed</strong> (it errored and is recorded as such).</p>
 </tr>
 <tr>
 <td><code>--publish</code></td>
-<td>The cron’s <strong>Description template</strong></td>
-<td>Remove it and the last phase becomes a preview that writes no tasks.</td>
+<td>Part of the cron’s <strong>Description template</strong>, which is managed by the platform and read-only</td>
+<td>A custom definition without it: the last phase becomes a preview that writes no tasks.</td>
 </tr>
 <tr>
 <td><code>--full</code></td>
-<td>The cron’s <strong>Description template</strong></td>
-<td>Remove it and a run starts at the first document that is missing or older than 24 hours; when all four are fresh only the queueing phase runs.</td>
+<td>Part of the cron’s <strong>Description template</strong>, which is managed by the platform and read-only</td>
+<td>A custom definition without it: a run starts at the first document that is missing or older than 24 hours; when all four are fresh only the queueing phase runs.</td>
 </tr>
 <tr>
 <td>Schedule and timezone</td>
-<td>Not editable on the default definition: the schedule and timezone are reapplied from code at boot. Create your own system cron definition (<code>POST /system-crons</code>) with the schedule you want.</td>
+<td>Not editable on the default definition: the schedule and timezone are managed by the platform (a <code>PATCH</code> naming them returns <code>422</code>), and every system cron runs in UTC. Create your own system cron definition (<code>POST /system-crons</code>) with the schedule you want.</td>
 <td>When the daily task is queued.</td>
 </tr>
 <tr>
@@ -171,7 +171,7 @@ doing), or <strong>failed</strong> (it errored and is recorded as such).</p>
 </tr>
 <tr>
 <td>A different day or time</td>
-<td>Not editable on the default definition: the schedule and timezone are reapplied from code at boot. Create your own system cron definition (<code>POST /system-crons</code>) with the schedule you want.</td>
+<td>Not editable on the default definition: the schedule and timezone are managed by the platform (a <code>PATCH</code> naming them returns <code>422</code>), and every system cron runs in UTC. Create your own system cron definition (<code>POST /system-crons</code>) with the schedule you want.</td>
 </tr>
 <tr>
 <td>To see the trend</td>
@@ -261,7 +261,7 @@ doing), or <strong>failed</strong> (it errored and is recorded as such).</p>
 </table>
 <p><strong>Outcomes:</strong> Ran: at least one task was queued or the report changed; the run is recorded as <code>ok</code> with the number of findings and the count per route. No-op: nothing new was queued and the report is unchanged, because every check passes or every open check already has an active task; recorded as <code>no_op</code>. Failed: the scan, the report step or a task-store call errored; recorded as <code>failed</code>. Running it again is safe, because checks that already have an active task are skipped.</p>
 <p><strong>Turning it off:</strong> the scheduler stops queuing the weekly task, so no scan runs, the report is not refreshed and no new tasks are queued. Tasks already in the queue stay there. The <code>environments-self-maintaining</code> readiness check fails for the repo while the cron is disabled or the repo is outside its scope. When it is enabled again, missed weeks are not replayed; the first run is the next scheduled slot. This is the default.</p>
-<p><strong>Extending it:</strong> the name, schedule and templates are reapplied from code at every boot, so edits to them do not stick. Your enable state and repo scope are kept. To customize the job, create your own system cron definition.</p>
+<p><strong>Extending it:</strong> the name, schedule, timezone and templates are managed by the platform: the API rejects edits to them with <code>422</code>, and they are reapplied from code at every boot. Your enable state and repo scope are kept. To customize the job, create your own system cron definition.</p>
 <table>
 <thead>
 <tr>
@@ -276,11 +276,11 @@ doing), or <strong>failed</strong> (it errored and is recorded as such).</p>
 </tr>
 <tr>
 <td>A different day, time or timezone</td>
-<td>Not editable on the default definition: the schedule and timezone are reapplied from code at boot. Create your own system cron definition (<code>POST /system-crons</code>) with the schedule you want.</td>
+<td>Not editable on the default definition: the schedule and timezone are managed by the platform (a <code>PATCH</code> naming them returns <code>422</code>), and every system cron runs in UTC. Create your own system cron definition (<code>POST /system-crons</code>) with the schedule you want.</td>
 </tr>
 <tr>
 <td>To change what the queued task says</td>
-<td>Edit the title or description template on the system crons page. <code>{repo}</code> is the only placeholder.</td>
+<td>Not editable on the default definition: the templates are managed by the platform (a <code>PATCH</code> naming them returns <code>422</code>) and shown read-only on the card. Create your own system cron definition (<code>POST /system-crons</code>) with the instruction you want.</td>
 </tr>
 <tr>
 <td>To run it now for one repo</td>
@@ -324,7 +324,7 @@ doing), or <strong>failed</strong> (it errored and is recorded as such).</p>
 </tr>
 <tr>
 <td>A different time or cadence</td>
-<td>Not editable on the default definition: the schedule and timezone are reapplied from code at boot. Create your own system cron definition (<code>POST /system-crons</code>) with the schedule you want.</td>
+<td>Not editable on the default definition: the schedule and timezone are managed by the platform (a <code>PATCH</code> naming them returns <code>422</code>), and every system cron runs in UTC. Create your own system cron definition (<code>POST /system-crons</code>) with the schedule you want.</td>
 </tr>
 <tr>
 <td>A score right now</td>
@@ -373,7 +373,7 @@ doing), or <strong>failed</strong> (it errored and is recorded as such).</p>
 </tr>
 <tr>
 <td>A different schedule or timezone</td>
-<td>Not editable on the default definition: the schedule and timezone are reapplied from code at boot. Create your own system cron definition (<code>POST /system-crons</code>) with the schedule you want.</td>
+<td>Not editable on the default definition: the schedule and timezone are managed by the platform (a <code>PATCH</code> naming them returns <code>422</code>), and every system cron runs in UTC. Create your own system cron definition (<code>POST /system-crons</code>) with the schedule you want.</td>
 </tr>
 <tr>
 <td>A known finding to stay quiet</td>
@@ -434,7 +434,7 @@ doing), or <strong>failed</strong> (it errored and is recorded as such).</p>
 </tr>
 <tr>
 <td>A different day, time or timezone</td>
-<td>Not editable on the default definition: the schedule and timezone are reapplied from code at boot. Create your own system cron definition (<code>POST /system-crons</code>) with the schedule you want.</td>
+<td>Not editable on the default definition: the schedule and timezone are managed by the platform (a <code>PATCH</code> naming them returns <code>422</code>), and every system cron runs in UTC. Create your own system cron definition (<code>POST /system-crons</code>) with the schedule you want.</td>
 <td>When the cron fires.</td>
 </tr>
 <tr>
@@ -478,11 +478,11 @@ doing), or <strong>failed</strong> (it errored and is recorded as such).</p>
 </tr>
 <tr>
 <td>A different time or cadence</td>
-<td>Not editable on the default definition: the schedule and timezone are reapplied from code at boot. Create your own system cron definition (<code>POST /system-crons</code>) with the schedule you want.</td>
+<td>Not editable on the default definition: the schedule and timezone are managed by the platform (a <code>PATCH</code> naming them returns <code>422</code>), and every system cron runs in UTC. Create your own system cron definition (<code>POST /system-crons</code>) with the schedule you want.</td>
 </tr>
 <tr>
 <td>Different commands in the queued task</td>
-<td>The <strong>Description template</strong> on the cron’s card. <code>{repo}</code> is the only placeholder. Removing the <code>/shipwright:error-resolve</code> line, for example, leaves resolving to you.</td>
+<td>Not editable on the default definition: the templates are managed by the platform (a <code>PATCH</code> naming them returns <code>422</code>) and shown read-only on the card. Create your own system cron definition (<code>POST /system-crons</code>) with the instruction you want.</td>
 </tr>
 <tr>
 <td>A Sentry project matched to this repo</td>
