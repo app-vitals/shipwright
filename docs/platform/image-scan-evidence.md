@@ -57,7 +57,7 @@ Image scanning is done by the scheduled `image-scan` workflow and read by the se
 
 - **Pull request CI (`.github/workflows/ci.yml`)**: has no image scan step, so PR builds produce no scan output.
 - **Release workflow (`.github/workflows/release.yml`, `publish-image` job)**: builds, smoke-tests and pushes each image (`agent`, `agent-admin`, `agent-chat`), named `Image ghcr.io/app-vitals/<image>`. It captures the pushed image digest and uploads it as an artifact named `image-digest-<image-name>`.
-- **Scheduled scan (`.github/workflows/image-scan.yml`)**: weekly (and on manual dispatch), scans the latest published tag of every image with Grype. Findings never fail the job. Reports are uploaded as the `image-scan-report` artifact, one `grype-<image>.json` per image.
+- **Scheduled scan (`.github/workflows/image-scan.yml`)**: daily at 05:00 UTC (and on manual dispatch), scans the latest published tag of every image with Grype. Findings never fail the job. Reports are uploaded as the `image-scan-report` artifact, one `grype-<image>.json` per image.
 - **Security patrol**: reads the `image-scan-report` artifact and records the findings. Triage them there.
 
 To read the scan output, open the latest `image-scan` workflow run and download `image-scan-report`. The digest for a given release image is in the `image-digest-<image-name>` artifact of the release run.
