@@ -295,7 +295,7 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
   },
   "sessions-waiting-status": {
     summary:
-      "Why the session is waiting. Blocked means a task or pull request is blocked; HITL means a task needs a human step. Blocked wins when a session has both.",
+      "Why the session is waiting. Blocked means a task or pull request is blocked, and wins when both apply; HITL means a task needs a human step.",
     anchor: "sessions-waiting-status",
   },
   "sessions-owner-view": {
