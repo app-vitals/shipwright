@@ -136,7 +136,7 @@
           "</div>",
           "<div class=\"callout blue\"><div class=\"callout-title\">Checked every 60 seconds by default</div>Only when Web Push and the task store connection are set up on the admin service.</div>"
         ],
-        "narration": "Here is what a follow turns into. A background check in the admin service looks at waiting and closed sessions, once a minute unless your operator changed it. You get one notification when a followed session starts waiting. If it is still waiting on a later day, you get one reminder after your reminder hour. When the session closes you get a final notice and the follow is cleared. Notifications reach only the browsers where you turned push on."
+        "narration": "Here is what a follow turns into. A background check in the admin service looks at waiting and closed sessions, once a minute unless your operator changed it. You get one notification the first time a followed session is found waiting. If it is still waiting on a later day, you get one reminder after your reminder hour. When the session closes you get a final notice and the follow is cleared. Notifications reach only the browsers where you turned push on."
       }
     },
     {
@@ -163,7 +163,7 @@
         "  <thead><tr><th>You want</th><th>You change</th></tr></thead>",
         "  <tbody>",
         "    <tr><td><strong>A narrower list</strong></td><td>The filters. They live in the URL, so a filtered view can be bookmarked</td></tr>",
-        "    <tr><td><strong>More rows per page</strong></td><td><code>limit</code> in the URL. The default is 50</td></tr>",
+        "    <tr><td><strong>More rows per page</strong></td><td><code>limit</code> in the URL. The default is 50. The page's own links and the filter form do not keep it</td></tr>",
         "    <tr><td><strong>Fewer sessions followed for you</strong></td><td>Automatic follow, on Notification settings</td></tr>",
         "    <tr><td><strong>Reminders at another time</strong></td><td>Reminder hour, a whole hour from 0 to 23</td></tr>",
         "    <tr><td><strong>A different archive age</strong></td><td>The task store's archive-after-days setting. Default 30, and 0 turns it off</td></tr>",
@@ -181,7 +181,7 @@
         "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>Open it and copy the command</h4><p>The Needs you table names the task and the step.</p></div>",
         "  <div class=\"tl-item success\"><div class=\"tl-label\">Once</div><h4>Turn on push for your browser</h4><p>After that, waiting sessions come to you.</p></div>",
         "</div>",
-        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Clear the Waiting on you table first. Everything else on these pages is already moving.</div>"
+        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Clear the Waiting on you table first.</div>"
       ],
       "narration": "Start with the first table on the list page and take the session at the top. Open it, copy the command beside the task that needs you, and do that one step. Then visit notification settings once and turn on push for the browser you use. From then on, the page can call you when it needs you."
     }

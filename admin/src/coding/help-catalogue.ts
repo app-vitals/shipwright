@@ -255,7 +255,7 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
   },
   "sessions-overview": {
     summary:
-      "Each session is one batch of work: a set of tasks tracked together until every task has finished. Start with Waiting on you, where work cannot move until a person acts.",
+      "Each session is one batch of work: a set of tasks tracked together until every task has finished. Start with Waiting on you, where at least one open task needs a person.",
     anchor: "sessions-overview",
   },
   "sessions-pager": {

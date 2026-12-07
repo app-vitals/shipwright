@@ -214,7 +214,7 @@ Which account the new task belongs to. Auto (by repo) picks the account that own
 
 <h3 id="sessions-overview">Sessions</h3>
 
-Each session is one batch of work: a set of tasks tracked together until every task has finished. Start with Waiting on you, where work cannot move until a person acts.
+Each session is one batch of work: a set of tasks tracked together until every task has finished. Start with Waiting on you, where at least one open task needs a person.
 
 <Reel name="sessions-overview" title="The Sessions pages" length="3 to 4 min" />
 
@@ -224,14 +224,14 @@ Each session is one batch of work: a set of tasks tracked together until every t
 
 **How to read it:** A session's [state](#session-state) decides its table. It is Waiting when at least one open task needs a person; the [Kind](#session-needs-you-kind) column on the detail page says which of the three reasons applies. A task that is only waiting for another task to finish does not make a session Waiting. [Open/Total](#sessions-open-total) reaching zero open is what moves a session to Closed. [Waiting since](#sessions-waiting-since) is the earliest update time among the waiting tasks, and the list sorts by it unless you pick another order. The pager's total, and the count shown beside it, cover every session matching your filters. That includes archived and Empty sessions, which are in none of the three tables, so the total can be larger than the three tables added together across pages. An Empty session has no tasks and appears in none of the three tables. On the Documents table, read [Document kind](#session-documents-kind) and [Document PR status](#session-documents-pr-status).
 
-**Where the data comes from:** Sessions, their tasks and their planning documents are read from the task store each time a page loads; the state, counts and timestamps are computed from the session's tasks at that moment, so reload to refresh. If the task store cannot be reached the page still renders, with a "Task store unavailable" banner. Follows and notification preferences are stored by the admin service. Notifications are sent by a background sweep in the admin service that runs every 60 seconds by default, and only when Web Push and the task store connection are both configured: one push when a followed session starts waiting, at most one reminder on each later day once your reminder hour has passed, and one when the session closes, after which the follow is removed. The task store archives a session by itself once every task has finished and nothing in it has changed for 30 days, checking hourly, and a new task written to an archived session brings it back.
+**Where the data comes from:** Sessions, their tasks and their planning documents are read from the task store each time a page loads; the state, counts and timestamps are computed from the session's tasks at that moment, so reload to refresh. If the task store cannot be reached the page still renders, with a "Task store unavailable" banner. Follows and notification preferences are stored by the admin service. Notifications are sent by a background sweep in the admin service that runs every 60 seconds by default, and only when Web Push and the task store connection are both configured: one push the first time a followed session is found waiting, at most one reminder on each later day once your reminder hour has passed, and one when the session closes, after which the follow is removed. The task store archives a session by itself once every task has finished and nothing in it has changed for 30 days, checking hourly, and a new task written to an archived session brings it back.
 
 **Extending it:**
 
 | You want | You change |
 |---|---|
 | A narrower list | The filter form, or the same values in the URL: `q`, `agent`, `org`, `repo`, `sort` (`waitingSince`, `lastActivityAt` or `createdAt`), `owner` (`all` or an owner id) and `archived=true`. A filtered URL can be bookmarked. |
-| More rows per page | `limit` in the URL; the default is 50. |
+| More rows per page | `limit` in the URL; the default is 50. The pager, the Mine and All switch, the Archived button and the filter form do not keep `limit`, so add it again after using them. |
 | Sessions archived sooner, later or never | `SHIPWRIGHT_TASK_STORE_SESSION_ARCHIVE_AFTER_DAYS` on the task store (default 30; 0 turns automatic archiving off). |
 | Notifications checked more or less often | `SHIPWRIGHT_ADMIN_SESSION_ALERT_INTERVAL_MS` on the admin service (default 60000). |
 | Fewer sessions followed for you | Turn off [Automatic follow](#notification-auto-follow), then follow sessions one by one. |
