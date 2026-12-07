@@ -10,6 +10,7 @@ import { describe, expect, it } from "bun:test";
 import {
   dueSlots,
   matchesLocal,
+  nextSlot,
   parseCronSchedule,
 } from "./system-cron-schedule.ts";
 
@@ -232,5 +233,60 @@ describe("dueSlots", () => {
         });
       }
     }
+  });
+});
+
+describe("nextSlot", () => {
+  const next = (expr: string, tz: string, after: string) =>
+    nextSlot(expr, tz, new Date(after))?.toISOString() ?? null;
+
+  it("daily: later today, then tomorrow once the slot has passed", () => {
+    expect(next("0 7 * * *", "UTC", "2026-11-14T06:00:00Z")).toBe(
+      "2026-11-14T07:00:00.000Z",
+    );
+    expect(next("0 7 * * *", "UTC", "2026-11-14T07:00:00Z")).toBe(
+      "2026-11-15T07:00:00.000Z",
+    );
+  });
+
+  it("weekly: finds the next matching weekday", () => {
+    // 2026-11-14 is a Saturday; next Monday is the 16th.
+    expect(next("0 9 * * 1", "UTC", "2026-11-14T10:00:00Z")).toBe(
+      "2026-11-16T09:00:00.000Z",
+    );
+  });
+
+  it("month edge: rolls into the next month and year", () => {
+    expect(next("0 0 1 * *", "UTC", "2026-12-31T12:00:00Z")).toBe(
+      "2027-01-01T00:00:00.000Z",
+    );
+  });
+
+  it("day-of-week edge: Sunday as 7, restricted dom and dow match either", () => {
+    expect(next("0 0 * * 7", "UTC", "2026-11-14T00:00:00Z")).toBe(
+      "2026-11-15T00:00:00.000Z",
+    );
+    // dom 20 OR Monday: Monday the 16th comes first.
+    expect(next("0 0 20 * 1", "UTC", "2026-11-14T00:00:00Z")).toBe(
+      "2026-11-16T00:00:00.000Z",
+    );
+  });
+
+  it("evaluates the schedule in the given timezone", () => {
+    // 09:00 in Los Angeles (PST, UTC-8) in November.
+    expect(next("0 9 * * *", "America/Los_Angeles", "2026-11-14T00:00:00Z")).toBe(
+      "2026-11-14T17:00:00.000Z",
+    );
+  });
+
+  it("finds a leap-day slot years away and returns null for an impossible date", () => {
+    expect(next("0 0 29 2 *", "UTC", "2026-03-01T00:00:00Z")).toBe(
+      "2028-02-29T00:00:00.000Z",
+    );
+    expect(next("0 0 31 2 *", "UTC", "2026-03-01T00:00:00Z")).toBeNull();
+  });
+
+  it("throws on an invalid schedule", () => {
+    expect(() => nextSlot("nope", "UTC", new Date())).toThrow();
   });
 });
