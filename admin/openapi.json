@@ -5721,6 +5721,136 @@
           "ids"
         ]
       },
+      "AuditEventsListResponse": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditEvent"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `cursor` for the next page; null on the last page"
+          }
+        },
+        "required": [
+          "events",
+          "nextCursor"
+        ]
+      },
+      "AuditEvent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actorKind": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "platform-read",
+              "platform-ops",
+              "agent",
+              "session",
+              "system"
+            ]
+          },
+          "actorName": {
+            "type": "string"
+          },
+          "actorEmail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "actorScope": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "targetType": {
+            "type": "string"
+          },
+          "targetId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "agentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accountId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "success",
+              "denied",
+              "failed"
+            ]
+          },
+          "statusCode": {
+            "type": "integer"
+          },
+          "ip": {
+            "type": "string"
+          },
+          "forwardedFor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Unverified client-supplied chain"
+          },
+          "userAgent": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "detail": {
+            "description": "Typed detail: key names and ids only, never secret values"
+          }
+        },
+        "required": [
+          "id",
+          "createdAt",
+          "actorKind",
+          "actorName",
+          "actorEmail",
+          "actorScope",
+          "action",
+          "targetType",
+          "targetId",
+          "agentId",
+          "accountId",
+          "outcome",
+          "statusCode",
+          "ip",
+          "forwardedFor",
+          "userAgent",
+          "requestId"
+        ]
+      },
       "AccountRepoLookupResponse": {
         "type": "object",
         "properties": {
@@ -11953,7 +12083,7 @@
           "principals"
         ],
         "summary": "Batch-resolve principal ids",
-        "description": "Admin-only. Resolves AccountMember ids (type user) and Agent ids (type agent) to type and email. Agents have no email (null). Unknown ids are listed in notFound; they are not an error.",
+        "description": "Admin or platform.read/platform.ops. Resolves AccountMember ids (type user) and Agent ids (type agent) to type and email. Agents have no email (null). Unknown ids are listed in notFound; they are not an error.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -11995,7 +12125,7 @@
             }
           },
           "403": {
-            "description": "Forbidden (non-admin caller)",
+            "description": "Forbidden (not an admin or platform reader)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12013,7 +12143,7 @@
           "principals"
         ],
         "summary": "Resolve an email to its principal id",
-        "description": "Admin-only. Case-insensitive (emails are stored lowercased). 404 when no member has the email.",
+        "description": "Admin or platform.read/platform.ops. Case-insensitive (emails are stored lowercased). 404 when no member has the email.",
         "parameters": [
           {
             "schema": {
@@ -12058,7 +12188,7 @@
             }
           },
           "403": {
-            "description": "Forbidden (non-admin caller)",
+            "description": "Forbidden (not an admin or platform reader)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12080,13 +12210,165 @@
         }
       }
     },
+    "/audit-events": {
+      "get": {
+        "tags": [
+          "audit-events"
+        ],
+        "summary": "List admin audit events",
+        "description": "Platform-admin only (admin session or `*` key); platform readers, agent keys and tokens and member sessions get 403. Newest first, filtered by agentId, accountId, actorName, action, outcome and a createdAt range (from inclusive, to exclusive). Cursor pagination: pass the previous page's nextCursor as `cursor`; `limit` defaults to 50 and is capped at 200. An unknown query parameter or an invalid cursor is a 400. A read: it never writes an audit event.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "agentId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "accountId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "actorName",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "example": "agent.env.set"
+            },
+            "required": false,
+            "name": "action",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "success",
+                "denied",
+                "failed"
+              ]
+            },
+            "required": false,
+            "name": "outcome",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Inclusive lower bound on createdAt",
+              "example": "2026-01-01T00:00:00Z"
+            },
+            "required": false,
+            "description": "Inclusive lower bound on createdAt",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Exclusive upper bound on createdAt",
+              "example": "2026-02-01T00:00:00Z"
+            },
+            "required": false,
+            "description": "Exclusive upper bound on createdAt",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50,
+              "description": "Page size (max 200)",
+              "example": 50
+            },
+            "required": false,
+            "description": "Page size (max 200)",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "nextCursor from the previous page"
+            },
+            "required": false,
+            "description": "nextCursor from the previous page",
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of audit events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditEventsListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (not a platform admin)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/account-lookup/by-repos": {
       "post": {
         "tags": [
           "accounts"
         ],
         "summary": "Resolve repos to the accounts of the agents that list them",
-        "description": "Admin-only. For each repo, the distinct accounts of the agents that list it, matched case-insensitively. An agent with no account counts as the default account. Also reports whether the deployment has exactly one account and its id.",
+        "description": "Admin or platform.read/platform.ops. For each repo, the distinct accounts of the agents that list it, matched case-insensitively. An agent with no account counts as the default account. Also reports whether the deployment has exactly one account and its id.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -12128,7 +12410,7 @@
             }
           },
           "403": {
-            "description": "Forbidden (non-admin caller)",
+            "description": "Forbidden (not an admin or platform reader)",
             "content": {
               "application/json": {
                 "schema": {
