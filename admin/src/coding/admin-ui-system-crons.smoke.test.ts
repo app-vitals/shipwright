@@ -60,8 +60,6 @@ function makeStore(seed: SystemCronItem[] = [makeCron()]) {
     patchSystemCron: async (
       id: string,
       patch: {
-        titleTemplate?: string;
-        descriptionTemplate?: string;
         repoScope?: "all" | "selected";
         repos?: string[];
       },
@@ -250,7 +248,9 @@ describe("POST toggle and template edit", () => {
     expect(store.crons[0]?.enabled).toBe(true);
   });
 
-  it("saves edited templates and shows the flash on the redirected page", async () => {
+  // Templates are platform-owned (the task store 422s edits to a default's
+  // templates), so the form must never forward them; only scope is saved.
+  it("saves scope only, never forwarding template fields, and shows the flash", async () => {
     const store = makeStore();
     const app = createCodingTestApp({ ...makeCodingMockDeps(), ...store });
     const cookie = await adminCookie();
@@ -258,6 +258,7 @@ describe("POST toggle and template edit", () => {
       ...form({
         titleTemplate: "New {repo}",
         descriptionTemplate: "Do {repo}",
+        repoScope: "all",
       }),
       headers: {
         Cookie: cookie,
@@ -268,28 +269,14 @@ describe("POST toggle and template edit", () => {
     expect(res.headers.get("location")).toBe(
       `${PATH}?account=acct-a&notice=saved`,
     );
-    expect(store.crons[0]?.titleTemplate).toBe("New {repo}");
+    expect(store.crons[0]?.titleTemplate).not.toBe("New {repo}");
+    expect(store.calls.some((c) => c.includes("Template"))).toBe(false);
     const page = await (
       await app.request(`${PATH}?account=acct-a&notice=saved`, {
         headers: { Cookie: cookie },
       })
     ).text();
-    expect(page).toContain("Templates saved.");
-  });
-
-  it("rejects an empty template with a 400 and does not call the task-store", async () => {
-    const store = makeStore();
-    const app = createCodingTestApp({ ...makeCodingMockDeps(), ...store });
-    const res = await app.request(`${PATH}/dep-audit${Q}`, {
-      ...form({ titleTemplate: "  ", descriptionTemplate: "ok" }),
-      headers: {
-        Cookie: await adminCookie(),
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-    });
-    expect(res.status).toBe(400);
-    expect(await res.text()).toContain("Title template must not be empty.");
-    expect(store.calls.filter((c) => !c.startsWith("list "))).toEqual([]);
+    expect(page).toContain("Scope saved.");
   });
 
   it("redirects with an error code when the definition is missing or the store is unavailable", async () => {

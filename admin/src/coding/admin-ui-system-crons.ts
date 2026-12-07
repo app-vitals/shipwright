@@ -1,8 +1,10 @@
 /**
  * admin/src/coding/admin-ui-system-crons.ts
  * GET/POST /admin/settings/system-crons — admin-only settings page for the
- * task-store's system-cron definitions (SCR-1.4): an enable toggle and
- * editable title/description templates per definition, plus a banner linking
+ * task-store's system-cron definitions (SCR-1.4): an enable toggle, repo scope,
+ * and the platform-owned title/description templates shown read-only per
+ * definition (name, schedule, timezone and templates are managed by the
+ * platform; the task store rejects edits with 422), plus a banner linking
  * to /admin/settings/github-enterprise while the GitHub lookup App is not
  * configured (system crons fan out over the repos that App can see).
  *
@@ -39,7 +41,7 @@ import {
 } from "./account-selector.ts";
 import { renderHelpTip } from "./help-catalogue.ts";
 import { SYSTEM_CRONS_DOCS_URL, systemCronDocs } from "./system-cron-docs.ts";
-import { validateScopeForm, validateTemplateForm } from "./system-cron-form.ts";
+import { validateScopeForm } from "./system-cron-form.ts";
 import {
   formatMetrics,
   formatScheduledFor,
@@ -138,8 +140,6 @@ export interface SystemCronsFetchers {
   patchSystemCron?: (
     id: string,
     patch: {
-      titleTemplate?: string;
-      descriptionTemplate?: string;
       repoScope?: "all" | "selected";
       repos?: string[];
     },
@@ -182,7 +182,7 @@ export interface SystemCronsDeps extends SystemCronsFetchers {
 const NOTICES: Record<string, string> = {
   enabled: "System cron enabled.",
   disabled: "System cron disabled.",
-  saved: "Templates saved.",
+  saved: "Scope saved.",
 };
 
 const ERRORS: Record<string, string> = {
@@ -214,8 +214,6 @@ interface PageOpts {
   /** Submitted-but-invalid values, keyed by cron id, to re-fill the form. */
   draft?: {
     id: string;
-    titleTemplate: string;
-    descriptionTemplate: string;
     repoScope?: string;
     repos?: string[];
   };
@@ -469,8 +467,8 @@ function renderFieldGuide(): string {
 function renderCronCard(c: SystemCronItem, opts: PageOpts): string {
   const id = encodeURIComponent(c.id);
   const draft = opts.draft?.id === c.id ? opts.draft : undefined;
-  const title = draft?.titleTemplate ?? c.titleTemplate;
-  const description = draft?.descriptionTemplate ?? c.descriptionTemplate;
+  const title = c.titleTemplate;
+  const description = c.descriptionTemplate;
   const toggleLabel = c.enabled ? "Disable" : "Enable";
   const q = opts.account
     ? `?${ACCOUNT_PARAM}=${encodeURIComponent(opts.account.id)}`
@@ -487,12 +485,12 @@ function renderCronCard(c: SystemCronItem, opts: PageOpts): string {
     <form method="POST" action="${SYSTEM_CRONS_SETTINGS_PATH}/${id}${q}">
       <div class="form-group">
         <label class="form-label" for="titleTemplate-${escapeHtml(c.id)}">Title template</label>
-        <input id="titleTemplate-${escapeHtml(c.id)}" name="titleTemplate" type="text" class="form-input" value="${escapeHtml(title)}" />
+        <input id="titleTemplate-${escapeHtml(c.id)}" name="titleTemplate" type="text" class="form-input" readonly value="${escapeHtml(title)}" />
       </div>
       <div class="form-group">
         <label class="form-label" for="descriptionTemplate-${escapeHtml(c.id)}">Description template</label>
-        <textarea id="descriptionTemplate-${escapeHtml(c.id)}" name="descriptionTemplate" class="form-input" rows="4">${escapeHtml(description)}</textarea>
-        <p style="font-size:12px;color:var(--vos-text-muted, #6b7280);margin:4px 0 0"><code>{repo}</code> is replaced with the org/repo; nothing else is evaluated.</p>
+        <textarea id="descriptionTemplate-${escapeHtml(c.id)}" name="descriptionTemplate" class="form-input" rows="4" readonly>${escapeHtml(description)}</textarea>
+        <p style="font-size:12px;color:var(--vos-text-muted, #6b7280);margin:4px 0 0">Managed by the platform (read-only). <code>{repo}</code> is replaced with the org/repo; nothing else is evaluated.</p>
       </div>
       ${renderScopeControl(c, draft, opts.repoListing)}
       <button type="submit" class="btn btn-primary">Save</button>
@@ -809,28 +807,18 @@ export function registerSystemCronsRoutes(
       } catch {
         form = new FormData();
       }
-      const raw = {
-        titleTemplate: form.get("titleTemplate")?.toString(),
-        descriptionTemplate: form.get("descriptionTemplate")?.toString(),
-      };
       const rawScope = {
         repoScope: form.get("repoScope")?.toString(),
         repos: form.getAll("repos").map((r) => r.toString()),
       };
-      const result = validateTemplateForm(raw);
       const scope = validateScopeForm(rawScope);
-      if (!result.ok || !scope.ok) {
+      if (!scope.ok) {
         const resolved = await resolveAccount(c);
         if (resolved instanceof Response) return resolved;
         return renderPage(c, resolved, {
-          error: [
-            ...(result.ok ? [] : result.errors),
-            ...(scope.ok ? [] : scope.errors),
-          ].join(" "),
+          error: scope.errors.join(" "),
           draft: {
             id,
-            titleTemplate: raw.titleTemplate ?? "",
-            descriptionTemplate: raw.descriptionTemplate ?? "",
             repoScope: rawScope.repoScope,
             repos: rawScope.repos,
           },
@@ -840,7 +828,7 @@ export function registerSystemCronsRoutes(
       try {
         const updated = await deps.patchSystemCron(
           id,
-          { ...result.value, ...scope.value },
+          { ...scope.value },
           w.accountId,
         );
         if (updated === null) return fail(w.accountId, "not_found");
