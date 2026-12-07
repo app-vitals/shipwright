@@ -725,7 +725,7 @@ export function renderQueueActivityPage(opts: {
   <div class="vos-page vos-page-wide">
     <div class="page-header" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
       <a href="/admin/agents/${escapeHtml(agent.id)}" style="color:var(--vos-text-muted, #6b7280);font-size:13px;text-decoration:none">← ${escapeHtml(agent.name)}</a>
-      <h1 class="page-title" style="margin:0;flex:1">Queue &amp; Activity — ${escapeHtml(agent.name)}</h1>
+      <h1 class="page-title" style="margin:0;flex:1">Queue &amp; Activity — ${escapeHtml(agent.name)} ${renderHelpTip("queue-activity", "Queue & Activity")}</h1>
       ${opts.accountSelectorHtml ?? ""}
       ${agentSelectorHtml}
     </div>
@@ -998,7 +998,7 @@ export function renderMergedQueueActivityPage(opts: {
   <div class="vos-page vos-page-wide">
     <div class="page-header" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
       <a href="/admin/agents" style="color:var(--vos-text-muted, #6b7280);font-size:13px;text-decoration:none">← Agents</a>
-      <h1 class="page-title" style="margin:0;flex:1">Queue &amp; Activity — All Agents</h1>
+      <h1 class="page-title" style="margin:0;flex:1">Queue &amp; Activity — All Agents ${renderHelpTip("queue-activity", "Queue & Activity")}</h1>
       ${opts.accountSelectorHtml ?? ""}
       ${agentSelectorHtml}
     </div>

@@ -22,7 +22,7 @@ export const HELP_GLOSSARY_URL =
 export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
   "queue-activity": {
     summary:
-      "The per-agent view of what the agent is working on now, what is waiting, and what its scheduled jobs recently did.",
+      "Shows the work queue each agent last reported and what its scheduled jobs recently did, for one agent or for all of them. Upcoming is that reported queue, so it only changes while the agent's shipwright-loop is switched on.",
     anchor: "queue-activity",
   },
   "tasks-overview": {
