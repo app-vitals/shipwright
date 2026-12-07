@@ -39,7 +39,7 @@
         "  <tbody>",
         "    <tr><td><strong>Member</strong></td><td>Preferences, Notifications</td></tr>",
         "    <tr><td><strong>Account owner</strong></td><td>Those, plus Account, Slack config token and Templates</td></tr>",
-        "    <tr><td><strong>Platform admin</strong></td><td>Every page, including Accounts, GitHub Enterprise and System crons</td></tr>",
+        "    <tr><td><strong>Platform admin</strong></td><td>Every page, including Accounts, GitHub Enterprise and System crons. Account only for an admin who belongs to an account</td></tr>",
         "  </tbody>",
         "</table>"
       ],
@@ -94,7 +94,7 @@
         "<div class=\"before-after\">",
         "  <div class=\"ba-card after\">",
         "    <div class=\"ba-title\">Deployment-wide</div>",
-        "    <ul><li><span class=\"icon\">&#10003;</span><span>The shared default</span></li><li><span class=\"icon\">&#10003;</span><span>Edited by platform admins</span></li><li><span class=\"icon\">&#10003;</span><span>Shown on an account as <strong>Deployment-wide fallback</strong></span></li></ul>",
+        "    <ul><li><span class=\"icon\">&#10003;</span><span>The shared default</span></li><li><span class=\"icon\">&#10003;</span><span>Edited by platform admins, until there is more than one account</span></li><li><span class=\"icon\">&#10003;</span><span>On GitHub Enterprise, shown on an account as <strong>Deployment-wide fallback</strong></span></li></ul>",
         "  </div>",
         "  <div class=\"ba-card after\">",
         "    <div class=\"ba-title\">The account's own</div>",
@@ -125,7 +125,7 @@
         "<table>",
         "  <thead><tr><th>Action</th><th>What it changes</th></tr></thead>",
         "  <tbody>",
-        "    <tr><td><strong>Save</strong> a timezone</td><td>Every date and time in the console, for you only</td></tr>",
+        "    <tr><td><strong>Save</strong> a timezone, with a member profile</td><td>Every date and time in the console, for you only</td></tr>",
         "    <tr><td><strong>Invite</strong></td><td>Adds a pending invite; the person joins as a member when they sign in</td></tr>",
         "    <tr><td><strong>Make owner</strong> / <strong>Make member</strong></td><td>That person's role in the account</td></tr>",
         "    <tr><td><strong>Remove</strong></td><td>The membership, with the person's agent access and notification settings</td></tr>",
@@ -133,7 +133,7 @@
         "  </tbody>",
         "</table>"
       ],
-      "narration": "The first row is open to everyone. The middle three belong to account owners, and take effect as soon as you submit them. Removing someone asks you to confirm first, because it takes their access with it. An account always keeps one owner. Platform admins manage any account from the Accounts page, where they add a person directly with a role in place of an invite."
+      "narration": "The first row is open to everyone who belongs to an account. The middle three belong to account owners, and take effect as soon as you submit them. Removing someone asks you to confirm first, because it takes their access with it. An account always keeps one owner. Platform admins manage any account from the Accounts page, where they add a person directly with a role in place of an invite."
     },
     {
       "id": "when-something-looks-off",
