@@ -15,7 +15,7 @@ import { join } from "node:path";
 import { registerGracefulShutdown } from "@app-vitals/agent-lib/graceful-shutdown";
 import { initSentry } from "@app-vitals/agent-lib/sentry";
 import * as Sentry from "@sentry/bun";
-import { createAccountLookup } from "./account-lookup.ts";
+import { resolveAccountLookupFromEnv } from "./account-lookup.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { createScopeResolver } from "./auth.ts";
 import { checkClaimTtlBuffer } from "./claim-ttl-buffer-check.ts";
@@ -285,11 +285,16 @@ async function startServer(): Promise<void> {
       ? createScopeResolver(agentsServiceUrl, agentsServiceApiKey)
       : undefined;
   // multi-account-3.2: account lookup by repo for admin-created work (same
-  // admin URL and key). Unset → admin creates keep the default account.
-  const accountLookup =
-    agentsServiceUrl && agentsServiceApiKey
-      ? createAccountLookup(agentsServiceUrl, agentsServiceApiKey)
-      : undefined;
+  // admin URL and key). account-consistency-5.3: without the admin URL/key, a
+  // standalone store uses SHIPWRIGHT_TASK_STORE_ACCOUNT_ID when set; with
+  // neither, admin creates keep the default account (removed in 7.1).
+  const accountConfig = resolveAccountLookupFromEnv(process.env);
+  const accountLookup = accountConfig.lookup;
+  if (accountConfig.mode === "standalone") {
+    console.log(
+      `[task-store] standalone account configured (${accountConfig.accountId})`,
+    );
+  }
 
   if (scopeResolver) {
     console.log(`[task-store] scope resolver configured (${agentsServiceUrl})`);

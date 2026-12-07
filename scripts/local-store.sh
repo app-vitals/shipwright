@@ -13,7 +13,8 @@
 # to skip it.
 #
 # What it does:
-#   1. Generates a docker compose file (Postgres + the published task-store image)
+#   1. Generates a docker compose file (Postgres + the published task-store image; the
+#      standalone store is configured with SHIPWRIGHT_TASK_STORE_ACCOUNT_ID=default)
 #   2. Starts it and waits for GET /health/ready
 #   3. Mints an unscoped token with POST /tokens (cached in a token file, reused on re-run)
 #   4. Writes SHIPWRIGHT_TASK_STORE_URL / SHIPWRIGHT_TASK_STORE_TOKEN as `export` lines to an
@@ -172,6 +173,7 @@ services:
       PORT: "3000"
       DATABASE_URL_SHIPWRIGHT_TASK_STORE: postgresql://shipwright:shipwright@postgres:5432/task_store
       TASK_STORE_SEED_ADMIN_TOKEN: $BOOTSTRAP
+      SHIPWRIGHT_TASK_STORE_ACCOUNT_ID: default
     ports:
       - "127.0.0.1:$PORT:3000"
 volumes:

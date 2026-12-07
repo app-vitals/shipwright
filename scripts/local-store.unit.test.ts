@@ -113,6 +113,11 @@ describe("scripts/local-store.sh", () => {
     expect(src).toContain("already in use");
   });
 
+  test("compose gives the standalone store an explicit default account", () => {
+    const src = readFileSync(SCRIPT_PATH, "utf8");
+    expect(src).toContain("SHIPWRIGHT_TASK_STORE_ACCOUNT_ID: default");
+  });
+
   test("boot writes a mode-600 env file and ends with a source line, hiding the token", () => {
     const { exec, envFile } = fakeStack();
     const r = exec();

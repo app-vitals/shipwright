@@ -14,6 +14,7 @@ import type {
   AccountLookup,
   AccountRepoLookupResult,
 } from "./account-lookup.ts";
+import { resolveAccountLookupFromEnv } from "./account-lookup.ts";
 import { createTaskStoreApp } from "./app.ts";
 import type { DocumentServiceLike } from "./document-service.ts";
 import type { Task } from "./index.ts";
@@ -205,5 +206,31 @@ describe("admin create routes choose an account (multi-account-3.2)", () => {
     const res = await post(app, "/tasks", task("T-1", "org/repo-z"));
     expect(res.status).toBe(201);
     expect(captured.created[0]?.accountId).toBe("default");
+  });
+});
+
+describe("standalone account config (account-consistency-5.3)", () => {
+  it("admin creates use SHIPWRIGHT_TASK_STORE_ACCOUNT_ID when no admin lookup is set", async () => {
+    const { lookup: standalone } = resolveAccountLookupFromEnv(
+      { SHIPWRIGHT_TASK_STORE_ACCOUNT_ID: "acme-solo" },
+      () => {},
+    );
+    const { app, captured } = makeApp(standalone);
+    const res = await post(app, "/tasks", task("T-1", null));
+    expect(res.status).toBe(201);
+    expect(captured.created[0]?.accountId).toBe("acme-solo");
+    const bulk = await post(app, "/tasks/bulk", [task("T-2", "org/x")]);
+    expect(bulk.status).toBe(200);
+    expect(captured.bulk[0]?.accountId).toBe("acme-solo");
+  });
+
+  it("an explicit ?accountId= still wins", async () => {
+    const { lookup: standalone } = resolveAccountLookupFromEnv(
+      { SHIPWRIGHT_TASK_STORE_ACCOUNT_ID: "acme-solo" },
+      () => {},
+    );
+    const { app, captured } = makeApp(standalone);
+    await post(app, "/tasks?accountId=other", task("T-1", null));
+    expect(captured.created[0]?.accountId).toBe("other");
   });
 });

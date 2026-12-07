@@ -117,4 +117,4 @@ How the image is put together (`local/Dockerfile`):
 - chat and the agent runtime are copied from their published images;
 - the result is flattened into one layer so files removed from the agent base actually leave the image.
 
-`local/entrypoint.sh` starts PostgreSQL, generates the secrets on first boot, starts the services in dependency order and then watches the admin API for agents.
+`local/entrypoint.sh` starts PostgreSQL, generates the secrets on first boot, starts the services in dependency order and then watches the admin API for agents. Once the admin is ready (it migrates its own schema at boot), the entrypoint creates the `default` account in the admin database with an idempotent `INSERT ... ON CONFLICT DO NOTHING` (the accounts API cannot choose an id), and the task store runs with `SHIPWRIGHT_TASK_STORE_ACCOUNT_ID=default`, so tasks and agents share one account. `local/smoke.sh` checks the account exists.

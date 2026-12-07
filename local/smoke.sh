@@ -77,6 +77,10 @@ code="$(curl -sS -o /dev/null -w '%{http_code}' -X POST "$TASK_STORE/tasks" \
 curl -fsS -H "Authorization: Bearer $TASK_STORE_TOKEN" "$TASK_STORE/tasks?session=local-smoke" \
   | grep -q '"SMOKE-1.1"' || fail "created task was not returned by the task store"
 
+step "checking the default account exists"
+curl -fsS -H "Authorization: Bearer $ADMIN_KEY" "$ADMIN/accounts" \
+  | grep -Eq '"id"[[:space:]]*:[[:space:]]*"default"' || fail "default account was not created at bootstrap"
+
 step "checking the dev login reaches the admin console and dashboard"
 jar="$(mktemp)"
 curl -fsS -c "$jar" -o /dev/null "$ADMIN/admin/dev-login" || fail "dev login failed"
