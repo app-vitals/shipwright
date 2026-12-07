@@ -2999,3 +2999,29 @@ describe("review.md — concise posted review (CSM-2.6)", () => {
     expect(s).toContain("covers **one issue** and leads with the fix suggestion");
   });
 });
+
+describe("review.md — out-of-range policy thresholds fall back to defaults (security-audit-phase4-review-merge-1.3)", () => {
+  it("validates min_confidence (0-100, else 75) and max_findings (>=1, else 5)", () => {
+    const s = content.replace(/\s+/g, " ");
+    expect(s).toContain("**Validate thresholds.**");
+    expect(s).toContain("`MIN_CONFIDENCE` is not an integer from 0 to 100 use 75");
+    expect(s).toContain("`MAX_FINDINGS` is not an integer of at least 1 use 5");
+  });
+
+  it("prints one warning line naming the field and rejected value", () => {
+    const s = content.replace(/\s+/g, " ");
+    expect(s).toContain("print one warning line naming the field and the rejected value");
+    expect(s).toContain("Warning: min_confidence=150 is not an integer from 0 to 100; using 75");
+  });
+
+  it("exempts empty/unset values from the warning", () => {
+    const s = content.replace(/\s+/g, " ");
+    expect(s).toContain("empty or unset values take the default silently");
+    expect(s).toContain("Warn only on a non-empty value that fails validation");
+  });
+
+  it("keeps the policy-table defaults", () => {
+    expect(content).toContain("| `min_confidence` | 75 |");
+    expect(content).toContain("| `max_findings` | 5 |");
+  });
+});

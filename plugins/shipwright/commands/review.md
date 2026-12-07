@@ -91,6 +91,14 @@ defaults. There is no `state/agent-policy.md` file tier.
 | `min_confidence` | 75 |
 | `max_findings` | 5 |
 
+**Validate thresholds.** Right after the values are read, empty or unset values take the
+default silently. Otherwise, if `MIN_CONFIDENCE` is not an
+integer from 0 to 100 use 75, and if `MAX_FINDINGS` is not an integer of at least 1 use 5.
+Warn only on a non-empty value that fails validation: for each rejected value
+print one warning line naming the field and the rejected value, e.g.
+`Warning: min_confidence=150 is not an integer from 0 to 100; using 75`. In-range values are
+used unchanged. (This covers rows stored before the admin service validates them.)
+
 Print a one-line policy summary:
 ```
 Policy: {staging|auto-posting} reviews

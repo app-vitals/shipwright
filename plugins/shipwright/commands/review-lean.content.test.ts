@@ -779,3 +779,28 @@ describe("review-lean — concise posted review (CSM-2.6)", () => {
     expect(norm(spine)).toContain("one issue per inline comment, fix suggestion first");
   });
 });
+
+describe("review-lean.md — out-of-range policy thresholds fall back to defaults (security-audit-phase4-review-merge-1.3)", () => {
+  it("validates min_confidence (0-100, else 75) and max_findings (>=1, else 5)", () => {
+    const s = norm(spine);
+    expect(s).toContain("`MIN_CONFIDENCE` is not an integer from 0 to 100 use 75");
+    expect(s).toContain("`MAX_FINDINGS` is not an integer of at least 1 use 5");
+  });
+
+  it("prints one warning line naming the field and rejected value; in-range unchanged", () => {
+    const s = norm(spine);
+    expect(s).toContain("one warning line naming the field and the rejected value");
+    expect(s).toContain("Warning: min_confidence=150 is not an integer from 0 to 100; using 75");
+    expect(s).toContain("in-range values are used unchanged");
+  });
+
+  it("exempts empty/unset values from the warning", () => {
+    const s = norm(spine);
+    expect(s).toContain("empty or unset values take the default silently");
+    expect(s).toContain("warn only on a non-empty value that fails validation");
+  });
+
+  it("keeps the default thresholds", () => {
+    expect(norm(spine)).toContain("`min_confidence` 75, `max_findings` 5");
+  });
+});
