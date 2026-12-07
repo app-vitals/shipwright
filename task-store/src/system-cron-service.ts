@@ -63,8 +63,12 @@ export const MAX_FIRE_REPOS = MAX_BULK_TASKS;
 export const SYSTEM_CRON_TASK_SOURCE = "system-cron";
 
 /**
- * Definitions seeded at boot (SCR-1.3), disabled. seedDefaults() only inserts
- * missing ids, so an operator's later edits and enable state always win.
+ * Definitions reconciled at boot (SCR-1.3). reconcileDefaults() inserts missing
+ * ids disabled, and re-applies the system-owned fields (name, schedule,
+ * titleTemplate, descriptionTemplate, timezone) from this list whenever a row
+ * has drifted. Operator-owned fields (enabled, enabledAt, repoScope, repos,
+ * accountId) are never changed. To customize a definition, create your own
+ * via POST /system-crons; ids outside this list are never touched.
  * Schedules match the agent-level crons they replace.
  */
 export const DEFAULT_SYSTEM_CRONS: readonly CreateSystemCronInput[] = [
@@ -470,11 +474,18 @@ export class SystemCronService implements SystemCronServiceLike {
   }
 
   /**
-   * Inserts DEFAULT_SYSTEM_CRONS that don't exist yet (default account).
-   * Idempotent and race-safe across replicas (ON CONFLICT DO NOTHING); never
-   * touches an existing row.
+   * Reconciles DEFAULT_SYSTEM_CRONS (default account for inserts).
+   *  - Missing ids are inserted disabled (enabledAt null, scope all).
+   *  - Existing rows get the system-owned fields (name, schedule, timezone,
+   *    titleTemplate, descriptionTemplate) re-applied only when they differ,
+   *    matched by id alone. enabled, enabledAt, repoScope, repos and accountId
+   *    are never written.
+   *  - Ids outside DEFAULT_SYSTEM_CRONS are never touched.
+   * Idempotent and race-safe across replicas: the insert is ON CONFLICT DO
+   * NOTHING and each update is conditional on the row differing, so a second
+   * run writes nothing (updatedAt stays put).
    */
-  async seedDefaults(): Promise<void> {
+  async reconcileDefaults(): Promise<void> {
     await this.prisma.systemCronDefinition.createMany({
       data: DEFAULT_SYSTEM_CRONS.map((d) => ({
         id: d.id,
@@ -489,6 +500,28 @@ export class SystemCronService implements SystemCronServiceLike {
       })),
       skipDuplicates: true,
     });
+    for (const d of DEFAULT_SYSTEM_CRONS) {
+      const owned = {
+        name: d.name,
+        schedule: d.schedule,
+        timezone: d.timezone ?? "UTC",
+        titleTemplate: d.titleTemplate,
+        descriptionTemplate: d.descriptionTemplate,
+      };
+      await this.prisma.systemCronDefinition.updateMany({
+        where: {
+          id: d.id,
+          OR: [
+            { name: { not: owned.name } },
+            { schedule: { not: owned.schedule } },
+            { timezone: { not: owned.timezone } },
+            { titleTemplate: { not: owned.titleTemplate } },
+            { descriptionTemplate: { not: owned.descriptionTemplate } },
+          ],
+        },
+        data: owned,
+      });
+    }
   }
 
   async fire(

@@ -264,9 +264,10 @@ async function startServer(): Promise<void> {
     systemCronService,
   );
 
-  // SCR-1.3: the default system-cron definitions (disabled), insert-if-missing.
-  await systemCronService.seedDefaults();
-  console.log("[task-store] default system-cron definitions seeded");
+  // SCR-1.3: the default system-cron definitions: insert missing (disabled),
+  // re-apply system-owned fields on drift, never touch operator-owned fields.
+  await systemCronService.reconcileDefaults();
+  console.log("[task-store] default system-cron definitions reconciled");
 
   const seedToken = process.env.TASK_STORE_SEED_ADMIN_TOKEN;
   if (seedToken) {
