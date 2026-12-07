@@ -343,8 +343,8 @@ tr:last-child td { border-bottom: none; }
   <thead><tr><th>Column</th><th>What you see</th></tr></thead>
   <tbody>
     <tr><td><strong>Status</strong></td><td><span class="badge done">enabled</span> or <span class="badge skip">disabled</span></td></tr>
-    <tr><td><strong>Last run</strong></td><td>How long ago it started, an outcome badge, and the runs today, counted from midnight UTC. <strong>never</strong> until the first run. A loop phase row shows the badge only.</td></tr>
-    <tr><td><strong>Outcome badge</strong></td><td><code>posted</code>, <code>dm</code>, <code>silent</code>, <code>skipped</code> or <code>error</code></td></tr>
+    <tr><td><strong>Last run</strong></td><td>How long ago it started, an outcome badge, and the runs today, counted from midnight UTC. <strong>never</strong> when the row has no recorded run. A loop phase's runs are recorded on the loop's row, so a phase row reads <strong>never</strong>, or the badge only if a run is recorded under the phase itself.</td></tr>
+    <tr><td><strong>Outcome badge</strong></td><td><code>posted</code>, <code>dm</code>, <code>silent</code>, <code>skipped</code> or <code>error</code>, for example. <code>unknown</code> when the run has no outcome recorded</td></tr>
     <tr><td><strong>Pre-check</strong></td><td>The script that decides whether the run goes ahead</td></tr>
   </tbody>
 </table>
@@ -355,12 +355,12 @@ tr:last-child td { border-bottom: none; }
   <thead><tr><th>Kind</th><th>Where it comes from</th><th>What you can do</th></tr></thead>
   <tbody>
     <tr><td><strong>System</strong></td><td>Created and kept in sync by the platform</td><td>Logs, Enable or Disable</td></tr>
-    <tr><td><strong>Phases of shipwright-loop</strong></td><td>Listed under the loop's row. Last run is the outcome badge only</td><td>Logs, Enable or Disable, one phase at a time</td></tr>
+    <tr><td><strong>Phases of shipwright-loop</strong></td><td>Listed under the loop's row. Their runs are recorded on the loop's row</td><td>Logs, Enable or Disable, one phase at a time</td></tr>
     <tr><td><strong>Custom</strong></td><td>Added on this page, or supplied by the agent template</td><td>Logs, Enable or Disable, Edit, Delete</td></tr>
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="31.51">Here is how the card is organised. There are two tables with the same columns. System crons are created by the platform and kept in step with it, so you can switch one on or off but not edit or delete it. The loop&#x27;s phases are listed beneath the loop&#x27;s own row, each with its own switch, and a phase shows only its outcome badge under last run. Custom crons are every other job. You add them yourself, with a schedule, a prompt and an optional channel, or the agent template supplies them, marked with a template badge. Those you can edit and delete.</p>
+<p class="narration" data-part="detail" data-seconds="36.79">Here is how the card is organised. There are two tables with the same columns. System crons are created by the platform and kept in step with it, so you can switch one on or off but not edit or delete it. The loop&#x27;s phases are listed beneath the loop&#x27;s own row, each with its own switch. The loop records the runs of its phases on its own row, so a phase reads never under last run unless a run is recorded against the phase itself. Custom crons are every other job. You add them yourself, with a schedule, a prompt and an optional channel, or the agent template supplies them, marked with a template badge. Those you can edit and delete.</p>
 <audio data-part="detail" preload="none" src="agent-detail-overview/04.m4a"></audio>
 <p class="narration" data-part="main" data-seconds="22.58">Automation holds one card, Cron Jobs, and each row is one scheduled job. Two columns carry the meaning. Status says whether the job is switched on. Last run says when it last started, how that run ended and how often it has run today, where today begins at midnight, universal time. A skipped run is normal. A job&#x27;s pre-check can find nothing to do and skip the run.</p>
 <audio data-part="main" preload="none" src="agent-detail-overview/05.m4a"></audio>
@@ -448,13 +448,13 @@ tr:last-child td { border-bottom: none; }
   <thead><tr><th>You want</th><th>You change</th></tr></thead>
   <tbody>
     <tr><td><strong>To open one section directly</strong></td><td>The address: add <code>/automation</code>, <code>/configuration</code>, <code>/access</code> or <code>/extensions</code></td></tr>
-    <tr><td><strong>The same rows on every agent</strong></td><td>The agent template, under Settings &gt; Templates</td></tr>
+    <tr><td><strong>The same rows on every agent a template covers</strong></td><td>The agent template, under Settings &gt; Templates. It covers one account or the whole deployment, and one specialty or every specialty</td></tr>
     <tr><td><strong>The verification card</strong></td><td>The task store address and admin token on the admin service</td></tr>
     <tr><td><strong>Your own card</strong></td><td>The <code>agentDetailCards</code> hook of an admin extension</td></tr>
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="20.32">The layout is fixed, but four things change what appears. Each section has its own address, so you can link a teammate straight to the cron list. A template fills in rows for every agent, marked with a template badge until you override one. The verification card needs the admin service to be connected to the task store. And an extension can add cards of its own.</p>
+<p class="narration" data-part="main" data-seconds="24.01">The layout is fixed, but four things change what appears. Each section has its own address, so you can link a teammate straight to the cron list. A template fills in rows for every agent in its account and specialty scope that has not been detached from it, marked with a template badge until you override one. The verification card needs the admin service to be connected to the task store. And an extension can add cards of its own.</p>
 <audio data-part="main" preload="none" src="agent-detail-overview/11.m4a"></audio>
 </section>
 <section class="slide" id="start-here" data-number="9" aria-label="Where to start">
