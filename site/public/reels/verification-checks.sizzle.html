@@ -383,7 +383,7 @@ tr:last-child td { border-bottom: none; }
 <div class="phase-list">
   <div class="phase-item"><div class="phase-num">1</div><div class="phase-content"><h4>Counts are runs</h4><p>A check that ran three times adds three.</p></div></div>
   <div class="phase-item"><div class="phase-num">2</div><div class="phase-content"><h4>By repo appears with two or more repos</h4><p>One repository needs no breakdown.</p></div></div>
-  <div class="phase-item"><div class="phase-num">3</div><div class="phase-content"><h4>Environmental issues is always there</h4><p>With reasons per repo, or an all clear line.</p></div></div>
+  <div class="phase-item"><div class="phase-num">3</div><div class="phase-content"><h4>Environmental issues is there once a check is counted</h4><p>With reasons per repo, or an all clear line.</p></div></div>
 </div>
 </div>
 <div class="slide-detail" hidden>
@@ -413,7 +413,7 @@ tr:last-child td { border-bottom: none; }
 </table>
 <div class="callout blue"><div class="callout-title">Read only</div>Neither card has a button. Agents write the rows.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="21.15">Neither card has a button, and that is deliberate. They exist to point you at the right place. A failed check sends you to the pull request, where your pipeline has the final word. A skipped check with a reason sends you to whatever the reason names, such as a tool missing from the agent&#x27;s setup. And the first time a status or reason appears on a page, an info icon beside it opens the definition.</p>
+<p class="narration" data-part="main" data-seconds="19.57">Neither card has a button. They point you at the right place. A failed check sends you to the pull request, where your pipeline has the final word. A skipped check with a reason sends you to whatever the reason names, such as a tool missing from the agent&#x27;s setup. And the first time a status or reason appears on a page, an info icon beside it opens the definition.</p>
 <audio data-part="main" preload="none" src="verification-checks/09.m4a"></audio>
 </section>
 <section class="slide" id="looks-off" data-number="7" aria-label="When something looks off">
@@ -422,14 +422,14 @@ tr:last-child td { border-bottom: none; }
 <table>
   <thead><tr><th>You see</th><th>It means</th><th>What to do</th></tr></thead>
   <tbody>
-    <tr><td>No Verification Checks card</td><td>Nothing is recorded against this task or pull request</td><td>Look on the other page: builds record on the task, patches on the pull request</td></tr>
+    <tr><td>No Verification Checks card</td><td>Nothing is recorded against this task or pull request, or the console could not read the records</td><td>Look on the other page: builds record on the task, patches on the pull request</td></tr>
     <tr><td>"No recent verification checks recorded"</td><td>The agent's recent runs recorded no checks</td><td>Look again after its next build</td></tr>
     <tr><td>The same check with learned skip</td><td>The check was not attempted: its last two outcomes on that repo were skipped or timed out</td><td>Read the reason on those earlier outcomes</td></tr>
     <tr><td>Counts higher than you expected</td><td>The rollup counts every run</td><td>Read the task's own card for the current state</td></tr>
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="24.36">A few things can surprise you the first time. A missing card only means nothing was recorded against that page&#x27;s item, and the other page may have it. An empty rollup means the agent&#x27;s recent runs recorded no checks. A learned skip means the check was not attempted this time, because its last two outcomes on that repository did not finish. The reason on those earlier outcomes is where to look. And large counts are runs, added up.</p>
+<p class="narration" data-part="main" data-seconds="25.06">A few things can surprise you the first time. A missing card means no records for that item, or none the console could read. The other page may have it. An empty rollup means the agent&#x27;s recent runs recorded no checks. A learned skip means the check was not attempted this time, because its last two outcomes on that repository did not finish. The reason on those earlier outcomes is where to look. And large counts are runs, added up.</p>
 <audio data-part="main" preload="none" src="verification-checks/10.m4a"></audio>
 </section>
 <section class="slide" id="shaping-it" data-number="8" aria-label="Shaping what the cards show">
@@ -439,13 +439,13 @@ tr:last-child td { border-bottom: none; }
   <thead><tr><th>You want</th><th>You use</th></tr></thead>
   <tbody>
     <tr><td><strong>A check of your own on the cards</strong></td><td><code>POST /verification-checks</code> with any <code>checkName</code></td></tr>
-    <tr><td><strong>A reason beside a skip</strong></td><td><code>reasonCategory</code> on the same request</td></tr>
+    <tr><td><strong>A reason beside a skip</strong></td><td><code>reasonCategory</code> on the same request, one of the eight fixed values</td></tr>
     <tr><td><strong>Every run for one task or PR</strong></td><td><code>GET /verification-checks</code> with <code>taskId</code> or <code>prId</code></td></tr>
     <tr><td><strong>One check's history on a repo</strong></td><td>The same route with <code>repo</code> and <code>checkName</code></td></tr>
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="18.42">The cards show whatever is recorded, so the way to shape them is the task store&#x27;s interface. Check names are free text. If your own tooling records an outcome under a new name, that name becomes a new row. The same route reads the history back, either for one task or pull request, or for one check across a whole repository.</p>
+<p class="narration" data-part="main" data-seconds="22.58">The cards show whatever is recorded, so the way to shape them is the task store&#x27;s interface. Check names are free text. If your own tooling records an outcome under a new name, that name becomes a new row. Reasons are not free text. They come from the fixed list of eight. The same route reads the history back, either for one task or pull request, or for one check across a whole repository.</p>
 <audio data-part="main" preload="none" src="verification-checks/11.m4a"></audio>
 </section>
 <section class="slide" id="where-to-start" data-number="9" aria-label="Where to look first">
@@ -458,7 +458,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <div class="callout green"><div class="callout-title">Takeaway</div>Passed and failed mean the check ran. Skipped and timed out mean it did not finish, and the reason says why.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="18.40">Start with the last section of the agent card. If it reads all clear, no recent check recorded a reason. If it lists reasons, read those first. Then open a task or pull request for the detail. Remember the one rule. Passed and failed mean the check ran. Skipped and timed out mean it did not finish, and the reason says why.</p>
+<p class="narration" data-part="main" data-seconds="21.59">Start with the last section of the agent card. It appears once the card has at least one check to count. If it reads all clear, no recent check recorded a reason. If it lists reasons, read those first. Then open a task or pull request for the detail. Remember the one rule. Passed and failed mean the check ran. Skipped and timed out mean it did not finish, and the reason says why.</p>
 <audio data-part="main" preload="none" src="verification-checks/12.m4a"></audio>
 </section>
   </main>

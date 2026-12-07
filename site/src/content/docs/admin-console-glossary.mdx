@@ -361,7 +361,7 @@ The outcome of each local check an agent ran on a task or pull request before pu
 
 **What it shows:** two cards, on three pages.
 
-- **Verification Checks**, the last card on a task's detail page and on a pull request's detail page. One row per check name: the name, the status badge of its most recent run with the recorded reason under it, and when that run completed. A task's card holds the checks recorded while the task was built; a pull request's card holds the checks recorded while it was patched. The card is left out when nothing is recorded.
+- **Verification Checks**, the last card on a task's detail page and on a pull request's detail page. One row per check name: the name, the status badge of its most recent run with the recorded reason under it, and when that run completed. A task's card holds the checks recorded while the task was built; a pull request's card holds the checks recorded while it was patched. The card is left out when nothing is recorded, or when the console cannot read the records.
 - **Recent Verification Activity**, on the agent detail page. From top to bottom: a line such as "12 checks across 3 recent items", a count per status, the same counts for each check name, a **By repo** breakdown when the activity spans more than one repository, and **Environmental issues**, which lists the reasons per repository or reads "No environmental issues in recent runs". With nothing to count, the card reads "No recent verification checks recorded".
 
 **What you can do here:** read. Neither card has a button or a form; agents write the rows, and anyone who can open the page sees them. Each info icon opens the definition of the label next to it and links to its entry on this page. A status or reason gets its icon the first time it appears on a page; check names have none.
@@ -375,7 +375,7 @@ The outcome of each local check an agent ran on a task or pull request before pu
 | You want | You use | It changes |
 |---|---|---|
 | A check of your own on the cards | `POST /verification-checks` with `taskId` or `prId`, `repo`, `checkName` and `status` | `checkName` is free-form, so a new name becomes a new row on that task's or pull request's card and in the agent card's counts. |
-| A reason beside a skipped or timed out check | `reasonCategory` on the same request | The reason appears under the status, and in **Environmental issues**. It is accepted only with `skipped` or `timed_out`. |
+| A reason beside a skipped or timed out check | `reasonCategory` on the same request | The reason appears under the status, and in **Environmental issues**. It is accepted only with `skipped` or `timed_out`, and only as one of the eight fixed values, such as `missing_tool`; any other value is rejected with a 400. |
 | The full history for one task or pull request | `GET /verification-checks?taskId=` or `?prId=`, paged with `limit` and `cursor` | Nothing on the cards; it returns every run, oldest first, where a card shows only the latest per check. |
 | One check's history across a repository | `GET /verification-checks?repo=` with `checkName=` | Nothing on the cards; it returns that check's outcomes newest first, the same history the agent reads before deciding on a learned skip. |
 
