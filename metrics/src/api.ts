@@ -21,7 +21,11 @@ import {
   validateCustomRange,
   wrapResponse,
 } from "./formatters.ts";
-import type { AccountsClient, UserRecord } from "./lib/accounts-client.ts";
+import {
+  type AccountsClient,
+  AccountsClientError,
+  type PrincipalRecord,
+} from "./lib/accounts-client.ts";
 import {
   AccountSelectionError,
   type AllowedAccounts,
@@ -1458,7 +1462,7 @@ export function createMetricsApp(
   const requireOwnerRole = deps?.requireOwnerRole ?? false;
   if (requireOwnerRole) {
     console.warn(
-      "[metrics] METRICS_REQUIRE_OWNER_ROLE is enabled — ensure your accountsClient URL serves /accounts/users/{id}. The Shipwright admin service does not expose this endpoint.",
+      "[metrics] METRICS_REQUIRE_OWNER_ROLE is enabled — the viewer role is resolved through POST /principals/lookup on your accountsClient URL (platform admin).",
     );
   }
   const dashboardToken = deps?.dashboardToken;
@@ -1913,19 +1917,25 @@ export function createMetricsApp(
     // show it only for admins (session isAdmin claim) or OWNER-role users.
     // No resolvable signal → hidden.
     let isAdminViewer = jwtIsAdmin;
-    let user: UserRecord | undefined;
+    let principal: PrincipalRecord | undefined;
     if (accountsClient && userId && (requireOwnerRole || !isAdminViewer)) {
       try {
-        user = await accountsClient.getUser(userId);
+        const found = await accountsClient.lookupPrincipal(userId);
+        if (found) {
+          principal = found;
+        } else if (requireOwnerRole) {
+          // Unknown user: the old per-user lookup 404'd and threw.
+          throw new AccountsClientError(404, "user not found");
+        }
       } catch (err) {
         if (requireOwnerRole) throw err;
         // Cosmetic lookup failed — leave Settings hidden.
       }
     }
-    if (user?.role === "OWNER") isAdminViewer = true;
+    if (principal?.role === "owner") isAdminViewer = true;
 
-    if (requireOwnerRole && accountsClient && userId && user) {
-      if (user.role !== "OWNER") {
+    if (requireOwnerRole && accountsClient && userId && principal) {
+      if (principal.role !== "owner") {
         const body = renderDashboardPage({
           userName,
           isOwner: false,
@@ -2037,8 +2047,8 @@ function createCombinedAuthMiddleware(
             email
           ) {
             if (requireOwnerRole && accountsClient) {
-              const user = await accountsClient.getUser(userId);
-              if (user.role !== "OWNER") {
+              const principal = await accountsClient.lookupPrincipal(userId);
+              if (principal?.role !== "owner") {
                 return c.json({ error: "Forbidden" }, 401);
               }
             }

@@ -1,12 +1,12 @@
 /**
  * metrics/src/lib/accounts-client.ts
  * Slim port of the Accounts client for the metrics service.
- * Only includes what metrics/src actually uses: getUser, listUsers,
- * plus stubs for the full interface required by test doubles.
+ * Only includes what metrics/src actually uses: lookupPrincipal,
+ * listAccounts, listAgents, listAgentCronJobs, plus stubs for the full interface required by test doubles.
  *
  * Usage:
  *   const client = new HttpAccountsClient('http://accounts-api:3458', process.env.SHIPWRIGHT_API_KEY);
- *   const user = await client.getUser(userId);
+ *   const principal = await client.lookupPrincipal(userId);
  */
 
 // ─── Inline types (no accounts-types.ts dependency) ──────────────────────────
@@ -72,8 +72,6 @@ export class AccountsClientError extends Error {
 // ─── Slim interface (only what metrics needs) ─────────────────────────────────
 
 export interface AccountsClient {
-  getUser(id: string): Promise<UserRecord>;
-  listUsers(): Promise<UserRecord[]>;
   /** `accountId` narrows to one account's agents; omitted = all accounts. */
   listAgents(params?: { accountId?: string }): Promise<AgentRecord[]>;
   /** POST /principals/lookup for one id; null when the platform does not know it. */
@@ -184,14 +182,6 @@ export class HttpAccountsClient implements AccountsClient {
 
   private static accountQuery(accountId: string | undefined): string {
     return accountId ? `?accountId=${encodeURIComponent(accountId)}` : "";
-  }
-
-  async getUser(id: string): Promise<UserRecord> {
-    return this.fetch<UserRecord>(`/accounts/users/${id}`);
-  }
-
-  async listUsers(): Promise<UserRecord[]> {
-    return this.fetch<UserRecord[]>("/accounts/users");
   }
 
   async listAgents(

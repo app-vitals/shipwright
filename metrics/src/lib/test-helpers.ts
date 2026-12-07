@@ -7,7 +7,6 @@
 import type {
   AccountsClient,
   AgentRecord,
-  UserRecord,
 } from "./accounts-client.ts";
 import type { Clock } from "./clock.ts";
 
@@ -36,44 +35,18 @@ export function FixedClock(
 // ─── makeAccountsClientMock ──────────────────────────────────────────────────
 
 /**
- * Minimal AccountsClient stub for tests that need to control listUsers /
- * listAgents output but don't exercise any other accounts methods.
- *
- * When `listAgentsImpl` is omitted, `listAgents` derives agent records from
- * `listUsersImpl` (maps each user to `{ id, name }`). Pass an explicit
- * `listAgentsImpl` to override that default — e.g. to simulate a failure or
- * return a distinct set of agent records.
+ * Minimal AccountsClient stub for tests that need to control listAgents
+ * output but don't exercise any other accounts methods. `listAgents`
+ * defaults to an empty list; `lookupPrincipal` resolves to null.
  */
 export function makeAccountsClientMock(
-  listUsersImpl: () => Promise<UserRecord[]>,
-  listAgentsImpl?: () => Promise<AgentRecord[]>,
+  listAgentsImpl: () => Promise<AgentRecord[]> = async () => [],
 ): AccountsClient {
   const notImplemented = async (): Promise<never> => {
     throw new Error("not implemented");
   };
   return {
-    listUsers: listUsersImpl,
-    listAgents:
-      listAgentsImpl ??
-      (async () => {
-        const users = await listUsersImpl();
-        return users.map(({ id, name }) => ({ id, name }));
-      }),
-    getUser: async (id: string) => ({
-      id,
-      name: "noop",
-      email: "noop@example.com",
-      slackId: null,
-      role: "OWNER" as const,
-      workingHoursStart: "09:00",
-      workingHoursEnd: "17:00",
-      timezone: "UTC",
-      mercuryCounterparty: null,
-      ownerUserId: null,
-      clientId: null,
-      createdAt: new Date().toISOString(),
-      updatedAt: new Date().toISOString(),
-    }),
+    listAgents: listAgentsImpl,
     lookupPrincipal: async () => null,
     listAccounts: async () => [],
     createUser: notImplemented,
