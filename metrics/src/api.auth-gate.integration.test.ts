@@ -482,6 +482,16 @@ describe("dashboard Settings nav link", () => {
     expect(html).not.toContain("/admin/settings");
   });
 
+  test("OWNER with owner gate on is admitted and sees Settings", async () => {
+    const { status, html } = await dashboardHtml(
+      makeAccountsClientStub("OWNER"),
+      {},
+      true,
+    );
+    expect(status).toBe(200);
+    expect(html).toContain("/admin/settings");
+  });
+
   test("failed role lookup hides Settings without failing the page", async () => {
     const failing: AccountsClient = {
       ...makeAccountsClientStub("OWNER"),
