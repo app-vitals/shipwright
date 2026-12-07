@@ -71,7 +71,7 @@ derive_chart_version() {
 # agent/Dockerfile).
 stamp_pins() {
   local values="$1" service tag path
-  for service in admin metrics agent task-store chat; do
+  for service in admin metrics agent task-store chat mcp-server; do
     tag=$(latest_tag_for_service "$service")
     if [ -z "$tag" ]; then
       echo "::warning::no release tag for ${service}; leaving its default pin unchanged" >&2
