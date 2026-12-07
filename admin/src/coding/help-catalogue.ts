@@ -491,7 +491,7 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
   },
   "verification-checks": {
     summary:
-      "The outcome of each local check an agent ran on a task or pull request before pushing, such as install, lint, typecheck and tests. Only failed points at the code; skipped and timed out mean the agent's environment could not complete the check.",
+      "The outcome of each local check an agent ran on a task or pull request before pushing, such as install, lint, typecheck and tests. Passed and failed mean the check ran to a result; skipped and timed out mean it did not, and any reason recorded with it says why.",
     anchor: "verification-checks",
   },
   "system-crons": {

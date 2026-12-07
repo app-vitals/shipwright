@@ -302,10 +302,10 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-arrow">&#8594;</div>
   <div class="arch-box primary"><div class="arch-label">The cards</div><div class="arch-name">Verification Checks</div></div>
   <div class="arch-arrow">&#8594;</div>
-  <div class="arch-box"><div class="arch-label">You next</div><div class="arch-name">Look at the code, or the environment</div></div>
+  <div class="arch-box"><div class="arch-label">You next</div><div class="arch-name">Look at the code, or at the reason</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="15.35">Before an agent pushes its work, it runs the usual checks on its own machine and writes down how each one went. The verification cards are where you read that record. They answer one question quickly. Did this check tell us something about the code, or about the place the agent was working in.</p>
+<p class="narration" data-part="main" data-seconds="14.70">Before an agent pushes its work, it runs the usual checks on its own machine and writes down how each one went. The verification cards are where you read that record. They answer one question quickly. Did this check tell us something about the code, or did it stop before it could.</p>
 <audio data-part="main" preload="none" src="verification-checks/01.m4a"></audio>
 </section>
 <section class="slide" id="a-tour" data-number="2" aria-label="Two cards, three pages">
@@ -320,16 +320,16 @@ tr:last-child td { border-bottom: none; }
 <p class="narration" data-part="main" data-seconds="19.46">There are two cards. The first sits at the bottom of a task page and a pull request page, and lists each check once, with its latest result and the time. The build phase writes to the task, and the patch phase writes to the pull request, so each page shows its own history. The second card is on the agent page and adds up recent work.</p>
 <audio data-part="main" preload="none" src="verification-checks/02.m4a"></audio>
 </section>
-<section class="slide" id="four-statuses" data-number="3" aria-label="Four statuses, one of them about the code">
+<section class="slide" id="four-statuses" data-number="3" aria-label="Four statuses, two of them results">
 <div class="slide-main">
-<h2>Four statuses, one of them about the code</h2>
+<h2>Four statuses, two of them results</h2>
 <table>
-  <thead><tr><th>Status</th><th>What happened</th><th>It is about</th></tr></thead>
+  <thead><tr><th>Status</th><th>What happened</th><th>It tells you</th></tr></thead>
   <tbody>
-    <tr><td><span class="badge done">passed</span></td><td>The check ran and succeeded</td><td>The code</td></tr>
-    <tr><td><span class="badge fix">failed</span></td><td>The check ran and found a problem</td><td>The code</td></tr>
-    <tr><td><span class="badge skip">skipped</span></td><td>The check did not run</td><td>The environment</td></tr>
-    <tr><td><span class="badge skip">timed out</span></td><td>The check started and did not finish in time</td><td>The environment</td></tr>
+    <tr><td><span class="badge done">passed</span></td><td>The check ran and succeeded</td><td>The change passed this check</td></tr>
+    <tr><td><span class="badge fix">failed</span></td><td>The check ran and found a problem</td><td>Look at the change</td></tr>
+    <tr><td><span class="badge skip">skipped</span></td><td>The check did not run</td><td>Nothing about the code; read the reason</td></tr>
+    <tr><td><span class="badge skip">timed out</span></td><td>The check started and did not finish in time</td><td>Nothing about the code; read the reason</td></tr>
   </tbody>
 </table>
 </div>
@@ -337,23 +337,23 @@ tr:last-child td { border-bottom: none; }
 <div class="detail-label">How the agent picks a status</div>
 <div class="phase-list">
   <div class="phase-item"><div class="phase-num">1</div><div class="phase-content"><h4>Ten minutes per check</h4><p>A check that runs longer is left to CI.</p></div></div>
-  <div class="phase-item"><div class="phase-num">2</div><div class="phase-content"><h4>Environment causes are recorded as skipped</h4><p>With the matching reason. If the agent is unsure, it records failed.</p></div></div>
+  <div class="phase-item"><div class="phase-num">2</div><div class="phase-content"><h4>Environment causes are recorded as skipped</h4><p>With the matching reason. It is the agent's judgment; if unsure, it records failed.</p></div></div>
   <div class="phase-item"><div class="phase-num">3</div><div class="phase-content"><h4>Every outcome is recorded</h4><p>Passes included.</p></div></div>
 </div>
 <div class="callout blue"><div class="callout-title">CI is the arbiter</div>A failed, skipped or timed out local check never stops the push.</div>
 </div>
-<p class="narration" data-part="detail" data-seconds="24.66">Here is how an agent decides what to write down. Each check gets ten minutes. Past that, the agent leaves it to your pipeline. When a check stops because of the machine and not the change, the agent reads the output and records it as skipped, with a reason. If it cannot tell, it records failed, so a real problem is never filed as an environment one. And nothing here holds the work back. The pull request&#x27;s own pipeline decides whether it can merge.</p>
+<p class="narration" data-part="detail" data-seconds="25.33">Here is how an agent decides what to write down. Each check gets ten minutes. Past that, the agent leaves it to your pipeline. When a check stops because of the machine and not the change, the agent reads the output and records it as skipped, with a reason. That is a judgment call, made from reading the output. When the agent is unsure, it records failed. And nothing here holds the work back. The pull request&#x27;s own pipeline decides whether it can merge.</p>
 <audio data-part="detail" preload="none" src="verification-checks/03.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="15.35">Every row carries one of four statuses. Passed and failed mean the check really ran, so they speak about the change itself. Skipped and timed out mean it never reached a verdict. Treat those two as a note about the agent&#x27;s setup. They say nothing, good or bad, about the code.</p>
+<p class="narration" data-part="main" data-seconds="15.92">Every row carries one of four statuses. Passed and failed mean the check really ran, so they speak about the change itself. Skipped and timed out mean it never reached a result. Those two say nothing, good or bad, about the code. When a reason is recorded beside them, it says why.</p>
 <audio data-part="main" preload="none" src="verification-checks/04.m4a"></audio>
 </section>
-<section class="slide" id="reasons" data-number="4" aria-label="The reason says what the environment lacked">
+<section class="slide" id="reasons" data-number="4" aria-label="The reason says why a check did not finish">
 <div class="slide-main">
-<h2>The reason says what the environment lacked</h2>
+<h2>The reason says why a check did not finish</h2>
 <table>
   <thead><tr><th>Kind</th><th>Reasons on the card</th></tr></thead>
   <tbody>
-    <tr><td><strong>Something was absent</strong></td><td>missing tool, missing secret, missing dependency, not configured</td></tr>
+    <tr><td><strong>Something was absent, or there was nothing to run</strong></td><td>missing tool, missing secret, missing dependency, not configured</td></tr>
     <tr><td><strong>A limit was reached</strong></td><td>check timed out, install timed out, resource limit hit</td></tr>
     <tr><td><strong>The agent chose to skip</strong></td><td>learned skip</td></tr>
   </tbody>
@@ -371,9 +371,9 @@ tr:last-child td { border-bottom: none; }
 </div>
 <p>The record keeps the reason from the most recent of those two outcomes.</p>
 </div>
-<p class="narration" data-part="detail" data-seconds="22.01">Here is what a learned skip means. Before running a check, the agent looks up the two most recent outcomes of that same check on that repository, across all work. If both were skipped or timed out, it does not spend the time again. It records a skip, marked as learned, and keeps the earlier reason alongside it. So a learned skip is the agent saving time on a check its environment has not been able to run.</p>
+<p class="narration" data-part="detail" data-seconds="22.95">Here is what a learned skip means. Before running a check, the agent looks up the two most recent outcomes of that same check on that repository, across all work. If both were skipped or timed out, it does not spend the time again. It records a skip, marked as learned, and keeps the earlier reason alongside it. So a learned skip means the check was not attempted this time, because it did not finish the last two times.</p>
 <audio data-part="detail" preload="none" src="verification-checks/05.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="18.32">A skipped or timed out check can carry a reason, from a fixed list of eight. They fall into three kinds. Something the check needed was not there. A time or resource limit was reached. Or the agent decided not to try. Because a reason can never sit on a failed check, this list is a clean picture of the environment alone.</p>
+<p class="narration" data-part="main" data-seconds="23.42">A skipped or timed out check can carry a reason, from a fixed list of eight. They fall into three kinds. Something the check needed was not there, or there was nothing to run. A limit was reached. Or the agent decided not to try. The task store refuses a reason on a passed or failed check, so a reason only sits beside a check that did not finish. Which reason is the agent&#x27;s own reading of the output.</p>
 <audio data-part="main" preload="none" src="verification-checks/06.m4a"></audio>
 </section>
 <section class="slide" id="agent-card" data-number="5" aria-label="Reading the agent&#x27;s rollup">
@@ -397,7 +397,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <p class="narration" data-part="detail" data-seconds="23.73">Here is where the summary comes from. When you open the agent page, the console reads the agent&#x27;s twenty most recent scheduled runs and notes which task or pull request each one worked on. It keeps up to ten different ones. For each, it fetches the newest page of check records and adds them up. The item count is how many it looked at, even if some had no checks. Nothing is cached, so reloading the page gives you fresh numbers.</p>
 <audio data-part="detail" preload="none" src="verification-checks/07.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="19.72">The agent card is a summary, so read it as a trend. Its top line counts every recorded run across the recent tasks and pull requests it looked at. Below that, the same counts are split by check, and by repository when there is more than one. The last section is the one to watch. It shows the environment reasons, or says plainly that there were none.</p>
+<p class="narration" data-part="main" data-seconds="19.50">The agent card is a summary, so read it as a trend. Its top line counts every recorded run across the recent tasks and pull requests it looked at. Below that, the same counts are split by check, and by repository when there is more than one. The last section is the one to watch. It shows the recorded reasons, or says plainly that there were none.</p>
 <audio data-part="main" preload="none" src="verification-checks/08.m4a"></audio>
 </section>
 <section class="slide" id="acting-on-it" data-number="6" aria-label="The cards are for reading; the action is elsewhere">
@@ -407,13 +407,13 @@ tr:last-child td { border-bottom: none; }
   <thead><tr><th>You read</th><th>Where you act</th></tr></thead>
   <tbody>
     <tr><td><span class="badge fix">failed</span></td><td>The pull request and its CI run, which decides whether it merges</td></tr>
-    <tr><td><span class="badge skip">skipped</span> or <span class="badge skip">timed out</span> with a reason</td><td>The agent's environment: give it what the reason names</td></tr>
-    <tr><td>A label you do not know</td><td>Its info icon, which opens the definition and links to the glossary</td></tr>
+    <tr><td><span class="badge skip">skipped</span> or <span class="badge skip">timed out</span> with a reason</td><td>What the reason names, such as a tool or secret the agent's environment lacks</td></tr>
+    <tr><td>A status or reason with an info icon</td><td>The icon, shown the first time that label appears on the page, opens the definition and links to the glossary</td></tr>
   </tbody>
 </table>
 <div class="callout blue"><div class="callout-title">Read only</div>Neither card has a button. Agents write the rows.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="16.48">Neither card has a button, and that is deliberate. They exist to point you at the right place. A failed check sends you to the pull request, where your pipeline has the final word. A skipped check with a reason sends you to the agent&#x27;s setup. And every label has an info icon beside it, if you want the definition.</p>
+<p class="narration" data-part="main" data-seconds="21.15">Neither card has a button, and that is deliberate. They exist to point you at the right place. A failed check sends you to the pull request, where your pipeline has the final word. A skipped check with a reason sends you to whatever the reason names, such as a tool missing from the agent&#x27;s setup. And the first time a status or reason appears on a page, an info icon beside it opens the definition.</p>
 <audio data-part="main" preload="none" src="verification-checks/09.m4a"></audio>
 </section>
 <section class="slide" id="looks-off" data-number="7" aria-label="When something looks off">
@@ -424,12 +424,12 @@ tr:last-child td { border-bottom: none; }
   <tbody>
     <tr><td>No Verification Checks card</td><td>Nothing is recorded against this task or pull request</td><td>Look on the other page: builds record on the task, patches on the pull request</td></tr>
     <tr><td>"No recent verification checks recorded"</td><td>The agent's recent runs recorded no checks</td><td>Look again after its next build</td></tr>
-    <tr><td>The same check with learned skip</td><td>Its last two outcomes on that repo were skipped or timed out</td><td>Give the environment what the check needs</td></tr>
+    <tr><td>The same check with learned skip</td><td>The check was not attempted: its last two outcomes on that repo were skipped or timed out</td><td>Read the reason on those earlier outcomes</td></tr>
     <tr><td>Counts higher than you expected</td><td>The rollup counts every run</td><td>Read the task's own card for the current state</td></tr>
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="19.15">A few things can surprise you the first time. A missing card only means nothing was recorded against that page&#x27;s item, and the other page may have it. An empty rollup means the agent&#x27;s recent runs recorded no checks. A check that keeps showing a learned skip is the agent telling you its environment still cannot run it. And large counts are runs, added up.</p>
+<p class="narration" data-part="main" data-seconds="24.36">A few things can surprise you the first time. A missing card only means nothing was recorded against that page&#x27;s item, and the other page may have it. An empty rollup means the agent&#x27;s recent runs recorded no checks. A learned skip means the check was not attempted this time, because its last two outcomes on that repository did not finish. The reason on those earlier outcomes is where to look. And large counts are runs, added up.</p>
 <audio data-part="main" preload="none" src="verification-checks/10.m4a"></audio>
 </section>
 <section class="slide" id="shaping-it" data-number="8" aria-label="Shaping what the cards show">
@@ -452,13 +452,13 @@ tr:last-child td { border-bottom: none; }
 <div class="slide-main">
 <h2>Where to look first</h2>
 <div class="timeline">
-  <div class="tl-item"><div class="tl-label">First</div><h4>Environmental issues, on the agent page</h4><p>It shows whether recent checks recorded an environment reason.</p></div>
+  <div class="tl-item"><div class="tl-label">First</div><h4>Environmental issues, on the agent page</h4><p>It shows whether recent checks recorded a reason.</p></div>
   <div class="tl-item"><div class="tl-label">Then</div><h4>Verification Checks, on the task or pull request</h4><p>The latest result of each check for that piece of work.</p></div>
   <div class="tl-item success"><div class="tl-label">Always</div><h4>CI on the pull request</h4><p>It decides whether the work can merge.</p></div>
 </div>
-<div class="callout green"><div class="callout-title">Takeaway</div>Failed is about the code. Skipped and timed out are about the agent's environment.</div>
+<div class="callout green"><div class="callout-title">Takeaway</div>Passed and failed mean the check ran. Skipped and timed out mean it did not finish, and the reason says why.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="15.16">Start with the last section of the agent card. If it reads all clear, no recent check recorded an environment reason. If it lists reasons, that is your to do list for the environment. Then open a task or pull request for the detail. Remember the one rule. Only failed is about the code.</p>
+<p class="narration" data-part="main" data-seconds="18.40">Start with the last section of the agent card. If it reads all clear, no recent check recorded a reason. If it lists reasons, read those first. Then open a task or pull request for the detail. Remember the one rule. Passed and failed mean the check ran. Skipped and timed out mean it did not finish, and the reason says why.</p>
 <audio data-part="main" preload="none" src="verification-checks/12.m4a"></audio>
 </section>
   </main>
@@ -484,7 +484,7 @@ tr:last-child td { border-bottom: none; }
   <a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="34" height="34" /><b>Shipwright <span>Harness</span></b></a>
   <div class="meta">9 slides &middot; about 3 minutes</div>
   <h1>Reading the verification cards</h1>
-  <p class="subtitle">What an agent checked before it pushed, and how to tell a code problem from an environment problem.</p>
+  <p class="subtitle">What an agent checked before it pushed, and how to tell a result on the code from a check that did not finish.</p>
   <button class="btn primary" id="begin" type="button">&#9654; Start</button>
   <button class="quiet" id="begin-silent" type="button">Read it without sound</button>
   <p class="keys"><kbd>Space</kbd> play / pause &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> slides &middot; <kbd>D</kbd> more detail &middot; <kbd>C</kbd> captions</p>

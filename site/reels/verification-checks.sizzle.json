@@ -1,6 +1,6 @@
 {
   "title": "Reading the verification cards",
-  "subtitle": "What an agent checked before it pushed, and how to tell a code problem from an environment problem.",
+  "subtitle": "What an agent checked before it pushed, and how to tell a result on the code from a check that did not finish.",
   "slides": [
     {
       "id": "what-it-is",
@@ -12,10 +12,10 @@
         "  <div class=\"arch-arrow\">&#8594;</div>",
         "  <div class=\"arch-box primary\"><div class=\"arch-label\">The cards</div><div class=\"arch-name\">Verification Checks</div></div>",
         "  <div class=\"arch-arrow\">&#8594;</div>",
-        "  <div class=\"arch-box\"><div class=\"arch-label\">You next</div><div class=\"arch-name\">Look at the code, or the environment</div></div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">You next</div><div class=\"arch-name\">Look at the code, or at the reason</div></div>",
         "</div>"
       ],
-      "narration": "Before an agent pushes its work, it runs the usual checks on its own machine and writes down how each one went. The verification cards are where you read that record. They answer one question quickly. Did this check tell us something about the code, or about the place the agent was working in."
+      "narration": "Before an agent pushes its work, it runs the usual checks on its own machine and writes down how each one went. The verification cards are where you read that record. They answer one question quickly. Did this check tell us something about the code, or did it stop before it could."
     },
     {
       "id": "a-tour",
@@ -31,47 +31,47 @@
     },
     {
       "id": "four-statuses",
-      "title": "Four statuses, one of them about the code",
+      "title": "Four statuses, two of them results",
       "html": [
         "<table>",
-        "  <thead><tr><th>Status</th><th>What happened</th><th>It is about</th></tr></thead>",
+        "  <thead><tr><th>Status</th><th>What happened</th><th>It tells you</th></tr></thead>",
         "  <tbody>",
-        "    <tr><td><span class=\"badge done\">passed</span></td><td>The check ran and succeeded</td><td>The code</td></tr>",
-        "    <tr><td><span class=\"badge fix\">failed</span></td><td>The check ran and found a problem</td><td>The code</td></tr>",
-        "    <tr><td><span class=\"badge skip\">skipped</span></td><td>The check did not run</td><td>The environment</td></tr>",
-        "    <tr><td><span class=\"badge skip\">timed out</span></td><td>The check started and did not finish in time</td><td>The environment</td></tr>",
+        "    <tr><td><span class=\"badge done\">passed</span></td><td>The check ran and succeeded</td><td>The change passed this check</td></tr>",
+        "    <tr><td><span class=\"badge fix\">failed</span></td><td>The check ran and found a problem</td><td>Look at the change</td></tr>",
+        "    <tr><td><span class=\"badge skip\">skipped</span></td><td>The check did not run</td><td>Nothing about the code; read the reason</td></tr>",
+        "    <tr><td><span class=\"badge skip\">timed out</span></td><td>The check started and did not finish in time</td><td>Nothing about the code; read the reason</td></tr>",
         "  </tbody>",
         "</table>"
       ],
-      "narration": "Every row carries one of four statuses. Passed and failed mean the check really ran, so they speak about the change itself. Skipped and timed out mean it never reached a verdict. Treat those two as a note about the agent's setup. They say nothing, good or bad, about the code.",
+      "narration": "Every row carries one of four statuses. Passed and failed mean the check really ran, so they speak about the change itself. Skipped and timed out mean it never reached a result. Those two say nothing, good or bad, about the code. When a reason is recorded beside them, it says why.",
       "detail": {
         "title": "How the agent picks a status",
         "html": [
           "<div class=\"phase-list\">",
           "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>Ten minutes per check</h4><p>A check that runs longer is left to CI.</p></div></div>",
-          "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>Environment causes are recorded as skipped</h4><p>With the matching reason. If the agent is unsure, it records failed.</p></div></div>",
+          "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>Environment causes are recorded as skipped</h4><p>With the matching reason. It is the agent's judgment; if unsure, it records failed.</p></div></div>",
           "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>Every outcome is recorded</h4><p>Passes included.</p></div></div>",
           "</div>",
           "<div class=\"callout blue\"><div class=\"callout-title\">CI is the arbiter</div>A failed, skipped or timed out local check never stops the push.</div>"
         ],
-        "narration": "Here is how an agent decides what to write down. Each check gets ten minutes. Past that, the agent leaves it to your pipeline. When a check stops because of the machine and not the change, the agent reads the output and records it as skipped, with a reason. If it cannot tell, it records failed, so a real problem is never filed as an environment one. And nothing here holds the work back. The pull request's own pipeline decides whether it can merge."
+        "narration": "Here is how an agent decides what to write down. Each check gets ten minutes. Past that, the agent leaves it to your pipeline. When a check stops because of the machine and not the change, the agent reads the output and records it as skipped, with a reason. That is a judgment call, made from reading the output. When the agent is unsure, it records failed. And nothing here holds the work back. The pull request's own pipeline decides whether it can merge."
       }
     },
     {
       "id": "reasons",
-      "title": "The reason says what the environment lacked",
+      "title": "The reason says why a check did not finish",
       "html": [
         "<table>",
         "  <thead><tr><th>Kind</th><th>Reasons on the card</th></tr></thead>",
         "  <tbody>",
-        "    <tr><td><strong>Something was absent</strong></td><td>missing tool, missing secret, missing dependency, not configured</td></tr>",
+        "    <tr><td><strong>Something was absent, or there was nothing to run</strong></td><td>missing tool, missing secret, missing dependency, not configured</td></tr>",
         "    <tr><td><strong>A limit was reached</strong></td><td>check timed out, install timed out, resource limit hit</td></tr>",
         "    <tr><td><strong>The agent chose to skip</strong></td><td>learned skip</td></tr>",
         "  </tbody>",
         "</table>",
         "<div class=\"callout blue\"><div class=\"callout-title\">Only with skipped or timed out</div>The task store refuses a reason on a passed or failed check.</div>"
       ],
-      "narration": "A skipped or timed out check can carry a reason, from a fixed list of eight. They fall into three kinds. Something the check needed was not there. A time or resource limit was reached. Or the agent decided not to try. Because a reason can never sit on a failed check, this list is a clean picture of the environment alone.",
+      "narration": "A skipped or timed out check can carry a reason, from a fixed list of eight. They fall into three kinds. Something the check needed was not there, or there was nothing to run. A limit was reached. Or the agent decided not to try. The task store refuses a reason on a passed or failed check, so a reason only sits beside a check that did not finish. Which reason is the agent's own reading of the output.",
       "detail": {
         "title": "What a learned skip is",
         "html": [
@@ -84,7 +84,7 @@
           "</div>",
           "<p>The record keeps the reason from the most recent of those two outcomes.</p>"
         ],
-        "narration": "Here is what a learned skip means. Before running a check, the agent looks up the two most recent outcomes of that same check on that repository, across all work. If both were skipped or timed out, it does not spend the time again. It records a skip, marked as learned, and keeps the earlier reason alongside it. So a learned skip is the agent saving time on a check its environment has not been able to run."
+        "narration": "Here is what a learned skip means. Before running a check, the agent looks up the two most recent outcomes of that same check on that repository, across all work. If both were skipped or timed out, it does not spend the time again. It records a skip, marked as learned, and keeps the earlier reason alongside it. So a learned skip means the check was not attempted this time, because it did not finish the last two times."
       }
     },
     {
@@ -98,7 +98,7 @@
         "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>Environmental issues is always there</h4><p>With reasons per repo, or an all clear line.</p></div></div>",
         "</div>"
       ],
-      "narration": "The agent card is a summary, so read it as a trend. Its top line counts every recorded run across the recent tasks and pull requests it looked at. Below that, the same counts are split by check, and by repository when there is more than one. The last section is the one to watch. It shows the environment reasons, or says plainly that there were none.",
+      "narration": "The agent card is a summary, so read it as a trend. Its top line counts every recorded run across the recent tasks and pull requests it looked at. Below that, the same counts are split by check, and by repository when there is more than one. The last section is the one to watch. It shows the recorded reasons, or says plainly that there were none.",
       "detail": {
         "title": "Where the rollup's numbers come from",
         "html": [
@@ -120,13 +120,13 @@
         "  <thead><tr><th>You read</th><th>Where you act</th></tr></thead>",
         "  <tbody>",
         "    <tr><td><span class=\"badge fix\">failed</span></td><td>The pull request and its CI run, which decides whether it merges</td></tr>",
-        "    <tr><td><span class=\"badge skip\">skipped</span> or <span class=\"badge skip\">timed out</span> with a reason</td><td>The agent's environment: give it what the reason names</td></tr>",
-        "    <tr><td>A label you do not know</td><td>Its info icon, which opens the definition and links to the glossary</td></tr>",
+        "    <tr><td><span class=\"badge skip\">skipped</span> or <span class=\"badge skip\">timed out</span> with a reason</td><td>What the reason names, such as a tool or secret the agent's environment lacks</td></tr>",
+        "    <tr><td>A status or reason with an info icon</td><td>The icon, shown the first time that label appears on the page, opens the definition and links to the glossary</td></tr>",
         "  </tbody>",
         "</table>",
         "<div class=\"callout blue\"><div class=\"callout-title\">Read only</div>Neither card has a button. Agents write the rows.</div>"
       ],
-      "narration": "Neither card has a button, and that is deliberate. They exist to point you at the right place. A failed check sends you to the pull request, where your pipeline has the final word. A skipped check with a reason sends you to the agent's setup. And every label has an info icon beside it, if you want the definition."
+      "narration": "Neither card has a button, and that is deliberate. They exist to point you at the right place. A failed check sends you to the pull request, where your pipeline has the final word. A skipped check with a reason sends you to whatever the reason names, such as a tool missing from the agent's setup. And the first time a status or reason appears on a page, an info icon beside it opens the definition."
     },
     {
       "id": "looks-off",
@@ -137,12 +137,12 @@
         "  <tbody>",
         "    <tr><td>No Verification Checks card</td><td>Nothing is recorded against this task or pull request</td><td>Look on the other page: builds record on the task, patches on the pull request</td></tr>",
         "    <tr><td>\"No recent verification checks recorded\"</td><td>The agent's recent runs recorded no checks</td><td>Look again after its next build</td></tr>",
-        "    <tr><td>The same check with learned skip</td><td>Its last two outcomes on that repo were skipped or timed out</td><td>Give the environment what the check needs</td></tr>",
+        "    <tr><td>The same check with learned skip</td><td>The check was not attempted: its last two outcomes on that repo were skipped or timed out</td><td>Read the reason on those earlier outcomes</td></tr>",
         "    <tr><td>Counts higher than you expected</td><td>The rollup counts every run</td><td>Read the task's own card for the current state</td></tr>",
         "  </tbody>",
         "</table>"
       ],
-      "narration": "A few things can surprise you the first time. A missing card only means nothing was recorded against that page's item, and the other page may have it. An empty rollup means the agent's recent runs recorded no checks. A check that keeps showing a learned skip is the agent telling you its environment still cannot run it. And large counts are runs, added up."
+      "narration": "A few things can surprise you the first time. A missing card only means nothing was recorded against that page's item, and the other page may have it. An empty rollup means the agent's recent runs recorded no checks. A learned skip means the check was not attempted this time, because its last two outcomes on that repository did not finish. The reason on those earlier outcomes is where to look. And large counts are runs, added up."
     },
     {
       "id": "shaping-it",
@@ -165,13 +165,13 @@
       "title": "Where to look first",
       "html": [
         "<div class=\"timeline\">",
-        "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Environmental issues, on the agent page</h4><p>It shows whether recent checks recorded an environment reason.</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Environmental issues, on the agent page</h4><p>It shows whether recent checks recorded a reason.</p></div>",
         "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>Verification Checks, on the task or pull request</h4><p>The latest result of each check for that piece of work.</p></div>",
         "  <div class=\"tl-item success\"><div class=\"tl-label\">Always</div><h4>CI on the pull request</h4><p>It decides whether the work can merge.</p></div>",
         "</div>",
-        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Failed is about the code. Skipped and timed out are about the agent's environment.</div>"
+        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Passed and failed mean the check ran. Skipped and timed out mean it did not finish, and the reason says why.</div>"
       ],
-      "narration": "Start with the last section of the agent card. If it reads all clear, no recent check recorded an environment reason. If it lists reasons, that is your to do list for the environment. Then open a task or pull request for the detail. Remember the one rule. Only failed is about the code."
+      "narration": "Start with the last section of the agent card. If it reads all clear, no recent check recorded a reason. If it lists reasons, read those first. Then open a task or pull request for the detail. Remember the one rule. Passed and failed mean the check ran. Skipped and timed out mean it did not finish, and the reason says why."
     }
   ]
 }
