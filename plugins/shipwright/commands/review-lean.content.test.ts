@@ -791,6 +791,12 @@ describe("review-lean.md — out-of-range policy thresholds fall back to default
     expect(s).toContain("in-range values are used unchanged");
   });
 
+  it("exempts empty/unset values from the warning", () => {
+    const s = norm(spine);
+    expect(s).toContain("empty or unset values take the default silently");
+    expect(s).toContain("warn only on a non-empty value that fails validation");
+  });
+
   it("keeps the default thresholds", () => {
     expect(norm(spine)).toContain("`min_confidence` 75, `max_findings` 5");
   });

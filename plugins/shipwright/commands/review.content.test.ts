@@ -2999,6 +2999,12 @@ describe("review.md — out-of-range policy thresholds fall back to defaults (se
     expect(s).toContain("Warning: min_confidence=150 is not an integer from 0 to 100; using 75");
   });
 
+  it("exempts empty/unset values from the warning", () => {
+    const s = content.replace(/\s+/g, " ");
+    expect(s).toContain("empty or unset values take the default silently");
+    expect(s).toContain("Warn only on a non-empty value that fails validation");
+  });
+
   it("keeps the policy-table defaults", () => {
     expect(content).toContain("| `min_confidence` | 75 |");
     expect(content).toContain("| `max_findings` | 5 |");
