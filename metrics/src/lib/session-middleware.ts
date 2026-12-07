@@ -6,9 +6,9 @@
  *   app.use('*', createSessionMiddleware(process.env.SHIPWRIGHT_SESSION_SECRET ?? ''))
  *
  * On success: sets c.get('session') with { userId, email, name } and calls next().
- * On Bearer token present: calls next() without setting session (API calls bypass
- *   session auth — the JSON API layer handles authentication via its own middleware).
- * On missing/invalid session: redirects to /admin/login?returnTo=<encoded-path>.
+ * On missing/invalid/expired session: redirects to /admin/login?returnTo=<encoded-path>.
+ *   Only the session cookie is considered; an Authorization header never bypasses
+ *   this check.
  * On missing secret: returns 500 Internal Server Error (not a redirect).
  *
  * The session cookie is "admin_session" — the JWT issued by the admin service on
@@ -47,14 +47,6 @@ type SessionEnv = { Variables: { session: SessionPayload } };
  */
 export function createSessionMiddleware(secret: string) {
   return createMiddleware<SessionEnv>(async (c, next) => {
-    // Bearer token requests are API calls — skip session auth.
-    // Routes like /billing/invoices and /cal/overview serve both a browser web UI
-    // (session-cookie auth) and a JSON API (bearer-token auth) on the same path.
-    // The JSON API layer handles bearer auth via its own middleware.
-    if (c.req.header("Authorization")?.startsWith("Bearer ")) {
-      return next();
-    }
-
     // Missing secret is a server misconfiguration — return 500, not a login redirect
     if (!secret) {
       console.error(
