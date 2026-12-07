@@ -62,7 +62,7 @@ lockfile and manifest recognition (`references/toolchain-patterns.md`). The outp
 `metrics`. The checks are:
 
 - **lockfile** — a manifest with no committed lockfile (route: auto)
-- **tool-versions** — no tool-version file, container or devcontainer (route: auto)
+- **tool-versions** — a manifest with no tool-version file, container or devcontainer (route: auto)
 - **preview-environment** — needs both a bring-up entry point (compose file, Taskfile/Makefile/
   package script target, Tilt or Skaffold) **and** a CI job that runs tests against it. Missing
   either one is reported (route: plan)
