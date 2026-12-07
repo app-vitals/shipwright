@@ -172,3 +172,67 @@ Additions only, plus one intended narrowing: after 4.3, owners and members who s
 - Repos appearing in two accounts merge in "All" (Dan); filter to one account for account-specific metrics.
 - Dependencies on the platform repo are already live, so no cross-repo edges (and no `@released` gates) are needed.
 - Admin-token caller inventory stays a phase 3 planning item.
+
+## Pass 5 — 2026-12-07 — phase 3 (remove the implicit default)
+
+Phase 3 of `ROADMAP.md`: nothing falls back to the `default` account any more. Passes 1-4 above are unchanged.
+
+### Design
+
+**Business logic.** Today a missing account silently becomes `default`: admin-token writes (`?accountId || DEFAULT_ACCOUNT_ID` in the readiness, patrol-finding, cron-run and coverage routes; `resolveWriteAccountId`, `resolveCreateAccountId`, `resolveSessionAccountId`), unassigned agent tokens in `auth.ts`, the system-cron seed, and about 15 `DEFAULT_ACCOUNT_ID` parameter defaults. After this phase a write with no resolvable account is a 422, an agent token with no account has no access, and nothing defaults. `default` stays a normal account, created at bootstrap on local and self-host installs; standalone task-store mode takes an explicit configured account. On the platform, null-account agents, templates, Slack config tokens and GitHub Enterprise apps are backfilled to `default`, then the columns become required with per-account unique indexes and the deployment-wide fallback and its guard are removed.
+
+**Views.** The templates, Slack token and GitHub Apps admin pages drop the "deployment-wide" option.
+
+**APIs.** Admin-token writes without an account change from 200 to 422 (breaking, deliberate). Every admin-token caller is moved to an explicit account first.
+
+**DB.** Two migrations in the platform repo (a required `Agent.accountId`; required template, Slack and GitHub App `accountId` with per-account uniques), both gated on a HITL backfill and failing closed on any remaining null. One migration in the task-store (drop `@default("default")` on the 11 account-scoped models; existing rows stay valid).
+
+**Tests.** Unit for the 422 and no-access paths, integration for the migrations (fail closed on nulls) and the bootstrap, smoke through `app.request()` for admin-token writes with and without an account.
+
+### Tasks
+
+| Task | Repo | Title | Depends on | Cx | Model | HITL |
+|---|---|---|---|---|---|---|
+| account-consistency-5.1 | shipwright | feat: pass an explicit account from repo and plugin scripts | — | 3 | sonnet | |
+| account-consistency-5.2 | shipwright | feat: pass an explicit account from the metrics token, provisioning client, e2e harness and seeds | — | 3 | sonnet | |
+| account-consistency-5.3 | shipwright | feat: create the default account at local bootstrap and take an explicit account in standalone task-store mode | — | 4 | sonnet | |
+| account-consistency-6.1 | agent | chore: pre-flight and backfill null-account agents, templates, Slack tokens and GitHub Apps to default | — | 3 | sonnet | ⚠ HITL |
+| account-consistency-6.2 | agent | feat: make Agent.accountId required | 6.1 | 4 | sonnet | |
+| account-consistency-6.3 | agent | feat: require accountId on templates, Slack tokens and GitHub Apps and drop the deployment-wide fallback | 6.1 | 5 | opus | |
+| account-consistency-6.4 | agent | feat: drop the deployment-wide option from the templates, Slack and GitHub Apps admin pages | 6.3 | 3 | sonnet | |
+| account-consistency-6.5 | agent | fix: give the GitHub installation crawler an explicit account key | 6.3 | 2 | haiku | |
+| account-consistency-7.1 | shipwright | feat: refuse admin-token writes with no resolvable account and unassigned agent tokens | 5.1, 5.2, 5.3, 6.2 | 5 | opus | |
+| account-consistency-7.2 | shipwright | refactor: drop the DEFAULT_ACCOUNT_ID parameter defaults and the admin copy | 7.1 | 3 | sonnet | |
+| account-consistency-7.3 | shipwright | feat: drop the default account schema defaults on the account-scoped models | 7.2 | 5 | opus | |
+| account-consistency-7.4 | shipwright | docs: document the default-account removal and its migration notes | 7.3 | 1 | haiku | |
+
+### Dependency Map
+
+```
+[START]
+  ├─ 5.1 scripts, 5.2 metrics/provisioning/e2e, 5.3 bootstrap  (no deps)
+  ├─ 6.1 [agent] HITL pre-flight + backfill  (no deps)
+  │     ├─ 6.2 Agent.accountId required
+  │     └─ 6.3 template/Slack/GitHub App required
+  │           ├─ 6.4 admin pages
+  │           └─ 6.5 crawler key
+  └─ 7.1 hard cut (needs 5.1, 5.2, 5.3, 6.2)
+        └─ 7.2 drop parameter defaults
+              └─ 7.3 drop schema defaults
+                    └─ 7.4 docs
+```
+
+### Breaking Change Safety
+
+- 5.x are additions (explicit accounts, bootstrap). Safe to deploy standalone: yes.
+- 6.1 changes data only. 6.2 and 6.3 add constraints and so depend on the backfill, and fail closed if any null remains. 6.4 and 6.5 follow 6.3. Safe standalone once 6.1 has run.
+- 7.1 is the breaking change: admin-token callers without an account get 422, and agents without an account lose access. It lands only after every caller found in this pass (5.1, 5.2, 5.3) and the platform account requirement (6.2) are out; any caller missed is an expected 422, the signal that it needs an account.
+- 7.2 removes parameter defaults, and 7.3 removes the schema defaults (existing rows stay valid). Each is safe once the one before it is deployed.
+
+### Decision Log
+
+- Cut directly, no warn-first stage (Dan): a missed caller shows up as a 422 in prod.
+- The pre-flight and backfill are one HITL task (Dan); the constraint migrations depend on it and fail closed on any null.
+- Edges into the platform repo are plain, not `@released`: recent tasks there carry no `releasedAt`, so a flagged edge could block forever. 7.1 waits for the platform release and package bump manually.
+- Admin-token caller inventory was done during this pass from the code (scripts, plugin scripts, metrics, provisioning client, e2e harness, seeds), not queued as an investigation.
+- Roadmap said "about 15" parameter-default files; the code has fewer in task-store today, 7.2 removes whatever remains.
