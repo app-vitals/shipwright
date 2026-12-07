@@ -1,4 +1,15 @@
 #!/bin/sh
-# Pre-commit hook: run biome (lint + format check) on staged files.
+# Pre-commit hook: biome (lint + format check) and a secret scan on staged changes.
 # Enable with `task hooks:install` (sets core.hooksPath to .githooks).
-exec bunx biome check --staged --no-errors-on-unmatched
+# Bypass in an emergency with `git commit --no-verify`; CI enforces both gates.
+bunx biome check --staged --no-errors-on-unmatched || exit 1
+
+# Local-only scan (no network). Skipped with a warning when gitleaks is absent.
+if command -v gitleaks >/dev/null 2>&1; then
+  gitleaks protect --staged --redact --config .gitleaks.toml || {
+    echo "pre-commit: gitleaks found possible secrets in staged changes." >&2
+    exit 1
+  }
+else
+  echo "pre-commit: WARNING gitleaks not installed — skipping secret scan (CI enforces it)." >&2
+fi
