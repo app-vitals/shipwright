@@ -321,9 +321,9 @@ tr:last-child td { border-bottom: none; }
 <p class="narration" data-part="main" data-seconds="16.55">The page reads from the top down. First you pick an account, because each account has its own crons. A field guide explains the labels. Below that is one card for each cron, closed by default so the list stays short. Open a card and you find its settings first, and its history underneath.</p>
 <audio data-part="main" preload="none" src="system-crons/02.m4a"></audio>
 </section>
-<section class="slide" id="reading-the-card" data-number="3" aria-label="Reading a card&#x27;s summary line">
+<section class="slide" id="reading-the-card" data-number="3" aria-label="Reading an open card">
 <div class="slide-main">
-<h2>Reading a card&#x27;s summary line</h2>
+<h2>Reading an open card</h2>
 <table>
   <thead><tr><th>Label</th><th>What it tells you</th></tr></thead>
   <tbody>
@@ -417,7 +417,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <p class="narration" data-part="detail" data-seconds="25.30">Here is what Save checks before anything is stored. Both templates must have text in them, within a length limit. They understand exactly one placeholder, which is replaced by the organisation and repository name. Anything else you type is kept as plain text. If you choose to select repositories, at least one must be ticked. When a check does not pass, the page returns with your edits still in the form and a message saying what to correct.</p>
 <audio data-part="detail" preload="none" src="system-crons/08.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="17.36">Everything on this page is for admins. The button at the top of a card switches the cron on or off, and takes effect at once. The form below it is saved as a whole with one Save button. Template and scope changes apply to future fires, so the tasks a cron has already queued keep the wording they were created with.</p>
+<p class="narration" data-part="main" data-seconds="17.38">Everything on this page is for admins. The button at the top of a card switches the cron on or off, and takes effect at once. The form below it is saved as a whole with one Save button. Template and scope changes apply to future fires, so the tasks a cron has already queued keep the wording they were created with.</p>
 <audio data-part="main" preload="none" src="system-crons/09.m4a"></audio>
 </section>
 <section class="slide" id="when-something-looks-off" data-number="7" aria-label="Four signals and what to do">
@@ -427,13 +427,13 @@ tr:last-child td { border-bottom: none; }
   <thead><tr><th>You see</th><th>It means</th><th>Do this</th></tr></thead>
   <tbody>
     <tr><td>A banner about the GitHub lookup App</td><td>Repositories cannot be listed, so crons wait</td><td>Follow its link to GitHub Enterprise settings</td></tr>
-    <tr><td><em>This cron has not fired yet</em></td><td>No scheduled time has come due yet, or a fire had no listed, unarchived repository to cover, or did not complete</td><td>Check the schedule and timezone, then the badges in the checklist</td></tr>
+    <tr><td><em>This cron has not fired yet</em></td><td>No scheduled time has come due yet, or the schedule cannot be parsed, or repositories could not be listed, or a fire had no listed, unarchived repository to cover, or did not complete</td><td>Check the schedule and timezone, then the badges in the checklist</td></tr>
     <tr><td>A <em>not in the current listing</em> badge</td><td>A ticked repository was renamed, removed, or is out of the App's reach</td><td>Untick it, or restore the App's access</td></tr>
     <tr><td>A row that says <em>Unavailable</em></td><td>Run history could not be loaded on this visit</td><td>Reload the page</td></tr>
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="24.11">The page tells you when a cron is waiting on something. The banner is the important one. System crons find their repositories through the platform&#x27;s GitHub lookup App, so until that App is set up, they have nowhere to run. The other three are local to one card. A cron that has not fired is either still waiting for its scheduled time, or had no listed, unarchived repository to cover. A fire that queues nothing is not recorded.</p>
+<p class="narration" data-part="main" data-seconds="22.99">The page tells you when a cron is waiting on something. The banner is the important one. System crons find their repositories through the platform&#x27;s GitHub lookup App, so until that App is set up, they have nowhere to run. The other three are local to one card. A cron that has not fired is waiting for its scheduled time, has a schedule the scheduler cannot read, or had a fire that queued nothing, which is not recorded.</p>
 <audio data-part="main" preload="none" src="system-crons/10.m4a"></audio>
 </section>
 <section class="slide" id="shaping-it" data-number="8" aria-label="Shaping it beyond the page">

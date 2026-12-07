@@ -32,7 +32,7 @@
     },
     {
       "id": "reading-the-card",
-      "title": "Reading a card's summary line",
+      "title": "Reading an open card",
       "html": [
         "<table>",
         "  <thead><tr><th>Label</th><th>What it tells you</th></tr></thead>",
@@ -140,13 +140,13 @@
         "  <thead><tr><th>You see</th><th>It means</th><th>Do this</th></tr></thead>",
         "  <tbody>",
         "    <tr><td>A banner about the GitHub lookup App</td><td>Repositories cannot be listed, so crons wait</td><td>Follow its link to GitHub Enterprise settings</td></tr>",
-        "    <tr><td><em>This cron has not fired yet</em></td><td>No scheduled time has come due yet, or a fire had no listed, unarchived repository to cover, or did not complete</td><td>Check the schedule and timezone, then the badges in the checklist</td></tr>",
+        "    <tr><td><em>This cron has not fired yet</em></td><td>No scheduled time has come due yet, or the schedule cannot be parsed, or repositories could not be listed, or a fire had no listed, unarchived repository to cover, or did not complete</td><td>Check the schedule and timezone, then the badges in the checklist</td></tr>",
         "    <tr><td>A <em>not in the current listing</em> badge</td><td>A ticked repository was renamed, removed, or is out of the App's reach</td><td>Untick it, or restore the App's access</td></tr>",
         "    <tr><td>A row that says <em>Unavailable</em></td><td>Run history could not be loaded on this visit</td><td>Reload the page</td></tr>",
         "  </tbody>",
         "</table>"
       ],
-      "narration": "The page tells you when a cron is waiting on something. The banner is the important one. System crons find their repositories through the platform's GitHub lookup App, so until that App is set up, they have nowhere to run. The other three are local to one card. A cron that has not fired is either still waiting for its scheduled time, or had no listed, unarchived repository to cover. A fire that queues nothing is not recorded."
+      "narration": "The page tells you when a cron is waiting on something. The banner is the important one. System crons find their repositories through the platform's GitHub lookup App, so until that App is set up, they have nowhere to run. The other three are local to one card. A cron that has not fired is waiting for its scheduled time, has a schedule the scheduler cannot read, or had a fire that queued nothing, which is not recorded."
     },
     {
       "id": "shaping-it",

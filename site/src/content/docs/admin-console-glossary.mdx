@@ -447,6 +447,7 @@ The schedule and timezone are shown on each card but are not edited on this page
 - In the checklist, the [archived](#cron-repo-archived) and [not in the current listing](#cron-repo-not-listed) badges mark repositories the cron will leave out when it fires.
 - [Recent runs](#cron-recent-runs) answers "did it fire": one line per fire, with the number of tasks it created. That number is the repositories the fire actually covered, so it is lower than the Scope count when a ticked repository is archived or not in the current listing. A scheduled time is only recorded when it queues tasks, so "This cron has not fired yet" on an enabled cron means one of these:
   - No scheduled time has come due since it was enabled.
+  - Its schedule is one the scheduler cannot parse, such as a value out of range. The task store only checks that a schedule has five fields.
   - The scheduler could not list repositories for the account: the lookup App is not configured (the banner), the listing has not finished its first sync, or the listing request failed.
   - The listing has no unarchived repositories.
   - The cron is set to **Only select repositories** and none of the ticked ones is still listed and unarchived.
