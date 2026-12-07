@@ -25,7 +25,8 @@
       "!**/task-store/prisma/client",
       "!**/site/.astro",
       "!**/site/dist",
-      "!**/site/public/reels"
+      "!**/site/public/reels",
+      "!**/.claude/workflows"
     ]
   },
   "overrides": [
