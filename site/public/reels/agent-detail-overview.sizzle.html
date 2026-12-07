@@ -343,7 +343,7 @@ tr:last-child td { border-bottom: none; }
   <thead><tr><th>Column</th><th>What you see</th></tr></thead>
   <tbody>
     <tr><td><strong>Status</strong></td><td><span class="badge done">enabled</span> or <span class="badge skip">disabled</span></td></tr>
-    <tr><td><strong>Last run</strong></td><td>How long ago it started, an outcome badge, and the runs today. <strong>never</strong> until the first run.</td></tr>
+    <tr><td><strong>Last run</strong></td><td>How long ago it started, an outcome badge, and the runs today, counted from midnight UTC. <strong>never</strong> until the first run. A loop phase row shows the badge only.</td></tr>
     <tr><td><strong>Outcome badge</strong></td><td><code>posted</code>, <code>dm</code>, <code>silent</code>, <code>skipped</code> or <code>error</code></td></tr>
     <tr><td><strong>Pre-check</strong></td><td>The script that decides whether the run goes ahead</td></tr>
   </tbody>
@@ -355,14 +355,14 @@ tr:last-child td { border-bottom: none; }
   <thead><tr><th>Kind</th><th>Where it comes from</th><th>What you can do</th></tr></thead>
   <tbody>
     <tr><td><strong>System</strong></td><td>Created and kept in sync by the platform</td><td>Logs, Enable or Disable</td></tr>
-    <tr><td><strong>Phases of shipwright-loop</strong></td><td>Listed under the loop's row</td><td>Logs, Enable or Disable, one phase at a time</td></tr>
-    <tr><td><strong>Custom</strong></td><td>Added on this page</td><td>Logs, Enable or Disable, Edit, Delete</td></tr>
+    <tr><td><strong>Phases of shipwright-loop</strong></td><td>Listed under the loop's row. Last run is the outcome badge only</td><td>Logs, Enable or Disable, one phase at a time</td></tr>
+    <tr><td><strong>Custom</strong></td><td>Added on this page, or supplied by the agent template</td><td>Logs, Enable or Disable, Edit, Delete</td></tr>
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="23.58">Here is how the card is organised. There are two tables with the same columns. System crons are created by the platform and kept in step with it, so you can switch one on or off but not edit or delete it. The loop&#x27;s phases are listed beneath the loop&#x27;s own row, each with its own switch. Custom crons are the ones you add yourself, with a schedule, a prompt and an optional channel, and those you can edit and delete.</p>
+<p class="narration" data-part="detail" data-seconds="31.51">Here is how the card is organised. There are two tables with the same columns. System crons are created by the platform and kept in step with it, so you can switch one on or off but not edit or delete it. The loop&#x27;s phases are listed beneath the loop&#x27;s own row, each with its own switch, and a phase shows only its outcome badge under last run. Custom crons are every other job. You add them yourself, with a schedule, a prompt and an optional channel, or the agent template supplies them, marked with a template badge. Those you can edit and delete.</p>
 <audio data-part="detail" preload="none" src="agent-detail-overview/04.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="19.50">Automation holds one card, Cron Jobs, and each row is one scheduled job. Two columns carry the meaning. Status says whether the job is switched on. Last run says when it last started, how that run ended and how often it has run today. A skipped run is normal. A job&#x27;s pre-check can find nothing to do and skip the run.</p>
+<p class="narration" data-part="main" data-seconds="22.58">Automation holds one card, Cron Jobs, and each row is one scheduled job. Two columns carry the meaning. Status says whether the job is switched on. Last run says when it last started, how that run ended and how often it has run today, where today begins at midnight, universal time. A skipped run is normal. A job&#x27;s pre-check can find nothing to do and skip the run.</p>
 <audio data-part="main" preload="none" src="agent-detail-overview/05.m4a"></audio>
 </section>
 <section class="slide" id="health-cards" data-number="5" aria-label="General: two health cards">
@@ -384,14 +384,14 @@ tr:last-child td { border-bottom: none; }
 <table>
   <thead><tr><th>Card</th><th>Source</th><th>How fresh</th></tr></thead>
   <tbody>
-    <tr><td><strong>Recent Verification Activity</strong></td><td>The task store: checks for the work items of the agent's 20 most recent cron runs, in the agent's own account</td><td>Computed on each page load</td></tr>
+    <tr><td><strong>Recent Verification Activity</strong></td><td>The task store: checks for up to 10 distinct tasks and pull requests from the agent's 20 most recent cron runs, in the agent's own account</td><td>Computed on each page load</td></tr>
     <tr><td><strong>GitHub Installations</strong></td><td>The snapshot the agent last reported</td><td>As old as the report time on the card. A <strong>Stale</strong> warning shows past 90 minutes</td></tr>
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="25.79">Here is where the two cards get their data. The verification card is worked out each time the page loads. It takes the work items behind the agent&#x27;s twenty most recent cron runs and reads their checks from the task store, only within the agent&#x27;s own account. The installations card shows a snapshot the agent reported about itself. The admin service does not ask GitHub. So the card is as fresh as the report time printed on it, and it warns you once that is more than ninety minutes old.</p>
+<p class="narration" data-part="detail" data-seconds="28.37">Here is where the two cards get their data. The verification card is worked out each time the page loads. It looks at the agent&#x27;s twenty most recent cron runs, takes up to ten distinct tasks and pull requests from them, and reads their checks from the task store, only within the agent&#x27;s own account. The installations card shows a snapshot the agent reported about itself. The admin service does not ask GitHub. So the card is as fresh as the report time printed on it, and it warns you once that is more than ninety minutes old.</p>
 <audio data-part="detail" preload="none" src="agent-detail-overview/06.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="18.80">Above the four counts sit two cards about the agent&#x27;s coding work. The one on the left sums up the lint, typecheck and test results the agent recorded on its recent work. The one on the right lists where its GitHub App is installed and whether each installation is usable. Together they tell you how its checks are going and which repositories it can work on.</p>
+<p class="narration" data-part="main" data-seconds="18.39">Above the four counts sit two cards about the agent&#x27;s coding work. The first sums up the lint, typecheck and test results the agent recorded on its recent work. The one below it lists where its GitHub App is installed and whether each installation is usable. Together they tell you how its checks are going and which repositories it can work on.</p>
 <audio data-part="main" preload="none" src="agent-detail-overview/07.m4a"></audio>
 </section>
 <section class="slide" id="acting" data-number="6" aria-label="What you can change, and what it does">
@@ -414,13 +414,13 @@ tr:last-child td { border-bottom: none; }
   <thead><tr><th>You are</th><th>You get</th></tr></thead>
   <tbody>
     <tr><td><strong>A platform admin</strong></td><td>Every card and every control</td></tr>
-    <tr><td><strong>The owner of the agent's account</strong></td><td>The controls to manage this agent</td></tr>
+    <tr><td><strong>The owner of the agent's account</strong></td><td>The controls to manage this agent, apart from a few GitHub ones kept for platform admins</td></tr>
     <tr><td><strong>A member of the agent</strong></td><td>A read-only view: no forms or buttons that change anything, and no Members, Slack or GitHub card or Danger Zone</td></tr>
   </tbody>
 </table>
 <div class="callout yellow"><div class="callout-title">Delete agent</div>In the Danger Zone on General. It asks you to confirm and cannot be undone.</div>
 </div>
-<p class="narration" data-part="detail" data-seconds="24.00">Here is who may do what. Platform admins can change everything. So can the owner of the account the agent belongs to. A member of the agent can open all five sections, but the page is drawn for them without any form or button that changes something, and without the Members, Slack and GitHub cards. The Danger Zone is hidden from them too. That is where an agent is deleted, which removes its settings and stops it for good.</p>
+<p class="narration" data-part="detail" data-seconds="29.39">Here is who may do what. Platform admins can change everything. The owner of the account the agent belongs to manages the agent too, apart from a few GitHub controls that only platform admins are shown. A member of the agent can open all five sections, but the page is drawn for them without any form or button that changes something, and without the Members, Slack and GitHub cards. The Danger Zone is hidden from them too. That is where an agent is deleted, which removes its settings and stops it for good.</p>
 <audio data-part="detail" preload="none" src="agent-detail-overview/08.m4a"></audio>
 <p class="narration" data-part="main" data-seconds="15.20">Almost every card has its own small form, and each one saves on its own. You never save the whole page. After a change you land back on the section that owns the card. The actions in this table are the ones you will use most. Copy a new token straight away, because it is displayed only once.</p>
 <audio data-part="main" preload="none" src="agent-detail-overview/09.m4a"></audio>
@@ -438,7 +438,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="18.03">Four signs are worth knowing. A highlighted count on General points at a variable to add. A stale warning says the agent has gone quiet, so check that it is up. An error badge on a cron is your cue to open its logs, which list that cron&#x27;s runs. And a page with no controls means you are viewing, not managing.</p>
+<p class="narration" data-part="main" data-seconds="18.04">Four signs are worth knowing. A highlighted count on General points at a variable to add. A stale warning says the agent has gone quiet, so check that it is up. An error badge on a cron is your cue to open its logs, which list that cron&#x27;s runs. And a page with no controls means you are viewing, not managing.</p>
 <audio data-part="main" preload="none" src="agent-detail-overview/10.m4a"></audio>
 </section>
 <section class="slide" id="shaping" data-number="8" aria-label="Shaping the page">
