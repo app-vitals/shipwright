@@ -61,6 +61,143 @@ recently did.</p>
 <h3 id="queue-filter-outcome">Outcome</h3>
 <p>Limits the run history to the selected outcomes; hold Ctrl or Cmd to pick several. Skipped runs are hidden until you select skipped.</p>
 <h2 id="tasks">Tasks</h2>
+<h3 id="tasks-overview">Tasks</h3>
+<p>The work your agents draw from, shown as a board of what is being planned, queued, in progress and
+blocked. The board holds open tasks only; switch to Table view to filter by state and to find
+closed ones.</p>
+<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">Reading the Tasks page: the board, the table and a task&#39;s detail</div></figcaption><div class="mt-4"><a href="/reels/tasks-overview.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="tasks-overview" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/tasks-overview.sizzle.html" title="Reading the Tasks page: the board, the table and a task's detail" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
+<p><strong>What it shows:</strong> the Tasks page opens on the board. From top to bottom:</p>
+<ol>
+<li>The header: the page title, the account selector (full admins only), and the <strong>Table view</strong>
+button.</li>
+<li>The <strong>Mine</strong> and <strong>All</strong> switch. With no choice made, the page opens on Mine when you own at
+least one task, and on All otherwise.</li>
+<li>The quick-add form: Title, Notes, Repo, Session, Owner and <a href="#tasks-quick-add-kind">Kind</a>, plus
+<a href="#tasks-quick-add-account">Account</a> when there is more than one account to choose from.</li>
+<li>The filter row: Org, Repo, <a href="#tasks-filter-kind">Kind</a> and <strong>Show ideas</strong>, with
+<a href="#tasks-filter-status">Status</a>, <a href="#tasks-filter-hitl">HITL</a>, <a href="#tasks-filter-session">Session</a>,
+<a href="#tasks-filter-source">Source</a> and Agent under <strong>More filters</strong>.</li>
+<li>The columns: <a href="#tasks-board-planning">Planning</a>, <a href="#tasks-board-queued">Queued</a>,
+<a href="#tasks-board-in-progress">In Progress</a> and <a href="#tasks-board-blocked-hitl">Blocked-HITL</a>, plus
+<a href="#tasks-board-ideas">Ideas</a> when Show ideas is ticked. Each card shows the task’s title, status,
+id, repo, agent, session, pull request and age.</li>
+</ol>
+<p>The table view replaces the columns with one row per task and adds four state tabs:
+<a href="#tasks-state-ready">Ready</a>, <a href="#tasks-state-in-progress">In Progress</a>,
+<a href="#tasks-state-blocked">Blocked</a> and <a href="#tasks-state-closed">Closed</a>. Its columns are ID, Title,
+Status, <a href="#tasks-col-assignee">Assignee</a>, Session, Repo, <a href="#tasks-col-source">Source</a>,
+<a href="#tasks-col-origin">Origin</a>, <a href="#tasks-col-owner">Owner</a>, PR and Created; full admins also get an
+Account column.</p>
+<p>A task’s detail page shows, when the task has them: a Blockers card, the Description, the
+Acceptance Criteria, a table of fields (including <a href="#task-detail-layer">Layer</a>,
+<a href="#task-detail-agent-hint">Agent Hint</a>, <a href="#task-detail-claimed-by">Claimed By</a>,
+<a href="#task-detail-complexity">Complexity</a>, <a href="#task-detail-skip-count">Skip Count</a> and
+<a href="#task-detail-dependencies">Dependencies</a>), a Timeline of its timestamps, a Pull Request Review
+card with <a href="#review-cycles">Review Cycles</a> and <a href="#patch-cycles">Patch Cycles</a>, and its
+<a href="#verification-checks">verification checks</a>.</p>
+<p>The public board is the table on its own: no toolbar, tabs, filter form, pager or actions, and
+limited to the one configured repository. It lists that repository’s most recently created tasks
+only, 50 at most, and never ideas.</p>
+<p><strong>What you can do here:</strong></p>
+<ul>
+<li>Open a task. Clicking a board card opens a side panel with its description and pull request;
+the title and id link to the full detail page. In the table, the whole row is the link.</li>
+<li><a href="#tasks-action-release">Release</a> a task whose status is <code>in_progress</code>. The claim is cleared and
+the task goes back to <code>pending</code>.</li>
+<li>Add an initiative or an idea with the quick-add form. It is created as <code>pending</code> with the source
+<code>admin-quick-add</code>.</li>
+<li><a href="#tasks-action-promote">Promote</a> an idea to an initiative. On an initiative’s detail page, a
+<strong>Plan this initiative</strong> card gives the two commands that turn it into planned work.</li>
+</ul>
+<p>Full admins and account owners can take these actions. Agent members can read the tasks of their
+agents and those agents’ repositories, and nothing more; the public board offers no actions.</p>
+<p><strong>How to read it:</strong></p>
+<ul>
+<li>A task sits in one column at a time. A closed task leaves the board. Otherwise an initiative is
+in <a href="#tasks-board-planning">Planning</a> and an idea in <a href="#tasks-board-ideas">Ideas</a>; any other task
+is in <a href="#tasks-board-blocked-hitl">Blocked-HITL</a> if anything holds it, then
+<a href="#tasks-board-in-progress">In Progress</a> if its status is <code>in_progress</code>, <code>pr_open</code> or <code>approved</code>,
+then <a href="#tasks-board-queued">Queued</a> if it is <code>pending</code> with no claim.</li>
+<li>The number on a column header is the column’s full size, not the number of cards loaded. A
+column loads 50 cards at a time; <strong>Load more</strong> adds the next 50, up to 500 cards in a column.</li>
+<li>The age on a card is the time since the task was created, not the time it has spent in its
+column.</li>
+<li>On a board card, in the side panel and in a table row, the status badge is blue for
+<code>in_progress</code>, <code>pr_open</code> and <code>approved</code>, green for <code>merged</code>, <code>done</code>, <code>deployed</code> and <code>released</code>,
+red for <code>blocked</code> and <code>cancelled</code>, and grey for <code>pending</code>. On the task detail page it is blue
+for <code>in_progress</code>, green for <code>done</code> and grey for every other status.
+<a href="#tasks-filter-status">Status</a> explains the stages.</li>
+<li><strong>Waiting: HITL</strong> means the task waits on a person. <strong>Blocked:</strong> names the task it depends on,
+or gives the reason it was blocked. <strong>PR Blocked</strong> on a card means its pull request is held.</li>
+<li><strong>PRD</strong>, <strong>Initiative</strong> and <strong>Idea</strong> badges mark the task’s <a href="#tasks-filter-kind">Kind</a>; a task
+with no badge is ordinary code work.</li>
+<li><a href="#tasks-col-assignee">Assignee</a> is an agent and <a href="#tasks-col-owner">Owner</a> is a person.</li>
+<li>The four table tabs and the board columns group tasks a little differently, so use each one’s
+own entry: <a href="#tasks-state-blocked">Blocked</a> against
+<a href="#tasks-board-blocked-hitl">Blocked-HITL</a>, for example.</li>
+</ul>
+<p><strong>Where the data comes from:</strong> the task store. Every page load asks it for the tasks, one query
+per board column or one page of 50 for the table, and joins each task’s pull request record for
+the PR Blocked badge. The <a href="#tasks-state-ready">Ready</a> and <a href="#tasks-state-blocked">Blocked</a> tabs are
+the exception: the task store works those two out across every task, so they list every match on
+one page with no pager, unless the Agent filter is set. Nothing is cached and the page does not refresh itself: reload to see
+changes. Agent names come from the console’s own agent records. If the task store cannot be
+reached, the page shows “Task store unavailable” above an empty board or table.</p>
+<p><strong>Extending it:</strong></p>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>You change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>The dense table instead of the board</td>
+<td><strong>Table view</strong>, or <code>?view=table</code></td>
+</tr>
+<tr>
+<td>One state, including closed work</td>
+<td>A table tab, or <code>?state=ready</code>, <code>in_progress</code>, <code>blocked</code> or <code>closed</code></td>
+</tr>
+<tr>
+<td>One exact status</td>
+<td>The Status filter, or <code>?status=</code>. The board’s list leaves out the closed statuses</td>
+</tr>
+<tr>
+<td>Only tasks marked as waiting on a person, or only tasks marked as not</td>
+<td>The HITL filter, or <code>?hitl=true</code> or <code>?hitl=false</code>. No matches the mark exactly, so it also leaves out tasks where it was never set, such as quick-added ones</td>
+</tr>
+<tr>
+<td>One kind of task, or ideas shown</td>
+<td>The Kind filter and <strong>Show ideas</strong>, or <code>?kind=</code> and <code>?ideas=1</code></td>
+</tr>
+<tr>
+<td>One organisation, repository, session or source</td>
+<td>Those filters, or <code>?org=</code>, <code>?repo=</code>, <code>?session=</code> and <code>?source=</code>. Org and Repo can repeat</td>
+</tr>
+<tr>
+<td>One agent’s tasks</td>
+<td>The Agent filter, by name. It filters at most 500 fetched tasks, and the page says so</td>
+</tr>
+<tr>
+<td>Your own tasks, or everyone’s</td>
+<td><strong>Mine</strong> and <strong>All</strong>, or <code>?owner=</code></td>
+</tr>
+<tr>
+<td>One account’s tasks (full admins)</td>
+<td>The account selector, or <code>?account=</code></td>
+</tr>
+<tr>
+<td>A read-only board anyone can open</td>
+<td>Set <code>SHIPWRIGHT_ADMIN_PUBLIC_REPO</code> to one <code>org/repo</code>; it is served at <code>/public/tasks</code> and accepts <code>?source=</code>. It lists the most recently created tasks only, 50 at most, and never ideas</td>
+</tr>
+</tbody>
+</table>
+<p>Every filter lives in the page address, so a filtered view can be bookmarked or shared.</p>
+<p><strong>Learn more:</strong> <a href="/docs/admin-console#tasks">Admin console: Tasks</a> walks through the list, the task
+detail page and the public board. <a href="#session-state">Sessions</a> group tasks into plans, and
+<a href="#queue-activity">Queue &amp; Activity</a> shows what each agent will pick up next.</p>
 <h3 id="review-cycles">Review Cycles</h3>
 <p>How many times a task’s pull request has gone through a review pass. A high count usually means the
 reviewer keeps finding new issues after each update.</p>
