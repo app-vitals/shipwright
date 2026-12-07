@@ -198,11 +198,11 @@ Phase 3 of `ROADMAP.md`: nothing falls back to the `default` account any more. P
 | account-consistency-5.3 | shipwright | feat: create the default account at local bootstrap and take an explicit account in standalone task-store mode | — | 4 | sonnet | |
 | account-consistency-6.1 | agent | chore: pre-flight and backfill null-account agents, templates, Slack tokens and GitHub Apps to default | — | 3 | sonnet | ⚠ HITL |
 | account-consistency-6.2 | agent | feat: make Agent.accountId required | 6.1 | 4 | sonnet | |
-| account-consistency-6.3 | agent | feat: require accountId on templates, Slack tokens and GitHub Apps and drop the deployment-wide fallback | 6.1 | 5 | opus | |
+| account-consistency-6.3 | agent | feat: require accountId on templates, Slack tokens and GitHub Apps, drop the deployment-wide fallback and point the Helm template seed at the bootstrap account | 6.1 | 5 | opus | |
 | account-consistency-6.4 | agent | feat: drop the deployment-wide option from the templates, Slack and GitHub Apps admin pages | 6.3 | 3 | sonnet | |
 | account-consistency-6.5 | agent | fix: give the GitHub installation crawler an explicit account key | 6.3 | 2 | haiku | |
-| account-consistency-7.1 | shipwright | feat: refuse admin-token writes with no resolvable account and unassigned agent tokens | 5.1, 5.2, 5.3, 6.2 | 5 | opus | |
-| account-consistency-7.2 | shipwright | refactor: drop the DEFAULT_ACCOUNT_ID parameter defaults and the admin copy | 7.1 | 3 | sonnet | |
+| account-consistency-7.1 | shipwright | feat: refuse admin-token writes with no resolvable account and unassigned agent tokens, including the system-cron seed and the account-scope.ts fallbacks | 5.1, 5.2, 5.3, 6.2 | 5 | opus | |
+| account-consistency-7.2 | shipwright | refactor: drop the DEFAULT_ACCOUNT_ID parameter defaults, the admin copy and the metrics fixtures' hard-coded account | 7.1 | 3 | sonnet | |
 | account-consistency-7.3 | shipwright | feat: drop the default account schema defaults on the account-scoped models | 7.2 | 5 | opus | |
 | account-consistency-7.4 | shipwright | docs: document the default-account removal and its migration notes | 7.3 | 1 | haiku | |
 
@@ -237,3 +237,4 @@ Phase 3 of `ROADMAP.md`: nothing falls back to the `default` account any more. P
 - Admin-token caller inventory was done during this pass from the code (scripts, plugin scripts, metrics, provisioning client, e2e harness, seeds), not queued as an investigation.
 - Roadmap said "about 15" parameter-default files; the code has fewer in task-store today, 7.2 removes whatever remains.
 - 5.1 was narrowed after dev-task blocked it (`requirements_not_met`): of the 17 scripts first listed, only cron-run-recorder, agent-readiness-scorer, coverage-summary and the leak-scan patrol write to the store with an admin token. The seed scripts write Postgres directly, hitl writes to the platform admin service, open-docs-pr and check-helpers PATCH by id, and the rest only read. Those need no change; that closes the admin-token caller inventory for scripts. 7.1's tests should confirm by-id PATCHes still work with an admin token.
+- Remaining fallbacks have owners: 7.1 removes the system-cron seed (`system-cron-service.ts:481`) and the `account-scope.ts` fallbacks (lines 47, 75, 99, 101) as 422/no-access, since they are not parameter defaults and 7.2 would not reach them. The seed takes the account from the bootstrap (5.3) or the caller. 6.3 repoints the Helm template seed at the bootstrap account; 7.2 removes the metrics fixtures' hard-coded account together with the constant.
