@@ -26,8 +26,90 @@ sentence summary; any extra detail follows it. The first entry in a group is tha
 with a narrated walkthrough where one exists.</p>
 <h2 id="queue--activity">Queue &amp; activity</h2>
 <h3 id="queue-activity">Queue &amp; Activity</h3>
-<p>The per-agent view of what the agent is working on now, what is waiting, and what its scheduled jobs
-recently did.</p>
+<p>Shows the work queue each agent last reported and what its scheduled jobs recently did, for one agent
+or for all of them. Upcoming is that reported queue, so it only changes while the agent’s
+shipwright-loop is switched on.</p>
+<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">Queue &amp; Activity</div></figcaption><div class="mt-4"><a href="/reels/queue-activity.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="queue-activity" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/queue-activity.sizzle.html" title="Queue &amp; Activity" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
+<p><strong>What it shows:</strong> From the top: the page title, with the agent selector beside it (platform admins
+also get an account selector). Then <strong>Upcoming</strong>: on one agent’s page, a <em>Last computed</em> line and a
+table of up to 50 ranked items with the columns #, Type, Phase, Item and Age. Then <strong>Past</strong>: a filter
+card with Cron and Outcome, and the run table with the columns Outcome, Cron, Started, Duration, Last
+Heartbeat, Tokens, Model, Phase, Item, Session and Detail, 20 runs to a page. On one agent’s page the
+main table holds the runs of <code>shipwright-loop</code>; the runs of every other scheduled job on that page sit
+below it, collapsed under the job’s name with a run count. The <strong>All agents</strong> view merges every agent
+you can see: Upcoming gains the Eligible agents and Queued by columns and is paged 20 items at a time,
+and Past becomes one table with an Agent column in front and no Cron filter.</p>
+<p><strong>What you can do here:</strong> The page is read-only; nothing on it changes an agent or its work. You can
+switch to another agent or to <strong>All agents</strong> with the selector, filter Past by Cron and Outcome and
+clear the filters with <strong>Reset</strong>, and page through the runs. A task id opens its task detail page, a
+pull request reference opens the pull request on GitHub, and a name in the Cron column filters the
+agent’s page to that job. Anyone signed in can open the page for an agent they can see: platform
+admins see every agent, an account owner sees every agent in their account, and other people see the
+agents they have been added to (see <a href="#agent-members">Agent members</a>).</p>
+<p><strong>How to read it:</strong> Read <a href="#queue-upcoming">Upcoming</a> from row 1 down: it is the order the loop takes
+work in, oldest first, and each row says what kind of item it is (<a href="#queue-col-type">Type</a>), which
+step it is waiting for (<a href="#queue-col-phase">Phase</a>) and how long it has waited (<a href="#queue-col-age">Age</a>).
+Check <a href="#queue-last-computed">Last computed</a> first, because the list is only as fresh as that time;
+while a run is in progress the list is not recomputed, so that time can be as old as the current run,
+and on an idle agent it can be a few minutes old because the loop pauses between checks. In
+<a href="#queue-past">Past</a>, the <a href="#queue-col-outcome">Outcome</a> badge is the result, and hovering it or
+reading Detail gives the skip reason or the error. A run that is still going shows as unknown. Once it has reported progress, its
+<a href="#queue-col-duration">Duration</a> starts with ~ and its <a href="#queue-col-last-heartbeat">Last Heartbeat</a>
+tells you whether it is still reporting; until its first progress report both cells show a dash. <a href="#queue-col-tokens">Tokens</a>, <a href="#queue-col-model">Model</a> and
+<a href="#queue-col-session">Session</a> say what the run cost and where to find its session. A loop tick that
+finds nothing to do records no run, so a quiet Past table on an idle agent is expected. On the All
+agents view, <a href="#queue-col-queued-by">Queued by</a> lists the agents reporting the item and
+<a href="#queue-col-eligible-agents">Eligible agents</a> is filled in for pull requests only; a task row shows a
+dash there. The <a href="#queue-filter-cron">Cron</a> and <a href="#queue-filter-outcome">Outcome</a> filters decide which
+runs you are looking at, and skipped runs stay hidden until you select them.</p>
+<p><strong>Where the data comes from:</strong> Both sections are read from the admin database when the page loads;
+reload the page to refresh it. Upcoming is one snapshot per agent. The agent’s loop ranks everything
+that is ready and reports the list on every pass that looks for work, including a pass that finds
+nothing, and each report replaces the one before it, so there is no history. After three passes in a
+row find nothing, the loop pauses for five minutes by default before it looks again, and it reports
+nothing during that pause, so <em>Last computed</em> on an idle agent can be about five minutes old. A
+report holds at most 50 items. Past is
+the agent’s cron run records, newest first. A run’s row is created when the run starts and is updated
+as it reports progress and when it ends.</p>
+<p><strong>Extending it:</strong> the layout is fixed. You change what the page shows with its filters, its address,
+and the agent’s own settings.</p>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>You change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>One scheduled job’s runs</td>
+<td>The <strong>Cron</strong> filter, or <code>?cronId=&lt;cron id&gt;</code> on the agent’s page. The <strong>Logs</strong> links on the agent detail page open the page this way.</td>
+</tr>
+<tr>
+<td>Skipped runs, or only failures</td>
+<td>The <strong>Outcome</strong> filter, or one <code>?outcome=</code> per value: <code>completed</code>, <code>skipped</code>, <code>failed</code>, <code>unknown</code>. With none given the page shows completed, failed and unknown.</td>
+</tr>
+<tr>
+<td>Every agent on one page</td>
+<td><strong>All agents</strong> in the agent selector, or open <code>/admin/queue-activity</code>.</td>
+</tr>
+<tr>
+<td>One account’s agents (platform admins)</td>
+<td>The account selector, or <code>?account=&lt;account id&gt;</code>.</td>
+</tr>
+<tr>
+<td>Different kinds of work in Upcoming</td>
+<td>The phase toggles on the agent’s <strong>Cron Jobs</strong> card. Only enabled phases add items to the queue, and the plan phase adds items only when the agent’s environment also sets <code>SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED</code> to <code>true</code>. Nothing is reported while <code>shipwright-loop</code> is off. See <a href="/docs/cron-jobs#shipwright-loop">The loop</a>.</td>
+</tr>
+<tr>
+<td>The queue in a script</td>
+<td><code>GET /agents/{id}/work-queue</code> on the admin API returns the same snapshot, or 404 when the agent has not reported one.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Learn more:</strong> <a href="/docs/admin-console#queue--activity--get-adminagentsidqueue-activity">Queue &amp; Activity</a>
+in the console walkthrough, and <a href="/docs/the-shipwright-loop">The Shipwright Loop</a> for how the queue is
+ranked and dispatched.</p>
 <h3 id="queue-upcoming">Upcoming</h3>
 <p>The ranked list of work the agent will pick up next, highest priority first.</p>
 <h3 id="queue-past">Past</h3>
