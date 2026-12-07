@@ -1,0 +1,181 @@
+{
+  "title": "The System Crons settings page",
+  "subtitle": "Where an admin switches per-repo system crons on, chooses the repositories they cover, and reads what each run did.",
+  "slides": [
+    {
+      "id": "what-it-is",
+      "title": "One page for every per-repo cron",
+      "html": [
+        "<p class=\"big\">This page decides which system crons run, on which repositories, and shows what they did.</p>",
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Feeds it</div><div class=\"arch-name\">Task store definitions</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">The page</div><div class=\"arch-name\">System crons settings</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">What follows</div><div class=\"arch-name\">One task per repository</div></div>",
+        "</div>"
+      ],
+      "narration": "A system cron is a scheduled job that runs once for each repository, such as a docs check or a security patrol. This settings page is where an admin controls them. You switch a cron on, choose the repositories it covers, and come back later to read what it did. The default crons all start disabled, so nothing runs until you decide."
+    },
+    {
+      "id": "a-tour",
+      "title": "A tour, top to bottom",
+      "html": [
+        "<div class=\"phase-list\">",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>Account</h4><p>The selector that picks whose crons are listed. One account at a time.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>Field guide</h4><p>A card of tooltips for every label used further down.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>One card per cron</h4><p>Closed, it shows the name and an Enabled or Disabled badge.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">4</div><div class=\"phase-content\"><h4>Inside a card</h4><p>The settings form, then Recent runs, then Run history by repository.</p></div></div>",
+        "</div>"
+      ],
+      "narration": "The page reads from the top down. First you pick an account, because each account has its own crons. A field guide explains the labels. Below that is one card for each cron, closed by default so the list stays short. Open a card and you find its settings first, and its history underneath."
+    },
+    {
+      "id": "reading-the-card",
+      "title": "Reading a card's summary line",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Label</th><th>What it tells you</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>Enabled</strong> or <strong>Disabled</strong></td><td>Whether the cron fires at all</td></tr>",
+        "    <tr><td><strong>Schedule</strong></td><td>A cron expression, with the timezone it is read in beside it</td></tr>",
+        "    <tr><td><strong>Scope</strong></td><td><em>All repositories</em>, or a count such as <em>3 repos</em></td></tr>",
+        "  </tbody>",
+        "</table>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">Shown, not edited</div>The schedule and timezone appear on every card. This page changes the switch, the templates and the scope.</div>"
+      ],
+      "narration": "Three things on a card tell you what it will do. The badge says whether it fires. The schedule says when, and the timezone next to it matters, because the same expression means a different moment in a different zone. The scope says how many repositories each fire will reach.",
+      "detail": {
+        "title": "Which repositories a fire reaches",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Repositories choice</th><th>What a fire covers</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td><strong>All repositories</strong></td><td>Every repository the GitHub lookup App lists, minus archived ones. New repositories join on their own.</td></tr>",
+          "    <tr><td><strong>Only select repositories</strong></td><td>The ticked repositories that are still listed and not archived</td></tr>",
+          "    <tr><td>Selected, and none still listed</td><td>The fire is skipped and nothing is recorded</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is how the scope turns into a list of repositories. The platform keeps a listing of what its GitHub lookup App can see. With all repositories chosen, a fire covers everything in that listing except archived repositories, and a repository added later is included without any change here. With a selection, a fire covers only the ticked repositories still in the listing. One that has since been archived, renamed or removed is left out, and the checklist marks it with a badge."
+      }
+    },
+    {
+      "id": "recent-runs",
+      "title": "Recent runs: did it fire?",
+      "html": [
+        "<pre><code>2026-11-14 09:00 UTC &mdash; 2 tasks created</code></pre>",
+        "<div class=\"stats-row\">",
+        "  <div class=\"stat-card info\"><div class=\"value\">5</div><div class=\"label\">Most recent fires listed</div></div>",
+        "  <div class=\"stat-card info\"><div class=\"value\">1</div><div class=\"label\">Task per covered repository</div></div>",
+        "  <div class=\"stat-card info\"><div class=\"value\">60 s</div><div class=\"label\">Between scheduler checks</div></div>",
+        "</div>"
+      ],
+      "narration": "Recent runs answers the first question you will have, which is whether the cron fired. Each line is one fire, with the time it was scheduled for and the number of tasks it created. That number should match the repositories in scope. Until the first scheduled time arrives, the list says the cron has not fired yet.",
+      "detail": {
+        "title": "What fires, and what is caught up",
+        "html": [
+          "<div class=\"timeline\">",
+          "  <div class=\"tl-item\"><div class=\"tl-label\">You enable a cron</div><h4>The first fire is the next scheduled time</h4><p>Times before you enabled it are never fired.</p></div>",
+          "  <div class=\"tl-item\"><div class=\"tl-label\">The admin service was down</div><h4>Missed times are caught up</h4><p>Oldest first, each one as its own fire.</p></div>",
+          "  <div class=\"tl-item\"><div class=\"tl-label\">You disable, then enable again</div><h4>The gap is not replayed</h4><p>Counting starts again from the moment you re-enable.</p></div>",
+          "</div>"
+        ],
+        "narration": "Here is the rule the scheduler follows. About once a minute, the admin service looks for enabled crons with a scheduled time that has come due. It counts from whichever is later, the last fire or the moment the cron was enabled. So switching a cron on never releases a backlog. Times missed while the service was down are fired when it returns, oldest first. Each scheduled time is claimed once, so a fire never creates the same tasks twice."
+      }
+    },
+    {
+      "id": "run-history",
+      "title": "Run history: what happened on each repository",
+      "html": [
+        "<p class=\"big\">Run history by repository &mdash; 3 ran &middot; 1 failed &middot; 2 never run</p>",
+        "<table>",
+        "  <thead><tr><th>Outcome cell</th><th>Meaning</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><span class=\"badge done\">ok</span></td><td>The last run did its work</td></tr>",
+        "    <tr><td><span class=\"badge skip\">no-op</span></td><td>The last run found nothing to do</td></tr>",
+        "    <tr><td><span class=\"badge fix\">failed</span></td><td>The last run errored</td></tr>",
+        "    <tr><td>never run</td><td>In scope, with no run recorded yet</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "A fire only queues tasks. The run history shows what came of them. It has one row for each repository in scope, with the latest run's time, outcome, commit and a few counts the cron recorded. The heading totals the rows, so you can read the state of a cron before opening the table."
+    },
+    {
+      "id": "acting-on-it",
+      "title": "What you can change here",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Action</th><th>What it changes</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>Enable</strong></td><td>The cron fires from its next scheduled time</td></tr>",
+        "    <tr><td><strong>Disable</strong></td><td>No new fires. Tasks already queued stay queued</td></tr>",
+        "    <tr><td><strong>Title</strong> and <strong>Description template</strong></td><td>The title and body of every task queued from now on</td></tr>",
+        "    <tr><td><strong>Repositories</strong></td><td>Which repositories each fire covers</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "Everything on this page is for admins. The button at the top of a card switches the cron on or off, and takes effect at once. The form below it is saved as a whole with one Save button. Template and scope changes apply to future fires, so the tasks a cron has already queued keep the wording they were created with.",
+      "detail": {
+        "title": "The rules the form checks",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Field</th><th>Rule</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td>Title template</td><td>Not empty, at most 200 characters</td></tr>",
+          "    <tr><td>Description template</td><td>Not empty, at most 10,000 characters</td></tr>",
+          "    <tr><td>Both templates</td><td><code>{repo}</code> becomes the organisation and repository name. Nothing else is evaluated</td></tr>",
+          "    <tr><td>Only select repositories</td><td>At least one ticked, at most 500</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is what Save checks before anything is stored. Both templates must have text in them, within a length limit. They understand exactly one placeholder, which is replaced by the organisation and repository name. Anything else you type is kept as plain text. If you choose to select repositories, at least one must be ticked. When a check does not pass, the page returns with your edits still in the form and a message saying what to correct."
+      }
+    },
+    {
+      "id": "when-something-looks-off",
+      "title": "Four signals and what to do",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You see</th><th>It means</th><th>Do this</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td>A banner about the GitHub lookup App</td><td>Repositories cannot be listed, so crons wait</td><td>Follow its link to GitHub Enterprise settings</td></tr>",
+        "    <tr><td><em>This cron has not fired yet</em></td><td>No scheduled time has come due since it was enabled</td><td>Check the schedule and its timezone</td></tr>",
+        "    <tr><td>A <em>not in the current listing</em> badge</td><td>A ticked repository was renamed, removed, or is out of the App's reach</td><td>Untick it, or restore the App's access</td></tr>",
+        "    <tr><td>A row that says <em>Unavailable</em></td><td>Run history could not be loaded on this visit</td><td>Reload the page</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "The page tells you plainly when a cron is waiting on something. The banner at the top is the important one. System crons find their repositories through the platform's GitHub lookup App, so until that App is set up, they have nowhere to run. The other three signals are local to one card, and each points to a short next step."
+    },
+    {
+      "id": "shaping-it",
+      "title": "Shaping it beyond the page",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You want</th><th>You change</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>Different wording on the tasks</strong></td><td>The two templates on the card</td></tr>",
+        "    <tr><td><strong>Fewer repositories</strong></td><td>Repositories, set to Only select repositories</td></tr>",
+        "    <tr><td><strong>A different schedule or timezone</strong></td><td><code>PATCH /system-crons/:id</code> on the task store, with an admin token</td></tr>",
+        "    <tr><td><strong>A cron of your own</strong></td><td><code>POST /system-crons</code> on the task store, with an admin token</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "Two of these you do on the card. The other two go through the task store, which owns the definitions. An admin can change when a cron fires, or create a new one with its own schedule and templates. A cron you create appears on this page as another card, and fans out across repositories in the same way as the defaults."
+    },
+    {
+      "id": "where-to-start",
+      "title": "Where to start",
+      "html": [
+        "<div class=\"timeline\">",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Look for the banner</h4><p>With no banner, the lookup App is set up and crons can find repositories.</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>Open one card, select a few repositories, enable it</h4><p>A small scope keeps the first batch of tasks easy to read.</p></div>",
+        "  <div class=\"tl-item success\"><div class=\"tl-label\">After its scheduled time</div><h4>Read Recent runs, then the run history</h4><p>First that it fired, then what each repository's run did.</p></div>",
+        "</div>",
+        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Enable a cron, choose its scope, and let Recent runs and the run history tell you what it did.</div>"
+      ],
+      "narration": "Start with a single cron and a handful of repositories. Confirm there is no banner, open the card, select the repositories, and enable it. After its scheduled time, the fire appears under recent runs, and the results arrive in the run history as each task finishes. When you are happy with what it produces, widen the scope to all repositories."
+    }
+  ]
+}

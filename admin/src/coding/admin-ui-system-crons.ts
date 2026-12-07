@@ -466,6 +466,14 @@ function renderFieldGuide(): string {
   return `<div class="card" data-field-guide style="margin-bottom:16px"><div class="card-title">Field guide</div><div style="font-size:13px;display:flex;flex-wrap:wrap;row-gap:6px">${items}</div></div>`;
 }
 
+/**
+ * The page's own help tooltip, rendered once at the top of the body: the
+ * settings layout escapes its H1, so the tip sits on the line right under it.
+ */
+function renderPageHelp(): string {
+  return `<p data-page-help style="font-size:13px;color:var(--vos-text-muted, #6b7280);margin:0 0 12px">About this page ${renderHelpTip("system-crons", "System crons")}</p>`;
+}
+
 function renderCronCard(c: SystemCronItem, opts: PageOpts): string {
   const id = encodeURIComponent(c.id);
   const draft = opts.draft?.id === c.id ? opts.draft : undefined;
@@ -533,7 +541,7 @@ export function renderSystemCronsPage(opts: PageOpts): string {
       nav: opts.nav,
       active: SYSTEM_CRONS_SETTINGS_PATH,
       isAdmin: true,
-      body: `${opts.accountSelectorHtml ?? ""}${banner}${degraded}${notice}${error}${warnings}
+      body: `${renderPageHelp()}${opts.accountSelectorHtml ?? ""}${banner}${degraded}${notice}${error}${warnings}
     ${opts.crons.length > 0 ? renderFieldGuide() : ""}${cards}${opts.crons.length > 0 ? SCOPE_SCRIPT : ""}`,
     }),
   });

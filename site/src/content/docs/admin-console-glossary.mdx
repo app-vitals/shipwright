@@ -418,8 +418,54 @@ The same status counts split by repository, shown when recent activity spans mor
 
 <h3 id="system-crons">System crons</h3>
 
-Built-in scheduled jobs that the platform runs for every agent, such as the work-queue loop. You can
-enable or disable them in settings.
+The settings page where an admin turns per-repo system crons on or off, picks the repositories each one covers, and checks what its recent runs did. The default crons start disabled, and each time one fires it queues one task per covered repository.
+
+<Reel name="system-crons" title="The System Crons settings page" length="3 to 4 min" />
+
+**What it shows:** the page is under Settings at `/admin/settings/system-crons`, and shows one account at a time. From the top:
+
+1. The **Account** selector, which picks the account whose crons are listed.
+2. A warning banner while the GitHub lookup App is not configured, with a link to the GitHub Enterprise settings page.
+3. The **Field guide** card, which holds the tooltips for the terms below.
+4. One card per system cron, closed until you open it. The closed card shows the cron's name, an info tooltip for the default crons, and an **Enabled** or **Disabled** badge.
+5. Inside an open card: the **Enable** or **Disable** button, a line giving the Account, Schedule and Scope, the **Title template** and **Description template** fields, the **Repositories** choice, and **Save**.
+6. Under the form: **Recent runs**, the last five times the cron fired with the number of tasks each one created, then **Run history by repository**, a table of the latest run on each repository in scope.
+
+**What you can do here:** the page and every action on it are for admins; anyone else is refused.
+
+- **Enable** or **Disable** a cron. An enabled cron fires at its next scheduled time, never for times that passed before you enabled it. Disabling stops new fires; tasks it already queued stay in the queue.
+- Edit the two templates and **Save**. Both must be non-empty, the title at most 200 characters and the description at most 10,000.
+- Choose **All repositories** or **Only select repositories** and tick the ones you want, at least one and at most 500. The checklist has a search box.
+- Filter, search and sort the run history table. It opens on **Has run**, newest first; **Never run** and **All** bring back the repositories it hides.
+
+The schedule and timezone are shown on each card but are not edited on this page.
+
+**How to read it:** each term has its own entry below.
+
+- The line under the button gives the [Schedule](#cron-schedule) with its timezone and the [Scope](#cron-scope); the [Repositories](#cron-repositories) choice is what sets the scope.
+- The [Title template](#cron-title-template) and [Description template](#cron-description-template) become the title and body of every task the cron queues.
+- In the checklist, the [archived](#cron-repo-archived) and [not in the current listing](#cron-repo-not-listed) badges mark repositories the cron will leave out when it fires.
+- [Recent runs](#cron-recent-runs) answers "did it fire": one line per fire. "This cron has not fired yet" on an enabled cron means no scheduled time has come due since it was enabled, or the scheduler could not list repositories for it, which is what the lookup App banner signals.
+- The run history heading counts repositories as ran, failed and never run. Each row gives the last run's time, its [Outcome](#cron-run-outcome), the [Commit](#cron-run-commit) and its [Metrics](#cron-run-metrics). A row that says **Unavailable** means the history could not be loaded for that cron on this visit.
+
+**Where the data comes from:** everything is read when the page loads; reload to refresh it.
+
+- The cron definitions, their recent fires and the per-repository run records come from the task store. A run record is written by the cron's own task when it finishes on a repository, so a fire appears under Recent runs before its repositories appear in the run history.
+- The repository checklist comes from the platform's cached listing of what the GitHub lookup App can see. The page says so when that listing is still syncing, stale, or its last refresh failed.
+- Fires are made by a background pass in the admin service that checks every 60 seconds for enabled crons with a scheduled time due. Scheduled times missed while the service was down are caught up; times that passed while a cron was disabled are not.
+
+**Extending it:**
+
+| You want | You change |
+|---|---|
+| A different title or body on the queued tasks | The **Title template** and **Description template** on the card. `{repo}` is the only placeholder. |
+| A cron to cover only some repositories | **Repositories** set to **Only select repositories** on the card |
+| A different schedule or timezone | `PATCH /system-crons/:id` on the task store with an admin token: `schedule` is a five-field cron expression, `timezone` an IANA zone |
+| A system cron of your own | `POST /system-crons` on the task store with an admin token. It gets a card on this page like the defaults, and is created enabled unless you send `enabled: false`. |
+| More than five fires of history | `GET /system-crons/:id/triggers?limit=` on the task store, up to 50 per call |
+| Every run record for a repository, not only the latest | `GET /cron-runs?cronId=&repo=` on the task store |
+
+**Learn more:** [System Crons](/docs/system-crons) describes each default cron, with its own walkthrough; [Admin Console](/docs/admin-console) covers the rest of the console.
 
 <h3 id="cron-schedule">Schedule</h3>
 
