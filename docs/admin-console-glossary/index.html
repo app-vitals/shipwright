@@ -743,6 +743,137 @@ decision.</p>
 <h3 id="phase-methodology-subagent-type">Subagent Type</h3>
 <p>The kind of helper agent that handles the phase; Default means the built-in choice. Only the review phase accepts a comma-separated list of up to five.</p>
 <h2 id="settings">Settings</h2>
+<h3 id="settings-overview">Settings and accounts</h3>
+<p>Settings groups your own preferences, your account’s members and invites, and platform-wide configuration in a sidebar of three sections: Personal, Account and Platform. It lists only the pages your role may open, so a member sees fewer than an owner or a platform admin.</p>
+<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">Settings and accounts</div></figcaption><div class="mt-4"><a href="/reels/settings-overview.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="settings-overview" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/settings-overview.sizzle.html" title="Settings and accounts" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
+<p><strong>What it shows:</strong> a sidebar on the left with up to three sections, and the selected page beside it. On a narrow screen the sidebar becomes a menu labelled with the current page. <strong>Settings</strong> in the top bar opens the first page you may see.</p>
+<table>
+<thead>
+<tr>
+<th>Section</th>
+<th>Page</th>
+<th>What is on it</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Personal</td>
+<td>Preferences</td>
+<td>The <strong>Display timezone</strong> card: the zone every date and time in the console is shown in.</td>
+</tr>
+<tr>
+<td>Personal</td>
+<td>Notifications</td>
+<td><strong>Push notifications</strong> for this device, <strong>Session follow preferences</strong>, and the <strong>Followed sessions</strong> list.</td>
+</tr>
+<tr>
+<td>Account</td>
+<td>Account</td>
+<td>Your own account: its agent count against its limit, <strong>Members</strong> with a role each, and <strong>Pending invites</strong>.</td>
+</tr>
+<tr>
+<td>Account</td>
+<td>Accounts</td>
+<td>Every account in the deployment: Name, Owner, Members, Agents, Status, Trial expires and Created, with <strong>Manage</strong> opening one account.</td>
+</tr>
+<tr>
+<td>Platform</td>
+<td>GitHub Enterprise</td>
+<td>The optional <strong>Installer app</strong> and <strong>Lookup app</strong>, and the <strong>Organizations</strong> they cover.</td>
+</tr>
+<tr>
+<td>Platform</td>
+<td>Slack config token</td>
+<td>The token used to create and update agent Slack apps: its <strong>Status</strong>, and a form to add or replace it.</td>
+</tr>
+<tr>
+<td>Platform</td>
+<td>Templates</td>
+<td><strong>Agent templates</strong>: the default environment variables, tools, plugins, crons, marketplaces and agent settings for new agents in a scope.</td>
+</tr>
+<tr>
+<td>Platform</td>
+<td>System crons</td>
+<td>The per-repository scheduled jobs, each with a switch, a schedule and its recent runs.</td>
+</tr>
+</tbody>
+</table>
+<p>A page is listed only when the deployment has its feature wired in, so a small installation can show fewer rows than this.</p>
+<p><strong>What you can do here:</strong> it depends on your role. A platform admin is anyone on the <a href="#admin-allowlist">admin allowlist</a>; everyone else is an owner or a member of one account.</p>
+<table>
+<thead>
+<tr>
+<th>Role</th>
+<th>Pages</th>
+<th>Actions</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>Member</td>
+<td>Preferences, Notifications</td>
+<td>Save a timezone or go back to the browser’s. Turn push notifications on for this device, follow new sessions automatically, set the reminder hour, and unfollow a session.</td>
+</tr>
+<tr>
+<td>Account owner</td>
+<td>The above, plus Account, Slack config token and Templates</td>
+<td>Rename the account, invite a person by email, revoke an invite, make a member an owner or an owner a member, and remove a member. Save, rotate or clear the account’s own Slack config token. Edit the account’s own templates.</td>
+</tr>
+<tr>
+<td>Platform admin</td>
+<td>Every page, except Account for an admin who belongs to no account</td>
+<td>On <strong>Accounts</strong>: change an account’s name, agent limit, plan and trial date, add members, assign or unassign an agent, and suspend or reactivate the account. Configure the GitHub Enterprise Apps, edit the system crons, and edit the deployment-wide token and templates. Once more than one account exists, nobody can create or change a deployment-wide App, token or template: the admin chooses an account, and an existing deployment-wide one can still be removed.</td>
+</tr>
+</tbody>
+</table>
+<p>The last owner of an account cannot be removed or made a member. Removing a member also removes their agent access and notification settings. A platform admin who belongs to an account without owning it sees its Account page read-only. A sign-in with no member profile, such as a platform admin who belongs to no account, gets no timezone form on Preferences and cannot save one.</p>
+<p><strong>How to read it:</strong></p>
+<ul>
+<li><strong>Agents: 2 / 3</strong> on an account is the number of agents it has against its limit. At the limit, creating another agent is refused with “This account has reached its agent limit. Delete an agent to free a slot.” An account whose limit is zero sees a disabled <strong>+ New agent</strong> button instead, and only a platform admin raising <strong>Max agents</strong> opens it.</li>
+<li><strong>owner</strong> and <strong>member</strong> badges in a Members table are the person’s role in that account. They are separate from being a platform admin.</li>
+<li><strong>Status</strong> and <strong>Trial expires</strong> on the Accounts list: a suspended or trial-expired account has its agents’ crons disabled until it is reactivated, and nothing is deleted. Reactivating is refused while the account’s trial date is in the past, and it leaves off the crons of any agent whose own trial has lapsed.</li>
+<li>A <strong>Deployment-wide fallback</strong> badge, shown only on the GitHub Enterprise page, means the account has no App of its own and uses the shared one. On the Slack config token page an account’s own token overrides the deployment-wide one.</li>
+<li><strong>from Helm values</strong> on a template item means the deployment sets it. An edit to such an item in the console is overwritten when the admin service next starts.</li>
+<li>On Preferences, <strong>Currently showing</strong> is the timezone in effect: your saved one, otherwise your browser’s, otherwise the deployment default.</li>
+<li>The Notifications controls are defined under <a href="#notification-push">Push notifications</a>, <a href="#notification-auto-follow">Automatic follow</a> and <a href="#notification-reminder-hour">Reminder hour</a>, and the System crons fields under <a href="#system-crons">System crons</a>.</li>
+</ul>
+<p><strong>Where the data comes from:</strong> the admin service renders each page when you load it, and nothing refreshes on a timer, so reload to see a change someone else made. Accounts, members, invites, templates and preferences are records in the admin service’s database; the System crons page reads its definitions from the task store. Your role is worked out on every request, first from the admin allowlist and then from your account membership. Secrets are write-only: a stored Slack config token is never shown, only when it was last rotated and its last error, and a secret environment variable is shown as <code>***</code>.</p>
+<p><strong>Extending it:</strong> five settings and API routes, and one hook in the admin service’s code.</p>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>You change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>A different set of platform admins</td>
+<td><code>SHIPWRIGHT_ADMIN_ALLOWED_EMAILS</code> on the admin service, read when it starts. A removed address is refused the admin-only pages on its next request; the sidebar can go on listing them until that person’s session is next renewed, about hourly while they use the console.</td>
+</tr>
+<tr>
+<td>A different timezone for people with no saved or browser zone</td>
+<td><code>SHIPWRIGHT_ADMIN_TZ</code> on the admin service (default <code>America/Los_Angeles</code>).</td>
+</tr>
+<tr>
+<td>Marketplaces and plugins that every agent starts with</td>
+<td><code>admin.templateSeed</code> in the Helm values. The items appear on Templates with the <strong>from Helm values</strong> badge.</td>
+</tr>
+<tr>
+<td>To be able to save a Slack config token</td>
+<td><code>SHIPWRIGHT_ENCRYPTION_KEY</code> on the admin service. Without it the page says so and the save button is disabled.</td>
+</tr>
+<tr>
+<td>To manage accounts or templates from a script</td>
+<td><code>POST /accounts</code> and <code>PATCH /accounts/:id</code> for an account’s limit, plan, trial and status, and <code>PUT /templates</code> for template items, on the admin API.</td>
+</tr>
+<tr>
+<td>Your own page in the sidebar</td>
+<td>The <code>settingsNavItems</code> hook of an admin extension. It names the section the page joins, and can mark it admin-only or owner-only. System crons and Notifications are added this way. This one is a code change: the extensions are listed in <code>admin/src/main.ts</code>, so you add yours there and build your own admin image.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Learn more:</strong> <a href="/docs/admin-console">Admin Console</a> for the console walkthrough, including the <a href="/docs/admin-console#slack-configuration-token-settings">Slack configuration token settings</a>, and <a href="/docs/system-crons">System Crons</a> for what each scheduled job does.</p>
 <h3 id="admin-allowlist">Admin allowlist</h3>
 <p>The list of email addresses allowed to sign in as full admins of the console.</p>
 <h2 id="platform">Platform</h2>
