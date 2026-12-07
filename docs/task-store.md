@@ -38,6 +38,17 @@ Admin-token creates of tasks (`POST /tasks`, `POST /tasks/bulk`), plans (`POST /
 2. Otherwise the admin account lookup by repo (`POST /account-lookup/by-repos` on the admin service, reached with `SHIPWRIGHT_TASK_STORE_AGENTS_URL` and `SHIPWRIGHT_TASK_STORE_AGENTS_API_KEY`): a single-account deployment uses its only account; otherwise every repo involved (task repos; a plan's home, target and task repos; a document's home and target repos) must resolve to the same one account.
 3. Otherwise the call is refused and nothing is written: `422 {error, reason, accountIds, repos}` when repos span accounts, a repo is in several or no accounts, or there is no repo; `503` with `reason: "lookup_failed"` when the lookup fails. A failed lookup never falls back to `default`. Retry with `?accountId=` chosen from `accountIds`.
 
+Callers that hold an admin token should name the account instead of relying on the lookup or the `default` fallback, since the fallback is going away and an unresolvable admin write will then fail with `422`:
+
+| Caller | How it names the account |
+|---|---|
+| Metrics service (read-only) | `METRICS_TASK_STORE_ACCOUNT_ID` (chart: `metrics.provider.taskStoreAccountId`); unset reads every account on purpose |
+| Token provisioning client (`POST`/`GET`/`DELETE /tokens`) | none needed: the token routes are not account-scoped, and a token takes its account from the agent it is scoped to |
+| Preview canary | `PREVIEW_ACCOUNT_ID` (written by `task preview:up --env-out`), sent as `?accountId=` on its task writes |
+| Real-services e2e harness | reads pass `?accountId=` for the seeded account; the hijack checks read all accounts on purpose |
+| `quickstart-clean-box` workflow | `SHIPWRIGHT_ACCOUNT_ID` (`default`) as `?accountId=` |
+| `bump-agent` workflow (read-only) | optional repo variable `TASK_STORE_ACCOUNT_ID`; unset looks in every account on purpose |
+
 Agent tokens always write to their own account and never call the lookup. System-cron tasks keep their definition's account. Without the admin URL and key configured (a standalone store), admin creates use the account named by `SHIPWRIGHT_TASK_STORE_ACCOUNT_ID` (trimmed; blank counts as unset) in place of the lookup, and `?accountId=` still wins. When that is unset too, admin creates keep `default` and startup logs a warning: the fallback is temporary and the variable will become required. The local image and `task store:local` set it to `default`.
 
 The single-session routes (`GET`/`PATCH /sessions/:slug`, the planning lock) let an admin omit `?accountId=` when exactly one account holds that slug; several accounts is a `422` listing them (`reason: "session_in_several_accounts"`).

@@ -32,6 +32,7 @@ import {
   getCacheTtlMs,
   getPublicMode,
   getPublicRepo,
+  getTaskStoreAccountId,
   loadEnv,
   validatePublicModeEnv,
 } from "./lib/env.ts";
@@ -132,6 +133,8 @@ if (mode === "fixtures") {
   const taskStoreClient = new HttpTaskStoreClient(
     taskStoreUrl,
     process.env.METRICS_TASK_STORE_TOKEN ?? "",
+    undefined,
+    getTaskStoreAccountId(),
   );
   const adminMetricsClient = new HttpAdminMetricsClient(
     adminUrl,

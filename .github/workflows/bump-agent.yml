@@ -90,6 +90,9 @@ jobs:
         env:
           TASK_STORE_URL: ${{ secrets.TASK_STORE_URL }}
           TASK_STORE_TOKEN: ${{ secrets.TASK_STORE_TOKEN }}
+          # Optional repo variable: narrow the (read-only) lookup to one
+          # account. Empty looks in every account, which is intended here.
+          TASK_STORE_ACCOUNT_ID: ${{ vars.TASK_STORE_ACCOUNT_ID }}
           DRY_RUN: ${{ inputs.dry_run }}
           REPO: ${{ github.repository }}
         run: |

@@ -367,6 +367,7 @@
               "properties": {
                 "adminUrl": { "type": "string" },
                 "taskStoreUrl": { "type": "string" },
+                "taskStoreAccountId": { "type": "string" },
                 "taskStoreToken": {
                   "type": "object",
                   "additionalProperties": false,

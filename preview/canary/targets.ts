@@ -6,6 +6,8 @@ export type Targets = {
   mcpUrl: string;
   taskStoreToken: string;
   mcpToken: string;
+  /** Account the canary's admin-token task writes name via ?accountId=. */
+  accountId: string;
 };
 
 type Env = Record<string, string | undefined>;
@@ -22,6 +24,8 @@ const TOKEN_VARS = {
   taskStoreToken: "PREVIEW_TASK_STORE_TOKEN",
   mcpToken: "PREVIEW_MCP_TOKEN",
 } as const;
+
+const ACCOUNT_VAR = "PREVIEW_ACCOUNT_ID";
 
 const LOCAL_HOSTS = new Set(["127.0.0.1", "localhost"]);
 
@@ -41,7 +45,11 @@ function isLocalUrl(value: string): boolean {
  * so the suite cannot be pointed at a real deployment by accident.
  */
 export function readTargets(env: Env): Targets {
-  const names = [...Object.values(URL_VARS), ...Object.values(TOKEN_VARS)];
+  const names = [
+    ...Object.values(URL_VARS),
+    ...Object.values(TOKEN_VARS),
+    ACCOUNT_VAR,
+  ];
   const missing = names.filter((name) => !env[name]);
   if (missing.length > 0) {
     throw new Error(
@@ -71,5 +79,6 @@ export function readTargets(env: Env): Targets {
     mcpUrl: url(URL_VARS.mcpUrl),
     taskStoreToken: value(TOKEN_VARS.taskStoreToken),
     mcpToken: value(TOKEN_VARS.mcpToken),
+    accountId: value(ACCOUNT_VAR),
   };
 }

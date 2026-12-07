@@ -14,6 +14,7 @@ let server: ReturnType<typeof Bun.serve>;
 let base: string;
 let lastCreateBody: Record<string, unknown> | undefined;
 let lastAuth: string | null = null;
+let lastCreateAccount: string | null = null;
 
 beforeAll(() => {
   server = Bun.serve({
@@ -32,6 +33,7 @@ beforeAll(() => {
         return new Response("nope", { status: 200 });
       }
       if (url.pathname === "/ok/tasks" && req.method === "POST") {
+        lastCreateAccount = url.searchParams.get("accountId");
         lastCreateBody = (await req.json()) as Record<string, unknown>;
         return Response.json({ id: "task-1" }, { status: 201 });
       }
@@ -64,6 +66,7 @@ const targets = (prefix: "ok" | "bad"): Targets => ({
   mcpUrl: "",
   taskStoreToken: "ts-token",
   mcpToken: "",
+  accountId: "acct-1",
 });
 
 describe("uniqueName", () => {
@@ -97,6 +100,11 @@ describe("createTask / deleteTask", () => {
       status: "approved",
       session: task.session,
     });
+  });
+
+  it("names the canary account explicitly on the create", async () => {
+    await createTask(targets("ok"));
+    expect(lastCreateAccount).toBe("acct-1");
   });
 
   it("defaults the status to pending", async () => {

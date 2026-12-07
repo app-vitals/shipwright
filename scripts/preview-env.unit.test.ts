@@ -243,6 +243,7 @@ describe("buildTargetsEnv", () => {
       PREVIEW_MCP_URL: "http://127.0.0.1:13004",
       PREVIEW_TASK_STORE_TOKEN: s.taskStoreToken,
       PREVIEW_MCP_TOKEN: s.mcpServerToken,
+      PREVIEW_ACCOUNT_ID: "default",
     });
   });
 });
