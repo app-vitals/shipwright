@@ -258,6 +258,11 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
       "Tasks that must finish before this one can start. A plain entry waits for the task to merge; @released waits until it has shipped in a release, and @deployed until the change is live.",
     anchor: "task-detail-dependencies",
   },
+  "sessions-overview": {
+    summary:
+      "Each session is one batch of work: a set of tasks tracked together until every task has finished. Start with Waiting on you, where at least one open task needs a person.",
+    anchor: "sessions-overview",
+  },
   "sessions-pager": {
     summary:
       "The sessions list loads one page at a time. Use the pager to move between pages; totals and filters apply to the whole list, not just the page on screen.",

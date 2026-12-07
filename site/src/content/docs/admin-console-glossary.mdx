@@ -323,6 +323,33 @@ Which account the new task belongs to. Auto (by repo) picks the account that own
 
 ## Sessions
 
+<h3 id="sessions-overview">Sessions</h3>
+
+Each session is one batch of work: a set of tasks tracked together until every task has finished. Start with Waiting on you, where at least one open task needs a person.
+
+<Reel name="sessions-overview" title="The Sessions pages" length="3 to 4 min" />
+
+**What it shows:** Three pages. The Sessions list (`/admin/sessions`) has, from the top, the [Mine and All](#sessions-owner-view) switch, a filter form (Search, Agent, Org, Repo, Sort, and the [Archived](#sessions-archived) button), then three tables: [Waiting on you](#sessions-section-waiting), [Active](#sessions-section-active) and [Closed](#sessions-section-closed), each with its count, and the [pager](#sessions-pager). Every row shows Session, Owner, Agents, Repos, [Open/Total](#sessions-open-total), [Waiting since](#sessions-waiting-since), Last activity and a Follow button; platform admins also get an account selector and an Account column. Session detail (`/admin/sessions/:id`) has the [state](#session-state) badge and [Follow](#session-follow) button in the header, then the owner and repos, the actions, a Documents table when the session has planning documents, three stat cards (Total Tasks, [Est. Hours](#session-est-hours), [Layers](#session-layers)), the [Needs you](#session-needs-you) table while the session is waiting, the task table grouped into Ready, In Progress, Blocked and Closed, and the [dependency graph](#session-dependency-graph), which has one node for every task and appears whenever the session has at least one task. Notification settings (`/admin/settings/notifications`) has three cards: [Push notifications](#notification-push), Session follow preferences, and Followed sessions.
+
+**What you can do here:** Anyone who can see a session can open it, Follow or unfollow it, copy the [command](#session-needs-you-command) for a waiting task, and use [Assign to me](#session-assign-to-me) (offered when you are not already the owner). [Archive](#session-archive), Unarchive and Rename are in the Admin actions card, shown to platform admins and to an account's owners for their own account's sessions; members do not get them. A blank Rename clears the title, and the list then shows the session's slug. There is no delete. On Notification settings each person sets their own push toggle, [Automatic follow](#notification-auto-follow) and [Reminder hour](#notification-reminder-hour), and can unfollow from the Followed sessions table. An admin sees every session; an account's owners see their account's sessions; a member sees the sessions whose repos are all among their agents' repos.
+
+**How to read it:** A session's [state](#session-state) decides its table. It is Waiting when at least one open task needs a person; the [Kind](#session-needs-you-kind) column on the detail page says which of the three reasons applies. A task that is only waiting for another task to finish does not make a session Waiting. [Open/Total](#sessions-open-total) reaching zero open is what moves a session to Closed. [Waiting since](#sessions-waiting-since) is the earliest update time among the waiting tasks, and the list sorts by it unless you pick another order. The pager's total, and the count shown beside it, cover every session matching your filters. That includes archived and Empty sessions, which are in none of the three tables, so the total can be larger than the three tables added together across pages. An Empty session has no tasks and appears in none of the three tables. On the Documents table, read [Document kind](#session-documents-kind) and [Document PR status](#session-documents-pr-status).
+
+**Where the data comes from:** Sessions, their tasks and their planning documents are read from the task store each time a page loads; the state, counts and timestamps are computed from the session's tasks at that moment, so reload to refresh. If the task store cannot be reached the page still renders, with a "Task store unavailable" banner. Follows and notification preferences are stored by the admin service. Notifications are sent by a background sweep in the admin service that runs every 60 seconds by default, and only when Web Push and the task store connection are both configured: one push the first time a followed session is found waiting, at most one reminder on each later day once your reminder hour has passed, and one when the session closes, after which the follow is removed. The task store archives a session by itself once every task has finished and nothing in it has changed for 30 days, checking hourly, and a new task written to an archived session brings it back.
+
+**Extending it:**
+
+| You want | You change |
+|---|---|
+| A narrower list | The filter form, or the same values in the URL: `q`, `agent`, `org`, `repo`, `sort` (`waitingSince`, `lastActivityAt` or `createdAt`), `owner` (`all` or an owner id) and `archived=true`. A filtered URL can be bookmarked. |
+| More rows per page | `limit` in the URL; the default is 50. The pager, the Mine and All switch, the Archived button and the filter form do not keep `limit`, so add it again after using them. |
+| Sessions archived sooner, later or never | `SHIPWRIGHT_TASK_STORE_SESSION_ARCHIVE_AFTER_DAYS` on the task store (default 30; 0 turns automatic archiving off). |
+| Notifications checked more or less often | `SHIPWRIGHT_ADMIN_SESSION_ALERT_INTERVAL_MS` on the admin service (default 60000). |
+| Fewer sessions followed for you | Turn off [Automatic follow](#notification-auto-follow), then follow sessions one by one. |
+| Reminders at a different time | [Reminder hour](#notification-reminder-hour), a whole hour from 0 to 23; the default is 9. |
+
+**Learn more:** [Session detail](/docs/admin-console#session-detail--get-adminsessionsid) in the admin console walkthrough.
+
 <h3 id="sessions-pager">Sessions pager</h3>
 
 The sessions list loads one page at a time. Use the pager to move between pages; totals and filters
