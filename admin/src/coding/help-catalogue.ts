@@ -293,6 +293,11 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
       "When the session first started waiting on a person. It is blank for sessions that are not waiting.",
     anchor: "sessions-waiting-since",
   },
+  "sessions-waiting-status": {
+    summary:
+      "Why the session is waiting. Blocked means a task or pull request is blocked; HITL means a task needs a human step. Blocked wins when a session has both.",
+    anchor: "sessions-waiting-status",
+  },
   "sessions-owner-view": {
     summary:
       "Mine lists only sessions you own. All lists every session you have access to.",

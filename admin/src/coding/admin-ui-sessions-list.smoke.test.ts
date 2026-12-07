@@ -693,8 +693,38 @@ describe("GET /admin/sessions — merged Session/Slug column", () => {
     const html = await res.text();
     expect(html).not.toContain("<th>Slug</th>");
     expect(html).toContain("<th>Account</th>");
-    expect(html).toContain('colspan="10"');
-    expect(html).not.toContain('colspan="11"');
+    // Waiting section carries the extra Status column; Active/Closed do not.
+    expect(html.match(/colspan="11"/g)?.length).toBe(1);
+    expect(html.match(/colspan="10"/g)?.length).toBe(2);
+    expect(html).not.toContain('colspan="12"');
+  });
+
+  it("renders the Status badge only in the Waiting section", async () => {
+    const mk = (
+      slug: string,
+      state: "waiting" | "active",
+      kinds: Array<"hitl" | "blocked" | "pr_blocked">,
+    ) => ({
+      ...makeSession({ slug }),
+      state,
+      waitingTasks: kinds.map((kind, i) => ({ id: `${slug}-${i}`, kind })),
+    });
+    const app = buildApp({
+      fetchTaskStoreSessions: async () => ({
+        sessions: [
+          mk("only-hitl", "waiting", ["hitl"]),
+          mk("only-blocked", "waiting", ["blocked"]),
+          mk("mixed", "waiting", ["hitl", "pr_blocked"]),
+          mk("busy", "active", []),
+        ],
+        total: 4,
+        limit: 50,
+      }),
+    });
+    const html = await (await app.request("/admin/sessions")).text();
+    expect(html.match(/<th>Status/g)?.length).toBe(1);
+    expect(html.match(/badge-purple">HITL</g)?.length).toBe(1);
+    expect(html.match(/badge-red">Blocked</g)?.length).toBe(2);
   });
 
   it("shows the slug underneath the title only when it differs from the title", async () => {
