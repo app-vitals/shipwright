@@ -298,14 +298,14 @@ tr:last-child td { border-bottom: none; }
 <h2>One form, one new agent</h2>
 <p class="big">Name it, pick its specialty, choose where it runs. Everything else can wait.</p>
 <div class="arch-flow">
-  <div class="arch-box"><div class="arch-label">You start from</div><div class="arch-name">+ New agent on the Agents list</div></div>
+  <div class="arch-box"><div class="arch-label">You start from</div><div class="arch-name">+ New agent, or the page address</div></div>
   <div class="arch-arrow">&#8594;</div>
   <div class="arch-box primary"><div class="arch-label">This page</div><div class="arch-name">New Agent</div></div>
   <div class="arch-arrow">&#8594;</div>
   <div class="arch-box"><div class="arch-label">You land on</div><div class="arch-name">The agent's page</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="18.37">This is the page where an agent begins. It looks long, but only three choices are needed to create one: a name, a specialty, and a runtime. The rest of the form is a set of shortcuts for things you can also do afterwards on the agent&#x27;s own page. So you can fill in a little now and come back for the rest.</p>
+<p class="narration" data-part="main" data-seconds="18.38">This is the page where an agent begins. It looks long, but only three choices are needed to create one: a name, a specialty, and a runtime. The rest of the form is a set of shortcuts for things you can also do afterwards on the agent&#x27;s own page. So you can fill in a little now and come back for the rest.</p>
 <audio data-part="main" preload="none" src="new-agent-overview/01.m4a"></audio>
 </section>
 <section class="slide" id="a-tour" data-number="2" aria-label="A tour, top to bottom">
@@ -345,7 +345,7 @@ tr:last-child td { border-bottom: none; }
   <div class="phase-item"><div class="phase-num">4</div><div class="phase-content"><h4>Provisions, then seeds crons</h4><p>Cluster resources for in-cluster, then the specialty's built-in crons.</p></div></div>
 </div>
 </div>
-<p class="narration" data-part="detail" data-seconds="25.35">Here is what happens when you press create. The service checks the request before it writes anything. It then creates the agent together with its tools, plugins, repositories, allowlists and members as a single unit, so a problem in any of them leaves nothing behind. Credentials are stored next, so an in-cluster agent starts with them in place. If the cluster step cannot complete, the new agent is removed again, and you can retry with the same name.</p>
+<p class="narration" data-part="detail" data-seconds="25.36">Here is what happens when you press create. The service checks the request before it writes anything. It then creates the agent together with its tools, plugins, repositories, allowlists and members as a single unit, so a problem in any of them leaves nothing behind. Credentials are stored next, so an in-cluster agent starts with them in place. If the cluster step cannot complete, the new agent is removed again, and you can retry with the same name.</p>
 <audio data-part="detail" preload="none" src="new-agent-overview/03.m4a"></audio>
 <p class="narration" data-part="main" data-seconds="17.75">Runtime is the choice that changes the rest of the form. With an in-cluster agent, the admin service builds everything the agent needs to run, and it can set up Slack and GitHub for you in the same step. With a self-hosted agent, you start the container yourself, so the form only records the agent and leaves those sections out.</p>
 <audio data-part="main" preload="none" src="new-agent-overview/04.m4a"></audio>
@@ -356,6 +356,7 @@ tr:last-child td { border-bottom: none; }
 <table>
   <thead><tr><th>Part</th><th>Platform admin</th><th>Account owner</th></tr></thead>
   <tbody>
+    <tr><td><strong>Opening the page</strong></td><td>+ New agent on the Agents list</td><td>The address <code>/admin/agents/new</code></td></tr>
     <tr><td><strong>Specialty</strong></td><td>Picks any listed type</td><td>Always the default type</td></tr>
     <tr><td><strong>Account</strong></td><td>Picker, when several exist</td><td>Always their own</td></tr>
     <tr><td><strong>Agent quota</strong></td><td>Not limited</td><td>Card showing how many remain</td></tr>
@@ -363,7 +364,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="19.01">Two kinds of people can open this page, and each sees a slightly different form. A platform admin chooses the specialty, and the account when there is more than one. An account owner gets a shorter form. Their agents are always the deployment&#x27;s default type, in their own account, and a card at the top counts the agents they may still create.</p>
+<p class="narration" data-part="main" data-seconds="22.98">Two kinds of people can open this page, and each sees a slightly different form. A platform admin opens it from the button on the Agents list, and chooses the specialty, and the account when there is more than one. An account owner opens it by its address, and gets a shorter form. Their agents are always the deployment&#x27;s default type, in their own account, and a card at the top counts the agents they may still create.</p>
 <audio data-part="main" preload="none" src="new-agent-overview/05.m4a"></audio>
 </section>
 <section class="slide" id="agent-template" data-number="5" aria-label="The Agent template box">
@@ -389,7 +390,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="20.77">Here is how to read the finer points of that table. A secret default is masked, so you can tell it is set without seeing it. Platform admins also get a box for overrides. A value entered there wins over the template for this agent and stays fixed when the template changes later. Each line must be a key, an equals sign and a value, or the form is returned with a message.</p>
+<p class="narration" data-part="detail" data-seconds="26.37">Here is how to read the finer points of that table. A secret default is masked, so you can tell it is set without seeing it. Platform admins also get a box for overrides. A value entered there wins over the template for this agent and stays fixed when the template changes later. Each line is a key, then an equals sign, then the value, which may be left empty. Blank lines and comment lines are skipped. A line without a valid key returns you to the form with a message.</p>
 <audio data-part="detail" preload="none" src="new-agent-overview/06.m4a"></audio>
 <p class="narration" data-part="main" data-seconds="16.61">Near the bottom, a table lists what the new agent will inherit before you add anything. These rows come from the agent templates for your deployment and account. Reading them tells you what you do not need to set by hand. If you want a bare agent, tick the opt out box, and it starts with only what its specialty provides.</p>
 <audio data-part="main" preload="none" src="new-agent-overview/07.m4a"></audio>
@@ -418,7 +419,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <p class="narration" data-part="detail" data-seconds="21.30">Here is the order when you ask for both at once. Anything you typed for GitHub is saved first. Then you go to Slack, since that step needs your approval in the browser. If you asked for a new GitHub App, that starts once you are back. If saving the GitHub details did not work, the Slack step still goes ahead, and a warning is shown when you return so you can enter them again on the agent&#x27;s page.</p>
 <audio data-part="detail" preload="none" src="new-agent-overview/08.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="18.50">For an in-cluster agent, the form can carry you straight into connecting Slack and GitHub. Two of the choices finish on this page, because you supply everything they need. The other two hand you to Slack or to GitHub to approve the new app, and bring you back afterwards. Skipping is the default for GitHub, and it costs you nothing.</p>
+<p class="narration" data-part="main" data-seconds="18.51">For an in-cluster agent, the form can carry you straight into connecting Slack and GitHub. Two of the choices finish on this page, because you supply everything they need. The other two hand you to Slack or to GitHub to approve the new app, and bring you back afterwards. Skipping is the default for GitHub, and it costs you nothing.</p>
 <audio data-part="main" preload="none" src="new-agent-overview/09.m4a"></audio>
 </section>
 <section class="slide" id="when-something-looks-off" data-number="7" aria-label="When something looks off">
@@ -447,11 +448,11 @@ tr:last-child td { border-bottom: none; }
     <tr><td><strong>A different type for account owners</strong></td><td><code>SHIPWRIGHT_DEFAULT_AGENT_TYPE</code></td></tr>
     <tr><td><strong>The same defaults on every new agent</strong></td><td>Agent templates, in Settings</td></tr>
     <tr><td><strong>No Slack token to paste each time</strong></td><td>Store a Slack config token, in Settings</td></tr>
-    <tr><td><strong>Agents created by a script</strong></td><td><code>POST /agents</code>, same fields</td></tr>
+    <tr><td><strong>Agents created by a script</strong></td><td><code>POST /agents</code>; Slack and GitHub connect separately</td></tr>
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="18.92">The form has no settings of its own. What it offers follows the deployment. Two settings on the admin service decide whether in-cluster is available and which type account owners receive. Templates and a stored Slack token shorten the form for everyone who uses it. And the same create step is open to scripts through the admin interface, taking the same fields.</p>
+<p class="narration" data-part="main" data-seconds="21.77">The form has no settings of its own. What it offers follows the deployment. Two settings on the admin service decide whether in-cluster is available and which type account owners receive. Templates and a stored Slack token shorten the form for everyone who uses it. And the same create step is open to scripts through the admin interface. It covers the agent itself, and Slack and GitHub are connected separately.</p>
 <audio data-part="main" preload="none" src="new-agent-overview/11.m4a"></audio>
 </section>
 <section class="slide" id="where-to-start" data-number="9" aria-label="Where to start">

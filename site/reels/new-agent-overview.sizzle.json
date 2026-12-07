@@ -8,7 +8,7 @@
       "html": [
         "<p class=\"big\">Name it, pick its specialty, choose where it runs. Everything else can wait.</p>",
         "<div class=\"arch-flow\">",
-        "  <div class=\"arch-box\"><div class=\"arch-label\">You start from</div><div class=\"arch-name\">+ New agent on the Agents list</div></div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">You start from</div><div class=\"arch-name\">+ New agent, or the page address</div></div>",
         "  <div class=\"arch-arrow\">&#8594;</div>",
         "  <div class=\"arch-box primary\"><div class=\"arch-label\">This page</div><div class=\"arch-name\">New Agent</div></div>",
         "  <div class=\"arch-arrow\">&#8594;</div>",
@@ -67,6 +67,7 @@
         "<table>",
         "  <thead><tr><th>Part</th><th>Platform admin</th><th>Account owner</th></tr></thead>",
         "  <tbody>",
+        "    <tr><td><strong>Opening the page</strong></td><td>+ New agent on the Agents list</td><td>The address <code>/admin/agents/new</code></td></tr>",
         "    <tr><td><strong>Specialty</strong></td><td>Picks any listed type</td><td>Always the default type</td></tr>",
         "    <tr><td><strong>Account</strong></td><td>Picker, when several exist</td><td>Always their own</td></tr>",
         "    <tr><td><strong>Agent quota</strong></td><td>Not limited</td><td>Card showing how many remain</td></tr>",
@@ -74,7 +75,7 @@
         "  </tbody>",
         "</table>"
       ],
-      "narration": "Two kinds of people can open this page, and each sees a slightly different form. A platform admin chooses the specialty, and the account when there is more than one. An account owner gets a shorter form. Their agents are always the deployment's default type, in their own account, and a card at the top counts the agents they may still create."
+      "narration": "Two kinds of people can open this page, and each sees a slightly different form. A platform admin opens it from the button on the Agents list, and chooses the specialty, and the account when there is more than one. An account owner opens it by its address, and gets a shorter form. Their agents are always the deployment's default type, in their own account, and a card at the top counts the agents they may still create."
     },
     {
       "id": "agent-template",
@@ -102,7 +103,7 @@
           "  </tbody>",
           "</table>"
         ],
-        "narration": "Here is how to read the finer points of that table. A secret default is masked, so you can tell it is set without seeing it. Platform admins also get a box for overrides. A value entered there wins over the template for this agent and stays fixed when the template changes later. Each line must be a key, an equals sign and a value, or the form is returned with a message."
+        "narration": "Here is how to read the finer points of that table. A secret default is masked, so you can tell it is set without seeing it. Platform admins also get a box for overrides. A value entered there wins over the template for this agent and stays fixed when the template changes later. Each line is a key, then an equals sign, then the value, which may be left empty. Blank lines and comment lines are skipped. A line without a valid key returns you to the form with a message."
       }
     },
     {
@@ -160,11 +161,11 @@
         "    <tr><td><strong>A different type for account owners</strong></td><td><code>SHIPWRIGHT_DEFAULT_AGENT_TYPE</code></td></tr>",
         "    <tr><td><strong>The same defaults on every new agent</strong></td><td>Agent templates, in Settings</td></tr>",
         "    <tr><td><strong>No Slack token to paste each time</strong></td><td>Store a Slack config token, in Settings</td></tr>",
-        "    <tr><td><strong>Agents created by a script</strong></td><td><code>POST /agents</code>, same fields</td></tr>",
+        "    <tr><td><strong>Agents created by a script</strong></td><td><code>POST /agents</code>; Slack and GitHub connect separately</td></tr>",
         "  </tbody>",
         "</table>"
       ],
-      "narration": "The form has no settings of its own. What it offers follows the deployment. Two settings on the admin service decide whether in-cluster is available and which type account owners receive. Templates and a stored Slack token shorten the form for everyone who uses it. And the same create step is open to scripts through the admin interface, taking the same fields."
+      "narration": "The form has no settings of its own. What it offers follows the deployment. Two settings on the admin service decide whether in-cluster is available and which type account owners receive. Templates and a stored Slack token shorten the form for everyone who uses it. And the same create step is open to scripts through the admin interface. It covers the agent itself, and Slack and GitHub are connected separately."
     },
     {
       "id": "where-to-start",

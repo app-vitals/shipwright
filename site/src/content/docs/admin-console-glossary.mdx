@@ -474,33 +474,13 @@ decision.
 
 ## Agents
 
-<h3 id="agent-members">Agent members</h3>
-
-People who can see a specific agent in the console without being full admins.
-
-<h3 id="github-installation-in-scope">GitHub installation: in scope</h3>
-
-The agent's GitHub App is installed on this owner and the owner is within the agent's scope, so its repositories can be worked on.
-
-<h3 id="github-installation-not-in-scope">GitHub installation: discovered, not in scope</h3>
-
-The agent found the App installed on this owner, but it is not part of the agent's configured scope, so its repositories are not worked on.
-
-<h3 id="github-installation-broken">GitHub installation: broken</h3>
-
-The agent could not use this installation, for example because it could not get an access token. The last error column says why.
-
-<h3 id="github-installation-pinned">GitHub installation: pinned</h3>
-
-This installation is fixed in the agent's configuration, so it is used as set instead of being discovered automatically.
-
 <h3 id="new-agent-overview">New agent form</h3>
 
 The form that creates an agent: name it, pick its specialty and choose where it runs. The Slack and GitHub connections, repositories and allowlists are optional here and can be added later from the agent's page.
 
 <Reel name="new-agent-overview" title="The new agent form" length="3 to 4 min" />
 
-**What it shows:** the page titled **New Agent**, opened from **+ New agent** on the Agents list. From top to bottom:
+**What it shows:** the page titled **New Agent**, at `/admin/agents/new`. Platform admins open it from **+ New agent** on the Agents list; the list shows that button to platform admins only, so an account owner opens the page by its address. From top to bottom:
 
 1. A link back to the Agents list, and a red banner when the last submit was rejected.
 2. For an account owner, an **Agent quota** card: how many agents the account may still create, and what to have ready (a Slack App Configuration Token unless one is stored, a GitHub org with an App or a personal access token, and a Claude API key or OAuth token).
@@ -522,7 +502,7 @@ The form that creates an agent: name it, pick its specialty and choose where it 
 - The two allowlists are separate lists: see [Review author allowlist](#review-author-allowlist) and [Patch author allowlist](#patch-author-allowlist).
 - [Restrict Slack to members](#restrict-slack-to-members) reveals a **Member emails** box when ticked. The people you list become [agent members](#agent-members); with the box ticked and no members, no one can reach the agent over Slack.
 - For the GitHub choices, see [Personal Access Token vs GitHub App](#github-pat-vs-app), [App ID](#github-app-id) and [Installation ID](#github-installation-id).
-- In the **Agent template** table, a secret value shows as `***`. Opting out creates the agent detached: see [Following / Detached](#template-following-detached).
+- In the **Agent template** table, a secret value shows as `***`. Opting out creates the agent detached from the template: it starts with only its built-in defaults and ignores later template changes until you use **Reattach to template** on the agent's page, which keeps the rows you added yourself.
 - A rejected submit creates nothing: a missing name, a repository not written as `org/repo`, an allowlist entry that is not a GitHub login, a full quota, or a failed cluster provision all return you to the form with the reason in the banner. A Slack or GitHub connection that fails is different: the agent already exists, so you land on its page with the error and can connect again from there.
 
 **Where the data comes from:** the admin service builds the page when it loads; nothing on it refreshes. The specialty list comes from the platform's built-in type plus the types an extension declares, which is how **Coding Agent** appears. The quota is the account's agent limit minus its current agent count at load, and it is checked again when you submit. The template table is read from the agent templates at load. The form posts to the same create routine as `POST /agents`.
@@ -536,9 +516,29 @@ The form that creates an agent: name it, pick its specialty and choose where it 
 | Every new agent to start with the same defaults | Edit the agent templates at `/admin/settings/templates`. |
 | Slack connections without pasting a token each time | Store a Slack App Configuration Token at `/admin/settings/slack-config-token`. |
 | More agents in an account | A platform admin raises **Max agents** on the account, under **Accounts** in Settings. |
-| To create agents from a script | Call `POST /agents` with an admin API key; it takes the same fields. |
+| To create agents from a script | Call `POST /agents` with an admin API key. It runs the same create routine and accepts the name, specialty, runtime, repositories, allowlists, members, Claude credentials, account, env values and template opt-out, under its own field names. It has no Slack or GitHub connection fields; make those connections separately. |
 
 **Learn more:** the [Agents section of the console walkthrough](/docs/admin-console#agents), [Deploying to cloud](/docs/deploying-to-cloud) for in-cluster provisioning, and [Slack integration](/docs/slack-integration).
+
+<h3 id="agent-members">Agent members</h3>
+
+People who can see a specific agent in the console without being full admins.
+
+<h3 id="github-installation-in-scope">GitHub installation: in scope</h3>
+
+The agent's GitHub App is installed on this owner and the owner is within the agent's scope, so its repositories can be worked on.
+
+<h3 id="github-installation-not-in-scope">GitHub installation: discovered, not in scope</h3>
+
+The agent found the App installed on this owner, but it is not part of the agent's configured scope, so its repositories are not worked on.
+
+<h3 id="github-installation-broken">GitHub installation: broken</h3>
+
+The agent could not use this installation, for example because it could not get an access token. The last error column says why.
+
+<h3 id="github-installation-pinned">GitHub installation: pinned</h3>
+
+This installation is fixed in the agent's configuration, so it is used as set instead of being discovered automatically.
 
 <h3 id="phase-methodology-phase">Phase</h3>
 
