@@ -46,7 +46,7 @@ interface Opts {
   ci?: CiRun[];
   task?: LinkedTaskInfo | null | "throw";
   record?: PrRecord | null;
-  bundleComplete?: boolean;
+  bundleComplete?: boolean | "throw";
   scoped?: string[];
 }
 
@@ -63,7 +63,10 @@ function makeDeps(o: Opts = {}): CheckMergeDeps {
       if (o.task === "throw") throw new Error("boom");
       return o.task ?? null;
     },
-    isBundleComplete: async () => o.bundleComplete ?? true,
+    isBundleComplete: async () => {
+      if (o.bundleComplete === "throw") throw new Error("SECRET-DETAIL");
+      return o.bundleComplete ?? true;
+    },
     queryPrRecord: async () => o.record ?? null,
   };
 }
@@ -191,6 +194,32 @@ describe("getMergeCandidates", () => {
     expect(
       await getMergeCandidates(makeDeps({ bundleComplete: false })),
     ).toEqual([]);
+  });
+
+  test("excludes PRs (fail closed) when the bundle lookup throws, logging repo and branch only", async () => {
+    const writes: string[] = [];
+    const orig = process.stderr.write;
+    process.stderr.write = ((c: string) => {
+      writes.push(String(c));
+      return true;
+    }) as typeof process.stderr.write;
+    try {
+      expect(
+        await getMergeCandidates(makeDeps({ bundleComplete: "throw" })),
+      ).toEqual([]);
+    } finally {
+      process.stderr.write = orig;
+    }
+    const warn = writes.filter((w) => w.includes("bundle-completeness"));
+    expect(warn).toHaveLength(1);
+    expect(warn[0]).toContain(REPO);
+    expect(warn[0]).not.toContain("SECRET-DETAIL");
+  });
+
+  test("includes PRs with a complete bundle", async () => {
+    expect(
+      await getMergeCandidates(makeDeps({ bundleComplete: true })),
+    ).toHaveLength(1);
   });
 
   test("excludes PRs with a claimedBy record", async () => {

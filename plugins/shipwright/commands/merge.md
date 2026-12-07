@@ -109,10 +109,19 @@ sibling tasks on the same branch are still being developed or are blocked.
 
 ```bash
 HEAD_BRANCH=$(gh pr view {pr} --repo {org}/{repo} --json headRefName --jq '.headRefName')
-BRANCH_TASKS=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" "$SHIPWRIGHT_TASK_STORE_URL/tasks?branch=$HEAD_BRANCH&repo={org}/{repo}" 2>/dev/null || echo '{"tasks":[],"nextCursor":null}')
+BRANCH_TASKS=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" "$SHIPWRIGHT_TASK_STORE_URL/tasks?branch=$HEAD_BRANCH&repo={org}/{repo}" 2>/dev/null)
+# A failed or malformed response (no .tasks array) is NOT an empty bundle.
+if ! echo "$BRANCH_TASKS" | jq -e '.tasks | type == "array"' >/dev/null 2>&1; then
+  BUNDLE_LOOKUP_FAILED=1
+fi
 INCOMPLETE_TASKS=$(echo "$BRANCH_TASKS" | jq '[.tasks[] | select(.status == "pending" or .status == "in_progress" or .status == "blocked") | {id, status}]')
 INCOMPLETE=$(echo "$INCOMPLETE_TASKS" | jq 'length')
 ```
+
+**If `BUNDLE_LOOKUP_FAILED=1`** (curl failed or the response has no `tasks` array): fail closed. Release any
+pre-claim, print `⏸ Bundle gate: cannot verify bundle completeness for branch {HEAD_BRANCH} (task-store lookup failed); will retry next tick.`,
+emit `[skip-reason:merge:bundle-unverified:{HEAD_BRANCH}]` alongside `[silent]`, and stop, exactly like the
+bundle-incomplete branch below. A valid response with an empty `tasks` array is a valid empty result and proceeds.
 
 **If `INCOMPLETE > 0`**: do NOT proceed to pre-flight. Release any pre-claim first, then print:
 ```

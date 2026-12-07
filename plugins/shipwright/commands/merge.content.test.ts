@@ -131,6 +131,19 @@ describe("merge.md — Step 1: Resolve Target PR (own-PRs-only + bundle gate)", 
     expect(section).toContain("in_progress");
     expect(section).toContain("blocked");
   });
+
+  it("fails closed when the bundle lookup fails, with the bundle-unverified skip reason", () => {
+    const match = content.match(
+      /### 1b\. Bundle Completeness Gate[\s\S]*?(?=\n---|\n## )/,
+    );
+    const section = match?.[0] ?? "";
+    expect(section).not.toContain('|| echo \'{"tasks":[]');
+    expect(section).toContain("BUNDLE_LOOKUP_FAILED");
+    expect(section).toContain(
+      "[skip-reason:merge:bundle-unverified:{HEAD_BRANCH}]",
+    );
+    expect(section).toContain("cannot verify");
+  });
 });
 
 describe("merge.md — Step 2: Pre-flight Checks", () => {
