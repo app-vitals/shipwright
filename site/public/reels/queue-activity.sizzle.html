@@ -302,10 +302,10 @@ tr:last-child td { border-bottom: none; }
   <div class="arch-arrow">&#8594;</div>
   <div class="arch-box primary"><div class="arch-label">The page</div><div class="arch-name">Queue &amp; Activity</div></div>
   <div class="arch-arrow">&#8594;</div>
-  <div class="arch-box"><div class="arch-label">You do next</div><div class="arch-name">Open the task, pull request or run</div></div>
+  <div class="arch-box"><div class="arch-label">You do next</div><div class="arch-name">Open the task or pull request</div></div>
 </div>
 </div>
-<p class="narration" data-part="main" data-seconds="17.97">Queue and Activity answers two questions about an agent. What will it work on next, and what did its scheduled jobs just do. The agent&#x27;s loop reports its queue, every run leaves a record, and this page puts the two side by side. From here you step into a task, a pull request, or a single run.</p>
+<p class="narration" data-part="main" data-seconds="17.00">Queue and Activity answers two questions about an agent. What work does it have waiting, and what did its scheduled jobs just do. The agent&#x27;s loop reports its queue, every run it starts leaves a record, and this page puts the two side by side. From here you step into a task or a pull request.</p>
 <audio data-part="main" preload="none" src="queue-activity/01.m4a"></audio>
 </section>
 <section class="slide" id="tour" data-number="2" aria-label="The page, top to bottom">
@@ -342,7 +342,7 @@ tr:last-child td { border-bottom: none; }
 <table>
   <thead><tr><th>Column</th><th>What it holds</th></tr></thead>
   <tbody>
-    <tr><td><strong>#</strong></td><td>Position in the queue. Row 1 is next.</td></tr>
+    <tr><td><strong>#</strong></td><td>Position in the queue. During a run, row 1 is usually the item in progress.</td></tr>
     <tr><td><strong>Type</strong></td><td><span class="badge done">Task</span> or <span class="badge done">PR</span></td></tr>
     <tr><td><strong>Phase</strong></td><td>dev-task, plan, review, patch or merge</td></tr>
     <tr><td><strong>Item</strong></td><td>The id, linked, and the title</td></tr>
@@ -350,7 +350,7 @@ tr:last-child td { border-bottom: none; }
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="main" data-seconds="17.06">Upcoming is one queue, not one for each phase. Tasks and pull requests are ranked together by how long they have waited, and the loop takes the oldest. So row one is what the agent starts next. The phase badge tells you which step that item is waiting for, from building a task to merging a pull request.</p>
+<p class="narration" data-part="main" data-seconds="22.97">Upcoming is one queue, not one for each phase. Tasks and pull requests are ranked together by how long they have waited, and the loop takes the oldest. The loop starts the top item right after reporting the list, unless it is already claimed. So during a run, row one is usually the item in progress. The phase badge tells you which step that item is waiting for, from building a task to merging a pull request.</p>
 <audio data-part="main" preload="none" src="queue-activity/04.m4a"></audio>
 </section>
 <section class="slide" id="last-computed" data-number="4" aria-label="Last computed: how fresh the list is">
@@ -386,7 +386,7 @@ tr:last-child td { border-bottom: none; }
   <thead><tr><th>Outcome</th><th>What it means</th></tr></thead>
   <tbody>
     <tr><td><span class="badge done">completed</span></td><td>The job ran to the end.</td></tr>
-    <tr><td><span class="badge skip">skipped</span></td><td>Nothing to do. Hidden until you select it.</td></tr>
+    <tr><td><span class="badge skip">skipped</span></td><td>Nothing to do. Hidden until you select it. A loop check that finds no work leaves no row.</td></tr>
     <tr><td><span class="badge fix">failed</span></td><td>It hit an error. Detail holds the message.</td></tr>
     <tr><td><span class="badge skip">unknown</span></td><td>No result recorded, or still running.</td></tr>
   </tbody>
@@ -408,7 +408,7 @@ tr:last-child td { border-bottom: none; }
 </div>
 <p class="narration" data-part="detail" data-seconds="24.06">Here is the rest of a run&#x27;s row. Duration is exact once a run has ended. Before that, once the run has reported progress, it is measured to the last heartbeat and marked with a tilde. Until its first report it shows a dash. Tokens and Model show what the run used and what each model cost. Phase and Item name the step and the task or pull request it worked on, and Session lets you find the conversation behind it.</p>
 <audio data-part="detail" preload="none" src="queue-activity/07.m4a"></audio>
-<p class="narration" data-part="main" data-seconds="19.47">Past is the record of every scheduled job run, newest first. The badge is the result. Completed means the job ran to the end. Failed means it hit an error, and the Detail column carries the message. Skipped means there was nothing to do, and those rows stay hidden until you ask for them. Unknown means no result has been recorded yet.</p>
+<p class="narration" data-part="main" data-seconds="23.42">Past is the record of the agent&#x27;s scheduled job runs, newest first. The badge is the result. Completed means the job ran to the end. Failed means it hit an error, and the Detail column carries the message. Skipped means there was nothing to do, and those rows stay hidden until you ask for them. A loop check that finds no work records no run, so it leaves no row. Unknown means no result has been recorded yet.</p>
 <audio data-part="main" preload="none" src="queue-activity/08.m4a"></audio>
 </section>
 <section class="slide" id="acting" data-number="6" aria-label="What you can do from here">
@@ -467,12 +467,12 @@ tr:last-child td { border-bottom: none; }
 <h2>Where to look first</h2>
 <div class="timeline">
   <div class="tl-item"><div class="tl-label">First</div><h4>Last computed</h4><p>Is the list current?</p></div>
-  <div class="tl-item"><div class="tl-label">Then</div><h4>Row 1 of Upcoming</h4><p>What the agent starts next.</p></div>
+  <div class="tl-item"><div class="tl-label">Then</div><h4>Row 1 of Upcoming</h4><p>During a run, usually the item in progress. Row 2 usually follows.</p></div>
   <div class="tl-item success"><div class="tl-label">Then</div><h4>The newest failed run in Past</h4><p>Its Detail says what needs you.</p></div>
 </div>
 <div class="callout green"><div class="callout-title">Takeaway</div>Upcoming is what the agent reported it will do. Past is what it did. Last computed tells you how current the first one is.</div>
 </div>
-<p class="narration" data-part="main" data-seconds="16.29">Start with Last computed, so you know the list is current. Then read row one of Upcoming, because that is what the agent does next. Then scan Past for the newest failed run and read its detail. Those three looks tell you whether the agent is moving, what it is about to do, and what needs you.</p>
+<p class="narration" data-part="main" data-seconds="19.06">Start with Last computed, so you know the list is current. Then read row one of Upcoming. During a run that is usually the item being worked on, and row two is usually what follows. Then scan Past for the newest failed run and read its detail. Those three looks tell you whether the agent is moving, what it is about to do, and what needs you.</p>
 <audio data-part="main" preload="none" src="queue-activity/12.m4a"></audio>
 </section>
   </main>
@@ -498,7 +498,7 @@ tr:last-child td { border-bottom: none; }
   <a class="sw-lockup" href="/" target="_blank" rel="noopener" aria-label="Shipwright Harness"><img src="/shipwright-icon.svg" alt="" width="34" height="34" /><b>Shipwright <span>Harness</span></b></a>
   <div class="meta">9 slides &middot; about 3 minutes</div>
   <h1>Queue and Activity</h1>
-  <p class="subtitle">How to read what a Shipwright agent will pick up next, and what its scheduled jobs just did.</p>
+  <p class="subtitle">How to read the work queue a Shipwright agent last reported, and what its scheduled jobs just did.</p>
   <button class="btn primary" id="begin" type="button">&#9654; Start</button>
   <button class="quiet" id="begin-silent" type="button">Read it without sound</button>
   <p class="keys"><kbd>Space</kbd> play / pause &middot; <kbd>&larr;</kbd> <kbd>&rarr;</kbd> slides &middot; <kbd>D</kbd> more detail &middot; <kbd>C</kbd> captions</p>

@@ -1,6 +1,6 @@
 {
   "title": "Queue and Activity",
-  "subtitle": "How to read what a Shipwright agent will pick up next, and what its scheduled jobs just did.",
+  "subtitle": "How to read the work queue a Shipwright agent last reported, and what its scheduled jobs just did.",
   "slides": [
     {
       "id": "what-it-is",
@@ -12,10 +12,10 @@
         "  <div class=\"arch-arrow\">&#8594;</div>",
         "  <div class=\"arch-box primary\"><div class=\"arch-label\">The page</div><div class=\"arch-name\">Queue &amp; Activity</div></div>",
         "  <div class=\"arch-arrow\">&#8594;</div>",
-        "  <div class=\"arch-box\"><div class=\"arch-label\">You do next</div><div class=\"arch-name\">Open the task, pull request or run</div></div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">You do next</div><div class=\"arch-name\">Open the task or pull request</div></div>",
         "</div>"
       ],
-      "narration": "Queue and Activity answers two questions about an agent. What will it work on next, and what did its scheduled jobs just do. The agent's loop reports its queue, every run leaves a record, and this page puts the two side by side. From here you step into a task, a pull request, or a single run."
+      "narration": "Queue and Activity answers two questions about an agent. What work does it have waiting, and what did its scheduled jobs just do. The agent's loop reports its queue, every run it starts leaves a record, and this page puts the two side by side. From here you step into a task or a pull request."
     },
     {
       "id": "tour",
@@ -53,7 +53,7 @@
         "<table>",
         "  <thead><tr><th>Column</th><th>What it holds</th></tr></thead>",
         "  <tbody>",
-        "    <tr><td><strong>#</strong></td><td>Position in the queue. Row 1 is next.</td></tr>",
+        "    <tr><td><strong>#</strong></td><td>Position in the queue. During a run, row 1 is usually the item in progress.</td></tr>",
         "    <tr><td><strong>Type</strong></td><td><span class=\"badge done\">Task</span> or <span class=\"badge done\">PR</span></td></tr>",
         "    <tr><td><strong>Phase</strong></td><td>dev-task, plan, review, patch or merge</td></tr>",
         "    <tr><td><strong>Item</strong></td><td>The id, linked, and the title</td></tr>",
@@ -61,7 +61,7 @@
         "  </tbody>",
         "</table>"
       ],
-      "narration": "Upcoming is one queue, not one for each phase. Tasks and pull requests are ranked together by how long they have waited, and the loop takes the oldest. So row one is what the agent starts next. The phase badge tells you which step that item is waiting for, from building a task to merging a pull request."
+      "narration": "Upcoming is one queue, not one for each phase. Tasks and pull requests are ranked together by how long they have waited, and the loop takes the oldest. The loop starts the top item right after reporting the list, unless it is already claimed. So during a run, row one is usually the item in progress. The phase badge tells you which step that item is waiting for, from building a task to merging a pull request."
     },
     {
       "id": "last-computed",
@@ -98,13 +98,13 @@
         "  <thead><tr><th>Outcome</th><th>What it means</th></tr></thead>",
         "  <tbody>",
         "    <tr><td><span class=\"badge done\">completed</span></td><td>The job ran to the end.</td></tr>",
-        "    <tr><td><span class=\"badge skip\">skipped</span></td><td>Nothing to do. Hidden until you select it.</td></tr>",
+        "    <tr><td><span class=\"badge skip\">skipped</span></td><td>Nothing to do. Hidden until you select it. A loop check that finds no work leaves no row.</td></tr>",
         "    <tr><td><span class=\"badge fix\">failed</span></td><td>It hit an error. Detail holds the message.</td></tr>",
         "    <tr><td><span class=\"badge skip\">unknown</span></td><td>No result recorded, or still running.</td></tr>",
         "  </tbody>",
         "</table>"
       ],
-      "narration": "Past is the record of every scheduled job run, newest first. The badge is the result. Completed means the job ran to the end. Failed means it hit an error, and the Detail column carries the message. Skipped means there was nothing to do, and those rows stay hidden until you ask for them. Unknown means no result has been recorded yet.",
+      "narration": "Past is the record of the agent's scheduled job runs, newest first. The badge is the result. Completed means the job ran to the end. Failed means it hit an error, and the Detail column carries the message. Skipped means there was nothing to do, and those rows stay hidden until you ask for them. A loop check that finds no work records no run, so it leaves no row. Unknown means no result has been recorded yet.",
       "detail": {
         "title": "The rest of the row",
         "html": [
@@ -180,12 +180,12 @@
       "html": [
         "<div class=\"timeline\">",
         "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Last computed</h4><p>Is the list current?</p></div>",
-        "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>Row 1 of Upcoming</h4><p>What the agent starts next.</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>Row 1 of Upcoming</h4><p>During a run, usually the item in progress. Row 2 usually follows.</p></div>",
         "  <div class=\"tl-item success\"><div class=\"tl-label\">Then</div><h4>The newest failed run in Past</h4><p>Its Detail says what needs you.</p></div>",
         "</div>",
         "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Upcoming is what the agent reported it will do. Past is what it did. Last computed tells you how current the first one is.</div>"
       ],
-      "narration": "Start with Last computed, so you know the list is current. Then read row one of Upcoming, because that is what the agent does next. Then scan Past for the newest failed run and read its detail. Those three looks tell you whether the agent is moving, what it is about to do, and what needs you."
+      "narration": "Start with Last computed, so you know the list is current. Then read row one of Upcoming. During a run that is usually the item being worked on, and row two is usually what follows. Then scan Past for the newest failed run and read its detail. Those three looks tell you whether the agent is moving, what it is about to do, and what needs you."
     }
   ]
 }
