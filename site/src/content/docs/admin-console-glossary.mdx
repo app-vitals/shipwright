@@ -311,7 +311,7 @@ The hour of the day, in your time zone, after which a session that is still wait
 
 The pull requests your agents are tracking, with where each one stands in review and which agent is working on it. The pages are read-only: open a row for its full record, then follow its links to GitHub, the task or the agent to act.
 
-<Reel name="prs-overview" title="The PRs pages" length="3 to 4 min" />
+<Reel name="prs-overview" title="The PRs pages" length="4 to 5 min" />
 
 **What it shows:** two pages. The **PRs** list has, from the top: the **Open**, **Merged** and **Blocked** tabs; a filter card with **Org** and **Repo** and, under **More filters**, **State**, **Review State** and **Task ID**; then a table with one row per pull request and the columns PR#, Repo, Task, State, Review State, Review Cycles, Patch Cycles, Claimed By and Created. Below the table a pager shows how many rows are shown out of the total, 50 to a page, newest first. The **PR detail** page opens from a row: a header with the repo, the number and a state badge, a card of fields (ID, Repo, PR Number, Task, State, Review State, Review Cycles, Patch Cycles, Commit SHA, Staged, Claimed By, Agent ID, and Blocked, Skip Count and Blocked Reason when they apply), a **Timeline** card (Created, Claimed, Reviewed, Patched, Merged, Last Heartbeat, Last Skipped, Updated; only the dates that are set), and a **Verification Checks** card when checks were recorded for the pull request.
 
@@ -330,7 +330,7 @@ The pull requests your agents are tracking, with where each one stands in review
 | The pull request for one task | **More filters**, then **Task ID**, or `?taskId=`. |
 | Everything the agents are holding back | The **Blocked** tab, or `?state=open&blocked=true`. |
 | The same records from a script | `GET /prs` on the task store, described in the [PRs API](/docs/prs-api). |
-| To clear a block | Run `/shipwright:unblock`, or call `POST /prs/:id/unblock` on the task store. |
+| To clear a block | Run `/shipwright:unblock`, or call `POST /prs/:id/unblock` on the task store when the pull request itself is blocked; it returns `409` when it is not. |
 
 **Learn more:** the [PRs section of the console walkthrough](/docs/admin-console#prs) and the [PRs API](/docs/prs-api).
 

@@ -66,7 +66,7 @@
         "<div class=\"stats-row\">",
         "  <div class=\"stat-card good\"><div class=\"value\">fresh</div><div class=\"label\">Reported recently</div></div>",
         "  <div class=\"stat-card warn\"><div class=\"value\">aging</div><div class=\"label\">Past half the limit</div></div>",
-        "  <div class=\"stat-card bad\"><div class=\"value\">stale</div><div class=\"label\">Past the 65 minute limit</div></div>",
+        "  <div class=\"stat-card bad\"><div class=\"value\">stale</div><div class=\"label\">Past the default 65 minute limit</div></div>",
         "</div>",
         "<p>The <strong>Claimed By</strong> column names the agent and shows one of these dots. A dash means no agent holds the pull request.</p>"
       ],
@@ -84,7 +84,7 @@
           "</table>",
           "<p>The page measures from <strong>Last Heartbeat</strong>, or from <strong>Claimed</strong> when the agent has not reported yet.</p>"
         ],
-        "narration": "Here are the numbers behind the dot. The default claim time limit is sixty five minutes, which is the longest an agent session can run plus five minutes of headroom. The dot turns to aging at half of that and to stale at the full limit. Past the limit, the task store clears the claim so the pull request can be picked up again. On the detail page, Claimed By is the current holder, while Agent ID stays set after the claim is released."
+        "narration": "Here are the numbers behind the dot. The default claim time limit is sixty five minutes, which is the longest an agent session can run plus five minutes of headroom. The dot turns to aging at half of that and to stale at the full limit. The task store clears the claim once its own limit passes, which is the same sixty five minutes unless your deployment sets another, so the pull request can be picked up again. On the detail page, Claimed By is the current holder, while Agent ID stays set after the claim is released."
       }
     },
     {
@@ -141,14 +141,14 @@
         "<table>",
         "  <thead><tr><th>You see</th><th>It means</th><th>What to do</th></tr></thead>",
         "  <tbody>",
-        "    <tr><td>A <strong>stale</strong> dot</td><td>The agent has not reported within the claim limit</td><td>Open the agent from its name. The claim is cleared on its own</td></tr>",
+        "    <tr><td>A <strong>stale</strong> dot</td><td>The agent has not reported within the default claim limit</td><td>Open the agent from its name. The task store clears the claim once its own limit passes</td></tr>",
         "    <tr><td>Cycle counts climbing</td><td>Review and patch keep going around</td><td>Read the review on GitHub</td></tr>",
         "    <tr><td><strong>Waiting: Blocked</strong></td><td>The agents are holding it back</td><td>Read the reason, then run <code>/shipwright:unblock</code></td></tr>",
         "    <tr><td>A warning banner above the filters</td><td>The task store could not be reached</td><td>Reload the page</td></tr>",
         "  </tbody>",
         "</table>"
       ],
-      "narration": "Four signals are worth a second look. A stale dot means an agent has not reported within the claim limit. Counts that keep climbing mean a review that is not converging, and the review on GitHub will show why. A blocked badge means the agents are holding it back, and its reason says whether it needs you. And a warning banner means the list itself could not be loaded, so what is shown may be empty."
+      "narration": "Four signals are worth a second look. A stale dot means an agent has not reported within the default claim limit. Counts that keep climbing mean a review that is not converging, and the review on GitHub will show why. A blocked badge means the agents are holding it back, and its reason says whether it needs you. And a warning banner means the list itself could not be loaded, so what is shown may be empty."
     },
     {
       "id": "shaping",
@@ -165,7 +165,7 @@
         "  </tbody>",
         "</table>"
       ],
-      "narration": "The list is driven entirely by its address. Every tab and filter you choose is written into the link, so a view you find useful can be bookmarked or sent to a colleague, and it will open the same way for them. The task store serves the same records over its own interface, for when you would like a script to read them."
+      "narration": "The list is driven entirely by its address. Every tab and filter you choose is written into the link, so a view you find useful can be bookmarked or sent to a colleague. It opens with the same tabs and filters for them, and shows the rows their role allows. The task store serves the same records over its own interface, for when you would like a script to read them."
     },
     {
       "id": "start-here",
