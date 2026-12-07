@@ -6,23 +6,19 @@
 
 ---
 
-## 1. Tagline hierarchy (D1)
+## 1. Tagline hierarchy (D1, revised 2026-12-07)
 
 The canonical H1/tagline is now:
 
-> **"The open source alternative to Devin."**
+> **"The open source software factory for Claude Code."**
 
-This is the literal homepage H1, and drives `<title>`, meta description, and OG tags across `site/src/layouts/BaseLayout.astro`.
+This is the literal homepage H1 (Dan+Dave 2026-11-29: "software factory" is the industry term and replaces "autonomous delivery agent").
 
-The prior canonical tagline:
+The previous H1, "The open source alternative to Devin." (D1, 2026-07-15), is **demoted to the hero subhead**, which reads:
 
-> "The open-source autonomous software factory for Claude Code."
+> "MIT-licensed, spec-to-deploy, and runs entirely in your own cloud. An open source alternative to Devin."
 
-is **demoted, not deleted** — it remains true and useful, and appears as supporting copy (subhead/body context) rather than the primary headline.
-
-The defensible one-liner, used as hero subhead and general reinforcement copy:
-
-> "The only MIT-throughout, spec-to-deploy autonomous software factory that runs entirely in your own cloud."
+The Devin phrase also stays in the homepage meta description. The homepage's competitor-naming allowance (§2) now covers this subhead phrase in place of the H1.
 
 The eyebrow "Built on Claude Code" is retained above the H1 on all surfaces that carry it today — Claude Code is the platform, not a competitor, and stays featured prominently per `site/brand/BRAND.md`.
 
@@ -30,7 +26,7 @@ The eyebrow "Built on Claude Code" is retained above the H1 on all surfaces that
 
 The old blanket rule ("never name a competitor") is **amended, not deleted**. Competitor names are now permitted, but only under all of the following conditions:
 
-- **Designated surfaces only:** competitor names may appear on `/vs/*` pages (e.g. `/vs/devin`), `/self-hosted`, `/compare` (the deliberate exception page for its full landscape table and market-poles framing), the homepage H1/meta phrase itself (plus one linked, factual sentence), and the global site nav and footer (`BaseLayout.astro`) — limited to a single "vs Devin" link in each, pointing to `/vs/devin`, with no additional claim text. No other surface may name a competitor — this includes the rest of the homepage body (the `#differentiators` section stays competitor-free), blog posts, and README.
+- **Designated surfaces only:** competitor names may appear on `/vs/*` pages (e.g. `/vs/devin`), `/self-hosted`, `/compare` (the deliberate exception page for its full landscape table and market-poles framing), the homepage hero-subhead/meta "alternative to Devin" phrase itself (plus one linked, factual sentence), and the global site nav and footer (`BaseLayout.astro`) — limited to a single "vs Devin" link in each, pointing to `/vs/devin`, with no additional claim text. No other surface may name a competitor — this includes the rest of the homepage body (the `#differentiators` section stays competitor-free), blog posts, and README.
 - **Every competitor fact must be cited and date-stamped.** Link to the primary source and show a visible "facts verified as of {date}" marker on any page that states one.
 - **Claims are restricted to the research doc's safe-to-print register.** Anything not explicitly marked safe-to-print in `goals/drafts/devin-alternative-positioning-research.md` §6 needs fresh verification before it ships. Attribution-required claims (e.g. vendor-published customer metrics) must be framed as "Cognition claims/reports," never stated as fact.
 - **Re-verify before each ship.** Comparison facts are dated 2026-07-14; fast-moving claims (pricing, star counts) must be re-checked immediately before a comparison page ships, not assumed still current.

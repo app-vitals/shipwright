@@ -28,11 +28,11 @@ test("home route responds 200", async ({ page }) => {
   expect(response?.status()).toBe(200);
 });
 
-test("hero heading renders the Devin-alternative H1", async ({ page }) => {
+test("hero heading renders the software-factory H1", async ({ page }) => {
   await page.goto("/");
   const heading = page.locator("h1");
   await expect(heading).toBeVisible();
-  await expect(heading).toHaveText("The open source alternative to Devin.");
+  await expect(heading).toHaveText("The open source software factory for Claude Code.");
 });
 
 test("dark-premium navy base background is applied", async ({ page }) => {
