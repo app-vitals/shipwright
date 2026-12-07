@@ -521,6 +521,70 @@ enable or disable them in settings.</p>
 <p>Alerts the console raises when a session or task needs a person, such as a blocked task waiting for a
 decision.</p>
 <h2 id="agents">Agents</h2>
+<h3 id="new-agent-overview">New agent form</h3>
+<p>The form that creates an agent: name it, pick its specialty and choose where it runs. The Slack and GitHub connections, repositories and allowlists are optional here and can be added later from the agent’s page.</p>
+<figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">The new agent form</div></figcaption><div class="mt-4"><a href="/reels/new-agent-overview.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="new-agent-overview" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/new-agent-overview.sizzle.html" title="The new agent form" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
+<p><strong>What it shows:</strong> the page titled <strong>New Agent</strong>, at <code>/admin/agents/new</code>. Platform admins open it from <strong>+ New agent</strong> on the Agents list; the list shows that button to platform admins only, so an account owner opens the page by its address. From top to bottom:</p>
+<ol>
+<li>A link back to the Agents list, and a red banner when the last submit was rejected.</li>
+<li>For an account owner, an <strong>Agent quota</strong> card: how many agents the account may still create, and what to have ready (a Slack App Configuration Token unless one is stored, a GitHub org with an App or a personal access token, and a Claude API key or OAuth token).</li>
+<li><strong>Agent name</strong>, the only field you must type.</li>
+<li><strong>Specialty</strong>, a picker of the agent types this deployment offers, including <strong>Coding Agent</strong>. Account owners do not see it: their agents are always the deployment’s default type. A platform admin also sees an <strong>Account</strong> picker when more than one account exists.</li>
+<li><strong>Runtime</strong>: <strong>Provisioned in-cluster</strong> or <strong>Self-hosted</strong>.</li>
+<li><strong>Claude Code OAuth Token</strong> and <strong>Anthropic API Key</strong>, both optional here. They are not shown when the deployment uses Anthropic workload identity federation.</li>
+<li><strong>Repos</strong>, <strong>Author allowlist (review)</strong> and <strong>Patch author allowlist</strong>, one entry per line.</li>
+<li>For the in-cluster runtime only: <strong>Restrict Slack to members</strong>, a <strong>Slack</strong> box with <strong>Connect Slack</strong>, and a <strong>GitHub Authentication</strong> box with <strong>Skip</strong>, <strong>Personal Access Token</strong>, <strong>Create GitHub App</strong> and <strong>Use existing GitHub App</strong>.</li>
+<li><strong>Agent template</strong>: a table of template defaults (Kind, Key, Default, Applies to), an <strong>Env overrides</strong> box for platform admins, and <strong>Start without the template (opt out)</strong>. A platform admin sees the rows of every agent template, for every account and agent type; an account owner sees the rows of their own account’s templates only, not the deployment-wide ones. <strong>Applies to</strong> shows whether a row covers one account or all accounts, and which agent type.</li>
+<li><strong>Create agent</strong> and <strong>Cancel</strong>.</li>
+</ol>
+<p><strong>What you can do here:</strong> create one agent. Platform admins choose any specialty and, when several accounts exist, the account. Account owners create the default type in their own account, up to its quota. Account members cannot open the page. On submit the admin service creates the agent, seeds its tools and plugins from the agent template (or from the specialty’s built-in defaults when you opt out), attaches the repositories, allowlists and members, stores the Claude credentials, creates the cluster resources for an in-cluster agent, and seeds the specialty’s built-in crons. You then land on the agent’s page. If you ticked <strong>Connect Slack</strong> you are sent to Slack first to authorize the app, and if you chose <strong>Create GitHub App</strong> you are sent to GitHub to create the App in your organization.</p>
+<p><strong>How to read it:</strong></p>
+<ul>
+<li>The two runtimes are explained under <a href="#runtime">Runtime</a>. When <strong>Provisioned in-cluster</strong> is greyed out, a note under it says in-cluster provisioning is not enabled on this admin service, and <strong>Self-hosted</strong> is preselected. Choosing <strong>Self-hosted</strong> hides the Slack and GitHub boxes: the admin service sets those connections up only for agents it provisions, and a self-hosted agent uses its machine’s local git configuration for GitHub.</li>
+<li><a href="#specialty">Specialty</a> decides which tools, plugins and built-in crons the agent starts with.</li>
+<li>The two allowlists are separate lists: see <a href="#review-author-allowlist">Review author allowlist</a> and <a href="#patch-author-allowlist">Patch author allowlist</a>.</li>
+<li><a href="#restrict-slack-to-members">Restrict Slack to members</a> reveals a <strong>Member emails</strong> box when ticked. The people you list become <a href="#agent-members">agent members</a>; with the box ticked and no members, no one can reach the agent over Slack.</li>
+<li>For the GitHub choices, see <a href="#github-pat-vs-app">Personal Access Token vs GitHub App</a>, <a href="#github-app-id">App ID</a> and <a href="#github-installation-id">Installation ID</a>.</li>
+<li>In the <strong>Agent template</strong> table, a secret value shows as <code>***</code>. Opting out creates the agent detached from the template: it starts with only its built-in defaults and ignores later template changes until you use <strong>Reattach to template</strong> on the agent’s page, which keeps the rows you added yourself.</li>
+<li>A rejected submit creates nothing: a missing name, a repository not written as <code>org/repo</code>, an allowlist entry that is not a GitHub login, a full quota, or a failed cluster provision all return you to the form with the reason in the banner. A Slack or GitHub connection that fails is different: the agent already exists, so you land on its page with the error and can connect again from there.</li>
+</ul>
+<p><strong>Where the data comes from:</strong> the admin service builds the page when it loads; nothing on it refreshes. The specialty list comes from the platform’s built-in type plus the types an extension declares, which is how <strong>Coding Agent</strong> appears. The quota is the account’s agent limit minus its current agent count at load, and it is checked again when you submit. The template table is read from the agent templates at load. The form posts to the same create routine as <code>POST /agents</code>.</p>
+<p><strong>Extending it:</strong> the form has no settings of its own; what it offers follows the deployment.</p>
+<table>
+<thead>
+<tr>
+<th>You want</th>
+<th>You change</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>Provisioned in-cluster</strong> to be selectable</td>
+<td>Set <code>SHIPWRIGHT_K8S_PROVISIONING=enabled</code> on the admin service.</td>
+</tr>
+<tr>
+<td>A different type for account owners, also listed in the picker</td>
+<td>Set <code>SHIPWRIGHT_DEFAULT_AGENT_TYPE</code> on the admin service.</td>
+</tr>
+<tr>
+<td>Every new agent to start with the same defaults</td>
+<td>Edit the agent templates at <code>/admin/settings/templates</code>.</td>
+</tr>
+<tr>
+<td>Slack connections without pasting a token each time</td>
+<td>Store a Slack App Configuration Token at <code>/admin/settings/slack-config-token</code>.</td>
+</tr>
+<tr>
+<td>More agents in an account</td>
+<td>A platform admin raises <strong>Max agents</strong> on the account, under <strong>Accounts</strong> in Settings.</td>
+</tr>
+<tr>
+<td>To create agents from a script</td>
+<td>Call <code>POST /agents</code> with an admin API key. It runs the same create routine and accepts the name, specialty, runtime, repositories, allowlists, members, Claude credentials, account, env values and template opt-out, under its own field names. It has no Slack or GitHub connection fields; make those connections separately.</td>
+</tr>
+</tbody>
+</table>
+<p><strong>Learn more:</strong> the <a href="/docs/admin-console#agents">Agents section of the console walkthrough</a>, <a href="/docs/deploying-to-cloud">Deploying to cloud</a> for in-cluster provisioning, and <a href="/docs/slack-integration">Slack integration</a>.</p>
 <h3 id="agent-detail-overview">Agent detail</h3>
 <p>The page for one agent, split into five sections: General, Automation, Configuration, Access and Extensions. Platform admins and the owner of the agent’s account can change it; the agent’s members get a read-only view.</p>
 <figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">The agent detail page</div></figcaption><div class="mt-4"><a href="/reels/agent-detail-overview.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="agent-detail-overview" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/agent-detail-overview.sizzle.html" title="The agent detail page" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
