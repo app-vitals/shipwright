@@ -18,6 +18,12 @@ The `leak-patrol` agent cron (`0 2 * * *`, seeded disabled by the coding special
 
 Run `/shipwright:leak-scan --dry-run` to scan and print without filing.
 
+## Retention
+
+Claude Code keeps session transcripts in plaintext for 30 days by default and deletes older ones. The period is the `cleanupPeriodDays` setting, which can be set in any Claude Code settings file, including the managed settings the chart can mount for agent pods (`agent.provisioning.claudePolicy`, see [deploy-kubernetes-provisioning.md](deploy-kubernetes-provisioning.md)).
+
+The patrol scans only transcripts that still exist. A shorter period narrows the window it can cover; a longer one keeps a leaked secret on disk longer. Shipwright adds no retention feature of its own. See the Claude Code [data usage documentation](https://code.claude.com/docs/en/data-usage) (Data retention).
+
 ## Rotating a leaked key
 
 Each task's description has a **Human steps** section. Run the task through `/shipwright:hitl`, then:
