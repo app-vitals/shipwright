@@ -241,6 +241,33 @@ describe("owner gate — off by default", () => {
   });
 });
 
+describe("dashboard chart.js asset — session gated", () => {
+  const deps = (): MetricsDeps => ({
+    provider: makeMockProvider(),
+    sessionSecret: TEST_SESSION_SECRET,
+  });
+
+  test("with a session → 200 JavaScript with a one-day cache", async () => {
+    const cookie = await makeSessionCookie();
+    const app = createMetricsApp(apiKeys, noopAccountsClient, deps());
+    const res = await app.request("/dashboard/chart.js", {
+      headers: { Cookie: `admin_session=${cookie}` },
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toContain("application/javascript");
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=86400");
+    expect(await res.text()).toContain("Chart.js v4.6.3");
+  });
+
+  test("without a session → not served", async () => {
+    const app = createMetricsApp(apiKeys, noopAccountsClient, deps());
+    const res = await app.request("/dashboard/chart.js", {
+      redirect: "manual",
+    });
+    expect(res.status).not.toBe(200);
+  });
+});
+
 // ─── owner gate — on when requireOwnerRole: true ──────────────────────────────
 
 describe("owner gate — on when requireOwnerRole: true", () => {

@@ -5,7 +5,7 @@
  * /metrics/queue, /metrics/tokens.
  */
 
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   buildSentryInitOptions,
   type ErrorCapturingClient,
@@ -1851,7 +1851,7 @@ export function createMetricsApp(
 
   const STATIC_FILES: Record<
     string,
-    { contentType: string; file: string; cache?: string }
+    { contentType: string; file: string; cache?: string; dir?: string }
   > = {
     "/dashboard/styles.css": {
       contentType: "text/css; charset=utf-8",
@@ -1862,6 +1862,7 @@ export function createMetricsApp(
       contentType: "application/javascript; charset=utf-8",
       file: "app.js",
     },
+    "/dashboard/chart.js": CHART_JS_ASSET,
   };
 
   if (!offlineMode && !dashboardDevAuth) {
@@ -1964,12 +1965,12 @@ export function createMetricsApp(
     });
   });
 
-  for (const [path, { contentType, file, cache }] of Object.entries(
+  for (const [path, { contentType, file, cache, dir }] of Object.entries(
     STATIC_FILES,
   )) {
     app.get(path, async (c) => {
       try {
-        const body = await Bun.file(join(dashboardDir, file)).text();
+        const body = await Bun.file(join(dir ?? dashboardDir, file)).text();
         const headers: Record<string, string> = { "Content-Type": contentType };
         if (cache) headers["Cache-Control"] = cache;
         return new Response(body, { headers });
@@ -2092,6 +2093,20 @@ const publicMergedPrsRoute = createRoute({
 });
 
 const PUBLIC_POLICY = { kind: "public" as const };
+
+/**
+ * The pinned Chart.js bundle, served from the installed package so the
+ * dashboard shells load no third-party script host. Resolved through the
+ * package's public entry point (its `exports` map hides package.json); the
+ * UMD build sits beside it in dist/. The library is not sensitive, so the
+ * public mount serves it too.
+ */
+const CHART_JS_ASSET = {
+  contentType: "application/javascript; charset=utf-8",
+  file: "chart.umd.min.js",
+  cache: "public, max-age=86400",
+  dir: dirname(require.resolve("chart.js")),
+};
 
 /**
  * Build the public, unauthenticated, repo-scoped metrics sub-app.
@@ -2230,7 +2245,7 @@ export function createPublicMetricsApp(
   // proxy-stripped prefix — present only in the rendered URLs, not the routes).
   const PUBLIC_STATIC_FILES: Record<
     string,
-    { contentType: string; file: string; cache?: string }
+    { contentType: string; file: string; cache?: string; dir?: string }
   > = {
     "/public/dashboard/styles.css": {
       contentType: "text/css; charset=utf-8",
@@ -2242,13 +2257,14 @@ export function createPublicMetricsApp(
       file: "app.js",
       cache: "public, max-age=3600",
     },
+    "/public/dashboard/chart.js": CHART_JS_ASSET,
   };
-  for (const [path, { contentType, file, cache }] of Object.entries(
+  for (const [path, { contentType, file, cache, dir }] of Object.entries(
     PUBLIC_STATIC_FILES,
   )) {
     app.get(path, async (c) => {
       try {
-        const body = await Bun.file(join(dashboardDir, file)).text();
+        const body = await Bun.file(join(dir ?? dashboardDir, file)).text();
         const headers: Record<string, string> = { "Content-Type": contentType };
         if (cache) headers["Cache-Control"] = cache;
         return new Response(body, { headers });
