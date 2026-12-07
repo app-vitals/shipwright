@@ -82,9 +82,9 @@
           "    <tr><td><span class=\"badge skip\">trial_expired</span></td><td>The same as suspended, set when the trial date passes</td></tr>",
           "  </tbody>",
           "</table>",
-          "<div class=\"callout blue\"><div class=\"callout-title\">Coming back</div>Reactivating turns on exactly the crons the pause turned off. Nothing is deleted.</div>"
+          "<div class=\"callout blue\"><div class=\"callout-title\">Coming back</div>Reactivating turns back on the crons the pause turned off, except on an agent whose own trial has lapsed. Clear or extend a trial date in the past first. Nothing is deleted.</div>"
         ],
-        "narration": "Here is what the three statuses do. An active account works normally. When an admin suspends one, or its trial date passes, every enabled cron on its agents is switched off and no new agents can be created. People who message those agents in Slack get a notice that the agent is paused. Nothing is deleted. When the account is reactivated, the console turns back on exactly the crons the pause turned off, and leaves alone any that were already off."
+        "narration": "Here is what the three statuses do. An active account works normally. When an admin suspends one, or its trial date passes, every enabled cron on its agents is switched off and no new agents can be created. People who message those agents in Slack get a notice that the agent is paused. Nothing is deleted. Reactivating turns back on the crons the pause turned off, and leaves alone any that were already off. It is refused while the account's trial date is still in the past. And an agent whose own trial has lapsed keeps its crons off."
       }
     },
     {
@@ -133,7 +133,7 @@
         "  </tbody>",
         "</table>"
       ],
-      "narration": "The first row is open to everyone. The middle three belong to account owners, and they take effect as soon as you submit them. Removing someone asks you to confirm first, because it takes their access with it. An account always keeps one owner, so the last one cannot be removed or made a member. Platform admins can do all of this for any account."
+      "narration": "The first row is open to everyone. The middle three belong to account owners, and take effect as soon as you submit them. Removing someone asks you to confirm first, because it takes their access with it. An account always keeps one owner. Platform admins manage any account from the Accounts page, where they add a person directly with a role in place of an invite."
     },
     {
       "id": "when-something-looks-off",
@@ -144,7 +144,7 @@
         "  <tbody>",
         "    <tr><td>A page is missing from the sidebar</td><td>Your role may not open it, or its feature is not set up</td><td>Ask an account owner or a platform admin</td></tr>",
         "    <tr><td>Times are hours away from your clock</td><td>A saved timezone differs from where you are</td><td>Check <strong>Currently showing</strong> on Preferences</td></tr>",
-        "    <tr><td>\"This account has reached its agent limit.\"</td><td>The agent count has reached the limit</td><td>Delete an agent, or ask a platform admin to raise <strong>Max agents</strong></td></tr>",
+        "    <tr><td>\"This account has reached its agent limit. Delete an agent to free a slot.\"</td><td>The agent count has reached the limit</td><td>Delete an agent, or ask a platform admin to raise <strong>Max agents</strong>. With a limit of zero, only the raise helps</td></tr>",
         "    <tr><td>The save button is greyed out on Slack config token</td><td>No encryption key is set, or the shared scope is closed</td><td>Read the notice at the top of the page</td></tr>",
         "  </tbody>",
         "</table>"
@@ -162,11 +162,11 @@
         "    <tr><td><strong>A different default timezone</strong></td><td><code>SHIPWRIGHT_ADMIN_TZ</code> on the admin service</td></tr>",
         "    <tr><td><strong>Plugins every agent starts with</strong></td><td><code>admin.templateSeed</code> in the Helm values</td></tr>",
         "    <tr><td><strong>Accounts managed from a script</strong></td><td><code>POST /accounts</code> and <code>PATCH /accounts/:id</code></td></tr>",
-        "    <tr><td><strong>Your own page in the sidebar</strong></td><td>The <code>settingsNavItems</code> hook of an admin extension</td></tr>",
+        "    <tr><td><strong>Your own page in the sidebar</strong></td><td>The <code>settingsNavItems</code> hook of an admin extension, a code change in your own admin build</td></tr>",
         "  </tbody>",
         "</table>"
       ],
-      "narration": "Settings is shaped mostly from outside the console. The list of platform admins and the default timezone are set on the admin service. Plugins every agent should start with are declared once in the deployment's configuration. Accounts can be created and adjusted from a script. And the sidebar itself can grow: System crons and Notifications are added through the same hook."
+      "narration": "Settings is shaped mostly from outside the console. Platform admins and the default timezone are set on the admin service. Starting plugins are declared in the deployment's configuration. Accounts can be managed from a script. The sidebar can grow too, through the hook that adds System crons and Notifications. That one is a code change, so it means building your own admin image."
     },
     {
       "id": "where-to-start",
