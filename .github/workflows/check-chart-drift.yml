@@ -79,7 +79,7 @@ jobs:
           VALUES_YAML="$WORK/shipwright/values.yaml"
           echo "Checking the pins stamped into published chart ${LATEST_CHART}."
 
-          SERVICES=(admin metrics agent task-store chat)
+          SERVICES=(admin metrics agent task-store chat mcp-server)
           LATEST_BY_SERVICE=""
           MISSING_SERVICES=()
           for service in "${SERVICES[@]}"; do

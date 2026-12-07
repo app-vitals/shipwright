@@ -80,6 +80,9 @@ taskStore:
 chat:
   image:
     tag: 0.0.1
+mcpServer:
+  image:
+    tag: mcp-server-v0.0.1
 EOY
   echo "$p"
 }
@@ -110,7 +113,8 @@ S="$T/stamp"; mkdir -p "$S/agent"
 printf 'ARG PLATFORM_VERSION=1.19.0\n' > "$S/agent/Dockerfile"
 ( cd "$S" && git init -q . && git -c user.email=t@t -c user.name=t commit -q --allow-empty -m i \
   && git tag admin-v1.1.0 && git tag admin-v1.10.0 && git tag admin-v1.2.0 \
-  && git tag agent-v2.0.0 && git tag task-store-v3.1.0 )
+  && git tag agent-v2.0.0 && git tag task-store-v3.1.0 \
+  && git tag mcp-server-v0.9.0 && git tag mcp-server-v0.10.0 )
 V="$(make_values_yaml)"
 PINS=$(cd "$S" && stamp_pins "$V" 2>"$T/stamp.err")
 assert_eq "admin pinned to highest semver tag" "admin-v1.10.0" "$(read_pinned_tag "$V" admin.image.tag)"
@@ -118,9 +122,10 @@ assert_eq "agent top-level pin" "agent-v2.0.0" "$(read_pinned_tag "$V" agent.ima
 assert_eq "agent provisioning pin" "agent-v2.0.0" "$(read_pinned_tag "$V" agent.provisioning.image.tag)"
 assert_eq "task-store pin" "task-store-v3.1.0" "$(read_pinned_tag "$V" taskStore.image.tag)"
 assert_eq "chat pin is the bare platform version" "1.19.0" "$(read_pinned_tag "$V" chat.image.tag)"
+assert_eq "mcp-server pinned to highest semver tag" "mcp-server-v0.10.0" "$(read_pinned_tag "$V" mcpServer.image.tag)"
 assert_eq "service with no tag is left unchanged" "metrics-v0.0.1" "$(read_pinned_tag "$V" metrics.image.tag)"
 assert_eq "missing tag warns" "1" "$(grep -c 'metrics' "$T/stamp.err")"
-assert_eq "pin record lists stamped services" "admin=admin-v1.10.0,agent=agent-v2.0.0,chat=agent-chat-v1.19.0,task-store=task-store-v3.1.0" "$(echo "$PINS" | paste -sd, -)"
+assert_eq "pin record lists stamped services" "admin=admin-v1.10.0,agent=agent-v2.0.0,chat=agent-chat-v1.19.0,mcp-server=mcp-server-v0.10.0,task-store=task-store-v3.1.0" "$(echo "$PINS" | paste -sd, -)"
 
 echo "=== stamp_chart_yaml ==="
 C="$(make_chart_yaml 1.32.0)"

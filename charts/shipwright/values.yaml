@@ -1126,6 +1126,10 @@ taskStore:
 # this component only renders a ClusterIP Service — it does NOT expose anything
 # externally. Deliberately exposing it (e.g. via networking.type=ingress/gateway)
 # is a separate, human decision outside this chart.
+#
+# Image provenance: the base image in mcp-server/Dockerfile is a floating tag
+# (oven/bun:1-slim), not a digest. Anyone running the image outside our own
+# releases should pin the base image by digest.
 mcpServer:
   # -- Whether to render the mcp-server Deployment and Service.
   enabled: false
