@@ -211,9 +211,17 @@ export async function getMergeCandidates(
       }
 
       if (deps.isBundleComplete) {
-        const bundleComplete = await deps
-          .isBundleComplete(pr.headRefName, pr.repo)
-          .catch(() => true);
+        // Fail closed: merging is the only step that ships a partial bundle, so a
+        // failed lookup excludes the PR for this tick (retried on the next one).
+        let bundleComplete: boolean;
+        try {
+          bundleComplete = await deps.isBundleComplete(pr.headRefName, pr.repo);
+        } catch {
+          process.stderr.write(
+            `check-merge: bundle-completeness lookup failed for ${repo}@${pr.headRefName}; skipping this tick\n`,
+          );
+          continue;
+        }
         if (!bundleComplete) continue;
       }
 
