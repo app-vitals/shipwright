@@ -375,7 +375,8 @@ a guideline.
 ### Branch protection (`main`)
 
 Per the flat, repo-agnostic `repo-config` recommendation (this repo is on, or moving toward,
-`shipwright-merge` with the merging account as a ruleset `bypass_actor`):
+`shipwright-merge`). The default uses separate identities for the author and the approving
+reviewer; a single-actor setup is an opt-in (see below):
 
 - **Required PR** — no direct pushes.
 - **Required status checks** — every layer-relevant job from the CI shape above:
@@ -389,22 +390,30 @@ Per the flat, repo-agnostic `repo-config` recommendation (this repo is on, or mo
   `hasUnaddressedFindings()` only re-checks unresolved threads when a qualifying review exists
   at the *current* HEAD commit; a later CI-only fix commit with no fresh review can leave a PR
   permanently stuck on stale unresolved threads nothing in the pipeline ever revisits. The
-  ruleset `bypass_actor` bypasses this setting anyway, so it isn't even a safety net for manual
-  merges — not worth the risk.
-- **Require branches up to date before merging** — **no.** Bypassed by the same
-  `bypass_actor`, and has a real cost: every merge into `main` invalidates every open sibling
+  risk of orphaned threads outweighs the narrow benefit of a safety net for manual merges.
+- **Require branches up to date before merging** — **no.** It has a real cost: every merge into `main` invalidates every open sibling
   PR's "up to date" status under a multi-agent merge cadence, forcing wasted rebases and full
   CI re-runs.
-- **Required approving reviews** — **0.** GitHub blocks self-APPROVE via the API;
-  `review.md` Step 10 force-downgrades an agent's review of its own PR to `COMMENT` with a
-  `Verdict: APPROVE` marker, so a required-review count can never be satisfied by the pipeline
-  itself.
-- **Enforce on admins** — **no.** The merging account still depends on being a ruleset
-  `bypass_actor` for the common self-reviewed-PR case; `enforce_admins: true` would either
-  block every automated merge or require permanent bypass-actor status anyway.
+- **Required approving reviews** — **1**, from someone with write access, with the author and
+  the reviewer as separate identities. GitHub rejects self-approval, so a GitHub App or a
+  separate agent account approves. `merge.md` defers to this natively and marks the PR `blocked`
+  when a required approval is missing.
+- **Enforce on admins** — **no** by default. It adds little when approvals come from a separate
+  identity and the required checks gate every merge.
 - **Canary status check** — does not exist for this repo. `deploy_model: direct` means there is
   no canary CI job to (not) require in the first place — this isn't "excluded from the
   merge-gate," it's simply absent.
+
+**More secure (optional):** require review from code owners, dismiss stale approvals when new
+commits are pushed, require approval of the most recent reviewable push, and never make an agent
+identity a bypass actor.
+
+**Single actor (opt-in):** 0 required approvals with the merging account as a ruleset
+`bypass_actor`, for setups where one identity authors, reviews and merges. GitHub rejects
+self-approval, `review.md` Step 10 downgrades an agent's review of its own PR to `COMMENT` with a
+`Verdict: APPROVE` marker, `merge.md` defers to native protection and blocks when a required
+approval is missing, and `allow_self_review` controls the self-review path. Deadlock risk: a
+single identity that needs an approval it cannot give can never merge.
 
 ### Required secrets
 

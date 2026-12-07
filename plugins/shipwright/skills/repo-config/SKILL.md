@@ -24,19 +24,32 @@ A complete repo-config plan covers four concerns:
 
 For each protected branch (default: `main`):
 
-This is the standard recommendation for every shipwright repo — one flat default, not a
-choice between options. Shipwright repos are moving toward `shipwright-merge` (agent
-merges via `gh pr merge --squash`, deferring to native branch protection with the merging
-account configured as a ruleset `bypass_actor`) across the board, so recommend the settings
-below regardless of where a given repo currently is in that rollout.
+This is the standard recommendation for every shipwright repo. The default is separate identities: the author of a pull request and its approving reviewer are different accounts (for example a GitHub App or a separate agent account can approve), so a required approval is a real second check. A single-actor setup is available as an opt-in (see "Single actor (opt-in)" below).
 
 - **Required PR** — no direct pushes.
-- **Required status checks** — a single check named `CI`, the aggregate job of `test.yml` (see "One required check: `CI`" below). This is the real gate: CI must be green on the branch that lands. `merge.md` now defers to this natively rather than bypassing it outright, so it's a live merge-gate for the merge phase too, not just a signal for merges that skip `merge.md` (e.g. a human merging via the GitHub UI) — though a `bypass_actor` merging account can still push past it if a status check regresses after the pre-flight check ran.
-- **Require conversation resolution before merging** — **no.** Not worth recommending: `check-patch.ts`'s `hasUnaddressedFindings()` only checks for unresolved threads when a qualifying review exists at the *current* HEAD commit — if a later commit lands without a fresh qualifying review at that commit (e.g. a CI-only fix), stale unresolved threads from an earlier review are never revisited, and nothing in the pipeline resolves them. The merging account is configured as a ruleset `bypass_actor`, which bypasses this setting regardless of whether `merge.md` force-merges or defers natively, so the theoretical "free safety net for manual merges" benefit doesn't hold up against the risk of a PR getting stuck with orphaned unresolved threads no automated process will ever clean up. Not worth the effort to fix the gap for a benefit this narrow.
-- **Require branches to be up to date before merging** — **no.** The merging account's `bypass_actor` status on the ruleset bypasses this regardless of whether `merge.md`'s merge step goes through natively or hits the branch-protection-block backstop. It also has a concrete, independent cost: GitHub's strict status checks go stale whenever the base branch moves, and with multiple agents merging PRs in parallel, every merge into main invalidates the "up to date" status of every other open PR — forcing a rebase and a full CI re-run on each sibling PR just to become mergeable again. Real Action-minutes burned for no benefit, on top of being redundant with the required-status-check gate above.
-- **Required approving reviews** — **0.** GitHub rejects self-APPROVE via the API, so `review.md` Step 10 force-downgrades an agent's review of its own PR to `COMMENT` with a `Verdict: APPROVE` marker — a required-review count can never be satisfied by the pipeline itself. `merge.md` now defers to this setting natively for identities that are not a ruleset `bypass_actor`, treating a missing required review as a branch-protection-block: the PR is marked `blocked` rather than force-merged, and a human must add a real approval or configure the identity as a `bypass_actor`.
-- **Enforce on admins** — **no.** The merging account still relies on being a ruleset `bypass_actor` to merge self-reviewed PRs — `merge.md` no longer force-bypasses branch protection outright, but the merge model still depends on that bypass existing for the common case. `enforce_admins: true` would either block every automated merge for accounts without a real second approval, or require the merging account to be a permanent `bypass_actor` anyway, which is enforcement in name only.
+- **Required status checks** — a single check named `CI`, the aggregate job of `test.yml` (see "One required check: `CI`" below). This is the real gate: CI must be green on the branch that lands. `merge.md` now defers to this natively rather than bypassing it outright, so it's a live merge-gate for the merge phase too, not just a signal for merges that skip `merge.md` (e.g. a human merging via the GitHub UI) and a status check that regresses after the pre-flight check ran still blocks the merge.
+- **Require conversation resolution before merging** — **no.** Not worth recommending: `check-patch.ts`'s `hasUnaddressedFindings()` only checks for unresolved threads when a qualifying review exists at the *current* HEAD commit — if a later commit lands without a fresh qualifying review at that commit (e.g. a CI-only fix), stale unresolved threads from an earlier review are never revisited, and nothing in the pipeline resolves them. The risk is a PR stuck with orphaned unresolved threads that no automated process will ever clean up, which outweighs the narrow benefit of a safety net for manual merges.
+- **Require branches to be up to date before merging** — **no.** It has a concrete cost: GitHub's strict status checks go stale whenever the base branch moves, and with multiple agents merging PRs in parallel, every merge into main invalidates the "up to date" status of every other open PR — forcing a rebase and a full CI re-run on each sibling PR just to become mergeable again. Real Action-minutes burned for no benefit, on top of being redundant with the required-status-check gate above.
+- **Required approving reviews** — **1**, from someone with write access, with the author and the reviewer as separate identities. GitHub rejects self-approval, so the approving identity must not be the pull request's author; a GitHub App or a separate agent account can approve. `merge.md` defers to this setting natively and treats a missing required approval as a branch-protection block: the PR is marked `blocked` rather than force-merged.
+- **Enforce on admins** — **no** by default. It adds little when approvals already come from a separate identity and the required checks gate every merge; turn it on only if admins should not be able to skip the rules (see "More secure (optional)").
 - **Canary status check is NOT included** — canary runs post-merge; gates promotion staging → prod, not merge to main
+
+#### More secure (optional)
+
+For repos that want stricter review on top of the default:
+
+- **Require review from code owners** — route changes to sensitive paths through their owners.
+- **Dismiss stale approvals when new commits are pushed** — an approval covers only the code that was reviewed.
+- **Require approval of the most recent reviewable push** — the person who pushed last cannot be the one who approves.
+- **Never make an agent identity a bypass actor.** An agent that can bypass the ruleset can merge past every setting above, which defeats them.
+
+#### Single actor (opt-in)
+
+For setups where one identity authors, reviews and merges, use **0** required approvals with the merging account as a ruleset `bypass_actor`. This is not the default. How the pipeline behaves in that setup:
+
+- GitHub rejects self-approval, so `review.md` Step 10 downgrades an agent's review of its own pull request to `COMMENT` with a `Verdict: APPROVE` marker; `allow_self_review` controls that self-review path.
+- `merge.md` defers to native branch protection and blocks the PR when a required approval is missing.
+- **Deadlock risk:** if a single identity needs an approval it cannot give, the PR can never merge. Keep required approvals at 0 for that identity, or add a second identity that can approve.
 
 #### One required check: `CI`
 
@@ -206,6 +219,6 @@ A `## Closing checklist` section at the bottom.
 
 - **"Tests pass" without branch protection.** Without enforcement, the audit is a social contract. Engineers WILL bypass it under deadline pressure. Branch protection is the only mechanism that scales beyond one careful reviewer.
 - **Required canary checks at merge time.** Canary needs a deployed env; gating merge on canary creates a deadlock. Canary gates *promotion*, not merge.
-- **Recommending required-review ≥1 / enforce-admins:true / require-up-to-date / require-conversation-resolution for a shipwright-merge repo.** The merging account's ruleset `bypass_actor` status (see `merge.md`, which now defers to native branch protection rather than force-bypassing with `--admin`) is the merge model's real bypass mechanism, not an emergency exemption, and it bypasses all four of these settings wholesale regardless of whether the merge command itself carries a bypass flag. Requiring ≥1 approval doesn't add a review — self-APPROVE is blocked by GitHub's API — "up to date" burns real CI minutes on every sibling PR each time main advances, and conversation resolution can leave a PR permanently stuck (see `check-patch.ts`'s `hasUnaddressedFindings()` gap above) for a benefit (a "safety net" for manual merges that also get bypassed) not worth the maintenance cost. Stricter-looking, not actually stricter.
+- **Making an agent identity a ruleset bypass actor.** A bypass actor skips required approvals, required checks and every other setting, so the rules protect nothing against that identity. Use a separate approving identity instead; the bypass-actor model belongs only to the opt-in single-actor setup.
 - **Secrets baked into workflows.** Use GitHub Secrets + Environments. Workflow YAML references `${{ secrets.X }}`, never literal values.
 - **No PR template.** Closing checklists in issue bodies help, but PRs without a template forget the verification-output convention within weeks.
