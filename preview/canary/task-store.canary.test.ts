@@ -4,6 +4,7 @@ import {
   CANARY_REPO,
   deleteTask,
   loadTargets,
+  taskStoreTasksUrl,
   uniqueName,
 } from "./client.ts";
 
@@ -22,7 +23,7 @@ describe("task-store canary", () => {
       "Content-Type": "application/json",
     };
 
-    const createRes = await fetch(`${t.taskStoreUrl}/tasks`, {
+    const createRes = await fetch(taskStoreTasksUrl(t), {
       method: "POST",
       headers,
       body: JSON.stringify({ title, status: "pending", repo: CANARY_REPO }),

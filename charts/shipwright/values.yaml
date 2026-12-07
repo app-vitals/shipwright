@@ -455,6 +455,11 @@ metrics:
       existingSecret: ""
       # -- Key in the secret for METRICS_TASK_STORE_TOKEN.
       key: METRICS_TASK_STORE_TOKEN
+    # -- Account the metrics task-store token reads (METRICS_TASK_STORE_ACCOUNT_ID),
+    # sent as ?accountId= on every task-store call that names no account. The
+    # service only reads. Leave empty (or `all`) to read every account on purpose;
+    # set an account id to pin the service to one account.
+    taskStoreAccountId: ""
     # -- Base path for the metrics dashboard (e.g., /dashboard). Leave empty
     # to omit the METRICS_BASE_PATH env var (defaults to root inside the app).
     basePath: ""

@@ -9,10 +9,11 @@ const VALID: Record<string, string> = {
   PREVIEW_MCP_URL: "http://127.0.0.1:13004",
   PREVIEW_TASK_STORE_TOKEN: "ts-token",
   PREVIEW_MCP_TOKEN: "mcp-token",
+  PREVIEW_ACCOUNT_ID: "acct-1",
 };
 
 describe("readTargets", () => {
-  it("returns all seven fields when set", () => {
+  it("returns all eight fields when set", () => {
     expect(readTargets(VALID)).toEqual({
       adminUrl: "http://127.0.0.1:13001",
       metricsUrl: "http://127.0.0.1:13460",
@@ -21,7 +22,13 @@ describe("readTargets", () => {
       mcpUrl: "http://127.0.0.1:13004",
       taskStoreToken: "ts-token",
       mcpToken: "mcp-token",
+      accountId: "acct-1",
     });
+  });
+
+  it("requires an explicit account", () => {
+    const { PREVIEW_ACCOUNT_ID, ...rest } = VALID;
+    expect(() => readTargets(rest)).toThrow("PREVIEW_ACCOUNT_ID");
   });
 
   it("strips a trailing slash from URLs", () => {
@@ -51,7 +58,7 @@ describe("readTargets", () => {
     );
   });
 
-  it("names all seven variables for an empty environment", () => {
+  it("names all eight variables for an empty environment", () => {
     let message = "";
     try {
       readTargets({});

@@ -43,6 +43,20 @@ export function databaseUrls(): { admin: string; taskStore: string } {
 export const ACCOUNT_A = "e2e-account-a";
 export const ACCOUNT_B = "e2e-account-b";
 
+/**
+ * Task-store URL for an admin-token read that names its account explicitly
+ * (`?accountId=`). Pass `"all"` to read every account on purpose, as the
+ * hijack checks do; it sends no account.
+ */
+export function taskStoreUrlFor(
+  path: string,
+  accountId: string | "all",
+): string {
+  if (accountId === "all") return `${TASK_STORE_URL}${path}`;
+  const sep = path.includes("?") ? "&" : "?";
+  return `${TASK_STORE_URL}${path}${sep}accountId=${encodeURIComponent(accountId)}`;
+}
+
 export const USERS = {
   /** Platform admin: on the admin allowlist, no account membership. */
   admin: { userId: "e2e-sub-admin", email: "platform-admin@e2e.test" },

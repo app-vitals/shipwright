@@ -52,6 +52,9 @@ import {
 // Constants
 // ---------------------------------------------------------------------------
 
+/** The one account in the throwaway preview store; canary writes name it. */
+export const PREVIEW_ACCOUNT_ID = "default";
+
 const RELEASE = "shipwright";
 const NAMESPACE = "shipwright";
 const DEFAULT_TIMEOUT = "600s";
@@ -459,6 +462,8 @@ export function buildTargetsEnv(
     PREVIEW_MCP_URL: url("mcp"),
     PREVIEW_TASK_STORE_TOKEN: secrets.taskStoreToken,
     PREVIEW_MCP_TOKEN: secrets.mcpServerToken,
+    // Must match metrics.provider.taskStoreAccountId in values-preview.yaml.
+    PREVIEW_ACCOUNT_ID: PREVIEW_ACCOUNT_ID,
   };
 }
 

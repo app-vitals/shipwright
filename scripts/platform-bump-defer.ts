@@ -13,6 +13,7 @@
  * clear message, so the bump never proceeds on a guess.
  *
  * Usage (CI): TASK_STORE_URL=... TASK_STORE_TOKEN=... \
+ *   [TASK_STORE_ACCOUNT_ID=...] \
  *   bun scripts/platform-bump-defer.ts <repo> <branch>
  * Prints `deferred=true|false` and `task=<id>` (when deferred) on stdout, in
  * GITHUB_OUTPUT format. Exit 0 = decision made, exit 1 = lookup failed.
@@ -61,6 +62,7 @@ export async function lookupOpenTasks(
   baseUrl: string,
   token: string,
   branch: string,
+  accountId?: string,
 ): Promise<TaskRef[]> {
   const out: TaskRef[] = [];
   for (const status of OPEN_STATUSES) {
@@ -69,6 +71,7 @@ export async function lookupOpenTasks(
     url.searchParams.set("branch", branch);
     url.searchParams.set("fields", "status,repo,branch");
     url.searchParams.set("limit", "1000");
+    if (accountId) url.searchParams.set("accountId", accountId);
     let res: Response;
     try {
       res = await fetchFn(url, {
@@ -110,7 +113,17 @@ export async function decide(
       "TASK_STORE_URL and TASK_STORE_TOKEN must be set to check for a task on the bump branch",
     );
   }
-  const tasks = await lookupOpenTasks(fetchFn, baseUrl, token, branch);
+  // Read-only. TASK_STORE_ACCOUNT_ID narrows the lookup to one account; unset
+  // it looks in every account, which is intended: a task in any account that
+  // owns the bump branch must defer the bump.
+  const accountId = env.TASK_STORE_ACCOUNT_ID?.trim() || undefined;
+  const tasks = await lookupOpenTasks(
+    fetchFn,
+    baseUrl,
+    token,
+    branch,
+    accountId,
+  );
   const hit = findDeferringTask(tasks, repo, branch);
   if (!hit) return { deferred: false };
   if (!isSafeTaskId(hit.id)) {
