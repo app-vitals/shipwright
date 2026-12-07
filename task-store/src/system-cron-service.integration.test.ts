@@ -507,7 +507,7 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
   });
 });
 
-describeOrSkip("SystemCronService.seedDefaults (integration)", () => {
+describeOrSkip("SystemCronService.reconcileDefaults (integration)", () => {
   let prisma: PrismaClient;
   let service: SystemCronService;
 
@@ -523,7 +523,7 @@ describeOrSkip("SystemCronService.seedDefaults (integration)", () => {
   });
 
   it("seeds all eight definitions disabled in the default account", async () => {
-    await service.seedDefaults();
+    await service.reconcileDefaults();
     const defs = await service.list({ accountId: null });
     expect(defs.map((d) => d.id).sort()).toEqual([
       "agent-readiness",
@@ -568,7 +568,7 @@ describeOrSkip("SystemCronService.seedDefaults (integration)", () => {
   });
 
   it("firing security-patrol for 2 repos puts --repo on every command", async () => {
-    await service.seedDefaults();
+    await service.reconcileDefaults();
     await service.setEnabled("security-patrol", true, null);
     const result = await service.fire("security-patrol", {
       scheduledFor: "2026-11-23T06:00:00Z",
@@ -589,7 +589,7 @@ describeOrSkip("SystemCronService.seedDefaults (integration)", () => {
   });
 
   it("error-patrol chains scan, fix and resolve in one session", async () => {
-    await service.seedDefaults();
+    await service.reconcileDefaults();
     const def = (await service.list({ accountId: null })).find(
       (d) => d.id === "error-patrol",
     );
@@ -601,32 +601,128 @@ describeOrSkip("SystemCronService.seedDefaults (integration)", () => {
     expect(t).toContain("Continue automatically");
   });
 
-  it("is idempotent and never overwrites an operator's edits or enable state", async () => {
-    await service.seedDefaults();
+  // Replaces the old "never overwrites an operator's edits" seed tests: system
+  // owned fields are now re-applied from code at boot, so edits to them are
+  // intentionally reverted. Operator-owned fields are still preserved.
+  it("re-applies drifted system-owned fields from the defaults", async () => {
+    await service.reconcileDefaults();
     await service.update(
       "docs-freshness",
-      { descriptionTemplate: "custom {repo}" },
+      {
+        name: "Custom",
+        schedule: "0 9 * * 2",
+        timezone: "America/New_York",
+        titleTemplate: "custom title {repo}",
+        descriptionTemplate: "custom {repo}",
+      },
       null,
     );
-    await service.setEnabled("docs-freshness", true, null);
-
-    await service.seedDefaults();
+    await service.reconcileDefaults();
     const def = (await service.list({ accountId: null })).find(
       (d) => d.id === "docs-freshness",
     );
-    expect(def?.descriptionTemplate).toBe("custom {repo}");
-    expect(def?.enabled).toBe(true);
+    expect(def?.name).toBe("Docs freshness");
+    expect(def?.schedule).toBe("0 7 * * *");
+    expect(def?.timezone).toBe("UTC");
+    expect(def?.titleTemplate).toBe("Docs freshness: {repo}");
+    expect(def?.descriptionTemplate).toBe(
+      "/shipwright:research-docs --auto --repo {repo}",
+    );
     expect(await service.list({ accountId: null })).toHaveLength(8);
   });
 
-  it("leaves an edited patrol definition intact on re-seed", async () => {
-    await service.seedDefaults();
-    await service.update("entropy-patrol", { schedule: "0 9 * * 2" }, null);
-    await service.seedDefaults();
-    const def = (await service.list({ accountId: null })).find(
-      (d) => d.id === "entropy-patrol",
+  it("never changes operator-owned fields (enabled, enabledAt, scope, repos)", async () => {
+    await service.reconcileDefaults();
+    await service.setEnabled("entropy-patrol", true, null);
+    await service.update(
+      "entropy-patrol",
+      {
+        schedule: "0 9 * * 2",
+        repoScope: "selected",
+        repos: ["acme/widgets"],
+      },
+      null,
     );
-    expect(def?.schedule).toBe("0 9 * * 2");
+    const before = await prisma.systemCronDefinition.findUniqueOrThrow({
+      where: { id: "entropy-patrol" },
+    });
+    await service.reconcileDefaults();
+    const after = await prisma.systemCronDefinition.findUniqueOrThrow({
+      where: { id: "entropy-patrol" },
+    });
+    expect(after.schedule).toBe("0 4 * * 1");
+    expect(after.enabled).toBe(true);
+    expect(after.enabledAt?.toISOString()).toBe(
+      before.enabledAt?.toISOString(),
+    );
+    expect(after.repoScope).toBe("selected");
+    expect(after.repos).toEqual(["acme/widgets"]);
+    expect(after.accountId).toBe(before.accountId);
+  });
+
+  it("does not change the account of a default id living elsewhere", async () => {
+    await service.reconcileDefaults();
+    await prisma.systemCronDefinition.update({
+      where: { id: "docs-freshness" },
+      data: { accountId: "other-acct", name: "Drifted" },
+    });
+    await service.reconcileDefaults();
+    const row = await prisma.systemCronDefinition.findUniqueOrThrow({
+      where: { id: "docs-freshness" },
+    });
+    expect(row.accountId).toBe("other-acct");
+    expect(row.name).toBe("Docs freshness");
+  });
+
+  it("inserts a missing default id disabled with scope all", async () => {
+    await service.reconcileDefaults();
+    await prisma.systemCronDefinition.delete({ where: { id: "environments" } });
+    await service.reconcileDefaults();
+    const row = await prisma.systemCronDefinition.findUniqueOrThrow({
+      where: { id: "environments" },
+    });
+    expect(row.enabled).toBe(false);
+    expect(row.enabledAt).toBeNull();
+    expect(row.repoScope).toBe("all");
+    expect(row.accountId).toBe("default");
+  });
+
+  it("leaves a custom (non-default) definition untouched", async () => {
+    await service.create(
+      {
+        id: "my-custom",
+        name: "Mine",
+        schedule: "5 5 * * *",
+        titleTemplate: "t {repo}",
+        descriptionTemplate: "d {repo}",
+      },
+      "default",
+    );
+    const before = await prisma.systemCronDefinition.findUniqueOrThrow({
+      where: { id: "my-custom" },
+    });
+    await service.reconcileDefaults();
+    const after = await prisma.systemCronDefinition.findUniqueOrThrow({
+      where: { id: "my-custom" },
+    });
+    expect(after).toEqual(before);
+  });
+
+  it("is idempotent: a second run writes nothing (updatedAt, enabledAt kept)", async () => {
+    await service.reconcileDefaults();
+    await service.setEnabled("docs-freshness", true, null);
+    await service.update("docs-freshness", { name: "Drifted" }, null);
+    await service.reconcileDefaults();
+    const first = await prisma.systemCronDefinition.findMany({
+      orderBy: { id: "asc" },
+    });
+    await new Promise((r) => setTimeout(r, 20));
+    await service.reconcileDefaults();
+    const second = await prisma.systemCronDefinition.findMany({
+      orderBy: { id: "asc" },
+    });
+    expect(second).toEqual(first);
+    expect(second).toHaveLength(8);
   });
 });
 
