@@ -129,7 +129,7 @@ Paused status: `blocked` (returned to `pending` on retry).
 
 ### Task kind
 
-`Task.kind` is a `TaskKind` enum — `dev` (the default), `prd`, `initiative`, or `idea` — recording what a task *is*, as
+`Task.kind` is a `TaskKind` enum — `dev` (the default), `prd`, `initiative`, `idea`, or `command` — recording what a task *is*, as
 opposed to what state it's in:
 
 | `kind` | Meaning | Dispatched as |
@@ -138,8 +138,9 @@ opposed to what state it's in:
 | `prd` | A product spec awaiting an autonomous planning pass. Never part of the `?ready=true` set — a PRD task has no dependency graph to resolve and must not be picked up as dev work. | `/shipwright:plan-session {repo} {session} --autonomous {id}` |
 | `initiative` | Early-stage idea or initiative not yet ready for planning. Never part of the `?ready=true` set and never executed as regular work. Can be closed out after planning via `--initiative`. | `/shipwright:plan-session {repo} {session} --initiative {id}` or `/shipwright:prd {session} --initiative {id}` (close-out only) |
 | `idea` | Brainstorm or concept pending review and scoping. Never part of the `?ready=true` set and never executed as regular work. Can be closed out after planning via `--initiative`. | `/shipwright:plan-session {repo} {session} --initiative {id}` or `/shipwright:prd {session} --initiative {id}` (close-out only) |
+| `command` | A system cron's command-style work. Never part of the `?ready=true` set and never goes through `pr_open`; closed via `POST /tasks/{id}/complete` or `POST /tasks/{id}/fail` (see the **Command tasks** note below the table). | Dispatched by its owning system cron; no `/shipwright:*` command |
 
-Filter on it with `?kind=dev` / `?kind=prd` / `?kind=initiative` / `?kind=idea`; `agent/src/coding/check-plan.ts` collects the plan phase's
+Filter on it with `?kind=dev` / `?kind=prd` / `?kind=initiative` / `?kind=idea` / `?kind=command`; `agent/src/coding/check-plan.ts` collects the plan phase's
 candidates with `?kind=prd&status=pending`. A PRD task is deliberately excluded from `?ready=true` —
 it has no dependency graph to resolve and must not be picked up as dev work. Initiative and idea tasks
 are also excluded from `?ready=true` as they are not yet planned work.
