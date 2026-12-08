@@ -155,3 +155,58 @@ tests:
               matchLabels:
                 kubernetes.io/metadata.name: gateway-system
         documentIndex: 1
+
+  - it: metrics renders deny-all, not allow-all, under ClusterIP with no extraIngress
+    set:
+      networkPolicy.services.enabled: true
+      metrics.enabled: true
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: metadata.name
+          value: rel-shipwright-metrics-ingress
+      - equal:
+          path: spec.policyTypes
+          value: [Ingress]
+      - equal:
+          path: spec.ingress
+          value: []
+
+  - it: metrics keeps its peer rule when extraIngress is set under ClusterIP
+    set:
+      networkPolicy.services.enabled: true
+      networkPolicy.services.extraIngress:
+        - ipBlock:
+            cidr: 10.9.0.0/16
+      metrics.enabled: true
+    documentIndex: 1
+    asserts:
+      - lengthEqual:
+          path: spec.ingress
+          count: 1
+      - equal:
+          path: spec.ingress[0].from
+          value:
+            - ipBlock:
+                cidr: 10.9.0.0/16
+      - equal:
+          path: spec.ingress[0].ports
+          value:
+            - protocol: TCP
+              port: 3460
+
+  - it: metrics keeps a non-empty peer rule under ingress and gateway networking
+    set:
+      networkPolicy.services.enabled: true
+      networking.type: gateway
+      metrics.enabled: true
+    documentIndex: 1
+    asserts:
+      - lengthEqual:
+          path: spec.ingress[0].from
+          count: 1
+      - equal:
+          path: spec.ingress[0].ports
+          value:
+            - protocol: TCP
+              port: 3460
