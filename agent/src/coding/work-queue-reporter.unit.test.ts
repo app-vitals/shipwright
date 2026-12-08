@@ -18,7 +18,7 @@ import type { RankedWorkItem } from "./work-selector.ts";
 // ─── Fixtures ─────────────────────────────────────────────────────────────────
 
 function rankedItem(id: string, age: string): RankedWorkItem {
-  return { type: "task", id, phase: "dev-task", age };
+  return { type: "task", id, phase: "dev-task", age, priority: "medium" };
 }
 
 interface CapturedCall {
