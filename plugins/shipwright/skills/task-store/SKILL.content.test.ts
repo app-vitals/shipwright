@@ -332,3 +332,17 @@ describe("SKILL.md — frontmatter description triggers (SWOH-3.1)", () => {
     expect(d).toContain("append new tasks");
   });
 });
+
+describe("task-schema.md — priority enum", () => {
+  const schema = readFileSync(
+    join(import.meta.dir, "references", "task-schema.md"),
+    "utf8",
+  );
+  it("documents the low|medium|high enum with default medium", () => {
+    expect(schema).toContain("`low` \\| `medium` \\| `high`");
+    expect(schema).toContain("default `medium`");
+  });
+  it("documents that patrol fix skills write low", () => {
+    expect(schema).toContain("always write `low`");
+  });
+});
