@@ -103,6 +103,9 @@ import {
   ghGraphql,
   ghJson,
   parseCandidateId,
+  readCleanupMergedWorktrees,
+  resolveWorkspacePath,
+  splitOrgRepo,
 } from "./check-helpers.ts";
 import {
   buildProductionDeps as buildMergeDeps,
@@ -139,6 +142,11 @@ import {
   type WorkPrCandidate,
   type WorkTaskCandidate,
 } from "./work-selector.ts";
+import {
+  removeWorktreeIfSafe,
+  resolveRepoDir,
+  resolveWorktreePath,
+} from "./worktree-cleanup.ts";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -468,6 +476,20 @@ export interface LoopOrchestratorDeps {
    * behind).
    */
   clearSessionKey?: (key: string) => Promise<void>;
+  /**
+   * Removes the finished item's worktree (safely — see worktree-cleanup.ts).
+   * Called best-effort once a dispatch is truly finished: review/patch/merge
+   * after the whole resume loop, dev-task only once the task has left
+   * `in_progress`. Never called when `isCleanupEnabled` returns false or while
+   * the item's claim is still held. A rejection is logged and swallowed.
+   */
+  cleanupWorktree?: (target: {
+    itemType: "task" | "pr";
+    itemId: string;
+    recordId: string;
+  }) => Promise<void>;
+  /** The `cleanupMergedWorktrees` policy. Undefined → cleanup is disabled. */
+  isCleanupEnabled?: () => Promise<boolean> | boolean;
   /** Reports each dispatch's run to the admin API (fire-and-forget). */
   cronRunReporter: CronRunReporter;
   /**
@@ -881,6 +903,8 @@ export function createLoopOrchestrator(
     heartbeatPr,
     releasePr,
     clearSessionKey,
+    cleanupWorktree,
+    isCleanupEnabled,
     runner,
     cronRunReporter,
     workQueueReporter,
@@ -1579,6 +1603,37 @@ export function createLoopOrchestrator(
       }
     }
 
+    /**
+     * Best-effort worktree removal after a dispatch is finished. `claimedBy`
+     * is the fresh claim read; a still-held claim means another session may
+     * be using the worktree, so nothing is removed. Never throws.
+     */
+    async function maybeCleanupWorktree(
+      claimedBy: string | null | undefined,
+      known: boolean,
+    ): Promise<void> {
+      if (!cleanupWorktree) return;
+      try {
+        if (!isCleanupEnabled || !(await isCleanupEnabled())) {
+          console.log(
+            `[loop-orchestrator] worktree cleanup skipped for ${itemId}: cleanupMergedWorktrees disabled`,
+          );
+          return;
+        }
+        if (!known || claimedBy !== null) {
+          console.log(
+            `[loop-orchestrator] worktree cleanup skipped for ${itemId}: ${known ? "claim still held" : "live state unavailable"}`,
+          );
+          return;
+        }
+        await cleanupWorktree({ itemType, itemId, recordId });
+      } catch (err) {
+        console.warn(
+          `[loop-orchestrator] worktree cleanup failed for ${itemId}: ${String(err)} — swallowing`,
+        );
+      }
+    }
+
     async function runAttempts(): Promise<void> {
       // DTW-1.3 auto-resume loop — the dev-task (task-item) mechanism; the PR
       // phases have their own, deliberately separate block below (CRT-1.3).
@@ -1662,6 +1717,11 @@ export function createLoopOrchestrator(
             isTerminal = finalState
               ? TERMINAL_DEV_TASK_STATUSES.has(finalState.status)
               : false;
+            // The worktree must outlive a still-in_progress task so a later
+            // resumed session finds it.
+            if (finalState && finalState.status !== "in_progress") {
+              await maybeCleanupWorktree(finalState.claimedBy, true);
+            }
           } catch (err) {
             console.warn(
               `[loop-orchestrator] getTaskState failed while checking final status for ${itemId}: ${String(err)} — not clearing sessionKey`,
@@ -1793,6 +1853,24 @@ export function createLoopOrchestrator(
                 `[loop-orchestrator] clearSessionKey failed for ${sessionKey}: ${String(err)} — swallowing`,
               );
             }
+          }
+          // Cleanup only after the whole resume loop has ended, never between
+          // attempts.
+          if (cleanupWorktree && getPrState) {
+            let claimedBy: string | null = null;
+            let known = false;
+            try {
+              const live = await getPrState(recordId);
+              if (live) {
+                claimedBy = live.claimedBy;
+                known = true;
+              }
+            } catch (err) {
+              console.warn(
+                `[loop-orchestrator] getPrState failed for ${recordId} before worktree cleanup: ${String(err)}`,
+              );
+            }
+            await maybeCleanupWorktree(claimedBy, known);
           }
         }
       }
@@ -2692,6 +2770,31 @@ async function createProductionLoopOrchestrator(
     heartbeatPr: (id) => taskStoreClient.heartbeatPr(id),
     releasePr: (id) => taskStoreClient.releasePr(id),
     clearSessionKey: opts.clearSessionKey,
+    isCleanupEnabled: () => readCleanupMergedWorktrees(resolveWorkspacePath()),
+    cleanupWorktree: async ({ itemType, recordId, itemId }) => {
+      const record = (
+        itemType === "task"
+          ? await taskStoreClient.getTask(itemId)
+          : await taskStoreClient.getPr(recordId)
+      ) as {
+        repo?: string | null;
+        branch?: string | null;
+        headRef?: string | null;
+      } | null;
+      const branch = itemType === "task" ? record?.branch : record?.headRef;
+      if (!record?.repo || !branch) {
+        console.log(
+          `[loop-orchestrator] worktree cleanup skipped for ${itemId}: repo/branch unknown`,
+        );
+        return;
+      }
+      const workspacePath = resolveWorkspacePath();
+      const [, repoShort] = splitOrgRepo(record.repo);
+      await removeWorktreeIfSafe({
+        repoDir: resolveRepoDir(workspacePath, repoShort),
+        worktreePath: resolveWorktreePath(workspacePath, repoShort, branch),
+      });
+    },
     contextStamp: opts.contextStamp,
     runner: opts.runner,
     cronRunReporter: opts.cronRunReporter,
