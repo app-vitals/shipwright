@@ -218,7 +218,33 @@ describe("review.md — task model tier passed to code-reviewer subagent (MTR-1.
     expect(step8Idx).toBeGreaterThan(-1);
     const section = content.slice(step7Idx, step8Idx);
 
-    expect(section).toContain("model: TASK_MODEL ?? 'sonnet'");
+    const flat = section.replace(/\s+/g, " ");
+    expect(flat).toContain("`model` resolved per reviewer");
+    expect(flat).toContain("`TASK_MODEL`");
+    expect(flat).toContain("`'sonnet'`");
+  });
+
+  it("Step 7 resolves each reviewer's model: entry model, then linked task tier, then sonnet", () => {
+    const flat = extractStep7Section(content).replace(/\s+/g, " ");
+    expect(flat).toContain(
+      "the reviewer entry's own `model` when the entry carries one; otherwise `TASK_MODEL`",
+    );
+    expect(flat).toContain("otherwise `'sonnet'`");
+    expect(flat).toContain("single-reviewer path and to every reviewer in the multi-reviewer fan-out");
+    expect(flat).toContain("that entry's resolved `model`");
+  });
+
+  it("Step 7 retries reuse the subagent type and model; the verifier's model rule is unchanged", () => {
+    const flat = extractStep7Section(content).replace(/\s+/g, " ");
+    expect(flat).toContain("reuses that reviewer's subagent type and model");
+    expect(flat).toContain("same `subagent_type` and model");
+    expect(flat).toContain("The finding verifier's model rule is unchanged");
+    expect(flat).toContain("`model: TASK_MODEL ?? 'sonnet'` and `run_in_background: false`");
+  });
+
+  it("the reviewer-failed marker carries the bare subagent type without the model suffix", () => {
+    const flat = extractStep7Section(content).replace(/\s+/g, " ");
+    expect(flat).toContain("is the bare subagent type, without the model suffix");
   });
 });
 

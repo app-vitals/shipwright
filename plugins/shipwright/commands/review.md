@@ -721,9 +721,15 @@ shape per `references/methodology-contracts/review.md` (RVM-1.1) — this step's
 output parsing below apply unchanged regardless of which one is dispatched.
 
 Dispatch via the Agent tool with `subagent_type: REVIEW_SUBAGENT_TYPE`, passing
-`model: TASK_MODEL ?? 'sonnet'` (the linked task's model tier resolved at the end of Step 4,
-falling back to `'sonnet'` when no task is linked or the lookup failed) and
-`run_in_background: false`, and pass a single prompt block containing:
+`model` resolved per reviewer (below) and `run_in_background: false`, and pass a single
+prompt block containing:
+
+**Reviewer model resolution.** Each reviewer's `model` is, in order: the reviewer entry's own
+`model` when the entry carries one; otherwise `TASK_MODEL` (the linked task's model tier
+resolved at the end of Step 4); otherwise `'sonnet'` (no task linked or the lookup failed).
+The same order applies to the single-reviewer path and to every reviewer in the multi-reviewer
+fan-out below. A retry of a failed reviewer reuses that reviewer's subagent type and model.
+The finding verifier's model rule is unchanged (see Verify).
 
 **This call is synchronous and blocking** — the Agent tool result returns the subagent's
 full JSON response directly, so Step 7 continues straight to parsing it into Step 8 and
@@ -816,7 +822,7 @@ outright failure of the Agent tool dispatch itself (e.g. it errors, or `REVIEW_S
 names an invalid/nonexistent `subagent_type` from a misconfigured override) identically to a
 malformed response for the purposes of this retry — the failure mode (no response vs. a
 garbled one) doesn't change the recovery path. The retry re-dispatches the exact same
-`REVIEW_SUBAGENT_TYPE` that failed.
+`REVIEW_SUBAGENT_TYPE` that failed, with the same resolved model.
 
 If the retry still fails, the review fails: any reviewer, configured or built-in, that is still
 malformed or failing after its one retry fails the whole review. There is no substitute
@@ -830,7 +836,7 @@ reviewer and no fallback review in the main thread. Run the **reviewer-failure a
      "$SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/release"
    ```
 3. Emit `[skip-reason:review:reviewer-failed:{subagent_type}:{pr}]` immediately before
-   `[silent]`, and stop. There is no review file, no post, no PATCH of `reviewState` or
+   `[silent]`, and stop. `{subagent_type}` is the bare subagent type, without the model suffix. There is no review file, no post, no PATCH of `reviewState` or
    `reviewedCommitSha`, and no later step runs.
 
 Repeats need no new mechanism: the loop records a tagged silent run as a skip, and the task
@@ -848,14 +854,14 @@ in this subsection applies only when `REVIEWERS` has more than one entry.
 
 **Parallel dispatch.** Dispatch every reviewer in ONE parallel Agent call: a single message
 containing one Agent tool use per entry in `REVIEWERS`, each with `subagent_type` set to that
-entry, the same `model: TASK_MODEL ?? 'sonnet'`, `run_in_background: false`, and the
+entry, that entry's resolved `model` (entry model, else `TASK_MODEL`, else `'sonnet'`), `run_in_background: false`, and the
 identical prompt block and contract inputs listed above. The fan-out is still synchronous and
 blocking — the call returns once every reviewer has returned its full JSON response, so there
 is no wakeup or poll step, exactly as for a single reviewer. Each response is parsed
 independently.
 
 **Per-reviewer failure.** A reviewer whose response is malformed, or whose dispatch itself
-fails, is retried once by re-dispatching the same `subagent_type` with a reminder of the
+fails, is retried once by re-dispatching the same `subagent_type` and model with a reminder of the
 schema. If the retry also fails, that reviewer fails the whole review: run the
 reviewer-failure abort from the single-reviewer path above, naming that reviewer
 (`/prs/${PR_RECORD_ID}/release`, then
