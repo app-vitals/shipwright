@@ -1,7 +1,7 @@
 # patch: findings lane (Step 5, List A)
 
 Lane-specific parts of `commands/patch.md` Step 5. Setup (5a), toolchain (5a.5), claim (5a.6),
-status skeleton (5c), upsert (5c.5) and cleanup (5d) follow [lane-shared.md](lane-shared.md) with
+status skeleton (5c), and upsert (5c.5) follow [lane-shared.md](lane-shared.md) with
 `{lane}` = findings. After the claim and **before** dispatch, run 5a.6b then 5a.7
 ([guards-escalation.md](guards-escalation.md)); either can end the lane without dispatching.
 
@@ -249,7 +249,7 @@ INSTRUCTIONS — follow in order:
   concerns → just log. **Always** proceed to 5c.5 (with or without a push).
 - `BLOCKED`: first-round BLOCKED from the subagent itself (distinct from 5a.7's pre-dispatch
   escalation). Escalate with slug `blocked-5c` and the findings-row strings in
-  [lane-shared.md](lane-shared.md); skip 5c.5 and 5d.
+  [lane-shared.md](lane-shared.md); skip 5c.5.
 
 **`REJECTED_FINDINGS_THIS_CYCLE`.** Whenever at least one finding was REJECTed (independent of
 push/no-push), capture for each:
