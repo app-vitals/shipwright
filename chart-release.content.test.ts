@@ -227,6 +227,15 @@ describe("retired bump-PR path", () => {
     expect(read("ct.yaml")).toContain("check-version-increment: false");
   });
 
+  it("helm.yml is only called from ci.yml, with no triggers of its own", () => {
+    const helm = read(".github/workflows/helm.yml");
+    expect(helm).toMatch(/^on:\n(?:\s*#[^\n]*\n)*\s*workflow_call:/m);
+    expect(helm).not.toMatch(/^\s*(pull_request|push):/m);
+    expect(read(".github/workflows/ci.yml")).toContain(
+      "uses: ./.github/workflows/helm.yml",
+    );
+  });
+
   it("ci.yml no longer allowlists the chart bump files", () => {
     const ci = read(".github/workflows/ci.yml");
     expect(ci).not.toContain("charts/shipwright/Chart");
