@@ -364,11 +364,11 @@ tr:last-child td { border-bottom: none; }
 <div class="detail-label">What fires, and what is caught up</div>
 <div class="timeline">
   <div class="tl-item"><div class="tl-label">You enable a cron</div><h4>The first fire is the next scheduled time</h4><p>Times before you enabled it are never fired.</p></div>
-  <div class="tl-item"><div class="tl-label">The admin service was down</div><h4>Missed times are caught up</h4><p>Oldest first, each one as its own fire.</p></div>
+  <div class="tl-item"><div class="tl-label">The admin service was down</div><h4>Only the latest missed time fires</h4><p>Earlier missed times are skipped.</p></div>
   <div class="tl-item"><div class="tl-label">You disable, then enable again</div><h4>The gap is not replayed</h4><p>Counting starts again from the moment you re-enable.</p></div>
 </div>
 </div>
-<p class="narration" data-part="detail" data-seconds="24.31">Here is the rule the scheduler follows. About once a minute, the admin service looks for enabled crons with a scheduled time that has come due. It counts from whichever is later, the last fire or the moment the cron was enabled. So switching a cron on never releases a backlog. Times missed while the service was down are fired when it returns, oldest first. Each scheduled time is claimed once, so a fire never creates the same tasks twice.</p>
+<p class="narration" data-part="detail" data-seconds="24.31">Here is the rule the scheduler follows. About once a minute, the admin service looks for enabled crons with a scheduled time that has come due. It counts from whichever is later, the last fire or the moment the cron was enabled. So switching a cron on never releases a backlog. After the service was down, only the latest missed time fires when it returns. Each scheduled time is claimed once, so a fire never creates the same tasks twice.</p>
 <audio data-part="detail" preload="none" src="system-crons/05.m4a"></audio>
 <p class="narration" data-part="main" data-seconds="22.54">Recent runs answers the first question you will have, which is whether the cron fired. Each line is one fire, with the time it was scheduled for and the number of tasks it created. That number is the repositories the fire actually covered, so it can be lower than the scope count when a selected repository is archived or no longer listed. Until the first scheduled time arrives, the list says the cron has not fired yet.</p>
 <audio data-part="main" preload="none" src="system-crons/06.m4a"></audio>
