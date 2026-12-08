@@ -213,7 +213,7 @@ export const TaskSchema = z
       description:
         "Names the origin: a document id, skill name, cron name, etc.",
     }),
-    kind: z.enum(["dev", "prd", "initiative", "idea"]).default("dev").openapi({
+    kind: z.enum(["dev", "prd", "initiative", "idea", "command"]).default("dev").openapi({
       example: "dev",
       description:
         "What the task is: `dev` (ordinary work item, the default) `prd` (a product spec awaiting an autonomous plan session), `initiative` (rough work item the team intends to do soon) or `idea` (unprioritized, hidden by default in the UI). Only `dev` tasks are ever part of the `?ready=true` set.",
@@ -1117,7 +1117,7 @@ export const TaskListQuerySchema = z.object({
       "Admin tokens only: narrow results to one account. Ignored for agent tokens, which are always pinned to their own account.",
   }),
   hitl: z.enum(["true", "false"]).optional().openapi({ example: "true" }),
-  kind: z.enum(["dev", "prd", "initiative", "idea"]).optional().openapi({
+  kind: z.enum(["dev", "prd", "initiative", "idea", "command"]).optional().openapi({
     example: "prd",
     description:
       "Filter by TaskKind. Combines with every other filter as an AND. Note `?kind=<prd|initiative|idea>&ready=true` is always empty — ready.ts excludes every non-dev kind structurally.",
@@ -1231,7 +1231,7 @@ export const CreateTaskBodySchema = z
     originRef: z.string().nullable().optional().openapi({
       example: "plan-session",
     }),
-    kind: z.enum(["dev", "prd", "initiative", "idea"]).optional().openapi({
+    kind: z.enum(["dev", "prd", "initiative", "idea", "command"]).optional().openapi({
       example: "dev",
       description: "What the task is (TKD-1.1). Defaults to `dev`.",
     }),
@@ -1243,7 +1243,7 @@ export const CreateTaskBodySchema = z
 export const UpdateTaskBodySchema = z
   .object({
     pr: PrInputSchema,
-    kind: z.enum(["dev", "prd", "initiative", "idea"]).optional().openapi({
+    kind: z.enum(["dev", "prd", "initiative", "idea", "command"]).optional().openapi({
       example: "initiative",
       description:
         "Change what the task is (INI-1.1) — e.g. promote an `idea` to an `initiative`, or an `initiative` to `dev`.",

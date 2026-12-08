@@ -125,7 +125,7 @@ export const generatedTools: GeneratedTool[] = [
         },
         kind: {
           type: "string",
-          enum: ["dev", "prd", "initiative", "idea"],
+          enum: ["dev", "prd", "initiative", "idea", "command"],
           description:
             "Filter by TaskKind. Combines with every other filter as an AND. Note `?kind=<prd|initiative|idea>&ready=true` is always empty — ready.ts excludes every non-dev kind structurally.",
           example: "prd",
@@ -237,7 +237,7 @@ export const generatedTools: GeneratedTool[] = [
         },
         kind: {
           type: "string",
-          enum: ["dev", "prd", "initiative", "idea"],
+          enum: ["dev", "prd", "initiative", "idea", "command"],
           description: "What the task is (TKD-1.1). Defaults to `dev`.",
           example: "dev",
         },

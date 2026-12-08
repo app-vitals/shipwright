@@ -283,7 +283,8 @@
                 "dev",
                 "prd",
                 "initiative",
-                "idea"
+                "idea",
+                "command"
               ],
               "example": "prd",
               "description": "Filter by TaskKind. Combines with every other filter as an AND. Note `?kind=<prd|initiative|idea>&ready=true` is always empty — ready.ts excludes every non-dev kind structurally."
@@ -5716,7 +5717,8 @@
               "dev",
               "prd",
               "initiative",
-              "idea"
+              "idea",
+              "command"
             ],
             "default": "dev",
             "example": "dev",
@@ -6082,7 +6084,8 @@
               "dev",
               "prd",
               "initiative",
-              "idea"
+              "idea",
+              "command"
             ],
             "example": "dev",
             "description": "What the task is (TKD-1.1). Defaults to `dev`."
@@ -6284,7 +6287,8 @@
               "dev",
               "prd",
               "initiative",
-              "idea"
+              "idea",
+              "command"
             ],
             "example": "initiative",
             "description": "Change what the task is (INI-1.1) — e.g. promote an `idea` to an `initiative`, or an `initiative` to `dev`."
