@@ -92,7 +92,8 @@ A single JSON object:
       "pr": null,
       "hours": 2,
       "complexity": 3,
-      "model": "sonnet"
+      "model": "sonnet",
+      "priority": "medium"
     }
   ],
   "planMarkdown": "{full plan writeup: session name, technical design, task table, Dependency Map, Breaking Change Safety notes, and Decision Log}",
@@ -147,6 +148,10 @@ A single JSON object:
   - `model` — `"haiku" | "sonnet" | "opus"`, derived from `complexity` and, for bundled
     tasks, bumped to the bundle's highest tier before being written. Maps to `Task.model`
     (`String?`).
+  - `priority` — `"low" | "medium" | "high"`. Defaults to `"medium"`; `"high"` only when the human
+    explicitly asked for it (per task, or as a session-wide default stamped on its tasks);
+    `"low"` is valid but never chosen unprompted. Maps to `Task.priority` (`String?`); the task
+    store stores it as given and defaults an absent value to `medium`.
 - **`planMarkdown`** — the full plan writeup for **this pass only** (the command appends it to
   any earlier passes' content; the subagent never reproduces prior passes) (session name, technical design from Step 4, the
   task table and Dependency Map from Step 5, Breaking Change Safety notes, and — under
