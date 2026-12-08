@@ -633,7 +633,10 @@ agent:
     # it requires organizationId, issuerId and adminFederation (the admin pod's own
     # projected token + ANTHROPIC_* env, used to sign in to the Anthropic Admin API
     # via an org:admin bootstrap rule) and does NOT use federationRuleId,
-    # serviceAccountId or the shared agent ServiceAccount.
+    # serviceAccountId or the shared agent ServiceAccount. Trade-off: perAgent
+    # gives per-agent attribution and a smaller blast radius but needs an org-admin
+    # bootstrap credential; shared is simpler but cannot attribute usage. See
+    # "Which identity mode to choose" in docs/deploy-kubernetes-provisioning.md.
     anthropicFederation:
       # -- Inject the federation env into the admin Deployment.
       enabled: false

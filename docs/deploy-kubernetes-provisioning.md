@@ -209,6 +209,22 @@ set without `agent.provisioning.enabled`, with an empty `federationRuleId`,
 (`serviceAccount.create=false` and an empty `serviceAccount.name`, which would
 otherwise fall back to the namespace `default` ServiceAccount).
 
+#### Which identity mode to choose
+
+`anthropicFederation.identityMode` is `shared` by default. Pick it by the
+trade-off, which runs in both directions:
+
+- **`perAgent`** gives per-agent usage attribution (each agent's usage is
+  reported under its own Anthropic service account) and a smaller blast radius
+  (one pod's token carries only that agent's access). The cost is an org-admin
+  bootstrap credential held by the admin pod, plus one-time provider setup
+  (see [perAgent identity mode](#peragent-identity-mode-opt-in)).
+- **`shared`** is simpler and holds no org-admin credential anywhere in the
+  cluster. The cost is that usage cannot be attributed to an individual agent,
+  and a token from any one agent pod carries the shared identity's full access.
+
+Leave the default unless you need attribution or tighter isolation.
+
 #### perAgent identity mode (opt-in)
 
 Set `anthropicFederation.identityMode: perAgent` to give each agent its own
