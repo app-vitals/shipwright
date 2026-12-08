@@ -17,6 +17,7 @@ import {
   computeDependencyLayout,
   computeDependencyNodes,
   type DependencyNode,
+  effectivePriority,
   heartbeatFreshness,
   type PrListItem,
   type PullRequestItem,
@@ -7437,5 +7438,49 @@ describe("renderSessionDetailPage — help tooltips (admin-ui-tooltips-6.1)", ()
     expect(bare).not.toContain("help-session-needs-you");
     expect(bare).not.toContain("help-session-archive");
     expect(bare).toContain('id="help-session-state"');
+  });
+});
+
+describe("task priority UI", () => {
+  const detail = (priority?: string | null) =>
+    renderTaskDetailPage(
+      { ...TASK_DETAIL, priority },
+      "user@example.com",
+      {},
+      "UTC",
+    );
+  const list = (priority?: string | null) =>
+    renderTasksPage(
+      [{ ...TASK_ITEM, priority }],
+      {},
+      false,
+      USER_NAME,
+      {},
+      { count: 0, total: 1, limit: 50, state: { prev: [] } },
+      undefined,
+      undefined,
+    );
+
+  test("effectivePriority maps null/unknown to medium", () => {
+    expect(effectivePriority(null)).toBe("medium");
+    expect(effectivePriority(undefined)).toBe("medium");
+    expect(effectivePriority("urgent")).toBe("medium");
+    expect(effectivePriority("high")).toBe("high");
+  });
+
+  test("detail page renders a priority select posting to the priority route", () => {
+    const html = detail("high");
+    expect(html).toContain('action="/admin/tasks/TS-1/priority"');
+    expect(html).toContain('<option value="high" selected>');
+    expect(html).toContain('<option value="low">');
+  });
+
+  test("detail select defaults to medium when priority is null", () => {
+    expect(detail(null)).toContain('<option value="medium" selected>');
+  });
+
+  test("list rows show a priority badge; null renders as medium", () => {
+    expect(list("high")).toContain('data-priority="high"');
+    expect(list(null)).toContain('data-priority="medium"');
   });
 });

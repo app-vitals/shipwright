@@ -11,6 +11,7 @@
  *   GET  /admin/tasks, /admin/tasks/:id           — task-store tasks (board/table, detail)
  *   POST /admin/tasks/:id/release                 — release a claimed task
  *   POST /admin/tasks/quick-add                   — create an initiative/idea task (INI-1.3)
+ *   POST /admin/tasks/:id/priority                — set low/medium/high
  *   POST /admin/tasks/:id/promote                 — promote idea→initiative (INI-1.3)
  *   GET  /admin/sessions, /admin/sessions/:id     — sessions list and detail
  *   POST /admin/sessions/:slug/{follow,unfollow,archive,unarchive,rename}
@@ -90,6 +91,7 @@ import {
   TASK_ACTION_MESSAGES,
   TASK_BOARD_COLUMNS,
   TASK_KIND_FILTERS,
+  TASK_PRIORITIES,
   type TaskItem,
   type TaskKindFilter,
 } from "./admin-ui-work-item-pages.ts";
@@ -1428,6 +1430,31 @@ export function createCodingAdminUIApp(
       return flashRedirect(c, returnTo, "error=promote_failed");
     }
     return flashRedirect(c, returnTo, "success=task_promoted");
+  });
+
+  app.post("/admin/tasks/:id/priority", requireAuth, async (c) => {
+    const view = await resolveTaskStoreView(c.var.isAdmin, c.var.userEmail);
+    if (view.kind === "none") return new Response("Forbidden", { status: 403 });
+    const ts = scopedTaskStore(
+      view.kind === "account" ? view.accountId : undefined,
+    );
+    const taskId = c.req.param("id");
+    const form = await readForm(c);
+    const returnTo = form.return;
+    if (!ts.patchTask)
+      return flashRedirect(c, returnTo, "error=task_store_unavailable");
+    if (!(TASK_PRIORITIES as readonly string[]).includes(form.priority ?? ""))
+      return flashRedirect(c, returnTo, "error=priority_invalid");
+    try {
+      const updated = await ts.patchTask(taskId, { priority: form.priority });
+      if (updated === null) {
+        if (view.kind === "account") return NOT_FOUND();
+        return flashRedirect(c, returnTo, "error=task_not_found");
+      }
+    } catch {
+      return flashRedirect(c, returnTo, "error=priority_failed");
+    }
+    return flashRedirect(c, returnTo, "success=priority_updated");
   });
 
   app.post("/admin/tasks/:id/release", requireAuth, async (c) => {

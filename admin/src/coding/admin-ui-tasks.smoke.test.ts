@@ -1712,6 +1712,46 @@ describe("admin UI — quick-add and promote (INI-1.3)", () => {
     expect(patches).toEqual([{ id: "T-1", patch: { kind: "initiative" } }]);
   });
 
+  it("POST /admin/tasks/:id/priority patches the priority and redirects with success", async () => {
+    const patches: { id: string; patch: Record<string, unknown> }[] = [];
+    const app = createCodingTestApp(
+      makeCodingMockDeps({
+        patchTask: async (id: string, patch: Record<string, unknown>) => {
+          patches.push({ id, patch });
+          return {};
+        },
+      }),
+    );
+    const res = await post(app, "/admin/tasks/T-1/priority", {
+      priority: "high",
+      return: "/admin/tasks/T-1",
+    });
+    expect(res.status).toBe(302);
+    expect(res.headers.get("Location")).toBe(
+      "/admin/tasks/T-1?success=priority_updated",
+    );
+    expect(patches).toEqual([{ id: "T-1", patch: { priority: "high" } }]);
+  });
+
+  it("POST /admin/tasks/:id/priority rejects invalid values without patching", async () => {
+    let called = false;
+    const app = createCodingTestApp(
+      makeCodingMockDeps({
+        patchTask: async () => {
+          called = true;
+          return {};
+        },
+      }),
+    );
+    const res = await post(app, "/admin/tasks/T-1/priority", {
+      priority: "urgent",
+    });
+    expect(res.headers.get("Location")).toBe(
+      "/admin/tasks?error=priority_invalid",
+    );
+    expect(called).toBe(false);
+  });
+
   it("POST /admin/tasks/:id/promote rejects initiative tasks", async () => {
     let patched = 0;
     const app = createCodingTestApp(
