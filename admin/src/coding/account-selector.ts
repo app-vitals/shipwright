@@ -98,12 +98,6 @@ export function resolveSelectedAccount(
   if (viewScope.kind === "all") {
     const allowed = accounts.map((a) => a.id);
     if (requested === undefined || requested === ALL_ACCOUNTS) {
-      if (requested === ALL_ACCOUNTS && opts.requireSingle) {
-        throw new AccountSelectionError(
-          400,
-          "This page shows one account at a time",
-        );
-      }
       if (opts.requireSingle) {
         const first = [...accounts].sort((a, b) =>
           a.name.localeCompare(b.name),

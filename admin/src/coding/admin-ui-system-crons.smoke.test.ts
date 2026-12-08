@@ -950,7 +950,9 @@ describe("one account at a time (account-consistency-2.2)", () => {
     const { app } = build();
     const cookie = await adminCookie();
     const withAcct = (v: string) =>
-      app.request(PATH, { headers: { Cookie: `${cookie}; shipwright_account=${v}` } });
+      app.request(PATH, {
+        headers: { Cookie: `${cookie}; shipwright_account=${v}` },
+      });
     const b = await (await withAcct("acct-b")).text();
     expect(b).toContain("Dep audit B");
     expect(b).not.toContain("Dep audit A");
@@ -989,10 +991,12 @@ describe("one account at a time (account-consistency-2.2)", () => {
     expect(html).toContain(`${PATH}/dep-audit-b/disable?account=acct-b`);
   });
 
-  it("rejects an unknown account (400) and 'all' (400)", async () => {
+  it("rejects an unknown account (400); explicit 'all' falls back to the first account", async () => {
     const { get } = build();
     expect((await get(`${PATH}?account=nope`)).status).toBe(400);
-    expect((await get(`${PATH}?account=all`)).status).toBe(400);
+    const all = await get(`${PATH}?account=all`);
+    expect(all.status).toBe(200);
+    expect(await all.text()).toContain("Dep audit A");
   });
 
   it("returns 503 when the account lookup fails", async () => {

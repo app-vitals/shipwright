@@ -70,12 +70,10 @@ describe("resolveSelectedAccount", () => {
     });
     expect(r.accountId).toBe("a-id");
     expect(
-      status(() =>
-        resolveSelectedAccount(admin, { account: "all" }, accounts, {
-          requireSingle: true,
-        }),
-      ),
-    ).toBe(400);
+      resolveSelectedAccount(admin, { account: "all" }, accounts, {
+        requireSingle: true,
+      }).accountId,
+    ).toBe("a-id");
     expect(
       resolveSelectedAccount(admin, {}, [], { requireSingle: true }).accountId,
     ).toBeNull();
