@@ -125,6 +125,50 @@ agent:
           deny: ["Bash(curl:*)"]
 ```
 
+#### Example policy (opt-in)
+
+The chart default stays **off** (`claudePolicy.enabled: false`, empty
+`settings`): nothing renders until you opt in. If you want a starting point, this
+block denies reads of credential paths, disallows bypass-permissions mode, and
+turns off telemetry and error reporting:
+
+```yaml
+agent:
+  provisioning:
+    enabled: true
+    claudePolicy:
+      enabled: true
+      settings:
+        permissions:
+          deny:
+            - "Read(~/.ssh/**)"
+            - "Read(//var/run/secrets/**)"
+          disableBypassPermissionsMode: disable
+        env:
+          DISABLE_TELEMETRY: "1"
+          DISABLE_ERROR_REPORTING: "1"
+```
+
+Tested against Claude Code **2.1.333** on one production coding agent, with the
+policy mounted at `/etc/claude-code/managed-settings.json`:
+
+- A `Read` of `~/.ssh` was refused, and `cat` of the same file through Bash was
+  also refused.
+- The deny rules are read-only: **writes** to `~/.ssh` are not blocked.
+- **`acceptEdits` and the allow-list.** The policy held alongside
+  `--permission-mode acceptEdits` and the per-agent allow-list, and the agent
+  completed a chat plan session end to end (worktree, plan, task, PR) with no
+  permission errors.
+- Not exercised: refusal of bypass-permissions mode (the runtime only launches
+  with `acceptEdits`, and a nested `claude` in the pod is not logged in), and
+  outbound telemetry traffic (the env is set but traffic was not inspected).
+  `/var/run/secrets` was denied but empty, since the cluster had no federation.
+
+Remote managed settings from the Claude admin console take precedence over this
+mounted file (see **Precedence** below); if you push remote managed settings,
+this block does not apply. Re-verify against your own pinned Claude Code
+version before relying on it.
+
 How it behaves:
 
 - **Values block.** `claudePolicy.enabled` (default `false`) turns the feature
