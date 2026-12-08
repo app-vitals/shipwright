@@ -7,6 +7,8 @@ suite: values.schema.json guard behavior
 # errorMessage matcher only covers in-template render errors).
 templates:
   - templates/NOTES.txt
+set:
+  auth.allowInsecure: true
 tests:
   - it: renders cleanly with the default (schema-valid) values
     asserts:
@@ -467,3 +469,16 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "adminFederation"
+
+  - it: accepts auth.allowInsecure as a boolean
+    set:
+      auth.allowInsecure: true
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: rejects a non-boolean auth.allowInsecure
+    set:
+      auth.allowInsecure: "yes"
+    asserts:
+      - failedTemplate:
+          errorPattern: "allowInsecure"

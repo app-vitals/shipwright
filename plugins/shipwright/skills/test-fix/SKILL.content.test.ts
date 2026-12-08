@@ -234,3 +234,20 @@ describe("test-fix — review rule (d) retired", () => {
     expect(s).toContain("**Route to plan**");
   });
 });
+
+describe("test-fix — priority is low, criticality tier lives in the description", () => {
+  const skill = readFileSync(join(import.meta.dir, "SKILL.md"), "utf8");
+  it("writes priority low on every queued row", () => {
+    expect(skill).toContain('"priority": "low"');
+  });
+  it("no longer writes the criticality tier into the priority field", () => {
+    expect(skill).not.toMatch(/"priority": "<critical/);
+  });
+  it("carries the criticality tier in the description Criticality line", () => {
+    expect(skill).toContain("Criticality: {tier}");
+  });
+  it("retains the tier derivation as description metadata", () => {
+    expect(skill).toContain("### 5.1 Compute the Criticality Tier");
+    expect(skill).toContain("**M2 rows** (Critical-path coverage) → `critical`");
+  });
+});

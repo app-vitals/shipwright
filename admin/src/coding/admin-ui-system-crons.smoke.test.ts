@@ -116,7 +116,7 @@ describe("GET /admin/settings/system-crons read-only fields", () => {
 
   it("shows templates and schedule as plain text, with no template inputs in the form", async () => {
     const html = await render();
-    expect(html).toContain('data-title-template>Audit: {repo}<');
+    expect(html).toContain("data-title-template>Audit: {repo}<");
     expect(html).toContain("data-description-template>Audit {repo} deps.<");
     expect(html).toContain("<code data-cron-schedule>0 9 * * 1</code>");
     expect(html).not.toContain('name="titleTemplate"');
@@ -946,11 +946,30 @@ describe("one account at a time (account-consistency-2.2)", () => {
     return { app, store, seen, get };
   }
 
+  it("the persisted account cookie selects the account; 'all' falls back to the first", async () => {
+    const { app } = build();
+    const cookie = await adminCookie();
+    const withAcct = (v: string) =>
+      app.request(PATH, {
+        headers: { Cookie: `${cookie}; shipwright_account=${v}` },
+      });
+    const b = await (await withAcct("acct-b")).text();
+    expect(b).toContain("Dep audit B");
+    expect(b).not.toContain("Dep audit A");
+    expect(b).toContain('data-resolved-account="acct-b"');
+    const all = await withAcct("all");
+    expect(all.status).toBe(200);
+    const allHtml = await all.text();
+    expect(allHtml).toContain("Dep audit A");
+    // The navbar selector shows the account actually rendered, not "All".
+    expect(allHtml).toContain('data-resolved-account="acct-a"');
+    expect((await withAcct("gone")).status).toBe(200);
+  });
+
   it("defaults to the first account by name and never shows another account's data", async () => {
     const { get, seen } = build();
     const html = await (await get(PATH)).text();
-    expect(html).toContain('data-testid="account-selector"');
-    expect(html).not.toContain("All accounts");
+    expect(html).not.toContain('data-testid="account-selector"');
     expect(html).toContain("Dep audit A");
     expect(html).toContain("Acme A");
     expect(html).not.toContain("Dep audit B");
@@ -976,10 +995,12 @@ describe("one account at a time (account-consistency-2.2)", () => {
     expect(html).toContain(`${PATH}/dep-audit-b/disable?account=acct-b`);
   });
 
-  it("rejects an unknown account (400) and 'all' (400)", async () => {
+  it("rejects an unknown account (400); explicit 'all' falls back to the first account", async () => {
     const { get } = build();
     expect((await get(`${PATH}?account=nope`)).status).toBe(400);
-    expect((await get(`${PATH}?account=all`)).status).toBe(400);
+    const all = await get(`${PATH}?account=all`);
+    expect(all.status).toBe(200);
+    expect(await all.text()).toContain("Dep audit A");
   });
 
   it("returns 503 when the account lookup fails", async () => {

@@ -2,6 +2,8 @@ suite: Shipwright platform extension lists (CHM-3.4)
 # The shared networking and database templates come from the agent-platform
 # library; these cases pin the entries Shipwright supplies via
 # shipwright.platformExtensions (task-store, metrics).
+set:
+  auth.allowInsecure: true
 tests:
   - it: routes metrics at /dashboard and the task-store at its exposed prefix, ahead of admin
     template: templates/httproute.yaml
