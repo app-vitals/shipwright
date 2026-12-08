@@ -19,8 +19,9 @@ jobs:
   # (ADR 0001) and the plugin-version sync bot is gone (manifests are
   # versionless). The allowlist below is therefore empty and every run sets
   # app=true; the job is kept so the app/docker/site jobs' wiring and check
-  # names stay stable. helm.yml (separately path-filtered on
-  # charts/**) still runs and is what actually validates a chart change.
+  # names stay stable. It also decides whether the Helm jobs (helm.yml,
+  # called below) run: `helm=true` when a path helm.yml used to filter on
+  # changed.
   #
   # Fails open on purpose: any inability to compute the diff (unresolvable
   # base ref, unexpected event shape) defaults `app=true`, running the full
@@ -32,6 +33,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       app: ${{ steps.filter.outputs.app }}
+      helm: ${{ steps.filter.outputs.helm }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -57,12 +59,23 @@ jobs:
           if ! git rev-parse --verify "$BASE" >/dev/null 2>&1; then
             echo "Could not resolve base ref '${BASE}' — running full suite to be safe."
             echo "app=true" >> "$GITHUB_OUTPUT"
+            echo "helm=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
           CHANGED=$(git diff --name-only "$BASE" "$HEAD_SHA")
           echo "Changed files (${BASE}...${HEAD_SHA}):"
           echo "$CHANGED"
+
+          # Paths the Helm workflow (helm.yml) validates. An empty diff cannot
+          # be decided, so it runs Helm too (fail open).
+          HELM_PATHS='^(charts/|ct\.yaml$|scripts/chart-render-parity|\.github/workflows/helm\.yml$|\.github/actions/helm-repos/)'
+          if [ -z "$CHANGED" ] || echo "$CHANGED" | grep -qE "$HELM_PATHS"; then
+            echo "helm=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "helm=false" >> "$GITHUB_OUTPUT"
+            echo "No Helm-relevant paths changed — skipping the Helm jobs."
+          fi
 
           # Exact allowlist of bot-committed files that may skip the app jobs.
           # Empty: no workflow commits version-only changes any more, so any
@@ -75,6 +88,15 @@ jobs:
             echo "app=false" >> "$GITHUB_OUTPUT"
             echo "Only automated bot-commit files changed — skipping app-level CI jobs."
           fi
+
+  # Helm chart checks (lint / unittest / validate, render parity, ct install on
+  # kind). Called here, not triggered on its own, so the `CI` gate below sees
+  # them. Fails open like the app jobs: runs if change detection errored.
+  helm:
+    name: helm
+    needs: changes
+    if: always() && (needs.changes.result != 'success' || needs.changes.outputs.helm == 'true')
+    uses: ./.github/workflows/helm.yml
 
   ci:
     name: lint / typecheck / test
@@ -496,3 +518,35 @@ jobs:
         run: task e2e:admin:real
         env:
           E2E_REAL_SELF_SERVE: enabled
+
+  # Single required check for branch protection. Needs every other job in this
+  # file (keep in sync: ci.yml content test enforces it); passes only when each
+  # result is success or skipped (path-gated jobs skip). always() so a failed
+  # or cancelled dependency fails this job instead of skipping it, which
+  # branch protection would read as passing.
+  gate:
+    name: CI
+    timeout-minutes: 5
+    runs-on: ubuntu-latest
+    needs:
+      - changes
+      - helm
+      - ci
+      - site
+      - admin-docker-build
+      - agent-docker-build
+      - metrics-docker-build
+      - e2e
+      - admin-e2e
+    if: always()
+    steps:
+      - name: Require every job to be success or skipped
+        env:
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          echo "$NEEDS" | jq -r 'to_entries[] | "\(.key): \(.value.result)"'
+          BAD=$(echo "$NEEDS" | jq -r 'to_entries[] | select(.value.result != "success" and .value.result != "skipped") | .key')
+          if [ -n "$BAD" ]; then
+            echo "::error::Jobs not green: $(echo $BAD)"
+            exit 1
+          fi

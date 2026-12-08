@@ -199,8 +199,8 @@ describe("bump-agent.yml safety", () => {
     expect(steps.some((s) => s.if === "failure()")).toBe(false);
   });
 
-  it("allows 30 minutes for the job", () => {
-    expect(job["timeout-minutes"]).toBe(30);
+  it("allows 120 minutes for the job (CI incl. Helm kind install, plus reruns)", () => {
+    expect(job["timeout-minutes"]).toBe(120);
   });
 });
 
