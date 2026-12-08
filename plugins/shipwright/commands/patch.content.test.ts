@@ -350,7 +350,7 @@ describe("patch.md — kept guards (DTA-9.6 'keep in spine')", () => {
     expect(guard).toContain("ci_flaky: {failing check}");
     expect(guard).toContain("escalation-pattern.md");
     expect(guard).toContain("/shipwright:unblock");
-    expect(guard).toContain("skip 6c–6e");
+    expect(guard).toContain("skip 6c–6d.5");
     expect(guard).not.toContain("not caused by this PR: {why out of scope}");
   });
 
@@ -404,7 +404,7 @@ describe("patch.md — kept guards (DTA-9.6 'keep in spine')", () => {
     expect(guard).toContain("escalation-pattern.md");
     expect(guard).toContain("`main_red:`");
     expect(guard).toContain("/shipwright:unblock");
-    expect(guard).toContain("skip 6c–6e");
+    expect(guard).toContain("skip 6c–6d.5");
     expect(guard).toContain("Do NOT write the `ci:` ledger entry");
   });
 
@@ -428,7 +428,7 @@ describe("patch.md — kept guards (DTA-9.6 'keep in spine')", () => {
     expect(declared).toBeLessThan(classify);
     expect(classify).toBeLessThan(rerun);
     const section = guard.slice(declared, classify);
-    expect(section).toContain("skip 6c–6e");
+    expect(section).toContain("skip 6c–6d.5");
     expect(section).toContain("Do NOT write the `ci:` ledger entry");
   });
 
