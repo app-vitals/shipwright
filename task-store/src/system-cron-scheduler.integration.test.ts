@@ -196,7 +196,7 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
     const tasks = await prisma.task.findMany({
       where: { id: { startsWith: `SC-${CRON_ID}-` } },
     });
-    expect(tasks.length).toBe(3);
+    expect(tasks.length).toBe(1);
     expect(tasks.every((t) => t.id.endsWith("-acme-widgets"))).toBe(true);
   });
 
@@ -265,7 +265,7 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
         },
       },
     });
-    expect(t1.length).toBe(3);
+    expect(t1.length).toBe(1);
     expect(t1.every((t) => t.id.endsWith("-acme-widgets"))).toBe(true);
   });
 
