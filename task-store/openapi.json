@@ -5555,7 +5555,8 @@
               "string",
               "null"
             ],
-            "example": "high"
+            "example": "high",
+            "description": "Free-form column; `GET /tasks?ready=true` returns it normalized to `low | medium | high` (unknown or null becomes `medium`)."
           },
           "cancelledAt": {
             "type": [
@@ -6870,6 +6871,16 @@
               "$ref": "#/components/schemas/PrFinding"
             },
             "description": "Review/patch findings recorded against this PR, if the caller's query included them (GET /prs/:id and list responses always include this array)."
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "low",
+              "medium",
+              "high"
+            ],
+            "description": "Present on `?ready=true` list responses only: the highest normalized priority among tasks linked by (repo, pr), `medium` when none. Derived on read; not stored on the PR.",
+            "example": "medium"
           },
           "events": {
             "type": "array",
