@@ -457,12 +457,12 @@ export const policyFields: ConfigVar[] = [
     name: "cleanupMergedWorktrees",
     type: "bool",
     def: "true",
-    desc: "Automatically remove worktrees for merged branches.",
+    desc: "Automatically remove worktrees whose PR is merged or closed, once unchanged for 24 hours.",
   },
   {
     name: "cleanupAfterDays",
     type: "number",
     def: "14",
-    desc: "Age threshold (days) before a merged-branch worktree is eligible for cleanup.",
+    desc: "Age threshold (days) before a stale worktree is eligible for the 14-day sweep. Finished-PR worktrees use a fixed 24 hours.",
   },
 ];

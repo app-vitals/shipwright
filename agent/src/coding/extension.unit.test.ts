@@ -20,6 +20,15 @@ describe("createCodingExtension periodicPasses", () => {
     expect(typeof pass?.run).toBe("function");
   });
 
+  test("registers the worktree-finished-pr-cleanup pass", () => {
+    const ctx = {
+      config: { shipwright: {} },
+    } as unknown as AgentExtensionContext;
+    const passes = createCodingExtension(ctx).periodicPasses ?? [];
+    const pass = passes.find((p) => p.name === "worktree-finished-pr-cleanup");
+    expect(pass?.logPrefix).toBe("[worktree-finished-pr-cleanup]");
+  });
+
   test("keeps the pre-existing passes registered", () => {
     const ctx = {
       config: { shipwright: {} },
