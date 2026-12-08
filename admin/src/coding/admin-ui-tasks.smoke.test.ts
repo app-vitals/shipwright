@@ -1752,6 +1752,31 @@ describe("admin UI — quick-add and promote (INI-1.3)", () => {
     expect(called).toBe(false);
   });
 
+  it("POST /admin/tasks/:id/priority flashes errors when the task is missing or the patch throws", async () => {
+    const missing = createCodingTestApp(
+      makeCodingMockDeps({ patchTask: async () => null }),
+    );
+    const r1 = await post(missing, "/admin/tasks/T-1/priority", {
+      priority: "low",
+    });
+    expect(r1.headers.get("Location")).toBe(
+      "/admin/tasks?error=task_not_found",
+    );
+    const failing = createCodingTestApp(
+      makeCodingMockDeps({
+        patchTask: async () => {
+          throw new Error("boom");
+        },
+      }),
+    );
+    const r2 = await post(failing, "/admin/tasks/T-1/priority", {
+      priority: "low",
+    });
+    expect(r2.headers.get("Location")).toBe(
+      "/admin/tasks?error=priority_failed",
+    );
+  });
+
   it("POST /admin/tasks/:id/promote rejects initiative tasks", async () => {
     let patched = 0;
     const app = createCodingTestApp(
