@@ -10,10 +10,12 @@ suite: admin auth modes (open vs google vs okta)
 # Google's issuer is implicit/well-known so it has no equivalent field).
 templates:
   - templates/admin-deployment.yaml
+  - templates/NOTES.txt
 release:
   name: r
 tests:
   - it: open mode sets ADMIN_DEV_AUTH=true (working dev UI, no OAuth)
+    template: templates/admin-deployment.yaml
     set:
       auth.mode: open
     asserts:
@@ -24,6 +26,7 @@ tests:
             value: "true"
 
   - it: open mode sets NODE_ENV=development (overrides the image's baked-in production default)
+    template: templates/admin-deployment.yaml
     set:
       auth.mode: open
     asserts:
@@ -39,6 +42,7 @@ tests:
             value: "production"
 
   - it: open mode does NOT set any Google OAuth env
+    template: templates/admin-deployment.yaml
     set:
       auth.mode: open
     asserts:
@@ -52,6 +56,7 @@ tests:
                 key: GOOGLE_CLIENT_ID
 
   - it: google mode sets NODE_ENV=production
+    template: templates/admin-deployment.yaml
     set:
       auth.mode: google
       auth.google.clientId: cid
@@ -65,6 +70,7 @@ tests:
             value: "production"
 
   - it: google mode sources GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET from the admin Secret
+    template: templates/admin-deployment.yaml
     set:
       auth.mode: google
       auth.google.clientId: cid
@@ -89,6 +95,7 @@ tests:
                 key: GOOGLE_CLIENT_SECRET
 
   - it: google mode passes SHIPWRIGHT_ADMIN_ALLOWED_EMAILS from values
+    template: templates/admin-deployment.yaml
     set:
       auth.mode: google
       auth.google.clientId: cid
@@ -102,6 +109,7 @@ tests:
             value: a@example.com,b@example.com
 
   - it: google mode does NOT set ADMIN_DEV_AUTH (dev auth is off)
+    template: templates/admin-deployment.yaml
     set:
       auth.mode: google
       auth.google.clientId: cid
@@ -115,6 +123,7 @@ tests:
             value: "true"
 
   - it: okta mode sets NODE_ENV=production
+    template: templates/admin-deployment.yaml
     set:
       auth.mode: okta
       auth.okta.issuer: https://dev-123.okta.com
@@ -129,6 +138,7 @@ tests:
             value: "production"
 
   - it: okta mode sources OKTA_ISSUER / OKTA_CLIENT_ID / OKTA_CLIENT_SECRET from the admin Secret
+    template: templates/admin-deployment.yaml
     set:
       auth.mode: okta
       auth.okta.issuer: https://dev-123.okta.com
@@ -162,6 +172,7 @@ tests:
                 key: OKTA_CLIENT_SECRET
 
   - it: okta mode passes SHIPWRIGHT_ADMIN_ALLOWED_EMAILS from values
+    template: templates/admin-deployment.yaml
     set:
       auth.mode: okta
       auth.okta.issuer: https://dev-123.okta.com
@@ -176,6 +187,7 @@ tests:
             value: a@example.com,b@example.com
 
   - it: okta mode does NOT set ADMIN_DEV_AUTH (dev auth is off)
+    template: templates/admin-deployment.yaml
     set:
       auth.mode: okta
       auth.okta.issuer: https://dev-123.okta.com
@@ -190,6 +202,7 @@ tests:
             value: "true"
 
   - it: okta mode does NOT set any Google OAuth env
+    template: templates/admin-deployment.yaml
     set:
       auth.mode: okta
       auth.okta.issuer: https://dev-123.okta.com
@@ -205,3 +218,96 @@ tests:
               secretKeyRef:
                 name: r-shipwright-admin
                 key: GOOGLE_CLIENT_ID
+
+  # ── dev-auth exposure guard (shipwright.validate, surfaced via NOTES.txt) ──
+  - it: default values render (open + ClusterIP)
+    template: templates/NOTES.txt
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: open mode with networking.type=ingress fails naming auth.allowInsecure
+    template: templates/NOTES.txt
+    set:
+      auth.mode: open
+      networking.type: ingress
+    asserts:
+      - failedTemplate:
+          errorPattern: "auth.allowInsecure"
+
+  - it: none mode with networking.type=gateway fails
+    template: templates/NOTES.txt
+    set:
+      auth.mode: none
+      networking.type: gateway
+    asserts:
+      - failedTemplate:
+          errorPattern: "auth.mode=none.*networking.type=gateway.*auth.allowInsecure"
+
+  - it: open mode with networking.type=LoadBalancer fails
+    template: templates/NOTES.txt
+    set:
+      auth.mode: open
+      networking.type: LoadBalancer
+    asserts:
+      - failedTemplate:
+          errorPattern: "auth.allowInsecure"
+
+  - it: open mode with admin.service.type=LoadBalancer fails
+    template: templates/NOTES.txt
+    set:
+      auth.mode: open
+      admin.service.type: LoadBalancer
+    asserts:
+      - failedTemplate:
+          errorPattern: "admin.service.type=LoadBalancer.*auth.allowInsecure"
+
+  - it: allowInsecure=true renders open with ingress
+    template: templates/NOTES.txt
+    set:
+      auth.mode: open
+      auth.allowInsecure: true
+      networking.type: ingress
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: allowInsecure=true renders none with admin LoadBalancer
+    template: templates/NOTES.txt
+    set:
+      auth.mode: none
+      auth.allowInsecure: true
+      admin.service.type: LoadBalancer
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: google with ingress renders without allowInsecure
+    template: templates/NOTES.txt
+    set:
+      auth.mode: google
+      auth.google.clientId: cid
+      auth.google.clientSecret: csec
+      auth.google.allowedEmails: dev@example.com
+      networking.type: ingress
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: NOTES shows the dev-auth warning for none
+    template: templates/NOTES.txt
+    set:
+      auth.mode: none
+    asserts:
+      - matchRegexRaw:
+          pattern: "auth.mode=none — DEV AUTH ONLY"
+
+  - it: NOTES okta branch no longer says CHART-ONLY
+    template: templates/NOTES.txt
+    set:
+      auth.mode: okta
+      auth.okta.issuer: https://dev-123.okta.com
+      auth.okta.clientId: cid
+      auth.okta.clientSecret: csec
+      auth.okta.allowedEmails: dev@example.com
+    asserts:
+      - matchRegexRaw:
+          pattern: "auth.mode=okta is not usable yet"
+      - notMatchRegexRaw:
+          pattern: "CHART-ONLY"

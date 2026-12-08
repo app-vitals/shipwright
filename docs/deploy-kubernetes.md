@@ -91,6 +91,13 @@ deployment overrides it.
 > logged-in user. Use it only on a local cluster or behind a private network you
 > fully control. For any internet-reachable deployment, use `auth.mode=google`.
 
+`auth.mode=none` is an alias of `open` and gets the same guard. The chart refuses
+to render `open`/`none` when the install is publicly exposed: `networking.type`
+set to `ingress`, `gateway` or `LoadBalancer`, or `admin.service.type=LoadBalancer`.
+The render fails unless you set `auth.allowInsecure: true`, which is an explicit
+acknowledgement that the network is one you control. Leave it `false` (the
+default) for any public install.
+
 ### `auth.mode=google` — Google OAuth (production)
 
 Sets `NODE_ENV=production` (which also hard-blocks the dev-only escapes like
