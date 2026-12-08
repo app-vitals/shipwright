@@ -11,6 +11,7 @@ networking:
 auth:
   # Dev auth (ADMIN_DEV_AUTH=true) — exercises the non-google render path.
   mode: open
+  allowInsecure: true # throwaway CI cluster
 
 admin:
   # Pin repository/tag to the image `helm.yml` builds and side-loads via
