@@ -159,12 +159,20 @@ querying Sentry for unresolved errors), with no dependency on
 <td>Merges the approved, CI-green PR <code>shipwright-loop</code> selects. Inert if <code>shipwright-loop</code> is disabled.</td>
 </tr>
 <tr>
+<td><a href="#shipwright-command"><code>shipwright-command</code></a></td>
+<td>every minute</td>
+<td><code>/shipwright:dev-command</code></td>
+<td>—</td>
+<td>off</td>
+<td>Runs the <code>kind: &quot;command&quot;</code> task <code>shipwright-loop</code> selects. Inert if <code>shipwright-loop</code> is disabled.</td>
+</tr>
+<tr>
 <td><a href="#shipwright-loop"><code>shipwright-loop</code></a></td>
 <td>every minute</td>
 <td>internal</td>
 <td>—</td>
 <td>off</td>
-<td>Drives the five phases above — merges their candidates and dispatches exactly one winning item per phase, per tick, until the queue is dry.</td>
+<td>Drives the phases above — merges their candidates and dispatches exactly one winning item per phase, per tick, until the queue is dry.</td>
 </tr>
 <tr>
 <td><a href="#learn-dream"><code>learn-dream</code></a></td>
@@ -391,6 +399,14 @@ console shows the first sentence here and links to its entry.</p>
 </tbody>
 </table>
 <p><strong>Learn more:</strong> <a href="/docs/configuring-autonomy">Configuring Autonomy</a> for when to enable merge and the safeguards to have first.</p>
+<h3 id="shipwright-command">Command (shipwright-command)</h3>
+<p>Runs the command task the loop selects: executes the command the task describes and reports the result back on the task. Off by default; turn it on to let the agent work through queued command tasks.</p>
+<p><strong>Schedule:</strong> None of its own. <code>shipwright-loop</code> dispatches it with one task. It runs only while both this toggle and <code>shipwright-loop</code> are enabled. It ships disabled, and no environment setting is needed.</p>
+<p><strong>Produces:</strong> The command (<code>/shipwright:dev-command {task-id}</code>) runs the task’s command and records the outcome on the task.</p>
+<p><strong>Outcomes:</strong> Ran: the task’s command is carried out and the result is recorded on the task. No-op: no command task is waiting, so the loop dispatches nothing. Failed: the task is marked blocked with a reason.</p>
+<p><strong>What it picks up:</strong> a task of kind <code>command</code> that is <code>pending</code> and not blocked or flagged for a person. The loop claims it before dispatch, so two replicas never run the same task.</p>
+<p><strong>Turning it off:</strong> command tasks stay queued and nothing runs them.</p>
+<p><strong>Learn more:</strong> <a href="/docs/the-shipwright-loop">The Shipwright Loop</a> for the dispatch mechanics in full.</p>
 <h3 id="shipwright-plan">Plan (shipwright-plan)</h3>
 <p>Turns the spec task the loop selects into a plan and a queue of tasks with no one in the loop: sensible defaults are logged, real contradictions stop for a person. Off by default, and it also needs an agent environment setting.</p>
 <figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">The plan phase</div></figcaption><div class="mt-4"><a href="/reels/shipwright-plan.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="shipwright-plan" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/shipwright-plan.sizzle.html" title="The plan phase" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
