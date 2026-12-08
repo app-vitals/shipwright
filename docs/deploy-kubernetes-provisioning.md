@@ -46,7 +46,9 @@ Setting `agent.provisioning.enabled=true` switches the admin service to the
     namespace.
   - **Non-empty (cross-namespace provisioning):** both live in the provisioning
     namespace, so the admin service can provision agents there. No cluster-scoped
-    RBAC is rendered.
+    RBAC is rendered. The namespace must already exist before `helm install`, and
+    the installing user needs permission to create a `Role` and `RoleBinding` in it
+    (plus the agent `ServiceAccount`, and the Claude policy ConfigMap when enabled).
   - Either way the binding's subject is the **admin ServiceAccount** in the
     release namespace.
 - A separate **agent ServiceAccount** that provisioned agent pods run as

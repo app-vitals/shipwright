@@ -100,6 +100,41 @@ tests:
           path: subjects[0].namespace
           value: shipwright-ns
 
+  # Cross-namespace mode must stay namespace-scoped: exactly one Role + one RoleBinding, both in
+  # the provisioning namespace, and no cluster-scoped RBAC rendered by this template.
+  - it: renders exactly one Role and one RoleBinding in the provisioning namespace and no ClusterRole/ClusterRoleBinding (cross-namespace mode)
+    template: templates/agent-provisioning-rbac.yaml
+    set:
+      agent.provisioning.enabled: true
+      agent.provisioning.namespace: agents
+    release:
+      name: r
+      namespace: shipwright-ns
+    # The template renders only the namespaced pair, so a total of 2 documents means no
+    # ClusterRole/ClusterRoleBinding (the per-index kind checks live in the tests below).
+    asserts:
+      - hasDocuments:
+          count: 2
+
+  - it: keeps the cross-namespace RoleBinding itself in the provisioning namespace, not the release namespace
+    template: templates/agent-provisioning-rbac.yaml
+    documentIndex: 1
+    set:
+      agent.provisioning.enabled: true
+      agent.provisioning.namespace: agents
+    release:
+      name: r
+      namespace: shipwright-ns
+    asserts:
+      - isKind:
+          of: RoleBinding
+      - equal:
+          path: metadata.namespace
+          value: agents
+      - notEqual:
+          path: metadata.namespace
+          value: shipwright-ns
+
   # Same-namespace mode (agent.provisioning.namespace empty, the default) → Role + RoleBinding
   - it: renders a namespace-scoped Role when provisioning is enabled without a cross-namespace override (same-namespace mode)
     template: templates/agent-provisioning-rbac.yaml
