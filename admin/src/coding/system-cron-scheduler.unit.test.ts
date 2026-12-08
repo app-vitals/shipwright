@@ -7,8 +7,8 @@
  *   - the lookup App is consulted once per tick, only when a slot is due;
  *     unconfigured → the tick is skipped and nothing is recorded
  *   - archived repos are dropped; lister errors propagate and record nothing
- *   - a failing fire stops that definition's later slots (no out-of-order
- *     claims) without affecting other definitions
+ *   - a failing fire records nothing; the latest slot is retried next tick,
+ *     without affecting other definitions
  */
 
 import { describe, expect, it } from "bun:test";

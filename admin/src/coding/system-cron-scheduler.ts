@@ -17,8 +17,8 @@
  *          and the first fire is the first slot after enabling;
  *        - re-enabled after a disabled stretch → slots from while it was
  *          disabled aren't replayed;
- *        - otherwise the last claimed slot, so slots missed while the admin
- *          was down (or the lookup App unconfigured) are caught up.
+ *        - otherwise the last claimed slot, so after the admin was down (or
+ *          the lookup App unconfigured) only the latest missed slot is fired.
  *      enabledAt is null only for rows predating it; updatedAt stands in.
  *   3. Due definitions are grouped by their accountId (CRS-2.2); each
  *      account's repos are listed ONCE per tick via the platform's lookup App
