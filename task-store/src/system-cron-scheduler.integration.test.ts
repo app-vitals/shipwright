@@ -5,7 +5,7 @@
  * (admin/src/coding/system-cron-scheduler.ts) ticking concurrently against
  * ONE real task-store app and a real Postgres DB: every due slot is claimed
  * exactly once and produces exactly one task set (one task per unarchived
- * repo), including a multi-slot catch-up. Each scheduler's HTTP store routes
+ * repo), including a multi-slot catch-up that fires only the latest slot. Each scheduler's HTTP store routes
  * into `app.request()` in-process (no socket, no global override); the
  * lookup-App lister and the clock are injected doubles.
  *
@@ -121,16 +121,16 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
     await prisma.$disconnect();
   });
 
-  it("two schedulers ticking at once claim each slot once and keep one open scan task per repo", async () => {
+  it("two schedulers ticking at once claim the latest due slot once and keep one open scan task per repo", async () => {
     const results = await Promise.all(schedulers.map((s) => s.tick()));
     for (const r of results) expect(r.errors).toEqual([]);
     // A fire that loses the per-cron advisory lock leaves its slot unclaimed
-    // (claimed:false); later ticks retry it until every due slot is claimed.
+    // (claimed:false); later ticks retry it until the due slot is claimed.
     for (let i = 0; i < 5; i++) {
       const count = await prisma.systemCronTrigger.count({
         where: { cronId: CRON_ID },
       });
-      if (count === 3) break;
+      if (count === 1) break;
       const r = await schedulers[0].tick();
       expect(r.errors).toEqual([]);
       results.push(r);
@@ -141,58 +141,63 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
       orderBy: { scheduledFor: "asc" },
     });
     expect(triggers.map((t) => t.scheduledFor.toISOString())).toEqual([
-      "2026-11-12T07:00:00.000Z",
-      "2026-11-13T07:00:00.000Z",
       "2026-11-14T07:00:00.000Z",
     ]);
-    // The oldest slot's tasks are still open, so later catch-up slots are
-    // claimed with no tasks.
-    expect(triggers.map((t) => t.taskCount)).toEqual([2, 0, 0]);
+    expect(triggers.map((t) => t.taskCount)).toEqual([2]);
 
     const tasks = await prisma.task.findMany({
       where: { id: { startsWith: `SC-${CRON_ID}-` } },
       orderBy: { id: "asc" },
     });
     expect(tasks.map((t) => t.id)).toEqual([
-      `SC-${CRON_ID}-20261112T070000Z-acme-gadgets`,
-      `SC-${CRON_ID}-20261112T070000Z-acme-widgets`,
+      `SC-${CRON_ID}-20261114T070000Z-acme-gadgets`,
+      `SC-${CRON_ID}-20261114T070000Z-acme-widgets`,
     ]);
     expect(tasks[0].description).toBe(
       "/shipwright:research-docs --auto --repo acme/gadgets",
     );
 
-    // Each slot was claimed by exactly one replica.
+    // The slot was claimed by exactly one replica.
     const claims = results
       .flatMap((r) => r.fired)
       .filter((f) => f.claimed)
       .map((f) => f.scheduledFor)
       .sort();
-    expect(claims).toEqual([
-      "2026-11-12T07:00:00.000Z",
-      "2026-11-13T07:00:00.000Z",
-      "2026-11-14T07:00:00.000Z",
-    ]);
+    expect(claims).toEqual(["2026-11-14T07:00:00.000Z"]);
 
-    // A later tick in the same minute is idle; once the open tasks are done
-    // the next day fires one slot with a fresh task per repo.
+    const tickUntilTriggers = async (n: number) => {
+      for (let i = 0; i < 3; i++) {
+        await Promise.all(schedulers.map((s) => s.tick()));
+        if (
+          (await prisma.systemCronTrigger.count({
+            where: { cronId: CRON_ID },
+          })) === n
+        )
+          break;
+      }
+    };
+
+    // A later tick in the same minute is idle. The next day's slot is
+    // claimed with no tasks while the previous scan tasks are still open.
     expect((await schedulers[0].tick()).status).toBe("idle");
+    now = new Date("2026-11-15T07:01:00Z");
+    await tickUntilTriggers(2);
+    const open = await prisma.systemCronTrigger.findMany({
+      where: { cronId: CRON_ID },
+      orderBy: { scheduledFor: "asc" },
+    });
+    expect(open.map((t) => t.taskCount)).toEqual([2, 0]);
+
+    // Once the open tasks are done the next slot fires a fresh task per repo.
     await prisma.task.updateMany({
       where: { id: { startsWith: `SC-${CRON_ID}-` } },
       data: { status: "done" },
     });
-    now = new Date("2026-11-15T07:01:00Z");
-    for (let i = 0; i < 3; i++) {
-      await Promise.all(schedulers.map((s) => s.tick()));
-      if (
-        (await prisma.systemCronTrigger.count({
-          where: { cronId: CRON_ID },
-        })) === 4
-      )
-        break;
-    }
+    now = new Date("2026-11-16T07:01:00Z");
+    await tickUntilTriggers(3);
     expect(
       await prisma.systemCronTrigger.count({ where: { cronId: CRON_ID } }),
-    ).toBe(4);
+    ).toBe(3);
     expect(
       await prisma.task.count({
         where: { id: { startsWith: `SC-${CRON_ID}-` } },
@@ -228,8 +233,6 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
     const tasks = await prisma.task.findMany({
       where: { id: { startsWith: `SC-${CRON_ID}-` } },
     });
-    // Three catch-up slots, but only the oldest creates a task: the repo
-    // keeps a single open scan task.
     expect(tasks.length).toBe(1);
     expect(tasks.every((t) => t.id.endsWith("-acme-widgets"))).toBe(true);
   });
@@ -338,6 +341,6 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
     ).toBe(0);
     expect(
       await prisma.systemCronTrigger.count({ where: { cronId: CRON_ID } }),
-    ).toBe(3);
+    ).toBe(1);
   });
 });

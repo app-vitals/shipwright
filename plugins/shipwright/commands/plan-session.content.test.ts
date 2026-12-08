@@ -1718,3 +1718,38 @@ describe("plan-session.md — contract-change pairing step", () => {
     }
   });
 });
+
+describe("plan-session.md — task priority (TP-1.4)", () => {
+  it("lists Priority in the task fields: medium by default, high only when explicitly asked, low never unprompted", () => {
+    const line = content.split("\n").find((l) => l.startsWith("- **Priority**")) ?? "";
+    expect(line).toContain("`low` | `medium` | `high`");
+    expect(line).toContain("`medium`");
+    expect(line.toLowerCase()).toContain("explicitly");
+    expect(line).toContain("`high`");
+    expect(line.toLowerCase()).toMatch(/never .*`low`|`low` .*never/);
+  });
+
+  it("covers a session-wide default and per-task override", () => {
+    const line = content.split("\n").find((l) => l.startsWith("- **Priority**")) ?? "";
+    expect(line.toLowerCase()).toContain("session-wide");
+    expect(line.toLowerCase()).toContain("per task");
+  });
+
+  it("includes priority in the Step 6b task JSON template", () => {
+    const section = extractStep6bSection(content);
+    expect(section).toContain('"priority": "{priority}"');
+  });
+
+  it("Schema Validation has check 14 requiring priority to be low | medium | high", () => {
+    const sub = extractDispatchSubsection(content, "#### Schema Validation");
+    const check = sub.split("\n").find((l) => /^14\.\s/.test(l)) ?? "";
+    expect(check).toContain("`priority`");
+    expect(check).toContain("`low` | `medium` | `high`");
+  });
+
+  it("tells the human priority is medium unless they ask for high", () => {
+    const idx = content.indexOf("Priority is medium unless you ask for high");
+    expect(idx).toBeGreaterThan(-1);
+    expect(content.slice(idx, idx + 200)).toContain("high");
+  });
+});

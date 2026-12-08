@@ -55,6 +55,12 @@ import type { FieldsProjection } from "./lib/fields-projection.ts";
 import { buildRepoOrgWhere } from "./lib/repo-org-filter.ts";
 import { deriveOrigin } from "./pr-origin-derivation.ts";
 import { computePrTransitionDiff } from "./pr-transition-diff.ts";
+import {
+  DEFAULT_PRIORITY,
+  normalizePriority,
+  PRIORITIES,
+  type Priority,
+} from "./priority.ts";
 
 /**
  * The Prisma client surface shared by the top-level client and a $transaction
@@ -649,7 +655,43 @@ export class PullRequestService implements PullRequestServiceLike {
         ? encodeCursor({ createdAt: last.createdAt, id: last.id })
         : null;
 
-    return { prs, total, limit, nextCursor };
+    return {
+      prs: filters.ready ? await this.withLinkedPriority(prs) : prs,
+      total,
+      limit,
+      nextCursor,
+    };
+  }
+
+  /**
+   * Adds a normalized `priority` to each PR: the highest priority among the
+   * tasks linked by (accountId, repo, pr), or `medium` when no task links it.
+   * Derived on read — PullRequest has no priority column.
+   */
+  private async withLinkedPriority(prs: PullRequest[]): Promise<PullRequest[]> {
+    if (prs.length === 0) return prs;
+    const tasks = await this.prisma.task.findMany({
+      where: {
+        accountId: { in: [...new Set(prs.map((p) => p.accountId))] },
+        repo: { in: [...new Set(prs.map((p) => p.repo))] },
+        pr: { in: [...new Set(prs.map((p) => p.prNumber))] },
+      },
+      select: { accountId: true, repo: true, pr: true, priority: true },
+    });
+    const best = new Map<string, Priority>();
+    for (const t of tasks) {
+      if (t.repo === null || t.pr === null) continue;
+      const key = prKey(t.accountId, t.repo, t.pr);
+      const p = normalizePriority(t.priority);
+      const cur = best.get(key);
+      if (!cur || PRIORITIES.indexOf(p) > PRIORITIES.indexOf(cur))
+        best.set(key, p);
+    }
+    return prs.map((pr) => ({
+      ...pr,
+      priority:
+        best.get(prKey(pr.accountId, pr.repo, pr.prNumber)) ?? DEFAULT_PRIORITY,
+    })) as unknown as PullRequest[];
   }
 
   async get(id: string): Promise<PullRequest | null> {

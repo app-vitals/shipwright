@@ -140,7 +140,11 @@ export const TaskSchema = z
       .openapi({ example: "Waiting on dependency" }),
     note: z.string().nullable().optional().openapi({ example: "Some notes" }),
     type: z.string().nullable().optional().openapi({ example: "feature" }),
-    priority: z.string().nullable().optional().openapi({ example: "high" }),
+    priority: z.string().nullable().optional().openapi({
+      example: "high",
+      description:
+        "Free-form column; `GET /tasks?ready=true` returns it normalized to `low | medium | high` (unknown or null becomes `medium`).",
+    }),
     cancelledAt: z.string().nullable().optional().openapi({ example: null }),
     completedAt: z
       .string()
@@ -586,6 +590,11 @@ export const PullRequestSchema = z
     findings: z.array(PrFindingSchema).optional().openapi({
       description:
         "Review/patch findings recorded against this PR, if the caller's query included them (GET /prs/:id and list responses always include this array).",
+    }),
+    priority: z.enum(["low", "medium", "high"]).optional().openapi({
+      description:
+        "Present on `?ready=true` list responses only: the highest normalized priority among tasks linked by (repo, pr), `medium` when none. Derived on read; not stored on the PR.",
+      example: "medium",
     }),
     events: z.array(PullRequestEventSchema).optional().openapi({
       description:

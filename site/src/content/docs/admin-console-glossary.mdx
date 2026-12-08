@@ -714,7 +714,7 @@ The schedule and timezone are shown on each card but are not edited on this page
 
 - The cron definitions, their recent fires and the per-repository run records come from the task store. A run record is written by the cron's own task when it finishes on a repository, so a fire appears under Recent runs before its repositories appear in the run history.
 - The repository checklist comes from the platform's cached listing of what the GitHub lookup App can see. The page says so when that listing is still syncing, stale, or its last refresh failed.
-- Fires are made by a background pass in the admin service that checks every 60 seconds for enabled crons with a scheduled time due. Scheduled times missed while the service was down are caught up; times that passed while a cron was disabled are not.
+- Fires are made by a background pass in the admin service that checks every 60 seconds for enabled crons with a scheduled time due. After the service was down, only the latest missed scheduled time fires; times that passed while a cron was disabled are not.
 
 **Extending it:**
 
