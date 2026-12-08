@@ -38,6 +38,8 @@ export interface WorktreePrInfo {
   state: "OPEN" | "MERGED" | "CLOSED";
   headRefName: string;
   headRefOid: string;
+  /** True for fork PRs; their headRefName says nothing about our worktrees. */
+  isCrossRepository: boolean;
 }
 
 export interface WorktreeFinishedPrCleanupDeps {
@@ -87,6 +89,9 @@ export async function cleanupFinishedPrWorktrees(
       const prs = await deps.listPrs(repo);
       const byDir = new Map<string, WorktreePrInfo[]>();
       for (const pr of prs) {
+        // A fork PR's branch (often `main`) would map onto one of our own
+        // worktree dirs that has no PR of its own; never match on it.
+        if (pr.isCrossRepository) continue;
         const dir = `${prefix}${pr.headRefName.replaceAll("/", "-")}`;
         byDir.set(dir, [...(byDir.get(dir) ?? []), pr]);
       }
@@ -184,7 +189,7 @@ export function buildWorktreeFinishedPrCleanupDeps(opts: {
           "--limit",
           String(PR_LIST_LIMIT),
           "--json",
-          "number,state,headRefName,headRefOid",
+          "number,state,headRefName,headRefOid,isCrossRepository",
         ],
         ownerOfRepo(repo),
       ),

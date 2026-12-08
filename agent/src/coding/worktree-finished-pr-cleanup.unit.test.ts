@@ -15,8 +15,15 @@ function pr(
   number: number,
   state: WorktreePrInfo["state"],
   headRefName: string,
+  isCrossRepository = false,
 ): WorktreePrInfo {
-  return { number, state, headRefName, headRefOid: `sha${number}` };
+  return {
+    number,
+    state,
+    headRefName,
+    headRefOid: `sha${number}`,
+    isCrossRepository,
+  };
 }
 
 function setup(opts: {
@@ -100,6 +107,21 @@ describe("cleanupFinishedPrWorktrees", () => {
     });
     await cleanupFinishedPrWorktrees(deps);
     expect(removed).toEqual([]);
+  });
+
+  test("ignores cross-repository (fork) PRs when matching worktree dirs", async () => {
+    const { deps, removed } = setup({
+      dirs: { "app-main": OLD, "app-feat-a": OLD },
+      prs: [
+        pr(1, "MERGED", "main", true),
+        pr(2, "CLOSED", "feat/a", true),
+        pr(3, "MERGED", "feat/a"),
+      ],
+    });
+    const s = await cleanupFinishedPrWorktrees(deps);
+    expect(removed.map((r) => r.dirName)).toEqual(["app-feat-a"]);
+    expect(removed[0].prHeadSha).toBe("sha3");
+    expect(s.removed).toBe(1);
   });
 
   test("honors the cleanupMergedWorktrees policy", async () => {
