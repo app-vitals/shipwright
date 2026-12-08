@@ -21,6 +21,7 @@ function makeTask(
   return {
     id: "task-1",
     createdAt: "2026-01-01T00:00:00.000Z",
+    priority: "medium",
     ...overrides,
   };
 }
@@ -30,6 +31,7 @@ function makePr(overrides: Partial<WorkPrCandidate> = {}): WorkPrCandidate {
     id: "pr-1",
     age: "2026-01-01T00:00:00.000Z",
     commitSha: "sha-1",
+    priority: "medium",
     ...overrides,
   };
 }
@@ -250,6 +252,7 @@ describe("rankWorkItems", () => {
         title: "Task title",
         phase: "dev-task",
         age: "2026-01-01T00:00:00.000Z",
+        priority: "medium",
       },
       {
         type: "pr",
@@ -257,6 +260,7 @@ describe("rankWorkItems", () => {
         title: "PR title",
         phase: "merge",
         age: "2026-01-02T00:00:00.000Z",
+        priority: "medium",
       },
     ]);
   });
@@ -278,6 +282,7 @@ describe("rankWorkItems", () => {
         title: "Plan it",
         phase: "plan",
         age: "2026-01-01T00:00:00.000Z",
+        priority: "medium",
       },
     ]);
   });
@@ -319,5 +324,126 @@ describe("rankWorkItems", () => {
     // stable, so ties preserve that build order — tasks-before-PRs, then
     // input order within each group.
     expect(ranked.map((r) => r.id)).toEqual(["t1", "t2", "pr1", "pr2"]);
+  });
+});
+
+describe("priority ranking", () => {
+  const NOW = new Date("2026-02-01T00:00:00.000Z");
+  const DAY = 86_400_000;
+  const ago = (days: number) =>
+    new Date(NOW.getTime() - days * DAY).toISOString();
+
+  it("high beats medium beats low regardless of age, across tasks and PRs", () => {
+    const low = makeTask({ id: "low", createdAt: ago(1), priority: "low" });
+    const med = makePr({ id: "med", age: ago(3), priority: "medium" });
+    const high = makeTask({
+      id: "high",
+      createdAt: ago(0.5),
+      priority: "high",
+    });
+    const ranked = rankWorkItems([low, high], [med], NOW);
+    expect(ranked.map((r) => r.id)).toEqual(["high", "med", "low"]);
+    expect(selectNextWorkItem([low, high], [med], NOW)).toEqual({
+      type: "task",
+      task: high,
+    });
+  });
+
+  it("orders oldest first within a tier, tasks and PRs sharing one ranking", () => {
+    const t = makeTask({ id: "t", createdAt: ago(2), priority: "high" });
+    const p = makePr({ id: "p", age: ago(5), priority: "high" });
+    expect(rankWorkItems([t], [p], NOW).map((r) => r.id)).toEqual(["p", "t"]);
+  });
+
+  it("treats a missing or unknown priority as medium", () => {
+    const missing = makeTask({
+      id: "missing",
+      createdAt: ago(1),
+      priority: undefined,
+    });
+    const unknown = makeTask({
+      id: "unknown",
+      createdAt: ago(2),
+      priority: "weird",
+    });
+    const low = makeTask({ id: "low", createdAt: ago(3), priority: "low" });
+    const ranked = rankWorkItems([low, missing, unknown], [], NOW);
+    expect(ranked.map((r) => r.id)).toEqual(["unknown", "missing", "low"]);
+    expect(ranked[0]?.priority).toBe("medium");
+  });
+
+  it("ages low to medium at exactly 7 days, not before", () => {
+    const med = makeTask({ id: "med", createdAt: ago(6), priority: "medium" });
+    const justUnder = makeTask({
+      id: "under",
+      createdAt: ago(6.99),
+      priority: "low",
+    });
+    expect(rankWorkItems([justUnder, med], [], NOW).map((r) => r.id)).toEqual([
+      "med",
+      "under",
+    ]);
+
+    const boundary = makeTask({
+      id: "boundary",
+      createdAt: ago(7),
+      priority: "low",
+    });
+    // Aged low competes as medium on age: older than the medium task, so first.
+    expect(rankWorkItems([med, boundary], [], NOW).map((r) => r.id)).toEqual([
+      "boundary",
+      "med",
+    ]);
+  });
+
+  it("never ages high, and an aged low still loses to high", () => {
+    const high = makeTask({
+      id: "high",
+      createdAt: ago(0.1),
+      priority: "high",
+    });
+    const agedLow = makeTask({
+      id: "aged",
+      createdAt: ago(30),
+      priority: "low",
+    });
+    expect(rankWorkItems([agedLow, high], [], NOW).map((r) => r.id)).toEqual([
+      "high",
+      "aged",
+    ]);
+  });
+
+  it("honours SHIPWRIGHT_PRIORITY_LOW_AGING_DAYS", () => {
+    const prev = process.env.SHIPWRIGHT_PRIORITY_LOW_AGING_DAYS;
+    process.env.SHIPWRIGHT_PRIORITY_LOW_AGING_DAYS = "2";
+    try {
+      const med = makeTask({
+        id: "med",
+        createdAt: ago(1),
+        priority: "medium",
+      });
+      const low = makeTask({ id: "low", createdAt: ago(3), priority: "low" });
+      expect(rankWorkItems([med, low], [], NOW).map((r) => r.id)).toEqual([
+        "low",
+        "med",
+      ]);
+    } finally {
+      if (prev === undefined)
+        delete process.env.SHIPWRIGHT_PRIORITY_LOW_AGING_DAYS;
+      else process.env.SHIPWRIGHT_PRIORITY_LOW_AGING_DAYS = prev;
+    }
+  });
+
+  it("breaks full ties tasks-before-PRs in input order", () => {
+    const at = ago(1);
+    const ranked = rankWorkItems(
+      [
+        makeTask({ id: "t1", createdAt: at }),
+        makeTask({ id: "t2", createdAt: at }),
+      ],
+      [makePr({ id: "p1", age: at })],
+      NOW,
+    );
+    expect(ranked.map((r) => r.id)).toEqual(["t1", "t2", "p1"]);
   });
 });

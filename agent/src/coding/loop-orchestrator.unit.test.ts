@@ -5595,6 +5595,7 @@ describe("createLoopOrchestrator — autonomous plan phase (PDR-4.1)", () => {
           title: undefined,
           phase: "plan",
           age: "2026-01-01T00:00:00Z",
+          priority: "medium",
         },
       ]);
     });
@@ -5712,6 +5713,7 @@ describe("createLoopOrchestrator — autonomous plan phase (PDR-4.1)", () => {
           title: undefined,
           phase: "plan",
           age: "2026-01-01T00:00:00Z",
+          priority: "medium",
         },
       ]);
     });
