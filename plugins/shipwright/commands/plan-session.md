@@ -375,6 +375,7 @@ For each task:
 - **HITL**: `⚠ HITL` if the task is Type A (human executes directly) — see Step 5.5; omit otherwise
 - **Complexity**: integer 1–5 — use the scoring table below
 - **Model**: `haiku` | `sonnet` | `opus` — derived from complexity score (see table)
+- **Priority**: `low` | `medium` | `high` — `medium` on every task unless the human explicitly asks for `high` in this session, either per task ("make X high priority") or as a session-wide default ("everything high") stamped on each task it covers; a per-task request overrides the session-wide default. Never choose `low` or `high` on your own judgment — `low` is valid in the contract but is never picked unprompted
 
 ### Complexity and Model Scoring
 
@@ -474,7 +475,7 @@ Skip this check when the spec has neither a `Success Criteria` nor a `Priorities
 
 Present the task list as a first pass. The engineer reviews and iterates — they may catch implementation details, missing edge cases, or better task splits. Iterate until approved.
 
-**Interactive presentation (CSM-2.3).** In chat, show the tasks as a short numbered list, one line per task: `{n}. {id} — {title} (deps: {ids or none})`, plus a `⚠ HITL` marker where it applies. Do **not** post the ASCII dependency graph or the summary table in chat; both are written to `PLAN.md` (Step 6a), which keeps them. End with the ask last: `Approve? 1 yes / 2 adjust / or name a task number (e.g. 3) to drill in`. Drilling into a task shows its description, acceptance criteria and complexity in one message, ending with the ask again.
+**Interactive presentation (CSM-2.3).** In chat, show the tasks as a short numbered list, one line per task: `{n}. {id} — {title} (deps: {ids or none})`, plus a `⚠ HITL` marker where it applies. Do **not** post the ASCII dependency graph or the summary table in chat; both are written to `PLAN.md` (Step 6a), which keeps them. Add one line: `Priority is medium unless you ask for high (per task or for the whole session).` — do not ask about priority otherwise, and never raise `low` or `high` yourself. End with the ask last: `Approve? 1 yes / 2 adjust / or name a task number (e.g. 3) to drill in`. Drilling into a task shows its description, acceptance criteria and complexity in one message, ending with the ask again.
 
 ### `--autonomous` Mode
 
@@ -749,6 +750,11 @@ failure — a top-level failure is not attributable to any task id.
 13. **`specNumber`** matches the `number` of an entry in the `specs` input. Step 6b resolves
     `specDocumentId` from it, so an unmatched number would leave the task unlinked.
 
+14. **`priority`**, when present, is exactly one of `low` | `medium` | `high`. The task store keeps
+    this column as a free-form string, so an invented value is accepted silently and then sorts
+    as `medium` in the queue. A task that omits `priority` is written as `medium`; the caller
+    stamps `medium` on it before Step 6b.
+
 Per-task checks 8 through 12 exist because the bulk endpoint cannot catch them for you: 8 fails
 server-side only as an opaque 409 after the plan is already on disk, and 9-12 never fail
 server-side at all — they are contract-constrained values the task store accepts as plain
@@ -895,10 +901,13 @@ Write the tasks to `/tmp/new-tasks-{session}.json`. Set `source` to `"planning/{
     "pr": null,
     "hours": 2,
     "complexity": {complexity},
-    "model": "{model}"
+    "model": "{model}",
+    "priority": "{priority}"
   }
 ]
 ```
+
+`priority` is `medium` unless the human explicitly asked for `high` (per task or session-wide) — see Step 5.
 
 Set `"hitl": true` (and include the `## Human steps` section in `description`) for every Type A HITL task in the breakdown, whichever path produced it — flagged by Step 5.5 on the built-in path, or already carried as `hitl: true` plus an injected `## Human steps` section on the returned `tasks[]` on the Configured Methodology Dispatch path. Step 6b writes the flag through as received on that path; it does not re-run Step 5.5's detection over a dispatched breakdown. That write-through is safe because the dispatch section's Schema Validation gate (check 12) already rejected any returned task whose `hitl` is missing or non-boolean, or whose `hitl: true` came without a `## Human steps` section — nothing unvalidated reaches this step.
 
