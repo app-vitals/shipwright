@@ -36,20 +36,19 @@ Setting `agent.provisioning.enabled=true` switches the admin service to the
 
 ### What the chart renders when provisioning is enabled
 
-- RBAC scope depends on `agent.provisioning.namespace`:
-  - **Empty (default, same-namespace provisioning):** a namespace-scoped
-    **`Role`** + **`RoleBinding`** named `<admin>-agent-provisioner`, granting
-    `create`, `get`, `list`, `patch`, `update`, and `delete` on `Deployments`
-    (`apps`) and `create`, `get`, `delete` on `Secrets` and
-    `PersistentVolumeClaims` and `ServiceAccounts` (core) — exactly the verbs
-    the provisioner exercises, scoped to the release namespace (least privilege).
-  - **Non-empty (cross-namespace provisioning):** a **`ClusterRole`** +
-    **`ClusterRoleBinding`** with the same name and verb set, so the admin
-    service can provision agents into a namespace other than its own release
+- A namespace-scoped **`Role`** + **`RoleBinding`** named
+  `<admin>-agent-provisioner`, granting `create`, `get`, `list`, `patch`,
+  `update`, and `delete` on `Deployments` (`apps`) and `create`, `get`,
+  `delete` on `Secrets`, `PersistentVolumeClaims` and `ServiceAccounts` (core)
+  — exactly the verbs the provisioner exercises (least privilege). The scope
+  depends on `agent.provisioning.namespace`:
+  - **Empty (default, same-namespace provisioning):** both live in the release
     namespace.
-  - Either way the binding's subject is the **admin ServiceAccount**; the
-    subject's namespace scopes which ServiceAccount is granted the
-    permissions.
+  - **Non-empty (cross-namespace provisioning):** both live in the provisioning
+    namespace, so the admin service can provision agents there. No cluster-scoped
+    RBAC is rendered.
+  - Either way the binding's subject is the **admin ServiceAccount** in the
+    release namespace.
 - A separate **agent ServiceAccount** that provisioned agent pods run as
   (distinct from the admin SA). It is rendered into the agent namespace
   (`agent.provisioning.namespace`, else the release namespace), because
