@@ -235,6 +235,84 @@ describe("loop-orchestrator + real task-store claim client (CBD-2.1)", () => {
     // unbounded spin on the same failed item.
     expect(devTaskCallCount).toBe(3);
   });
+
+  test("a pending command-kind task is pre-claimed via the real POST /tasks/:id/claim and dispatched as /shipwright:dev-command {id}", async () => {
+    let consumed = false;
+    const { reporter, completedItemIds } = makeRecordingReporter();
+    const messages: string[] = [];
+    const runner = async (message: string): Promise<ClaudeRunResult> => {
+      messages.push(message);
+      consumed = true;
+      return { result: "done" };
+    };
+
+    const loop = createLoopOrchestrator({
+      getDevTaskCandidates: async () => [],
+      getCommandCandidates: async () =>
+        consumed
+          ? []
+          : [
+              {
+                id: "CMD-1",
+                createdAt: "2026-01-01T00:00:00Z",
+                phase: "command",
+              },
+            ],
+      getReviewCandidates: async () => [],
+      getPatchCandidates: async () => [],
+      claimTask: createTaskStoreClient().claim,
+      claimPr: async (p) => ({ id: p.id, commitSha: p.commitSha }),
+      recordSkip: async () => {},
+      resetSkip: async () => {},
+      getTaskState: async () => null,
+      runner,
+      cronRunReporter: reporter,
+      workQueueReporter: noopWorkQueueReporter,
+      loopCronId: "shipwright-loop",
+      clock: FixedClock(new Date("2026-07-18T00:00:00Z")),
+    });
+
+    await loop([job("shipwright-command", true)]);
+
+    expect(claimRequests).toEqual(["CMD-1"]);
+    expect(messages).toHaveLength(1);
+    expect(messages[0]).toEndWith("\n\n/shipwright:dev-command CMD-1");
+    expect(completedItemIds).toEqual(["CMD-1"]);
+  });
+
+  test("command candidates are not collected when the shipwright-command toggle is off", async () => {
+    let called = false;
+    const { reporter } = makeRecordingReporter();
+    const messages: string[] = [];
+    const loop = createLoopOrchestrator({
+      getDevTaskCandidates: async () => [],
+      getCommandCandidates: async () => {
+        called = true;
+        return [
+          { id: "CMD-2", createdAt: "2026-01-01T00:00:00Z", phase: "command" },
+        ];
+      },
+      getReviewCandidates: async () => [],
+      getPatchCandidates: async () => [],
+      claimTask: createTaskStoreClient().claim,
+      claimPr: async (p) => ({ id: p.id, commitSha: p.commitSha }),
+      recordSkip: async () => {},
+      resetSkip: async () => {},
+      getTaskState: async () => null,
+      runner: async (m: string) => {
+        messages.push(m);
+        return { result: "done" };
+      },
+      cronRunReporter: reporter,
+      workQueueReporter: noopWorkQueueReporter,
+      loopCronId: "shipwright-loop",
+      clock: FixedClock(new Date("2026-07-18T00:00:00Z")),
+    });
+    await loop([job("shipwright-command", false), ...ALL_PHASES_ON]);
+    expect(called).toBe(false);
+    expect(messages).toEqual([]);
+    expect(claimRequests).toEqual([]);
+  });
 });
 
 describe("loop-orchestrator + child AgentCronJob rows (LPC-2.1)", () => {

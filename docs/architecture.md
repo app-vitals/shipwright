@@ -29,9 +29,9 @@ Key surfaces (see `plugins/shipwright/README.md` and `plugins/shipwright/CLAUDE.
 `dev-task`, `review`, `patch`, and `merge` are item-addressed executors, not self-discovering
 standalone crons: each requires an explicit target (a task id for `dev-task`; an
 `org/repo#number` PR for the other three) and does no candidate scanning of its own.
-Candidate selection for the five loop-driven phases — `dev-task`, `plan-session`, `review`, `patch`, and `merge` — happens once, upstream, in the Shipwright agent's `shipwright-loop`
+Candidate selection for the loop-driven phases — `dev-task`, `plan-session`, `command` (`/shipwright:dev-command`, opt-in via the `shipwright-command` cron toggle), `review`, `patch`, and `merge` — happens once, upstream, in the Shipwright agent's `shipwright-loop`
 cron (artifact **C** — see [agent.md](./agent.md)), which is the sole supported driver for
-these five phases; it merges candidates from `agent/src`'s per-phase qualification
+these phases; it merges candidates from `agent/src`'s per-phase qualification
 functions and dispatches the winning item's command with its id/PR embedded directly in the
 prompt. The `plan-session` phase (PDR-4.1) and the `merge` phase (MPD-1.3) are the newest additions and both are gated behind opt-in toggles in the agent manifest. The `plan-session` phase
 is dispatched as `/shipwright:plan-session {repo} {session} --autonomous {task-id}`; it ships disabled and is
