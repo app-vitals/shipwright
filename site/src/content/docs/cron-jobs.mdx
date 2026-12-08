@@ -289,9 +289,13 @@ Runs the command task the loop selects: executes the command the task describes 
 
 **Produces:** The command (`/shipwright:dev-command {task-id}`) runs the task's command and records the outcome on the task.
 
+**Outcomes:** Ran: the task's command is carried out and the result is recorded on the task. No-op: no command task is waiting, so the loop dispatches nothing. Failed: the task is marked blocked with a reason.
+
 **What it picks up:** a task of kind `command` that is `pending` and not blocked or flagged for a person. The loop claims it before dispatch, so two replicas never run the same task.
 
 **Turning it off:** command tasks stay queued and nothing runs them.
+
+**Learn more:** [The Shipwright Loop](/docs/the-shipwright-loop) for the dispatch mechanics in full.
 
 <h3 id="shipwright-plan">Plan (shipwright-plan)</h3>
 
