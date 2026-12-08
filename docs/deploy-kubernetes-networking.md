@@ -210,3 +210,54 @@ resolver with `cat /etc/resolv.conf` in any pod (the `nameserver` line) and set
 > network policy enforcement (or Dataplane V2) enabled on the cluster; EKS needs
 > the VPC CNI network policy feature or Calico/Cilium. Verify enforcement
 > before enabling tenants.
+
+## Network and pod-security hardening
+
+The chart ships opt-in building blocks. Wider cluster policy is yours to add.
+
+### Network policies
+
+- **Tenant policy: enable it first.** `selfServe.networkPolicy.enabled=true`
+  renders the tenant agent policy described
+  [above](#tenant-agent-networkpolicy-self-serve-opt-in). Turn it on before
+  allowing any tenant agents.
+- **Service ingress policy: available.** `networkPolicy.services.enabled=true`
+  renders an ingress-only NetworkPolicy per enabled service (admin, chat,
+  whisper, task-store, metrics, mcp-server; `templates/service-networkpolicy.yaml`).
+  It has no egress rules. Add callers that sit outside the release (a managed
+  gateway's source CIDR, an extension caller) with
+  `networkPolicy.services.extraIngress`. Default `false` renders nothing.
+- **Default-deny and egress restriction: yours to add.** The chart does not
+  render a namespace-wide default-deny policy or egress rules for the platform
+  services. Write them for your CNI (DNS, database, identity provider and
+  upstream APIs differ per cluster).
+- Every NetworkPolicy needs a CNI that enforces it; see the CNI requirement
+  above.
+
+### Pod Security Admission
+
+Running the namespace under Pod Security Admission `restricted` is an operator
+goal, not something the chart enforces. The task-store, metrics and mcp-server
+Deployments set these fixed values (no `values.yaml` keys):
+
+| Level | Setting |
+|-------|---------|
+| Pod | `runAsNonRoot: true` |
+| Pod | `seccompProfile.type: RuntimeDefault` |
+| Every container, including init containers and the `cloud-sql-proxy` sidecar | `runAsNonRoot: true` |
+| Every container | `allowPrivilegeEscalation: false` |
+| Every container | `capabilities.drop: [ALL]` |
+| `wait-for-postgres` init container (task-store, metrics) | `runAsUser: 65534` (busybox defaults to root) |
+| `wait-for-postgres` init container (task-store, metrics) | `readOnlyRootFilesystem: true` |
+
+`readOnlyRootFilesystem` is set only on the init containers above; the main
+containers do not set it.
+
+**Known gaps** (not yet restricted, so the namespace will not pass `restricted`
+until you handle them):
+
+- The admin, chat and whisper Deployments set no `securityContext`.
+- The bundled PostgreSQL subchart (and other bundled subcharts) use their own
+  security settings; configure them through that subchart's values.
+- The chart's Jobs (database bootstrap, cert-manager bootstrap) set no
+  `securityContext`.
