@@ -304,6 +304,6 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
     ).toBe(0);
     expect(
       await prisma.systemCronTrigger.count({ where: { cronId: CRON_ID } }),
-    ).toBe(3);
+    ).toBe(1);
   });
 });
