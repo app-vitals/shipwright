@@ -20,48 +20,58 @@ describe("renderGitHubInstallationsCard", () => {
   const FRESH = new Date("2026-01-15T11:30:00.000Z");
 
   test("omitted when there is no snapshot", () => {
-    expect(renderGitHubInstallationsCard(null, NOW, "UTC")).toBe("");
-    expect(renderGitHubInstallationsCard(undefined, NOW, "UTC")).toBe("");
+    expect(renderGitHubInstallationsCard("a1", null, NOW, "UTC")).toBe("");
+    expect(renderGitHubInstallationsCard("a1", undefined, NOW, "UTC")).toBe("");
   });
 
-  test("renders in-scope, not-in-scope, pinned and broken states with last error", () => {
+  test("renders a one-line summary linking to the Access tab, with no table", () => {
     const html = renderGitHubInstallationsCard(
+      "agent 1",
       {
         reportedAt: FRESH,
         installations: [
-          { owner: "in-org", installationId: 1, state: "ok" },
-          { owner: "other-org", installationId: 2, state: "not_in_scope" },
-          { owner: "pin-org", installationId: 3, state: "pinned" },
-          {
-            owner: "bad-org",
-            installationId: 4,
-            state: "broken",
-            lastError: "installation token mint rejected",
-          },
+          { owner: "o1", installationId: 1, state: "ok", appId: "10" },
+          { owner: "o2", installationId: 2, state: "broken", appId: "10" },
+          { owner: "o3", installationId: 3, state: "ok", appId: "20" },
         ],
       },
       NOW,
       "UTC",
     );
-    expect(html).toContain("in scope");
-    expect(html).toContain("discovered, not in scope");
-    expect(html).toContain("pinned");
-    expect(html).toContain("broken");
-    expect(html).toContain("installation token mint rejected");
+    expect(html).toContain("2 Apps, 3 installations");
+    expect(html).toContain('href="/admin/agents/agent%201/access"');
+    expect(html).not.toContain("<table");
+    expect(html).not.toContain("o1");
     expect(html).not.toContain("Stale");
   });
 
-  test("renders an empty state when the snapshot has no installations", () => {
+  test("treats installations without an appId as one legacy App and pluralizes", () => {
     const html = renderGitHubInstallationsCard(
+      "a1",
+      {
+        reportedAt: FRESH,
+        installations: [{ owner: "o1", installationId: 1, state: "ok" }],
+      },
+      NOW,
+      "UTC",
+    );
+    expect(html).toContain("1 App, 1 installation");
+    expect(html).not.toContain("1 installations");
+  });
+
+  test("an empty snapshot still renders the summary", () => {
+    const html = renderGitHubInstallationsCard(
+      "a1",
       { reportedAt: FRESH, installations: [] },
       NOW,
       "UTC",
     );
-    expect(html).toContain("No installations reported");
+    expect(html).toContain("0 Apps, 0 installations");
   });
 
   test("warns when reportedAt is older than 90 minutes, not at exactly 90", () => {
     const stale = renderGitHubInstallationsCard(
+      "a1",
       {
         reportedAt: new Date(NOW.getTime() - 91 * 60 * 1000),
         installations: [],
@@ -70,7 +80,9 @@ describe("renderGitHubInstallationsCard", () => {
       "UTC",
     );
     expect(stale).toContain("Stale");
+    expect(stale).toContain("/admin/agents/a1/access");
     const edge = renderGitHubInstallationsCard(
+      "a1",
       {
         reportedAt: new Date(NOW.getTime() - 90 * 60 * 1000),
         installations: [],
@@ -79,26 +91,6 @@ describe("renderGitHubInstallationsCard", () => {
       "UTC",
     );
     expect(edge).not.toContain("Stale");
-  });
-
-  test("escapes owner and error text", () => {
-    const html = renderGitHubInstallationsCard(
-      {
-        reportedAt: FRESH,
-        installations: [
-          {
-            owner: "<script>x</script>",
-            installationId: 1,
-            state: "broken",
-            lastError: "<b>boom</b>",
-          },
-        ],
-      },
-      NOW,
-      "UTC",
-    );
-    expect(html).not.toContain("<script>x");
-    expect(html).not.toContain("<b>boom");
   });
 });
 
@@ -155,28 +147,6 @@ describe("codingAgentDetailCards — verification-activity account scope", () =>
 });
 
 describe("agent card help tooltips (admin-ui-tooltips-8.1)", () => {
-  test("GitHub Installations card outputs a tooltip for each state once", () => {
-    const html = renderGitHubInstallationsCard(
-      {
-        reportedAt: new Date("2026-01-15T11:30:00.000Z"),
-        installations: [
-          { owner: "a", installationId: 1, state: "ok" },
-          { owner: "b", installationId: 2, state: "ok" },
-        ],
-      },
-      new Date("2026-01-15T12:00:00.000Z"),
-      "UTC",
-    );
-    for (const id of [
-      "github-installation-in-scope",
-      "github-installation-not-in-scope",
-      "github-installation-broken",
-      "github-installation-pinned",
-    ]) {
-      expect(html.split(`id="help-${id}"`).length - 1).toBe(1);
-    }
-  });
-
   test("Phase Methodology card outputs Phase and Subagent Type tooltips once", () => {
     const html = renderPhaseMethodologyCard("agent-1", []);
     for (const id of ["phase-methodology-phase", "phase-methodology-subagent-type"]) {

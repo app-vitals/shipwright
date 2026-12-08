@@ -364,15 +364,15 @@ function buildSpecApp() {
       adminApiKeys,
       agentTokenService: { validate: async () => null },
     },
-    templates: {
-      templateService: {} as never,
-      callerScopeResolver: async () => ({ kind: "all" }),
+    auditEvents: {
+      reader: {} as never,
       sessionSecret: SESSION_SECRET,
       adminApiKeys,
       agentTokenService: { validate: async () => null },
     },
-    auditEvents: {
-      reader: {} as never,
+    templates: {
+      templateService: {} as never,
+      callerScopeResolver: async () => ({ kind: "all" }),
       sessionSecret: SESSION_SECRET,
       adminApiKeys,
       agentTokenService: { validate: async () => null },
