@@ -41,6 +41,48 @@ tests:
           path: spec.template.spec.containers[0].readinessProbe.successThreshold
           value: 2
 
+  # Restricted pod/container securityContext (rendered by the agent-platform library
+  # chart's admin/chat/whisper pod templates). Values match `helm template` output.
+  - it: runs the admin pod non-root with RuntimeDefault seccomp and a locked-down admin container
+    template: templates/admin-deployment.yaml
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+      - equal:
+          path: spec.template.spec.securityContext.seccompProfile.type
+          value: RuntimeDefault
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation
+          value: false
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.capabilities.drop
+          value: ["ALL"]
+      - equal:
+          path: spec.template.spec.initContainers[0].securityContext.runAsUser
+          value: 65534
+      - equal:
+          path: spec.template.spec.initContainers[0].securityContext.allowPrivilegeEscalation
+          value: false
+
+  - it: runs the chat pod non-root with RuntimeDefault seccomp and a locked-down chat container
+    template: templates/chat-deployment.yaml
+    set:
+      chat.enabled: true
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+      - equal:
+          path: spec.template.spec.securityContext.seccompProfile.type
+          value: RuntimeDefault
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation
+          value: false
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.capabilities.drop
+          value: ["ALL"]
+
   - it: wires the ServiceAccount and standard selector labels onto the Deployment
     template: templates/admin-deployment.yaml
     asserts:
