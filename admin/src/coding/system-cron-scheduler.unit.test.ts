@@ -3,7 +3,7 @@
  * SystemCronScheduler.tick() (SCR-1.3) against an in-memory task-store
  * double, a scripted lookup-App lister and an injected clock:
  *   - the seed rule: a never-fired definition's baseline is its enable time
- *   - catch-up: every missed slot fires once, oldest first
+ *   - catch-up: only the latest due slot fires; earlier missed slots are skipped
  *   - the lookup App is consulted once per tick, only when a slot is due;
  *     unconfigured → the tick is skipped and nothing is recorded
  *   - archived repos are dropped; lister errors propagate and record nothing
