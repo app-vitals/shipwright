@@ -7461,11 +7461,39 @@ describe("task priority UI", () => {
       undefined,
     );
 
-  test("effectivePriority maps null/unknown to medium", () => {
-    expect(effectivePriority(null)).toBe("medium");
-    expect(effectivePriority(undefined)).toBe("medium");
-    expect(effectivePriority("urgent")).toBe("medium");
-    expect(effectivePriority("high")).toBe("high");
+  // Parity table with task-store/src/priority.ts normalizePriority — admin
+  // copies the mapping rather than importing it, so keep these in sync.
+  const PRIORITY_PARITY: Array<
+    [string | null | undefined, "low" | "medium" | "high"]
+  > = [
+    ["urgent", "high"],
+    ["critical", "high"],
+    ["high", "high"],
+    ["  URGENT ", "high"],
+    ["Critical", "high"],
+    [" High", "high"],
+    ["low", "low"],
+    ["LOW ", "low"],
+    ["medium", "medium"],
+    ["Medium", "medium"],
+    ["normal", "medium"],
+    ["3", "medium"],
+    ["", "medium"],
+    ["bogus", "medium"],
+    [null, "medium"],
+    [undefined, "medium"],
+  ];
+
+  test.each(PRIORITY_PARITY)(
+    "effectivePriority(%p) mirrors store normalizePriority -> %p",
+    (input, expected) => {
+      expect(effectivePriority(input)).toBe(expected);
+    },
+  );
+
+  test("legacy urgent priority renders a high badge and pre-selects high", () => {
+    expect(list("urgent")).toContain('data-priority="high"');
+    expect(detail("urgent")).toContain('<option value="high" selected>');
   });
 
   test("detail page renders a priority select posting to the priority route", () => {

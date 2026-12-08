@@ -1954,13 +1954,25 @@ export function promoteTargetKind(
 
 export const TASK_PRIORITIES = ["low", "medium", "high"] as const;
 
-/** Normalise a task priority for display: null/unknown renders as medium. */
+/**
+ * Normalise a task priority for display. Mirrors the task store's
+ * `normalizePriority` (task-store/src/priority.ts; copied, not imported, to
+ * keep admin decoupled): urgent/critical/high -> high, low -> low, everything
+ * else (null, unknown) -> medium. Case/whitespace-insensitive.
+ */
 export function effectivePriority(
   priority: string | null | undefined,
 ): (typeof TASK_PRIORITIES)[number] {
-  return (TASK_PRIORITIES as readonly string[]).includes(priority ?? "")
-    ? (priority as (typeof TASK_PRIORITIES)[number])
-    : "medium";
+  switch (priority?.trim().toLowerCase()) {
+    case "urgent":
+    case "critical":
+    case "high":
+      return "high";
+    case "low":
+      return "low";
+    default:
+      return "medium";
+  }
 }
 
 const PRIORITY_BADGE_CLASS = {
