@@ -248,6 +248,7 @@ For each rule group:
   "kind": "dev | prd",
   "branch": "fix/{task-id-lowercased}",
   "layer": "Shared",
+  "priority": "low",
   "status": "pending | blocked",
   "blockedReason": "needs-review: <question>  (review route only)",
   "hitl": false,

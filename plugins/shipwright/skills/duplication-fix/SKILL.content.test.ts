@@ -32,3 +32,10 @@ describe("SKILL.md — task branch is derived from the task id", () => {
     );
   });
 });
+
+describe("duplication-fix — queued tasks carry priority low", () => {
+  const skill = readFileSync(join(import.meta.dir, "SKILL.md"), "utf8");
+  it("sets priority low in the task template", () => {
+    expect(skill).toContain('"priority": "low"');
+  });
+});
