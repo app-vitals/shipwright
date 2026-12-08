@@ -2,7 +2,9 @@ import { describe, expect, it } from "bun:test";
 import {
   ACCOUNT_COOKIE,
   AccountSelectionError,
+  RESOLVED_ACCOUNT_ATTR,
   renderAccountSelector,
+  renderResolvedAccountMarker,
   resolveSelectedAccount,
   withAccountParam,
 } from "./account-selector.ts";
@@ -204,6 +206,119 @@ describe("renderAccountSelector (navbar)", () => {
     expect(html).toContain("&lt;b&gt;");
     expect(html).not.toContain("<b>");
     expect(html).not.toContain('"><x');
+  });
+});
+
+/**
+ * Runs the selector's inline script against injected stand-ins for
+ * `document` / `location` (passed as function params — no globals touched).
+ */
+function runSelectorScript(opts: {
+  href: string;
+  cookie?: string;
+  resolved?: string;
+  readyState?: string;
+}) {
+  const html = renderAccountSelector({ accounts });
+  const script = html.match(/<script>([\s\S]*)<\/script>/)?.[1] ?? "";
+  const values = [...html.matchAll(/<option value="([^"]*)"/g)].map(
+    (m) => m[1],
+  );
+  let onChange: (() => void) | undefined;
+  let onReady: (() => void) | undefined;
+  const sel = {
+    value: values[0],
+    options: values.map((value) => ({ value })),
+    addEventListener: (_: string, fn: () => void) => {
+      onChange = fn;
+    },
+  };
+  const url = new URL(opts.href);
+  const location = { search: url.search, href: opts.href };
+  const document = {
+    readyState: opts.readyState ?? "complete",
+    cookie: opts.cookie ?? "",
+    getElementById: (id: string) => (id === "account-select" ? sel : null),
+    querySelector: (q: string) =>
+      q === `[${RESOLVED_ACCOUNT_ATTR}]` && opts.resolved !== undefined
+        ? { getAttribute: () => opts.resolved }
+        : null,
+    addEventListener: (_: string, fn: () => void) => {
+      onReady = fn;
+    },
+  };
+  new Function("document", "location", script)(document, location);
+  return {
+    sel,
+    document,
+    location,
+    ready: () => onReady?.(),
+    change: (value: string) => {
+      sel.value = value;
+      onChange?.();
+    },
+  };
+}
+
+describe("renderAccountSelector script (behavior)", () => {
+  const base = "https://admin.test/admin/board";
+
+  it("preselects from ?account=, else the cookie, else All accounts", () => {
+    expect(runSelectorScript({ href: `${base}?account=b-id` }).sel.value).toBe(
+      "b-id",
+    );
+    expect(
+      runSelectorScript({ href: base, cookie: `x=1; ${ACCOUNT_COOKIE}=a-id` })
+        .sel.value,
+    ).toBe("a-id");
+    expect(
+      runSelectorScript({ href: base, cookie: `${ACCOUNT_COOKIE}=gone` }).sel
+        .value,
+    ).toBe("all");
+  });
+
+  it("prefers the page's resolved account over ?account= and the cookie", () => {
+    const r = runSelectorScript({
+      href: `${base}?account=all`,
+      cookie: `${ACCOUNT_COOKIE}=b-id`,
+      resolved: "a-id",
+    });
+    expect(r.sel.value).toBe("a-id");
+  });
+
+  it("waits for DOMContentLoaded when the marker may not be parsed yet", () => {
+    const r = runSelectorScript({
+      href: base,
+      resolved: "a-id",
+      readyState: "loading",
+    });
+    expect(r.sel.value).toBe("all");
+    r.ready();
+    expect(r.sel.value).toBe("a-id");
+  });
+
+  it("on change writes the cookie and reloads with account set and paging dropped", () => {
+    const r = runSelectorScript({
+      href: `${base}?cursor=c1&prev=p&more_todo=m&q=keep`,
+    });
+    r.change("b-id");
+    expect(r.document.cookie).toContain(`${ACCOUNT_COOKIE}=b-id; Path=/;`);
+    expect(r.document.cookie).toContain("SameSite=Lax");
+    const next = new URL(r.location.href);
+    expect(next.searchParams.get("account")).toBe("b-id");
+    expect(next.searchParams.get("q")).toBe("keep");
+    for (const k of ["cursor", "prev", "more_todo"])
+      expect(next.searchParams.has(k)).toBe(false);
+  });
+});
+
+describe("renderResolvedAccountMarker", () => {
+  it("renders an escaped hidden marker, or nothing for no account", () => {
+    expect(renderResolvedAccountMarker("a-id")).toBe(
+      `<span hidden ${RESOLVED_ACCOUNT_ATTR}="a-id"></span>`,
+    );
+    expect(renderResolvedAccountMarker('"><x')).not.toContain('"><x');
+    expect(renderResolvedAccountMarker(null)).toBe("");
   });
 });
 

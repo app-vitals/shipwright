@@ -35,6 +35,7 @@ import type { Context, Hono, MiddlewareHandler } from "hono";
 import {
   ACCOUNT_PARAM,
   AccountSelectionError,
+  renderResolvedAccountMarker,
   resolveRequestAccount,
   type SelectableAccount,
 } from "./account-selector.ts";
@@ -482,7 +483,11 @@ function renderPageHelp(): string {
 function renderNextRun(c: SystemCronItem, opts: PageOpts): string {
   const timeZone = opts.timezone ?? DEFAULT_TIMEZONE;
   try {
-    const next = nextSlot(c.schedule, c.timezone || "UTC", opts.now ?? new Date());
+    const next = nextSlot(
+      c.schedule,
+      c.timezone || "UTC",
+      opts.now ?? new Date(),
+    );
     if (!next) return "Never";
     return `${escapeHtml(next.toLocaleString("en-US", { timeZone, timeZoneName: "short" }))}`;
   } catch {
@@ -557,7 +562,7 @@ export function renderSystemCronsPage(opts: PageOpts): string {
       nav: opts.nav,
       active: SYSTEM_CRONS_SETTINGS_PATH,
       isAdmin: true,
-      body: `${renderPageHelp()}${banner}${degraded}${notice}${error}${warnings}
+      body: `${renderPageHelp()}${renderResolvedAccountMarker(opts.account?.id ?? null)}${banner}${degraded}${notice}${error}${warnings}
     ${opts.crons.length > 0 ? renderFieldGuide() : ""}${cards}${opts.crons.length > 0 ? SCOPE_SCRIPT : ""}`,
     }),
   });

@@ -116,7 +116,7 @@ describe("GET /admin/settings/system-crons read-only fields", () => {
 
   it("shows templates and schedule as plain text, with no template inputs in the form", async () => {
     const html = await render();
-    expect(html).toContain('data-title-template>Audit: {repo}<');
+    expect(html).toContain("data-title-template>Audit: {repo}<");
     expect(html).toContain("data-description-template>Audit {repo} deps.<");
     expect(html).toContain("<code data-cron-schedule>0 9 * * 1</code>");
     expect(html).not.toContain('name="titleTemplate"');
@@ -956,9 +956,13 @@ describe("one account at a time (account-consistency-2.2)", () => {
     const b = await (await withAcct("acct-b")).text();
     expect(b).toContain("Dep audit B");
     expect(b).not.toContain("Dep audit A");
+    expect(b).toContain('data-resolved-account="acct-b"');
     const all = await withAcct("all");
     expect(all.status).toBe(200);
-    expect(await all.text()).toContain("Dep audit A");
+    const allHtml = await all.text();
+    expect(allHtml).toContain("Dep audit A");
+    // The navbar selector shows the account actually rendered, not "All".
+    expect(allHtml).toContain('data-resolved-account="acct-a"');
     expect((await withAcct("gone")).status).toBe(200);
   });
 
