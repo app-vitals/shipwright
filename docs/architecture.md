@@ -26,8 +26,8 @@ Key surfaces (see `plugins/shipwright/README.md` and `plugins/shipwright/CLAUDE.
 - **Scripts** (`scripts/`) — the task-store adapters, precheck scripts for each cron (`check-learn-dream.ts`, etc.), and supporting tooling.
 - **References** (`references/`) — schemas and recipes (`doc-refresh-recipe.md`, `reviews-schema.md`, `principles.md`, …).
 
-`dev-task`, `review`, `patch`, and `merge` are item-addressed executors, not self-discovering
-standalone crons: each requires an explicit target (a task id for `dev-task`; an
+`dev-task`, `command`, `review`, `patch`, and `merge` are item-addressed executors, not self-discovering
+standalone crons: each requires an explicit target (a task id for `dev-task` and `command`; an
 `org/repo#number` PR for the other three) and does no candidate scanning of its own.
 Candidate selection for the loop-driven phases — `dev-task`, `plan-session`, `command` (`/shipwright:dev-command`, opt-in via the `shipwright-command` cron toggle), `review`, `patch`, and `merge` — happens once, upstream, in the Shipwright agent's `shipwright-loop`
 cron (artifact **C** — see [agent.md](./agent.md)), which is the sole supported driver for
