@@ -2,7 +2,8 @@
  * Safe removal of a loop worktree once its dispatch is finished.
  *
  * "Safe" means: no uncommitted or untracked changes, and HEAD is reachable
- * from at least one remote-tracking ref (nothing unpushed). No `--force` — if
+ * from at least one remote-tracking ref (nothing unpushed) or, for a finished
+ * PR, an ancestor of that PR's head commit. No `--force` — if
  * git itself refuses, the worktree is kept. Never throws.
  */
 import { existsSync } from "node:fs";
@@ -53,12 +54,37 @@ export function resolveRepoDir(
   return join(workspacePath, "repos", repoShort);
 }
 
+async function isAncestorOfPrHead(
+  run: GitRunner,
+  cwd: string,
+  sha: string,
+): Promise<"ancestor" | "not-ancestor" | "unknown"> {
+  const check = () => run(["merge-base", "--is-ancestor", "HEAD", sha], cwd);
+  let r = await check();
+  if (r.code === 0) return "ancestor";
+  if (r.code === 1) return "not-ancestor";
+  // Any other exit: the commit object is probably missing. Fetch it once.
+  const fetched = await run(["fetch", "origin", sha], cwd);
+  if (fetched.code !== 0) return "unknown";
+  r = await check();
+  if (r.code === 0) return "ancestor";
+  return r.code === 1 ? "not-ancestor" : "unknown";
+}
+
 export async function removeWorktreeIfSafe(opts: {
   repoDir: string;
   worktreePath: string;
   run?: GitRunner;
+  /**
+   * Head commit of a finished (merged/closed) PR. When HEAD is not reachable
+   * from any remote ref (e.g. a squash-merged PR whose branch was deleted),
+   * HEAD still counts as pushed if it is an ancestor of this commit. If the
+   * commit is not present locally it is fetched once; if that fails the
+   * worktree is kept.
+   */
+  prHeadSha?: string;
 }): Promise<RemoveWorktreeResult> {
-  const { repoDir, worktreePath, run = defaultGitRunner } = opts;
+  const { repoDir, worktreePath, run = defaultGitRunner, prHeadSha } = opts;
   const keep = (reason: string): RemoveWorktreeResult => {
     console.log(`[worktree-cleanup] keeping ${worktreePath}: ${reason}`);
     return { removed: false, reason };
@@ -82,9 +108,19 @@ export async function removeWorktreeIfSafe(opts: {
       return keep(`git branch -r failed: ${contains.stderr.trim()}`);
     }
     if (contains.stdout.trim() === "") {
-      return keep(
-        "HEAD is not reachable from any remote ref (unpushed commits)",
-      );
+      if (!prHeadSha) {
+        return keep(
+          "HEAD is not reachable from any remote ref (unpushed commits)",
+        );
+      }
+      const verdict = await isAncestorOfPrHead(run, worktreePath, prHeadSha);
+      if (verdict !== "ancestor") {
+        return keep(
+          verdict === "not-ancestor"
+            ? `HEAD is not contained in finished PR head ${prHeadSha.slice(0, 12)} (commits outside the PR)`
+            : `finished PR head ${prHeadSha.slice(0, 12)} unavailable locally; cannot confirm HEAD was pushed`,
+        );
+      }
     }
 
     const rm = await run(["worktree", "remove", worktreePath], repoDir);

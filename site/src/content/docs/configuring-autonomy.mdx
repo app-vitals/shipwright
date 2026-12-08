@@ -122,8 +122,8 @@ Policy settings are per-agent and live in the Shipwright database. Edit them in 
 | `allowSelfReview` | off | Allow the agent to review PRs it opened. Off means agent-authored PRs need a human reviewer. |
 | `minConfidence` | `75` | Minimum confidence score (0–100) for a finding to appear in a review. Raise it to reduce noise. |
 | `maxFindings` | `5` | Maximum findings per review. |
-| `cleanupMergedWorktrees` | on | Automatically remove worktrees for merged branches. |
-| `cleanupAfterDays` | `14` | Age (days) before a merged-branch worktree is eligible for cleanup. |
+| `cleanupMergedWorktrees` | on | Automatically remove worktrees whose PR is merged or closed, once unchanged for 24 hours. |
+| `cleanupAfterDays` | `14` | Age (days) before a stale worktree is eligible for the 14-day sweep. Finished-PR worktrees use a fixed 24 hours. |
 
 ---
 
