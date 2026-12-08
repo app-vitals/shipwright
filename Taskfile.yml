@@ -7,7 +7,7 @@ tasks:
       - bun install
 
   hooks:install:
-    desc: Enable the tracked git hooks in .githooks (biome on staged files)
+    desc: Enable the tracked git hooks in .githooks (biome + secret scan on staged files)
     cmds:
       - git config core.hooksPath .githooks
 

@@ -24,6 +24,8 @@
  *   settingsNavItems    — System crons (Platform, admin only) and Notifications
  *                         (Personal) in the settings sidebar
  *                         (coding/coding-settings-nav.ts)
+ *   toolbarSlot         — the navbar account selector (platform admins;
+ *                         coding/account-selector.ts)
  *   agentTypes          — the `coding` type in the new-agent picker
  *   openWork            — the GitHub reconcile's open-work port: lists and
  *                         blocks the agent's open tasks/PRs on removed repos
@@ -45,10 +47,12 @@ import type {
   AdminBackgroundPass,
   AdminExtension,
   AdminExtensionContext,
+  ToolbarSlotResolver,
 } from "@app-vitals/agent-admin/admin-extension";
 import { PrincipalLookupService } from "@app-vitals/agent-admin/principal-lookup";
 import type { OpenWorkPort } from "@app-vitals/agent-admin/reconcile-open-work";
 import type { ServiceIntegration } from "@app-vitals/agent-admin/service-integration";
+import { renderAccountSelector } from "./account-selector.ts";
 import { codingAgentDetailCards } from "./admin-ui-agent-cards.ts";
 import {
   CODING_AGENT_DETAIL_ERROR_MESSAGES,
@@ -255,6 +259,28 @@ export const CODING_PWA_ASSETS_DIR = fileURLToPath(
 /** Same-origin path of the header logo (the Shipwright icon). */
 export const CODING_HEADER_LOGO_URL = "/admin/icons/icon-192.png";
 
+/**
+ * The navbar account selector. The slot resolver sees no request, so it only
+ * decides who gets the selector (platform admins) and which accounts to list;
+ * the rendered script wires the selection to `?account=` and a cookie. A
+ * failed account lookup renders nothing — the navbar is cosmetic.
+ */
+export function accountSelectorToolbarSlot(
+  ctx: AdminExtensionContext,
+): ToolbarSlotResolver {
+  return async (req) => {
+    if (!req.isAdmin) return undefined;
+    try {
+      const accounts = await ctx.services.accountService.list();
+      return renderAccountSelector({
+        accounts: accounts.map((a) => ({ id: a.id, name: a.name })),
+      });
+    } catch {
+      return undefined;
+    }
+  };
+}
+
 export const codingAdminExtension: AdminExtension = {
   name: "coding",
   serviceIntegrations: (env) => [taskStoreServiceIntegration(env)],
@@ -294,6 +320,7 @@ export const codingAdminExtension: AdminExtension = {
     },
   ],
   settingsNavItems: () => [...CODING_SETTINGS_NAV_ITEMS],
+  toolbarSlot: accountSelectorToolbarSlot,
   adminUiRoutes: (ctx) => [
     {
       path: "/",

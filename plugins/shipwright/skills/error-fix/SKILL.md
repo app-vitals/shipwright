@@ -217,6 +217,7 @@ Cap at 10 issues per run (highest `count` first); note the cap if more remain.
   "kind": "dev | prd",
   "branch": "fix/{task-id-lowercased}",
   "layer": "Background",
+  "priority": "low",
   "status": "pending | blocked",
   "blockedReason": "needs-review: <question>  (review route) | needs-plan: <why>  (plan route)",
   "hitl": false,

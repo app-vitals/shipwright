@@ -818,34 +818,24 @@ malformed response for the purposes of this retry — the failure mode (no respo
 garbled one) doesn't change the recovery path. The retry re-dispatches the exact same
 `REVIEW_SUBAGENT_TYPE` that failed.
 
-If the retry still fails, branch on what `REVIEW_SUBAGENT_TYPE` resolved to:
-- **Built-in default** (`REVIEW_SUBAGENT_TYPE` is `shipwright:code-reviewer` — no override
-  configured, or the override resolved to the built-in name): fall back to an inline review
-  in the main thread using the same rules (see `agents/code-reviewer.md` for the canonical
-  rule set) — unchanged from before this task.
-- **Configured override** (`REVIEW_SUBAGENT_TYPE` is a non-default, operator-configured
-  `subagent_type`): do not attempt an inline main-thread review of the failed override — the
-  main thread has no knowledge of a custom methodology's review rules. Instead, dispatch the
-  built-in `shipwright:code-reviewer` subagent fresh, as the safety net that guarantees the
-  pipeline always produces a valid response. Print a one-line note that the configured
-  subagent `{REVIEW_SUBAGENT_TYPE}` failed after retry and the built-in reviewer was used as
-  a fallback.
+If the retry still fails, the review fails: any reviewer, configured or built-in, that is still
+malformed or failing after its one retry fails the whole review. There is no substitute
+reviewer and no fallback review in the main thread. Run the **reviewer-failure abort**:
 
-  **If that fresh built-in dispatch also fails** (malformed JSON, or the dispatch itself
-  errors), it is governed by the **Built-in default** branch above, exactly as if it had been
-  the originally-resolved subagent: it gets its own single retry with a reminder of the
-  schema, and if that retry still fails, fall back to the inline main-thread review using
-  `agents/code-reviewer.md`'s canonical rule set. The inline review is the terminal fallback
-  — it runs in the main thread, so there is no further dispatch left to fail and the chain
-  always terminates. Do not re-dispatch `{REVIEW_SUBAGENT_TYPE}` again, and do not loop past
-  this point: the sequence is at most override → override retry → built-in → built-in retry →
-  inline.
+1. Print one line naming the reviewer: `Review of #{pr} failed: reviewer {subagent_type} failed after retry.`
+2. Release the claim, the same call Step 11's stale-head abort uses:
+   ```bash
+   curl -s -o /dev/null -X POST \
+     -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
+     "$SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/release"
+   ```
+3. Emit `[skip-reason:review:reviewer-failed:{subagent_type}:{pr}]` immediately before
+   `[silent]`, and stop. There is no review file, no post, no PATCH of `reviewState` or
+   `reviewedCommitSha`, and no later step runs.
 
-Either way, Step 7 must end with SOME valid parsed response before Step 8 runs — never leave
-Step 7 without one. Steps 9-11's claim-owning PATCH calls (`reviewedCommitSha`/`reviewState`/
-`reviewedAt`) run unconditionally afterward regardless of which subagent path produced the
-response, so a hanging or unparsed Step 7 is never acceptable — that's what would otherwise
-leave the PR claim outstanding indefinitely.
+Repeats need no new mechanism: the loop records a tagged silent run as a skip, and the task
+store blocks a PR record after 3 consecutive skips (`SKIP_BLOCK_THRESHOLD` in
+`task-store/src/pull-request-service.ts`).
 
 #### Multiple reviewers (MPS-2.1)
 
@@ -866,15 +856,11 @@ independently.
 
 **Per-reviewer failure.** A reviewer whose response is malformed, or whose dispatch itself
 fails, is retried once by re-dispatching the same `subagent_type` with a reminder of the
-schema. If the retry also fails, drop that reviewer and print a one-line note naming it
-(`reviewer {subagent_type} failed after retry and was dropped`). Do not substitute the
-built-in reviewer for an individual dropped reviewer while others survive.
-
-**All reviewers failed.** If every reviewer in `REVIEWERS` is dropped, fall back to the
-existing chain above using the built-in `shipwright:code-reviewer`: dispatch it fresh, retry
-once on failure, then fall back to the inline main-thread review — at most built-in → retry →
-inline, with the same terminal guarantee. If at least one reviewer succeeded, the review
-proceeds with the surviving responses.
+schema. If the retry also fails, that reviewer fails the whole review: run the
+reviewer-failure abort from the single-reviewer path above, naming that reviewer
+(`/prs/${PR_RECORD_ID}/release`, then
+`[skip-reason:review:reviewer-failed:{subagent_type}:{pr}]` immediately before `[silent]`,
+stop). No survivors are merged and no built-in reviewer is substituted.
 
 **Merge (MPS-2.2).** With more than one surviving response, merge them into ONE response
 before Step 8; a single surviving response (or the single-reviewer path) skips the merge and
@@ -912,8 +898,7 @@ passes through unchanged. Merge BEFORE applying any policy threshold.
 
 The merged object conforms to the unchanged review contract shape (`summary`, `findings[]`,
 `strengths[]`, `recommendation`, `recommendation_reason`, `priorFindingsStatus[]`), so Steps
-8-11 consume it exactly as they would a single reviewer's response. Step 7 must still end with
-SOME valid parsed response (or the inline fallback) as required above.
+8-11 consume it exactly as they would a single reviewer's response.
 
 **Compute the rating (RSK-2.1).** After the Merge/Verify above (or directly for a single
 reviewer), combine `RISK_SIGNALS` (Step 6.1) with `RISK_ASSESSMENTS`:

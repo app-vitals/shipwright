@@ -41,7 +41,7 @@ Follow the guidance in [`CLAUDE.md`](./CLAUDE.md): no new platform coupling, loc
 
 ### Pre-commit hook
 
-Run `task hooks:install` once per clone to enable `.githooks/pre-commit`, which runs `bunx biome check --staged` on staged files. Bypass in an emergency with `git commit --no-verify`.
+Run `task hooks:install` once per clone to enable `.githooks/pre-commit`, which runs `bunx biome check --staged` and a local `gitleaks protect --staged` secret scan (skipped with a warning if gitleaks is not installed). Bypass in an emergency with `git commit --no-verify`.
 
 ## Development workflow
 

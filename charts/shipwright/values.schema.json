@@ -678,6 +678,7 @@
           "type": "string",
           "enum": ["open", "google", "okta", "none"]
         },
+        "allowInsecure": { "type": "boolean" },
         "google": {
           "type": "object",
           "additionalProperties": false,

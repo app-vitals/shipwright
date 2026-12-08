@@ -62,8 +62,10 @@ describe("admin UI — authenticated pages", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain("GitHub Installations");
-    expect(html).toContain("app-vitals");
-    expect(html).toContain("installation suspended");
+    expect(html).toContain("1 App, 2 installations");
+    expect(html).toContain(`href="/admin/agents/${AGENT_ID}/access"`);
+    expect(html).not.toContain("installation suspended");
+    expect(html).not.toContain("broken-org");
     expect(reads).toEqual([AGENT_ID]);
   });
 

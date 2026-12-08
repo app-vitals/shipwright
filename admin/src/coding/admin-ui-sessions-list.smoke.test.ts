@@ -693,8 +693,38 @@ describe("GET /admin/sessions — merged Session/Slug column", () => {
     const html = await res.text();
     expect(html).not.toContain("<th>Slug</th>");
     expect(html).toContain("<th>Account</th>");
-    expect(html).toContain('colspan="10"');
-    expect(html).not.toContain('colspan="11"');
+    // Waiting section carries the extra Status column; Active/Closed do not.
+    expect(html.match(/colspan="11"/g)?.length).toBe(1);
+    expect(html.match(/colspan="10"/g)?.length).toBe(2);
+    expect(html).not.toContain('colspan="12"');
+  });
+
+  it("renders the Status badge only in the Waiting section", async () => {
+    const mk = (
+      slug: string,
+      state: "waiting" | "active",
+      kinds: Array<"hitl" | "blocked" | "pr_blocked">,
+    ) => ({
+      ...makeSession({ slug }),
+      state,
+      waitingTasks: kinds.map((kind, i) => ({ id: `${slug}-${i}`, kind })),
+    });
+    const app = buildApp({
+      fetchTaskStoreSessions: async () => ({
+        sessions: [
+          mk("only-hitl", "waiting", ["hitl"]),
+          mk("only-blocked", "waiting", ["blocked"]),
+          mk("mixed", "waiting", ["hitl", "pr_blocked"]),
+          mk("busy", "active", []),
+        ],
+        total: 4,
+        limit: 50,
+      }),
+    });
+    const html = await (await app.request("/admin/sessions")).text();
+    expect(html.match(/<th>Status/g)?.length).toBe(1);
+    expect(html.match(/badge-purple">HITL</g)?.length).toBe(1);
+    expect(html.match(/badge-red">Blocked</g)?.length).toBe(2);
   });
 
   it("shows the slug underneath the title only when it differs from the title", async () => {
@@ -1344,14 +1374,12 @@ describe("GET /admin/sessions — account scoping (account-consistency-2.4)", ()
     expect(res.status).toBe(403);
   });
 
-  it("an admin filters by account via the selector, carried through links and forms", async () => {
+  it("an admin filters by ?account=, carried through links and forms (selector lives in the navbar)", async () => {
     const { app, seen } = build();
     const res = await app.request("/admin/sessions?account=acct-b&q=x");
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain('data-testid="account-selector"');
-    expect(html).toContain('<option value="acct-b" selected>Acct B</option>');
-    expect(html).toContain('name="account" value="acct-b"');
+    expect(html).not.toContain('data-testid="account-selector"');
     expect(html).toContain("account=acct-b");
     expect(seen.every((s) => s.accountId === "acct-b")).toBe(true);
   });

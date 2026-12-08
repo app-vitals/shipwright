@@ -3306,6 +3306,283 @@
           }
         }
       },
+      "AgentCredentialRoutesWrapper": {
+        "type": "object",
+        "properties": {
+          "routes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentCredentialRoute"
+            }
+          }
+        },
+        "required": [
+          "routes"
+        ]
+      },
+      "AgentCredentialRoute": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "clx1234567890"
+          },
+          "agentId": {
+            "type": "string",
+            "example": "clx1234567890"
+          },
+          "name": {
+            "type": "string",
+            "example": "widgets-api"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "http",
+              "git",
+              "gh"
+            ],
+            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls. `git` and `gh` upstreams must be https."
+          },
+          "upstream": {
+            "type": "string",
+            "example": "https://api.example.com/"
+          },
+          "credentialSource": {
+            "type": "string",
+            "description": "`agent-env:KEY` (an agent env var), `github-app` (git and gh routes only) or `literal` (the value is sent in `credentialValue`).",
+            "example": "agent-env:WIDGETS_KEY"
+          },
+          "credentialValue": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`***` for a literal source; null otherwise.",
+            "example": "***"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/CredentialRoutePolicy"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-01-01T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-01-01T00:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "agentId",
+          "name",
+          "kind",
+          "upstream",
+          "credentialSource",
+          "credentialValue",
+          "policy",
+          "enabled",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "CredentialRoutePolicy": {
+        "type": "object",
+        "properties": {
+          "methods": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Allowed HTTP methods (GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS), or `[\"*\"]` for all. Upper-cased and de-duplicated.",
+            "example": [
+              "GET"
+            ]
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Allowed path patterns: start with `/`; `*` is one whole segment; `**` is only allowed as the last segment.",
+            "example": [
+              "/v1/**"
+            ]
+          }
+        },
+        "required": [
+          "methods",
+          "paths"
+        ]
+      },
+      "AgentCredentialRouteWrapper": {
+        "type": "object",
+        "properties": {
+          "route": {
+            "$ref": "#/components/schemas/AgentCredentialRoute"
+          }
+        },
+        "required": [
+          "route"
+        ]
+      },
+      "CreateAgentCredentialRouteBody": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "widgets-api"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "http",
+              "git",
+              "gh"
+            ],
+            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls. `git` and `gh` upstreams must be https."
+          },
+          "upstream": {
+            "type": "string",
+            "example": "https://api.example.com"
+          },
+          "credentialSource": {
+            "type": "string",
+            "description": "`agent-env:KEY` (an agent env var), `github-app` (git and gh routes only) or `literal` (the value is sent in `credentialValue`)."
+          },
+          "credentialValue": {
+            "type": "string",
+            "description": "Required with (and only allowed for) a `literal` source. Write-only: encrypted at rest, shown as `***`."
+          },
+          "policy": {
+            "$ref": "#/components/schemas/CredentialRoutePolicy"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "upstream",
+          "credentialSource",
+          "policy"
+        ],
+        "additionalProperties": {},
+        "description": "Unknown fields are rejected with 422."
+      },
+      "AgentCredentialRoutesResolvedWrapper": {
+        "type": "object",
+        "properties": {
+          "routes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentCredentialRouteResolved"
+            }
+          }
+        },
+        "required": [
+          "routes"
+        ]
+      },
+      "AgentCredentialRouteResolved": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "http",
+              "git",
+              "gh"
+            ],
+            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls. `git` and `gh` upstreams must be https."
+          },
+          "upstream": {
+            "type": "string"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/CredentialRoutePolicy"
+          },
+          "credential": {
+            "$ref": "#/components/schemas/AgentCredentialRouteResolvedCredential"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "upstream",
+          "policy",
+          "credential"
+        ]
+      },
+      "AgentCredentialRouteResolvedCredential": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Decrypted value. Never log. Null for `github-app` or an agent-env key that is not set."
+          }
+        },
+        "required": [
+          "source",
+          "value"
+        ]
+      },
+      "UpdateAgentCredentialRouteBody": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "http",
+              "git",
+              "gh"
+            ],
+            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls. `git` and `gh` upstreams must be https."
+          },
+          "upstream": {
+            "type": "string"
+          },
+          "credentialSource": {
+            "type": "string",
+            "description": "`agent-env:KEY` (an agent env var), `github-app` (git and gh routes only) or `literal` (the value is sent in `credentialValue`)."
+          },
+          "credentialValue": {
+            "type": "string",
+            "description": "Rotates a stored literal. Write-only. Changing `credentialSource` away from `literal` clears the stored value."
+          },
+          "policy": {
+            "$ref": "#/components/schemas/CredentialRoutePolicy"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": {},
+        "description": "Partial update. Unknown fields are rejected with 422."
+      },
       "McpOAuthProbeResult": {
         "type": "object",
         "properties": {
@@ -4080,6 +4357,7 @@
             "enum": [
               "dev-task",
               "plan",
+              "command",
               "review",
               "patch",
               "merge"
@@ -9048,6 +9326,346 @@
           },
           "503": {
             "description": "MCP servers not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/{id}/credential-routes": {
+      "get": {
+        "summary": "List credential routes",
+        "description": "Returns the agent's credential routes by name. A literal credential is shown as `***`; its value is never returned.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of credential routes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentCredentialRoutesWrapper"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Credential routes not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Add a credential route",
+        "description": "Adds a credential route to the agent. A literal credential is encrypted and never returned. 409 when the agent already has this `name`; 422 on an invalid or unknown field. Only the agent's owner or an admin may call this (403 otherwise).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAgentCredentialRouteBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Credential route added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentCredentialRouteWrapper"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only the agent owner or an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name already used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid or unknown field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Credential routes not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/{id}/credential-routes/resolved": {
+      "get": {
+        "summary": "Resolve credential routes (runtime only)",
+        "description": "Returns the agent's enabled credential routes with decrypted credentials. Accepted only for the agent's own runtime-kind token: tools-kind tokens, other agents' tokens, admin keys and sessions get 403.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Enabled credential routes with decrypted credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentCredentialRoutesResolvedWrapper"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a runtime-kind token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Credential routes not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/{id}/credential-routes/{routeId}": {
+      "patch": {
+        "summary": "Update a credential route",
+        "description": "Partial update: omitted fields are unchanged. `credentialValue` rotates a stored literal and is never returned.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx0987654321"
+            },
+            "required": true,
+            "name": "routeId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAgentCredentialRouteBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Credential route updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentCredentialRouteWrapper"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only the agent owner or an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Credential route not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name already used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid or unknown field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Credential routes not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove a credential route",
+        "description": "Removes the route by id. 404 when the id does not exist or belongs to a different agent.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx0987654321"
+            },
+            "required": true,
+            "name": "routeId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Credential route removed"
+          },
+          "403": {
+            "description": "Only the agent owner or an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Credential route not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Credential routes not configured",
             "content": {
               "application/json": {
                 "schema": {

@@ -49,10 +49,13 @@ task db:provision   # prisma migrate deploy (idempotent) — schema + migrations
 
 Marketing site (run from `site/`, **not** part of `bun test`):
 ```bash
-cd site && npm run dev      # astro dev
-cd site && npm run build    # astro build
-cd site && npm test         # playwright test (*.spec.ts)
+cd site && bun install --frozen-lockfile  # install (bun.lock only)
+cd site && bun run dev                    # astro dev
+cd site && bun run build                  # astro build (`bun run build:check` = build + brand-lint)
+cd site && bunx playwright test           # playwright (*.spec.ts); what CI runs
 ```
+
+> `site/` ships only `bun.lock` (no `package-lock.json`); `npm ci` / `npm run build` fails with `astro: not found`. Where the pagefind binary fails locally, set `SKIP_PAGEFIND=1` (see `site/playwright.config.ts`).
 
 > `bunfig.toml` excludes `site/**` from the root `bun test` scan — Playwright's `*.spec.ts` files would otherwise crash Bun's runner. Keep site tests as `*.spec.ts` to stay isolated.
 
@@ -130,7 +133,7 @@ and [`docs/agent-web-ui.md`](./docs/agent-web-ui.md) for the full model.
 3. Build + land tests **in the same PR, at the correct layer** (no "tests later").
 4. Open a PR; move the status through its lifecycle.
 
-Driven by Shipwright's own commands: `/shipwright:dev-task` → `/shipwright:review` / `/shipwright:patch` → `/shipwright:merge`. The `shipwright-loop` cron is the sole supported autonomous driver — it drains the queue by dispatching enabled pipeline phases (dev-task, plan, review, patch, merge) in a single multi-step run until work is exhausted. The `plan` phase (PDR-4.1, `/shipwright:plan-session --autonomous`) ships disabled and is double-gated: it additionally requires the `SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED` env var, so with that unset the loop behaves exactly as the four-phase loop did.
+Driven by Shipwright's own commands: `/shipwright:plan-session` → `/shipwright:dev-task` → `/shipwright:review` / `/shipwright:patch` → `/shipwright:merge`. The `shipwright-loop` cron is the sole supported autonomous driver — it drains the queue by dispatching enabled pipeline phases (plan, dev-task, review, patch, merge) in a single multi-step run until work is exhausted. The `plan` phase (PDR-4.1, `/shipwright:plan-session --autonomous`) ships disabled and is double-gated: it additionally requires the `SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED` env var, so with that unset the loop behaves exactly as the four-phase loop did.
 
 **Task-store connection** is env-var-only: both `SHIPWRIGHT_TASK_STORE_URL` and `SHIPWRIGHT_TASK_STORE_TOKEN` must be set for task operations to function. There is no GitHub fallback and no file-based config — the provisioner injects these two vars into managed GKE agents, and local installs must set them explicitly. If task operations seem to no-op, check `SHIPWRIGHT_TASK_STORE_URL` first.
 

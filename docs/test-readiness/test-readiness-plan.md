@@ -36,15 +36,15 @@ Stage-3 promotion remains `done` (`test-t-083-shipwright`).
 
 | Layer | Existing tests | Inventory items | Coverage gap |
 |---|---|---|---|
-| Unit | 246 `.unit.test.ts` | Dominant category-1 surface (decision/classification logic, mutable-box refs, parsing/validation, coverage-gate tooling, readiness model and detectors, suppressions) | None |
-| Integration | 106 `.integration.test.ts` | Every category-2/5 service-boundary and external-integration item, including the cron-run, patrol-finding, readiness-snapshot and readiness-summary services | None (`coverage-snapshot-service` integration suite now present) |
-| Smoke | 86 `.smoke.test.ts` | Every category-3 HTTP route across metrics, task-store, mcp-server and the admin coding extension, plus the image-contract smoke | None |
+| Unit | 248 `.unit.test.ts` | Dominant category-1 surface (decision/classification logic, mutable-box refs, parsing/validation, coverage-gate tooling, readiness model and detectors, suppressions) | None |
+| Integration | 108 `.integration.test.ts` | Every category-2/5 service-boundary and external-integration item, including worktree cleanup (real-git), the cron-run, patrol-finding, readiness-snapshot and readiness-summary services | None (`coverage-snapshot-service` integration suite now present) |
+| Smoke | 90 `.smoke.test.ts` | Every category-3 HTTP route across metrics, task-store, mcp-server and the admin coding extension, plus the image-contract smoke | None |
 | E2E | 30 `site/tests/*.spec.ts` + 12 `{admin,metrics,preview}/e2e/*.e2e.ts` (incl. 4 opt-in real-stack specs in `admin/e2e/real/`) | 4 of 5 identified journeys are browser-driven or partially so (journey #5, HITL bootstrap, is integration-composed, not E2E) | None |
 | Content | 99 `.content.test.ts` | `plugins/shipwright/{commands,agents,skills,references,test}/*` plus root-level content tests | None |
 | Shell (unofficial 6th layer) | 4 `test-*.sh` bash suites (`test-chart-release.sh`, `test-library-pin.sh`, `test-check-chart-drift.sh`, `test-helm-repos.sh`) + `whisper/test_ci_run.py` | `.github/workflows/lib/*.sh`, `.github/actions/helm-repos/helm-repos.sh`, Whisper CI-run picker | None (`scripts/bump-chart.sh` now has `bump-chart.unit.test.ts`) |
 | Compile-time-only (unformalized) | 1 `*.check.ts` (`task-store/src/blocked-by-type-parity.check.ts`) | Admin/task-store `BlockedByEntry` parity | None — wired into CI's `typecheck` step; only a taxonomy question open (see Open risks) |
 
-**Total (recount via `git ls-files`): 540 `bun test`-scanned files** (246 unit + 106 integration + 86 smoke + 100 content + 1 `*.behavior.test.ts` + 1 unsuffixed `error-patrol/cluster.test.ts`), plus 6 opt-in `preview/canary/*.canary.test.ts` suites outside the default scan, **+ 30 site E2E + 12 admin/metrics/preview E2E + 1 hidden-directory content test = 589 test files**.
+**Total (recount via `git ls-files`): 548 `bun test`-scanned files** (248 unit + 108 integration + 90 smoke + 100 content + 1 `*.behavior.test.ts` + 1 unsuffixed `error-patrol/cluster.test.ts`), plus 6 opt-in `preview/canary/*.canary.test.ts` suites outside the default scan, **+ 30 site E2E + 12 admin/metrics/preview E2E + 1 hidden-directory content test = 597 test files**.
 
 **`## Features` section in `test-inventory.md`: 28 features, 100% covered (28/28).**
 

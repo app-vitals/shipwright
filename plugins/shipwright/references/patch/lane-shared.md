@@ -3,13 +3,13 @@
 Steps 4 (List C, conflicts), 5 (List A, findings) and 6 (List D, CI) of `commands/patch.md` run
 the same skeleton. Each section below is parameterized by `{lane}`:
 
-| `{lane}` | List | Setup | Toolchain | Claim | Dispatch | Status | Upsert | Cleanup | BLOCKED slug | Lane file |
-|---|---|---|---|---|---|---|---|---|---|---|
-| conflicts | C | 4a | 4a.5 | 4a.6 | 4b | 4c | 4c.5 | 4d | `blocked-4c` | [lane-conflicts.md](lane-conflicts.md) |
-| findings | A | 5a | 5a.5 | 5a.6 | 5b | 5c | 5c.5 | 5d | `blocked-5c` | [lane-findings.md](lane-findings.md) |
-| ci | D | 6a | 6a.5 | 6b.5 | 6c | 6d | 6d.5 | 6e | `blocked-6d` | [lane-ci.md](lane-ci.md) |
+| `{lane}` | List | Setup | Toolchain | Claim | Dispatch | Status | Upsert | BLOCKED slug | Lane file |
+|---|---|---|---|---|---|---|---|---|---|
+| conflicts | C | 4a | 4a.5 | 4a.6 | 4b | 4c | 4c.5 | `blocked-4c` | [lane-conflicts.md](lane-conflicts.md) |
+| findings | A | 5a | 5a.5 | 5a.6 | 5b | 5c | 5c.5 | `blocked-5c` | [lane-findings.md](lane-findings.md) |
+| ci | D | 6a | 6a.5 | 6b.5 | 6c | 6d | 6d.5 | `blocked-6d` | [lane-ci.md](lane-ci.md) |
 
-Run lanes in order conflicts → findings → ci. Fully complete one PR in a lane (fix → push → cleanup)
+Run lanes in order conflicts → findings → ci. Fully complete one PR in a lane (fix → push)
 before moving on. Pre-dispatch guards sit between Claim and Dispatch: findings runs 5a.6b then 5a.7
 ([guards-escalation.md](guards-escalation.md)); ci runs 6b.6, 6b.7, 6b.8, 6b.9
 ([guards-ci.md](guards-ci.md)); conflicts has none.
@@ -197,7 +197,7 @@ inline fixing in place of the dispatch counts as skipping the step — there is 
 | none parseable | [model-resolution.md](model-resolution.md)'s "Unparseable or failed dispatch": retry once, then built-in fallback (override case) or BLOCKED (default case). |
 | `DONE` | Record what was fixed; go to Upsert. |
 | `DONE_WITH_CONCERNS` | conflicts/ci: if the push happened, log concerns and upsert; if not, note it for the report and skip Upsert. findings: always go to Upsert (see [lane-findings.md](lane-findings.md) for the REJECT checks). |
-| `BLOCKED` | Escalate (below), skip Upsert and Cleanup, include the blocker in the report. |
+| `BLOCKED` | Escalate (below), skip Upsert, include the blocker in the report. |
 
 **BLOCKED escalation.** A generic release with no escalation flag makes the PR immediately re-eligible
 for `check-patch.ts`'s `getPatchCandidates()` next tick (`claimedBy`/`blocked` are the only exclusions).
@@ -240,11 +240,3 @@ fi
 Lane additions: findings also writes one `POST /prs/{id}/findings` per rejected item
 ([lane-findings.md](lane-findings.md)); ci sends `ciFailureSignature` in the patch body when set
 ([lane-ci.md](lane-ci.md)).
-
-## 7. Cleanup worktree
-
-After a successful push (DONE, or DONE_WITH_CONCERNS with the push completed):
-
-```bash
-git -C ${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo} worktree remove ${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo}-{branch-slug} --force
-```

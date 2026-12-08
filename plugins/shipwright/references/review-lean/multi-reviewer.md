@@ -22,13 +22,10 @@ blocking; there is no wakeup or poll step. Each response is parsed independently
 ## Per-reviewer failure
 
 A reviewer whose response is malformed, or whose dispatch itself fails, is retried once by re-dispatching the same
-`subagent_type` with a reminder of the schema. If the retry also fails, drop that reviewer and print
-`reviewer {subagent_type} failed after retry and was dropped`. Do not substitute the built-in reviewer for an individual
-dropped reviewer while others survive.
-
-**All reviewers failed.** If every reviewer is dropped, fall back to the built-in `shipwright:code-reviewer`: dispatch it
-fresh, retry once on failure, then the inline main-thread review — at most built-in → retry → inline. If at least one
-reviewer succeeded, proceed with the surviving responses.
+`subagent_type` with a reminder of the schema. If the retry also fails, that reviewer fails the whole review: print one
+line naming it, release the claim (`POST "$SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/release"`), emit
+`[skip-reason:review:reviewer-failed:{subagent_type}:{pr}]` immediately before `[silent]`, and stop (no file, post or
+PATCH, no later steps). Survivors are not merged and no built-in reviewer is substituted.
 
 ## Merge (MPS-2.2)
 

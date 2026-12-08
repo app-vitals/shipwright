@@ -7,6 +7,10 @@
  * the task store instead of agent-local `state/*.json` files.
  *
  * - Auth via SHIPWRIGHT_TASK_STORE_URL / SHIPWRIGHT_TASK_STORE_TOKEN.
+ * - Account: with an admin token, `record` sends `accountId` (from
+ *   `--account-id`, else SHIPWRIGHT_ACCOUNT_ID) in the body of its POSTs and
+ *   fails when neither is set. Agent tokens (SHIPWRIGHT_AGENT_ID set) send no
+ *   accountId; the server pins their account. `prior` is read-only.
  * - fetch and clock are injected (clock.ts), like the check-*.ts scripts.
  * - Prior state = GET /cron-runs/latest (+ /patrol-findings).
  * - One-time legacy import: when /cron-runs/latest is 404 and the agent-local
@@ -23,12 +27,13 @@
  *          prints {latest, findings, imported} JSON (read-only)
  *   record --cron ID --repo org/repo --commit SHA --result FILE
  *          [--task ID] [--scheduled-for ISO] [--started-at ISO]
- *          [--legacy-shape S [--legacy-path P]]
+ *          [--legacy-shape S [--legacy-path P]] [--account-id ID]
  *          FILE = {outcome, metrics, machineState?, findings?}; posts one run
  */
 
 import { existsSync, readFileSync, unlinkSync } from "node:fs";
 import { join } from "node:path";
+import { resolveAccountId } from "./account-id.ts";
 import { resolveWorkspacePath } from "./check-helpers.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 
@@ -57,6 +62,8 @@ export interface RecorderDeps {
   clock: Clock;
   baseUrl: string;
   token: string;
+  /** Account named on POST bodies (admin tokens); omitted for agent tokens. */
+  accountId?: string;
   /** Returns file contents, or null when the file does not exist. */
   readFile: (path: string) => string | null;
   deleteFile: (path: string) => void;
@@ -320,6 +327,7 @@ async function postFindings(
   if (findings.length === 0) return;
   await mustOk(
     await call(deps, "POST", "/patrol-findings/batch", {
+      ...(deps.accountId ? { accountId: deps.accountId } : {}),
       cronId: ctx.cronId,
       repo: ctx.repo,
       observedAt,
@@ -343,6 +351,7 @@ export async function postRun(
 ): Promise<void> {
   await mustOk(
     await call(deps, "POST", "/cron-runs", {
+      ...(deps.accountId ? { accountId: deps.accountId } : {}),
       cronId: ctx.cronId,
       repo: ctx.repo,
       ...(ctx.taskId ? { taskId: ctx.taskId } : {}),
@@ -495,9 +504,20 @@ function ctxFromFlags(f: Record<string, string>): RunContext {
 
 export async function main(
   argv: string[],
-  deps: RecorderDeps,
+  baseDeps: RecorderDeps,
 ): Promise<number> {
   const { cmd, flags } = parseArgs(argv);
+  // Only `record` writes, so only it needs an account (reads stay unscoped).
+  const deps: RecorderDeps =
+    cmd === "record" && baseDeps.accountId === undefined
+      ? {
+          ...baseDeps,
+          accountId: resolveAccountId({
+            flag: flags["account-id"],
+            flagName: "--account-id",
+          }),
+        }
+      : baseDeps;
   const ctx = ctxFromFlags(flags);
   if (cmd === "prior") {
     process.stdout.write(

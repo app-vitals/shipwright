@@ -306,3 +306,42 @@ describe("codingAdminExtension open-work port (GHE-3.6)", () => {
     expect(resolveAdminExtensions([], ctx).openWork).toBeUndefined();
   });
 });
+
+describe("codingAdminExtension toolbarSlot (account selector)", () => {
+  const withAccounts = (list: () => Promise<{ id: string; name: string }[]>) =>
+    ({
+      env: {},
+      prisma: {},
+      services: { accountService: { list } },
+    }) as unknown as AdminExtensionContext;
+
+  it("gives platform admins the account selector", async () => {
+    const slot = codingAdminExtension.toolbarSlot?.(
+      withAccounts(async () => [{ id: "a1", name: "Acme" }]),
+    );
+    const html = await slot?.({ email: "a@x.io", isAdmin: true });
+    expect(html).toContain('data-testid="account-selector"');
+    expect(html).toContain('<option value="a1">Acme</option>');
+  });
+
+  it("renders nothing for non-admins", async () => {
+    const slot = codingAdminExtension.toolbarSlot?.(
+      withAccounts(async () => [{ id: "a1", name: "Acme" }]),
+    );
+    expect(await slot?.({ email: "m@x.io", isAdmin: false })).toBeUndefined();
+  });
+
+  it("renders nothing when the account lookup fails", async () => {
+    const slot = codingAdminExtension.toolbarSlot?.(
+      withAccounts(async () => {
+        throw new Error("db down");
+      }),
+    );
+    expect(await slot?.({ email: "a@x.io", isAdmin: true })).toBeUndefined();
+  });
+
+  it("is registered through resolveAdminExtensions", () => {
+    const resolved = resolveAdminExtensions([codingAdminExtension], ctx);
+    expect(resolved.toolbarSlot).toBeDefined();
+  });
+});

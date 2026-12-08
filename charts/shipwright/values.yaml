@@ -633,7 +633,10 @@ agent:
     # it requires organizationId, issuerId and adminFederation (the admin pod's own
     # projected token + ANTHROPIC_* env, used to sign in to the Anthropic Admin API
     # via an org:admin bootstrap rule) and does NOT use federationRuleId,
-    # serviceAccountId or the shared agent ServiceAccount.
+    # serviceAccountId or the shared agent ServiceAccount. Trade-off: perAgent
+    # gives per-agent attribution and a smaller blast radius but needs an org-admin
+    # bootstrap credential; shared is simpler but cannot attribute usage. See
+    # "Which identity mode to choose" in docs/deploy-kubernetes-provisioning.md.
     anthropicFederation:
       # -- Inject the federation env into the admin Deployment.
       enabled: false
@@ -784,14 +787,19 @@ auth:
   #               auth.google.{clientId,clientSecret,allowedEmails}.
   #    "okta"   — Okta OIDC env wiring only (NODE_ENV=production). Requires
   #               auth.okta.{issuer,clientId,clientSecret,allowedEmails}.
-  #               ⚠️ CHART-ONLY TODAY: the admin app (admin/src/) has no Okta
-  #               login handler yet, so this mode sets NODE_ENV=production
-  #               (blocking dev-auth) with no working login path. Do not use
-  #               in a real deployment until application-side Okta support
-  #               ships — use "google" or "open" (non-public) instead.
+  #               ⚠️ Not usable yet: the admin app (admin/src/) has no Okta
+  #               handler for this mode, so it sets NODE_ENV=production
+  #               (blocking dev-auth) with no working login path. Use "google"
+  #               instead, or "open" on a non-public network.
+  #    "none"   — alias of "open" (dev auth, same guard and warnings).
   # One Helm deployment runs exactly one provider at a time — this stays a
   # single-value enum rather than a list of enabled providers.
   mode: open
+  # -- Allow auth.mode=open|none together with a public exposure
+  # (networking.type ingress/gateway/LoadBalancer, or admin.service.type=
+  # LoadBalancer). Default false: the render fails instead. Set true only on a
+  # network you control.
+  allowInsecure: false
   # -- Google OAuth settings (used only when auth.mode=google).
   google:
     # -- Name of an existing Secret holding Google OAuth credentials and the
@@ -814,7 +822,7 @@ auth:
   # -- Okta OIDC settings (used only when auth.mode=okta). Mirrors auth.google
   # exactly, plus an issuer (Okta's OIDC issuer URL is tenant-specific and has
   # no well-known default the way Google's does).
-  # ⚠️ Chart-only today — see the auth.mode comment above.
+  # ⚠️ Not usable yet — see the auth.mode comment above.
   okta:
     # -- Name of an existing Secret holding Okta OIDC credentials and the
     # allowed-emails list. When set, issuer/clientId/clientSecret/allowedEmails

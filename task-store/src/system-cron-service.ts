@@ -10,6 +10,16 @@
  * guarantees each (cronId, scheduledFor) slot is claimed exactly once.
  *
  * fire() runs ONE interactive transaction:
+ *   0. Take pg_try_advisory_xact_lock(hashtext(cronId)). A fire that cannot
+ *      get it (another fire for the same cron is in flight) returns
+ *      { claimed: false } having written nothing, so the slot stays
+ *      unclaimed and the scheduler retries it next tick. The lock serializes
+ *      fires per cron so the open-task check below cannot race.
+ *   0b. Drop repos that already have an open scan task: a task with source
+ *      'system-cron', this cron's originRef and status pending, in_progress
+ *      or blocked. At most one open scan task exists per (cron, repo); tasks
+ *      from downstream skills (security-fix, error-fix, ...) share originRef
+ *      but have a different source and do not count.
  *   1. INSERT the SystemCronTrigger row with ON CONFLICT DO NOTHING
  *      (createMany + skipDuplicates) on the [cronId, scheduledFor] unique key.
  *      Under Postgres's default READ COMMITTED, a concurrent fire for the same
@@ -18,9 +28,12 @@
  *      caller wins. If the first transaction instead rolls back, the waiter's
  *      insert proceeds and it becomes the winner.
  *   2. Losers return { claimed: false } having written nothing.
- *   3. The winner bulk-inserts one task per repo (deterministic ids — see
+ *   3. The winner bulk-inserts one task per kept repo (deterministic ids — see
  *      system-cron-template.ts) and dispatches a single `task.write` webhook
- *      for the batch, mirroring TaskService.bulk().
+ *      for the batch, mirroring TaskService.bulk(). The trigger's taskCount
+ *      is the number of kept repos. When every repo is skipped the slot stays
+ *      claimed with taskCount 0, no task is written and no webhook is sent
+ *      (claimed:true, taskIds []).
  * Any failure after step 1 rolls back the trigger row together with the
  * tasks, so a retry after failure can claim the slot afresh and never
  * produces duplicate tasks. A task-id collision rolls the claim back and
@@ -586,7 +599,7 @@ export class SystemCronService implements SystemCronServiceLike {
       taskIds: [],
     };
 
-    const tasks: Prisma.TaskCreateManyInput[] = repos.map((repo) => {
+    const allTasks: Prisma.TaskCreateManyInput[] = repos.map((repo) => {
       const id = systemCronTaskId(def.id, slot, repo);
       return {
         id,
@@ -610,6 +623,25 @@ export class SystemCronService implements SystemCronServiceLike {
     try {
       return await this.prisma.$transaction(
         async (tx) => {
+          const [{ locked }] = await tx.$queryRaw<
+            { locked: boolean }[]
+          >`SELECT pg_try_advisory_xact_lock(hashtext(${def.id}::text)) AS locked`;
+          if (!locked) return notClaimed;
+
+          const open = await tx.task.findMany({
+            where: {
+              source: SYSTEM_CRON_TASK_SOURCE,
+              originRef: def.id,
+              status: { in: ["pending", "in_progress", "blocked"] },
+              repo: { in: repos },
+            },
+            select: { repo: true },
+          });
+          const openRepos = new Set(open.map((t) => t.repo));
+          const tasks = allTasks.filter(
+            (t) => !openRepos.has(t.repo as string),
+          );
+
           const claim = await tx.systemCronTrigger.createMany({
             data: [
               {
@@ -624,6 +656,9 @@ export class SystemCronService implements SystemCronServiceLike {
             skipDuplicates: true,
           });
           if (claim.count === 0) return notClaimed;
+          if (tasks.length === 0) {
+            return { claimed: true, ...base, taskIds: [] };
+          }
 
           // No skipDuplicates: an id collision (e.g. a row created
           // out-of-band) must fail loudly and roll the claim back, matching
@@ -642,7 +677,7 @@ export class SystemCronService implements SystemCronServiceLike {
           await this.webhookDispatcher("task.write", rows);
           return { claimed: true, ...base, taskIds: rows.map((r) => r.id) };
         },
-        { timeout: bulkTxTimeoutMs(tasks.length) },
+        { timeout: bulkTxTimeoutMs(allTasks.length) },
       );
     } catch (err: unknown) {
       if (isUniqueViolation(err)) return notClaimed;

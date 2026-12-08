@@ -1,7 +1,7 @@
 # patch: CI lane (Step 6, List D)
 
 Lane-specific parts of `commands/patch.md` Step 6. Setup (6a), toolchain (6a.5), claim (6b.5),
-status skeleton (6d), upsert (6d.5) and cleanup (6e) follow [lane-shared.md](lane-shared.md) with
+status skeleton (6d), and upsert (6d.5) follow [lane-shared.md](lane-shared.md) with
 `{lane}` = ci. After the claim and **before** dispatch, run 6b.6 → 6b.7 → 6b.8 → 6b.9
 ([guards-ci.md](guards-ci.md)); any of them can end the lane (6b.7 ends the whole command).
 
@@ -128,7 +128,7 @@ INSTRUCTIONS — follow in order:
 - `DONE`: record `FAILURES_FIXED`; go to 6d.5.
 - `BLOCKED`: escalate with slug `blocked-6d` and the ci-row strings in [lane-shared.md](lane-shared.md),
   reusing **6b.6's** `PR_TASK_ID` (first matched task — differs from the other BLOCKED sites, which
-  reuse Step 2.1's). This sets the same `blocked` flag 6b.6 reads next cycle. Skip 6d.5 and 6e.
+  reuse Step 2.1's). This sets the same `blocked` flag 6b.6 reads next cycle. Skip 6d.5.
 
 ## Step 6d.5: upsert body with `ciFailureSignature`
 

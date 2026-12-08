@@ -11,6 +11,7 @@ import {
   resolveVisibilityScope,
   type Session,
   type SessionsListAgentService,
+  waitingStatusBadge,
 } from "./admin-ui-sessions-list.ts";
 import { isSessionVisible } from "./session-scope.ts";
 
@@ -115,6 +116,7 @@ describe("renderSessionsListPage — help tooltips (admin-ui-tooltips-6.1)", () 
     "sessions-section-closed",
     "sessions-open-total",
     "sessions-waiting-since",
+    "sessions-waiting-status",
     "sessions-owner-view",
     "sessions-archived",
   ])("%s tooltip appears exactly once", (id) => {
@@ -140,5 +142,24 @@ describe("renderSessionsListPage — help tooltips (admin-ui-tooltips-6.1)", () 
       html.match(/<h1 class="page-title">[\s\S]*?<\/h1>/)?.[0] ?? "";
     expect(title).toContain('id="help-sessions-overview"');
     expect(title).toContain("admin-console-glossary/#sessions-overview");
+  });
+});
+
+describe("waitingStatusBadge", () => {
+  const w = (...kinds: Array<"hitl" | "blocked" | "pr_blocked">) =>
+    kinds.map((kind, i) => ({ id: `t${i}`, kind }));
+  test("hitl-only → HITL", () => {
+    expect(waitingStatusBadge(w("hitl"))).toContain('badge-purple">HITL');
+  });
+  test("blocked-only → Blocked", () => {
+    expect(waitingStatusBadge(w("blocked"))).toContain('badge-red">Blocked');
+  });
+  test("pr_blocked-only → Blocked", () => {
+    expect(waitingStatusBadge(w("pr_blocked"))).toContain('badge-red">Blocked');
+  });
+  test("mixed → Blocked wins", () => {
+    const html = waitingStatusBadge(w("hitl", "blocked"));
+    expect(html).toContain("Blocked");
+    expect(html).not.toContain("HITL");
   });
 });

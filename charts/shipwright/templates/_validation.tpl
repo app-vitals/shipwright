@@ -111,6 +111,21 @@ Checks (each `fail`s independently — first failing check wins):
 {{- if and (index .Values "ingress-nginx" "enabled") (.Values.traefik.enabled) -}}
 {{- fail "ingress-nginx.enabled=true and traefik.enabled=true are both set — both bundled ingress controller subcharts are enabled at once. Enable only one (or neither, to bring your own)." -}}
 {{- end -}}
+{{- /* Dev-auth guard: auth.mode open|none has no real authentication. */ -}}
+{{- if and (or (eq .Values.auth.mode "open") (eq .Values.auth.mode "none")) (not .Values.auth.allowInsecure) -}}
+{{- $netType := .Values.networking.type -}}
+{{- $adminSvc := .Values.admin.service.type -}}
+{{- $exposed := list -}}
+{{- if or (eq $netType "ingress") (eq $netType "gateway") (eq $netType "LoadBalancer") -}}
+{{- $exposed = append $exposed (printf "networking.type=%s" $netType) -}}
+{{- end -}}
+{{- if eq $adminSvc "LoadBalancer" -}}
+{{- $exposed = append $exposed "admin.service.type=LoadBalancer" -}}
+{{- end -}}
+{{- if $exposed -}}
+{{- fail (printf "auth.mode=%s is dev auth with NO real authentication, but the chart would expose it publicly (%s). Anyone who can reach the admin service would be authenticated. Either set auth.mode=google (with auth.google.{clientId,clientSecret,allowedEmails}) or, if you accept the risk (e.g. a private network), set auth.allowInsecure=true." .Values.auth.mode (join ", " $exposed)) -}}
+{{- end -}}
+{{- end -}}
 {{- include "shipwright.validate.claudePolicy" . -}}
 {{- include "shipwright.validate.anthropicFederation" . -}}
 {{- end -}}

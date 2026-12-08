@@ -793,3 +793,48 @@ describeOrSkip(
     });
   },
 );
+
+describeOrSkip(
+  "PullRequestService.list({ ready }) priority (integration)",
+  () => {
+    let prisma: PrismaClient;
+    let service: PullRequestService;
+    const repo = "app-vitals/priority-join";
+
+    beforeEach(async () => {
+      prisma = makePrisma();
+      service = new PullRequestService(prisma);
+      await prisma.task.deleteMany({ where: { repo } });
+      await prisma.pullRequestEvent.deleteMany();
+      await prisma.pullRequest.deleteMany({ where: { repo } });
+    });
+
+    afterEach(async () => {
+      await prisma.task.deleteMany({ where: { repo } });
+      await prisma.pullRequest.deleteMany({ where: { repo } });
+      await prisma.$disconnect();
+    });
+
+    it("returns linked, unlinked and highest-of-multiple priority", async () => {
+      for (const prNumber of [1, 2, 3]) {
+        await prisma.pullRequest.create({ data: { repo, prNumber } });
+      }
+      const mk = (id: string, pr: number, priority: string) =>
+        prisma.task.create({
+          data: { id, title: id, status: "pr_open", repo, pr, priority },
+        });
+      await mk("pj-1", 1, "high");
+      await mk("pj-3a", 3, "low");
+      await mk("pj-3b", 3, "high");
+
+      const { prs } = await service.list({ repo, ready: true });
+      const byNumber = Object.fromEntries(
+        prs.map((p) => [
+          p.prNumber,
+          (p as unknown as { priority: string }).priority,
+        ]),
+      );
+      expect(byNumber).toEqual({ 1: "high", 2: "medium", 3: "high" });
+    });
+  },
+);

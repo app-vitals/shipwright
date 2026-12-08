@@ -499,8 +499,13 @@ describe("review-lean.md — kept guards (DTA-10.4 'keep in spine')", () => {
     expect(block).toContain("`testReadinessContext`");
     expect(block).toContain("Failure chain (RVM-1.2)");
     expect(block).toContain(
-      "At most override → retry → built-in → retry → inline; never loop.",
+      "[skip-reason:review:reviewer-failed:{subagent_type}:{pr}]",
     );
+    expect(block).toContain("/prs/${PR_RECORD_ID}/release");
+    expect(block).toContain("still failing after the retry fails the review");
+    // Old chain (built-in substitute, inline fallback, always-a-response) is gone.
+    expect(block).not.toContain("inline review");
+    expect(block).not.toContain("always ends with a valid response");
     expect(block).toContain("scripts/compute-risk-rating.ts");
     expect(block).toContain("`resolved: true` entry → ledger POST `resolved`");
   });
@@ -739,6 +744,20 @@ describe("review-lean references — files exist and links resolve", () => {
     expect(multi).toContain(
       "finding verifier failed; using unverified merged findings",
     );
+  });
+
+  it("step7-dispatch.md and multi-reviewer.md fail the review on a reviewer failure after retry, with no fallback", () => {
+    for (const name of ["step7-dispatch.md", "multi-reviewer.md"]) {
+      const ref = norm(refs[name]);
+      expect(ref).toContain("/prs/${PR_RECORD_ID}/release");
+      expect(ref).toContain(
+        "[skip-reason:review:reviewer-failed:{subagent_type}:{pr}]",
+      );
+      expect(ref).toContain("immediately before `[silent]`");
+      expect(ref).not.toContain("inline");
+      expect(ref).not.toContain("was dropped");
+      expect(ref).not.toContain("built-in → retry");
+    }
   });
 
   it("dropped-details.md records what was cut and why", () => {
