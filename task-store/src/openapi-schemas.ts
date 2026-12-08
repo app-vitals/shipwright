@@ -216,7 +216,7 @@ export const TaskSchema = z
     kind: z.enum(["dev", "prd", "initiative", "idea", "command"]).default("dev").openapi({
       example: "dev",
       description:
-        "What the task is: `dev` (ordinary work item, the default) `prd` (a product spec awaiting an autonomous plan session), `initiative` (rough work item the team intends to do soon) or `idea` (unprioritized, hidden by default in the UI). Only `dev` tasks are ever part of the `?ready=true` set.",
+        "What the task is: `dev` (ordinary work item, the default) `prd` (a product spec awaiting an autonomous plan session), `initiative` (rough work item the team intends to do soon), `idea` (unprioritized, hidden by default in the UI) or `command` (dispatched and closed via `/complete` or `/fail`, never `pr_open`). Only `dev` tasks are ever part of the `?ready=true` set.",
     }),
     skipCount: z.number().int().default(0).openapi({
       example: 0,
@@ -1120,7 +1120,7 @@ export const TaskListQuerySchema = z.object({
   kind: z.enum(["dev", "prd", "initiative", "idea", "command"]).optional().openapi({
     example: "prd",
     description:
-      "Filter by TaskKind. Combines with every other filter as an AND. Note `?kind=<prd|initiative|idea>&ready=true` is always empty — ready.ts excludes every non-dev kind structurally.",
+      "Filter by TaskKind. Combines with every other filter as an AND. Note `?kind=<prd|initiative|idea|command>&ready=true` is always empty — ready.ts excludes every non-dev kind structurally.",
   }),
   scopeAgentIds: z.string().optional().openapi({
     example: "agent-a,agent-b",
