@@ -169,4 +169,53 @@ describe("normalizeSubagentList", () => {
       BadRequestError,
     );
   });
+
+  it("accepts and normalizes @model suffixes for review", () => {
+    expect(normalizeSubagentList("review", " a , b@opus ")).toBe("a,b@opus");
+    expect(normalizeSubagentList("review", "a@haiku")).toBe("a@haiku");
+    expect(normalizeSubagentList("review", " a @ sonnet ")).toBe("a@sonnet");
+  });
+
+  it("rejects unknown models, naming the accepted values", () => {
+    expect(() => normalizeSubagentList("review", "a@gpt")).toThrow(
+      /haiku, sonnet, opus/,
+    );
+    expect(() => normalizeSubagentList("review", "a@")).toThrow(
+      BadRequestError,
+    );
+    expect(() => normalizeSubagentList("review", "@opus")).toThrow(
+      BadRequestError,
+    );
+  });
+
+  it("detects duplicates by type: identical collapse, differing models rejected", () => {
+    expect(normalizeSubagentList("review", "a@opus,b,a@opus")).toBe("a@opus,b");
+    expect(() => normalizeSubagentList("review", "a,a@opus")).toThrow(/\ba\b/);
+    expect(() => normalizeSubagentList("review", "a@haiku,a@opus")).toThrow(
+      BadRequestError,
+    );
+  });
+
+  it("caps at five entries with or without suffixes", () => {
+    expect(normalizeSubagentList("review", "a@opus,b,c@haiku,d,e")).toBe(
+      "a@opus,b,c@haiku,d,e",
+    );
+    expect(() =>
+      normalizeSubagentList("review", "a@opus,b,c@haiku,d,e,f"),
+    ).toThrow(BadRequestError);
+  });
+
+  it("rejects an @model suffix on non-review phases", () => {
+    for (const phase of [
+      "patch",
+      "dev-task",
+      "deploy",
+      "prd",
+      "plan-session",
+    ]) {
+      expect(() => normalizeSubagentList(phase, "a@opus")).toThrow(
+        BadRequestError,
+      );
+    }
+  });
 });
