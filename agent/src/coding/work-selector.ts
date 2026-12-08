@@ -47,7 +47,7 @@ export interface WorkTaskCandidate {
    * "dev-task", so every pre-PDR-4.1 candidate/fixture keeps its exact
    * current meaning.
    */
-  phase?: "dev-task" | "plan";
+  phase?: "dev-task" | "plan" | "command";
   /** Task priority (low | medium | high). Missing/unknown counts as medium. */
   priority?: string;
   /**
@@ -129,7 +129,7 @@ export interface RankedWorkItem {
   type: "task" | "pr";
   id: string;
   title?: string;
-  phase: "dev-task" | "plan" | "review" | "patch" | "merge";
+  phase: "dev-task" | "plan" | "command" | "review" | "patch" | "merge";
   age: string;
   /** Normalized declared priority (before low-aging), surfaced in the snapshot. */
   priority: Priority;

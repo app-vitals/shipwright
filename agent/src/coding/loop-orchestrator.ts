@@ -12,7 +12,7 @@
  *
  * Each tick, while not busy:
  *   1. Read the five independent phase toggles for this agent (dev-task /
- *      plan / review / patch / merge) via resolveLoopPhaseToggles — never
+ *      plan / command / review / patch / merge) via resolveLoopPhaseToggles — never
  *      shipwright-review-patch's flag, and never invoking /shipwright:review-patch.
  *      The plan phase (PDR-4.1) additionally requires the
  *      SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED kill switch; with it
@@ -108,6 +108,10 @@ import {
   splitOrgRepo,
 } from "./check-helpers.ts";
 import {
+  buildProductionDeps as buildCommandDeps,
+  getCommandCandidates,
+} from "./check-command.ts";
+import {
   buildProductionDeps as buildMergeDeps,
   getMergeCandidates,
 } from "./check-merge.ts";
@@ -154,9 +158,11 @@ import {
  * The phase a dispatched run serves — used to tag the AgentCronRun row.
  * "plan" (PDR-4.1) is the autonomous plan-session phase; unlike the other
  * four it is gated behind BOTH its manifest cron toggle and the
- * SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED kill switch.
+ * SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED kill switch. "command"
+ * dispatches `kind: "command"` tasks as `/shipwright:dev-command {id}` and is
+ * gated by its `shipwright-command` cron toggle alone.
  */
-type LoopPhase = "dev-task" | "plan" | "review" | "patch" | "merge";
+type LoopPhase = "dev-task" | "plan" | "command" | "review" | "patch" | "merge";
 
 export interface LoopOrchestratorDeps {
   /** WL-2.2 dev-task qualification, pre-wired over its own production deps. */
@@ -169,6 +175,12 @@ export interface LoopOrchestratorDeps {
    * toggle and SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED are on.
    */
   getPlanCandidates?: () => Promise<WorkTaskCandidate[]>;
+  /**
+   * Command-phase qualification — candidates tagged `phase: "command"`
+   * (check-command.ts). Optional; only CALLED when the `shipwright-command`
+   * toggle is on. Pre-claimed via claimTask like every other task item.
+   */
+  getCommandCandidates?: () => Promise<WorkTaskCandidate[]>;
   /** WL-2.2 review qualification — candidates tagged phase: "review". */
   getReviewCandidates: () => Promise<WorkPrCandidate[]>;
   /** WL-2.2 patch qualification — candidates tagged phase: "patch". */
@@ -555,6 +567,7 @@ export interface LoopOrchestratorDeps {
 const PHASE_COMMANDS: Record<LoopPhase, string> = {
   "dev-task": "/shipwright:dev-task",
   plan: "/shipwright:plan-session",
+  command: "/shipwright:dev-command",
   review: "/shipwright:review",
   patch: "/shipwright:patch",
   merge: "/shipwright:merge",
@@ -885,6 +898,7 @@ export function createLoopOrchestrator(
   const {
     getDevTaskCandidates,
     getPlanCandidates,
+    getCommandCandidates,
     getReviewCandidates,
     getPatchCandidates,
     getMergeCandidates,
@@ -2237,10 +2251,30 @@ export function createLoopOrchestrator(
         // (where it already is), and the task-store filters `kind` by strict
         // equality, so a client-side narrowing would only duplicate a
         // server-side guarantee.
-        const planTaskIds = new Set(planCandidates.map((t) => t.id));
+        // Command phase: gated by the shipwright-command toggle alone (no env
+        // kill switch). `kind: "command"` tasks are excluded from dev-task's
+        // `?ready=true` pool server-side the same way prd is, but the same
+        // defensive dedupe applies: a command-tagged copy beats an untagged
+        // dev-task one (and a plan one) so it dispatches /shipwright:dev-command.
+        const commandCandidates: WorkTaskCandidate[] =
+          toggles.command && getCommandCandidates
+            ? (await getCommandCandidates()).filter(
+                (t) => !failedPreClaimTaskIds.has(t.id),
+              )
+            : [];
+
+        const commandTaskIds = new Set(commandCandidates.map((t) => t.id));
+        const planTaskIds = new Set(
+          planCandidates
+            .filter((t) => !commandTaskIds.has(t.id))
+            .map((t) => t.id),
+        );
         const tasks: WorkTaskCandidate[] = [
-          ...devTaskCandidates.filter((t) => !planTaskIds.has(t.id)),
-          ...planCandidates,
+          ...devTaskCandidates.filter(
+            (t) => !planTaskIds.has(t.id) && !commandTaskIds.has(t.id),
+          ),
+          ...planCandidates.filter((t) => !commandTaskIds.has(t.id)),
+          ...commandCandidates,
         ];
 
         const allPrs: WorkPrCandidate[] = [];
@@ -2677,6 +2711,9 @@ async function createProductionLoopOrchestrator(
   // SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED are on — this provider
   // is never even called otherwise.
   const planDeps = buildPlanDeps();
+  // Command phase: same task-store-only wiring; only ever called when the
+  // shipwright-command cron toggle is on.
+  const commandDeps = buildCommandDeps();
   const reviewDeps = await buildReviewDeps({ ghJson, ghGraphql });
   const patchDeps = await buildPatchDeps({ ghJson, ghGraphql, getCurrentUser });
   const mergeDeps = await buildMergeDeps({ ghJson });
@@ -2685,6 +2722,7 @@ async function createProductionLoopOrchestrator(
   return createLoopOrchestrator({
     getDevTaskCandidates: () => getDevTaskCandidates(devTaskDeps),
     getPlanCandidates: () => getPlanCandidates(planDeps),
+    getCommandCandidates: () => getCommandCandidates(commandDeps),
     getReviewCandidates: () => getReviewCandidates(reviewDeps),
     getPatchCandidates: () => getPatchCandidates(patchDeps),
     getMergeCandidates: () => getMergeCandidates(mergeDeps),

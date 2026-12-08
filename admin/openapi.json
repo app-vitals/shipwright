@@ -4357,6 +4357,7 @@
             "enum": [
               "dev-task",
               "plan",
+              "command",
               "review",
               "patch",
               "merge"

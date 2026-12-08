@@ -23,13 +23,14 @@ describe("coding specialtyDefaults hook", () => {
     expect(defaults).toBe(CODING_SPECIALTY_DEFAULTS);
   });
 
-  it("returns exactly the 8 system crons, by name and in order", () => {
+  it("returns exactly the 9 system crons, by name and in order", () => {
     expect(crons.map((c) => c.name)).toEqual([
       "shipwright-plan",
       "shipwright-dev-task",
       "shipwright-patch",
       "shipwright-review",
       "shipwright-merge",
+      "shipwright-command",
       "shipwright-loop",
       "learn-dream",
       "leak-patrol",
@@ -51,6 +52,7 @@ describe("coding specialtyDefaults hook", () => {
       "shipwright-patch",
       "shipwright-review",
       "shipwright-merge",
+      "shipwright-command",
     ]) {
       expect(byName(name)?.parentCron).toBe("shipwright-loop");
     }
@@ -65,6 +67,13 @@ describe("coding specialtyDefaults hook", () => {
   it("shipwright-merge runs /shipwright:merge and ships disabled", () => {
     expect(byName("shipwright-merge")?.prompt).toBe("/shipwright:merge");
     expect(byName("shipwright-merge")?.enabled).toBe(false);
+  });
+
+  it("shipwright-command runs /shipwright:dev-command and ships disabled", () => {
+    expect(byName("shipwright-command")?.prompt).toBe(
+      "/shipwright:dev-command",
+    );
+    expect(byName("shipwright-command")?.enabled).toBe(false);
   });
 
   it("only the dev-task, patch and review phases ship enabled", () => {

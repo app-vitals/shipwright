@@ -121,7 +121,8 @@ These are the crons each agent runs for the pipeline and its own maintenance. Th
 | [`shipwright-review`](#shipwright-review) | every minute | `/shipwright:review` | — | **on** | Reviews the PR `shipwright-loop` selects. Inert if `shipwright-loop` is disabled. |
 | [`shipwright-patch`](#shipwright-patch) | every minute | `/shipwright:patch` | — | **on** | Patches the PR `shipwright-loop` selects. Inert if `shipwright-loop` is disabled. |
 | [`shipwright-merge`](#shipwright-merge) | every minute | `/shipwright:merge` | — | off | Merges the approved, CI-green PR `shipwright-loop` selects. Inert if `shipwright-loop` is disabled. |
-| [`shipwright-loop`](#shipwright-loop) | every minute | internal | — | off | Drives the five phases above — merges their candidates and dispatches exactly one winning item per phase, per tick, until the queue is dry. |
+| [`shipwright-command`](#shipwright-command) | every minute | `/shipwright:dev-command` | — | off | Runs the `kind: "command"` task `shipwright-loop` selects. Inert if `shipwright-loop` is disabled. |
+| [`shipwright-loop`](#shipwright-loop) | every minute | internal | — | off | Drives the phases above — merges their candidates and dispatches exactly one winning item per phase, per tick, until the queue is dry. |
 | [`learn-dream`](#learn-dream) | weekly, Sunday 03:00 | `/shipwright:learn-dream --since 14d` | — | off | Mines the last 14 days of session transcripts for durable learnings and queues each as a task-store task, not a review file. |
 | [`leak-patrol`](#leak-patrol) | daily, 02:00 | `/shipwright:leak-scan --cron leak-patrol` | — | off | Scans the agent's own session transcripts for the values of its secret environment variables and files a task to rotate each leaked key. |
 
@@ -279,6 +280,22 @@ Squash-merges the pull request the loop selects once it is approved and every ch
 | A deploy after merge | Your own pipeline on the base branch. Merge stops at the merge. |
 
 **Learn more:** [Configuring Autonomy](/docs/configuring-autonomy) for when to enable merge and the safeguards to have first.
+
+<h3 id="shipwright-command">Command (shipwright-command)</h3>
+
+Runs the command task the loop selects: executes the command the task describes and reports the result back on the task. Off by default; turn it on to let the agent work through queued command tasks.
+
+**Schedule:** None of its own. `shipwright-loop` dispatches it with one task. It runs only while both this toggle and `shipwright-loop` are enabled. It ships disabled, and no environment setting is needed.
+
+**Produces:** The command (`/shipwright:dev-command {task-id}`) runs the task's command and records the outcome on the task.
+
+**Outcomes:** Ran: the task's command is carried out and the result is recorded on the task. No-op: no command task is waiting, so the loop dispatches nothing. Failed: the task is marked blocked with a reason.
+
+**What it picks up:** a task of kind `command` that is `pending` and not blocked or flagged for a person. The loop claims it before dispatch, so two replicas never run the same task.
+
+**Turning it off:** command tasks stay queued and nothing runs them.
+
+**Learn more:** [The Shipwright Loop](/docs/the-shipwright-loop) for the dispatch mechanics in full.
 
 <h3 id="shipwright-plan">Plan (shipwright-plan)</h3>
 
