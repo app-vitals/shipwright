@@ -1,0 +1,212 @@
+suite: service ingress NetworkPolicies (opt-in)
+templates:
+  - templates/service-networkpolicy.yaml
+release:
+  name: rel
+  namespace: ns1
+tests:
+  - it: renders nothing by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders one Ingress-only policy per enabled service
+    set:
+      networkPolicy.services.enabled: true
+      taskStore.enabled: true
+      metrics.enabled: true
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://rel-shipwright-task-store:3000
+    asserts:
+      - hasDocuments:
+          count: 4
+      - equal:
+          path: metadata.name
+          value: rel-shipwright-admin-ingress
+        documentIndex: 0
+      - equal:
+          path: metadata.name
+          value: rel-shipwright-task-store-ingress
+        documentIndex: 1
+      - equal:
+          path: metadata.name
+          value: rel-shipwright-metrics-ingress
+        documentIndex: 2
+      - equal:
+          path: metadata.name
+          value: rel-shipwright-mcp-server-ingress
+        documentIndex: 3
+      - equal:
+          path: spec.policyTypes
+          value: [Ingress]
+        documentIndex: 3
+      - isNull:
+          path: spec.egress
+        documentIndex: 1
+
+  - it: renders no policy for disabled services
+    set:
+      networkPolicy.services.enabled: true
+      taskStore.enabled: false
+      metrics.enabled: false
+      mcpServer.enabled: false
+    asserts:
+      - hasDocuments:
+          count: 1
+      - equal:
+          path: spec.podSelector.matchLabels["app.kubernetes.io/component"]
+          value: admin
+
+  - it: task-store admits metrics and mcp-server pods in the release namespace
+    set:
+      networkPolicy.services.enabled: true
+      taskStore.enabled: true
+      metrics.enabled: true
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://rel-shipwright-task-store:3000
+    documentIndex: 1
+    asserts:
+      - contains:
+          path: spec.ingress[0].from
+          content:
+            namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: ns1
+            podSelector:
+              matchLabels:
+                app.kubernetes.io/name: shipwright
+                app.kubernetes.io/instance: rel
+                app.kubernetes.io/component: metrics
+
+  - it: extraIngress peers appear in every policy
+    set:
+      networkPolicy.services.enabled: true
+      networkPolicy.services.extraIngress:
+        - ipBlock:
+            cidr: 10.9.0.0/16
+      taskStore.enabled: true
+      metrics.enabled: true
+      mcpServer.enabled: true
+      mcpServer.taskStoreUrl: http://rel-shipwright-task-store:3000
+    asserts:
+      - contains:
+          path: spec.ingress[0].from
+          content:
+            ipBlock:
+              cidr: 10.9.0.0/16
+        documentIndex: 0
+      - contains:
+          path: spec.ingress[0].from
+          content:
+            ipBlock:
+              cidr: 10.9.0.0/16
+        documentIndex: 1
+      - contains:
+          path: spec.ingress[0].from
+          content:
+            ipBlock:
+              cidr: 10.9.0.0/16
+        documentIndex: 2
+      - contains:
+          path: spec.ingress[0].from
+          content:
+            ipBlock:
+              cidr: 10.9.0.0/16
+        documentIndex: 3
+
+  - it: ingress networking admits the controller namespace on admin and metrics
+    set:
+      networkPolicy.services.enabled: true
+      networking.type: ingress
+      metrics.enabled: true
+    asserts:
+      - contains:
+          path: spec.ingress[0].from
+          content:
+            namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: ingress-nginx
+        documentIndex: 0
+      - contains:
+          path: spec.ingress[0].from
+          content:
+            namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: ingress-nginx
+        documentIndex: 1
+
+  - it: gateway networking admits the gateway namespace on admin and metrics
+    set:
+      networkPolicy.services.enabled: true
+      networking.type: gateway
+      metrics.enabled: true
+    asserts:
+      - contains:
+          path: spec.ingress[0].from
+          content:
+            namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: gateway-system
+        documentIndex: 0
+      - contains:
+          path: spec.ingress[0].from
+          content:
+            namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: gateway-system
+        documentIndex: 1
+
+  - it: metrics renders deny-all, not allow-all, under ClusterIP with no extraIngress
+    set:
+      networkPolicy.services.enabled: true
+      metrics.enabled: true
+    documentIndex: 1
+    asserts:
+      - equal:
+          path: metadata.name
+          value: rel-shipwright-metrics-ingress
+      - equal:
+          path: spec.policyTypes
+          value: [Ingress]
+      - equal:
+          path: spec.ingress
+          value: []
+
+  - it: metrics keeps its peer rule when extraIngress is set under ClusterIP
+    set:
+      networkPolicy.services.enabled: true
+      networkPolicy.services.extraIngress:
+        - ipBlock:
+            cidr: 10.9.0.0/16
+      metrics.enabled: true
+    documentIndex: 1
+    asserts:
+      - lengthEqual:
+          path: spec.ingress
+          count: 1
+      - equal:
+          path: spec.ingress[0].from
+          value:
+            - ipBlock:
+                cidr: 10.9.0.0/16
+      - equal:
+          path: spec.ingress[0].ports
+          value:
+            - protocol: TCP
+              port: 3460
+
+  - it: metrics keeps a non-empty peer rule under ingress and gateway networking
+    set:
+      networkPolicy.services.enabled: true
+      networking.type: gateway
+      metrics.enabled: true
+    documentIndex: 1
+    asserts:
+      - lengthEqual:
+          path: spec.ingress[0].from
+          count: 1
+      - equal:
+          path: spec.ingress[0].ports
+          value:
+            - protocol: TCP
+              port: 3460
