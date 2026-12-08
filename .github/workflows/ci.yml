@@ -69,8 +69,8 @@ jobs:
 
           # Paths the Helm workflow (helm.yml) validates. An empty diff cannot
           # be decided, so it runs Helm too (fail open).
-          HELM_PATTERN='^(charts/|ct\.yaml$|scripts/chart-render-parity|\.github/workflows/helm\.yml$|\.github/actions/helm-repos/)'
-          if [ -z "$CHANGED" ] || echo "$CHANGED" | grep -qE "$HELM_PATTERN"; then
+          HELM_PATHS='^(charts/|ct\.yaml$|scripts/chart-render-parity|\.github/workflows/helm\.yml$|\.github/actions/helm-repos/)'
+          if [ -z "$CHANGED" ] || echo "$CHANGED" | grep -qE "$HELM_PATHS"; then
             echo "helm=true" >> "$GITHUB_OUTPUT"
           else
             echo "helm=false" >> "$GITHUB_OUTPUT"
