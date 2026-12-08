@@ -136,6 +136,9 @@ tokens boots in offline mode and is driven from the admin console's **Chat** tab
 > overriding the image's baked-in production default): **anyone who can reach the
 > admin service is treated as authenticated.** Never expose such an install
 > publicly. For real access control use `auth.mode=google` (see the GKE section).
+> The chart enforces this: `auth.mode=open|none` with a public exposure
+> (`networking.type` ingress/gateway/LoadBalancer, or `admin.service.type=LoadBalancer`)
+> fails the render unless `auth.allowInsecure=true`.
 
 Set `postgresql.auth.password` explicitly, or use
 `postgresql.auth.existingSecret`, rather than letting Bitnami generate one. A
@@ -546,7 +549,9 @@ hook, and the mutual-exclusion rule between `ingress-nginx` and `traefik`).
 throwaway cluster that is deleted after a CI job (admin, metrics, task-store,
 mcp-server, chat and bundled PostgreSQL, no persistence). It runs
 `auth.mode: open` with a known PostgreSQL password, so **never install it on a
-cluster that outlives the job**. The five CI-built images use local
+cluster that outlives the job**. It sets `auth.allowInsecure: true` so the
+open-auth guard does not block its public ingress; the guard does not apply to
+a throwaway cluster that is torn down after the job. The five CI-built images use local
 repositories and `pullPolicy: Never`; the bring-up script side-loads them.
 
 ```bash
