@@ -707,6 +707,7 @@ export async function getPatchCandidates(
       id: candidateId(pr.repo, pr.number),
       age: linkedTask?.createdAt ?? pr.createdAt ?? "",
       phase: "patch",
+      priority: linkedTask?.priority,
       title: pr.title,
       authorLogin: pr.author,
       headRefName: pr.headRefName,

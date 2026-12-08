@@ -1425,7 +1425,25 @@ describe("createTaskStatusQuery", () => {
     expect(result).toEqual({
       status: "in_progress",
       createdAt: "2026-05-01T00:00:00.000Z",
+      priority: "medium",
     });
+  });
+
+  test("reports the highest priority across bundled linked tasks", async () => {
+    const fakeFetch = (async () =>
+      ({
+        ok: true,
+        json: async () => ({
+          tasks: [
+            { id: "T-1", title: "a", status: "pending", priority: "low" },
+            { id: "T-2", title: "b", status: "pending", priority: "high" },
+          ],
+        }),
+      }) as Response) as unknown as typeof fetch;
+
+    const query = createTaskStatusQuery({ fetchFn: fakeFetch });
+    const result = await query("acme/example-repo", 42);
+    expect(result?.priority).toBe("high");
   });
 
   test("returns { status, createdAt: undefined } when the matched task has no createdAt", async () => {
@@ -1439,7 +1457,11 @@ describe("createTaskStatusQuery", () => {
 
     const query = createTaskStatusQuery({ fetchFn: fakeFetch });
     const result = await query("acme/example-repo", 42);
-    expect(result).toEqual({ status: "pending", createdAt: undefined });
+    expect(result).toEqual({
+      status: "pending",
+      createdAt: undefined,
+      priority: "medium",
+    });
   });
 
   test("returns null when no linked task is found (empty tasks array)", async () => {

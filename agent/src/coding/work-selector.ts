@@ -137,7 +137,7 @@ export interface RankedWorkItem {
 
 // ─── Priority ranking (mirrors task-store/src/priority.ts) ───────────────────
 
-type Priority = "low" | "medium" | "high";
+export type Priority = "low" | "medium" | "high";
 
 const DEFAULT_LOW_AGING_DAYS = 7;
 const DAY_MS = 86_400_000;
@@ -163,6 +163,20 @@ function normalizePriority(value: unknown): Priority {
     default:
       return "medium";
   }
+}
+
+/** Highest normalized priority among raw values (a PR linked to many tasks). */
+export function highestPriority(values: unknown[]): Priority {
+  let best: Priority = "medium";
+  let bestTier = 0;
+  for (const v of values) {
+    const p = normalizePriority(v);
+    if (TIER[p] > bestTier) {
+      best = p;
+      bestTier = TIER[p];
+    }
+  }
+  return best;
 }
 
 /** Tier after aging: a low item at/over the aging threshold ranks as medium. */
