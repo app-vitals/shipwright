@@ -91,9 +91,9 @@ a task or a dependency edge can enforce: every agent running any system cron nee
 sc-task-completion-1.1
   ├─ sc-task-completion-2.1
   └─ sc-task-completion-2.2
-        └─ (together with 2.1@deployed)
-              ├─ sc-task-completion-3.1 (needs 2.1@deployed, 2.2@deployed)
-              └─ sc-task-completion-3.2 (needs 2.1@deployed, 2.2@deployed) ⚠ HITL
+        └─ (together, merged)
+              ├─ sc-task-completion-3.1 (needs 2.1, 2.2)
+              └─ sc-task-completion-3.2 (needs 2.1, 2.2) ⚠ HITL
 ```
 
 | Task | Depends on | Blocks | HITL |
@@ -101,20 +101,26 @@ sc-task-completion-1.1
 | sc-task-completion-1.1 | — | 2.1, 2.2 | |
 | sc-task-completion-2.1 | 1.1 | 3.1, 3.2 | |
 | sc-task-completion-2.2 | 1.1 | 3.1, 3.2 | |
-| sc-task-completion-3.1 | 2.1@deployed, 2.2@deployed | — | |
-| sc-task-completion-3.2 | 2.1@deployed, 2.2@deployed | — | ⚠ HITL |
+| sc-task-completion-3.1 | 2.1, 2.2 | — | |
+| sc-task-completion-3.2 | 2.1, 2.2 | — | ⚠ HITL |
 | sc-task-completion-4.1 | — | — | |
 
-`@deployed` edges verified against this repo: recent `app-vitals/shipwright` tasks (e.g.
-`SHI-1.4`, `TSS-1.3`, `SEV-1.5`) carry a non-null `deployedAt`, confirming tasks here actually
-reach that status.
+**`@deployed`/`@released` dropped to plain edges.** First-pass verification only checked that
+*some* `app-vitals/shipwright` tasks have ever carried a non-null `deployedAt` (true, but from a
+single bulk timestamp on 2026-09-15 — a one-time backfill, not a live mechanism). A closer check
+(prompted by a direct question, not caught up front) found **zero** `app-vitals/shipwright` tasks
+have reached `released` ever, and none have reached `deployed` since that one-time backfill —
+while `merged` is clearly live and current (tasks merging as recently as 2026-11-28). This
+matches the repo's direct deploy model (Helm + GHCR-pinned tags, no staging→canary→promote
+phase): there is no separate deploy step that would ever advance a task past `merged`. Both
+edges now gate on `merged` instead, the only status this repo's tasks actually reach.
 
 ## Breaking Change Safety
 
 - **1.1** — purely additive enum value. Safe to deploy standalone: yes.
 - **2.1** — new phase, new cron seeded disabled; inert until enabled. Safe to deploy standalone: yes.
 - **2.2** — new command, unreferenced until the `command` phase dispatches it. Safe to deploy standalone: yes.
-- **3.1** — behavior flip (see Rollout risk above). Gated on 2.1/2.2 being live (`@deployed`), which this repo's tasks are confirmed to reach. The remaining risk (per-agent cron enablement) is an operator action, called out explicitly above — not something this task list can enforce.
+- **3.1** — behavior flip (see Rollout risk above). Gated on 2.1/2.2 being merged (the only terminal status this repo's tasks actually reach — see Dependency Map note). The remaining risk (per-agent cron enablement) is an operator action, called out explicitly above — not something this task list can enforce.
 - **3.2** — one-time HITL data migration of pre-existing `SC-*` tasks (`pending`/`blocked`/`hitl: true`) to `kind: "command"`, unblocking only the ones blocked by this bug (the `dispatch:no-progress` auto-block, or a non-retryable-failure block whose reason is actually the command's own documented no-op/precondition-skip message) — not a genuine external-call failure, which stays blocked for separate triage. Safe to deploy standalone: yes (read/patch only, reversible).
 - **4.1** — docs-only correction of an already-true fact. Safe to deploy standalone: yes.
 
