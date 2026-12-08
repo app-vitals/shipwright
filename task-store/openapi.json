@@ -283,13 +283,14 @@
                 "dev",
                 "prd",
                 "initiative",
-                "idea"
+                "idea",
+                "command"
               ],
               "example": "prd",
-              "description": "Filter by TaskKind. Combines with every other filter as an AND. Note `?kind=<prd|initiative|idea>&ready=true` is always empty — ready.ts excludes every non-dev kind structurally."
+              "description": "Filter by TaskKind. Combines with every other filter as an AND. Note `?kind=<prd|initiative|idea|command>&ready=true` is always empty — ready.ts excludes every non-dev kind structurally."
             },
             "required": false,
-            "description": "Filter by TaskKind. Combines with every other filter as an AND. Note `?kind=<prd|initiative|idea>&ready=true` is always empty — ready.ts excludes every non-dev kind structurally.",
+            "description": "Filter by TaskKind. Combines with every other filter as an AND. Note `?kind=<prd|initiative|idea|command>&ready=true` is always empty — ready.ts excludes every non-dev kind structurally.",
             "name": "kind",
             "in": "query"
           },
@@ -5716,11 +5717,12 @@
               "dev",
               "prd",
               "initiative",
-              "idea"
+              "idea",
+              "command"
             ],
             "default": "dev",
             "example": "dev",
-            "description": "What the task is: `dev` (ordinary work item, the default) `prd` (a product spec awaiting an autonomous plan session), `initiative` (rough work item the team intends to do soon) or `idea` (unprioritized, hidden by default in the UI). Only `dev` tasks are ever part of the `?ready=true` set."
+            "description": "What the task is: `dev` (ordinary work item, the default) `prd` (a product spec awaiting an autonomous plan session), `initiative` (rough work item the team intends to do soon), `idea` (unprioritized, hidden by default in the UI) or `command` (dispatched and closed via `/complete` or `/fail`, never `pr_open`). Only `dev` tasks are ever part of the `?ready=true` set."
           },
           "skipCount": {
             "type": "integer",
@@ -6082,7 +6084,8 @@
               "dev",
               "prd",
               "initiative",
-              "idea"
+              "idea",
+              "command"
             ],
             "example": "dev",
             "description": "What the task is (TKD-1.1). Defaults to `dev`."
@@ -6284,7 +6287,8 @@
               "dev",
               "prd",
               "initiative",
-              "idea"
+              "idea",
+              "command"
             ],
             "example": "initiative",
             "description": "Change what the task is (INI-1.1) — e.g. promote an `idea` to an `initiative`, or an `initiative` to `dev`."

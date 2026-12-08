@@ -129,7 +129,7 @@ Paused status: `blocked` (returned to `pending` on retry).
 
 ### Task kind
 
-`Task.kind` is a `TaskKind` enum — `dev` (the default), `prd`, `initiative`, or `idea` — recording what a task *is*, as
+`Task.kind` is a `TaskKind` enum — `dev` (the default), `prd`, `initiative`, `idea`, or `command` — recording what a task *is*, as
 opposed to what state it's in:
 
 | `kind` | Meaning | Dispatched as |
@@ -138,8 +138,9 @@ opposed to what state it's in:
 | `prd` | A product spec awaiting an autonomous planning pass. Never part of the `?ready=true` set — a PRD task has no dependency graph to resolve and must not be picked up as dev work. | `/shipwright:plan-session {repo} {session} --autonomous {id}` |
 | `initiative` | Early-stage idea or initiative not yet ready for planning. Never part of the `?ready=true` set and never executed as regular work. Can be closed out after planning via `--initiative`. | `/shipwright:plan-session {repo} {session} --initiative {id}` or `/shipwright:prd {session} --initiative {id}` (close-out only) |
 | `idea` | Brainstorm or concept pending review and scoping. Never part of the `?ready=true` set and never executed as regular work. Can be closed out after planning via `--initiative`. | `/shipwright:plan-session {repo} {session} --initiative {id}` or `/shipwright:prd {session} --initiative {id}` (close-out only) |
+| `command` | A system cron's command-style work. Never part of the `?ready=true` set and never goes through `pr_open`; closed via `POST /tasks/{id}/complete` or `POST /tasks/{id}/fail` (see the **Command tasks** note below the table). | Dispatched by its owning system cron; no `/shipwright:*` command |
 
-Filter on it with `?kind=dev` / `?kind=prd` / `?kind=initiative` / `?kind=idea`; `agent/src/coding/check-plan.ts` collects the plan phase's
+Filter on it with `?kind=dev` / `?kind=prd` / `?kind=initiative` / `?kind=idea` / `?kind=command`; `agent/src/coding/check-plan.ts` collects the plan phase's
 candidates with `?kind=prd&status=pending`. A PRD task is deliberately excluded from `?ready=true` —
 it has no dependency graph to resolve and must not be picked up as dev work. Initiative and idea tasks
 are also excluded from `?ready=true` as they are not yet planned work.
@@ -259,6 +260,8 @@ Every system cron (docs-freshness, test-readiness, entropy, environments, securi
 **Agent-level exemption: `learn-dream`.** `learn-dream` is the one cron that is not a system cron. It is an agent cron (`0 3 * * 0`, seeded disabled in `coding-specialty-defaults.ts`) and one run covers every repo the agent's sessions touched, so it takes no `--repo`, queues no per-repo task and writes no `RepoCronRun`; its run history is the agent cron log, and its precheck anchors on the end time of its last successful run there. Points 1 (one task per repo) and 3 (one run record) therefore do not apply. Point 5 applies: every queued candidate is routed `auto` or `review` through `scripts/learn-dream-tasks.ts`, each task carrying a valid repo and branch. Point 7 applies: it is seeded disabled. Points 2, 4 and 6 are met trivially (no repo doc, no local state).
 
 **Exemptions.** `agent-readiness` is a scorer, not a patrol, and is exempt from two points: it queues **no fix tasks** (point 5 does not apply; each failing check is owned and fixed by another cron), and it writes **no repo doc** (point 4's repo doc does not apply; its output is one `ReadinessSnapshot` per commit plus the run record). Its run carries metrics, flat finite numbers `level`, `checks_passing`, `checks_failing`, `checks_unknown` and one `level_<cron_id>` per owning cron (hyphens as underscores, e.g. `level_docs_freshness`), and is linked to its task (`taskId`) and slot (`scheduledFor`). A repo with no owning system cron enabled for it (`agent-readiness` itself does not count) is not scored: the run is `no_op` and no snapshot is written. It still meets the other points: one task per repo, a single scoring step, one run record, no local state, and seeded disabled.
+
+**Command tasks.** A system cron whose work is a command rather than code is filed as `kind: "command"`. It is never part of the `?ready=true` set. Its completion contract differs from a `dev` task: it is claimed, dispatched, and closed via `POST /tasks/{id}/complete` (or `POST /tasks/{id}/fail`), and it never goes through `pr_open`, since it opens no PR.
 
 ### Coverage snapshots
 

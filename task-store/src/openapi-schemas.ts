@@ -213,11 +213,14 @@ export const TaskSchema = z
       description:
         "Names the origin: a document id, skill name, cron name, etc.",
     }),
-    kind: z.enum(["dev", "prd", "initiative", "idea"]).default("dev").openapi({
-      example: "dev",
-      description:
-        "What the task is: `dev` (ordinary work item, the default) `prd` (a product spec awaiting an autonomous plan session), `initiative` (rough work item the team intends to do soon) or `idea` (unprioritized, hidden by default in the UI). Only `dev` tasks are ever part of the `?ready=true` set.",
-    }),
+    kind: z
+      .enum(["dev", "prd", "initiative", "idea", "command"])
+      .default("dev")
+      .openapi({
+        example: "dev",
+        description:
+          "What the task is: `dev` (ordinary work item, the default) `prd` (a product spec awaiting an autonomous plan session), `initiative` (rough work item the team intends to do soon), `idea` (unprioritized, hidden by default in the UI) or `command` (dispatched and closed via `/complete` or `/fail`, never `pr_open`). Only `dev` tasks are ever part of the `?ready=true` set.",
+      }),
     skipCount: z.number().int().default(0).openapi({
       example: 0,
       description:
@@ -1117,11 +1120,14 @@ export const TaskListQuerySchema = z.object({
       "Admin tokens only: narrow results to one account. Ignored for agent tokens, which are always pinned to their own account.",
   }),
   hitl: z.enum(["true", "false"]).optional().openapi({ example: "true" }),
-  kind: z.enum(["dev", "prd", "initiative", "idea"]).optional().openapi({
-    example: "prd",
-    description:
-      "Filter by TaskKind. Combines with every other filter as an AND. Note `?kind=<prd|initiative|idea>&ready=true` is always empty — ready.ts excludes every non-dev kind structurally.",
-  }),
+  kind: z
+    .enum(["dev", "prd", "initiative", "idea", "command"])
+    .optional()
+    .openapi({
+      example: "prd",
+      description:
+        "Filter by TaskKind. Combines with every other filter as an AND. Note `?kind=<prd|initiative|idea|command>&ready=true` is always empty — ready.ts excludes every non-dev kind structurally.",
+    }),
   scopeAgentIds: z.string().optional().openapi({
     example: "agent-a,agent-b",
     description:
@@ -1231,10 +1237,13 @@ export const CreateTaskBodySchema = z
     originRef: z.string().nullable().optional().openapi({
       example: "plan-session",
     }),
-    kind: z.enum(["dev", "prd", "initiative", "idea"]).optional().openapi({
-      example: "dev",
-      description: "What the task is (TKD-1.1). Defaults to `dev`.",
-    }),
+    kind: z
+      .enum(["dev", "prd", "initiative", "idea", "command"])
+      .optional()
+      .openapi({
+        example: "dev",
+        description: "What the task is (TKD-1.1). Defaults to `dev`.",
+      }),
   })
   .passthrough()
   .openapi("CreateTaskBody");
@@ -1243,11 +1252,14 @@ export const CreateTaskBodySchema = z
 export const UpdateTaskBodySchema = z
   .object({
     pr: PrInputSchema,
-    kind: z.enum(["dev", "prd", "initiative", "idea"]).optional().openapi({
-      example: "initiative",
-      description:
-        "Change what the task is (INI-1.1) — e.g. promote an `idea` to an `initiative`, or an `initiative` to `dev`.",
-    }),
+    kind: z
+      .enum(["dev", "prd", "initiative", "idea", "command"])
+      .optional()
+      .openapi({
+        example: "initiative",
+        description:
+          "Change what the task is (INI-1.1) — e.g. promote an `idea` to an `initiative`, or an `initiative` to `dev`.",
+      }),
   })
   .passthrough()
   .openapi("UpdateTaskBody");
