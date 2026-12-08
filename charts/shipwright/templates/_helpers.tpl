@@ -831,6 +831,30 @@ spec:
 {{- end }}
 
 {{/*
+shipwright.restrictedPodSecurityContext — fixed restricted pod-level defaults
+(no values keys) for the task-store, metrics and mcp-server Deployments.
+*/}}
+{{- define "shipwright.restrictedPodSecurityContext" -}}
+runAsNonRoot: true
+seccompProfile:
+  type: RuntimeDefault
+{{- end }}
+
+{{/*
+shipwright.restrictedContainerSecurityContext — fixed restricted container-level
+defaults, applied to EVERY container (init containers and sidecars included).
+readOnlyRootFilesystem is deliberately NOT here: it is set per container only
+where the container is known to start and pass its health check with it.
+*/}}
+{{- define "shipwright.restrictedContainerSecurityContext" -}}
+runAsNonRoot: true
+allowPrivilegeEscalation: false
+capabilities:
+  drop:
+    - ALL
+{{- end }}
+
+{{/*
 shipwright.cloudSqlProxy.container — the cloud-sql-proxy sidecar container
 body (name/image/args/securityContext/resources), shared verbatim between the
 admin/task-store/chat Deployments AND between the two render paths
@@ -860,7 +884,7 @@ at the caller's `nindent 8` (matches every existing call site's indentation).
     - {{ . | quote }}
     {{- end }}
   securityContext:
-    runAsNonRoot: true
+    {{- include "shipwright.restrictedContainerSecurityContext" . | nindent 4 }}
   {{- with $ctx.Values.cloudSqlProxy.resources }}
   resources:
     {{- toYaml . | nindent 4 }}
