@@ -653,6 +653,21 @@
         }
       ]
     },
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "services": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "exposureNamespace": { "type": "string" },
+            "extraIngress": { "type": "array", "items": { "type": "object" } }
+          }
+        }
+      }
+    },
     "selfServe": {
       "type": "object",
       "additionalProperties": false,
