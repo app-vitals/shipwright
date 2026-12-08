@@ -5,7 +5,7 @@
  * (admin/src/coding/system-cron-scheduler.ts) ticking concurrently against
  * ONE real task-store app and a real Postgres DB: every due slot is claimed
  * exactly once and produces exactly one task set (one task per unarchived
- * repo), including a multi-slot catch-up. Each scheduler's HTTP store routes
+ * repo), including a multi-slot catch-up that fires only the latest slot. Each scheduler's HTTP store routes
  * into `app.request()` in-process (no socket, no global override); the
  * lookup-App lister and the clock are injected doubles.
  *
@@ -121,7 +121,7 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
     await prisma.$disconnect();
   });
 
-  it("two schedulers ticking at once create one task set per slot, catching up in order", async () => {
+  it("two schedulers ticking at once create one task set for the latest due slot only", async () => {
     const results = await Promise.all(schedulers.map((s) => s.tick()));
     for (const r of results) expect(r.errors).toEqual([]);
 
@@ -130,8 +130,6 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
       orderBy: { scheduledFor: "asc" },
     });
     expect(triggers.map((t) => t.scheduledFor.toISOString())).toEqual([
-      "2026-11-12T07:00:00.000Z",
-      "2026-11-13T07:00:00.000Z",
       "2026-11-14T07:00:00.000Z",
     ]);
     expect(triggers.every((t) => t.taskCount === 2)).toBe(true);
@@ -141,10 +139,6 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
       orderBy: { id: "asc" },
     });
     expect(tasks.map((t) => t.id)).toEqual([
-      `SC-${CRON_ID}-20261112T070000Z-acme-gadgets`,
-      `SC-${CRON_ID}-20261112T070000Z-acme-widgets`,
-      `SC-${CRON_ID}-20261113T070000Z-acme-gadgets`,
-      `SC-${CRON_ID}-20261113T070000Z-acme-widgets`,
       `SC-${CRON_ID}-20261114T070000Z-acme-gadgets`,
       `SC-${CRON_ID}-20261114T070000Z-acme-widgets`,
     ]);
@@ -152,17 +146,13 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
       "/shipwright:research-docs --auto --repo acme/gadgets",
     );
 
-    // Each slot was claimed by exactly one replica.
+    // The slot was claimed by exactly one replica.
     const claims = results
       .flatMap((r) => r.fired)
       .filter((f) => f.claimed)
       .map((f) => f.scheduledFor)
       .sort();
-    expect(claims).toEqual([
-      "2026-11-12T07:00:00.000Z",
-      "2026-11-13T07:00:00.000Z",
-      "2026-11-14T07:00:00.000Z",
-    ]);
+    expect(claims).toEqual(["2026-11-14T07:00:00.000Z"]);
 
     // A later tick in the same minute is idle; the next day fires one slot.
     expect((await schedulers[0].tick()).status).toBe("idle");
@@ -170,12 +160,12 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
     await Promise.all(schedulers.map((s) => s.tick()));
     expect(
       await prisma.systemCronTrigger.count({ where: { cronId: CRON_ID } }),
-    ).toBe(4);
+    ).toBe(2);
     expect(
       await prisma.task.count({
         where: { id: { startsWith: `SC-${CRON_ID}-` } },
       }),
-    ).toBe(8);
+    ).toBe(4);
   });
 
   it("records nothing while the lookup App is unconfigured", async () => {

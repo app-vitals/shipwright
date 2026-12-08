@@ -6,8 +6,12 @@
  * Each tick:
  *   1. GET /system-crons?enabled=true.
  *   2. Per definition: read its last claimed slot (GET .../last-trigger) and
- *      compute every due slot strictly after the baseline and at or before
- *      now (system-cron-schedule.ts), oldest first. Catch-up is unbounded.
+ *      compute the due slots strictly after the baseline and at or before
+ *      now (system-cron-schedule.ts). Only the LATEST due slot is fired:
+ *      earlier missed slots are skipped, not replayed, so an outage or a
+ *      schedule edit (weekly to daily) yields one fire, not a burst. The
+ *      claimed latest slot becomes the next baseline, so the following tick
+ *      computes no due slots.
  *      baseline = max(last claimed slot, enabledAt):
  *        - never fired → the enable time, so enabling never fires a backlog
  *          and the first fire is the first slot after enabling;
@@ -29,15 +33,13 @@
  *      The tick status is 'fired' unless EVERY due definition was skipped by
  *      its account's listing (then skipped-unconfigured when all were
  *      unconfigured, else skipped-no-repos).
- *   4. POST /system-crons/:id/fire {scheduledFor, repos} per slot, oldest
- *      first. The task-store claims each (id, scheduledFor) exactly once and
- *      rolls a failed fire back, so N admin replicas firing the same slot
- *      create one task set and a failed fire records no trigger. A failure
- *      stops that definition's remaining slots for this tick (later slots are
- *      never claimed ahead of an earlier one, which would move last-trigger
- *      past it); the next tick retries from the same baseline.
+ *   4. POST /system-crons/:id/fire {scheduledFor, repos} for that slot. The
+ *      task-store claims each (id, scheduledFor) exactly once and rolls a
+ *      failed fire back, so N admin replicas firing the same slot create one
+ *      task set and a failed fire records no trigger; the next tick retries
+ *      from the same baseline.
  *
- * A tick never overlaps itself in one process (a long catch-up can outlast
+ * A tick never overlaps itself in one process (a slow fire can outlast
  * the 60s interval); overlap across replicas is harmless (see 4).
  *
  * Dependency-free apart from type imports, so task-store's integration suite
@@ -288,25 +290,25 @@ export class SystemCronScheduler {
         );
         continue;
       }
-      for (const slot of slots) {
-        const scheduledFor = slot.toISOString();
-        try {
-          const res = await this.deps.store.fire(id, scheduledFor, repos);
-          fired.push({
-            cronId: id,
-            scheduledFor,
-            claimed: res.claimed,
-            taskCount: res.taskIds.length,
-          });
-          if (res.claimed) {
-            this.log(
-              `${P} fired ${id} @ ${scheduledFor}: ${res.taskIds.length} task(s)`,
-            );
-          }
-        } catch (err) {
-          fail(id, `fire @ ${scheduledFor}`, err);
-          break;
+      const scheduledFor = slots[slots.length - 1].toISOString();
+      try {
+        const res = await this.deps.store.fire(id, scheduledFor, repos);
+        fired.push({
+          cronId: id,
+          scheduledFor,
+          claimed: res.claimed,
+          taskCount: res.taskIds.length,
+        });
+        if (res.claimed) {
+          this.log(
+            `${P} fired ${id} @ ${scheduledFor}: ${res.taskIds.length} task(s)` +
+              (slots.length > 1
+                ? ` (skipped ${slots.length - 1} earlier missed slot(s))`
+                : ""),
+          );
         }
+      } catch (err) {
+        fail(id, `fire @ ${scheduledFor}`, err);
       }
     }
     if (skippedUnconfigured + skippedNoRepos === due.length) {

@@ -155,7 +155,7 @@ describe("SystemCronScheduler — seed rule (never-fired definition)", () => {
 });
 
 describe("SystemCronScheduler — catch-up", () => {
-  it("fires every missed slot since the last claimed trigger, oldest first, each once", async () => {
+  it("fires only the latest of several due slots; earlier missed slots are not replayed", async () => {
     const { store, scheduler, lookup } = setup("2026-11-14T07:00:05Z");
     store.defs = [def()];
     store.claimed.set("docs-freshness", new Set(["2026-11-11T07:00:00.000Z"]));
@@ -163,16 +163,14 @@ describe("SystemCronScheduler — catch-up", () => {
     const result = await scheduler.tick();
     expect(result.status).toBe("fired");
     expect(store.fires.map((f) => f.scheduledFor)).toEqual([
-      "2026-11-12T07:00:00.000Z",
-      "2026-11-13T07:00:00.000Z",
       "2026-11-14T07:00:00.000Z",
     ]);
     expect(store.fires[0].repos).toEqual(["acme/widgets", "acme/gadgets"]);
     expect(lookup.calls).toBe(1);
 
-    // Same minute, next tick: nothing new is due, the lister isn't called.
+    // Next tick: the baseline advanced to the fired slot, nothing is due.
     await scheduler.tick();
-    expect(store.fires).toHaveLength(3);
+    expect(store.fires).toHaveLength(1);
     expect(lookup.calls).toBe(1);
   });
 
@@ -186,7 +184,7 @@ describe("SystemCronScheduler — catch-up", () => {
     ]);
   });
 
-  it("two schedulers on one store claim each slot once (the store dedupes)", async () => {
+  it("two schedulers on one store claim the latest slot once (the store dedupes)", async () => {
     const shared = setup("2026-11-14T07:00:05Z");
     shared.store.defs = [def({ enabledAt: "2026-11-12T08:00:00.000Z" })];
     const other = new SystemCronScheduler({
@@ -198,8 +196,7 @@ describe("SystemCronScheduler — catch-up", () => {
     });
     const [a, b] = await Promise.all([shared.scheduler.tick(), other.tick()]);
     const claimed = [...a.fired, ...b.fired].filter((f) => f.claimed);
-    expect(claimed.map((f) => f.scheduledFor).sort()).toEqual([
-      "2026-11-13T07:00:00.000Z",
+    expect(claimed.map((f) => f.scheduledFor)).toEqual([
       "2026-11-14T07:00:00.000Z",
     ]);
   });
@@ -263,7 +260,7 @@ describe("SystemCronScheduler — lookup App and errors", () => {
     expect(store.fires).toEqual([]);
   });
 
-  it("a failed fire stops that definition's later slots but not other definitions", async () => {
+  it("a failed fire records nothing, doesn't block other definitions, and retries next tick", async () => {
     const { store, scheduler, errors } = setup("2026-11-14T07:00:05Z");
     store.defs = [
       def({ enabledAt: "2026-11-11T08:00:00.000Z" }),
@@ -273,24 +270,19 @@ describe("SystemCronScheduler — lookup App and errors", () => {
         enabledAt: "2026-11-13T08:00:00.000Z",
       }),
     ];
-    store.failFire = (c) =>
-      c.id === "docs-freshness" && c.scheduledFor.startsWith("2026-11-13");
+    store.failFire = (c) => c.id === "docs-freshness";
 
     const result = await scheduler.tick();
-    expect(store.fires.map((f) => `${f.id}@${f.scheduledFor}`)).toEqual([
-      "docs-freshness@2026-11-12T07:00:00.000Z",
-      "docs-freshness@2026-11-13T07:00:00.000Z",
+    expect(result.fired.map((f) => `${f.cronId}@${f.scheduledFor}`)).toEqual([
       "test-readiness@2026-11-14T06:00:00.000Z",
     ]);
     expect(result.errors.map((e) => e.cronId)).toEqual(["docs-freshness"]);
     expect(errors).toHaveLength(1);
 
-    // The failed slot was not recorded, so the next tick retries it in order.
+    // The failed slot was not recorded, so the next tick retries the latest.
     store.failFire = undefined;
     await scheduler.tick();
-    expect([...(store.claimed.get("docs-freshness") ?? [])].sort()).toEqual([
-      "2026-11-12T07:00:00.000Z",
-      "2026-11-13T07:00:00.000Z",
+    expect([...(store.claimed.get("docs-freshness") ?? [])]).toEqual([
       "2026-11-14T07:00:00.000Z",
     ]);
   });
