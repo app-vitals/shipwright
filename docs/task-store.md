@@ -30,6 +30,10 @@ Every task row carries a required `accountId` (never `NULL`, and no database def
 - **Dependencies never cross accounts.** Ready/blocked resolution loads only the caller's account graph, and an unrestricted admin load is resolved one account at a time, so a dependency id that exists only in another account is always unresolved — and another account's in-progress tasks never trip the [same-branch exclusivity guard](./task-store-pr-tracking.md#same-branch-exclusivity-guard).
 - **Writes** — `POST /tasks` and `POST /tasks/bulk` stamp `accountId` from the caller (agent → its account; admin → see below), ignoring any body value. Only admin tokens may change a task's `accountId` via `PATCH`.
 
+#### Service key scope
+
+The task store calls the admin service with `SHIPWRIGHT_TASK_STORE_AGENTS_API_KEY` for exactly three routes (grepped from `task-store/src`): `GET /agents/{id}` (the scope resolver that maps agent tokens to repos and account), `GET /principals/by-email` (owner email resolution, `task-store/src/owner-sync.ts`) and `POST /account-lookup/by-repos` (account choice, `task-store/src/account-lookup.ts`). A `platform.read` key is sufficient from platform release 1.207.0; no `*` key is needed. The `*` key still works, so this is not a breaking change. Platform handler gates: `GET /agents/{id}` passes platform callers (`isAdminOrSessionMember` includes `isPlatformCaller`); `GET /principals/by-email` and `POST /account-lookup/by-repos` call `requireAdminOrPlatformReader`, and the POST is on `PLATFORM_READ_POST_ROUTES` so the middleware lets `platform.read` through. Without the scope resolver, agent tokens resolve to no repos.
+
 #### Choosing the account for admin-created work
 
 Admin-token creates of tasks (`POST /tasks`, `POST /tasks/bulk`), plans (`POST /sessions/:slug/plan`) and planning documents (`POST /documents`) pick their account in this order (`task-store/src/account-lookup.ts`):
