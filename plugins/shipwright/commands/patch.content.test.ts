@@ -190,7 +190,7 @@ describe("patch.md — merged lane skeleton", () => {
     skeleton = spine.slice(start, spine.indexOf("## Step 4:", start));
   });
 
-  it("lists setup, toolchain, claim, dispatch, status, upsert, cleanup in order", () => {
+  it("lists setup, toolchain, claim, dispatch, status, upsert in order, with no cleanup step", () => {
     let last = -1;
     for (const item of [
       "**Setup**",
@@ -199,12 +199,17 @@ describe("patch.md — merged lane skeleton", () => {
       "**Dispatch**",
       "**Status**",
       "**Upsert**",
-      "**Cleanup**",
     ]) {
       const idx = indexOfOrFail(skeleton, item);
       expect(idx).toBeGreaterThan(last);
       last = idx;
     }
+    expect(skeleton).not.toContain("**Cleanup**");
+    expect(skeleton).not.toContain("worktree remove --force` after");
+  });
+
+  it("setup still removes a leftover worktree first", () => {
+    expect(skeleton).toContain("removing a leftover worktree first");
   });
 
   it("claim keeps the Pre-Claim Fast Path and the 409 skip", () => {
