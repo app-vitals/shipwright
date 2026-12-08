@@ -126,7 +126,7 @@ taskStore:
 auth:
   # Dev auth (ADMIN_DEV_AUTH=true), no OAuth — fine for a throwaway CI cluster.
   mode: open
-  allowInsecure: true # throwaway CI cluster
+  allowInsecure: true  # throwaway CI cluster
 
 admin:
   # Pin repository/tag to the image `helm.yml` builds and side-loads via
