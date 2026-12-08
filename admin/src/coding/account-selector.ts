@@ -14,19 +14,21 @@
  */
 
 import { escapeHtml } from "@app-vitals/agent-admin/admin-ui-styles";
+import type { Context, MiddlewareHandler } from "hono";
+import { getCookie } from "hono/cookie";
+import { serialize } from "hono/utils/cookie";
 import type { RoleViewScope } from "./view-scope.ts";
 
 export const ACCOUNT_PARAM = "account";
 export const ALL_ACCOUNTS = "all";
+/** Remembers a platform admin's account selection across pages. */
+export const ACCOUNT_COOKIE = "shipwright_account";
+export const ACCOUNT_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
 
 /** Params that address a page position within one account's list. */
 const PAGING_PARAMS = ["cursor", "prev"];
 /** Prefix of the board's per-column "Load more" cursor params. */
 const BOARD_MORE_PREFIX = "more_";
-
-function isPagingParam(key: string): boolean {
-  return PAGING_PARAMS.includes(key) || key.startsWith(BOARD_MORE_PREFIX);
-}
 
 export interface SelectableAccount {
   id: string;
@@ -64,6 +66,10 @@ function readParam(query: Query): string | undefined {
 /**
  * Resolve the account a request addresses.
  *
+ * `opts.cookie` is the persisted selection (see ACCOUNT_COOKIE); it is only
+ * consulted for platform admins, never overrides an explicit `?account=`, and
+ * an unknown cookie value is silently ignored.
+ *
  * @throws AccountSelectionError 400 for an unknown account, 403 for an
  *   account (or "all") the caller may not select.
  */
@@ -71,9 +77,23 @@ export function resolveSelectedAccount(
   viewScope: RoleViewScope,
   query: Query,
   accounts: SelectableAccount[],
-  opts: { requireSingle?: boolean } = {},
+  opts: { requireSingle?: boolean; cookie?: string } = {},
 ): AccountSelection {
-  const requested = readParam(query);
+  const explicit = readParam(query);
+  const knownIds = accounts.map((a) => a.id);
+  // Platform admins only: an absent `?account=` falls back to the persisted
+  // cookie when it names a known account or "all"; anything else is ignored.
+  const cookie =
+    viewScope.kind === "all" &&
+    explicit === undefined &&
+    opts.cookie !== undefined &&
+    (opts.cookie === ALL_ACCOUNTS || knownIds.includes(opts.cookie))
+      ? opts.cookie
+      : undefined;
+  // A cookie "all" on a single-account page behaves like an absent param.
+  const requested =
+    explicit ??
+    (cookie === ALL_ACCOUNTS && opts.requireSingle ? undefined : cookie);
 
   if (viewScope.kind === "all") {
     const allowed = accounts.map((a) => a.id);
@@ -121,43 +141,95 @@ export function withAccountParam(
 }
 
 /**
- * The account selector form. Renders nothing for non-admins. Every other query
- * param is carried as a hidden input; cursor paging (`cursor`, `prev` and the
- * board's `more_<column>`) is reset because a cursor
+ * The in-navbar account selector (a toolbar slot — trusted HTML).
+ *
+ * The slot resolver sees no request (no path, query or cookie), so the
+ * selection is wired client-side: a tiny inline script marks the current
+ * option from `?account=` (else the cookie), and on change writes the cookie
+ * and reloads the current URL with `account` set. Cursor paging (`cursor`,
+ * `prev` and the board's `more_<column>`) is dropped on change because a cursor
  * is only valid within the account it was issued for.
+ *
+ * Renders nothing for non-admins; the caller decides who sees it.
  */
 export function renderAccountSelector(opts: {
-  viewScope: RoleViewScope;
   accounts: SelectableAccount[];
-  selectedAccountId: string | null;
-  action: string;
-  params: URLSearchParams;
-  /** Offer the "All accounts" choice (list pages). Default true. */
-  allowAll?: boolean;
 }): string {
-  if (opts.viewScope.kind !== "all") return "";
-  const hidden: string[] = [];
-  for (const [k, v] of opts.params) {
-    if (k === ACCOUNT_PARAM || isPagingParam(k)) continue;
-    hidden.push(
-      `<input type="hidden" name="${escapeHtml(k)}" value="${escapeHtml(v)}">`,
-    );
-  }
   const options = [
-    ...(opts.allowAll === false
-      ? []
-      : [
-          `<option value="${ALL_ACCOUNTS}"${opts.selectedAccountId === null ? " selected" : ""}>All accounts</option>`,
-        ]),
+    `<option value="${ALL_ACCOUNTS}">All accounts</option>`,
     ...opts.accounts.map(
       (a) =>
-        `<option value="${escapeHtml(a.id)}"${a.id === opts.selectedAccountId ? " selected" : ""}>${escapeHtml(a.name)}</option>`,
+        `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`,
     ),
   ].join("");
-  return `<form method="get" action="${escapeHtml(opts.action)}" class="account-selector" data-testid="account-selector" style="display:flex;align-items:center;gap:8px">
-    ${hidden.join("")}
+  const script = `(function(){
+var sel=document.getElementById("account-select");if(!sel)return;
+var P=${JSON.stringify(ACCOUNT_PARAM)},K=${JSON.stringify(ACCOUNT_COOKIE)};
+var fromUrl=new URLSearchParams(location.search).get(P);
+var m=document.cookie.match(new RegExp("(?:^|; )"+K+"=([^;]*)"));
+var fromCookie=null;try{fromCookie=m?decodeURIComponent(m[1]):null}catch(e){}
+var want=fromUrl||fromCookie;
+if(want){for(var i=0;i<sel.options.length;i++){if(sel.options[i].value===want){sel.value=want;break}}}
+sel.addEventListener("change",function(){
+document.cookie=K+"="+encodeURIComponent(sel.value)+"; Path=/; Max-Age=${ACCOUNT_COOKIE_MAX_AGE_SECONDS}; SameSite=Lax";
+var u=new URL(location.href);u.searchParams.set(P,sel.value);
+var drop=[];var paging=${JSON.stringify(PAGING_PARAMS)};u.searchParams.forEach(function(v,k){if(paging.indexOf(k)>=0||k.indexOf(${JSON.stringify(BOARD_MORE_PREFIX)})===0)drop.push(k)});
+drop.forEach(function(k){u.searchParams.delete(k)});
+location.href=u.toString();
+});
+})();`;
+  return `<span class="account-selector" data-testid="account-selector" style="display:inline-flex;align-items:center;gap:6px">
     <label for="account-select" style="font-size:12px">Account</label>
     <select id="account-select" name="${ACCOUNT_PARAM}">${options}</select>
-    <button type="submit" class="btn btn-sm">Apply</button>
-  </form>`;
+    <script>${script}</script>
+  </span>`;
 }
+
+// biome-ignore lint/suspicious/noExplicitAny: callers use different app envs
+type CookieContext = Context<any>;
+
+/**
+ * Resolve the account for a request: reads the persisted cookie, applies
+ * {@link resolveSelectedAccount}, and — for a platform admin with an explicit,
+ * valid `?account=` — queues the cookie to be written on the response (see
+ * {@link accountCookieMiddleware}).
+ */
+export function resolveRequestAccount(
+  c: CookieContext,
+  viewScope: RoleViewScope,
+  accounts: SelectableAccount[],
+  opts: { requireSingle?: boolean } = {},
+): AccountSelection {
+  const query = new URL(c.req.url).searchParams;
+  const selection = resolveSelectedAccount(viewScope, query, accounts, {
+    ...opts,
+    cookie: getCookie(c, ACCOUNT_COOKIE),
+  });
+  const explicit = readParam(query);
+  if (viewScope.kind === "all" && explicit !== undefined)
+    pendingAccountCookie.set(c.req.raw, explicit);
+  return selection;
+}
+
+const pendingAccountCookie = new WeakMap<Request, string>();
+
+/**
+ * Appends the queued account cookie to the final response. Handlers return
+ * fresh `Response`s, which drop headers set earlier through the context, so
+ * the cookie is attached after `next()`. Not HttpOnly: the navbar script also
+ * writes it.
+ */
+export const accountCookieMiddleware: MiddlewareHandler = async (c, next) => {
+  await next();
+  const value = pendingAccountCookie.get(c.req.raw);
+  if (value === undefined) return;
+  pendingAccountCookie.delete(c.req.raw);
+  c.res.headers.append(
+    "Set-Cookie",
+    serialize(ACCOUNT_COOKIE, value, {
+      path: "/",
+      sameSite: "Lax",
+      maxAge: ACCOUNT_COOKIE_MAX_AGE_SECONDS,
+    }),
+  );
+};

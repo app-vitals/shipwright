@@ -71,19 +71,16 @@ describe("admin UI account selector (account-consistency-2.1)", () => {
     return { get, seen };
   }
 
-  it("renders the selector for admins, preserving other params", async () => {
+  it("no longer renders a selector in the page body (it lives in the navbar)", async () => {
     const { get } = build();
     const html = await (await get("/admin/tasks?view=table&repo=org/x")).text();
-    expect(html).toContain('data-testid="account-selector"');
-    expect(html).toContain('<option value="acme-a">Acme A</option>');
-    expect(html).toContain('name="view" value="table"');
-    expect(html).toContain('name="repo" value="org/x"');
+    expect(html).not.toContain('data-testid="account-selector"');
+    expect(html).not.toContain('id="account-select"');
   });
 
   it("forwards the selected account to the task store", async () => {
     const { get, seen } = build();
-    const html = await (await get("/admin/tasks?account=acme-b")).text();
-    expect(html).toContain('<option value="acme-b" selected>Acme B</option>');
+    await get("/admin/tasks?account=acme-b");
     expect(seen).toContain("acme-b");
   });
 
@@ -181,19 +178,6 @@ describe("admin UI account selector (account-consistency-2.1)", () => {
     expect(html).toContain(
       '<input type="hidden" name="account" value="acme-b" />',
     );
-  });
-
-  it("does not carry board more_<column> cursors across an account switch", async () => {
-    const { get } = build();
-    const html = await (
-      await get("/admin/tasks?account=acme-a&more_ready=c1.c2&repo=org/x")
-    ).text();
-    const selector = html.slice(
-      html.indexOf('data-testid="account-selector"'),
-      html.indexOf("</form>", html.indexOf('data-testid="account-selector"')),
-    );
-    expect(selector).toContain('name="repo" value="org/x"');
-    expect(selector).not.toContain("more_ready");
   });
 
   describe("owners and members are pinned to their account", () => {

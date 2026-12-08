@@ -1,5 +1,6 @@
 import { describe, expect, it } from "bun:test";
 import {
+  ACCOUNT_COOKIE,
   AccountSelectionError,
   renderAccountSelector,
   resolveSelectedAccount,
@@ -109,52 +110,102 @@ describe("resolveSelectedAccount", () => {
   });
 });
 
-describe("renderAccountSelector", () => {
-  const base = {
-    accounts,
-    selectedAccountId: "a-id",
-    action: "/admin/tasks",
-    params: new URLSearchParams("status=open&account=b-id&cursor=abc&prev=x"),
-  };
+describe("resolveSelectedAccount cookie", () => {
+  it("admin: falls back to a known cookie account when ?account= is absent", () => {
+    expect(
+      resolveSelectedAccount(admin, {}, accounts, { cookie: "b-id" }).accountId,
+    ).toBe("b-id");
+  });
 
-  it("renders nothing for non-admins", () => {
-    for (const v of [owner, member, none]) {
-      expect(renderAccountSelector({ ...base, viewScope: v })).toBe("");
+  it("admin: a cookie 'all' selects every account", () => {
+    expect(
+      resolveSelectedAccount(admin, {}, accounts, { cookie: "all" }).accountId,
+    ).toBeNull();
+  });
+
+  it("admin: explicit ?account= or all overrides the cookie", () => {
+    expect(
+      resolveSelectedAccount(admin, { account: "a-id" }, accounts, {
+        cookie: "b-id",
+      }).accountId,
+    ).toBe("a-id");
+    expect(
+      resolveSelectedAccount(admin, { account: "all" }, accounts, {
+        cookie: "b-id",
+      }).accountId,
+    ).toBeNull();
+  });
+
+  it("admin: an unknown cookie is silently ignored (never 400)", () => {
+    expect(
+      resolveSelectedAccount(admin, {}, accounts, { cookie: "gone" }).accountId,
+    ).toBeNull();
+  });
+
+  it("admin: an explicit unknown ?account= is still 400 despite a good cookie", () => {
+    expect(
+      status(() =>
+        resolveSelectedAccount(admin, { account: "gone" }, accounts, {
+          cookie: "a-id",
+        }),
+      ),
+    ).toBe(400);
+  });
+
+  it("requireSingle: cookie 'all' falls back to the first account by name", () => {
+    expect(
+      resolveSelectedAccount(admin, {}, accounts, {
+        requireSingle: true,
+        cookie: "all",
+      }).accountId,
+    ).toBe("a-id");
+    expect(
+      resolveSelectedAccount(admin, {}, accounts, {
+        requireSingle: true,
+        cookie: "b-id",
+      }).accountId,
+    ).toBe("b-id");
+  });
+
+  it("owner and member ignore the cookie entirely", () => {
+    for (const v of [owner, member]) {
+      expect(
+        resolveSelectedAccount(v, {}, accounts, { cookie: "b-id" }).accountId,
+      ).toBe("a-id");
     }
+    expect(
+      resolveSelectedAccount(none, {}, accounts, { cookie: "b-id" }).accountId,
+    ).toBeNull();
+  });
+});
+
+describe("renderAccountSelector (navbar)", () => {
+  it("renders All accounts plus every account, keeping the test id", () => {
+    const html = renderAccountSelector({ accounts });
+    expect(html).toContain('data-testid="account-selector"');
+    expect(html).toContain('<option value="all">All accounts</option>');
+    expect(html).toContain('<option value="b-id">Beta</option>');
+    expect(html).toContain('<option value="a-id">Alpha</option>');
+    expect(html).not.toContain("<form");
   });
 
-  it("admin: preserves other params, drops account/paging, marks selection", () => {
-    const html = renderAccountSelector({ ...base, viewScope: admin });
-    expect(html).toContain('name="status" value="open"');
-    expect(html).not.toContain('name="cursor"');
-    expect(html).not.toContain('name="prev"');
-    expect(html).not.toContain('type="hidden" name="account"');
-    expect(html).toContain('<option value="a-id" selected>Alpha</option>');
-    expect(html).toContain('value="all"');
+  it("wires cookie + ?account= navigation and resets paging in the script", () => {
+    const html = renderAccountSelector({ accounts });
+    expect(html).toContain("<script>");
+    expect(html).toContain(`"${ACCOUNT_COOKIE}"`);
+    expect(html).toContain('"account"');
+    expect(html).toContain('["cursor","prev"]');
+    expect(html).toContain('"more_"');
+    expect(html).toContain("SameSite=Lax");
   });
 
-  it("admin: drops the board's per-account more_<column> cursors", () => {
+  it("escapes account ids and names", () => {
     const html = renderAccountSelector({
-      ...base,
-      viewScope: admin,
-      params: new URLSearchParams("repo=org/x&more_ready=c1.c2&more_done=c3"),
+      accounts: [{ id: '"><x', name: "<b>" }],
     });
-    expect(html).toContain('name="repo" value="org/x"');
-    expect(html).not.toContain("more_");
-  });
-
-  it("escapes values and can omit 'All accounts'", () => {
-    const html = renderAccountSelector({
-      ...base,
-      viewScope: admin,
-      accounts: [{ id: "x", name: "<b>" }],
-      selectedAccountId: null,
-      params: new URLSearchParams({ q: '"><script>' }),
-      allowAll: false,
-    });
-    expect(html).not.toContain("<script>");
     expect(html).toContain("&lt;b&gt;");
-    expect(html).not.toContain('value="all"');
+    expect(html).not.toContain("<b>");
+    expect(html).not.toContain('"><x');
   });
 });
 

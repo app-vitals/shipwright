@@ -417,8 +417,6 @@ export function renderTasksPage(
     userId?: string | null;
     /** ACM-3.3: ownerId -> email from the page's one batch lookup. */
     ownerEmails?: Record<string, string>;
-    /** account-consistency-2.1: pre-rendered admin account selector. */
-    accountSelectorHtml?: string;
     /**
      * account-consistency-2.1: the admin's selected account, carried as
      * `?account=` on every self-referential link and filter form so paging,
@@ -534,7 +532,6 @@ export function renderTasksPage(
       boardColumns,
       userId: opts?.userId ?? null,
       ownerEmails: opts?.ownerEmails ?? {},
-      accountSelectorHtml: opts?.accountSelectorHtml ?? "",
       selectedAccountId: opts?.selectedAccountId ?? null,
     });
   }
@@ -761,7 +758,6 @@ export function renderTasksPage(
     <div class="page-header" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
       ${TASKS_PAGE_TITLE_HTML}
       ${readOnly ? "" : stateToggle}
-      ${readOnly ? "" : (opts?.accountSelectorHtml ?? "")}
     </div>
     ${errorHtml}
     ${degradedHtml}
@@ -920,7 +916,6 @@ function renderTasksBoard(args: {
   prsByTaskId: Record<string, PrListItem>;
   errorHtml: string;
   degradedHtml: string;
-  accountSelectorHtml?: string;
   selectedAccountId?: string | null;
   agentFilterHtml: string;
   renderBlockerBadges: (
@@ -1224,7 +1219,6 @@ function renderTasksBoard(args: {
   <div class="vos-page vos-page-wide tasks-board-page">
     <div class="page-header" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;justify-content:space-between">
       ${TASKS_PAGE_TITLE_HTML}
-      ${readOnly ? "" : (args.accountSelectorHtml ?? "")}
       ${readOnly ? "" : `<a href="${tableViewHref}" class="btn btn-secondary" style="font-size:12px">Table view</a>`}
     </div>
     ${errorHtml}
@@ -2707,7 +2701,6 @@ export function renderPrsPage(
   now: Date = new Date(),
   opts?: {
     /** account-consistency-2.3: pre-rendered admin account selector. */
-    accountSelectorHtml?: string;
     /** The admin's selected account, carried on links and filter forms. */
     selectedAccountId?: string | null;
     /** Account id -> name; present only for the admin view (Account column). */
@@ -2885,7 +2878,7 @@ export function renderPrsPage(
   <div class="vos-page vos-page-wide">
     <div class="page-header" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
       <h1 class="page-title" style="margin:0">PRs ${renderHelpTip("prs-overview", "PRs")}</h1>
-      ${stateToggle}${opts?.accountSelectorHtml ? `\n      ${opts.accountSelectorHtml}` : ""}
+      ${stateToggle}
     </div>
     ${degradedHtml}
     <div class="card" style="margin-bottom:16px">
