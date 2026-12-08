@@ -49,10 +49,13 @@ task db:provision   # prisma migrate deploy (idempotent) — schema + migrations
 
 Marketing site (run from `site/`, **not** part of `bun test`):
 ```bash
-cd site && npm run dev      # astro dev
-cd site && npm run build    # astro build
-cd site && npm test         # playwright test (*.spec.ts)
+cd site && bun install --frozen-lockfile  # install (bun.lock only)
+cd site && bun run dev                    # astro dev
+cd site && bun run build                  # astro build (`bun run build:check` = build + brand-lint)
+cd site && bunx playwright test           # playwright (*.spec.ts); what CI runs
 ```
+
+> `site/` ships only `bun.lock` (no `package-lock.json`); `npm ci` / `npm run build` fails with `astro: not found`. Where the pagefind binary fails locally, set `SKIP_PAGEFIND=1` (see `site/playwright.config.ts`).
 
 > `bunfig.toml` excludes `site/**` from the root `bun test` scan — Playwright's `*.spec.ts` files would otherwise crash Bun's runner. Keep site tests as `*.spec.ts` to stay isolated.
 
