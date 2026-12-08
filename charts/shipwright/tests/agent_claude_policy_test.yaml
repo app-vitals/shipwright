@@ -165,3 +165,32 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "agent.provisioning.claudePolicy"
+
+  - it: renders the documented example policy (docs/deploy-kubernetes-provisioning.md)
+    template: templates/agent-claude-policy-configmap.yaml
+    release:
+      name: r
+    set:
+      agent.provisioning.enabled: true
+      agent.provisioning.claudePolicy.enabled: true
+      agent.provisioning.claudePolicy.settings:
+        permissions:
+          deny:
+            - "Read(~/.ssh/**)"
+            - "Read(//var/run/secrets/**)"
+          disableBypassPermissionsMode: disable
+        env:
+          DISABLE_TELEMETRY: "1"
+          DISABLE_ERROR_REPORTING: "1"
+    asserts:
+      - hasDocuments:
+          count: 1
+      - matchRegex:
+          path: data["managed-settings.json"]
+          pattern: 'disableBypassPermissionsMode": "disable"'
+      - matchRegex:
+          path: data["managed-settings.json"]
+          pattern: 'Read\(~/.ssh/\*\*\)'
+      - matchRegex:
+          path: data["managed-settings.json"]
+          pattern: 'DISABLE_TELEMETRY": "1"'
