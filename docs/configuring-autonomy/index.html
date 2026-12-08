@@ -223,12 +223,12 @@ anything beyond a quick fix, going through the task queue produces better outcom
 <tr>
 <td><code>cleanupMergedWorktrees</code></td>
 <td>on</td>
-<td>Automatically remove worktrees for merged branches.</td>
+<td>Automatically remove worktrees whose PR is merged or closed, once unchanged for 24 hours.</td>
 </tr>
 <tr>
 <td><code>cleanupAfterDays</code></td>
 <td><code>14</code></td>
-<td>Age (days) before a merged-branch worktree is eligible for cleanup.</td>
+<td>Age (days) before a stale worktree is eligible for the 14-day sweep. Finished-PR worktrees use a fixed 24 hours.</td>
 </tr>
 </tbody>
 </table>
