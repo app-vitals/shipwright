@@ -25,7 +25,7 @@ Checks that a repo's docs still match its code, opens a pull request refreshing 
 
 <Reel name="docs-freshness" title="Docs freshness" length="3 to 4 min" />
 
-**Schedule:** Daily at 07:00 UTC (`0 7 * * *`). It ships disabled. At each slot the scheduler queues one task per repo in scope, holding `/shipwright:research-docs --auto --repo {repo}`. The repo list comes from the platform's GitHub lookup App, with archived repos left out. Until that App is configured and has synced, or when a selected scope holds no repo it can see, nothing is queued for that slot; slots missed for lack of a listing are caught up once the App works. The task is an ordinary pending task, so an agent that works on that repo must have its loop running for the check to happen.
+**Schedule:** Daily at 07:00 UTC (`0 7 * * *`). It ships disabled. At each slot the scheduler queues one task per repo in scope, holding `/shipwright:research-docs --auto --repo {repo}`. The repo list comes from the platform's GitHub lookup App, with archived repos left out. Until that App is configured and has synced, or when a selected scope holds no repo it can see, nothing is queued for that slot; once the App works, only the latest missed slot fires (earlier ones are skipped). The task is an ordinary pending task, so an agent that works on that repo must have its loop running for the check to happen.
 
 **Produces:** A pull request that refreshes the stale parts of the repo's `docs/*.md` files, plus tasks for anything that needs more than a refresh.
 
