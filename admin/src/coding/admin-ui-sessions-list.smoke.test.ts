@@ -23,7 +23,6 @@ import {
   type SessionsListAgentService,
   type SessionsListDeps,
 } from "./admin-ui-sessions-list.ts";
-import type { SessionFollowService } from "./session-follow-service.ts";
 
 const DEFAULT_EMAIL = "admin@example.com";
 
@@ -127,38 +126,12 @@ function makeAgentService(
   };
 }
 
-/**
- * Test double for the narrow `Pick<SessionFollowService, "listByUser">`
- * slice SessionsListDeps depends on. Returns one SessionFollowRow per given
- * slug — id/muted/timestamps are unused by the sessions-list route, only
- * `sessionSlug` (matched against each row's `session.slug`) matters.
- */
-function makeFollowService(
-  followedSlugs: Array<string | { slug: string; accountId: string }> = [],
-): Pick<SessionFollowService, "listByUser"> {
-  return {
-    listByUser: async () =>
-      followedSlugs.map((followed, i) => ({
-        id: `follow-${i}`,
-        userEmail: DEFAULT_EMAIL,
-        sessionSlug: typeof followed === "string" ? followed : followed.slug,
-        ...(typeof followed === "string"
-          ? {}
-          : { accountId: followed.accountId }),
-        muted: false,
-        createdAt: new Date("2024-01-01"),
-        updatedAt: new Date("2024-01-01"),
-      })),
-  };
-}
-
 function buildApp(overrides: Partial<SessionsListDeps> = {}): Hono<AdminUIEnv> {
   const app = new Hono<AdminUIEnv>();
   const deps: SessionsListDeps = {
     requireAuth: makeFakeRequireAuth(),
     agentMemberService: makeMemberService(),
     agentService: makeAgentService(),
-    sessionFollowService: makeFollowService(),
     html: fakeHtml,
     ...overrides,
   };
@@ -457,153 +430,34 @@ describe("GET /admin/sessions — degraded mode", () => {
   });
 });
 
-// ─── Follow/Unfollow toggle (FLW-1.1) ───────────────────────────────────────
-//
-// Live per-row Follow button wired to SessionFollowService.listByUser(),
-// called once per page render (buildApp() injects a plain in-memory double —
-// no real DB). Replaces the old disabled follow-toggle-stub button + its
-// "renders a Follow toggle stub per row" test, which only asserted stub text.
+// ─── Follow removed (SFR-1.1) ───────────────────────────────────────────────
 
-describe("GET /admin/sessions — row actions", () => {
-  it("renders each row's Follow button enabled, with data-slug set to that row's slug", async () => {
+describe("GET /admin/sessions — no Follow button", () => {
+  it("renders no per-row Follow button, handler script or actions column", async () => {
     const sessions = [makeSession({ slug: "s-1", title: "Some session" })];
     const app = buildApp({
-      sessionFollowService: makeFollowService([]),
       fetchTaskStoreSessions: async () => ({
         sessions,
         total: sessions.length,
         limit: 50,
       }),
     });
-    const res = await app.request("/admin/sessions");
-    const html = await res.text();
-    // Exact button markup: no `disabled` attribute, correct data-slug, and
-    // enabled label "Follow" — not the old disabled follow-toggle-stub.
-    expect(html).toContain(
-      '<button type="button" class="btn btn-secondary session-follow-btn" style="font-size:11px;padding:3px 10px" data-slug="s-1" data-following="false">Follow</button>',
-    );
-    expect(html).not.toContain("follow-toggle-stub");
-  });
-
-  it("keys follow state on account + slug when two accounts share a slug", async () => {
-    const fetchTaskStoreSessions = async () => ({
-      sessions: [
-        makeSession({
-          slug: "shared",
-          title: "Session A",
-          accountId: "acct-a",
-        }),
-        makeSession({
-          slug: "shared",
-          title: "Session B",
-          accountId: "acct-b",
-        }),
-      ],
-      total: 2,
-      limit: 50,
-    });
-    const app = buildApp({
-      fetchTaskStoreSessions,
-      sessionFollowService: makeFollowService([
-        { slug: "shared", accountId: "acct-a" },
-      ]),
-    });
-
     const html = await (await app.request("/admin/sessions")).text();
-
-    expect(html).toContain(
-      'data-slug="shared" data-account-id="acct-a" data-following="true"',
-    );
-    expect(html).toContain(
-      'data-slug="shared" data-account-id="acct-b" data-following="false"',
-    );
+    expect(html).toContain("Some session");
+    expect(html).not.toContain("session-follow-btn");
+    expect(html).not.toContain("data-following");
+    expect(html).not.toContain("/follow");
+    expect(html).not.toContain(">Follow<");
   });
 
-  it('renders data-following="true" and label "Following" for a session the user already follows', async () => {
-    const sessions = [
-      makeSession({ slug: "s-followed", title: "Followed session" }),
-    ];
-    const app = buildApp({
-      sessionFollowService: makeFollowService(["s-followed"]),
-      fetchTaskStoreSessions: async () => ({
-        sessions,
-        total: sessions.length,
-        limit: 50,
-      }),
-    });
-    const res = await app.request("/admin/sessions");
-    const html = await res.text();
-    expect(html).toContain('data-slug="s-followed" data-following="true"');
-    expect(html).toContain(">Following</button>");
-  });
-
-  it('renders data-following="false" and label "Follow" for a session the user does not follow', async () => {
-    const sessions = [
-      makeSession({ slug: "s-not-followed", title: "Unfollowed session" }),
-    ];
-    const app = buildApp({
-      sessionFollowService: makeFollowService(["some-other-slug"]),
-      fetchTaskStoreSessions: async () => ({
-        sessions,
-        total: sessions.length,
-        limit: 50,
-      }),
-    });
-    const res = await app.request("/admin/sessions");
-    const html = await res.text();
-    expect(html).toContain('data-slug="s-not-followed" data-following="false"');
-    expect(html).toContain(">Follow</button>");
-  });
-
-  it('fails open to "not following" when listByUser() rejects, still rendering the page', async () => {
-    const sessions = [
-      makeSession({ slug: "s-waiting", title: "Waiting session" }),
-      makeSession({
-        slug: "s-active",
-        title: "Active session",
-        state: "active",
-      }),
-    ];
-    const app = buildApp({
-      sessionFollowService: {
-        listByUser: async () => {
-          throw new Error("follow store unavailable");
-        },
-      },
-      fetchTaskStoreSessions: async () => ({
-        sessions,
-        total: sessions.length,
-        limit: 50,
-      }),
-    });
-    const res = await app.request("/admin/sessions");
-    // The page still renders — a follow-state lookup failure is button display
-    // state, not a reason to 500 the whole list.
-    expect(res.status).toBe(200);
-    const html = await res.text();
-    expect(html).toContain("Waiting session");
-    expect(html).toContain("Active session");
-    // Every button falls back to the "not following" state.
-    expect(html).toContain('data-slug="s-waiting" data-following="false"');
-    expect(html).toContain('data-slug="s-active" data-following="false"');
-    expect(html).not.toContain('data-following="true"');
-  });
-
-  it("renders a single delegated click handler for .session-follow-btn, posting to /admin/sessions/{slug}/{follow|unfollow}", async () => {
-    const sessions = [makeSession({ slug: "s-1", title: "Some session" })];
-    const app = buildApp({
-      fetchTaskStoreSessions: async () => ({
-        sessions,
-        total: sessions.length,
-        limit: 50,
-      }),
-    });
-    const res = await app.request("/admin/sessions");
-    const html = await res.text();
-    expect(html).toContain("classList.contains('session-follow-btn')");
-    expect(html).toContain(
-      "'/admin/sessions/' + encodeURIComponent(slug) + '/' + action",
-    );
+  it("POST /admin/sessions/:slug/follow and /unfollow are not routed", async () => {
+    const app = buildApp();
+    for (const action of ["follow", "unfollow"]) {
+      const res = await app.request(`/admin/sessions/s-1/${action}`, {
+        method: "POST",
+      });
+      expect(res.status).toBe(404);
+    }
   });
 });
 
@@ -680,8 +534,8 @@ describe("GET /admin/sessions — agent names", () => {
 
 describe("GET /admin/sessions — merged Session/Slug column", () => {
   // SSP-6.8 added an Account column for platform admins (this suite's
-  // default caller), so the admin view has 9 columns (Owner added in PLU-5.1) — still no Slug <th>.
-  it("has no separate Slug <th> (9 columns for an admin, incl. Account)", async () => {
+  // default caller), so the admin view has 8 columns (Owner added in PLU-5.1) — still no Slug <th>.
+  it("has no separate Slug <th> (8 columns for an admin, incl. Account)", async () => {
     const app = buildApp({
       fetchTaskStoreSessions: async () => ({
         sessions: [],
@@ -694,9 +548,9 @@ describe("GET /admin/sessions — merged Session/Slug column", () => {
     expect(html).not.toContain("<th>Slug</th>");
     expect(html).toContain("<th>Account</th>");
     // Waiting section carries the extra Status column; Active/Closed do not.
-    expect(html.match(/colspan="11"/g)?.length).toBe(1);
-    expect(html.match(/colspan="10"/g)?.length).toBe(2);
-    expect(html).not.toContain('colspan="12"');
+    expect(html.match(/colspan="9"/g)?.length).toBe(1);
+    expect(html.match(/colspan="8"/g)?.length).toBe(2);
+    expect(html).not.toContain('colspan="10"');
   });
 
   it("renders the Status badge only in the Waiting section", async () => {

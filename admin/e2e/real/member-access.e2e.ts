@@ -93,6 +93,25 @@ test.describe("member with a repo-scoped agent", () => {
     );
   });
 
+  test("the Follow concept is gone: no button, and follow routes and API 404", async ({
+    context,
+    page,
+  }) => {
+    await page.goto(`${ADMIN_URL}/admin/sessions`);
+    expect(await page.content()).not.toContain("session-follow-btn");
+    for (const action of ["follow", "unfollow"]) {
+      const res = await context.request.post(
+        `${ADMIN_URL}/admin/sessions/${OUTSIDE_IDS.session}/${action}`,
+        { maxRedirects: 0 },
+      );
+      expect(res.status(), action).toBe(404);
+    }
+    const api = await context.request.get(`${ADMIN_URL}/session-follows`, {
+      maxRedirects: 0,
+    });
+    expect(api.status()).toBe(404);
+  });
+
   test("Queue & Activity shows only the member's agents' queue items", async ({
     page,
   }) => {
@@ -135,7 +154,6 @@ test.describe("member with a repo-scoped agent", () => {
       `/admin/tasks/${OUTSIDE_IDS.task}/promote`,
       `/admin/tasks/${OUTSIDE_IDS.task}/release`,
       `/admin/tasks/${OUTSIDE_IDS.otherTask}/promote`,
-      `/admin/sessions/${OUTSIDE_IDS.session}/follow`,
       `/admin/sessions/${OUTSIDE_IDS.session}/archive`,
       `/admin/sessions/${OUTSIDE_IDS.session}/rename`,
       `/admin/sessions/${OUTSIDE_IDS.session}/assign-to-me`,

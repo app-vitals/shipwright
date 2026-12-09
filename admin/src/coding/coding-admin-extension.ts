@@ -9,7 +9,7 @@
  *   services            — the agent detail page's coding `?error=` messages
  *   apiRoutes           — work-queue snapshots, phase-methodology overrides and
  *                         dev-task adherence (coding/agents-api-coding.ts)
- *   adminUiRoutes       — Queue & Activity, tasks, sessions (+ follow, actions,
+ *   adminUiRoutes       — Queue & Activity, tasks, sessions (+ actions,
  *                         notification and system-cron settings), PRs, the phase-methodology
  *                         form and the public task board
  *                         (coding/admin-ui-coding.ts)
@@ -77,10 +77,6 @@ import {
   SessionAlertSweeper,
   type SessionForAlert,
 } from "./session-alert-sweeper.ts";
-import {
-  type SessionFollowPrismaLike,
-  SessionFollowService,
-} from "./session-follow-service.ts";
 import { ShipwrightLoopJobService } from "./shipwright-loop-jobs.ts";
 import {
   createHttpSystemCronStore,
@@ -305,9 +301,6 @@ export const codingAdminExtension: AdminExtension = {
           ctx.prisma,
           undefined,
           taskStoreFetchers(ctx.env),
-        ),
-        sessionFollowService: new SessionFollowService(
-          ctx.prisma as unknown as SessionFollowPrismaLike,
         ),
         agentTokenService: ctx.services.agentTokenService,
         agentMemberService: ctx.services.agentMemberService,

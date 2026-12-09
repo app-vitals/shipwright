@@ -14,7 +14,7 @@
  *   POST /admin/tasks/:id/priority                — set low/medium/high
  *   POST /admin/tasks/:id/promote                 — promote idea→initiative (INI-1.3)
  *   GET  /admin/sessions, /admin/sessions/:id     — sessions list and detail
- *   POST /admin/sessions/:slug/{follow,unfollow,archive,unarchive,rename}
+ *   POST /admin/sessions/:slug/{archive,unarchive,rename}
  *   GET|POST /admin/settings/notifications        — session notification prefs
  *   GET|POST /admin/settings/system-crons[/:id[/enable|disable]] — system-cron settings (SCR-1.4)
  *   GET  /admin/prs, /admin/prs/:id               — task-store PRs (list, detail)
@@ -63,7 +63,6 @@ import {
   registerSessionAdminActionsRoutes,
   SESSION_ADMIN_ACTION_MESSAGES,
 } from "./admin-ui-session-admin-actions.ts";
-import { registerSessionFollowRoutes } from "./admin-ui-session-follow.ts";
 import { registerSessionSettingsRoutes } from "./admin-ui-sessions.ts";
 import {
   registerSessionsListRoutes,
@@ -111,7 +110,6 @@ import {
   type SessionOwnership,
 } from "./session-documents.ts";
 import {
-  isFollowingSession,
   type SessionFollowPrismaLike,
   SessionFollowService,
 } from "./session-follow-service.ts";
@@ -248,10 +246,8 @@ export interface CodingTaskStoreFetchers extends SystemCronsFetchers {
   }>;
   /**
    * Fetch a single session (its agentIds/repos, for visibility checks) from
-   * the task-store service by slug. If absent, a non-admin member always
-   * gets 404 on POST /admin/sessions/:slug/follow — fail-closed, since
-   * visibility can't be verified without it. Not consulted on the admin or
-   * unfollow paths.
+   * the task-store service by slug, for the session detail page's
+   * ownership/repos panel.
    */
   fetchTaskStoreSession?: (
     slug: string,
@@ -312,16 +308,6 @@ export interface CodingAdminUIDeps extends CodingTaskStoreFetchers {
    * AgentMember-only resolver, matching the platform UI.
    */
   callerScopeResolver?: CallerScopeResolver;
-  /**
-   * Resolve whether the current user follows a session, for the session
-   * detail page's Follow/Unfollow button (SESH-5.3). Defaults to querying
-   * the real sessionFollowService when absent — injectable for tests.
-   */
-  fetchIsFollowingSession?: (
-    userEmail: string,
-    slug: string,
-    accountId?: string,
-  ) => Promise<boolean>;
   /**
    * Public repo slug (SHIPWRIGHT_ADMIN_PUBLIC_REPO) for the read-only task board.
    * When set, GET /public/tasks renders the task list filtered to this repo
@@ -490,7 +476,6 @@ export function createCodingAdminUIApp(
     fetchTaskStoreSessions,
     fetchTaskStoreSession,
     patchTaskStoreSession,
-    fetchIsFollowingSession,
     publicRepo,
     pushService,
     vapidPublicKey = "",
@@ -548,20 +533,6 @@ export function createCodingAdminUIApp(
   const sessionFollowService = new SessionFollowService(
     prisma as unknown as SessionFollowPrismaLike,
   );
-
-  // SESH-5.3: resolves whether the current user already follows a session,
-  // for the detail page's Follow/Unfollow button. Defaults to a real
-  // sessionFollowService.listByUser() lookup — DB-backed via the service
-  // already constructed above, not an HTTP fetch, so no main.ts wiring is
-  // needed. Tests inject a plain double via fetchIsFollowingSession.
-  const resolveIsFollowingSession =
-    fetchIsFollowingSession ??
-    (async (userEmail: string, slug: string, accountId?: string) =>
-      isFollowingSession(
-        await sessionFollowService.listByUser(userEmail),
-        slug,
-        accountId,
-      ));
 
   // ─── Merged fleet-wide queue-activity view (AAV-2.1) ─────────────────────
   // Resolves the caller's accessible agents with the same scoping as
@@ -1511,7 +1482,6 @@ export function createCodingAdminUIApp(
     agentMemberService,
     callerScopeResolver,
     agentService,
-    sessionFollowService,
     principalLookup,
     fetchTaskStoreSessions,
     fetchDistinctTaskValues,
@@ -1683,22 +1653,6 @@ export function createCodingAdminUIApp(
           }
         : undefined;
 
-    // SESH-5.3: best-effort follow-state lookup for the button's initial
-    // render. Independent of the task-store `degraded` flag (it's a
-    // DB-backed lookup, not a task-store fetch) — fail open to "not
-    // following" on error since this is just button display state, not a
-    // security check (the follow route itself enforces visibility).
-    let isFollowing = false;
-    try {
-      isFollowing = await resolveIsFollowingSession(
-        c.var.userEmail,
-        sessionId,
-        accountId,
-      );
-    } catch {
-      isFollowing = false;
-    }
-
     // ACM-3.3: show the session owner as a resolved email (one lookup).
     // ACM-8.4: offer "Assign to me" unless the caller already owns it.
     let canAssignToMe = false;
@@ -1729,7 +1683,6 @@ export function createCodingAdminUIApp(
         // SSP-6.8: account users may rename/archive their own sessions.
         c.var.isAdmin || view.kind === "account",
         notice,
-        isFollowing,
         view.kind === "all" && accountId
           ? `?accountId=${encodeURIComponent(accountId)}`
           : "",
@@ -1737,17 +1690,6 @@ export function createCodingAdminUIApp(
         canAssignToMe,
       ),
     );
-  });
-
-  // ─── Session follow (SESH-6.2) ─────────────────────────────────────────────
-
-  registerSessionFollowRoutes(app, {
-    requireAuth,
-    sessionFollowService,
-    agentMemberService,
-    callerScopeResolver,
-    agentService,
-    fetchTaskStoreSession,
   });
 
   // ─── Session admin actions: archive/unarchive/rename (SESH-5.2) ───────────

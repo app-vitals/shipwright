@@ -74,7 +74,6 @@ function makeApp(): SweepApp {
       agentPhaseMethodologyService: unreachable(),
       agentWorkQueueService: unreachable(),
       devTaskAdherenceService: unreachable(),
-      sessionFollowService: unreachable(),
       agentTokenService: { validate: async () => null } as never,
       agentMemberService: unreachable(),
       sessionSecret: "s".repeat(32),
@@ -92,5 +91,14 @@ describe("admin route authentication sweep", () => {
       publicRoutes: PUBLIC_ROUTES,
       loginPath: "/admin/login",
     });
+  });
+
+  it("the removed session-follow routes are not registered", () => {
+    const registered = makeApp().routes.map((r) => `${r.method} ${r.path}`);
+    expect(
+      registered.filter((r) =>
+        /session-follows|sessions\/:slug\/(un)?follow/.test(r),
+      ),
+    ).toEqual([]);
   });
 });
