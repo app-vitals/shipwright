@@ -64,6 +64,8 @@ describe("entropy baseline — repo with no repo-specific principles", () => {
     expect(text).toMatch(/secret scan/);
     expect(text).toMatch(/no network/i);
     expect(text).toMatch(/pre-push type check/);
+    expect(text).toMatch(/every check a hook runs must also run in CI/);
+    expect(text).toMatch(/add any missing CI step/);
     expect(text).not.toMatch(/add pre-commit hooks/i);
     const other = tasks.filter(
       (x) => !x.id.startsWith("entropy-tooling_pre_commit-"),
