@@ -21,12 +21,12 @@ import type {
 import { cleanupMergedWorktreesRef } from "@app-vitals/agent-runtime/cleanup-merged-worktrees-ref";
 import { NoopCronRunReporter } from "@app-vitals/agent-runtime/cron-run-reporter";
 import { ghGraphql, ghJson, ghRun } from "@app-vitals/agent-runtime/gh-helpers";
-import { withGhAuthGuard } from "./gh-auth-guard.ts";
 import { allowSelfReviewRef } from "./allow-self-review-ref.ts";
 import {
   buildProductionDeps as buildClaimInvariantReconcilerDeps,
   reconcileClaimInvariant,
 } from "./claim-invariant-reconciler.ts";
+import { withGhAuthGuard } from "./gh-auth-guard.ts";
 import {
   type CronJobLike,
   classifyCronJobsForScheduling,
@@ -38,13 +38,13 @@ import {
   resolvePatchAuthorAllowlist,
 } from "./patch-author-allowlist-ref.ts";
 import {
-  buildProductionDeps as buildPrCronLabelsDeps,
-  runPrCronLabels,
-} from "./pr-cron-labels.ts";
-import {
   buildProductionDeps as buildPrCensusDeps,
   runPrCensus,
 } from "./pr-census.ts";
+import {
+  buildProductionDeps as buildPrCronLabelsDeps,
+  runPrCronLabels,
+} from "./pr-cron-labels.ts";
 import {
   buildProductionDeps as buildPrStateReconcilerDeps,
   buildReviewStateProductionDeps as buildReviewStateReconcilerDeps,
@@ -59,6 +59,10 @@ import {
   HttpWorkQueueReporter,
   NoopWorkQueueReporter,
 } from "./work-queue-reporter.ts";
+import {
+  buildWorktreeFinishedPrCleanupDeps,
+  cleanupFinishedPrWorktrees,
+} from "./worktree-finished-pr-cleanup.ts";
 
 export function createCodingExtension(
   ctx: AgentExtensionContext,
@@ -90,6 +94,9 @@ export function createCodingExtension(
     | undefined;
   let prCensusDeps: ReturnType<typeof buildPrCensusDeps> | undefined;
   let prCronLabelsDeps: ReturnType<typeof buildPrCronLabelsDeps> | undefined;
+  let worktreeCleanupDeps:
+    | ReturnType<typeof buildWorktreeFinishedPrCleanupDeps>
+    | undefined;
 
   const periodicPasses: PeriodicPass[] = [
     {
@@ -145,6 +152,17 @@ export function createCodingExtension(
           getScopedRepos: agentReposRef.get,
         });
         await runPrCronLabels(prCronLabelsDeps);
+      },
+    },
+    {
+      name: "worktree-finished-pr-cleanup",
+      logPrefix: "[worktree-finished-pr-cleanup]",
+      run: async () => {
+        worktreeCleanupDeps ??= buildWorktreeFinishedPrCleanupDeps({
+          ghJson,
+          getScopedRepos: agentReposRef.get,
+        });
+        await cleanupFinishedPrWorktrees(worktreeCleanupDeps);
       },
     },
   ];

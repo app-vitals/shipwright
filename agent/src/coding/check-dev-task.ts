@@ -45,6 +45,7 @@ function toWorkTaskCandidate(task: Task): WorkTaskCandidate {
     title: task.title,
     // GOR-1.3: carried so the loop can derive the gh owner hint for the spawn.
     repo: task.repo,
+    priority: task.priority,
   };
 }
 

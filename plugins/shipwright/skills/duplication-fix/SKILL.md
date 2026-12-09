@@ -339,6 +339,7 @@ values from Setup and Step 5. Common fields:
   "repo": "<the --repo value>",
   "branch": "fix/{task-id-lowercased}",
   "layer": "Shared",
+  "priority": "low",
   "description": "<occurrence list + canonical-shape proposal + strangler-fig step plan — see below>"
 }
 ```

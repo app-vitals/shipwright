@@ -1,7 +1,7 @@
 # patch: conflicts lane (Step 4, List C)
 
 Lane-specific parts of `commands/patch.md` Step 4. Setup (4a), toolchain (4a.5), claim (4a.6),
-status (4c), upsert (4c.5) and cleanup (4d) follow [lane-shared.md](lane-shared.md) with
+status (4c) and upsert (4c.5) follow [lane-shared.md](lane-shared.md) with
 `{lane}` = conflicts. There are no pre-dispatch guards in this lane.
 
 ## Step 4b: conflict-resolution prompt
@@ -64,4 +64,4 @@ INSTRUCTIONS — follow in order:
 
 - `DONE`: record the conflicts resolved (`CONFLICTS_RESOLVED`) for the Step 7 report; upsert.
 - `BLOCKED`: escalate with slug `blocked-4c` and the conflicts-row strings in
-  [lane-shared.md](lane-shared.md); skip 4c.5 and 4d.
+  [lane-shared.md](lane-shared.md); skip 4c.5.

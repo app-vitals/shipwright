@@ -35,8 +35,8 @@ import type { Context, Hono, MiddlewareHandler } from "hono";
 import {
   ACCOUNT_PARAM,
   AccountSelectionError,
-  renderAccountSelector,
-  resolveSelectedAccount,
+  renderResolvedAccountMarker,
+  resolveRequestAccount,
   type SelectableAccount,
 } from "./account-selector.ts";
 import { renderHelpTip } from "./help-catalogue.ts";
@@ -213,8 +213,6 @@ interface PageOpts {
   timezone?: string;
   /** Clock for the next-run computation; defaults to the current time. */
   now?: Date;
-  /** The shared account selector (platform admins); "" otherwise. */
-  accountSelectorHtml?: string;
   degraded: boolean;
   lookupConfigured: boolean;
   notice?: string;
@@ -485,7 +483,11 @@ function renderPageHelp(): string {
 function renderNextRun(c: SystemCronItem, opts: PageOpts): string {
   const timeZone = opts.timezone ?? DEFAULT_TIMEZONE;
   try {
-    const next = nextSlot(c.schedule, c.timezone || "UTC", opts.now ?? new Date());
+    const next = nextSlot(
+      c.schedule,
+      c.timezone || "UTC",
+      opts.now ?? new Date(),
+    );
     if (!next) return "Never";
     return `${escapeHtml(next.toLocaleString("en-US", { timeZone, timeZoneName: "short" }))}`;
   } catch {
@@ -560,7 +562,7 @@ export function renderSystemCronsPage(opts: PageOpts): string {
       nav: opts.nav,
       active: SYSTEM_CRONS_SETTINGS_PATH,
       isAdmin: true,
-      body: `${renderPageHelp()}${opts.accountSelectorHtml ?? ""}${banner}${degraded}${notice}${error}${warnings}
+      body: `${renderPageHelp()}${renderResolvedAccountMarker(opts.account?.id ?? null)}${banner}${degraded}${notice}${error}${warnings}
     ${opts.crons.length > 0 ? renderFieldGuide() : ""}${cards}${opts.crons.length > 0 ? SCOPE_SCRIPT : ""}`,
     }),
   });
@@ -613,9 +615,9 @@ export function registerSystemCronsRoutes(
     }
     try {
       // requireAdmin guards every route, so the viewer is a platform admin.
-      const { accountId } = resolveSelectedAccount(
+      const { accountId } = resolveRequestAccount(
+        c,
         { kind: "all" },
-        new URL(c.req.url).searchParams,
         accounts,
         { requireSingle: true },
       );
@@ -640,7 +642,7 @@ export function registerSystemCronsRoutes(
       status?: number;
     } = {},
   ): Promise<Response> {
-    const { account, accounts } = resolved;
+    const { account } = resolved;
     const { status, ...rest } = flash;
     let crons: SystemCronItem[] = [];
     let error = rest.error;
@@ -719,14 +721,6 @@ export function registerSystemCronsRoutes(
         repoHistory,
         repoListing,
         account,
-        accountSelectorHtml: renderAccountSelector({
-          viewScope: { kind: "all" },
-          accounts,
-          selectedAccountId: account?.id ?? null,
-          action: SYSTEM_CRONS_SETTINGS_PATH,
-          params: new URL(c.req.url).searchParams,
-          allowAll: false,
-        }),
         timezone: c.var.timezone ?? deps.timezone,
         degraded,
         lookupConfigured: await lookupAppConfigured(c),

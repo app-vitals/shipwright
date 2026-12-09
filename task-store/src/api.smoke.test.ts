@@ -571,6 +571,28 @@ describe("task-store API (smoke)", () => {
     expect(body.tasks[0].id).toBe("task-1");
   });
 
+  it("GET /tasks?ready=true normalizes priority (legacy and null become canonical)", async () => {
+    const app = makeApp({
+      tokenService: fakeAgentTokenService(),
+      taskService: fakeTaskService({
+        listReadyResult: [
+          makeTask({ id: "t-a", assignee: "agent-1", priority: "urgent" }),
+          makeTask({ id: "t-b", assignee: "agent-1", priority: null }),
+          makeTask({ id: "t-c", assignee: "agent-1", priority: "low" }),
+        ],
+      }),
+    });
+    const res = await app.request("/tasks?ready=true", {
+      headers: { Authorization: `Bearer ${AGENT_TOKEN}` },
+    });
+    const body = (await res.json()) as { tasks: Task[] };
+    expect(body.tasks.map((t) => t.priority)).toEqual([
+      "high",
+      "medium",
+      "low",
+    ]);
+  });
+
   it("GET /tasks?status=in_progress with agent token scopes to the agent's tasks", async () => {
     const ownedTask = makeTask({
       id: "task-2",

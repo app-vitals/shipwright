@@ -241,6 +241,7 @@ export async function getMergeCandidates(
         id: candidateId(repo, pr.number),
         age: linkedTask?.createdAt ?? pr.createdAt ?? "",
         phase: "merge",
+        priority: linkedTask?.priority,
         title: pr.title,
         authorLogin: pr.author.login,
         headRefName: pr.headRefName,

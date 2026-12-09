@@ -11,3 +11,17 @@ RUN . /etc/os-release \
          fi; \
        done \
     && rm -rf /var/lib/apt/lists/*
+
+# Run as a fixed numeric non-root user so Kubernetes runAsNonRoot can verify it.
+# The parent runs as root with caches under /root/.cache; relocate them.
+ENV HOME=/home/whisper \
+    XDG_CACHE_HOME=/home/whisper/.cache \
+    HF_HOME=/home/whisper/.cache/huggingface
+RUN groupadd --gid 10001 whisper \
+    && useradd --uid 10001 --gid 10001 --home-dir /home/whisper --create-home --shell /usr/sbin/nologin whisper \
+    && mkdir -p /home/whisper/.cache/huggingface \
+    && if [ -d /root/.cache ]; then \
+         cp -a /root/.cache/. /home/whisper/.cache/ && rm -rf /root/.cache; \
+       fi \
+    && chown -R 10001:10001 /home/whisper
+USER 10001:10001

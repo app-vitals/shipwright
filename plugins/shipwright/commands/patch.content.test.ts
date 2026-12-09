@@ -190,7 +190,7 @@ describe("patch.md — merged lane skeleton", () => {
     skeleton = spine.slice(start, spine.indexOf("## Step 4:", start));
   });
 
-  it("lists setup, toolchain, claim, dispatch, status, upsert, cleanup in order", () => {
+  it("lists setup, toolchain, claim, dispatch, status, upsert in order, with no cleanup step", () => {
     let last = -1;
     for (const item of [
       "**Setup**",
@@ -199,12 +199,17 @@ describe("patch.md — merged lane skeleton", () => {
       "**Dispatch**",
       "**Status**",
       "**Upsert**",
-      "**Cleanup**",
     ]) {
       const idx = indexOfOrFail(skeleton, item);
       expect(idx).toBeGreaterThan(last);
       last = idx;
     }
+    expect(skeleton).not.toContain("**Cleanup**");
+    expect(skeleton).not.toContain("worktree remove --force` after");
+  });
+
+  it("setup still removes a leftover worktree first", () => {
+    expect(skeleton).toContain("removing a leftover worktree first");
   });
 
   it("claim keeps the Pre-Claim Fast Path and the 409 skip", () => {
@@ -345,7 +350,7 @@ describe("patch.md — kept guards (DTA-9.6 'keep in spine')", () => {
     expect(guard).toContain("ci_flaky: {failing check}");
     expect(guard).toContain("escalation-pattern.md");
     expect(guard).toContain("/shipwright:unblock");
-    expect(guard).toContain("skip 6c–6e");
+    expect(guard).toContain("skip 6c–6d.5");
     expect(guard).not.toContain("not caused by this PR: {why out of scope}");
   });
 
@@ -399,7 +404,7 @@ describe("patch.md — kept guards (DTA-9.6 'keep in spine')", () => {
     expect(guard).toContain("escalation-pattern.md");
     expect(guard).toContain("`main_red:`");
     expect(guard).toContain("/shipwright:unblock");
-    expect(guard).toContain("skip 6c–6e");
+    expect(guard).toContain("skip 6c–6d.5");
     expect(guard).toContain("Do NOT write the `ci:` ledger entry");
   });
 
@@ -423,7 +428,7 @@ describe("patch.md — kept guards (DTA-9.6 'keep in spine')", () => {
     expect(declared).toBeLessThan(classify);
     expect(classify).toBeLessThan(rerun);
     const section = guard.slice(declared, classify);
-    expect(section).toContain("skip 6c–6e");
+    expect(section).toContain("skip 6c–6d.5");
     expect(section).toContain("Do NOT write the `ci:` ledger entry");
   });
 

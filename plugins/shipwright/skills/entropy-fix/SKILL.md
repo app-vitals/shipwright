@@ -324,6 +324,7 @@ For each remaining rule group, build a task object using the shape for its route
   "kind": "dev",
   "branch": "fix/{task-id-lowercased}",
   "layer": "Shared",
+  "priority": "low",
   "status": "pending",
   "hitl": false,
   "description": "<findings summary — see below>"
@@ -350,6 +351,7 @@ For each remaining rule group, build a task object using the shape for its route
   "repo": "<repo, from --repo>",
   "kind": "prd",
   "layer": "Shared",
+  "priority": "low",
   "status": "pending",
   "hitl": true,
   "description": "<draft problem statement, then the findings summary>"

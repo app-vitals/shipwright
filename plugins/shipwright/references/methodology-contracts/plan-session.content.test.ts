@@ -156,3 +156,28 @@ describe("plan-session.md — scope", () => {
     expect(content.toLowerCase()).toContain("plan pr");
   });
 });
+
+describe("plan-session.md — task priority (TP-1.4)", () => {
+  // The priority bullet ends at the next top-level `- **` output bullet.
+  const priorityBullet = () => {
+    const idx = content.indexOf("  - `priority`");
+    return content.slice(idx, content.indexOf("\n- **", idx));
+  };
+
+  it("includes priority in the output JSON example", () => {
+    expect(content).toMatch(/"priority": "medium"/);
+  });
+
+  it("documents priority as low | medium | high mapping to Task.priority", () => {
+    const bullet = priorityBullet();
+    expect(bullet).toContain('"low" | "medium" | "high"');
+    expect(bullet).toContain("`Task.priority`");
+    expect(bullet).toContain("`String?`");
+  });
+
+  it("defaults to medium and reserves high for explicit human requests", () => {
+    const bullet = priorityBullet();
+    expect(bullet).toContain('`"medium"`');
+    expect(bullet.toLowerCase()).toContain("explicitly");
+  });
+});

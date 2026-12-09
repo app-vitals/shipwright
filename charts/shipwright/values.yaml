@@ -532,15 +532,15 @@ agent:
     # -- Whether the admin service provisions agent workloads at runtime. OFF by
     # default: the chart renders NO provisioning RBAC/ServiceAccount and injects
     # NO provisioning env, so admin stays in Noop mode (no cluster access). Set
-    # true to render the Role/ClusterRole + RoleBinding/ClusterRoleBinding + agent SA
+    # true to render the Role + RoleBinding + agent SA
     # and inject the provisioner env contract (matching admin/src/main.ts buildProvisioner)
-    # into the admin Deployment. RBAC scope depends on provisioning.namespace: empty =
-    # namespace-scoped Role; non-empty = cluster-scoped ClusterRole.
+    # into the admin Deployment. The Role and RoleBinding are always namespace-scoped:
+    # they live in provisioning.namespace when set, else the release namespace.
     enabled: false
     # -- Override namespace for provisioned agent resources. Empty (default) uses
     # the pod's own release namespace (injected via the downward API). Set to
-    # provision agents into a different namespace — uses ClusterRole RBAC when set,
-    # Role when empty.
+    # provision agents into a different namespace — the Role and RoleBinding
+    # are rendered in that namespace, bound to the admin SA in the release namespace.
     namespace: ""
     # -- Image the admin provisioner stamps onto agent Deployments.
     image:
@@ -633,7 +633,10 @@ agent:
     # it requires organizationId, issuerId and adminFederation (the admin pod's own
     # projected token + ANTHROPIC_* env, used to sign in to the Anthropic Admin API
     # via an org:admin bootstrap rule) and does NOT use federationRuleId,
-    # serviceAccountId or the shared agent ServiceAccount.
+    # serviceAccountId or the shared agent ServiceAccount. Trade-off: perAgent
+    # gives per-agent attribution and a smaller blast radius but needs an org-admin
+    # bootstrap credential; shared is simpler but cannot attribute usage. See
+    # "Which identity mode to choose" in docs/deploy-kubernetes-provisioning.md.
     anthropicFederation:
       # -- Inject the federation env into the admin Deployment.
       enabled: false
@@ -746,6 +749,17 @@ agent:
       # -- Groq API key. Empty with provider=groq means STT is unconfigured.
       apiKey: ""
 
+# -- Opt-in ingress-only NetworkPolicies for the platform services (admin, chat,
+# whisper, task-store, metrics, mcp-server), one per enabled service. No egress
+# rules. Enforced only where the cluster CNI supports NetworkPolicy.
+networkPolicy:
+  services:
+    # -- Render the per-service ingress NetworkPolicies. Default off: nothing renders.
+    enabled: false
+    # -- Extra `from` peers (standard NetworkPolicyPeer objects) appended to every
+    # service policy, e.g. a managed gateway's source CIDR or an extension caller.
+    extraIngress: []
+
 # -- Self-serve setting (SSP-1.3). OFF by default. It controls only open signup
 # (unknown verified users get their own account) and the tenant pod
 # restrictions (label, NetworkPolicy selection and CPU limit for agents that
@@ -784,14 +798,19 @@ auth:
   #               auth.google.{clientId,clientSecret,allowedEmails}.
   #    "okta"   — Okta OIDC env wiring only (NODE_ENV=production). Requires
   #               auth.okta.{issuer,clientId,clientSecret,allowedEmails}.
-  #               ⚠️ CHART-ONLY TODAY: the admin app (admin/src/) has no Okta
-  #               login handler yet, so this mode sets NODE_ENV=production
-  #               (blocking dev-auth) with no working login path. Do not use
-  #               in a real deployment until application-side Okta support
-  #               ships — use "google" or "open" (non-public) instead.
+  #               ⚠️ Not usable yet: the admin app (admin/src/) has no Okta
+  #               handler for this mode, so it sets NODE_ENV=production
+  #               (blocking dev-auth) with no working login path. Use "google"
+  #               instead, or "open" on a non-public network.
+  #    "none"   — alias of "open" (dev auth, same guard and warnings).
   # One Helm deployment runs exactly one provider at a time — this stays a
   # single-value enum rather than a list of enabled providers.
   mode: open
+  # -- Allow auth.mode=open|none together with a public exposure
+  # (networking.type ingress/gateway/LoadBalancer, or admin.service.type=
+  # LoadBalancer). Default false: the render fails instead. Set true only on a
+  # network you control.
+  allowInsecure: false
   # -- Google OAuth settings (used only when auth.mode=google).
   google:
     # -- Name of an existing Secret holding Google OAuth credentials and the
@@ -814,7 +833,7 @@ auth:
   # -- Okta OIDC settings (used only when auth.mode=okta). Mirrors auth.google
   # exactly, plus an issuer (Okta's OIDC issuer URL is tenant-specific and has
   # no well-known default the way Google's does).
-  # ⚠️ Chart-only today — see the auth.mode comment above.
+  # ⚠️ Not usable yet — see the auth.mode comment above.
   okta:
     # -- Name of an existing Secret holding Okta OIDC credentials and the
     # allowed-emails list. When set, issuer/clientId/clientSecret/allowedEmails

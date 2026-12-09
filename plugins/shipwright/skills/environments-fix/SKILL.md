@@ -39,6 +39,9 @@ and stop. If the handoff's repo differs from `--repo`, stop with an error.
 | **review** | structured-logging, error-tracking | `kind: dev`, created `blocked`, `blockedReason` starting `needs-review:` with the choice (for error tracking, which provider) |
 | **plan** | preview-environment, tracing-metrics, staged-canary | `kind: prd`, `hitl: true`, draft problem statement plus the finding |
 
+Every task is written with `"priority": "low"` (patrol work never outranks planned work), on all
+three routes.
+
 `hitl: true` is used only on plan-route `kind: prd` tasks. Every task carries
 `originKind: "cron"`, `originRef: "environments"` and `repo`. The scan already planned the
 tasks (`tasks` in the handoff) with ids `environments-{check}-{repo-slug}-{YYYY-Www}`.

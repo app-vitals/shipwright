@@ -17,6 +17,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import type { TaskStatus } from "./index.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { MAX_FIRE_REPOS, SystemCronService } from "./system-cron-service.ts";
 
@@ -33,6 +34,14 @@ async function cleanup(prisma: PrismaClient): Promise<void> {
   await prisma.systemCronTrigger.deleteMany();
   await prisma.systemCronDefinition.deleteMany();
   await prisma.task.deleteMany({ where: { id: { startsWith: "SC-" } } });
+}
+
+/** Closes every open scan task so the next slot is not skipped as in-flight. */
+async function closeScanTasks(prisma: PrismaClient): Promise<void> {
+  await prisma.task.updateMany({
+    where: { id: { startsWith: "SC-" } },
+    data: { status: "done" },
+  });
 }
 
 /**
@@ -222,6 +231,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
       scheduledFor: "2026-11-14T09:00:00Z",
       repos: ["acme/widgets"],
     });
+    await closeScanTasks(prisma);
     const b = await service.fire(CRON_ID, {
       scheduledFor: "2026-11-15T09:00:00Z",
       repos: ["acme/widgets"],
@@ -282,6 +292,148 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
       service.fire(CRON_ID, { scheduledFor: SCHEDULED_FOR, repos: REPOS }),
     ).rejects.toMatchObject({ statusCode: 409 });
     expect(await prisma.systemCronTrigger.count()).toBe(0);
+  });
+
+  describe("one open scan task per (cron, repo)", () => {
+    const SECOND_SLOT = "2026-11-15T09:00:00Z";
+
+    async function seedTask(
+      suffix: string,
+      repo: string,
+      status: TaskStatus,
+      source: string,
+    ): Promise<void> {
+      await prisma.task.create({
+        data: {
+          id: `SC-seed-${suffix}`,
+          title: "seed",
+          status,
+          kind: "dev",
+          repo,
+          source,
+          originKind: "cron",
+          originRef: CRON_ID,
+        },
+      });
+    }
+
+    for (const status of ["pending", "in_progress", "blocked"] as const) {
+      it(`skips a repo with an open system-cron task (${status})`, async () => {
+        await seedTask(status, "acme/widgets", status, "system-cron");
+        const result = await service.fire(CRON_ID, {
+          scheduledFor: SCHEDULED_FOR,
+          repos: REPOS,
+        });
+        expect(result.claimed).toBe(true);
+        expect([...result.taskIds].sort()).toEqual(
+          [
+            `SC-${CRON_ID}-${SLOT}-acme-gadgets`,
+            `SC-${CRON_ID}-${SLOT}-other-org-thing`,
+          ].sort(),
+        );
+        const trigger = await prisma.systemCronTrigger.findFirstOrThrow({
+          where: { cronId: CRON_ID },
+        });
+        expect(trigger.taskCount).toBe(2);
+      });
+    }
+
+    for (const status of ["done", "deployed", "merged", "cancelled"] as const) {
+      it(`does not skip a repo whose system-cron task is terminal (${status})`, async () => {
+        await seedTask(status, "acme/widgets", status, "system-cron");
+        const result = await service.fire(CRON_ID, {
+          scheduledFor: SCHEDULED_FOR,
+          repos: REPOS,
+        });
+        expect(result.taskIds).toHaveLength(3);
+      });
+    }
+
+    it("does not skip a repo whose open task has a different source", async () => {
+      await seedTask("fix", "acme/widgets", "pending", "security-fix");
+      const result = await service.fire(CRON_ID, {
+        scheduledFor: SCHEDULED_FOR,
+        repos: REPOS,
+      });
+      expect(result.taskIds).toHaveLength(3);
+    });
+
+    it("claims an all-skipped slot with taskCount 0 and no webhook", async () => {
+      for (const [i, repo] of REPOS.entries()) {
+        await seedTask(`all${i}`, repo, "pending", "system-cron");
+      }
+      const events: unknown[] = [];
+      const svc = new SystemCronService(prisma, undefined, async (...args) => {
+        events.push(args);
+      });
+      const result = await svc.fire(CRON_ID, {
+        scheduledFor: SCHEDULED_FOR,
+        repos: REPOS,
+      });
+      expect(result.claimed).toBe(true);
+      expect(result.taskIds).toEqual([]);
+      expect(events).toHaveLength(0);
+      const trigger = await prisma.systemCronTrigger.findFirstOrThrow({
+        where: { cronId: CRON_ID },
+      });
+      expect(trigger.taskCount).toBe(0);
+      expect(
+        await prisma.task.count({ where: { id: { startsWith: "SC-scr" } } }),
+      ).toBe(0);
+    });
+
+    it("skips repos opened by an earlier slot's scan", async () => {
+      await service.fire(CRON_ID, {
+        scheduledFor: SCHEDULED_FOR,
+        repos: REPOS,
+      });
+      const next = await service.fire(CRON_ID, {
+        scheduledFor: SECOND_SLOT,
+        repos: REPOS,
+      });
+      expect(next.claimed).toBe(true);
+      expect(next.taskIds).toEqual([]);
+    });
+
+    it("returns claimed:false and writes nothing while the cron's advisory lock is held", async () => {
+      let release!: () => void;
+      const held = new Promise<void>((r) => {
+        release = r;
+      });
+      let locked!: () => void;
+      const lockTaken = new Promise<void>((r) => {
+        locked = r;
+      });
+      const holder = prisma.$transaction(
+        async (tx) => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${CRON_ID}::text))`;
+          locked();
+          await held;
+        },
+        { timeout: 30_000 },
+      );
+      await lockTaken;
+      try {
+        const result = await service.fire(CRON_ID, {
+          scheduledFor: SCHEDULED_FOR,
+          repos: REPOS,
+        });
+        expect(result.claimed).toBe(false);
+        expect(result.taskIds).toEqual([]);
+        expect(await prisma.systemCronTrigger.count()).toBe(0);
+        expect(
+          await prisma.task.count({ where: { id: { startsWith: "SC-scr" } } }),
+        ).toBe(0);
+      } finally {
+        release();
+        await holder;
+      }
+      const retry = await service.fire(CRON_ID, {
+        scheduledFor: SCHEDULED_FOR,
+        repos: REPOS,
+      });
+      expect(retry.claimed).toBe(true);
+    });
   });
 
   it("404s an unknown cron and a cron outside the caller's account", async () => {
@@ -379,10 +531,12 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
       scheduledFor: "2026-11-14T09:00:00Z",
       repos: ["org/repo-a"],
     });
+    await closeScanTasks(prisma);
     await service.fire(CRON_ID, {
       scheduledFor: "2026-11-16T09:00:00Z",
       repos: ["org/repo-a", "org/repo-b"],
     });
+    await closeScanTasks(prisma);
     await service.fire(CRON_ID, {
       scheduledFor: "2026-11-15T09:00:00Z",
       repos: ["org/repo-a"],
@@ -400,6 +554,7 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
 
     // More than limit: capped, still newest first.
     for (const day of ["17", "18", "19"]) {
+      await closeScanTasks(prisma);
       await service.fire(CRON_ID, {
         scheduledFor: `2026-11-${day}T09:00:00Z`,
         repos: ["org/repo-a"],

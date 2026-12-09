@@ -1213,6 +1213,7 @@ describeOrSkip(
       prisma = makePrisma();
       sessionService = new SessionService(prisma);
       await prisma.task.deleteMany();
+      await prisma.pullRequestEvent.deleteMany();
       await prisma.pullRequest.deleteMany();
       await prisma.planDocument.deleteMany();
       await prisma.session.deleteMany();

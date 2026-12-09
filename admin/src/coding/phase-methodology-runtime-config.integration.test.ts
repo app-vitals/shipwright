@@ -159,5 +159,27 @@ describeOrSkip(
       expect(body.phaseMethodology.patch).toBe("shipwright:patcher");
       expect(body.phaseMethodology.review).toBeNull();
     });
+
+    it("GET /:id/config returns the stored review list including @model suffixes as a single string", async () => {
+      const putRes = await adminApp.request(
+        `/agents/${agentId}/phase-methodology/review`,
+        {
+          method: "PUT",
+          body: JSON.stringify({ subagentType: " a , b@opus " }),
+          headers: {
+            "Content-Type": "application/json",
+            Authorization: `Bearer ${ADMIN_API_KEY}`,
+          },
+        },
+      );
+      expect(putRes.status).toBe(200);
+
+      const res = await runtimeApp.request(`/${agentId}/config`, {
+        headers: { Authorization: `Bearer ${ADMIN_API_KEY}` },
+      });
+      expect(res.status).toBe(200);
+      const body = await res.json();
+      expect(body.phaseMethodology.review).toBe("a,b@opus");
+    });
   },
 );

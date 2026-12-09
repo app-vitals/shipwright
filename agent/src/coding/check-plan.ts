@@ -64,6 +64,7 @@ function toWorkTaskCandidate(task: Task): WorkTaskCandidate {
     phase: "plan",
     repo: task.repo,
     session: task.session,
+    priority: task.priority,
   };
 }
 

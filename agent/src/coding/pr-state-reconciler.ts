@@ -140,16 +140,12 @@
  * scope for this change.
  */
 
-import { existsSync, statSync } from "node:fs";
-import { join } from "node:path";
 import type { Clock } from "@app-vitals/agent-runtime/clock";
 import { SystemClock } from "@app-vitals/agent-runtime/clock";
 import {
   classifyReviewState,
   hasAnyReviewAtHead,
   ownerOfRepo,
-  readCleanupAfterDays,
-  readCleanupMergedWorktrees,
   resolveAllRepos,
   resolveWorkspacePath,
   splitOrgRepo,
@@ -169,19 +165,10 @@ export interface PrStateRecord {
   commitSha?: string | null;
 }
 
-/** Result of `gh pr view <n> --json state,mergedAt,headRefName`. */
+/** Result of `gh pr view <n> --json state,mergedAt`. */
 export interface GhPrView {
   state: "OPEN" | "MERGED" | "CLOSED";
   mergedAt: string | null;
-  /**
-   * Source branch name (WTR-1.3) — reused to derive the worktree-cleanup
-   * side effect's branch slug in `reconcileRecord()` below, piggybacking on
-   * this same `gh pr view` call instead of adding a second GitHub lookup.
-   * Optional so pre-existing fixtures/fakes that don't set it keep
-   * typechecking; `reconcileRecord()` defensively skips worktree removal
-   * when it's missing or empty.
-   */
-  headRefName?: string;
 }
 
 /** Minimal shape of a task-store Task this reconciler needs for the pr_open pass (DSR-1.1). */
@@ -336,32 +323,6 @@ export interface PrStateReconcilerDeps {
    * stay fast and unaffected.
    */
   delay: (ms: number) => Promise<void>;
-  /**
-   * Whether the `cleanup_merged_worktrees` policy field (synced DB ref ->
-   * hardcoded default, APM-1.6) is enabled. A getter, invoked fresh inside
-   * `reconcileRecord()` on every call — not evaluated once at
-   * `buildProductionDeps()` time — so a DB-side
-   * edit takes effect on the very next reconcile tick without requiring an
-   * agent process restart (PLR-1.1). Async since `readCleanupMergedWorktrees()`
-   * reads a live DB-synced ref (APM-1.6) — mirrors this same file's
-   * `cleanup_after_days`/`readCleanupAfterDays` live-read pattern (see
-   * `removeWorktree`'s production implementation below) and
-   * `check-merge.ts`/`check-review.ts`'s `isSelfReviewAllowed` getter.
-   * `buildProductionDeps()` wires this as `() =>
-   * readCleanupMergedWorktrees(workspacePath)` (check-helpers.ts).
-   */
-  isCleanupMergedWorktreesEnabled: () => Promise<boolean>;
-  /**
-   * Remove a local git worktree (WTR-1.3) — called from `reconcileRecord()`
-   * after a successful state PATCH to merged/closed, when
-   * `isCleanupMergedWorktreesEnabled` is true. `shortRepo` is the repo name
-   * without its org prefix (via `splitOrgRepo`); `worktreeDirName` is the
-   * full `<shortRepo>-<branchSlug>` directory name, matching this repo's
-   * documented worktree naming convention (`<repo>-<branch>`, see
-   * CLAUDE.md's Worktrees section). Failures are caught and logged by the
-   * caller — this dep itself may simply reject.
-   */
-  removeWorktree: (shortRepo: string, worktreeDirName: string) => Promise<void>;
 }
 
 /** Minimal shape of a task-store PullRequest record reviewState reconciliation needs. */
@@ -720,13 +681,9 @@ async function fetchPrOpenTasksBatch(
  * only when GitHub reports MERGED or CLOSED while the record still says
  * "open" — records still OPEN on GitHub are left completely untouched.
  *
- * WTR-1.3: once that PATCH succeeds, also removes the PR's local worktree
- * (when `cleanup_merged_worktrees` policy is enabled) — piggybacking on this
- * same `gh pr view` call's `headRefName` field instead of adding a second,
- * independent PR-listing/gh-view pass (see this file's module doc comment's
- * PSR-1.2 rate-limit-incident rationale). The removal is isolated in its own
- * try/catch: a failure is logged but never propagates, and never undoes or
- * blocks the already-succeeded state PATCH above.
+ * Local worktree removal for finished PRs is NOT done here: the periodic
+ * worktree-finished-pr-cleanup.ts pass owns it (retries every tick, 24h
+ * quiet period, squash-merge aware).
  *
  * RCO-1.5: returns "patched" or "no-op" (rather than void) so the calling
  * loop in `reconcilePrState()` can tally outcomes for its end-of-pass summary
@@ -739,8 +696,7 @@ async function fetchPrOpenTasksBatch(
  * limit, auth, network), so the record is PATCHed to closed/blocked instead
  * of leaving the throw to propagate. This is deliberately its own early
  * catch scoped ONLY to the `ghViewPr` call — every other error (a different
- * `ghViewPr` failure shape, or any error from the PATCH/worktree-removal
- * code below) still propagates unchanged to `reconcilePrState()`'s existing
+ * `ghViewPr` failure shape, or any error from the PATCH below) still propagates unchanged to `reconcilePrState()`'s existing
  * per-record catch/log/errored-tally path.
  */
 async function reconcileRecord(
@@ -777,19 +733,6 @@ async function reconcileRecord(
 
   await deps.patchPrRecord(record.id, fields);
 
-  if (!(await deps.isCleanupMergedWorktreesEnabled())) return "patched";
-  if (!ghState.headRefName) return "patched"; // defensive — no branch to derive a worktree path from
-
-  try {
-    const [, shortRepo] = splitOrgRepo(record.repo);
-    const branchSlug = ghState.headRefName.replaceAll("/", "-");
-    await deps.removeWorktree(shortRepo, `${shortRepo}-${branchSlug}`);
-  } catch (err) {
-    console.error(
-      `[pr-state-reconciler] failed to remove worktree for ${record.repo}#${record.prNumber}:`,
-      err instanceof Error ? err.message : String(err),
-    );
-  }
   return "patched";
 }
 
@@ -1485,36 +1428,6 @@ function makeListTasksByBranch(opts: {
   };
 }
 
-/**
- * WTR-1.4 staleness gate for `removeWorktree`'s production implementation
- * (review finding on #2313): a worktree directory whose mtime is more
- * recent than `cleanupAfterDays` is presumed still in active use by a
- * concurrent dev-task/patch/deploy session and is left alone, mirroring the
- * `cleanup_after_days` policy field already used elsewhere to decide when a
- * stale worktree is safe to remove.
- *
- * Uses the worktree directory's own mtime rather than a marker file inside
- * it — simplest signal available, and any file write within an active
- * session (git operations, editor saves, etc.) bumps the containing
- * directory's mtime on every mainstream filesystem this runs on (ext4,
- * APFS, etc.), so this doesn't require a session to touch any particular
- * file to stay "fresh".
- *
- * Missing directory (already removed, never created, wrong path) is
- * treated as stale — there's nothing to protect, so this should not block
- * `git worktree remove` from failing normally on a missing path.
- */
-export function isWorktreeStale(
-  worktreePath: string,
-  cleanupAfterDays: number,
-): boolean {
-  if (!existsSync(worktreePath)) return true;
-  const { mtimeMs } = statSync(worktreePath);
-  const ageMs = Date.now() - mtimeMs;
-  const thresholdMs = cleanupAfterDays * 24 * 60 * 60 * 1000;
-  return ageMs >= thresholdMs;
-}
-
 export function buildProductionDeps(opts: {
   ghJson: <T>(args: string[], owner: string) => Promise<T>;
   fetchFn?: (url: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -1647,10 +1560,7 @@ export function buildProductionDeps(opts: {
           "--repo",
           repo,
           "--json",
-          // headRefName (WTR-1.3) piggybacks on this same call — see
-          // GhPrView's doc comment and reconcileRecord()'s worktree-removal
-          // side effect above.
-          "state,mergedAt,headRefName",
+          "state,mergedAt",
         ],
         ownerOfRepo(repo),
       );
@@ -1687,50 +1597,6 @@ export function buildProductionDeps(opts: {
     listAllTasksForBranch: listAllTasksForBranchImpl,
     now: () => new Date().toISOString(),
     delay: (ms: number) => new Promise((resolve) => setTimeout(resolve, ms)),
-    isCleanupMergedWorktreesEnabled: () =>
-      readCleanupMergedWorktrees(workspacePath),
-    removeWorktree: async (shortRepo: string, worktreeDirName: string) => {
-      const worktreeRoot = (
-        process.env.SHIPWRIGHT_WORKTREE_DIR ?? join(workspacePath, "worktrees")
-      ).trim();
-      const worktreePath = join(worktreeRoot, worktreeDirName);
-
-      // WTR-1.4 (review finding on #2313): `--force` bypasses git's own
-      // uncommitted/untracked-changes safety check and is triggered purely
-      // by GitHub-reported merge/close state, with no signal for whether a
-      // concurrent dev-task/patch/deploy session still has this exact
-      // worktree open (e.g. a human merges the PR mid-session). Gate the
-      // force-removal on the same `cleanup_after_days` staleness threshold
-      // that already governs "remove worktrees older than N days" — a
-      // worktree modified more recently than that threshold is presumed
-      // still in active use and is left alone rather than force-removed.
-      const cleanupAfterDays = await readCleanupAfterDays(workspacePath);
-      if (!isWorktreeStale(worktreePath, cleanupAfterDays)) {
-        console.log(
-          `[pr-state-reconciler] skipping removal of ${worktreePath} — modified within the last ${cleanupAfterDays} day(s), may still be in use`,
-        );
-        return;
-      }
-
-      const proc = Bun.spawn(
-        ["git", "worktree", "remove", worktreePath, "--force"],
-        {
-          cwd: join(workspacePath, "repos", shortRepo),
-          env: process.env,
-          stdout: "pipe",
-          stderr: "pipe",
-        },
-      );
-      const [stderr, status] = await Promise.all([
-        new Response(proc.stderr).text(),
-        proc.exited,
-      ]);
-      if (status !== 0) {
-        throw new Error(
-          `git worktree remove ${worktreePath} failed (exit ${status}): ${stderr}`,
-        );
-      }
-    },
   };
 
   return deps;

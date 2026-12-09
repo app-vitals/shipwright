@@ -16,6 +16,8 @@ spec:
         {{- include "shipwright.mcpServer.selectorLabels" . | nindent 8 }}
     spec:
       serviceAccountName: {{ include "shipwright.mcpServer.serviceAccountName" . }}
+      securityContext:
+        {{- include "shipwright.restrictedPodSecurityContext" . | nindent 8 }}
       {{- with .Values.global.imagePullSecrets }}
       imagePullSecrets:
         {{- range . }}
@@ -26,6 +28,8 @@ spec:
         - name: mcp-server
           image: {{ include "shipwright.imageRef" (dict "context" $ "repository" .Values.mcpServer.image.repository "tag" (.Values.mcpServer.image.tag | default .Chart.AppVersion)) | quote }}
           imagePullPolicy: {{ .Values.mcpServer.image.pullPolicy | default .Values.imagePullPolicy }}
+          securityContext:
+            {{- include "shipwright.restrictedContainerSecurityContext" . | nindent 12 }}
           ports:
             - name: http
               containerPort: 3010

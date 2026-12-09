@@ -29,6 +29,7 @@ import {
   allowSelfReviewRef,
 } from "./allow-self-review-ref.ts";
 import type { PrReviewData } from "./check-patch.ts";
+import { highestPriority } from "./work-selector.ts";
 
 // ─── Task types ───────────────────────────────────────────────────────────────
 
@@ -900,6 +901,8 @@ export interface LinkedTaskInfo {
    * (CBD-2.2), before the PR ever reaches the loop orchestrator.
    */
   hitl?: boolean;
+  /** Highest priority across the linked tasks; forwarded to PR candidates. */
+  priority?: string;
   /**
    * The linked tasks that contributed to a hitl/blocked signal (TLH-1.2), so
    * a task-blocked skip can name the offending task ids instead of leaving a
@@ -1120,6 +1123,7 @@ function mergeLinkedTasks(tasks: Task[]): LinkedTaskInfo | null {
         ? "blocked"
         : primary.status,
     createdAt: first.createdAt,
+    priority: highestPriority(tasks.map((t) => t.priority)),
     // Preserve the primary (first gating) task's original hitl value
     // (including undefined) unless a bundle-mate is hitl:true, in which case
     // the merged result must report hitl:true.

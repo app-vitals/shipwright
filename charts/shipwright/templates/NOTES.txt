@@ -143,10 +143,10 @@ Provision your first agent:
   does not provision deployment-wide Claude credentials.
 {{- end }}
 
-{{- if and .Values.admin.enabled (eq .Values.auth.mode "open") }}
+{{- if and .Values.admin.enabled (or (eq .Values.auth.mode "open") (eq .Values.auth.mode "none")) }}
 
   ============================================================================
-  ⚠️  WARNING: auth.mode=open — DEV AUTH ONLY, NO REAL AUTHENTICATION.
+  ⚠️  WARNING: auth.mode={{ .Values.auth.mode }} — DEV AUTH ONLY, NO REAL AUTHENTICATION.
       ADMIN_DEV_AUTH=true is set: anyone who can reach the admin service is
       treated as authenticated. This is INSECURE. DO NOT expose this service
       publicly (no public LoadBalancer/Ingress). For real access control set
@@ -159,11 +159,10 @@ Provision your first agent:
 {{- else if eq .Values.auth.mode "okta" }}
 
   ============================================================================
-  ⚠️  WARNING: auth.mode=okta is CHART-ONLY — the admin app has no Okta login
-      handler yet. NODE_ENV=production is set (blocking dev-auth) with no
-      working login path, which will lock you out of the admin UI. Use
-      auth.mode=google (working today) or auth.mode=open (non-public only)
-      until application-side Okta support ships.
+  ⚠️  WARNING: auth.mode=okta is not usable yet — the admin app has no Okta
+      handler for this mode. NODE_ENV=production is set (blocking dev-auth)
+      with no working login path, which will lock you out of the admin UI. Use
+      auth.mode=google (working today) or auth.mode=open (non-public only).
   ============================================================================
 {{- end }}
 {{- /*

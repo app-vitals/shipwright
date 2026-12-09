@@ -326,11 +326,11 @@ tr:last-child td { border-bottom: none; }
     <tr><td>Enable it</td><td>The first run is the first slot after enabling. No backlog.</td></tr>
     <tr><td>Disable it</td><td>No task is queued for any repo.</td></tr>
     <tr><td>Enable it again</td><td>Slots that passed while it was off are not replayed.</td></tr>
-    <tr><td>Nothing, and the scheduler was down or had no repo list</td><td>Missed slots are caught up, oldest first.</td></tr>
+    <tr><td>Nothing, and the scheduler was down or had no repo list</td><td>Only the latest missed slot fires.</td></tr>
   </tbody>
 </table>
 </div>
-<p class="narration" data-part="detail" data-seconds="23.55">Here is what the switch does exactly. The scheduler reads only the crons that are enabled. Turn this one on and the first run is the next scheduled time, never a backlog. Turn it off and nothing more is queued for any repository. Turn it on again and the times it missed while off are not replayed. Times missed because the scheduler was down, or because the lookup app gave it no repository list, are caught up, oldest first.</p>
+<p class="narration" data-part="detail" data-seconds="23.55">Here is what the switch does exactly. The scheduler reads only the crons that are enabled. Turn this one on and the first run is the next scheduled time, never a backlog. Turn it off and nothing more is queued for any repository. Turn it on again and the times it missed while off are not replayed. Times missed because the scheduler was down, or because the lookup app gave it no repository list, only the latest one fires.</p>
 <audio data-part="detail" preload="none" src="docs-freshness/02.m4a"></audio>
 <p class="narration" data-part="main" data-seconds="20.82">This is a system cron, so it belongs to the platform and not to any one agent. When its time comes, a scheduler asks the platform&#x27;s GitHub lookup app which repositories are in scope, and queues one ordinary task for each. An agent working on that repository picks it up. So three things must be working: this cron, the lookup app, and that agent&#x27;s loop.</p>
 <audio data-part="main" preload="none" src="docs-freshness/03.m4a"></audio>

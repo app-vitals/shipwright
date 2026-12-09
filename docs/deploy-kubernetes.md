@@ -91,6 +91,13 @@ deployment overrides it.
 > logged-in user. Use it only on a local cluster or behind a private network you
 > fully control. For any internet-reachable deployment, use `auth.mode=google`.
 
+`auth.mode=none` is an alias of `open` and gets the same guard. The chart refuses
+to render `open`/`none` when the install is publicly exposed: `networking.type`
+set to `ingress`, `gateway` or `LoadBalancer`, or `admin.service.type=LoadBalancer`.
+The render fails unless you set `auth.allowInsecure: true`, which is an explicit
+acknowledgement that the network is one you control. Leave it `false` (the
+default) for any public install.
+
 ### `auth.mode=google` — Google OAuth (production)
 
 Sets `NODE_ENV=production` (which also hard-blocks the dev-only escapes like
@@ -114,9 +121,13 @@ in the provider guides.
 
 ### `auth.mode=okta` — Okta OIDC (production)
 
-Sets `NODE_ENV=production` and enables Okta OIDC authentication. Okta is an optional
-alternative to Google OAuth; both providers can be configured simultaneously (see below
-for how sign-in works when both are enabled).
+> ⚠️ **Not usable yet.** The chart sets `NODE_ENV=production` for this mode, which blocks
+> dev auth, but the admin app has no Okta login handler for it, so there is no working
+> sign-in path. Use `auth.mode=google` instead (or `open` on a network you control).
+
+The description below is the intended Okta design, kept for when application-side Okta
+support ships. Okta is an optional alternative to Google OAuth; both providers can be
+configured simultaneously (see below for how sign-in works when both are enabled).
 Requires:
 
 ```yaml

@@ -35,8 +35,7 @@ import {
   ACCOUNT_PARAM,
   AccountSelectionError,
   ALL_ACCOUNTS,
-  renderAccountSelector,
-  resolveSelectedAccount,
+  resolveRequestAccount,
   type SelectableAccount,
   withAccountParam,
 } from "./account-selector.ts";
@@ -256,6 +255,22 @@ const SECTION_META: Array<{
   { key: "closed", label: "Closed", tipId: "sessions-section-closed" },
 ];
 
+/**
+ * Status badge for a Waiting-section row. Blocked (any `blocked` or
+ * `pr_blocked` waiting task) takes precedence over HITL. Labels and classes
+ * match the session detail page's Needs-you table.
+ */
+export function waitingStatusBadge(
+  waitingTasks: Session["waitingTasks"],
+): string {
+  const blocked = waitingTasks.some(
+    (t) => t.kind === "blocked" || t.kind === "pr_blocked",
+  );
+  return blocked
+    ? '<span class="badge badge-red">Blocked</span>'
+    : '<span class="badge badge-purple">HITL</span>';
+}
+
 function formatTimestamp(
   value: string | null | undefined,
   timezone?: string,
@@ -289,6 +304,7 @@ function sessionRow(
   timezone?: string,
   showAccount = false,
   ownerEmails: Record<string, string> = {},
+  showStatus = false,
 ): string {
   const title = session.title?.trim() || session.slug;
   // The Slug row renders only when it actually differs from the title —
@@ -317,6 +333,9 @@ function sessionRow(
   const accountCell = showAccount
     ? `<td style="font-size:12px">${badgeList(session.accountId ? [session.accountId] : [], "badge-gray")}</td>`
     : "";
+  const statusCell = showStatus
+    ? `\n    <td style="font-size:12px">${waitingStatusBadge(session.waitingTasks)}</td>`
+    : "";
   return `<tr>
     <td><a href="/admin/sessions/${encodeURIComponent(session.slug)}${accountQuery}" style="color:var(--vos-brand, #6366f1);text-decoration:none;font-weight:500">${escapeHtml(title)}</a>${slugHtml}</td>${accountCell}
     <td style="font-size:12px">${(() => {
@@ -328,7 +347,7 @@ function sessionRow(
     <td style="font-size:12px">${badgeList(agentLabels, "badge-gray")}</td>
     <td style="font-size:12px">${badgeList(session.repos, "badge-purple")}</td>
     <td style="font-size:12px">${session.counts.open}/${session.counts.total}</td>
-    <td style="font-size:12px">${formatTimestamp(session.waitingSince, timezone)}</td>
+    <td style="font-size:12px">${formatTimestamp(session.waitingSince, timezone)}</td>${statusCell}
     <td style="font-size:12px">${formatTimestamp(session.lastActivityAt, timezone)}</td>
     <td style="text-align:right">
       <button type="button" class="btn btn-secondary session-follow-btn" style="font-size:11px;padding:3px 10px" data-slug="${escapeHtml(session.slug)}"${session.accountId ? ` data-account-id="${escapeHtml(session.accountId)}"` : ""} data-following="${isFollowing ? "true" : "false"}">${isFollowing ? "Following" : "Follow"}</button>
@@ -351,6 +370,8 @@ function renderSection(
    * section renders them (each tooltip id must appear once per page).
    */
   columnTips = false,
+  /** Waiting section only: adds the Status badge column. */
+  showStatus = false,
 ): string {
   const headingTip = headingTipId
     ? ` ${renderHelpTip(headingTipId, label)}`
@@ -361,6 +382,10 @@ function renderSection(
   const waitingSinceTip = columnTips
     ? ` ${renderHelpTip("sessions-waiting-since", "Waiting since")}`
     : "";
+  const statusTip = columnTips
+    ? ` ${renderHelpTip("sessions-waiting-status", "Status")}`
+    : "";
+  const columnCount = 9 + (showAccount ? 1 : 0) + (showStatus ? 1 : 0);
   return `<div class="card" style="margin-bottom:16px">
     <div class="card-title" style="font-size:12px;font-weight:600;color:var(--vos-text-body, #374151);text-transform:uppercase;letter-spacing:.05em;margin-bottom:12px">${escapeHtml(label)} (${sessions.length})${headingTip}</div>
     <div class="data-table-wrapper">
@@ -372,7 +397,7 @@ function renderSection(
             <th>Agents</th>
             <th>Repos</th>
             <th>Open/Total${openTotalTip}</th>
-            <th>Waiting since${waitingSinceTip}</th>
+            <th>Waiting since${waitingSinceTip}</th>${showStatus ? `\n            <th>Status${statusTip}</th>` : ""}
             <th>Last activity</th>
             <th></th>
           </tr>
@@ -380,7 +405,7 @@ function renderSection(
         <tbody>
           ${
             sessions.length === 0
-              ? `<tr><td colspan="${showAccount ? 10 : 9}" class="empty-state">No sessions.</td></tr>`
+              ? `<tr><td colspan="${columnCount}" class="empty-state">No sessions.</td></tr>`
               : sessions
                   .map((s) =>
                     sessionRow(
@@ -390,6 +415,7 @@ function renderSection(
                       timezone,
                       showAccount,
                       ownerEmails,
+                      showStatus,
                     ),
                   )
                   .join("\n")
@@ -429,8 +455,7 @@ export function renderSessionsListPage(
   userId: string | null = null,
   /** ACM-3.3: ownerId -> email from the page's one batch lookup. */
   ownerEmails: Record<string, string> = {},
-  /** account-consistency-2.4: admin account selector + current selection. */
-  accountSelectorHtml = "",
+  /** account-consistency-2.4: the current account selection. */
   selectedAccountId: string | null = null,
 ): string {
   const degradedHtml = degraded
@@ -550,6 +575,7 @@ export function renderSessionsListPage(
         ownerEmails,
         tipId,
         index === 0,
+        key === "waiting",
       ),
     ).join("\n");
   }
@@ -578,7 +604,6 @@ export function renderSessionsListPage(
       <h1 class="page-title">Sessions ${renderHelpTip("sessions-overview", "Sessions")}</h1>
     </div>
     ${degradedHtml}
-    ${accountSelectorHtml}
     ${ownerSwitch}
     ${filterForm}
     ${sectionsHtml}
@@ -692,11 +717,7 @@ export function registerSessionsListRoutes(
       }
     }
     try {
-      const selection = resolveSelectedAccount(
-        viewScope,
-        new URL(c.req.url).searchParams,
-        accountChoices,
-      );
+      const selection = resolveRequestAccount(c, viewScope, accountChoices);
       if (isAdmin) selectedAccountId = selection.accountId;
     } catch (err) {
       if (err instanceof AccountSelectionError)
@@ -928,13 +949,6 @@ export function registerSessionsListRoutes(
         isAdmin,
         userId,
         ownerEmails,
-        renderAccountSelector({
-          viewScope,
-          accounts: accountChoices,
-          selectedAccountId,
-          action: SESSIONS_LIST_PATH,
-          params: new URL(c.req.url).searchParams,
-        }),
         selectedAccountId,
       ),
     );
