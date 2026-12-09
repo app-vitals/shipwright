@@ -5556,7 +5556,7 @@ export interface components {
       slug: string;
       /**
        * @description The account this session belongs to. Sessions are keyed by [accountId, slug]; two accounts may use the same slug independently.
-       * @example default
+       * @example acct_123
        */
       accountId: string;
       /** @example May launch prep */
@@ -6154,8 +6154,8 @@ export interface components {
        */
       measuredAt?: string;
       /**
-       * @description Admin tokens only: the account to stamp the snapshot with (defaults to `default`). Ignored for agent tokens, which always write to their own account.
-       * @example default
+       * @description Admin tokens only: the account to stamp the snapshot with (required: pass it here or as `?accountId=`, `422` without one; there is no default account). Ignored for agent tokens, which always write to their own account.
+       * @example acct_123
        */
       accountId?: string;
     };
@@ -6274,8 +6274,8 @@ export interface components {
        */
       measuredAt?: string;
       /**
-       * @description Admin tokens only: the account to stamp the snapshot with (defaults to `default`). Ignored for agent tokens, which always write to their own account.
-       * @example default
+       * @description Admin tokens only: the account to stamp the snapshot with (required: pass it here or as `?accountId=`, `422` without one; there is no default account). Ignored for agent tokens, which always write to their own account.
+       * @example acct_123
        */
       accountId?: string;
     };
@@ -6585,8 +6585,8 @@ export interface components {
         [key: string]: unknown;
       } | null;
       /**
-       * @description Admin tokens only: the account to stamp the run with (defaults to `default`). Ignored for agent tokens.
-       * @example default
+       * @description Admin tokens only: the account to stamp the run with (required: pass it here or as `?accountId=`, `422` without one; there is no default account). Ignored for agent tokens.
+       * @example acct_123
        */
       accountId?: string;
     };
@@ -6702,8 +6702,8 @@ export interface components {
         taskId?: string | null;
       }[];
       /**
-       * @description Admin tokens only: the account to stamp the rows with (defaults to `default`). Ignored for agent tokens.
-       * @example default
+       * @description Admin tokens only: the account to stamp the rows with (required: pass it here or as `?accountId=`, `422` without one; there is no default account). Ignored for agent tokens.
+       * @example acct_123
        */
       accountId?: string;
     };
@@ -6731,7 +6731,7 @@ export interface components {
       id: string;
       /**
        * @description The account this definition belongs to. Tasks it generates inherit it.
-       * @example default
+       * @example acct_123
        */
       accountId: string;
       /** @example Dependency audit */

@@ -99,9 +99,12 @@ describeOrSkip("SessionRetentionReaper.sweep() (integration)", () => {
   // ─── AC1 ────────────────────────────────────────────────────────────────────
 
   it("(AC1) archives a session whose tasks are all terminal with last activity 31 days ago", async () => {
-    await prisma.session.create({ data: { slug: "sess-31-days" } });
+    await prisma.session.create({
+      data: { accountId: DEFAULT_ACCOUNT_ID, slug: "sess-31-days" },
+    });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "old terminal task",
         status: "done",
         session: "sess-31-days",
@@ -123,9 +126,12 @@ describeOrSkip("SessionRetentionReaper.sweep() (integration)", () => {
   });
 
   it("(AC1) does not archive a session whose last activity is only 29 days ago", async () => {
-    await prisma.session.create({ data: { slug: "sess-29-days" } });
+    await prisma.session.create({
+      data: { accountId: DEFAULT_ACCOUNT_ID, slug: "sess-29-days" },
+    });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "recent-ish terminal task",
         status: "done",
         session: "sess-29-days",
@@ -147,9 +153,12 @@ describeOrSkip("SessionRetentionReaper.sweep() (integration)", () => {
   });
 
   it("(AC1) never archives a session with an open task, regardless of age", async () => {
-    await prisma.session.create({ data: { slug: "sess-open-task" } });
+    await prisma.session.create({
+      data: { accountId: DEFAULT_ACCOUNT_ID, slug: "sess-open-task" },
+    });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "ancient open task",
         status: "pending",
         session: "sess-open-task",
@@ -158,6 +167,7 @@ describeOrSkip("SessionRetentionReaper.sweep() (integration)", () => {
     });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "ancient terminal sibling",
         status: "done",
         session: "sess-open-task",
@@ -181,7 +191,9 @@ describeOrSkip("SessionRetentionReaper.sweep() (integration)", () => {
   });
 
   it("(AC1) never archives a session with zero tasks (counts.total === 0)", async () => {
-    await prisma.session.create({ data: { slug: "sess-phantom" } });
+    await prisma.session.create({
+      data: { accountId: DEFAULT_ACCOUNT_ID, slug: "sess-phantom" },
+    });
 
     const reaper = makeReaper();
     const archived = await reaper.sweep();
@@ -198,10 +210,13 @@ describeOrSkip("SessionRetentionReaper.sweep() (integration)", () => {
   // ─── AC2 ────────────────────────────────────────────────────────────────────
 
   it("(AC2) a perpetual cron-owned session stays un-archived while its cadence keeps lastActivityAt recent", async () => {
-    await prisma.session.create({ data: { slug: "sess-cron-owned" } });
+    await prisma.session.create({
+      data: { accountId: DEFAULT_ACCOUNT_ID, slug: "sess-cron-owned" },
+    });
     // A long tail of old, terminal tasks the session has accumulated...
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "cron run 1",
         status: "done",
         session: "sess-cron-owned",
@@ -210,6 +225,7 @@ describeOrSkip("SessionRetentionReaper.sweep() (integration)", () => {
     });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "cron run 2",
         status: "done",
         session: "sess-cron-owned",
@@ -220,6 +236,7 @@ describeOrSkip("SessionRetentionReaper.sweep() (integration)", () => {
     // (cron tasks complete same-day) and keeps lastActivityAt recent.
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "cron run today",
         status: "done",
         session: "sess-cron-owned",
@@ -248,6 +265,7 @@ describeOrSkip("SessionRetentionReaper.sweep() (integration)", () => {
     // Simulate a session that was archived by a prior sweep.
     await prisma.session.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         slug: "sess-reactivated",
         archivedAt: daysAgo(5),
         archivedBy: "system",
@@ -255,6 +273,7 @@ describeOrSkip("SessionRetentionReaper.sweep() (integration)", () => {
     });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "old terminal task from before archival",
         status: "done",
         session: "sess-reactivated",
@@ -267,6 +286,7 @@ describeOrSkip("SessionRetentionReaper.sweep() (integration)", () => {
     await sessionService.upsert(prisma, "sess-reactivated", DEFAULT_ACCOUNT_ID);
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "brand new open task",
         status: "in_progress",
         session: "sess-reactivated",
@@ -302,9 +322,12 @@ describeOrSkip("SessionRetentionReaper.sweep() (integration)", () => {
   // ─── AC5 ────────────────────────────────────────────────────────────────────
 
   it("(AC5) one failing session does not abort the sweep — other candidates still archive in the same call", async () => {
-    await prisma.session.create({ data: { slug: "sess-good" } });
+    await prisma.session.create({
+      data: { accountId: DEFAULT_ACCOUNT_ID, slug: "sess-good" },
+    });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "good terminal task",
         status: "done",
         session: "sess-good",
@@ -312,9 +335,12 @@ describeOrSkip("SessionRetentionReaper.sweep() (integration)", () => {
       },
     });
 
-    await prisma.session.create({ data: { slug: "sess-bad" } });
+    await prisma.session.create({
+      data: { accountId: DEFAULT_ACCOUNT_ID, slug: "sess-bad" },
+    });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "bad terminal task",
         status: "done",
         session: "sess-bad",
@@ -350,9 +376,12 @@ describeOrSkip("SessionRetentionReaper.sweep() (integration)", () => {
   // ─── Disabled via env var = 0 ────────────────────────────────────────────────
 
   it("archiveAfterDays === 0 disables the sweep entirely", async () => {
-    await prisma.session.create({ data: { slug: "sess-would-archive" } });
+    await prisma.session.create({
+      data: { accountId: DEFAULT_ACCOUNT_ID, slug: "sess-would-archive" },
+    });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "very old terminal task",
         status: "done",
         session: "sess-would-archive",

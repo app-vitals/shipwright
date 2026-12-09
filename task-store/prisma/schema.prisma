@@ -73,7 +73,7 @@ enum TaskKind {
 
 model Task {
   id        String     @id @default(cuid())
-  accountId String     @default("default") // SSP-6.1: tenant scope; DEFAULT_ACCOUNT_ID in lib/default-account.ts
+  accountId String // SSP-6.1: tenant scope; required, no default (account-consistency-7.3)
   title     String
   status    TaskStatus
 
@@ -278,7 +278,7 @@ enum PrOrigin {
 
 model PullRequest {
   id                String        @id @default(cuid())
-  accountId         String        @default("default") // SSP-6.1: tenant scope; DEFAULT_ACCOUNT_ID in lib/default-account.ts
+  accountId         String // SSP-6.1: tenant scope; required, no default (account-consistency-7.3)
   repo              String // org/repo format
   prNumber          Int
   staged            Boolean       @default(false) // true = review written but not yet posted
@@ -566,7 +566,7 @@ enum VerificationCheckReasonCategory {
 
 model VerificationCheck {
   id        String @id @default(cuid())
-  accountId String @default("default") // SSP-6.1: tenant scope; DEFAULT_ACCOUNT_ID in lib/default-account.ts
+  accountId String // SSP-6.1: tenant scope; required, no default (account-consistency-7.3)
 
   taskId String?
   task   Task?   @relation(fields: [taskId], references: [id])
@@ -607,7 +607,7 @@ model VerificationCheck {
 
 model CoverageSnapshot {
   id        String @id @default(cuid())
-  accountId String @default("default") // SSP-6.1: tenant scope
+  accountId String // SSP-6.1: tenant scope; required, no default (account-consistency-7.3)
 
   repo      String
   branch    String
@@ -645,7 +645,7 @@ model CoverageSnapshot {
 
 model ReadinessSnapshot {
   id        String @id @default(cuid())
-  accountId String @default("default") // SSP-6.1: tenant scope
+  accountId String // SSP-6.1: tenant scope; required, no default (account-consistency-7.3)
 
   repo      String
   commitSha String
@@ -675,7 +675,7 @@ model ReadinessSnapshot {
 
 model RepoCronRun {
   id        String @id @default(cuid())
-  accountId String @default("default") // SSP-6.1: tenant scope
+  accountId String // SSP-6.1: tenant scope; required, no default (account-consistency-7.3)
 
   cronId       String
   repo         String
@@ -706,7 +706,7 @@ model RepoCronRun {
 
 model PatrolFinding {
   id        String @id @default(cuid())
-  accountId String @default("default") // SSP-6.1: tenant scope
+  accountId String // SSP-6.1: tenant scope; required, no default (account-consistency-7.3)
 
   cronId          String
   repo            String
@@ -743,7 +743,7 @@ model Session {
   updatedAt  DateTime  @updatedAt
   archivedAt DateTime?
   archivedBy String?
-  accountId  String    @default("default") // SSP-6.1: tenant scope; DEFAULT_ACCOUNT_ID in lib/default-account.ts
+  accountId  String // SSP-6.1: tenant scope; required, no default (account-consistency-7.3)
 
   // ─── Planning (PLU-2.1) ───
   // All nullable and default-free so existing rows are untouched. The owner is
@@ -793,14 +793,14 @@ enum PlanDocumentKind {
 
 model PlanDocument {
   id        String @id @default(cuid())
-  accountId String @default("default") // SSP-6.1: tenant scope; DEFAULT_ACCOUNT_ID in lib/default-account.ts
+  accountId String // SSP-6.1: tenant scope; required, no default (account-consistency-7.3)
 
-  session   String // session slug
-  kind      PlanDocumentKind
-  number    Int // specs: 1, 2, 3… within the session; plans: always 1
-  repo      String // home repo (org/repo) the file lives in
-  path      String // repo-relative path, e.g. planning/{session}/SPEC-0002.md
-  repos     String[]         @default([]) // target repos (org/repo) this document covers
+  session String // session slug
+  kind    PlanDocumentKind
+  number  Int // specs: 1, 2, 3… within the session; plans: always 1
+  repo    String // home repo (org/repo) the file lives in
+  path    String // repo-relative path, e.g. planning/{session}/SPEC-0002.md
+  repos   String[]         @default([]) // target repos (org/repo) this document covers
 
   prUrl        String? // docs PR carrying the file; its PR status is derived (document-derived.ts)
   originTaskId String? // the prd/initiative task this document came from
@@ -827,7 +827,7 @@ model PlanDocument {
 
 model SystemCronDefinition {
   id                  String    @id
-  accountId           String    @default("default") // SSP-6.1: tenant scope; generated tasks inherit it
+  accountId           String // SSP-6.1: tenant scope; required, no default (account-consistency-7.3); generated tasks inherit it
   name                String
   schedule            String // 5-field cron expression, interpreted by the external scheduler
   timezone            String    @default("UTC") // IANA zone the schedule is evaluated in
@@ -867,7 +867,7 @@ model SystemCronDefinition {
 
 model SystemCronTrigger {
   id           String               @id @default(cuid())
-  accountId    String               @default("default")
+  accountId    String // SSP-6.1: tenant scope; required, no default (account-consistency-7.3)
   cronId       String
   definition   SystemCronDefinition @relation(fields: [cronId], references: [id])
   scheduledFor DateTime

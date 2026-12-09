@@ -10,6 +10,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { bucketTaskColumn } from "@shipwright/admin/coding/admin-ui-work-item-pages";
 import { computeBlockedBy } from "./blocked-by.ts";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { TaskService } from "./task-service.ts";
 
@@ -74,6 +75,7 @@ describeOrSkip("GET /tasks?column= vs bucketTaskColumn (integration)", () => {
     for (const [i, r] of ROWS.entries()) {
       await prisma.task.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           id: r.id,
           title: r.id,
           status: r.status as never,
@@ -89,12 +91,22 @@ describeOrSkip("GET /tasks?column= vs bucketTaskColumn (integration)", () => {
     }
     for (const prNumber of [1, 2, 3]) {
       await prisma.pullRequest.create({
-        data: { repo: REPO, prNumber, blocked: BLOCKED_PRS.includes(prNumber) },
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          repo: REPO,
+          prNumber,
+          blocked: BLOCKED_PRS.includes(prNumber),
+        },
       });
     }
     // A blocked PR in another repo must not leak onto same-numbered tasks.
     await prisma.pullRequest.create({
-      data: { repo: "org/other", prNumber: 1, blocked: true },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        repo: "org/other",
+        prNumber: 1,
+        blocked: true,
+      },
     });
     service = new TaskService(prisma);
   }, 30_000);

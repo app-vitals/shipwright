@@ -10,6 +10,7 @@ import { describe, expect, it } from "bun:test";
 import { createStandaloneAccountLookup } from "./account-lookup.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { FixedClock } from "./clock.ts";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import type { SessionServiceLike } from "./session-service.ts";
 import { TaskService } from "./task-service.ts";
 import type { TokenServiceLike } from "./token-service.ts";
@@ -124,6 +125,7 @@ describe("task priority default", () => {
   it("TaskService.create() defaults a null priority to medium", async () => {
     const { service, rows } = makeApp();
     await service.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       id: "p-2",
       title: "T",
       status: "pending",

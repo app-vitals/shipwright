@@ -25,6 +25,7 @@ import {
   type SystemCronStore,
 } from "@shipwright/admin/coding/system-cron-scheduler";
 import { createTaskStoreApp } from "./app.ts";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { PullRequestService } from "./pull-request-service.ts";
 import { SessionService } from "./session-service.ts";
@@ -84,6 +85,7 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
     // 07:00:30) three daily 07:00 slots are due — 12th, 13th, 14th.
     await prisma.systemCronDefinition.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         id: CRON_ID,
         name: "Scheduler IT",
         schedule: "0 7 * * *",

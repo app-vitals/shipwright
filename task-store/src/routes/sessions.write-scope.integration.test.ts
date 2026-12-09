@@ -249,6 +249,7 @@ describeOrSkip("PATCH /sessions/:slug write scope (integration)", () => {
     await prisma.session.create({ data: { slug: "s", accountId: "default" } });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         id: "t0",
         title: "t",
         status: "pending",

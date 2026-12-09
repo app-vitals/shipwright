@@ -9,6 +9,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { DocumentService } from "./document-service.ts";
 import { ForbiddenError, NotFoundError } from "./errors.ts";
 import type { PrincipalLookup } from "./owner-sync.ts";
@@ -382,6 +383,7 @@ describeOrSkip("DocumentService (integration)", () => {
     ) =>
       prisma.task.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           id,
           title: id,
           status: status as never,
