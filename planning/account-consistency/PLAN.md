@@ -271,3 +271,11 @@ Safe to deploy standalone: yes (adopt a release and adapt; adds no contract chan
   consumers import internal subpaths, so excluding internals would hide future breaks.
 - One task per repo covering all three PRs: defaulted to one, because a single release carries
   all three and the gate accepts any task depending on each linked task `@released`.
+
+### Pass 6 addendum — 6.2 absorbs removal of agent unassign
+
+Rebasing agent#618 (6.2) onto main hit the admin "Unassign agent" action (added 2026-10-08, before
+this plan), which sets `Agent.accountId` to null and cannot coexist with a required account. The plan
+and 6.2's scope did not mention it. Decision (Dan): remove the action, its audit action
+(`account.agent.unassign`) and its tests as part of 6.2. Assign (reassign) stays and covers moving
+an agent between accounts.
