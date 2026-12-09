@@ -56,16 +56,25 @@ Pass 1 moved the selector into the navbar but only the coding pages (Tasks, PRs,
   ├─ 2.1 agent: Agents + Chat follow navbar (no deps)
   │     ├─ 2.3 agent: Audit events + Accounts follow navbar (needs 2.1)
   │     └─ 2.4 agent: Templates + GitHub Enterprise follow navbar (needs 2.1, account-consistency-6.4)
-  │           └─ 2.5 shipwright: pin bump + cross-page smoke (needs 2.1, 2.3, 2.4)
+  │           (2.4 also waits on session account-consistency task 6.4)
+  │
+  │     2.3 ──┐
+  │           ├─> 2.5 shipwright: pin bump + set accountCookieName + cross-page smoke (needs 2.1, 2.3, 2.4)
+  │     2.4 ──┘
   └─ 2.2 shipwright: metrics dashboard selector (no deps)
 ```
 
 ### Breaking Change Safety
-All changes are additive defaults: an explicit `?account=` / `?accountId=` keeps working, the cookie only supplies a default, and `accountCookieName` is optional. Removing the inline pickers updates their only consumers (the pages themselves) in the same PR. Safe to deploy standalone: yes for 2.1-2.5.
+Not purely additive. Additive parts: an explicit `?account=` / `?accountId=` keeps working, the cookie only supplies a default, and `accountCookieName` is optional. Intentional behavior changes (agreed with Dan, decisions 1 and 2):
+- "All accounts" on Templates and GitHub Enterprise now falls back to the first account by name (the `requireSingle` pattern) instead of showing all.
+- The inline account pickers/dropdowns on Agents, Chat, Templates, GitHub Enterprise and the metrics dashboard are removed; the navbar is the only control.
+- `adminAccountFilter` is removed. Export check: it is a module-private function in `@app-vitals/agent-admin` `src/admin-ui.ts` (not exported) and has no references in shipwright, so removal is not an API removal.
+Because of the behavior changes, 2.1-2.4 each ship standalone only in the sense that they do not break consumers; the user-visible changes land with them. Agent pages only read the cookie after 2.5 sets `accountCookieName`.
 
 ### Decision Log
 - Audit events and Accounts pages live in `app-vitals/agent`, so 2.3 targets that repo and depends on 2.1's shared account helper.
 - Cookie name: defaulted to an extension-configured `accountCookieName` rather than hard-coding `shipwright_account` in the agent repo — keeps `app-vitals/agent` product-neutral.
+- Task 2.5 owns the shipwright wiring: after the pin bump containing 2.1, it sets `accountCookieName` to `shipwright_account` via the admin UI options so agent pages read the navbar cookie.
 - `?accountId=` stays as an alias for `?account=` on agent pages — existing bookmarks and links keep working.
 - Edge 2.4 -> account-consistency-6.4 is a plain edge, not `@released`: no task in `app-vitals/agent` has a recorded `releasedAt`, so the gate cannot be confirmed. 2.5 bumps the `@app-vitals/agent-*` pin to the release containing 2.1 and 2.4.
 - No unplanned spec exists for this pass; the Slack request is the spec, so `specs` is empty and tasks carry no `specNumber`.
