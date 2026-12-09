@@ -695,6 +695,8 @@ agent:
       # and the response loudly but exits 0, so the upgrade is not blocked.
       # `ignore` only covers failures detected inside the script; a missing
       # admin key Secret, image pull error, or DeadlineExceeded still fails the hook.
+      # With `ignore` the Job is kept after it succeeds (only before-hook-creation
+      # deletes it, on the next run) so the ERROR/WARNING logs stay available.
       failurePolicy: fail
       # -- activeDeadlineSeconds for the Job (hard cap on the whole run).
       activeDeadlineSeconds: 600

@@ -445,7 +445,10 @@ to let the upgrade proceed anyway: every failure path (health timeout, curl not
 completing, 401/403, other non-2xx, non-empty `failed[]`, missing `failed[]`)
 still logs the `ERROR` line and prints the response, then the Job exits 0 with
 a `WARNING` line. A failed reconcile is then only visible in the Job log, so
-use `ignore` only if you monitor that log. `ignore` only covers failures
+use `ignore` only if you monitor that log. To keep that log available, `ignore`
+drops the `hook-succeeded` / `HookSucceeded` delete policy: the Job and pod are
+kept after they exit 0 and are only replaced by the next hook run
+(`before-hook-creation` / `BeforeHookCreation`). `ignore` only covers failures
 detected inside the script: a missing admin key Secret, an image pull error, or
 the Job hitting `activeDeadlineSeconds` (`DeadlineExceeded`) still fails the hook.
 The health poll and the reconcile POST use curl timeouts (5s and 120s) so a hung

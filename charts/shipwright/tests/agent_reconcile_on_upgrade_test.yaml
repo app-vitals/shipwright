@@ -167,6 +167,33 @@ tests:
           path: spec.template.spec.containers[0].args[0]
           pattern: 'curl -sS -m 120 -o'
 
+  - it: default failurePolicy=fail keeps the hook-succeeded delete policies
+    set:
+      agent.provisioning.enabled: true
+      agent.provisioning.reconcileOnUpgrade.enabled: true
+      agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret: admin-key
+    asserts:
+      - equal:
+          path: metadata.annotations["helm.sh/hook-delete-policy"]
+          value: before-hook-creation,hook-succeeded
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/hook-delete-policy"]
+          value: BeforeHookCreation,HookSucceeded
+
+  - it: failurePolicy=ignore keeps the Job (only before-hook-creation) so logs survive
+    set:
+      agent.provisioning.enabled: true
+      agent.provisioning.reconcileOnUpgrade.enabled: true
+      agent.provisioning.reconcileOnUpgrade.failurePolicy: ignore
+      agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret: admin-key
+    asserts:
+      - equal:
+          path: metadata.annotations["helm.sh/hook-delete-policy"]
+          value: before-hook-creation
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/hook-delete-policy"]
+          value: BeforeHookCreation
+
   - it: rejects an unknown failurePolicy value
     set:
       agent.provisioning.enabled: true

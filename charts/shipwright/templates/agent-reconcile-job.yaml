@@ -12,9 +12,17 @@ metadata:
   annotations:
     helm.sh/hook: post-install,post-upgrade
     helm.sh/hook-weight: "10"
+    {{- if eq $r.failurePolicy "ignore" }}
+    helm.sh/hook-delete-policy: before-hook-creation
+    {{- else }}
     helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+    {{- end }}
     argocd.argoproj.io/hook: PostSync
+    {{- if eq $r.failurePolicy "ignore" }}
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    {{- else }}
     argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+    {{- end }}
 spec:
   backoffLimit: 0
   activeDeadlineSeconds: {{ $r.activeDeadlineSeconds }}
