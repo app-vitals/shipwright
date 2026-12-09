@@ -42,6 +42,8 @@ networking:
 auth:
   # ⚠️ ADMIN_DEV_AUTH=true — no authentication at all. Throwaway clusters only.
   mode: open
+  # Basic-auth gate is added by the preview job; throwaway cluster.
+  allowInsecure: true
 
 postgresql:
   enabled: true
@@ -105,6 +107,8 @@ metrics:
     taskStoreToken:
       existingSecret: shipwright-preview-metrics
       key: METRICS_TASK_STORE_TOKEN
+    # The preview store has one account; the canary writes into it.
+    taskStoreAccountId: default
     # No read-cache retention: the canary asserts a freshly created task is
     # reflected within its 30s poll window, which the 60s default would exceed.
     cacheTtlMs: 0

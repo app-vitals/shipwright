@@ -43,6 +43,11 @@ tests:
               secretKeyRef:
                 name: shipwright-preview-metrics
                 key: METRICS_TASK_STORE_TOKEN
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: METRICS_TASK_STORE_ACCOUNT_ID
+            value: default
 
   - it: pulls no CI-built image — pullPolicy Never on admin, metrics, task-store and mcp-server
     templates:

@@ -602,7 +602,7 @@ exports[`renderDashboardPage — snapshot renders full page for a regular user 1
   </div>
 
   <script>window.__METRICS_BASE__ = ""; window.__ADMIN_BASE__ = "";</script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+  <script src="/dashboard/chart.js"></script>
   <script src="/dashboard/app.js"></script>
 </body>
 </html>"
@@ -1210,7 +1210,7 @@ exports[`renderDashboardPage — snapshot renders full page for an owner 1`] = `
   </div>
 
   <script>window.__METRICS_BASE__ = ""; window.__ADMIN_BASE__ = "";</script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+  <script src="/dashboard/chart.js"></script>
   <script src="/dashboard/app.js"></script>
 </body>
 </html>"
@@ -1818,7 +1818,7 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs snapshot matches
   </div>
 
   <script>window.__METRICS_BASE__ = ""; window.__ADMIN_BASE__ = "";</script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+  <script src="/dashboard/chart.js"></script>
   <script src="/dashboard/app.js"></script>
 </body>
 </html>"
@@ -2426,7 +2426,7 @@ exports[`renderDashboardPage — TK-1.2 token trends chart snapshot matches afte
   </div>
 
   <script>window.__METRICS_BASE__ = ""; window.__ADMIN_BASE__ = "";</script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+  <script src="/dashboard/chart.js"></script>
   <script src="/dashboard/app.js"></script>
 </body>
 </html>"
@@ -2922,7 +2922,7 @@ exports[`renderDashboardPage — PCE-1.4 Cost Efficiency card readOnly page snap
   </div>
 
   <script>window.__METRICS_BASE__ = ""; window.__ADMIN_BASE__ = "";</script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+  <script src="/dashboard/chart.js"></script>
   <script src="/dashboard/app.js"></script>
 </body>
 </html>"
@@ -3535,7 +3535,7 @@ exports[`renderDashboardPage — account picker renders the admin picker (snapsh
   </div>
 
   <script>window.__METRICS_BASE__ = ""; window.__ADMIN_BASE__ = "";</script>
-  <script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+  <script src="/dashboard/chart.js"></script>
   <script src="/dashboard/app.js"></script>
 </body>
 </html>"

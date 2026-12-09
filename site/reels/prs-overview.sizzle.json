@@ -1,0 +1,184 @@
+{
+  "title": "The PRs pages",
+  "subtitle": "How to read the pull request list and detail pages in the Shipwright admin console.",
+  "slides": [
+    {
+      "id": "what-it-is",
+      "title": "Where every pull request stands",
+      "html": [
+        "<p class=\"big\">The PRs pages show each pull request your agents are tracking, its review stage, and who holds it.</p>",
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Fed by</div><div class=\"arch-name\">Agents claiming, reviewing, patching</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">The page</div><div class=\"arch-name\">PRs list and PR detail</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Next</div><div class=\"arch-name\">GitHub, the task, the agent</div></div>",
+        "</div>"
+      ],
+      "narration": "Agents open, review and patch pull requests as they work. The PRs pages are where you see all of that in one place. Each row is one pull request, with where it stands in review and which agent is working on it. The pages only show. When something needs you, they point you to the place where you act."
+    },
+    {
+      "id": "tour",
+      "title": "A tour, top to bottom",
+      "html": [
+        "<div class=\"phase-list\">",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>Tabs</h4><p>Open, Merged and Blocked, beside the page title.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>Filters</h4><p>Org and Repo, with State, Review State and Task ID under More filters.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>The table</h4><p>One row per pull request, newest first, 50 to a page.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">4</div><div class=\"phase-content\"><h4>The pager</h4><p>How many are shown of the total, with Prev and Next.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">5</div><div class=\"phase-content\"><h4>PR detail</h4><p>Click a row: fields, a Timeline, and Verification Checks.</p></div></div>",
+        "</div>"
+      ],
+      "narration": "The list page reads from the top down. Three tabs choose which pull requests you are looking at. A filter card narrows them by organization or repository. Then comes the table, newest first, and a pager under it. Clicking any row opens the detail page, with the full record, a timeline of dates, and any verification checks recorded for that pull request."
+    },
+    {
+      "id": "two-states",
+      "title": "Two states, two questions",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Column</th><th>Answers</th><th>Values</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>State</strong></td><td>Where is it on GitHub?</td><td>open, merged, closed</td></tr>",
+        "    <tr><td><strong>Review State</strong></td><td>Where is it with the reviewing agent?</td><td>pending, in_progress, posted, approved</td></tr>",
+        "  </tbody>",
+        "</table>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">Read them together</div>An open pull request that is approved is waiting to merge. One that is posted has findings waiting for a patch.</div>"
+      ],
+      "narration": "Every row carries two states, and they answer different questions. State is GitHub's view: open, merged or closed. Review State is the agents' view of the review. Pending means it is waiting for a review. In progress means one is being written. Posted means findings went up. Approved means the reviewer is satisfied. Reading the two side by side tells you what happens next.",
+      "detail": {
+        "title": "The two cycle counts",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Column</th><th>Goes up when</th><th>Then</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td><strong>Review Cycles</strong></td><td>A review is completed</td><td>Review State becomes posted, or approved when the reviewer approves</td></tr>",
+          "    <tr><td><strong>Patch Cycles</strong></td><td>The agent completes a patch pass</td><td>Review State returns to pending when the commit changed</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is how the two counters move. Review Cycles goes up each time a review is completed, and the review state becomes posted or approved. Patch Cycles goes up each time the agent completes a patch pass, even one that pushed nothing. When the pass brings a new commit, the review state returns to pending, so the pull request is reviewed again. Low numbers mean a short review. Higher numbers mean more back and forth."
+      }
+    },
+    {
+      "id": "claims",
+      "title": "Who holds it, and how recently",
+      "html": [
+        "<div class=\"stats-row\">",
+        "  <div class=\"stat-card good\"><div class=\"value\">fresh</div><div class=\"label\">Reported recently</div></div>",
+        "  <div class=\"stat-card warn\"><div class=\"value\">aging</div><div class=\"label\">Past half the limit</div></div>",
+        "  <div class=\"stat-card bad\"><div class=\"value\">stale</div><div class=\"label\">Past the default 65 minute limit</div></div>",
+        "</div>",
+        "<p>The <strong>Claimed By</strong> column names the agent and shows one of these dots. A dash means no agent holds the pull request.</p>"
+      ],
+      "narration": "Claimed By tells you which agent is working on a pull request right now. Only one agent holds a claim at a time, and it keeps reporting progress while it works. The dot beside its name shows how recent that report is. Hover over the dot to read which of the three it is. A dash in this column is normal, because a claim is released as soon as the work is done.",
+      "detail": {
+        "title": "The numbers behind the dot",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Dot</th><th>Time since the last report</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td>fresh</td><td>Less than half the limit</td></tr>",
+          "    <tr><td>aging</td><td>Half the limit or more: 32 and a half minutes</td></tr>",
+          "    <tr><td>stale</td><td>The full limit or more: 65 minutes</td></tr>",
+          "  </tbody>",
+          "</table>",
+          "<p>The page measures from <strong>Last Heartbeat</strong>, or from <strong>Claimed</strong> when the agent has not reported yet.</p>"
+        ],
+        "narration": "Here are the numbers behind the dot. The default claim time limit is sixty five minutes, which is the longest an agent session can run plus five minutes of headroom. The dot turns to aging at half of that and to stale at the full limit. The task store clears the claim once its own limit passes, which is the same sixty five minutes unless your deployment sets another, so the pull request can be picked up again. On the detail page, Claimed By is the current holder, while Agent ID stays set after the claim is released."
+      }
+    },
+    {
+      "id": "blocked",
+      "title": "What Blocked means here",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You see</th><th>It means</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td>The <strong>Blocked</strong> tab</td><td>Open pull requests that are blocked themselves, or whose linked task is blocked</td></tr>",
+        "    <tr><td>A <strong>Waiting: Blocked</strong> badge</td><td>This pull request itself is blocked. Hover for the reason</td></tr>",
+        "    <tr><td><strong>Blocked Reason</strong> on the detail page</td><td>The same reason, written out</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "Blocked means the agents are holding a pull request back until something changes. The Blocked tab gathers these in one list. A badge beside the state marks a pull request that is blocked in its own right, and the reason appears when you hover. A row can also be on this tab because its linked task is blocked, and then the task is the place to look.",
+      "detail": {
+        "title": "How a pull request blocks itself",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Trigger</th><th>Threshold</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td>An agent is dispatched to it and finds nothing to do</td><td>3 skips in a row</td></tr>",
+          "    <tr><td>Patch cycles keep hitting the same CI failure</td><td>3 cycles in a row</td></tr>",
+          "  </tbody>",
+          "</table>",
+          "<p><strong>Skip Count</strong> on the detail page shows how close the first one is.</p>"
+        ],
+        "narration": "Here are two ways a pull request ends up blocked without anyone deciding it. If an agent is sent to it three times in a row and finds nothing it can do, the task store blocks it. If three patch cycles in a row hit the same failing check, it is blocked as well. Both exist so an agent stops spending effort on something it cannot move. The reason text says which one happened."
+      }
+    },
+    {
+      "id": "acting",
+      "title": "What you can do from here",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You click</th><th>What happens</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td>A tab or a filter</td><td>The list changes. Nothing else does</td></tr>",
+        "    <tr><td>A row</td><td>The PR detail page opens</td></tr>",
+        "    <tr><td>A task id</td><td>The task that produced the pull request</td></tr>",
+        "    <tr><td>An agent name</td><td>That agent's page</td></tr>",
+        "    <tr><td><strong>PR Number</strong> on the detail page</td><td>The pull request on GitHub</td></tr>",
+        "  </tbody>",
+        "</table>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">Read-only</div>Neither page changes a pull request.</div>"
+      ],
+      "narration": "Everything on these pages is a way of looking, or a link out. Tabs and filters only change the view. The links take you to the task behind a pull request, to the agent holding it, or to GitHub, where you can read the review and comment. What you see depends on your role. An admin sees every account, an owner sees their own, and a member sees their agents' repositories."
+    },
+    {
+      "id": "looks-off",
+      "title": "When something looks off",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You see</th><th>It means</th><th>What to do</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td>A <strong>stale</strong> dot</td><td>The agent has not reported within the default claim limit</td><td>Open the agent from its name. The task store clears the claim once its own limit passes</td></tr>",
+        "    <tr><td>Cycle counts climbing</td><td>Review and patch keep going around</td><td>Read the review on GitHub</td></tr>",
+        "    <tr><td><strong>Waiting: Blocked</strong></td><td>The agents are holding it back</td><td>Read the reason, then run <code>/shipwright:unblock</code></td></tr>",
+        "    <tr><td>A warning banner above the filters</td><td>The task store could not be reached</td><td>Reload the page</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "Four signals are worth a second look. A stale dot means an agent has not reported within the default claim limit. Counts that keep climbing mean a review that is not converging, and the review on GitHub will show why. A blocked badge means the agents are holding it back, and its reason says whether it needs you. And a warning banner means the list itself could not be loaded, so what is shown may be empty."
+    },
+    {
+      "id": "shaping",
+      "title": "Shaping the list",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You want</th><th>You do</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td>One repo or org</td><td>Pick it under Org or Repo. Several can be selected</td></tr>",
+        "    <tr><td>One review stage</td><td>More filters, then Review State</td></tr>",
+        "    <tr><td>The pull request for one task</td><td>More filters, then Task ID</td></tr>",
+        "    <tr><td>A view to share</td><td>Copy the URL. Every filter is in it</td></tr>",
+        "    <tr><td>The same records in a script</td><td><code>GET /prs</code> on the task store</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "The list is driven entirely by its address. Every tab and filter you choose is written into the link, so a view you find useful can be bookmarked or sent to a colleague. For someone who can see the same account, it opens with the same tabs and filters, and shows the rows their role allows. The task store serves the same records over its own interface, for when you would like a script to read them."
+    },
+    {
+      "id": "start-here",
+      "title": "Where to start",
+      "html": [
+        "<div class=\"timeline\">",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Open the Open tab</h4><p>Scan Review State and the Claimed By dots.</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>Check the Blocked tab</h4><p>Each row is waiting on a person or another change.</p></div>",
+        "  <div class=\"tl-item success\"><div class=\"tl-label\">When one needs you</div><h4>Open the row</h4><p>Read the reason and the timeline, then follow the link.</p></div>",
+        "</div>",
+        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>State is GitHub, Review State is the agents, and the Blocked tab is what the agents are holding back.</div>"
+      ],
+      "narration": "Start on the Open tab. A glance down the review states and the claim dots tells you whether work is flowing. Then look at the Blocked tab, because that is the list the agents are holding back, waiting on a person or on another change. When a row needs you, open it, read the reason and the timeline, and follow the link to where the decision is made."
+    }
+  ]
+}

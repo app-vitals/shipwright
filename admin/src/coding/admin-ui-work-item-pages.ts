@@ -417,8 +417,6 @@ export function renderTasksPage(
     userId?: string | null;
     /** ACM-3.3: ownerId -> email from the page's one batch lookup. */
     ownerEmails?: Record<string, string>;
-    /** account-consistency-2.1: pre-rendered admin account selector. */
-    accountSelectorHtml?: string;
     /**
      * account-consistency-2.1: the admin's selected account, carried as
      * `?account=` on every self-referential link and filter form so paging,
@@ -534,7 +532,6 @@ export function renderTasksPage(
       boardColumns,
       userId: opts?.userId ?? null,
       ownerEmails: opts?.ownerEmails ?? {},
-      accountSelectorHtml: opts?.accountSelectorHtml ?? "",
       selectedAccountId: opts?.selectedAccountId ?? null,
     });
   }
@@ -638,7 +635,7 @@ export function renderTasksPage(
               : "";
             return `<tr${readOnly ? "" : ` data-href="${detailHref}" style="cursor:pointer"`}${prJoinAttrs}>
     <td class="mono" style="font-size:11px">${readOnly ? `<span class="id-trunc" title="${escapeHtml(t.id)}" style="${ID_TRUNCATE_STYLE}">${escapeHtml(t.id)}</span>` : `<a href="${detailHref}" class="id-trunc" style="color:var(--vos-brand, #6366f1);text-decoration:none;${ID_TRUNCATE_STYLE}" title="${escapeHtml(t.id)}">${escapeHtml(t.id)}</a>`}</td>
-    <td>${readOnly ? escapeHtml(t.title) : `<a href="${detailHref}" style="color:inherit;text-decoration:none">${escapeHtml(t.title)}</a>`}${blockerBadges}${kindBadge}</td>
+    <td>${readOnly ? escapeHtml(t.title) : `<a href="${detailHref}" style="color:inherit;text-decoration:none">${escapeHtml(t.title)}</a>`}${blockerBadges}${kindBadge}${renderPriorityBadge(t.priority)}</td>
     <td><span class="badge ${statusBadgeClass(t.status)}">${escapeHtml(t.status)}</span></td>
     <td style="font-size:12px">${agentCell}</td>
     <td class="col-session mono" style="font-size:11px">${
@@ -761,7 +758,6 @@ export function renderTasksPage(
     <div class="page-header" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
       ${TASKS_PAGE_TITLE_HTML}
       ${readOnly ? "" : stateToggle}
-      ${readOnly ? "" : (opts?.accountSelectorHtml ?? "")}
     </div>
     ${errorHtml}
     ${degradedHtml}
@@ -920,7 +916,6 @@ function renderTasksBoard(args: {
   prsByTaskId: Record<string, PrListItem>;
   errorHtml: string;
   degradedHtml: string;
-  accountSelectorHtml?: string;
   selectedAccountId?: string | null;
   agentFilterHtml: string;
   renderBlockerBadges: (
@@ -1093,7 +1088,7 @@ function renderTasksBoard(args: {
           ${prLink}
           ${ageCell}
         </div>
-        ${blockerBadges}${prBadge}${kindBadge}
+        ${blockerBadges}${prBadge}${kindBadge}${renderPriorityBadge(t.priority)}
         ${releaseForm}
         ${readOnly ? "" : renderPromoteForm(t, currentBoardUrl, promoteTipOnce)}
       </div>`;
@@ -1224,7 +1219,6 @@ function renderTasksBoard(args: {
   <div class="vos-page vos-page-wide tasks-board-page">
     <div class="page-header" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap;justify-content:space-between">
       ${TASKS_PAGE_TITLE_HTML}
-      ${readOnly ? "" : (args.accountSelectorHtml ?? "")}
       ${readOnly ? "" : `<a href="${tableViewHref}" class="btn btn-secondary" style="font-size:12px">Table view</a>`}
     </div>
     ${errorHtml}
@@ -1482,7 +1476,10 @@ export function renderTaskDetailPage(
 
   const metaRows = [
     field("Status", task.status),
-    field("Priority", task.priority),
+    `<tr>
+      <td style="width:170px;padding:8px 12px;color:var(--vos-text-muted, #6b7280);font-size:12px;font-weight:500;vertical-align:top;white-space:nowrap">Priority</td>
+      <td style="padding:8px 12px;font-size:13px">${renderPrioritySelect(task.id, task.priority, detailPath)}</td>
+    </tr>`,
     field("Type", task.type),
     field("Layer", task.layer, false, "task-detail-layer"),
     field("Kind", task.kind),
@@ -1955,10 +1952,68 @@ export function promoteTargetKind(
   return kind === "idea" ? "initiative" : null;
 }
 
+export const TASK_PRIORITIES = ["low", "medium", "high"] as const;
+
+/**
+ * Normalise a task priority for display. Mirrors the task store's
+ * `normalizePriority` (task-store/src/priority.ts; copied, not imported, to
+ * keep admin decoupled): urgent/critical/high -> high, low -> low, everything
+ * else (null, unknown) -> medium. Case/whitespace-insensitive.
+ */
+export function effectivePriority(
+  priority: string | null | undefined,
+): (typeof TASK_PRIORITIES)[number] {
+  switch (priority?.trim().toLowerCase()) {
+    case "urgent":
+    case "critical":
+    case "high":
+      return "high";
+    case "low":
+      return "low";
+    default:
+      return "medium";
+  }
+}
+
+const PRIORITY_BADGE_CLASS = {
+  low: "badge-gray",
+  medium: "badge-blue",
+  high: "badge-red",
+} as const;
+
+/** Priority badge for list/queue rows (null renders as medium). */
+export function renderPriorityBadge(
+  priority: string | null | undefined,
+): string {
+  const p = effectivePriority(priority);
+  return `<span class="badge ${PRIORITY_BADGE_CLASS[p]} task-priority-badge" data-priority="${p}" style="font-size:10px;margin-left:6px">${p}</span>`;
+}
+
+/** Editable priority select (own POST form) for the task detail page. */
+export function renderPrioritySelect(
+  taskId: string,
+  priority: string | null | undefined,
+  returnTo: string,
+): string {
+  const current = effectivePriority(priority);
+  const options = TASK_PRIORITIES.map(
+    (p) =>
+      `<option value="${p}"${p === current ? " selected" : ""}>${p}</option>`,
+  ).join("");
+  return `<form method="POST" action="/admin/tasks/${escapeHtml(taskId)}/priority" style="display:flex;gap:8px;align-items:center;margin:0">
+        <input type="hidden" name="return" value="${escapeHtml(returnTo)}" />
+        <select name="priority" id="task-detail-priority" aria-label="Priority" class="form-select" style="font-size:12px">${options}</select>
+        <button type="submit" class="btn btn-secondary" style="font-size:11px;padding:3px 8px">Save</button>
+      </form>`;
+}
+
 /** Human-readable text for the quick-add / promote `?success=` / `?error=` codes. */
 export const TASK_ACTION_MESSAGES: Record<string, string> = {
   task_created: "Task created.",
   task_promoted: "Task promoted.",
+  priority_updated: "Priority updated.",
+  priority_invalid: "Priority must be low, medium or high.",
+  priority_failed: "Failed to update the priority. Please try again.",
   quick_add_invalid:
     "Title is required, kind must be initiative or idea, and repo (if given) must look like org/repo.",
   quick_add_failed: "Failed to create the task. Please try again.",
@@ -2707,7 +2762,6 @@ export function renderPrsPage(
   now: Date = new Date(),
   opts?: {
     /** account-consistency-2.3: pre-rendered admin account selector. */
-    accountSelectorHtml?: string;
     /** The admin's selected account, carried on links and filter forms. */
     selectedAccountId?: string | null;
     /** Account id -> name; present only for the admin view (Account column). */
@@ -2884,8 +2938,8 @@ export function renderPrsPage(
     body: `${renderAdminToolbar(userName, "/admin/prs")}
   <div class="vos-page vos-page-wide">
     <div class="page-header" style="display:flex;align-items:center;gap:16px;flex-wrap:wrap">
-      <h1 class="page-title" style="margin:0">PRs</h1>
-      ${stateToggle}${opts?.accountSelectorHtml ? `\n      ${opts.accountSelectorHtml}` : ""}
+      <h1 class="page-title" style="margin:0">PRs ${renderHelpTip("prs-overview", "PRs")}</h1>
+      ${stateToggle}
     </div>
     ${degradedHtml}
     <div class="card" style="margin-bottom:16px">
@@ -3097,7 +3151,7 @@ export function renderPrDetailPage(
   <div class="vos-page vos-page-wide">
     <div class="page-header" style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
       <a href="/admin/prs${escapeHtml(backQs)}" style="color:var(--vos-text-muted, #6b7280);font-size:13px;text-decoration:none">← PRs</a>
-      <h1 class="page-title" style="margin:0;flex:1">${escapeHtml(pr.repo)} #${escapeHtml(String(pr.prNumber))}</h1>
+      <h1 class="page-title" style="margin:0;flex:1">${escapeHtml(pr.repo)} #${escapeHtml(String(pr.prNumber))} ${renderHelpTip("prs-overview", "PRs")}</h1>
       <span class="badge badge-gray">${escapeHtml(pr.state)}</span>
     </div>
     <div style="margin-top:4px;margin-bottom:16px;font-family:monospace;font-size:11px;color:var(--vos-text-faint, #9ca3af)">${escapeHtml(pr.id)}</div>

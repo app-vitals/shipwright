@@ -5,7 +5,7 @@
  * /metrics/queue, /metrics/tokens.
  */
 
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import {
   buildSentryInitOptions,
   type ErrorCapturingClient,
@@ -21,7 +21,11 @@ import {
   validateCustomRange,
   wrapResponse,
 } from "./formatters.ts";
-import type { AccountsClient, UserRecord } from "./lib/accounts-client.ts";
+import {
+  type AccountsClient,
+  AccountsClientError,
+  type PrincipalRecord,
+} from "./lib/accounts-client.ts";
 import {
   AccountSelectionError,
   type AllowedAccounts,
@@ -1458,7 +1462,7 @@ export function createMetricsApp(
   const requireOwnerRole = deps?.requireOwnerRole ?? false;
   if (requireOwnerRole) {
     console.warn(
-      "[metrics] METRICS_REQUIRE_OWNER_ROLE is enabled — ensure your accountsClient URL serves /accounts/users/{id}. The Shipwright admin service does not expose this endpoint.",
+      "[metrics] METRICS_REQUIRE_OWNER_ROLE is enabled — the viewer role is resolved through POST /principals/lookup on your accountsClient URL (platform admin).",
     );
   }
   const dashboardToken = deps?.dashboardToken;
@@ -1851,7 +1855,7 @@ export function createMetricsApp(
 
   const STATIC_FILES: Record<
     string,
-    { contentType: string; file: string; cache?: string }
+    { contentType: string; file: string; cache?: string; dir?: string }
   > = {
     "/dashboard/styles.css": {
       contentType: "text/css; charset=utf-8",
@@ -1862,6 +1866,7 @@ export function createMetricsApp(
       contentType: "application/javascript; charset=utf-8",
       file: "app.js",
     },
+    "/dashboard/chart.js": CHART_JS_ASSET,
   };
 
   if (!offlineMode && !dashboardDevAuth) {
@@ -1912,19 +1917,25 @@ export function createMetricsApp(
     // show it only for admins (session isAdmin claim) or OWNER-role users.
     // No resolvable signal → hidden.
     let isAdminViewer = jwtIsAdmin;
-    let user: UserRecord | undefined;
+    let principal: PrincipalRecord | undefined;
     if (accountsClient && userId && (requireOwnerRole || !isAdminViewer)) {
       try {
-        user = await accountsClient.getUser(userId);
+        const found = await accountsClient.lookupPrincipal(userId);
+        if (found) {
+          principal = found;
+        } else if (requireOwnerRole) {
+          // Unknown user: the old per-user lookup 404'd and threw.
+          throw new AccountsClientError(404, "user not found");
+        }
       } catch (err) {
         if (requireOwnerRole) throw err;
         // Cosmetic lookup failed — leave Settings hidden.
       }
     }
-    if (user?.role === "OWNER") isAdminViewer = true;
+    if (principal?.role === "owner") isAdminViewer = true;
 
-    if (requireOwnerRole && accountsClient && userId && user) {
-      if (user.role !== "OWNER") {
+    if (requireOwnerRole && accountsClient && userId && principal) {
+      if (principal.role !== "owner") {
         const body = renderDashboardPage({
           userName,
           isOwner: false,
@@ -1964,12 +1975,12 @@ export function createMetricsApp(
     });
   });
 
-  for (const [path, { contentType, file, cache }] of Object.entries(
+  for (const [path, { contentType, file, cache, dir }] of Object.entries(
     STATIC_FILES,
   )) {
     app.get(path, async (c) => {
       try {
-        const body = await Bun.file(join(dashboardDir, file)).text();
+        const body = await Bun.file(join(dir ?? dashboardDir, file)).text();
         const headers: Record<string, string> = { "Content-Type": contentType };
         if (cache) headers["Cache-Control"] = cache;
         return new Response(body, { headers });
@@ -2036,8 +2047,8 @@ function createCombinedAuthMiddleware(
             email
           ) {
             if (requireOwnerRole && accountsClient) {
-              const user = await accountsClient.getUser(userId);
-              if (user.role !== "OWNER") {
+              const principal = await accountsClient.lookupPrincipal(userId);
+              if (principal?.role !== "owner") {
                 return c.json({ error: "Forbidden" }, 401);
               }
             }
@@ -2092,6 +2103,20 @@ const publicMergedPrsRoute = createRoute({
 });
 
 const PUBLIC_POLICY = { kind: "public" as const };
+
+/**
+ * The pinned Chart.js bundle, served from the installed package so the
+ * dashboard shells load no third-party script host. Resolved through the
+ * package's public entry point (its `exports` map hides package.json); the
+ * UMD build sits beside it in dist/. The library is not sensitive, so the
+ * public mount serves it too.
+ */
+const CHART_JS_ASSET = {
+  contentType: "application/javascript; charset=utf-8",
+  file: "chart.umd.min.js",
+  cache: "public, max-age=86400",
+  dir: dirname(require.resolve("chart.js")),
+};
 
 /**
  * Build the public, unauthenticated, repo-scoped metrics sub-app.
@@ -2230,7 +2255,7 @@ export function createPublicMetricsApp(
   // proxy-stripped prefix — present only in the rendered URLs, not the routes).
   const PUBLIC_STATIC_FILES: Record<
     string,
-    { contentType: string; file: string; cache?: string }
+    { contentType: string; file: string; cache?: string; dir?: string }
   > = {
     "/public/dashboard/styles.css": {
       contentType: "text/css; charset=utf-8",
@@ -2242,13 +2267,14 @@ export function createPublicMetricsApp(
       file: "app.js",
       cache: "public, max-age=3600",
     },
+    "/public/dashboard/chart.js": CHART_JS_ASSET,
   };
-  for (const [path, { contentType, file, cache }] of Object.entries(
+  for (const [path, { contentType, file, cache, dir }] of Object.entries(
     PUBLIC_STATIC_FILES,
   )) {
     app.get(path, async (c) => {
       try {
-        const body = await Bun.file(join(dashboardDir, file)).text();
+        const body = await Bun.file(join(dir ?? dashboardDir, file)).text();
         const headers: Record<string, string> = { "Content-Type": contentType };
         if (cache) headers["Cache-Control"] = cache;
         return new Response(body, { headers });

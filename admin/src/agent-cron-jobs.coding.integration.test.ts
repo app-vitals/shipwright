@@ -97,6 +97,15 @@ const GOLDEN_CODING_CRONS: GoldenCron[] = [
     parentCron: "shipwright-loop",
   },
   {
+    name: "shipwright-command",
+    schedule: "* * * * *",
+    prompt: "/shipwright:dev-command",
+    silent: true,
+    preCheck: null,
+    enabled: false,
+    parentCron: "shipwright-loop",
+  },
+  {
     name: "shipwright-loop",
     schedule: "* * * * *",
     prompt:

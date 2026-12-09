@@ -88,6 +88,49 @@ says where the header tooltip goes.
    reel` when the entry is new). Stage files by name. List the source files each claim was
    verified against.
 
+## Running it for many features
+
+Two workflow scripts in `.claude/workflows/` run this procedure for a list of features, one
+worktree, one branch and one pull request each, without a person in the loop:
+
+| Workflow | What it does |
+|---|---|
+| `feature-help` | Per feature: author (steps 1 to 7), independent claims review, one fix round, second review, a last correction of only the points still open with a check of only that correction, then the pull request. Still flagged after that: opened as a draft with **Needs a human**. |
+| `feature-help-resolve` | Per draft: fix only the findings still open, verify only those fixes, then mark the pull request ready or leave it a draft with what remains. |
+
+Start a Claude Code session in this repository on the reference Mac and ask it to run the
+workflow by name with these arguments:
+
+```json
+{
+  "repo": "<absolute path of this checkout>",
+  "worktreeRoot": "<absolute path of a folder for the per-feature worktrees>",
+  "sizzleDir": "<absolute path of the installed sizzle plugin>",
+  "screenshotDir": "<absolute path of a scratch folder for the check screenshots>",
+  "session": "<session link for the commit trailer>",
+  "features": [
+    { "id": "entropy-patrol", "kind": "system-cron", "page": "system-crons.mdx", "tag": "h2" },
+    { "id": "shipwright-merge", "kind": "agent-cron", "page": "cron-jobs.mdx", "tag": "h3" },
+    { "id": "tasks-overview", "kind": "console-area", "page": "admin-console-glossary.mdx", "tag": "h3", "group": "Tasks" }
+  ]
+}
+```
+
+`feature-help-resolve` takes `repo`, `worktreeRoot`, `sizzleDir` and `session`, plus `items`: one
+`{ "id", "pr", "findings" }` per draft, with the findings copied from its **Needs a human** section.
+
+What running it over 18 features taught us:
+
+- Reviewing everything again after each fix does not settle: a fresh full review of a
+  four-minute reel nearly always finds one more point. So the runner reviews in full twice at
+  most, then checks only the corrections. Use `feature-help-resolve` the same way for a draft
+  that is still open afterwards.
+- Features that write to the same page still merge cleanly as long as each keeps to its own
+  section and catalogue entry. `site/docs-source-map.json` is the exception: parallel features
+  leave it alone and one follow-up change adds their sources.
+- A pull request can merge within minutes of going green. Every later step confirms it is
+  still open before pushing.
+
 ## Tone
 
 - Plain, direct, engineer to engineer. No hype, no jokes, no rhetorical questions.

@@ -75,6 +75,7 @@ values_paths_for_service() {
     agent) printf '%s\n' "agent.image.tag" "agent.provisioning.image.tag" ;;
     task-store) printf '%s\n' "taskStore.image.tag" ;;
     chat) printf '%s\n' "chat.image.tag" ;;
+    mcp-server) printf '%s\n' "mcpServer.image.tag" ;;
     *) return 1 ;;
   esac
 }

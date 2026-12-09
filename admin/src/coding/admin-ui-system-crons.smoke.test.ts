@@ -16,6 +16,7 @@ import type {
   SystemCronsFetchers,
 } from "./admin-ui-system-crons.ts";
 import { CODING_SETTINGS_NAV_ITEMS } from "./coding-settings-nav.ts";
+import { HELP_GLOSSARY_URL, lookupHelp } from "./help-catalogue.ts";
 import { SYSTEM_CRON_DOCS } from "./system-cron-docs.ts";
 
 /** Base deps plus what the platform merges in from the extension at composition time. */
@@ -60,8 +61,6 @@ function makeStore(seed: SystemCronItem[] = [makeCron()]) {
     patchSystemCron: async (
       id: string,
       patch: {
-        titleTemplate?: string;
-        descriptionTemplate?: string;
         repoScope?: "all" | "selected";
         repos?: string[];
       },
@@ -101,6 +100,37 @@ function form(fields: Record<string, string>) {
     body: new URLSearchParams(fields).toString(),
   };
 }
+
+describe("GET /admin/settings/system-crons read-only fields", () => {
+  const render = async (timezone?: string) => {
+    const app = createCodingTestApp({
+      ...makeCodingMockDeps(),
+      ...makeStore(),
+      ...(timezone ? { timezone } : {}),
+    });
+    const res = await app.request(PATH, {
+      headers: { Cookie: await adminCookie() },
+    });
+    return res.text();
+  };
+
+  it("shows templates and schedule as plain text, with no template inputs in the form", async () => {
+    const html = await render();
+    expect(html).toContain("data-title-template>Audit: {repo}<");
+    expect(html).toContain("data-description-template>Audit {repo} deps.<");
+    expect(html).toContain("<code data-cron-schedule>0 9 * * 1</code>");
+    expect(html).not.toContain('name="titleTemplate"');
+    expect(html).not.toContain('name="descriptionTemplate"');
+    expect(html).toContain('name="repoScope"');
+  });
+
+  it("renders the next run in the deployment timezone", async () => {
+    const utc = await render("UTC");
+    const tokyo = await render("Asia/Tokyo");
+    expect(utc).toMatch(/data-next-run>[^<]*UTC</);
+    expect(tokyo).toMatch(/data-next-run>[^<]*GMT\+9</);
+  });
+});
 
 describe("GET /admin/settings/system-crons", () => {
   it("lists definitions with toggle and template fields; no banner when the lookup App exists", async () => {
@@ -250,7 +280,9 @@ describe("POST toggle and template edit", () => {
     expect(store.crons[0]?.enabled).toBe(true);
   });
 
-  it("saves edited templates and shows the flash on the redirected page", async () => {
+  // Templates are platform-owned (the task store 422s edits to a default's
+  // templates), so the form must never forward them; only scope is saved.
+  it("saves scope only, never forwarding template fields, and shows the flash", async () => {
     const store = makeStore();
     const app = createCodingTestApp({ ...makeCodingMockDeps(), ...store });
     const cookie = await adminCookie();
@@ -258,6 +290,7 @@ describe("POST toggle and template edit", () => {
       ...form({
         titleTemplate: "New {repo}",
         descriptionTemplate: "Do {repo}",
+        repoScope: "all",
       }),
       headers: {
         Cookie: cookie,
@@ -268,28 +301,14 @@ describe("POST toggle and template edit", () => {
     expect(res.headers.get("location")).toBe(
       `${PATH}?account=acct-a&notice=saved`,
     );
-    expect(store.crons[0]?.titleTemplate).toBe("New {repo}");
+    expect(store.crons[0]?.titleTemplate).not.toBe("New {repo}");
+    expect(store.calls.some((c) => c.includes("Template"))).toBe(false);
     const page = await (
       await app.request(`${PATH}?account=acct-a&notice=saved`, {
         headers: { Cookie: cookie },
       })
     ).text();
-    expect(page).toContain("Templates saved.");
-  });
-
-  it("rejects an empty template with a 400 and does not call the task-store", async () => {
-    const store = makeStore();
-    const app = createCodingTestApp({ ...makeCodingMockDeps(), ...store });
-    const res = await app.request(`${PATH}/dep-audit${Q}`, {
-      ...form({ titleTemplate: "  ", descriptionTemplate: "ok" }),
-      headers: {
-        Cookie: await adminCookie(),
-        "Content-Type": "application/x-www-form-urlencoded",
-      },
-    });
-    expect(res.status).toBe(400);
-    expect(await res.text()).toContain("Title template must not be empty.");
-    expect(store.calls.filter((c) => !c.startsWith("list "))).toEqual([]);
+    expect(page).toContain("Scope saved.");
   });
 
   it("redirects with an error code when the definition is missing or the store is unavailable", async () => {
@@ -866,6 +885,28 @@ describe("system cron settings help tooltips (admin-ui-tooltips-8.1)", () => {
     const html = await getHtml([]);
     expect(html).not.toContain('id="help-cron-');
   });
+
+  it("renders the page's own help tooltip once under the title, with or without crons", async () => {
+    const summary = lookupHelp("system-crons")?.summary ?? "";
+    expect(summary.length).toBeGreaterThan(0);
+    for (const seed of [
+      [],
+      [makeCron({ id: "a", name: "A" }), makeCron({ id: "b", name: "B" })],
+    ]) {
+      const html = await getHtml(seed);
+      expect(html.split('id="help-system-crons"').length - 1).toBe(1);
+      expect(html).toContain('aria-label="About System crons"');
+      expect(html).toContain(summary);
+      expect(html).toContain(`${HELP_GLOSSARY_URL}#system-crons`);
+      // Directly after the layout's H1, ahead of the cards.
+      expect(html.indexOf("data-page-help")).toBeGreaterThan(
+        html.indexOf("<h1>System crons</h1>"),
+      );
+      const firstCard = html.indexOf("data-system-cron=");
+      if (firstCard !== -1)
+        expect(html.indexOf("data-page-help")).toBeLessThan(firstCard);
+    }
+  });
 });
 
 describe("one account at a time (account-consistency-2.2)", () => {
@@ -905,11 +946,30 @@ describe("one account at a time (account-consistency-2.2)", () => {
     return { app, store, seen, get };
   }
 
+  it("the persisted account cookie selects the account; 'all' falls back to the first", async () => {
+    const { app } = build();
+    const cookie = await adminCookie();
+    const withAcct = (v: string) =>
+      app.request(PATH, {
+        headers: { Cookie: `${cookie}; shipwright_account=${v}` },
+      });
+    const b = await (await withAcct("acct-b")).text();
+    expect(b).toContain("Dep audit B");
+    expect(b).not.toContain("Dep audit A");
+    expect(b).toContain('data-resolved-account="acct-b"');
+    const all = await withAcct("all");
+    expect(all.status).toBe(200);
+    const allHtml = await all.text();
+    expect(allHtml).toContain("Dep audit A");
+    // The navbar selector shows the account actually rendered, not "All".
+    expect(allHtml).toContain('data-resolved-account="acct-a"');
+    expect((await withAcct("gone")).status).toBe(200);
+  });
+
   it("defaults to the first account by name and never shows another account's data", async () => {
     const { get, seen } = build();
     const html = await (await get(PATH)).text();
-    expect(html).toContain('data-testid="account-selector"');
-    expect(html).not.toContain("All accounts");
+    expect(html).not.toContain('data-testid="account-selector"');
     expect(html).toContain("Dep audit A");
     expect(html).toContain("Acme A");
     expect(html).not.toContain("Dep audit B");
@@ -935,10 +995,12 @@ describe("one account at a time (account-consistency-2.2)", () => {
     expect(html).toContain(`${PATH}/dep-audit-b/disable?account=acct-b`);
   });
 
-  it("rejects an unknown account (400) and 'all' (400)", async () => {
+  it("rejects an unknown account (400); explicit 'all' falls back to the first account", async () => {
     const { get } = build();
     expect((await get(`${PATH}?account=nope`)).status).toBe(400);
-    expect((await get(`${PATH}?account=all`)).status).toBe(400);
+    const all = await get(`${PATH}?account=all`);
+    expect(all.status).toBe(200);
+    expect(await all.text()).toContain("Dep audit A");
   });
 
   it("returns 503 when the account lookup fails", async () => {

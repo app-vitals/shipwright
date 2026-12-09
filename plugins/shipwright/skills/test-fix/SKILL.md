@@ -358,7 +358,7 @@ and `repo-slug` values detected in Step 3 — do not re-derive them:
   "repo": "<repo, as detected in Step 3>",
   "branch": "feat/test-{t-nnn-lower}-{slug}",
   "layer": "<test-layer from the row: unit | integration | smoke | e2e | infra>",
-  "priority": "<critical | high | medium — see 5.1>",
+  "priority": "low",
   "type": "test-readiness",
   "kind": "<dev | prd — per the route in 5.2>",
   "status": "<pending | blocked — per the route in 5.2>",
@@ -394,9 +394,12 @@ field. Task-store's `layer` column is free text (`layer String?` in
 test-layer is safe and is more useful to `dev-task` and downstream tooling than a generic
 bucket would be. Do not invent a second field for this — `layer` carries it.
 
-### 5.1 Compute the `priority` Field
+### 5.1 Compute the Criticality Tier
 
-`priority` is the row's criticality tier, derived primarily from milestone:
+Every queued row is written with the task-store `priority` field set to `"low"` (scheduling
+priority), never the criticality tier. The row's criticality tier (`critical` / `high` /
+`medium`) is description metadata only: it goes in the `Criticality:` line of the description
+(5.3). The tier is derived primarily from milestone:
 
 - **M2 rows** (Critical-path coverage) → `critical`
 - **M4 rows** (High-tier coverage) → `high`
@@ -499,7 +502,7 @@ equivalent of that checklist:
 
 ```
 Milestone: {milestone name, e.g. "M2 — Critical-path coverage"}
-Layer: {test-layer} | Bucket: {bucket} | Criticality: {priority}
+Layer: {test-layer} | Bucket: {bucket} | Criticality: {tier}
 
 Expected outcome: {outcome}
 
@@ -558,7 +561,7 @@ Step 4/7.2 output. Step 4.5 (registry cross-check) is a local file read, not a t
 query, so it **does** still run in `--dry-run` mode — a preview should reflect suppressed rows
 the same way a real run would, printing `Would skip {T-NNN} — resolved per
 test-readiness-decisions.md ("{entry name}")` for each match instead of including it below. For
-each parsed row surviving Step 4.5, compute `priority` (5.1), the route
+each parsed row surviving Step 4.5, compute the criticality `tier` (5.1), the route
 (5.2), and `dependencies` (5.4) in-memory, then print a preview:
 
 ```
@@ -570,7 +573,7 @@ Would queue {N} tasks:
 
   1. test-{t-nnn}-{repo-slug}
      Outcome: {outcome} (T-NNN, M#)
-     Layer: {test-layer} | Priority: {priority}
+     Layer: {test-layer} | Priority: low | Tier: {tier}
      Depends on: {dependency task IDs, or "none"}
      Route: {auto|review|plan} (per Step 5.2{a|b|c|d} or default)
 
@@ -617,7 +620,7 @@ TEST FIX — QUEUED
   HELD       {H} tasks (waiting on a new test approach to merge)
 
 Tasks queued:
-  test-{t-nnn}-{repo-slug} — {outcome}  [layer: {test-layer}, priority: {priority}, route: {auto|review|plan}]
+  test-{t-nnn}-{repo-slug} — {outcome}  [layer: {test-layer}, priority: low, tier: {tier}, route: {auto|review|plan}]
   ...
 
 {If any skipped:}

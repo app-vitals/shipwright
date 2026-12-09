@@ -12,6 +12,8 @@ The metrics service exposes pipeline telemetry two ways: machine-readable JSON u
 
 Entrypoint: `metrics/src/server.ts` (standalone Bun server, default port **3460**). The app factory `createMetricsApp()` in `metrics/src/api.ts` is what tests drive via `app.request()`.
 
+The dashboard's Chart.js is vendored, not fetched from a CDN: the service serves the Chart.js version pinned in `metrics/package.json` from its installed package at `/dashboard/chart.js` (and `/public/dashboard/chart.js` on the public mount). The dashboard shells reference only these local paths, so the page loads no third-party script host.
+
 ## Running locally
 
 **Preferred — offline mode** (no credentials needed):
@@ -80,7 +82,8 @@ Rules and failures:
 | GET | `/metrics/cost-efficiency` | Fleet-wide and per-cron cost efficiency: routed cost vs. all-Opus counterfactual. Run/cron-centric. |
 | GET | `/metrics/tokens` | Token usage — totals, by agent, by session type, by agent + session type, by agent + cron, by agent + model, by agent + cron + model, and trends; each group includes a `cost` field (USD). |
 | GET | `/dashboard` | Server-rendered dashboard HTML (session-gated). |
-| GET | `/dashboard/*` | Static dashboard assets (`styles.css`, `app.js`). |
+| GET | `/dashboard/*` | Static dashboard assets (`styles.css`, `app.js`, and `chart.js`, the pinned Chart.js bundle). |
+| GET | `/dashboard/chart.js` | Pinned Chart.js 4.6.3 UMD bundle, served from the installed `chart.js` package (1-day `Cache-Control`). The shells load it from here, not from a CDN. Session-gated like the rest of `/dashboard`. |
 
 ### Public routes (`/public/*`)
 
@@ -95,6 +98,7 @@ Rules and failures:
 | GET | `/public/metrics/merged-prs` | Merged PRs grouped by repo, origin, and time bucket, scoped to the configured public repo. Requires `groupBy` (`day` \| `week`). |
 | GET | `/public/metrics/cost-efficiency` | Fleet-wide and per-cron cost efficiency: routed cost vs. all-Opus counterfactual. Run/cron-centric. |
 | GET | `/public/dashboard` | Server-rendered dashboard HTML (no session required). |
+| GET | `/public/dashboard/chart.js` | Same pinned Chart.js 4.6.3 bundle as `/dashboard/chart.js`, unauthenticated (1-day `Cache-Control`). |
 | GET | `/public/metrics/tokens` | Not available on public routes — returns `404`. |
 
 ### `/metrics/coverage` response shape
@@ -307,7 +311,7 @@ staged through the `SECTION_REGISTRY` in `metrics/src/dashboard/app.js`:
 The `/metrics/*` endpoints accept **either** credential:
 
 - **Bearer API key** — tokens parsed from `METRICS_API_KEYS`, a comma-separated `name:token:scope` registry (same format as the admin's `SHIPWRIGHT_ADMIN_API_KEYS`; scope `*` = admin). On a chart deploy it is only set when `metrics.apiKeys.existingSecret` is configured — point it at the Secret the admin reads its registry from so the admin bearer works on both services; unset, only session-cookie access works and bearers get `401`. Scoped tokens (scope `!== "*"`) are rejected with `403` on metrics routes.
-- **Session cookie** (`admin_session`) — when `METRICS_REQUIRE_OWNER_ROLE=true` and an accounts client is configured, the caller's role is checked and non-`OWNER` users get `403`.
+- **Session cookie** (`admin_session`) — when `METRICS_REQUIRE_OWNER_ROLE=true` and an accounts client is configured, the caller's role is resolved through `POST /principals/lookup` on that client (lowercase `owner` / `member`) and non-`owner` users get `403`.
 - **Account scope** — both credentials are further limited to the accounts the caller may see; see "Account selection" under API Endpoints.
 
 The **dashboard** is protected by the session cookie middleware; an invalid/absent session redirects to `/admin/login`. In offline mode (`METRICS_OFFLINE=true`), session auth is skipped entirely and `/dashboard` is served as "Offline User".
@@ -326,12 +330,13 @@ The `/public/*` endpoints require **no authentication**. Access is controlled by
 |---|---|---|---|
 | `METRICS_TASK_STORE_URL` | ✅ (taskstore mode) | — | Shipwright task-store base URL (`http(s)://…`). With `METRICS_ADMIN_URL` also set to http(s), selects taskstore mode. |
 | `METRICS_TASK_STORE_TOKEN` | | — | Bearer token for the task-store service (taskstore mode). |
+| `METRICS_TASK_STORE_ACCOUNT_ID` | | all accounts | Account the task-store token reads, sent as `?accountId=` on every task-store call that names no account of its own (a per-request account selection still wins). Unset, blank or `all` reads every account, on purpose: the service only reads, so none of its calls depends on the store's default-account fallback. Chart value: `metrics.provider.taskStoreAccountId`. |
 | `METRICS_OFFLINE` | | `false` | When `true`, injects fixture (cassette-backed) data and bypasses dashboard session auth. |
 | `METRICS_BASE_PATH` | | — | URL path prefix the app is mounted at (e.g. `/sw`). All routes including `/dashboard` and `/metrics/*` are served under this prefix. |
 | `METRICS_API_PORT` | | `3460` | Listen port. |
 | `METRICS_API_KEYS` | | — | Bearer API key registry for `/metrics/*`: comma-separated `name:token:scope` (scope `*` = admin). Chart: `metrics.apiKeys.existingSecret` / `existingSecretKey`; share the admin's registry Secret to accept the admin bearer. |
 | `SHIPWRIGHT_SESSION_SECRET` | | — | HS256 secret for verifying the `admin_session` cookie. |
-| `METRICS_REQUIRE_OWNER_ROLE` | | `false` | When `true`, gate dashboard/API on `OWNER` role via the accounts client. |
+| `METRICS_REQUIRE_OWNER_ROLE` | | `false` | When `true`, gate dashboard/API on the `owner` role, resolved via `POST /principals/lookup` on the accounts client. |
 | `METRICS_ADMIN_URL` | ✅ (taskstore mode) | `http://localhost:3000` | Shipwright admin service base URL (agent name lookups + token-aggregation stats). With `METRICS_TASK_STORE_URL` also set to http(s), selects taskstore mode. |
 | `METRICS_INTERNAL_API_KEY` | | — | Internal key for the accounts client. |
 | `METRICS_DASHBOARD_TOKEN` | | — | Optional dashboard access token. |

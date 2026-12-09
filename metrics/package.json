@@ -9,10 +9,11 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
+    "@app-vitals/agent-lib": "1.195.5",
     "@hono/zod-openapi": "^1.0.0",
     "@sentry/bun": "^10.63.0",
     "@sentry/hono": "^10.63.0",
-    "@app-vitals/agent-lib": "1.168.0",
+    "chart.js": "4.6.3",
     "hono": "^4.13.23",
     "openapi-fetch": "^0.17.0",
     "zod": "^4.6.7"

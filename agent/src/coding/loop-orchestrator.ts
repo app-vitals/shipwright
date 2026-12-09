@@ -12,7 +12,7 @@
  *
  * Each tick, while not busy:
  *   1. Read the five independent phase toggles for this agent (dev-task /
- *      plan / review / patch / merge) via resolveLoopPhaseToggles — never
+ *      plan / command / review / patch / merge) via resolveLoopPhaseToggles — never
  *      shipwright-review-patch's flag, and never invoking /shipwright:review-patch.
  *      The plan phase (PDR-4.1) additionally requires the
  *      SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED kill switch; with it
@@ -103,7 +103,14 @@ import {
   ghGraphql,
   ghJson,
   parseCandidateId,
+  readCleanupMergedWorktrees,
+  resolveWorkspacePath,
+  splitOrgRepo,
 } from "./check-helpers.ts";
+import {
+  buildProductionDeps as buildCommandDeps,
+  getCommandCandidates,
+} from "./check-command.ts";
 import {
   buildProductionDeps as buildMergeDeps,
   getMergeCandidates,
@@ -139,6 +146,11 @@ import {
   type WorkPrCandidate,
   type WorkTaskCandidate,
 } from "./work-selector.ts";
+import {
+  removeWorktreeIfSafe,
+  resolveRepoDir,
+  resolveWorktreePath,
+} from "./worktree-cleanup.ts";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -146,9 +158,11 @@ import {
  * The phase a dispatched run serves — used to tag the AgentCronRun row.
  * "plan" (PDR-4.1) is the autonomous plan-session phase; unlike the other
  * four it is gated behind BOTH its manifest cron toggle and the
- * SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED kill switch.
+ * SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED kill switch. "command"
+ * dispatches `kind: "command"` tasks as `/shipwright:dev-command {id}` and is
+ * gated by its `shipwright-command` cron toggle alone.
  */
-type LoopPhase = "dev-task" | "plan" | "review" | "patch" | "merge";
+type LoopPhase = "dev-task" | "plan" | "command" | "review" | "patch" | "merge";
 
 export interface LoopOrchestratorDeps {
   /** WL-2.2 dev-task qualification, pre-wired over its own production deps. */
@@ -161,6 +175,12 @@ export interface LoopOrchestratorDeps {
    * toggle and SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED are on.
    */
   getPlanCandidates?: () => Promise<WorkTaskCandidate[]>;
+  /**
+   * Command-phase qualification — candidates tagged `phase: "command"`
+   * (check-command.ts). Optional; only CALLED when the `shipwright-command`
+   * toggle is on. Pre-claimed via claimTask like every other task item.
+   */
+  getCommandCandidates?: () => Promise<WorkTaskCandidate[]>;
   /** WL-2.2 review qualification — candidates tagged phase: "review". */
   getReviewCandidates: () => Promise<WorkPrCandidate[]>;
   /** WL-2.2 patch qualification — candidates tagged phase: "patch". */
@@ -468,6 +488,20 @@ export interface LoopOrchestratorDeps {
    * behind).
    */
   clearSessionKey?: (key: string) => Promise<void>;
+  /**
+   * Removes the finished item's worktree (safely — see worktree-cleanup.ts).
+   * Called best-effort once a dispatch is truly finished: review/patch/merge
+   * after the whole resume loop, dev-task only once the task has left
+   * `in_progress`. Never called when `isCleanupEnabled` returns false or while
+   * the item's claim is still held. A rejection is logged and swallowed.
+   */
+  cleanupWorktree?: (target: {
+    itemType: "task" | "pr";
+    itemId: string;
+    recordId: string;
+  }) => Promise<void>;
+  /** The `cleanupMergedWorktrees` policy. Undefined → cleanup is disabled. */
+  isCleanupEnabled?: () => Promise<boolean> | boolean;
   /** Reports each dispatch's run to the admin API (fire-and-forget). */
   cronRunReporter: CronRunReporter;
   /**
@@ -533,6 +567,7 @@ export interface LoopOrchestratorDeps {
 const PHASE_COMMANDS: Record<LoopPhase, string> = {
   "dev-task": "/shipwright:dev-task",
   plan: "/shipwright:plan-session",
+  command: "/shipwright:dev-command",
   review: "/shipwright:review",
   patch: "/shipwright:patch",
   merge: "/shipwright:merge",
@@ -863,6 +898,7 @@ export function createLoopOrchestrator(
   const {
     getDevTaskCandidates,
     getPlanCandidates,
+    getCommandCandidates,
     getReviewCandidates,
     getPatchCandidates,
     getMergeCandidates,
@@ -881,6 +917,8 @@ export function createLoopOrchestrator(
     heartbeatPr,
     releasePr,
     clearSessionKey,
+    cleanupWorktree,
+    isCleanupEnabled,
     runner,
     cronRunReporter,
     workQueueReporter,
@@ -1579,6 +1617,37 @@ export function createLoopOrchestrator(
       }
     }
 
+    /**
+     * Best-effort worktree removal after a dispatch is finished. `claimedBy`
+     * is the fresh claim read; a still-held claim means another session may
+     * be using the worktree, so nothing is removed. Never throws.
+     */
+    async function maybeCleanupWorktree(
+      claimedBy: string | null | undefined,
+      known: boolean,
+    ): Promise<void> {
+      if (!cleanupWorktree) return;
+      try {
+        if (!isCleanupEnabled || !(await isCleanupEnabled())) {
+          console.log(
+            `[loop-orchestrator] worktree cleanup skipped for ${itemId}: cleanupMergedWorktrees disabled`,
+          );
+          return;
+        }
+        if (!known || claimedBy !== null) {
+          console.log(
+            `[loop-orchestrator] worktree cleanup skipped for ${itemId}: ${known ? "claim still held" : "live state unavailable"}`,
+          );
+          return;
+        }
+        await cleanupWorktree({ itemType, itemId, recordId });
+      } catch (err) {
+        console.warn(
+          `[loop-orchestrator] worktree cleanup failed for ${itemId}: ${String(err)} — swallowing`,
+        );
+      }
+    }
+
     async function runAttempts(): Promise<void> {
       // DTW-1.3 auto-resume loop — the dev-task (task-item) mechanism; the PR
       // phases have their own, deliberately separate block below (CRT-1.3).
@@ -1662,6 +1731,11 @@ export function createLoopOrchestrator(
             isTerminal = finalState
               ? TERMINAL_DEV_TASK_STATUSES.has(finalState.status)
               : false;
+            // The worktree must outlive a still-in_progress task so a later
+            // resumed session finds it.
+            if (finalState && finalState.status !== "in_progress") {
+              await maybeCleanupWorktree(finalState.claimedBy, true);
+            }
           } catch (err) {
             console.warn(
               `[loop-orchestrator] getTaskState failed while checking final status for ${itemId}: ${String(err)} — not clearing sessionKey`,
@@ -1793,6 +1867,24 @@ export function createLoopOrchestrator(
                 `[loop-orchestrator] clearSessionKey failed for ${sessionKey}: ${String(err)} — swallowing`,
               );
             }
+          }
+          // Cleanup only after the whole resume loop has ended, never between
+          // attempts.
+          if (cleanupWorktree && getPrState) {
+            let claimedBy: string | null = null;
+            let known = false;
+            try {
+              const live = await getPrState(recordId);
+              if (live) {
+                claimedBy = live.claimedBy;
+                known = true;
+              }
+            } catch (err) {
+              console.warn(
+                `[loop-orchestrator] getPrState failed for ${recordId} before worktree cleanup: ${String(err)}`,
+              );
+            }
+            await maybeCleanupWorktree(claimedBy, known);
           }
         }
       }
@@ -2159,10 +2251,30 @@ export function createLoopOrchestrator(
         // (where it already is), and the task-store filters `kind` by strict
         // equality, so a client-side narrowing would only duplicate a
         // server-side guarantee.
-        const planTaskIds = new Set(planCandidates.map((t) => t.id));
+        // Command phase: gated by the shipwright-command toggle alone (no env
+        // kill switch). `kind: "command"` tasks are excluded from dev-task's
+        // `?ready=true` pool server-side the same way prd is, but the same
+        // defensive dedupe applies: a command-tagged copy beats an untagged
+        // dev-task one (and a plan one) so it dispatches /shipwright:dev-command.
+        const commandCandidates: WorkTaskCandidate[] =
+          toggles.command && getCommandCandidates
+            ? (await getCommandCandidates()).filter(
+                (t) => !failedPreClaimTaskIds.has(t.id),
+              )
+            : [];
+
+        const commandTaskIds = new Set(commandCandidates.map((t) => t.id));
+        const planTaskIds = new Set(
+          planCandidates
+            .filter((t) => !commandTaskIds.has(t.id))
+            .map((t) => t.id),
+        );
         const tasks: WorkTaskCandidate[] = [
-          ...devTaskCandidates.filter((t) => !planTaskIds.has(t.id)),
-          ...planCandidates,
+          ...devTaskCandidates.filter(
+            (t) => !planTaskIds.has(t.id) && !commandTaskIds.has(t.id),
+          ),
+          ...planCandidates.filter((t) => !commandTaskIds.has(t.id)),
+          ...commandCandidates,
         ];
 
         const allPrs: WorkPrCandidate[] = [];
@@ -2599,6 +2711,9 @@ async function createProductionLoopOrchestrator(
   // SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED are on — this provider
   // is never even called otherwise.
   const planDeps = buildPlanDeps();
+  // Command phase: same task-store-only wiring; only ever called when the
+  // shipwright-command cron toggle is on.
+  const commandDeps = buildCommandDeps();
   const reviewDeps = await buildReviewDeps({ ghJson, ghGraphql });
   const patchDeps = await buildPatchDeps({ ghJson, ghGraphql, getCurrentUser });
   const mergeDeps = await buildMergeDeps({ ghJson });
@@ -2607,6 +2722,7 @@ async function createProductionLoopOrchestrator(
   return createLoopOrchestrator({
     getDevTaskCandidates: () => getDevTaskCandidates(devTaskDeps),
     getPlanCandidates: () => getPlanCandidates(planDeps),
+    getCommandCandidates: () => getCommandCandidates(commandDeps),
     getReviewCandidates: () => getReviewCandidates(reviewDeps),
     getPatchCandidates: () => getPatchCandidates(patchDeps),
     getMergeCandidates: () => getMergeCandidates(mergeDeps),
@@ -2692,6 +2808,31 @@ async function createProductionLoopOrchestrator(
     heartbeatPr: (id) => taskStoreClient.heartbeatPr(id),
     releasePr: (id) => taskStoreClient.releasePr(id),
     clearSessionKey: opts.clearSessionKey,
+    isCleanupEnabled: () => readCleanupMergedWorktrees(resolveWorkspacePath()),
+    cleanupWorktree: async ({ itemType, recordId, itemId }) => {
+      const record = (
+        itemType === "task"
+          ? await taskStoreClient.getTask(itemId)
+          : await taskStoreClient.getPr(recordId)
+      ) as {
+        repo?: string | null;
+        branch?: string | null;
+        headRef?: string | null;
+      } | null;
+      const branch = itemType === "task" ? record?.branch : record?.headRef;
+      if (!record?.repo || !branch) {
+        console.log(
+          `[loop-orchestrator] worktree cleanup skipped for ${itemId}: repo/branch unknown`,
+        );
+        return;
+      }
+      const workspacePath = resolveWorkspacePath();
+      const [, repoShort] = splitOrgRepo(record.repo);
+      await removeWorktreeIfSafe({
+        repoDir: resolveRepoDir(workspacePath, repoShort),
+        worktreePath: resolveWorktreePath(workspacePath, repoShort, branch),
+      });
+    },
     contextStamp: opts.contextStamp,
     runner: opts.runner,
     cronRunReporter: opts.cronRunReporter,

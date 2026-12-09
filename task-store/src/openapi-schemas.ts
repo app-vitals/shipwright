@@ -140,7 +140,11 @@ export const TaskSchema = z
       .openapi({ example: "Waiting on dependency" }),
     note: z.string().nullable().optional().openapi({ example: "Some notes" }),
     type: z.string().nullable().optional().openapi({ example: "feature" }),
-    priority: z.string().nullable().optional().openapi({ example: "high" }),
+    priority: z.string().nullable().optional().openapi({
+      example: "high",
+      description:
+        "Free-form column; `GET /tasks?ready=true` returns it normalized to `low | medium | high` (unknown or null becomes `medium`).",
+    }),
     cancelledAt: z.string().nullable().optional().openapi({ example: null }),
     completedAt: z
       .string()
@@ -209,11 +213,14 @@ export const TaskSchema = z
       description:
         "Names the origin: a document id, skill name, cron name, etc.",
     }),
-    kind: z.enum(["dev", "prd", "initiative", "idea"]).default("dev").openapi({
-      example: "dev",
-      description:
-        "What the task is: `dev` (ordinary work item, the default) `prd` (a product spec awaiting an autonomous plan session), `initiative` (rough work item the team intends to do soon) or `idea` (unprioritized, hidden by default in the UI). Only `dev` tasks are ever part of the `?ready=true` set.",
-    }),
+    kind: z
+      .enum(["dev", "prd", "initiative", "idea", "command"])
+      .default("dev")
+      .openapi({
+        example: "dev",
+        description:
+          "What the task is: `dev` (ordinary work item, the default) `prd` (a product spec awaiting an autonomous plan session), `initiative` (rough work item the team intends to do soon), `idea` (unprioritized, hidden by default in the UI) or `command` (dispatched and closed via `/complete` or `/fail`, never `pr_open`). Only `dev` tasks are ever part of the `?ready=true` set.",
+      }),
     skipCount: z.number().int().default(0).openapi({
       example: 0,
       description:
@@ -586,6 +593,11 @@ export const PullRequestSchema = z
     findings: z.array(PrFindingSchema).optional().openapi({
       description:
         "Review/patch findings recorded against this PR, if the caller's query included them (GET /prs/:id and list responses always include this array).",
+    }),
+    priority: z.enum(["low", "medium", "high"]).optional().openapi({
+      description:
+        "Present on `?ready=true` list responses only: the highest normalized priority among tasks linked by (repo, pr), `medium` when none. Derived on read; not stored on the PR.",
+      example: "medium",
     }),
     events: z.array(PullRequestEventSchema).optional().openapi({
       description:
@@ -1108,11 +1120,14 @@ export const TaskListQuerySchema = z.object({
       "Admin tokens only: narrow results to one account. Ignored for agent tokens, which are always pinned to their own account.",
   }),
   hitl: z.enum(["true", "false"]).optional().openapi({ example: "true" }),
-  kind: z.enum(["dev", "prd", "initiative", "idea"]).optional().openapi({
-    example: "prd",
-    description:
-      "Filter by TaskKind. Combines with every other filter as an AND. Note `?kind=<prd|initiative|idea>&ready=true` is always empty — ready.ts excludes every non-dev kind structurally.",
-  }),
+  kind: z
+    .enum(["dev", "prd", "initiative", "idea", "command"])
+    .optional()
+    .openapi({
+      example: "prd",
+      description:
+        "Filter by TaskKind. Combines with every other filter as an AND. Note `?kind=<prd|initiative|idea|command>&ready=true` is always empty — ready.ts excludes every non-dev kind structurally.",
+    }),
   scopeAgentIds: z.string().optional().openapi({
     example: "agent-a,agent-b",
     description:
@@ -1222,10 +1237,13 @@ export const CreateTaskBodySchema = z
     originRef: z.string().nullable().optional().openapi({
       example: "plan-session",
     }),
-    kind: z.enum(["dev", "prd", "initiative", "idea"]).optional().openapi({
-      example: "dev",
-      description: "What the task is (TKD-1.1). Defaults to `dev`.",
-    }),
+    kind: z
+      .enum(["dev", "prd", "initiative", "idea", "command"])
+      .optional()
+      .openapi({
+        example: "dev",
+        description: "What the task is (TKD-1.1). Defaults to `dev`.",
+      }),
   })
   .passthrough()
   .openapi("CreateTaskBody");
@@ -1234,11 +1252,14 @@ export const CreateTaskBodySchema = z
 export const UpdateTaskBodySchema = z
   .object({
     pr: PrInputSchema,
-    kind: z.enum(["dev", "prd", "initiative", "idea"]).optional().openapi({
-      example: "initiative",
-      description:
-        "Change what the task is (INI-1.1) — e.g. promote an `idea` to an `initiative`, or an `initiative` to `dev`.",
-    }),
+    kind: z
+      .enum(["dev", "prd", "initiative", "idea", "command"])
+      .optional()
+      .openapi({
+        example: "initiative",
+        description:
+          "Change what the task is (INI-1.1) — e.g. promote an `idea` to an `initiative`, or an `initiative` to `dev`.",
+      }),
   })
   .passthrough()
   .openapi("UpdateTaskBody");
@@ -2694,7 +2715,8 @@ export const SystemCronDefinitionSchema = z
     }),
     timezone: z.string().openapi({
       example: "UTC",
-      description: "IANA timezone the schedule is evaluated in.",
+      description:
+        "Always UTC — timezone is not a setting; the column is kept for the scheduler.",
     }),
     enabled: z.boolean().openapi({ example: true }),
     enabledAt: z.string().datetime().nullable().openapi({
@@ -2779,10 +2801,10 @@ export const CreateSystemCronBodySchema = z
     id: z.string().openapi({ example: "dep-audit" }),
     name: z.string().openapi({ example: "Dependency audit" }),
     schedule: z.string().openapi({ example: "0 9 * * 1" }),
-    timezone: z
-      .string()
-      .optional()
-      .openapi({ example: "UTC", description: "Defaults to UTC." }),
+    timezone: z.string().optional().openapi({
+      example: "UTC",
+      description: 'Optional; only the literal "UTC" is accepted (else 422).',
+    }),
     enabled: z
       .boolean()
       .optional()
@@ -2809,11 +2831,22 @@ export const CreateSystemCronBodySchema = z
 /** Request body for PATCH /system-crons/:id — every field optional. */
 export const PatchSystemCronBodySchema = z
   .object({
-    name: z.string().optional(),
-    schedule: z.string().optional(),
-    timezone: z.string().optional(),
-    titleTemplate: z.string().optional(),
-    descriptionTemplate: z.string().optional(),
+    name: z.string().optional().openapi({
+      description: "Custom definitions only; 422 for platform default ids.",
+    }),
+    schedule: z.string().optional().openapi({
+      description: "Custom definitions only; 422 for platform default ids.",
+    }),
+    timezone: z.string().optional().openapi({
+      description:
+        'Never editable: 422 for platform default ids; for custom ids only the literal "UTC" is accepted.',
+    }),
+    titleTemplate: z.string().optional().openapi({
+      description: "Custom definitions only; 422 for platform default ids.",
+    }),
+    descriptionTemplate: z.string().optional().openapi({
+      description: "Custom definitions only; 422 for platform default ids.",
+    }),
     repoScope: z.enum(["all", "selected"]).optional(),
     repos: z.array(z.string()).optional(),
   })

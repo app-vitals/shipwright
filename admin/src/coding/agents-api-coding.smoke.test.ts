@@ -407,6 +407,37 @@ describe("admin API — phase methodology (PMC-1.1)", () => {
     expect((await res.json()).phaseMethodology.subagentType).toBe("solo");
   });
 
+  it("PUT phase-methodology/review normalizes @model suffixes (200)", async () => {
+    const list = await putSubagentType("review", " a , b@opus ");
+    expect(list.status).toBe(200);
+    expect((await list.json()).phaseMethodology.subagentType).toBe("a,b@opus");
+    const single = await putSubagentType("review", "a@haiku");
+    expect(single.status).toBe(200);
+    expect((await single.json()).phaseMethodology.subagentType).toBe("a@haiku");
+  });
+
+  it("PUT phase-methodology/review rejects bad models and type-conflicting duplicates (400)", async () => {
+    const model = await putSubagentType("review", "a@gpt");
+    expect(model.status).toBe(400);
+    expect((await model.json()).error).toContain("haiku, sonnet, opus");
+    const dup = await putSubagentType("review", "a,a@opus");
+    expect(dup.status).toBe(400);
+    expect((await dup.json()).error).toMatch(/\ba\b/);
+  });
+
+  it("PUT phase-methodology/review caps at five entries with suffixes", async () => {
+    expect(
+      (await putSubagentType("review", "a@opus,b,c@haiku,d,e")).status,
+    ).toBe(200);
+    expect(
+      (await putSubagentType("review", "a@opus,b,c@haiku,d,e,f")).status,
+    ).toBe(400);
+  });
+
+  it("PUT phase-methodology/patch rejects an @model suffix (400)", async () => {
+    expect((await putSubagentType("patch", "a@opus")).status).toBe(400);
+  });
+
   it("GET /agents/:id/phase-methodology returns 404 for an unknown agent", async () => {
     const app = createCodingAdminApiApp(makeMockDeps());
     const res = await app.request(

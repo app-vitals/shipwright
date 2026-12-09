@@ -17,7 +17,7 @@ evaluated. Print and go to Step 7:
 
 Same "poll the Actions API, dedupe by latest run per workflow, skip cleanly when nothing is
 configured" pattern as `references/dev-task/push-and-ci.md`'s CI gate, with a tighter cap: every 30
-seconds, up to 10 times (~5 minutes). The lane worktrees are already removed, so re-fetch live:
+seconds, up to 10 times (~5 minutes). Re-fetch live:
 
 ```bash
 REPO="{org}/{repo}"
@@ -67,7 +67,7 @@ CI-fix subagent with the Step 6c template from [lane-ci.md](lane-ci.md), substit
 `CI FAILURE OUTPUT`; `model: PATCH_MODEL`, `run_in_background: false`. Do not re-poll or retry after it
 reports back, whatever the outcome — a single bonus attempt, not a new fix loop.
 
-- **DONE / DONE_WITH_CONCERNS with a push**: log the fix, clean up the worktree, go to Step 7.
+- **DONE / DONE_WITH_CONCERNS with a push**: log the fix, go to Step 7.
 - **BLOCKED**: reuse Step 6d's escalation exactly (same `status: 'blocked'` PATCH to the linked task,
   or the PR record when none is linked; same comment convention; same claim release). Log the blocker
   and go to Step 7.

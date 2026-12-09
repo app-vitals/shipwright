@@ -43,6 +43,7 @@ import { buildRepoOrgWhere } from "./lib/repo-org-filter.ts";
 import { isJsonObject, mergePatch } from "./merge-patch.ts";
 import type { OriginKind } from "./origin-kinds.ts";
 import { type PrincipalLookup, resolveOwnerFilter } from "./owner-sync.ts";
+import { DEFAULT_PRIORITY } from "./priority.ts";
 import {
   type PrOriginStamper,
   PullRequestService,
@@ -1316,7 +1317,9 @@ export class TaskService implements TaskServiceLike {
    */
   private async createRow(input: Prisma.TaskCreateInput): Promise<Task> {
     const data = this.withCronSession(
-      this.withBlockedAtOnCreate(dropOwnerInput(input)),
+      this.withDefaultPriority(
+        this.withBlockedAtOnCreate(dropOwnerInput(input)),
+      ),
     );
     const created = await this.prisma.$transaction(async (tx) => {
       let task: Task;
@@ -1355,6 +1358,17 @@ export class TaskService implements TaskServiceLike {
   ): Prisma.TaskCreateInput {
     const session = deriveCronSession(data);
     return session ? { ...data, session } : data;
+  }
+
+  /**
+   * New tasks default to 'medium' when priority is absent/null. Any provided
+   * string is kept as-is (strict validation is not enforced here).
+   */
+  private withDefaultPriority(
+    data: Prisma.TaskCreateInput,
+  ): Prisma.TaskCreateInput {
+    if (data.priority !== undefined && data.priority !== null) return data;
+    return { ...data, priority: DEFAULT_PRIORITY };
   }
 
   /**
@@ -1503,7 +1517,9 @@ export class TaskService implements TaskServiceLike {
       try {
         created = await tx.task.create({
           data: this.withCronSession(
-            this.withBlockedAtOnCreate(dropOwnerInput(task)),
+            this.withDefaultPriority(
+              this.withBlockedAtOnCreate(dropOwnerInput(task)),
+            ),
           ),
         });
       } catch (err: unknown) {

@@ -11,6 +11,7 @@
  *   GET  /admin/tasks, /admin/tasks/:id           — task-store tasks (board/table, detail)
  *   POST /admin/tasks/:id/release                 — release a claimed task
  *   POST /admin/tasks/quick-add                   — create an initiative/idea task (INI-1.3)
+ *   POST /admin/tasks/:id/priority                — set low/medium/high
  *   POST /admin/tasks/:id/promote                 — promote idea→initiative (INI-1.3)
  *   GET  /admin/sessions, /admin/sessions/:id     — sessions list and detail
  *   POST /admin/sessions/:slug/{follow,unfollow,archive,unarchive,rename}
@@ -49,8 +50,8 @@ import {
   ACCOUNT_PARAM,
   AccountSelectionError,
   ALL_ACCOUNTS,
-  renderAccountSelector,
-  resolveSelectedAccount,
+  accountCookieMiddleware,
+  resolveRequestAccount,
 } from "./account-selector.ts";
 import {
   buildMergedWorkQueueRows,
@@ -90,6 +91,7 @@ import {
   TASK_ACTION_MESSAGES,
   TASK_BOARD_COLUMNS,
   TASK_KIND_FILTERS,
+  TASK_PRIORITIES,
   type TaskItem,
   type TaskKindFilter,
 } from "./admin-ui-work-item-pages.ts";
@@ -506,6 +508,8 @@ export function createCodingAdminUIApp(
   const pushEnabled = Boolean(pushService && vapidPublicKey);
 
   const app = new Hono<AdminUIEnv>();
+  // Persists an admin's explicit `?account=` choice across pages (navbar selector).
+  app.use("*", accountCookieMiddleware);
   // Per-request display timezone resolved by the platform; the boot-time
   // `timezone` is only the fallback when none was provided.
   const tzOf = (c: Context<AdminUIEnv>): string => c.var.timezone ?? timezone;
@@ -577,12 +581,9 @@ export function createCodingAdminUIApp(
     }
     // account-consistency-2.5: admins may narrow to one account's agents.
     const scopeView = await resolveTaskReadView(c.var.isAdmin, c.var.userEmail);
-    const accountSel = await resolveAccountSelection(
-      scopeView,
-      new URL(c.req.url).searchParams,
-    );
+    const accountSel = await resolveAccountSelection(c, scopeView);
     if (accountSel.error) return accountSel.error;
-    const { selectedAccountId, accountChoices } = accountSel;
+    const { selectedAccountId } = accountSel;
     const agents = selectedAccountId
       ? accessibleAgents.filter((a) => a.accountId === selectedAccountId)
       : accessibleAgents;
@@ -652,13 +653,6 @@ export function createCodingAdminUIApp(
         userName: c.var.userEmail,
         timezone: tzOf(c),
         selectedAccountId,
-        accountSelectorHtml: renderAccountSelector({
-          viewScope: scopeView,
-          accounts: accountChoices,
-          selectedAccountId,
-          action: "/admin/queue-activity",
-          params: new URL(c.req.url).searchParams,
-        }),
       }),
     );
   });
@@ -676,12 +670,9 @@ export function createCodingAdminUIApp(
     }
     // account-consistency-2.5: the per-agent page honours the same scope.
     const scopeView = await resolveTaskReadView(c.var.isAdmin, c.var.userEmail);
-    const accountSel = await resolveAccountSelection(
-      scopeView,
-      new URL(c.req.url).searchParams,
-    );
+    const accountSel = await resolveAccountSelection(c, scopeView);
     if (accountSel.error) return accountSel.error;
-    const { selectedAccountId, accountChoices } = accountSel;
+    const { selectedAccountId } = accountSel;
     if (selectedAccountId && agent.accountId !== selectedAccountId) {
       return new Response("Agent not found in this account", { status: 404 });
     }
@@ -713,13 +704,6 @@ export function createCodingAdminUIApp(
           : accessibleAgents
         ).map((a) => ({ id: a.id, name: a.name })),
         selectedAccountId,
-        accountSelectorHtml: renderAccountSelector({
-          viewScope: scopeView,
-          accounts: accountChoices,
-          selectedAccountId,
-          action: `/admin/agents/${agentId}/queue-activity`,
-          params: new URL(c.req.url).searchParams,
-        }),
         snapshot: snapshot
           ? {
               computedAt: snapshot.computedAt,
@@ -903,8 +887,8 @@ export function createCodingAdminUIApp(
    * a 403. Returns an `error` response instead of throwing.
    */
   async function resolveAccountSelection(
+    c: Context<AdminUIEnv>,
     scopeView: TaskReadViewScope,
-    query: URLSearchParams,
   ): Promise<
     | { error: Response }
     | {
@@ -915,7 +899,7 @@ export function createCodingAdminUIApp(
   > {
     const fetchedAccounts =
       scopeView.kind === "all" ? await fetchAccountChoices() : [];
-    const requestedAccount = query.get(ACCOUNT_PARAM);
+    const requestedAccount = new URL(c.req.url).searchParams.get(ACCOUNT_PARAM);
     // A failed account lookup must not turn a valid `?account=<id>` into a
     // misleading 400 "Unknown account" — report the outage instead.
     if (
@@ -929,11 +913,7 @@ export function createCodingAdminUIApp(
     const accountChoices: QuickAddAccount[] = fetchedAccounts ?? [];
     let selectedAccountId: string | null = null;
     try {
-      const selection = resolveSelectedAccount(
-        scopeView,
-        query,
-        accountChoices,
-      );
+      const selection = resolveRequestAccount(c, scopeView, accountChoices);
       if (scopeView.kind === "all") selectedAccountId = selection.accountId;
     } catch (err) {
       if (err instanceof AccountSelectionError)
@@ -958,22 +938,12 @@ export function createCodingAdminUIApp(
     const scopeView = await resolveTaskReadView(c.var.isAdmin, c.var.userEmail);
     if (scopeView.kind === "none")
       return new Response("Forbidden", { status: 403 });
-    const accountSel = await resolveAccountSelection(
-      scopeView,
-      new URL(c.req.url).searchParams,
-    );
+    const accountSel = await resolveAccountSelection(c, scopeView);
     if (accountSel.error) return accountSel.error;
     const { selectedAccountId, accountChoices } = accountSel;
     const ts = selectedAccountId
       ? scopedTaskStore(selectedAccountId)
       : storeForView(scopeView);
-    const accountSelectorHtml = renderAccountSelector({
-      viewScope: scopeView,
-      accounts: accountChoices,
-      selectedAccountId,
-      action: "/admin/tasks",
-      params: new URL(c.req.url).searchParams,
-    });
     // AXR-1.3: the board is the default layout; ?view=table opts back into
     // the pre-redesign dense table (any other/absent value falls back to
     // the board, matching AC1's "defaults to board" requirement).
@@ -1234,7 +1204,6 @@ export function createCodingAdminUIApp(
           agentFilterActive,
           userId,
           ownerEmails,
-          accountSelectorHtml,
           selectedAccountId,
           accountNames: accountNamesForAdmin(scopeView, accountChoices),
         },
@@ -1461,6 +1430,31 @@ export function createCodingAdminUIApp(
       return flashRedirect(c, returnTo, "error=promote_failed");
     }
     return flashRedirect(c, returnTo, "success=task_promoted");
+  });
+
+  app.post("/admin/tasks/:id/priority", requireAuth, async (c) => {
+    const view = await resolveTaskStoreView(c.var.isAdmin, c.var.userEmail);
+    if (view.kind === "none") return new Response("Forbidden", { status: 403 });
+    const ts = scopedTaskStore(
+      view.kind === "account" ? view.accountId : undefined,
+    );
+    const taskId = c.req.param("id");
+    const form = await readForm(c);
+    const returnTo = form.return;
+    if (!ts.patchTask)
+      return flashRedirect(c, returnTo, "error=task_store_unavailable");
+    if (!(TASK_PRIORITIES as readonly string[]).includes(form.priority ?? ""))
+      return flashRedirect(c, returnTo, "error=priority_invalid");
+    try {
+      const updated = await ts.patchTask(taskId, { priority: form.priority });
+      if (updated === null) {
+        if (view.kind === "account") return NOT_FOUND();
+        return flashRedirect(c, returnTo, "error=task_not_found");
+      }
+    } catch {
+      return flashRedirect(c, returnTo, "error=priority_failed");
+    }
+    return flashRedirect(c, returnTo, "success=priority_updated");
   });
 
   app.post("/admin/tasks/:id/release", requireAuth, async (c) => {
@@ -1789,6 +1783,7 @@ export function createCodingAdminUIApp(
     setSystemCronEnabled,
     githubEnterpriseApi,
     githubLookup,
+    timezone,
     listAccounts: async () =>
       (await listAccounts?.())?.map((a) => ({ id: a.id, name: a.name })) ?? [],
   });
@@ -1798,10 +1793,7 @@ export function createCodingAdminUIApp(
   app.get("/admin/prs", requireAuth, async (c) => {
     const view = await resolveTaskReadView(c.var.isAdmin, c.var.userEmail);
     if (view.kind === "none") return new Response("Forbidden", { status: 403 });
-    const accountSel = await resolveAccountSelection(
-      view,
-      new URL(c.req.url).searchParams,
-    );
+    const accountSel = await resolveAccountSelection(c, view);
     if (accountSel.error) return accountSel.error;
     const { selectedAccountId, accountChoices } = accountSel;
     const ts = selectedAccountId
@@ -2005,13 +1997,6 @@ export function createCodingAdminUIApp(
         linkedTasksByPr,
         new Date(),
         {
-          accountSelectorHtml: renderAccountSelector({
-            viewScope: view,
-            accounts: accountChoices,
-            selectedAccountId,
-            action: "/admin/prs",
-            params: new URL(c.req.url).searchParams,
-          }),
           selectedAccountId,
           accountNames: accountNamesForAdmin(view, accountChoices),
         },

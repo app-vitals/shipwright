@@ -1,7 +1,7 @@
 /**
  * metrics/src/lib/accounts-client.integration.test.ts
  * Integration: HttpAccountsClient builds correct URLs/headers for the real
- * accounts endpoints it implements (getUser, listUsers, listAgents,
+ * accounts endpoints it implements (lookupPrincipal, listAccounts, listAgents,
  * listAgentCronJobs), and throws a typed error on non-2xx. Exercises the
  * real external-HTTP-client boundary via an injected `FetchLike` double
  * that replays recorded cassette fixtures — no global override (Bun shares
@@ -18,7 +18,6 @@ import {
   type CronJobRecord,
   type FetchLike,
   HttpAccountsClient,
-  type UserRecord,
 } from "./accounts-client.ts";
 
 // ─── Cassettes ────────────────────────────────────────────────────────────────
@@ -34,8 +33,7 @@ function loadCassette(fileName: string): Record<string, CassetteEntry> {
   return JSON.parse(readFileSync(path, "utf-8"));
 }
 
-const getUserCassette = loadCassette("get-user.json");
-const listUsersCassette = loadCassette("list-users.json");
+const principalsCassette = loadCassette("principals-lookup.json");
 const listAgentsCassette = loadCassette("list-agents.json");
 const listAgentCronJobsCassette = loadCassette("list-agent-cron-jobs.json");
 
@@ -72,13 +70,13 @@ function cassetteFetch(
 describe("HttpAccountsClient construction", () => {
   test("strips a trailing slash from baseUrl", async () => {
     const { fetch, calls } = cassetteFetch(
-      listUsersCassette,
-      "listUsers_success",
+      listAgentsCassette,
+      "listAgents_success",
     );
     const client = new HttpAccountsClient("http://accounts/", "tok", fetch);
 
-    await client.listUsers();
-    expect(calls[0]?.url).toBe("http://accounts/accounts/users");
+    await client.listAgents();
+    expect(calls[0]?.url).toBe("http://accounts/agents");
   });
 
   test("uses globalThis.fetch when no fetch override is injected", () => {
@@ -89,96 +87,20 @@ describe("HttpAccountsClient construction", () => {
   });
 
   test("sends a Bearer auth header and JSON content-type", async () => {
-    const { fetch, calls } = cassetteFetch(getUserCassette, "getUser_success");
+    const { fetch, calls } = cassetteFetch(
+      principalsCassette,
+      "lookupPrincipal_owner",
+    );
     const client = new HttpAccountsClient(
       "http://accounts",
       "secret-tok",
       fetch,
     );
 
-    await client.getUser("user-1");
+    await client.lookupPrincipal("user-1");
 
     expect(calls[0]?.headers?.Authorization).toBe("Bearer secret-tok");
     expect(calls[0]?.headers?.["Content-Type"]).toBe("application/json");
-  });
-});
-
-// ─── getUser ─────────────────────────────────────────────────────────────────
-
-describe("HttpAccountsClient getUser", () => {
-  test("returns the mapped UserRecord on a 200 response", async () => {
-    const { fetch, calls } = cassetteFetch(getUserCassette, "getUser_success");
-    const client = new HttpAccountsClient("http://accounts", "tok", fetch);
-
-    const got = await client.getUser("user-1");
-
-    expect(calls[0]?.url).toBe("http://accounts/accounts/users/user-1");
-    const expected: UserRecord = {
-      id: "user-1",
-      name: "Ada Lovelace",
-      email: "ada@example.com",
-      slackId: "U0123456",
-      role: "OWNER",
-      workingHoursStart: "09:00",
-      workingHoursEnd: "17:00",
-      timezone: "UTC",
-      mercuryCounterparty: null,
-      ownerUserId: null,
-      clientId: "client-1",
-      createdAt: "2026-01-01T00:00:00.000Z",
-      updatedAt: "2026-01-02T00:00:00.000Z",
-    };
-    expect(got).toEqual(expected);
-  });
-
-  test("throws AccountsClientError with statusCode and body text on a 404", async () => {
-    const { fetch } = cassetteFetch(getUserCassette, "getUser_not_found");
-    const client = new HttpAccountsClient("http://accounts", "tok", fetch);
-
-    try {
-      await client.getUser("missing-user");
-      throw new Error("expected getUser to reject");
-    } catch (err) {
-      expect(err).toBeInstanceOf(AccountsClientError);
-      expect((err as AccountsClientError).statusCode).toBe(404);
-      expect((err as Error).message).toContain("user not found");
-    }
-  });
-});
-
-// ─── listUsers ───────────────────────────────────────────────────────────────
-
-describe("HttpAccountsClient listUsers", () => {
-  test("returns the mapped UserRecord[] on a 200 response", async () => {
-    const { fetch, calls } = cassetteFetch(
-      listUsersCassette,
-      "listUsers_success",
-    );
-    const client = new HttpAccountsClient("http://accounts", "tok", fetch);
-
-    const got = await client.listUsers();
-
-    expect(calls[0]?.url).toBe("http://accounts/accounts/users");
-    expect(got).toHaveLength(2);
-    expect(got[0]?.id).toBe("user-1");
-    expect(got[1]?.role).toBe("MEMBER");
-  });
-
-  test("throws AccountsClientError with statusCode and body text on a 503", async () => {
-    const { fetch } = cassetteFetch(
-      listUsersCassette,
-      "listUsers_server_error",
-    );
-    const client = new HttpAccountsClient("http://accounts", "tok", fetch);
-
-    try {
-      await client.listUsers();
-      throw new Error("expected listUsers to reject");
-    } catch (err) {
-      expect(err).toBeInstanceOf(AccountsClientError);
-      expect((err as AccountsClientError).statusCode).toBe(503);
-      expect((err as Error).message).toContain("accounts service unavailable");
-    }
   });
 });
 
@@ -264,7 +186,7 @@ describe("HttpAccountsClient listAgentCronJobs", () => {
 
 // ─── stub methods (501 not implemented) ──────────────────────────────────────
 //
-// metrics/src only actually calls getUser/listUsers/listAgents/
+// metrics/src only actually calls lookupPrincipal/listAccounts/listAgents/
 // listAgentCronJobs against the real accounts service (see the module doc).
 // Every other AccountsClient method exists solely so metrics/src's test
 // doubles satisfy the full interface — HttpAccountsClient itself must never
@@ -498,6 +420,51 @@ function jsonFetch(status: number, body: unknown) {
   };
   return { fetch, calls };
 }
+
+describe("HttpAccountsClient lookupPrincipal (recorded)", () => {
+  test("owner fixture maps to role owner", async () => {
+    const { fetch, calls } = cassetteFetch(
+      principalsCassette,
+      "lookupPrincipal_owner",
+    );
+    const client = new HttpAccountsClient("http://accounts", "tok", fetch);
+    expect(await client.lookupPrincipal("user-1")).toEqual({
+      id: "user-1",
+      accountId: "acc-1",
+      role: "owner",
+    });
+    expect(calls[0]?.url).toBe("http://accounts/principals/lookup");
+  });
+
+  test("member fixture maps to role member", async () => {
+    const { fetch } = cassetteFetch(
+      principalsCassette,
+      "lookupPrincipal_member",
+    );
+    const client = new HttpAccountsClient("http://accounts", "tok", fetch);
+    expect((await client.lookupPrincipal("user-2"))?.role).toBe("member");
+  });
+
+  test("unknown id resolves to null", async () => {
+    const { fetch } = cassetteFetch(
+      principalsCassette,
+      "lookupPrincipal_not_found",
+    );
+    const client = new HttpAccountsClient("http://accounts", "tok", fetch);
+    expect(await client.lookupPrincipal("missing-user")).toBeNull();
+  });
+
+  test("403 throws AccountsClientError with status and body", async () => {
+    const { fetch } = cassetteFetch(
+      principalsCassette,
+      "lookupPrincipal_forbidden",
+    );
+    const client = new HttpAccountsClient("http://accounts", "tok", fetch);
+    await expect(client.lookupPrincipal("user-1")).rejects.toMatchObject({
+      statusCode: 403,
+    });
+  });
+});
 
 describe("HttpAccountsClient lookupPrincipal", () => {
   test("POSTs /principals/lookup and maps the user's account and role", async () => {

@@ -1,0 +1,45 @@
+{
+  "lookupPrincipal_owner": {
+    "status": 200,
+    "body": {
+      "principals": [
+        {
+          "id": "user-1",
+          "type": "user",
+          "email": "ada@example.com",
+          "accountId": "acc-1",
+          "role": "owner"
+        }
+      ],
+      "notFound": []
+    }
+  },
+  "lookupPrincipal_member": {
+    "status": 200,
+    "body": {
+      "principals": [
+        {
+          "id": "user-2",
+          "type": "user",
+          "email": "grace@example.com",
+          "accountId": "acc-1",
+          "role": "member"
+        }
+      ],
+      "notFound": []
+    }
+  },
+  "lookupPrincipal_not_found": {
+    "status": 200,
+    "body": {
+      "principals": [],
+      "notFound": [
+        "missing-user"
+      ]
+    }
+  },
+  "lookupPrincipal_forbidden": {
+    "status": 403,
+    "body": "principal lookup requires platform.read"
+  }
+}

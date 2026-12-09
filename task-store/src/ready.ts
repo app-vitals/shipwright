@@ -53,7 +53,7 @@ export interface ReadyTaskLike {
   pr?: number | null;
   hitl?: boolean | null;
   /**
-   * TaskKind ("dev" | "prd" | "initiative" | "idea"). Typed as a plain string so this stays a
+   * TaskKind ("dev" | "prd" | "initiative" | "idea" | "command"). Typed as a plain string so this stays a
    * structural shape the Prisma Task satisfies without importing its enum.
    * Absent/undefined means "dev" — the column's default, and what every row
    * predating TKD-1.1 was backfilled to.

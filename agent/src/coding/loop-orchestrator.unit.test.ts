@@ -480,6 +480,8 @@ interface MakeDepsOptions {
   // cleanup), so existing tests are unaffected.
   agentId?: string;
   clearSessionKey?: (key: string) => Promise<void>;
+  cleanupWorktree?: LoopOrchestratorDeps["cleanupWorktree"];
+  isCleanupEnabled?: LoopOrchestratorDeps["isCleanupEnabled"];
   workQueueReporter?: WorkQueueReporter;
   loopCronId?: string;
   // Records which qualification functions were actually invoked.
@@ -617,6 +619,8 @@ function makeDeps(options: MakeDepsOptions = {}): LoopOrchestratorDeps {
     releasePr: options.releasePr,
     agentId: options.agentId,
     clearSessionKey: options.clearSessionKey,
+    cleanupWorktree: options.cleanupWorktree,
+    isCleanupEnabled: options.isCleanupEnabled,
     sentryClient: options.sentryClient,
   };
 }
@@ -2739,6 +2743,40 @@ describe("createLoopOrchestrator", () => {
         recordId: "SWC-1.1",
         reason: "dev-task:deferred:same-branch-sibling-busy:feat/x",
       },
+    ]);
+  });
+
+  test("a [skip-reason:review:reviewer-failed:{subagent_type}:{pr}] silent run is recorded as a skip (skipRun AND recordSkip) with the parsed reason", async () => {
+    const consumed = new Set<string>();
+    const { reporter, skips } = makeRecordingReporter();
+    const { recordSkip, resetSkip, recordCalls } = makeRecordingSkipTracker();
+    const devTaskCandidates = [task("SWC-1.1", "2026-01-01T00:00:00Z")];
+    const reason = "review:reviewer-failed:acme:custom-reviewer:42";
+    const { runner } = makeDrainingRunner(
+      { devTask: devTaskCandidates },
+      consumed,
+      [
+        {
+          result: `Reviewer acme:custom-reviewer failed after retry.\n[skip-reason:${reason}]\n[silent]`,
+        },
+      ],
+    );
+    const deps = makeDeps({
+      devTaskCandidates,
+      runner,
+      reporter,
+      consumed,
+      recordSkip,
+      resetSkip,
+    });
+    const loop = createLoopOrchestrator(deps);
+
+    await loop([job("shipwright-dev-task", true)]);
+
+    expect(skips).toHaveLength(1);
+    expect(skips[0].skipReason).toBe(reason);
+    expect(recordCalls).toEqual([
+      { itemType: "task", recordId: "SWC-1.1", reason },
     ]);
   });
 
@@ -5557,6 +5595,7 @@ describe("createLoopOrchestrator — autonomous plan phase (PDR-4.1)", () => {
           title: undefined,
           phase: "plan",
           age: "2026-01-01T00:00:00Z",
+          priority: "medium",
         },
       ]);
     });
@@ -5674,6 +5713,7 @@ describe("createLoopOrchestrator — autonomous plan phase (PDR-4.1)", () => {
           title: undefined,
           phase: "plan",
           age: "2026-01-01T00:00:00Z",
+          priority: "medium",
         },
       ]);
     });
@@ -6315,5 +6355,152 @@ describe("merge phase", () => {
       { repo: "acme/repo", prNumber: 7 },
     );
     expect(request).toMatchObject({ phase: "merge", prNumber: 7 });
+  });
+});
+
+// ─── Worktree cleanup after dispatch ─────────────────────────────────────────
+
+describe("worktree cleanup after dispatch", () => {
+  // events: interleaved "run" / "cleanup" markers so timing is observable.
+  const runPr = async (opts: {
+    phase: "review" | "patch";
+    claimedBySequence: (string | null)[];
+    enabled?: boolean;
+    cleanup?: () => Promise<void>;
+  }) => {
+    const events: string[] = [];
+    const consumed = new Set<string>();
+    const candidates = [pr("acme/x#9", "2026-01-01T00:00:00Z", opts.phase)];
+    const { runner: inner } = makeDrainingRunner(
+      { [opts.phase]: candidates },
+      consumed,
+      [{ result: "a" }, { result: "b" }, { result: "c" }, { result: "d" }],
+    );
+    let stateReads = 0;
+    const deps = makeDeps({
+      ...(opts.phase === "review"
+        ? { reviewCandidates: candidates }
+        : { patchCandidates: candidates }),
+      runner: async (message, onProgress) => {
+        events.push("run");
+        return inner(message, onProgress);
+      },
+      consumed,
+      agentId: "agent-me",
+      getPrState: async () => {
+        const v =
+          opts.claimedBySequence[
+            Math.min(stateReads++, opts.claimedBySequence.length - 1)
+          ];
+        return { claimedBy: v };
+      },
+      claimPr: async (c: WorkPrCandidate) => ({
+        id: "pr-rec-1",
+        commitSha: c.commitSha,
+      }),
+      isCleanupEnabled: () => opts.enabled ?? true,
+      cleanupWorktree: async (t) => {
+        events.push(`cleanup:${t.itemType}:${t.recordId}`);
+        await opts.cleanup?.();
+      },
+    });
+    await createLoopOrchestrator(deps)([job(`shipwright-${opts.phase}`, true)]);
+    return events;
+  };
+
+  for (const phase of ["review", "patch"] as const) {
+    test(`${phase}: cleans up once, only after all resume attempts`, async () => {
+      // claimed for two resume checks, then released.
+      const events = await runPr({
+        phase,
+        claimedBySequence: ["agent-me", "agent-me", null],
+      });
+      expect(events.filter((e) => e.startsWith("cleanup"))).toEqual([
+        "cleanup:pr:pr-rec-1",
+      ]);
+      expect(events.at(-1)).toBe("cleanup:pr:pr-rec-1");
+      expect(events.filter((e) => e === "run").length).toBeGreaterThan(1);
+    });
+  }
+
+  test("review: claim still held after the loop → no cleanup", async () => {
+    // Held through the resume loop and the final check.
+    const events = await runPr({
+      phase: "review",
+      claimedBySequence: ["agent-me"],
+    });
+    expect(events.some((e) => e.startsWith("cleanup"))).toBe(false);
+  });
+
+  test("review: cleanupMergedWorktrees disabled → no cleanup", async () => {
+    const events = await runPr({
+      phase: "review",
+      claimedBySequence: [null],
+      enabled: false,
+    });
+    expect(events.some((e) => e.startsWith("cleanup"))).toBe(false);
+  });
+
+  test("review: a throwing cleanup never fails the dispatch", async () => {
+    const events = await runPr({
+      phase: "review",
+      claimedBySequence: [null],
+      cleanup: async () => {
+        throw new Error("boom");
+      },
+    });
+    expect(events).toContain("cleanup:pr:pr-rec-1");
+  });
+
+  const runTask = async (opts: {
+    states: { status: string; claimedBy: string | null }[];
+    enabled?: boolean;
+  }) => {
+    const cleaned: string[] = [];
+    const consumed = new Set<string>();
+    let i = 0;
+    const deps = makeDeps({
+      devTaskCandidates: [task("WC-1", "2026-01-01T00:00:00Z")],
+      claimTask: consumingClaimTask(consumed),
+      consumed,
+      getTaskState: async () =>
+        opts.states[Math.min(i++, opts.states.length - 1)] ?? null,
+      runner: async () => ({ result: "done" }),
+      isCleanupEnabled: () => opts.enabled ?? true,
+      cleanupWorktree: async (t) => {
+        cleaned.push(`${t.itemType}:${t.itemId}`);
+      },
+    });
+    await createLoopOrchestrator(deps)([job("shipwright-dev-task", true)]);
+    return cleaned;
+  };
+
+  test("dev-task: still in_progress → worktree kept for a later resume", async () => {
+    const cleaned = await runTask({
+      states: [{ status: "in_progress", claimedBy: null }],
+    });
+    expect(cleaned).toEqual([]);
+  });
+
+  test("dev-task: task left in_progress → cleaned once", async () => {
+    const cleaned = await runTask({
+      states: [{ status: "pr_open", claimedBy: null }],
+    });
+    expect(cleaned).toEqual(["task:WC-1"]);
+  });
+
+  test("dev-task: left in_progress but claim held → no cleanup", async () => {
+    const cleaned = await runTask({
+      states: [{ status: "blocked", claimedBy: "someone" }],
+    });
+    expect(cleaned).toEqual([]);
+  });
+
+  test("dev-task: policy disabled → no cleanup", async () => {
+    const cleaned = await runTask({
+      states: [{ status: "pr_open", claimedBy: null }],
+      enabled: false,
+    });
+    expect(cleaned).toEqual([]);
   });
 });

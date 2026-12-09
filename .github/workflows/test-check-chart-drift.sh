@@ -64,6 +64,7 @@ make_values_yaml() {
   local agent_prov_tag="${4:-agent-v1.107.0}"
   local task_store_tag="${5:-task-store-v1.28.0}"
   local chat_tag="${6:-1.19.0}"
+  local mcp_server_tag="${7:-mcp-server-v0.99.0}"
   local path="$TMPDIR_TEST/values-$$-${RANDOM}.yaml"
   cat > "$path" <<EOF
 admin:
@@ -104,6 +105,12 @@ chat:
     repository: ghcr.io/app-vitals/agent-chat
     tag: ${chat_tag}
     pullPolicy: ""
+mcpServer:
+  enabled: false
+  image:
+    repository: ghcr.io/app-vitals/shipwright-mcp-server
+    tag: ${mcp_server_tag}
+    pullPolicy: ""
 EOF
   echo "$path"
 }
@@ -131,6 +138,7 @@ echo "=== chart-tag-utils.sh: values_paths_for_service tests ==="
 assert_eq "admin → single path" "admin.image.tag" "$(values_paths_for_service 'admin' | paste -sd, -)"
 assert_eq "metrics → single path" "metrics.image.tag" "$(values_paths_for_service 'metrics' | paste -sd, -)"
 assert_eq "task-store → taskStore.image.tag" "taskStore.image.tag" "$(values_paths_for_service 'task-store' | paste -sd, -)"
+assert_eq "mcp-server → mcpServer.image.tag" "mcpServer.image.tag" "$(values_paths_for_service 'mcp-server' | paste -sd, -)"
 assert_eq "chat → single path" "chat.image.tag" "$(values_paths_for_service 'chat' | paste -sd, -)"
 assert_eq "agent → dual path (image.tag AND provisioning.image.tag)" \
   "agent.image.tag,agent.provisioning.image.tag" \
@@ -181,7 +189,8 @@ LATEST_IN_SYNC="admin=admin-v1.50.0
 metrics=metrics-v1.21.0
 agent=agent-v1.107.0
 task-store=task-store-v1.28.0
-chat=agent-chat-v1.19.0"
+chat=agent-chat-v1.19.0
+mcp-server=mcp-server-v0.99.0"
 
 MISMATCHES_NONE=$(compute_drift "$v3" "$LATEST_IN_SYNC")
 assert_eq "fully in sync → no mismatches" "" "$MISMATCHES_NONE"
@@ -194,7 +203,8 @@ LATEST_ADMIN_AHEAD="admin=admin-v1.50.0
 metrics=metrics-v1.21.0
 agent=agent-v1.107.0
 task-store=task-store-v1.28.0
-chat=agent-chat-v1.19.0"
+chat=agent-chat-v1.19.0
+mcp-server=mcp-server-v0.99.0"
 
 MISMATCHES_ONE=$(compute_drift "$v4" "$LATEST_ADMIN_AHEAD")
 assert_eq "one line reported for one mismatch" "1" "$(echo "$MISMATCHES_ONE" | grep -c '^MISMATCH:')"
@@ -212,7 +222,8 @@ LATEST_MULTI="admin=admin-v1.50.0
 metrics=metrics-v1.21.0
 agent=agent-v1.107.0
 task-store=task-store-v1.28.0
-chat=agent-chat-v1.19.0"
+chat=agent-chat-v1.19.0
+mcp-server=mcp-server-v0.99.0"
 
 MISMATCHES_MULTI=$(compute_drift "$v5" "$LATEST_MULTI")
 # admin (1) + agent (2 paths) + task-store (1) = 4 mismatch lines; metrics and
@@ -265,7 +276,8 @@ LATEST_AGENT_ONLY="admin=admin-v1.50.0
 metrics=metrics-v1.21.0
 agent=agent-v1.107.0
 task-store=task-store-v1.28.0
-chat=agent-chat-v1.19.0"
+chat=agent-chat-v1.19.0
+mcp-server=mcp-server-v0.99.0"
 
 MISMATCHES_AGENT=$(compute_drift "$v6" "$LATEST_AGENT_ONLY")
 assert_eq "only the nested provisioning path is reported" "1" "$(echo "$MISMATCHES_AGENT" | grep -c '^MISMATCH:')"
@@ -273,6 +285,18 @@ if echo "$MISMATCHES_AGENT" | grep -qF "service=agent path=agent.provisioning.im
   pass "nested provisioning mismatch correctly isolated from top-level"
 else
   fail "nested provisioning mismatch correctly isolated from top-level" "provisioning-only mismatch" "$MISMATCHES_AGENT"
+fi
+
+echo ""
+echo "=== compute_drift tests: mcp-server pin ==="
+
+v_mcp=$(make_values_yaml "" "" "" "" "" "" "mcp-server-v0.98.0")
+MISMATCHES_MCP=$(compute_drift "$v_mcp" "$LATEST_IN_SYNC")
+assert_eq "stale mcp-server pin → exactly one mismatch" "1" "$(echo "$MISMATCHES_MCP" | grep -c '^MISMATCH:')"
+if echo "$MISMATCHES_MCP" | grep -qF "MISMATCH: service=mcp-server path=mcpServer.image.tag expected=mcp-server-v0.99.0 actual=mcp-server-v0.98.0"; then
+  pass "mcp-server mismatch reports tag values"
+else
+  fail "mcp-server mismatch reports tag values" "MISMATCH: service=mcp-server path=mcpServer.image.tag expected=mcp-server-v0.99.0 actual=mcp-server-v0.98.0" "$MISMATCHES_MCP"
 fi
 
 echo ""

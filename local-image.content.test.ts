@@ -191,6 +191,21 @@ describe("local/entrypoint.sh", () => {
     }
   });
 
+  it("creates the default account idempotently once the admin is ready", () => {
+    expect(entrypoint).toContain('INSERT INTO "Account"');
+    expect(entrypoint).toContain('ON CONFLICT ("id") DO NOTHING');
+    expect(entrypoint).toContain("shipwright_admin");
+    const ready = entrypoint.indexOf(
+      'wait_http admin "http://127.0.0.1:$ADMIN_PORT/health/ready"',
+    );
+    expect(ready).toBeGreaterThan(-1);
+    expect(entrypoint.indexOf('INSERT INTO "Account"')).toBeGreaterThan(ready);
+  });
+
+  it("gives the task-store an explicit standalone account", () => {
+    expect(entrypoint).toContain("SHIPWRIGHT_TASK_STORE_ACCOUNT_ID=default");
+  });
+
   it("does not treat an unreachable admin as every agent deleted", () => {
     expect(entrypoint).toContain('if ids="$(fetch_agent_ids)"; then');
   });
@@ -208,6 +223,11 @@ describe("local/smoke.sh", () => {
     expect(smoke).toContain("$AGENT_RUNTIME_KEY");
     expect(smoke).toContain("$AGENT_TASK_STORE_TOKEN");
     expect(smoke).toContain('[ "$(code agents)" = "403" ]');
+  });
+
+  it("checks the default account exists through the admin API", () => {
+    expect(smoke).toContain("$ADMIN/accounts");
+    expect(smoke).toContain("default account");
   });
 
   it("fails on the startup warnings the image is meant to prevent", () => {

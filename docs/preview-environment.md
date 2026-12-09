@@ -4,7 +4,7 @@
 
 A preview environment brings the whole Shipwright stack (admin, metrics, task-store, chat, mcp-server and a provisioned agent, with bundled PostgreSQL) up on a throwaway kind cluster inside a GitHub Actions runner, built from the pull request's own source. It needs no cloud account and no cluster of your own.
 
-It is for pre-release testing only. No agent does real work in a preview, no real credential (model key, GitHub token, cloud key) is placed in it, and the admin runs with `auth.mode: open` inside the cluster, which is why the password gate in front of it matters.
+It is for pre-release testing only. No agent does real work in a preview, no real credential (model key, GitHub token, cloud key) is placed in it, and the admin runs with `auth.mode: open` inside the cluster, which is why the password gate in front of it matters. The preview values set `auth.allowInsecure: true`, because the chart's open-auth guard would otherwise refuse the public ingress.
 
 It is not a staging environment, not a deploy target, and not a required check.
 

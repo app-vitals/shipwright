@@ -86,6 +86,69 @@ export function createAccountLookup(
   };
 }
 
+/** Env var naming the account of a standalone task-store (no admin lookup). */
+export const STANDALONE_ACCOUNT_ENV = "SHIPWRIGHT_TASK_STORE_ACCOUNT_ID";
+
+/** The configured standalone account id, trimmed; undefined when unset/blank. */
+export function parseStandaloneAccountId(
+  raw: string | undefined,
+): string | undefined {
+  const trimmed = raw?.trim();
+  return trimmed ? trimmed : undefined;
+}
+
+/** A lookup that reports one fixed account for any repos (no admin service). */
+export function createStandaloneAccountLookup(
+  accountId: string,
+): AccountLookup {
+  return async (repos) => ({
+    repos: repos.map((repo) => ({ repo, accountIds: [accountId] })),
+    singleAccount: true,
+    singleAccountId: accountId,
+  });
+}
+
+export interface AccountLookupConfig {
+  mode: "admin" | "standalone" | "default";
+  lookup: AccountLookup | undefined;
+  accountId?: string;
+}
+
+/**
+ * account-consistency-5.3: pick the account lookup from env.
+ *   - admin URL + key set: the admin lookup (SHIPWRIGHT_TASK_STORE_ACCOUNT_ID
+ *     is ignored);
+ *   - otherwise SHIPWRIGHT_TASK_STORE_ACCOUNT_ID, when set: admin creates use it;
+ *   - otherwise no lookup, so admin creates keep DEFAULT_ACCOUNT_ID and a
+ *     warning is logged.
+ *
+ * TODO(account-consistency-7.1): the default-account fallback is removed; the
+ * standalone account id becomes required and startup fails without it.
+ */
+export function resolveAccountLookupFromEnv(
+  env: Record<string, string | undefined>,
+  warn: (message: string) => void = console.warn,
+  opts: { fetch?: typeof fetch } = {},
+): AccountLookupConfig {
+  const url = env.SHIPWRIGHT_TASK_STORE_AGENTS_URL;
+  const key = env.SHIPWRIGHT_TASK_STORE_AGENTS_API_KEY;
+  if (url && key) {
+    return { mode: "admin", lookup: createAccountLookup(url, key, opts) };
+  }
+  const accountId = parseStandaloneAccountId(env[STANDALONE_ACCOUNT_ENV]);
+  if (accountId) {
+    return {
+      mode: "standalone",
+      lookup: createStandaloneAccountLookup(accountId),
+      accountId,
+    };
+  }
+  warn(
+    `[task-store] ${STANDALONE_ACCOUNT_ENV} is not set and no admin account lookup is configured; admin creates fall back to the default account. This fallback will be removed and the account will be required in a future release.`,
+  );
+  return { mode: "default", lookup: undefined };
+}
+
 function describeRepo(r: RepoAccountIds): string {
   return `${r.repo} (${r.accountIds.length ? r.accountIds.join(", ") : "no account"})`;
 }

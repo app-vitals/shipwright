@@ -27,6 +27,8 @@ export interface GitHubInstallationsCardData {
     owner: string;
     installationId: number;
     state: string;
+    /** Omitted by older agents, which count as the single legacy App. */
+    appId?: string;
     lastError?: string | null;
   }>;
 }
@@ -34,37 +36,18 @@ export interface GitHubInstallationsCardData {
 /** A snapshot older than this renders a stale warning (MGI-4.3). */
 const GITHUB_INSTALLATIONS_STALE_MS = 90 * 60 * 1000;
 
-const GITHUB_STATE_HELP: ReadonlyArray<readonly [id: string, label: string]> = [
-  ["github-installation-in-scope", "in scope"],
-  ["github-installation-not-in-scope", "discovered, not in scope"],
-  ["github-installation-broken", "broken"],
-  ["github-installation-pinned", "pinned"],
-];
-
-function githubInstallationStateBadge(state: string): string {
-  switch (state) {
-    case "ok":
-    case "active":
-    case "in_scope":
-      return '<span class="badge badge-green">in scope</span>';
-    case "not_in_scope":
-    case "discovered":
-      return '<span class="badge badge-gray">discovered, not in scope</span>';
-    case "broken":
-      return '<span class="badge badge-warning">broken</span>';
-    case "pinned":
-      return '<span class="badge badge-teal">pinned</span>';
-    default:
-      return `<span class="badge badge-gray">${escapeHtml(state)}</span>`;
-  }
+function plural(n: number, noun: string): string {
+  return `${n} ${noun}${n === 1 ? "" : "s"}`;
 }
 
 /**
- * Renders the "GitHub Installations" card on the agent detail page (MGI-4.3)
- * from the snapshot the agent last pushed. Returns "" when there is no
- * snapshot. Read-only: admin never calls GitHub or the agent for this.
+ * Renders the "GitHub Installations" card on the agent's General tab as a
+ * one-line summary (App count, installation count, stale flag) linking to the
+ * Access tab, where the per-App installations live. Returns "" when there is
+ * no snapshot. Read-only: admin never calls GitHub or the agent for this.
  */
 export function renderGitHubInstallationsCard(
+  agentId: string,
   snapshot: GitHubInstallationsCardData | null | undefined,
   now: Date,
   timezone: string,
@@ -85,26 +68,14 @@ export function renderGitHubInstallationsCard(
   const staleHtml = stale
     ? `<div class="alert alert-warning">Stale: last reported ${escapeHtml(fmt)} (over 90 minutes ago). The agent may be down or unable to reach admin.</div>`
     : "";
-  const rows =
-    snapshot.installations.length === 0
-      ? `<tr><td colspan="3" style="padding:8px 12px;color:var(--vos-text-faint, #9ca3af);font-size:13px">No installations reported.</td></tr>`
-      : snapshot.installations
-          .map(
-            (i) => `<tr>
-      <td style="padding:8px 12px;font-size:13px;font-family:monospace">${escapeHtml(i.owner)}</td>
-      <td style="padding:8px 12px;font-size:13px">${githubInstallationStateBadge(i.state)}</td>
-      <td style="padding:8px 12px;font-size:13px;color:var(--vos-text-muted, #6b7280)">${i.lastError ? escapeHtml(i.lastError) : ""}</td>
-    </tr>`,
-          )
-          .join("");
+  const apps = new Set(snapshot.installations.map((i) => i.appId ?? ""));
+  const href = `/admin/agents/${encodeURIComponent(agentId)}/access`;
+  const summary = `${plural(apps.size, "App")}, ${plural(snapshot.installations.length, "installation")}`;
   return `<div class="card" id="github-installations" style="margin-bottom:16px">
       <div class="card-title">GitHub Installations</div>
       ${staleHtml}
-      <div style="font-size:12px;color:var(--vos-text-muted, #6b7280);margin-bottom:8px;display:flex;flex-wrap:wrap;gap:12px">${GITHUB_STATE_HELP.map(([id, label]) => `<span>${escapeHtml(label)} ${renderHelpTip(id, label)}</span>`).join("")}</div>
-      <table class="detail-table"><thead><tr><th>Owner</th><th>State</th><th>Last error</th></tr></thead><tbody>
-        ${rows}
-      </tbody></table>
-      <div style="font-size:11px;color:var(--vos-text-faint, #9ca3af);margin-top:8px" title="${escapeHtml(String(snapshot.reportedAt instanceof Date ? snapshot.reportedAt.toISOString() : snapshot.reportedAt))}">Reported ${escapeHtml(fmt)}</div>
+      <div style="font-size:13px">${escapeHtml(summary)} · <a href="${escapeHtml(href)}">View on Access tab</a></div>
+      <div style="font-size:11px;color:var(--vos-text-faint, #9ca3af);margin-top:8px">Reported ${escapeHtml(fmt)}</div>
     </div>`;
 }
 
@@ -233,6 +204,7 @@ export function codingAgentDetailCards(
             ?.get(ctx.agentId)
             .catch(() => null)) ?? null;
         return renderGitHubInstallationsCard(
+          ctx.agentId,
           githubInstallations && {
             reportedAt: githubInstallations.reportedAt,
             installations:

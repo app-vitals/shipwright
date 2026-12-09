@@ -6,10 +6,14 @@
  * Given a list of ready tasks (aged by createdAt) and a list of ready PRs
  * (aged by COALESCE(readyForReviewAt, readyForPatchAt),
  * already filtered by the caller to only the pipeline phases currently
- * enabled), returns the single oldest ready item across both entity types —
- * strict age-based FIFO, no phase-priority bias.
+ * enabled), returns the single best ready item across both entity types:
+ * highest effective priority first (high > medium > low), then oldest first.
+ * A `low` item older than SHIPWRIGHT_PRIORITY_LOW_AGING_DAYS (default 7)
+ * competes as `medium`; `high` never ages; a missing/unknown priority counts
+ * as `medium`. No phase bias.
  *
- * Deliberately simple v1 prioritization, expected to evolve. Kept isolated
+ * The priority constants mirror task-store/src/priority.ts (agent/src has no
+ * dependency on task-store). Kept isolated
  * from the loop orchestrator (WL-3.3) so it stays cleanly testable via
  * fixtures.
  *
@@ -43,7 +47,9 @@ export interface WorkTaskCandidate {
    * "dev-task", so every pre-PDR-4.1 candidate/fixture keeps its exact
    * current meaning.
    */
-  phase?: "dev-task" | "plan";
+  phase?: "dev-task" | "plan" | "command";
+  /** Task priority (low | medium | high). Missing/unknown counts as medium. */
+  priority?: string;
   /**
    * The task's `repo` ("org/repo"), carried through from the task-store
    * record. Required for `phase: "plan"` candidates, whose dispatched command
@@ -60,6 +66,8 @@ export interface WorkPrCandidate {
   id: string;
   age: string;
   phase?: "review" | "patch" | "merge";
+  /** PR priority (low | medium | high). Missing/unknown counts as medium. */
+  priority?: string;
   title?: string;
   /**
    * The PR author's GitHub login (POM-1.2) — forwarded by loop-orchestrator's
@@ -121,94 +129,152 @@ export interface RankedWorkItem {
   type: "task" | "pr";
   id: string;
   title?: string;
-  phase: "dev-task" | "plan" | "review" | "patch" | "merge";
+  phase: "dev-task" | "plan" | "command" | "review" | "patch" | "merge";
   age: string;
+  /** Normalized declared priority (before low-aging), surfaced in the snapshot. */
+  priority: Priority;
 }
 
-/**
- * Select the single oldest ready item across tasks and PRs.
- * Returns null when nothing is ready.
- *
- * `tasks` is trusted as already-ready (status === "pending" and dependency
- * satisfaction both guaranteed by task-store's ?ready=true endpoint), so
- * selection here is purely age-based — no local status re-check.
- */
-export function selectNextWorkItem(
+// ─── Priority ranking (mirrors task-store/src/priority.ts) ───────────────────
+
+export type Priority = "low" | "medium" | "high";
+
+const DEFAULT_LOW_AGING_DAYS = 7;
+const DAY_MS = 86_400_000;
+const TIER: Record<Priority, number> = { low: 1, medium: 2, high: 3 };
+
+/** Reads SHIPWRIGHT_PRIORITY_LOW_AGING_DAYS; invalid/negative falls back to 7. */
+function lowAgingDays(): number {
+  const raw = process.env.SHIPWRIGHT_PRIORITY_LOW_AGING_DAYS?.trim();
+  if (!raw) return DEFAULT_LOW_AGING_DAYS;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? n : DEFAULT_LOW_AGING_DAYS;
+}
+
+function normalizePriority(value: unknown): Priority {
+  if (typeof value !== "string") return "medium";
+  switch (value.trim().toLowerCase()) {
+    case "urgent":
+    case "critical":
+    case "high":
+      return "high";
+    case "low":
+      return "low";
+    default:
+      return "medium";
+  }
+}
+
+/** Highest normalized priority among raw values (a PR linked to many tasks). */
+export function highestPriority(values: unknown[]): Priority {
+  let best: Priority = "medium";
+  let bestTier = 0;
+  for (const v of values) {
+    const p = normalizePriority(v);
+    if (TIER[p] > bestTier) {
+      best = p;
+      bestTier = TIER[p];
+    }
+  }
+  return best;
+}
+
+/** Tier after aging: a low item at/over the aging threshold ranks as medium. */
+function effectiveTier(priority: Priority, age: string, now: number): number {
+  if (priority !== "low") return TIER[priority];
+  const ageMs = now - new Date(age).getTime();
+  return ageMs >= lowAgingDays() * DAY_MS ? TIER.medium : TIER.low;
+}
+
+interface Candidate {
+  item: WorkItem;
+  age: string;
+  priority: Priority;
+  tier: number;
+}
+
+/** Tasks first, then PRs (stable-sort tie-break), each with its effective tier. */
+function buildCandidates(
   tasks: WorkTaskCandidate[],
   prs: WorkPrCandidate[],
-): WorkItem | null {
-  let best: { age: string; item: WorkItem } | null = null;
-
-  for (const task of tasks) {
-    if (!best || task.createdAt < best.age) {
-      best = { age: task.createdAt, item: { type: "task", task } };
-    }
-  }
-
-  for (const pr of prs) {
-    if (!best || pr.age < best.age) {
-      best = { age: pr.age, item: { type: "pr", pr } };
-    }
-  }
-
-  return best ? best.item : null;
+  now: number,
+): Candidate[] {
+  const make = (item: WorkItem, age: string, raw?: string): Candidate => {
+    const priority = normalizePriority(raw);
+    return { item, age, priority, tier: effectiveTier(priority, age, now) };
+  };
+  return [
+    ...tasks.map((task) =>
+      make({ type: "task", task }, task.createdAt, task.priority),
+    ),
+    ...prs.map((pr) => make({ type: "pr", pr }, pr.age, pr.priority)),
+  ];
 }
 
-/**
- * Age comparator for rankWorkItems() — the same "older ISO timestamp string
- * sorts first" rule selectNextWorkItem() applies inline via its own
- * min-tracking loop (left untouched here per this function's additive scope).
- */
-function compareByAge(a: { age: string }, b: { age: string }): number {
+/** Higher effective tier first, then older first. */
+function compareCandidates(a: Candidate, b: Candidate): number {
+  if (a.tier !== b.tier) return b.tier - a.tier;
   return a.age < b.age ? -1 : a.age > b.age ? 1 : 0;
 }
 
 /**
- * Rank ALL ready items (tasks and PRs) oldest-first, across both entity
- * types — the full-list counterpart to selectNextWorkItem()'s single winner.
+ * Select the single best ready item across tasks and PRs: highest effective
+ * priority, then oldest. Returns null when nothing is ready. `now` is
+ * injectable for deterministic aging tests.
+ *
+ * `tasks` is trusted as already-ready (status === "pending" and dependency
+ * satisfaction both guaranteed by task-store's ?ready=true endpoint), so no
+ * local status re-check happens here.
+ */
+export function selectNextWorkItem(
+  tasks: WorkTaskCandidate[],
+  prs: WorkPrCandidate[],
+  now: Date = new Date(),
+): WorkItem | null {
+  let best: Candidate | null = null;
+  for (const c of buildCandidates(tasks, prs, now.getTime())) {
+    if (!best || compareCandidates(c, best) < 0) best = c;
+  }
+  return best ? best.item : null;
+}
+
+/**
+ * Rank ALL ready items (tasks and PRs) best-first — the full-list counterpart
+ * to selectNextWorkItem()'s single winner; both share compareCandidates, so
+ * the ordering matches repeatedly selecting and removing the winner.
  * Returns [] when both inputs are empty.
  *
- * Ordering is guaranteed to match calling selectNextWorkItem() repeatedly and
- * removing each winner from its source list, since both apply the same
- * lexicographic ISO-timestamp comparison rule (selectNextWorkItem() inline,
- * this function via compareByAge).
- *
- * Tie-break on equal age is deterministic: tasks are appended to the flat
- * candidate list before PRs, and Array.prototype.sort is a stable sort (ES2019+,
- * guaranteed by the spec and by Bun's engine), so equal-age items keep that
- * build order — i.e. tasks-before-PRs, then original input order within each
- * group. This is an arbitrary but fully deterministic and documented choice;
- * nothing in the caller relies on any particular tie-break beyond
- * determinism itself.
+ * Tie-break on equal tier and age is deterministic: tasks are appended before
+ * PRs and Array.prototype.sort is stable, so ties keep tasks-before-PRs, then
+ * input order within each group.
  */
 export function rankWorkItems(
   tasks: WorkTaskCandidate[],
   prs: WorkPrCandidate[],
+  now: Date = new Date(),
 ): RankedWorkItem[] {
-  const items: RankedWorkItem[] = [
-    ...tasks.map(
-      (task): RankedWorkItem => ({
-        type: "task",
-        id: task.id,
-        title: task.title,
-        // See WorkTaskCandidate.phase: untagged means dev-task, the only
-        // task-type phase that existed before PDR-4.1.
-        phase: task.phase ?? "dev-task",
-        age: task.createdAt,
-      }),
-    ),
-    ...prs.map(
-      (pr): RankedWorkItem => ({
+  return buildCandidates(tasks, prs, now.getTime())
+    .sort(compareCandidates)
+    .map(({ item, age, priority }): RankedWorkItem => {
+      if (item.type === "task") {
+        return {
+          type: "task",
+          id: item.task.id,
+          title: item.task.title,
+          // Untagged means dev-task, the only task phase before PDR-4.1.
+          phase: item.task.phase ?? "dev-task",
+          age,
+          priority,
+        };
+      }
+      return {
         type: "pr",
-        id: pr.id,
-        title: pr.title,
-        // See RankedWorkItem's doc comment: every real caller always sets
-        // phase, so this fallback is unreachable in practice.
-        phase: pr.phase ?? "review",
-        age: pr.age,
-      }),
-    ),
-  ];
-
-  return items.sort(compareByAge);
+        id: item.pr.id,
+        title: item.pr.title,
+        // Every real caller sets phase; "review" is an unreachable fallback.
+        phase: item.pr.phase ?? "review",
+        age,
+        priority,
+      };
+    });
 }

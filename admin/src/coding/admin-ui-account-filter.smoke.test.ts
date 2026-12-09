@@ -183,11 +183,11 @@ describe("admin Tasks/PRs account filter (account-consistency-2.3)", () => {
   });
 
   describe("PRs list", () => {
-    it("all accounts: unscoped read, selector, Account column", async () => {
+    it("all accounts: unscoped read, Account column", async () => {
       const { get, prCalls } = build();
       const html = await (await get("/admin/prs")).text();
       expect(prCalls).toEqual([undefined]);
-      expect(html).toContain('data-testid="account-selector"');
+      expect(html).not.toContain('data-testid="account-selector"');
       expect(html).toContain(
         '<th style="text-align:left;padding:8px 12px;font-size:11px;font-weight:600;color:var(--vos-text-muted, #6b7280);border-bottom:1px solid var(--vos-border, #e5e7eb)">Account</th>',
       );
@@ -303,7 +303,6 @@ describe("admin Tasks/PRs account filter (account-consistency-2.3)", () => {
         {},
         new Date(0),
         {
-          accountSelectorHtml: "",
           selectedAccountId: null,
         },
       );

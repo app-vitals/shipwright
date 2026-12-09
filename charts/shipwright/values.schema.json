@@ -367,6 +367,7 @@
               "properties": {
                 "adminUrl": { "type": "string" },
                 "taskStoreUrl": { "type": "string" },
+                "taskStoreAccountId": { "type": "string" },
                 "taskStoreToken": {
                   "type": "object",
                   "additionalProperties": false,
@@ -652,6 +653,21 @@
         }
       ]
     },
+    "networkPolicy": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "services": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "exposureNamespace": { "type": "string" },
+            "extraIngress": { "type": "array", "items": { "type": "object" } }
+          }
+        }
+      }
+    },
     "selfServe": {
       "type": "object",
       "additionalProperties": false,
@@ -677,6 +693,7 @@
           "type": "string",
           "enum": ["open", "google", "okta", "none"]
         },
+        "allowInsecure": { "type": "boolean" },
         "google": {
           "type": "object",
           "additionalProperties": false,

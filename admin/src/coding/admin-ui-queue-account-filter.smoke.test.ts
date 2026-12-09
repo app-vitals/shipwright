@@ -125,9 +125,9 @@ describe("Queue & Activity account filter (account-consistency-2.5)", () => {
   }
 
   describe("merged /admin/queue-activity", () => {
-    it("admin default shows every account's agents with the selector", async () => {
+    it("admin default shows every account's agents", async () => {
       const html = await (await build()("/admin/queue-activity")).text();
-      expect(html).toContain('data-testid="account-selector"');
+      expect(html).not.toContain('data-testid="account-selector"');
       expect(html).toContain("task-of-agt-a");
       expect(html).toContain("task-of-agt-b");
       expect(html).toContain("loop-agt-a");
@@ -154,7 +154,6 @@ describe("Queue & Activity account filter (account-consistency-2.5)", () => {
         expect(html).not.toContain(`task-of-${drop}`);
         expect(html).toContain(`loop-${keep}`);
         expect(html).not.toContain(`loop-${drop}`);
-        expect(html).toContain(`<option value="${account}" selected>`);
         // The agent switcher is scoped too, and carries the account along.
         expect(html).not.toContain(`value="${drop}"`);
         expect(html).toContain(`name="account" value="${account}"`);
@@ -190,12 +189,11 @@ describe("Queue & Activity account filter (account-consistency-2.5)", () => {
   });
 
   describe("per-agent /admin/agents/:id/queue-activity", () => {
-    it("admin sees the selector; account scope narrows the agent switcher", async () => {
+    it("account scope narrows the agent switcher", async () => {
       const html = await (
         await build()("/admin/agents/agt-a/queue-activity?account=acme-a")
       ).text();
-      expect(html).toContain('data-testid="account-selector"');
-      expect(html).toContain('<option value="acme-a" selected>');
+      expect(html).not.toContain('data-testid="account-selector"');
       expect(html).toContain('<option value="agt-a" selected>');
       expect(html).not.toContain('<option value="agt-b"');
     });

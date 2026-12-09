@@ -1,0 +1,191 @@
+{
+  "title": "Queue and Activity",
+  "subtitle": "How to read the work queue a Shipwright agent last reported, and what its scheduled jobs just did.",
+  "slides": [
+    {
+      "id": "what-it-is",
+      "title": "What is next, and what just ran",
+      "html": [
+        "<p class=\"big\">One page for the work an agent has waiting and the runs it has finished.</p>",
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Feeds it</div><div class=\"arch-name\">The agent's loop and its cron runs</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">The page</div><div class=\"arch-name\">Queue &amp; Activity</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">You do next</div><div class=\"arch-name\">Open the task or pull request</div></div>",
+        "</div>"
+      ],
+      "narration": "Queue and Activity answers two questions about an agent. What work does it have waiting, and what did its scheduled jobs just do. The agent's loop reports its queue, every run it starts leaves a record, and this page puts the two side by side. From here you step into a task or a pull request."
+    },
+    {
+      "id": "tour",
+      "title": "The page, top to bottom",
+      "html": [
+        "<div class=\"phase-list\">",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>Title and agent selector</h4><p>Switch to another agent, or to All agents.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>Upcoming</h4><p>The Last computed time, then the ranked queue.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>Past filters</h4><p>Cron and Outcome, with Filter and Reset.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">4</div><div class=\"phase-content\"><h4>Run table</h4><p>20 runs to a page. Loop runs first, other jobs collapsed below.</p></div></div>",
+        "</div>"
+      ],
+      "narration": "The page reads from top to bottom in the order you need it. The title row lets you switch agents. Upcoming is the work that is waiting. Past opens with two filters, then the runs themselves, twenty to a page. On one agent's page the loop's runs come first, and every other job is folded away beneath them.",
+      "detail": {
+        "title": "The All agents view",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Part</th><th>One agent</th><th>All agents</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td>Upcoming columns</td><td>#, Type, Phase, Item, Age</td><td>Adds Eligible agents and Queued by</td></tr>",
+          "    <tr><td>Upcoming length</td><td>One list, up to 50 items</td><td>Paged, 20 at a time</td></tr>",
+          "    <tr><td>Last computed</td><td>Shown</td><td>Not shown</td></tr>",
+          "    <tr><td>Past</td><td>Loop runs first, other jobs collapsed</td><td>One table with an Agent column</td></tr>",
+          "    <tr><td>Cron filter</td><td>Yes</td><td>No</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is how the All agents view differs. Choose All agents in the selector and the page merges every agent you can see. An item that several agents reported appears once, and the Queued by column names each of them. For a pull request, Eligible agents names the agents that list its repository and have the loop switched on. Past becomes a single table with the agent in front, and the cron filter is not offered there."
+      }
+    },
+    {
+      "id": "reading-upcoming",
+      "title": "Upcoming: the order work is taken in",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Column</th><th>What it holds</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>#</strong></td><td>Position in the queue. During a run, row 1 is usually the item in progress.</td></tr>",
+        "    <tr><td><strong>Type</strong></td><td><span class=\"badge done\">Task</span> or <span class=\"badge done\">PR</span></td></tr>",
+        "    <tr><td><strong>Phase</strong></td><td>dev-task, plan, review, patch or merge</td></tr>",
+        "    <tr><td><strong>Item</strong></td><td>The id, linked, and the title</td></tr>",
+        "    <tr><td><strong>Age</strong></td><td>How long it has waited</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "Upcoming is one queue, not one for each phase. Tasks and pull requests are ranked together by how long they have waited, and the loop takes the oldest. The loop starts the top item right after reporting the list, unless it is already claimed. So during a run, row one is usually the item in progress. The phase badge tells you which step that item is waiting for, from building a task to merging a pull request."
+    },
+    {
+      "id": "last-computed",
+      "title": "Last computed: how fresh the list is",
+      "html": [
+        "<div class=\"stats-row\">",
+        "  <div class=\"stat-card info\"><div class=\"value\">Every pass</div><div class=\"label\">That looks for work reports the queue</div></div>",
+        "  <div class=\"stat-card info\"><div class=\"value\">50</div><div class=\"label\">Items at most in one report</div></div>",
+        "  <div class=\"stat-card info\"><div class=\"value\">1</div><div class=\"label\">Snapshot kept for each agent</div></div>",
+        "</div>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">A report, not a live query</div>The list stays as it was while <code>shipwright-loop</code> is off, and while an idle loop pauses between checks.</div>"
+      ],
+      "narration": "The page shows the list the agent last sent, and the agent's loop is what sends it. On every pass that looks for work, the loop ranks what is ready and reports the result, even when the list is empty. After three empty passes in a row it pauses for five minutes before looking again. Each report replaces the one before. So the time beside Last computed tells you how far to trust everything beneath it.",
+      "detail": {
+        "title": "How a snapshot is made",
+        "html": [
+          "<div class=\"arch-flow\">",
+          "  <div class=\"arch-box\"><div class=\"arch-label\">Enabled phases</div><div class=\"arch-name\">Ready tasks and pull requests</div></div>",
+          "  <div class=\"arch-arrow\">&#8594;</div>",
+          "  <div class=\"arch-box primary\"><div class=\"arch-label\">The loop</div><div class=\"arch-name\">Ranks oldest first, sends the first 50</div></div>",
+          "  <div class=\"arch-arrow\">&#8594;</div>",
+          "  <div class=\"arch-box\"><div class=\"arch-label\">Admin service</div><div class=\"arch-name\">Keeps the newest report per agent</div></div>",
+          "</div>",
+          "<div class=\"callout blue\"><div class=\"callout-title\">During a run</div>The list is not recomputed until the run in progress ends.</div>"
+        ],
+        "narration": "Here is where the list comes from. On each pass the loop asks every enabled phase for work that is ready, ranks it all oldest first, and sends the first fifty items to the admin service, which keeps only the newest report for each agent. Then the loop starts the top item. While that run is going the list is not recomputed, so during a long build the Last computed time can be as old as the run itself."
+      }
+    },
+    {
+      "id": "reading-past",
+      "title": "Past: how each run ended",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Outcome</th><th>What it means</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><span class=\"badge done\">completed</span></td><td>The job ran to the end.</td></tr>",
+        "    <tr><td><span class=\"badge skip\">skipped</span></td><td>Nothing to do. Hidden until you select it. A loop check that finds no work leaves no row.</td></tr>",
+        "    <tr><td><span class=\"badge fix\">failed</span></td><td>It hit an error. Detail holds the message.</td></tr>",
+        "    <tr><td><span class=\"badge skip\">unknown</span></td><td>No result recorded, or still running.</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "Past is the record of the agent's scheduled job runs, newest first. The badge is the result. Completed means the job ran to the end. Failed means it hit an error, and the Detail column carries the message. Skipped means there was nothing to do, and those rows stay hidden until you ask for them. A loop check that finds no work records no run, so it leaves no row. Unknown means no result has been recorded yet.",
+      "detail": {
+        "title": "The rest of the row",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Column</th><th>What it tells you</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td>Duration</td><td>How long the run took. A leading ~ means it is measured to the last heartbeat. A dash means no heartbeat yet.</td></tr>",
+          "    <tr><td>Last Heartbeat</td><td>When the run last reported progress.</td></tr>",
+          "    <tr><td>Tokens</td><td>Input and output, summed across models.</td></tr>",
+          "    <tr><td>Model</td><td>Each model the run used, with its cost in US dollars.</td></tr>",
+          "    <tr><td>Phase and Item</td><td>The loop step, and the task or pull request it worked on.</td></tr>",
+          "    <tr><td>Session</td><td>The first eight characters of the session id.</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is the rest of a run's row. Duration is exact once a run has ended. Before that, once the run has reported progress, it is measured to the last heartbeat and marked with a tilde. Until its first report it shows a dash. Tokens and Model show what the run used and what each model cost. Phase and Item name the step and the task or pull request it worked on, and Session lets you find the conversation behind it."
+      }
+    },
+    {
+      "id": "acting",
+      "title": "What you can do from here",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You do</th><th>What changes</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td>Pick an agent, or <strong>All agents</strong></td><td>Whose queue and runs you see</td></tr>",
+        "    <tr><td>Set the <strong>Cron</strong> filter</td><td>Past shows one job's runs</td></tr>",
+        "    <tr><td>Set the <strong>Outcome</strong> filter</td><td>Past shows the outcomes you selected</td></tr>",
+        "    <tr><td>Follow an item link</td><td>The task in the console, or the pull request on GitHub</td></tr>",
+        "    <tr><td>Follow a name in the Cron column</td><td>The agent's page, filtered to that job</td></tr>",
+        "  </tbody>",
+        "</table>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">Read-only</div>Nothing on this page changes an agent or its work.</div>"
+      ],
+      "narration": "This page is for looking and for finding your way. Nothing on it changes an agent. The selector changes whose data you see. The two filters narrow Past and leave Upcoming alone. Every item is a link, to the task in the console or the pull request on GitHub, and a cron name narrows the page to that one job."
+    },
+    {
+      "id": "looks-off",
+      "title": "When something looks off",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>What you see</th><th>What it means</th><th>What to do</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td>\"No work queue snapshot yet\"</td><td>The loop has not reported for this agent</td><td>Enable <code>shipwright-loop</code></td></tr>",
+        "    <tr><td>An old Last computed time</td><td>A run is in progress, an idle loop is pausing between checks, or the loop is off</td><td>Look for a running row in Past. A few minutes on an idle agent is expected</td></tr>",
+        "    <tr><td>\"No runs match the selected filters\"</td><td>This page of runs holds other jobs or skipped runs</td><td>Open the groups below, or select skipped</td></tr>",
+        "    <tr><td>unknown, with an old Last Heartbeat</td><td>The run stopped reporting before it ended</td><td>Open its item and its session</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "A few patterns are worth knowing. A message in place of the Upcoming table means the loop has not reported yet, usually because it is still switched off. An old Last computed time is expected during a long run, and so is one a few minutes old on an agent with nothing to do. And when the main run table looks empty, check the groups folded beneath it and the skipped outcome before deciding that nothing ran."
+    },
+    {
+      "id": "shaping",
+      "title": "Shaping what the page shows",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You want</th><th>You change</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>One job's runs</strong></td><td>The Cron filter, or <code>?cronId=</code> in the address</td></tr>",
+        "    <tr><td><strong>Skipped runs, or only failures</strong></td><td>The Outcome filter, or <code>?outcome=</code></td></tr>",
+        "    <tr><td><strong>Every agent at once</strong></td><td>All agents in the selector</td></tr>",
+        "    <tr><td><strong>Different work in Upcoming</strong></td><td>The phase toggles on the agent's Cron Jobs card. Plan also needs <code>SHIPWRIGHT_AGENT_AUTONOMOUS_PLAN_SESSION_ENABLED</code></td></tr>",
+        "    <tr><td><strong>The queue in a script</strong></td><td><code>GET /agents/{id}/work-queue</code> on the admin API</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "The layout is fixed, and you shape what it shows from three places. The filters and the page address choose which runs you see. The phase switches on the agent's cron jobs card decide which kinds of work can enter the queue at all. Planning work also needs a setting in the agent's environment that allows autonomous planning. And the same queue is available to scripts through the admin service."
+    },
+    {
+      "id": "start-here",
+      "title": "Where to look first",
+      "html": [
+        "<div class=\"timeline\">",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Last computed</h4><p>Is the list current?</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>Row 1 of Upcoming</h4><p>During a run, usually the item in progress. Row 2 usually follows.</p></div>",
+        "  <div class=\"tl-item success\"><div class=\"tl-label\">Then</div><h4>The newest failed run in Past</h4><p>Its Detail says what needs you.</p></div>",
+        "</div>",
+        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Upcoming is what the agent reported it will do. Past is what it did. Last computed tells you how current the first one is.</div>"
+      ],
+      "narration": "Start with Last computed, so you know the list is current. Then read row one of Upcoming. During a run that is usually the item being worked on, and row two is usually what follows. Then scan Past for the newest failed run and read its detail. Those three looks tell you whether the agent is moving, what it is about to do, and what needs you."
+    }
+  ]
+}

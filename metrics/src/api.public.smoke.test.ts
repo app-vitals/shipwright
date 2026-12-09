@@ -279,6 +279,7 @@ describe("public dashboard — static assets", () => {
   for (const [path, type] of [
     ["/public/dashboard/styles.css", "text/css"],
     ["/public/dashboard/app.js", "application/javascript"],
+    ["/public/dashboard/chart.js", "application/javascript"],
   ]) {
     test(`GET ${path} → 200 ${type}`, async () => {
       const app = buildApp();
@@ -288,6 +289,15 @@ describe("public dashboard — static assets", () => {
       expect((await res.text()).length).toBeGreaterThan(0);
     });
   }
+});
+
+describe("public dashboard — pinned Chart.js", () => {
+  test("serves the library with a one-day cache", async () => {
+    const res = await buildApp().request("/public/dashboard/chart.js");
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=86400");
+    expect(await res.text()).toContain("Chart.js v4.6.3");
+  });
 });
 
 describe("public dashboard — Settings nav", () => {

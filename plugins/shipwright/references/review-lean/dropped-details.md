@@ -4,7 +4,7 @@
 (`review-drop-audit.md`, since removed). The spine carries every step, every guard's trigger, deciding command
 and stop rule, and a **Proof:** line per `required-steps/review.json` step; mechanics moved to the sibling files in this
 directory. It is reachable only through `SHIPWRIGHT_LOOP_REVIEW_ALT_COMMAND` (not wired to any cron); `review.md` is
-unchanged. Nothing in the audit's incident-driven guard list was dropped. The only guard demoted to a reference is the
+unchanged. Nothing in the audit's incident-driven guard list was cut. The only guard demoted to a reference is the
 multi-reviewer algorithm, behind the mechanical "`REVIEW_SUBAGENT_TYPE` contains a comma" trigger, with its four must-run
 rules still in the spine.
 

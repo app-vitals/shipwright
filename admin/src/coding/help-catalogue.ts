@@ -22,7 +22,7 @@ export const HELP_GLOSSARY_URL =
 export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
   "queue-activity": {
     summary:
-      "The per-agent view of what the agent is working on now, what is waiting, and what its scheduled jobs recently did.",
+      "Shows the work queue each agent last reported and what its scheduled jobs recently did, for one agent or for all of them. Upcoming is that reported queue, so it only changes while the agent's shipwright-loop is switched on.",
     anchor: "queue-activity",
   },
   "tasks-overview": {
@@ -258,6 +258,11 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
       "Tasks that must finish before this one can start. A plain entry waits for the task to merge; @released waits until it has shipped in a release, and @deployed until the change is live.",
     anchor: "task-detail-dependencies",
   },
+  "sessions-overview": {
+    summary:
+      "Each session is one batch of work: a set of tasks tracked together until every task has finished. Start with Waiting on you, where at least one open task needs a person.",
+    anchor: "sessions-overview",
+  },
   "sessions-pager": {
     summary:
       "The sessions list loads one page at a time. Use the pager to move between pages; totals and filters apply to the whole list, not just the page on screen.",
@@ -287,6 +292,11 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
     summary:
       "When the session first started waiting on a person. It is blank for sessions that are not waiting.",
     anchor: "sessions-waiting-since",
+  },
+  "sessions-waiting-status": {
+    summary:
+      "Why the session is waiting. Blocked means a task or pull request is blocked, and wins when both apply; HITL means a task needs a human step.",
+    anchor: "sessions-waiting-status",
   },
   "sessions-owner-view": {
     summary:
@@ -372,6 +382,11 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
     summary:
       "The hour of the day, in your time zone, after which a session that is still waiting on you sends a daily reminder.",
     anchor: "notification-reminder-hour",
+  },
+  "prs-overview": {
+    summary:
+      "The pull requests your agents are tracking, with where each one stands in review and which agent is working on it. The pages are read-only: open a row for its full record, then follow its links to GitHub, the task or the agent to act.",
+    anchor: "prs-overview",
   },
   "pr-review-state": {
     summary:
@@ -496,12 +511,12 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
   },
   "verification-checks": {
     summary:
-      "The lint, typecheck, test, and coverage results an agent records for a task before opening its pull request.",
+      "The outcome of each local check an agent ran on a task or pull request before pushing, such as install, lint, typecheck and tests. Passed and failed mean the check ran to a result; skipped and timed out mean it did not, and any reason recorded with it says why.",
     anchor: "verification-checks",
   },
   "system-crons": {
     summary:
-      "Built-in scheduled jobs that the platform runs for every agent, such as the work-queue loop. You can enable or disable them in settings.",
+      "The settings page where an admin turns per-repo system crons on or off, picks the repositories each one covers, and checks what its recent runs did. The default crons start disabled, and each time one fires it queues one task per covered repository.",
     anchor: "system-crons",
   },
   notifications: {
@@ -518,6 +533,11 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
     summary:
       "The list of email addresses allowed to sign in as full admins of the console.",
     anchor: "admin-allowlist",
+  },
+  "settings-overview": {
+    summary:
+      "Settings groups your own preferences, your account's members and invites, and platform-wide configuration in a sidebar of three sections: Personal, Account and Platform. It lists only the pages your role may open, so a member sees fewer than an owner or a platform admin.",
+    anchor: "settings-overview",
   },
   "cron-schedule": {
     summary:
@@ -574,6 +594,11 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
       "Counts the job recorded on its last run for the repository, such as items scanned or tasks filed. Only the first few are shown, with the rest summarised as more.",
     anchor: "cron-run-metrics",
   },
+  "agent-detail-overview": {
+    summary:
+      "The page for one agent, split into five sections: General, Automation, Configuration, Access and Extensions. Platform admins and the owner of the agent's account can change it; the agent's members get a read-only view.",
+    anchor: "agent-detail-overview",
+  },
   "github-installation-in-scope": {
     summary:
       "The agent's GitHub App is installed on this owner and the owner is within the agent's scope, so its repositories can be worked on.",
@@ -593,6 +618,11 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
     summary:
       "This installation is fixed in the agent's configuration, so it is used as set instead of being discovered automatically.",
     anchor: "github-installation-pinned",
+  },
+  "new-agent-overview": {
+    summary:
+      "The form that creates an agent: name it, pick its specialty and choose where it runs. The Slack and GitHub connections, repositories and allowlists are optional here and can be added later from the agent's page.",
+    anchor: "new-agent-overview",
   },
   "phase-methodology-phase": {
     summary:

@@ -1,0 +1,189 @@
+{
+  "title": "The Sessions pages",
+  "subtitle": "How to read the Sessions list, a session's detail page and the notification settings in the Shipwright admin console.",
+  "slides": [
+    {
+      "id": "what-it-is",
+      "title": "One line per batch of work",
+      "html": [
+        "<p class=\"big\">A session is a set of tasks tracked together. The Sessions pages show which ones need you.</p>",
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Feeds it</div><div class=\"arch-name\">Tasks in the task store</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">The page</div><div class=\"arch-name\">Sessions</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">What you do next</div><div class=\"arch-name\">Act on what waits on you</div></div>",
+        "</div>"
+      ],
+      "narration": "Agents work through tasks, and tasks that belong together share a session. The Sessions pages turn each of those batches into one line, with its progress and whether it needs a person. You open them to answer one question. Which pieces of work are held until someone acts, and what exactly is the next step."
+    },
+    {
+      "id": "tour",
+      "title": "A tour, top to bottom",
+      "html": [
+        "<div class=\"phase-list\">",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>Mine and All, then the filters</h4><p>Search, Agent, Org, Repo, Sort, and the Archived button.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>Three tables</h4><p>Waiting on you, Active and Closed, each with its count, then the pager.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>Session detail</h4><p>Click a session's name to see its state, its tasks and what needs you.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">4</div><div class=\"phase-content\"><h4>Notification settings</h4><p>Push notifications, Session follow preferences, Followed sessions.</p></div></div>",
+        "</div>"
+      ],
+      "narration": "The list page starts with a switch between your own sessions and everyone's, followed by the filters. Below that, every session sits in one of three tables, and the order of the tables is the order of urgency. A session's name opens its detail page. Notification settings is a separate page, under settings, and it belongs to you alone.",
+      "detail": {
+        "title": "The detail page, region by region",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Region</th><th>What it holds</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td><strong>Header</strong></td><td>The state badge and the Follow button</td></tr>",
+          "    <tr><td><strong>Owner and repos</strong></td><td>Then Assign to me and the Admin actions card</td></tr>",
+          "    <tr><td><strong>Documents</strong></td><td>Kind, Path and PR status of each planning document</td></tr>",
+          "    <tr><td><strong>Stat cards</strong></td><td>Total Tasks, Est. Hours, Layers</td></tr>",
+          "    <tr><td><strong>Needs you</strong></td><td>Shown only while the session is waiting</td></tr>",
+          "    <tr><td><strong>Tasks</strong></td><td>Grouped as Ready, In Progress, Blocked, Closed</td></tr>",
+          "    <tr><td><strong>Dependency graph</strong></td><td>One node per task, shown whenever the session has a task</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is the detail page from the top. The header carries the session's state and the follow button. Under it are the owner, the repositories and the actions you are allowed to take. The documents table lists the session's planning documents, when it has any. Three cards size the work. The needs you table appears only while the session is waiting. The task table groups every task by where it stands, and the graph at the bottom shows which tasks must finish first."
+      }
+    },
+    {
+      "id": "states",
+      "title": "Four states, three tables",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>State</th><th>When</th><th>Where it is listed</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>Waiting</strong></td><td>At least one open task needs a person</td><td>Waiting on you</td></tr>",
+        "    <tr><td><strong>Active</strong></td><td>Open tasks, none of them waiting on a person</td><td>Active</td></tr>",
+        "    <tr><td><strong>Closed</strong></td><td>Every task has finished</td><td>Closed</td></tr>",
+        "    <tr><td><strong>Empty</strong></td><td>No tasks yet</td><td>None of the three</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "Nobody sets a session's state by hand. It is worked out from the session's tasks each time the page loads. One task that needs a person is enough to make the whole session waiting, even while agents keep going on the rest. That is why the first table deserves your attention before the other two.",
+      "detail": {
+        "title": "What counts as waiting",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Kind</th><th>The task is waiting because</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td><strong>Blocked</strong></td><td>Its status is blocked</td></tr>",
+          "    <tr><td><strong>PR blocked</strong></td><td>Its pull request is marked blocked</td></tr>",
+          "    <tr><td><strong>HITL</strong></td><td>It is a human-in-the-loop task and no dependency is still holding it</td></tr>",
+          "  </tbody>",
+          "</table>",
+          "<div class=\"callout blue\"><div class=\"callout-title\">Not waiting</div>A task that is only waiting for another task to finish. The agents will reach it without you.</div>"
+        ],
+        "narration": "Here is the rule behind the waiting state. An open task counts when its status is blocked, when its pull request is marked blocked, or when it is a human in the loop task with nothing else holding it. If more than one applies, the kind shown follows that same order. A task that only depends on unfinished work does not count, because no person is needed yet. Finished tasks never count, whatever flags they carry."
+      }
+    },
+    {
+      "id": "columns",
+      "title": "Three columns carry the progress",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Column</th><th>Reads as</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>Open/Total</strong></td><td>Tasks still open, out of all the session's tasks</td></tr>",
+        "    <tr><td><strong>Waiting since</strong></td><td>The earliest update among the waiting tasks. Blank when nothing is waiting</td></tr>",
+        "    <tr><td><strong>Last activity</strong></td><td>The latest update to any task in the session</td></tr>",
+        "  </tbody>",
+        "</table>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">Default order</div>Sorted by Waiting since: the session that has waited longest comes first.</div>"
+      ],
+      "narration": "Read a row from the middle. The first number tells you how much work is left, and when it reaches zero the session moves to closed. The waiting time tells you how long a person has been needed. Last activity tells you whether anything is still moving. Together they separate a session that is nearly done from one that has stalled."
+    },
+    {
+      "id": "needs-you",
+      "title": "Needs you: the exact next step",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Kind</th><th>Reason shown</th><th>Command to copy</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>HITL</strong></td><td>Needs human via /shipwright:hitl</td><td><code>/shipwright:hitl</code> and the task id</td></tr>",
+        "    <tr><td><strong>Blocked</strong></td><td>The task's blocked reason</td><td><code>/shipwright:unblock</code> and the task id</td></tr>",
+        "    <tr><td><strong>PR blocked</strong></td><td>The pull request's blocked reason</td><td><code>/shipwright:unblock</code> and the task id</td></tr>",
+        "  </tbody>",
+        "</table>",
+        "<p>Each row also has Since, a link to the Task, and a link to the PR when there is one.</p>"
+      ],
+      "narration": "On a waiting session, this table is the part to read first. It lists only the tasks that need a person, says why, and gives you the command that deals with each one. Press copy, paste it into your own agent session, and work through the step there. When the last row is cleared, the session leaves the waiting table."
+    },
+    {
+      "id": "acting",
+      "title": "What you can do from here",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Action</th><th>What it changes</th><th>Who</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>Follow</strong></td><td>You are notified about this session. Nobody else is affected</td><td>Anyone who can see it</td></tr>",
+        "    <tr><td><strong>Assign to me</strong></td><td>You become the owner, so it shows under Mine</td><td>Anyone who can see it</td></tr>",
+        "    <tr><td><strong>Archive, Unarchive</strong></td><td>Hides it from the main list, or brings it back. Nothing is deleted</td><td>Admins and account owners</td></tr>",
+        "    <tr><td><strong>Rename</strong></td><td>Sets the title. A blank title clears it</td><td>Admins and account owners</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "The actions fall into two groups. Following and taking ownership are personal, and open to anyone who can see the session. Archiving and renaming change what everyone sees, so they are kept for platform admins and for an account's owners. None of them touches the tasks themselves, and there is no way to delete a session from here.",
+      "detail": {
+        "title": "What following sends you",
+        "html": [
+          "<div class=\"timeline\">",
+          "  <div class=\"tl-item\"><div class=\"tl-label\">Starts waiting</div><h4>One push</h4><p>The first time the session is found waiting.</p></div>",
+          "  <div class=\"tl-item\"><div class=\"tl-label\">Each later day</div><h4>At most one reminder</h4><p>Once your Reminder hour has passed. The default is 9.</p></div>",
+          "  <div class=\"tl-item success\"><div class=\"tl-label\">Closes</div><h4>One push, then the follow is removed</h4><p>A finished session sends nothing more.</p></div>",
+          "</div>",
+          "<div class=\"callout blue\"><div class=\"callout-title\">Checked every 60 seconds by default</div>Only when Web Push and the task store connection are set up on the admin service.</div>"
+        ],
+        "narration": "Here is what a follow turns into. A background check in the admin service looks at waiting and closed sessions, once a minute unless your operator changed it. You get one notification the first time a followed session is found waiting. If it is still waiting on a later day, you get one reminder after your reminder hour. When the session closes you get a final notice and the follow is cleared. Notifications reach only the browsers where you turned push on."
+      }
+    },
+    {
+      "id": "looks-off",
+      "title": "When something looks off",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You see</th><th>It means</th><th>What to do</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td>A <strong>Task store unavailable</strong> banner</td><td>The page could not read the task store, so tables may be empty</td><td>Reload. If it stays, check the task store service</td></tr>",
+        "    <tr><td>A session you unfollowed is followed again</td><td>Automatic follow picked it up while it was waiting</td><td>Turn Automatic follow off</td></tr>",
+        "    <tr><td>You follow a session and hear nothing</td><td>Push is not on for this browser, or not set up on the server</td><td>Press Enable notifications, then Send test notification</td></tr>",
+        "    <tr><td>A closed session has left the list</td><td>It was archived after 30 quiet days, the default</td><td>Open Archived</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "Most surprises on these pages have a plain cause. The banner means the data source could not be reached, and the page chose to render anyway. A follow that comes back, or a notification that never arrives, is settled on the notification settings page. And a finished session that has left the list has been archived, with everything in it kept."
+    },
+    {
+      "id": "shaping",
+      "title": "Shaping what you see",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You want</th><th>You change</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>A narrower list</strong></td><td>The filters. They live in the URL, so a filtered view can be bookmarked</td></tr>",
+        "    <tr><td><strong>More rows per page</strong></td><td><code>limit</code> in the URL. The default is 50. The page's own links and the filter form do not keep it</td></tr>",
+        "    <tr><td><strong>Fewer sessions followed for you</strong></td><td>Automatic follow, on Notification settings</td></tr>",
+        "    <tr><td><strong>Reminders at another time</strong></td><td>Reminder hour, a whole hour from 0 to 23</td></tr>",
+        "    <tr><td><strong>A different archive age</strong></td><td>The task store's archive-after-days setting. Default 30, and 0 turns it off</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "There are three layers of control. Filters and sorting are yours for the moment, and they stay in the address, so you can keep a view you like. Following and reminders are your own lasting preferences. The age at which finished sessions are archived is set once for the whole installation, by whoever runs the task store."
+    },
+    {
+      "id": "start-here",
+      "title": "Where to start",
+      "html": [
+        "<div class=\"timeline\">",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Read Waiting on you</h4><p>The session at the top has waited longest.</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>Open it and copy the command</h4><p>The Needs you table names the task and the step.</p></div>",
+        "  <div class=\"tl-item success\"><div class=\"tl-label\">Once</div><h4>Turn on push for your browser</h4><p>After that, waiting sessions come to you.</p></div>",
+        "</div>",
+        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>Clear the Waiting on you table first.</div>"
+      ],
+      "narration": "Start with the first table on the list page and take the session at the top. Open it, copy the command beside the task that needs you, and do that one step. Then visit notification settings once and turn on push for the browser you use. From then on, the page can call you when it needs you."
+    }
+  ]
+}

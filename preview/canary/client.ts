@@ -64,6 +64,11 @@ export function parseQueueTasksBlocked(body: unknown): number {
   return value;
 }
 
+/** `<store>/tasks` with the canary's explicit account (admin-token writes need one). */
+export function taskStoreTasksUrl(t: Targets): string {
+  return `${t.taskStoreUrl}/tasks?accountId=${encodeURIComponent(t.accountId)}`;
+}
+
 export type CanaryTask = { id: string; title: string; session: string };
 
 export async function createTask(
@@ -72,7 +77,7 @@ export async function createTask(
 ): Promise<CanaryTask> {
   const session = uniqueName("canary-session");
   const title = uniqueName("canary-task");
-  const res = await fetch(`${t.taskStoreUrl}/tasks`, {
+  const res = await fetch(taskStoreTasksUrl(t), {
     method: "POST",
     headers: {
       ...bearer(t.taskStoreToken),

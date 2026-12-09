@@ -216,3 +216,65 @@ describe("SKILL.md — pairing rule files the settings task as hitl", () => {
     expect(section).toMatch(/only work that needs the new rule/i);
   });
 });
+
+describe("repo-config — approval guidance (separate identities by default)", () => {
+  const branchProtection = () => {
+    const idx = content.indexOf("### 1. Branch protection");
+    const end = content.indexOf("#### One required check: `CI`");
+    return content.slice(idx, end);
+  };
+
+  it("recommends 1 required approval from a separate identity by default", () => {
+    expect(content).toMatch(/Required approving reviews\*\* — \*\*1\*\*/);
+    expect(content).toMatch(/author and the reviewer as separate identities/);
+    expect(content).toMatch(/GitHub App or a separate agent account can approve/);
+  });
+
+  it("no longer describes a bypass_actor as the standard", () => {
+    expect(content).not.toMatch(/Required approving reviews\*\* — \*\*0/);
+    expect(content).not.toMatch(/moving toward `shipwright-merge`/);
+    expect(content).not.toMatch(/bypass_actor` status on the ruleset bypasses/);
+    expect(content).not.toMatch(/Recommending required-review ≥1/);
+  });
+
+  it("has a More secure (optional) section", () => {
+    const s = branchProtection();
+    expect(s).toContain("#### More secure (optional)");
+    expect(s).toMatch(/code owners/);
+    expect(s).toMatch(/Dismiss stale approvals/);
+    expect(s).toMatch(/most recent reviewable push/);
+    expect(s).toMatch(/Never make an agent identity a bypass actor/);
+  });
+
+  it("has a Single actor (opt-in) section covering the bypass_actor model and its risks", () => {
+    const s = branchProtection();
+    expect(s).toContain("#### Single actor (opt-in)");
+    expect(s).toMatch(/\*\*0\*\* required approvals/);
+    expect(s).toMatch(/ruleset `bypass_actor`/);
+    expect(s).toMatch(/review\.md` Step 10 downgrades/);
+    expect(s).toContain("Verdict: APPROVE");
+    expect(s).toMatch(/merge\.md` defers to native branch protection/);
+    expect(s).toContain("allow_self_review");
+    expect(s).toMatch(/Deadlock risk/);
+  });
+
+  it("anti-patterns warn against an agent bypass actor", () => {
+    expect(content).toMatch(
+      /\*\*Making an agent identity a ruleset bypass actor\.\*\*/,
+    );
+  });
+});
+
+describe("test-system.md — carries the same approval guidance", () => {
+  const doc = readFileSync(
+    join(import.meta.dir, "../../../../docs/test-readiness/test-system.md"),
+    "utf-8",
+  );
+
+  it("mirrors the default and the two new sections", () => {
+    expect(doc).toMatch(/Required approving reviews\*\* — \*\*1\*\*/);
+    expect(doc).toContain("**More secure (optional):**");
+    expect(doc).toContain("**Single actor (opt-in):**");
+    expect(doc).not.toMatch(/Required approving reviews\*\* — \*\*0/);
+  });
+});

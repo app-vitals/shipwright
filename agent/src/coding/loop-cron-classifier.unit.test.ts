@@ -257,6 +257,7 @@ describe("resolveLoopPhaseToggles", () => {
       patch: true,
       plan: false,
       merge: false,
+      command: false,
     });
   });
 
@@ -276,6 +277,7 @@ describe("resolveLoopPhaseToggles", () => {
       patch: false,
       plan: false,
       merge: false,
+      command: false,
     });
   });
 
@@ -307,6 +309,7 @@ describe("resolveLoopPhaseToggles", () => {
       patch: true,
       plan: false,
       merge: false,
+      command: false,
     });
   });
 
@@ -364,6 +367,7 @@ describe("resolveLoopPhaseToggles", () => {
       patch: true,
       plan: false,
       merge: false,
+      command: false,
     });
   });
 
@@ -384,6 +388,7 @@ describe("resolveLoopPhaseToggles", () => {
       patch: false,
       plan: false,
       merge: false,
+      command: false,
     });
   });
 
@@ -403,6 +408,7 @@ describe("resolveLoopPhaseToggles", () => {
       patch: false,
       plan: false,
       merge: false,
+      command: false,
     });
   });
 
@@ -425,6 +431,7 @@ describe("resolveLoopPhaseToggles", () => {
       patch: false,
       plan: false,
       merge: true,
+      command: false,
     });
   });
 
@@ -468,6 +475,42 @@ describe("resolveLoopPhaseToggles", () => {
     );
   });
 
+  // ─── command phase ───────────────────────────────────────────────────────
+
+  it("resolves command: true only from an enabled shipwright-command child row", () => {
+    const child = (enabled: boolean, parentCronId: string | null) => [
+      makeJob({
+        id: "c1",
+        name: "shipwright-command",
+        enabled,
+        parentCronId,
+      }),
+    ];
+    expect(resolveLoopPhaseToggles(child(true, LOOP_ID), LOOP_ID).command).toBe(
+      true,
+    );
+    expect(
+      resolveLoopPhaseToggles(child(false, LOOP_ID), LOOP_ID).command,
+    ).toBe(false);
+    expect(resolveLoopPhaseToggles(child(true, null), LOOP_ID).command).toBe(
+      false,
+    );
+  });
+
+  it("a top-level shipwright-command row is loop-config-only when shipwright-loop is enabled", () => {
+    const withLoop = classifyCronJobsForScheduling([
+      makeJob({ id: "loop-1", name: "shipwright-loop", enabled: true }),
+      makeJob({ id: "c-1", name: "shipwright-command", enabled: true }),
+    ]);
+    expect(withLoop.some((r) => r.job.id === "c-1")).toBe(false);
+  });
+
+  it("shipwright-command is NOT in LOOP_PHASE_JOB_NAMES", () => {
+    expect(LOOP_PHASE_JOB_NAMES as readonly string[]).not.toContain(
+      "shipwright-command",
+    );
+  });
+
   it("resolves plan: true from an enabled shipwright-plan child row", () => {
     const jobs = [
       makeJob({
@@ -483,6 +526,7 @@ describe("resolveLoopPhaseToggles", () => {
       patch: false,
       plan: true,
       merge: false,
+      command: false,
     });
   });
 
@@ -526,6 +570,7 @@ describe("resolveLoopPhaseToggles", () => {
       patch: false,
       plan: true,
       merge: false,
+      command: false,
     });
   });
 
@@ -553,6 +598,7 @@ describe("resolveLoopPhaseToggles", () => {
       patch: false,
       plan: false,
       merge: false,
+      command: false,
     });
   });
 });

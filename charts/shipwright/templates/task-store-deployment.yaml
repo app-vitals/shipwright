@@ -24,6 +24,8 @@ spec:
       {{- end }}
     spec:
       serviceAccountName: {{ include "shipwright.taskStore.serviceAccountName" . }}
+      securityContext:
+        {{- include "shipwright.restrictedPodSecurityContext" . | nindent 8 }}
       {{- with .Values.global.imagePullSecrets }}
       imagePullSecrets:
         {{- range . }}
@@ -38,6 +40,11 @@ spec:
         - name: wait-for-postgres
           image: busybox:1.36
           command: ['sh', '-c', 'until nc -z {{ include "shipwright.postgresql.fullname" . }} 5432; do echo "waiting for postgresql..."; sleep 2; done']
+          securityContext:
+            {{- include "shipwright.restrictedContainerSecurityContext" . | nindent 12 }}
+            # busybox defaults to root; pod runAsNonRoot needs a numeric UID (nobody).
+            runAsUser: 65534
+            readOnlyRootFilesystem: true
       {{- end }}
       {{- if and .Values.cloudSqlProxy.enabled .Values.cloudSqlProxy.nativeSidecar }}
         {{- include "shipwright.cloudSqlProxy.container" (dict "context" $ "nativeSidecar" true) | nindent 8 }}
@@ -47,6 +54,8 @@ spec:
         - name: task-store
           image: {{ include "shipwright.imageRef" (dict "context" $ "repository" .Values.taskStore.image.repository "tag" (.Values.taskStore.image.tag | default .Chart.AppVersion)) | quote }}
           imagePullPolicy: {{ .Values.taskStore.image.pullPolicy | default .Values.imagePullPolicy }}
+          securityContext:
+            {{- include "shipwright.restrictedContainerSecurityContext" . | nindent 12 }}
           ports:
             - name: http
               containerPort: 3000

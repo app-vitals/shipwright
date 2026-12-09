@@ -16,6 +16,8 @@ suite: cert-manager Issuer (templates/cert-manager-issuer.yaml)
 # (enabled=false, issuer.create=false) render ZERO documents from this
 # template — see the "byte-identical default" test below and acceptance
 # criterion 3.
+set:
+  auth.allowInsecure: true
 tests:
   - it: renders a letsencrypt Issuer wired to email/server/ingressClassName when issuer.create=true (default kind Issuer)
     template: templates/cert-manager-issuer.yaml

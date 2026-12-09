@@ -1,0 +1,184 @@
+{
+  "title": "The new agent form",
+  "subtitle": "What each part of the form asks for, what creating an agent sets up, and what can wait until later.",
+  "slides": [
+    {
+      "id": "what-it-is",
+      "title": "One form, one new agent",
+      "html": [
+        "<p class=\"big\">Name it, pick its specialty, choose where it runs. Everything else can wait.</p>",
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">You start from</div><div class=\"arch-name\">+ New agent, or the page address</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">This page</div><div class=\"arch-name\">New Agent</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">You land on</div><div class=\"arch-name\">The agent's page</div></div>",
+        "</div>"
+      ],
+      "narration": "This is the page where an agent begins. It looks long, but only a few choices are needed: a name, a specialty, and a runtime. A platform admin also picks the account when several exist, and an account owner's specialty is already set. The rest of the form is a set of shortcuts for things you can also do afterwards on the agent's own page. So you can fill in a little now and come back for the rest."
+    },
+    {
+      "id": "a-tour",
+      "title": "A tour, top to bottom",
+      "html": [
+        "<div class=\"phase-list\">",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>Agent name and Specialty</h4><p>Who the agent is and what kind of work it is set up for.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>Runtime</h4><p>Provisioned in-cluster, or Self-hosted.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>Claude credentials</h4><p>An OAuth token or an API key. Optional here.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">4</div><div class=\"phase-content\"><h4>Repos and the two allowlists</h4><p>One entry per line.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">5</div><div class=\"phase-content\"><h4>Slack, GitHub and the Agent template</h4><p>Connections for an in-cluster agent, and the defaults it starts with.</p></div></div>",
+        "</div>"
+      ],
+      "narration": "Reading down the page, the form moves from identity to access. First who the agent is. Then where it runs. Then the Claude credential it needs before it can do any work. Then which repositories it may touch and whose pull requests it handles. The last group covers how people reach it, and the defaults it inherits."
+    },
+    {
+      "id": "runtime",
+      "title": "Runtime: who runs the agent",
+      "html": [
+        "<div class=\"before-after\">",
+        "  <div class=\"ba-card after\">",
+        "    <div class=\"ba-title\">Provisioned in-cluster</div>",
+        "    <ul><li><span class=\"icon\">&#10003;</span><span>The admin service creates the Deployment, Secret and PVC</span></li><li><span class=\"icon\">&#10003;</span><span>Slack and GitHub can be connected from this form</span></li></ul>",
+        "  </div>",
+        "  <div class=\"ba-card after\">",
+        "    <div class=\"ba-title\">Self-hosted</div>",
+        "    <ul><li><span class=\"icon\">&#10003;</span><span>You run the container yourself</span></li><li><span class=\"icon\">&#10003;</span><span>The Slack and GitHub boxes are hidden</span></li></ul>",
+        "  </div>",
+        "</div>"
+      ],
+      "narration": "Runtime is the choice that changes the rest of the form. With an in-cluster agent, the admin service builds everything the agent needs to run, and it can set up Slack and GitHub for you in the same step. With a self-hosted agent, you start the container yourself, so the form only records the agent and leaves those sections out.",
+      "detail": {
+        "title": "What Create agent does",
+        "html": [
+          "<div class=\"phase-list\">",
+          "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>Checks first</h4><p>Name, specialty, runtime, and the account's quota.</p></div></div>",
+          "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>Creates and seeds the agent</h4><p>Tools and plugins, then repos, allowlists and members, in one transaction.</p></div></div>",
+          "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>Stores the Claude credentials</h4><p>Before the pod starts, so its first turn can run.</p></div></div>",
+          "  <div class=\"phase-item\"><div class=\"phase-num\">4</div><div class=\"phase-content\"><h4>Provisions, then seeds crons</h4><p>Cluster resources for in-cluster, then the specialty's built-in crons.</p></div></div>",
+          "</div>"
+        ],
+        "narration": "Here is what happens when you press create. The service checks the request before it writes anything. It then creates the agent together with its tools, plugins, repositories, allowlists and members as a single unit, so a problem in any of them leaves nothing behind. Credentials are stored next, so an in-cluster agent starts with them in place. If the cluster step cannot complete, the new agent is removed again, and you can retry with the same name."
+      }
+    },
+    {
+      "id": "who-sees-what",
+      "title": "The form adapts to who you are",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Part</th><th>Platform admin</th><th>Account owner</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>Opening the page</strong></td><td>+ New agent on the Agents list</td><td>The address <code>/admin/agents/new</code></td></tr>",
+        "    <tr><td><strong>Specialty</strong></td><td>Picks any listed type</td><td>Always the default type</td></tr>",
+        "    <tr><td><strong>Account</strong></td><td>Picker, when several exist</td><td>Always their own</td></tr>",
+        "    <tr><td><strong>Agent quota</strong></td><td>Not limited</td><td>Card showing how many remain</td></tr>",
+        "    <tr><td><strong>Env overrides</strong></td><td>Shown</td><td>Not shown</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "Two kinds of people can open this page, and each sees a slightly different form. A platform admin opens it from the button on the Agents list, and chooses the specialty, and the account when there is more than one. An account owner opens it by its address, and gets a shorter form. Their agents are always the deployment's default type, in their own account, and a card at the top counts the agents they may still create."
+    },
+    {
+      "id": "agent-template",
+      "title": "The Agent template box",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Kind</th><th>Key</th><th>Default</th><th>Applies to</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td colspan=\"4\">One row for each template default</td></tr>",
+        "  </tbody>",
+        "</table>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">Start without the template (opt out)</div>The agent gets only its built-in defaults and ignores later template changes until you reattach it.</div>"
+      ],
+      "narration": "Near the bottom, a table lists template defaults. A platform admin sees the rows of every agent template, for every account and agent type. An account owner sees the rows of their own account's templates, and not the deployment-wide ones. The applies to column shows whether a row covers one account or all accounts, and which agent type. If you want a bare agent, tick the opt out box, and it starts with only what its specialty provides.",
+      "detail": {
+        "title": "Overrides and secrets",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>You see</th><th>It means</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td>A Default of <code>***</code></td><td>The template value is a secret, so it is masked</td></tr>",
+          "    <tr><td>A Default of &mdash;</td><td>The row is not an environment value</td></tr>",
+          "    <tr><td><strong>Env overrides</strong> box</td><td>Platform admins only: <code>KEY=value</code>, one per line</td></tr>",
+          "    <tr><td>No rows</td><td>No template items apply to new agents</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is how to read the finer points of that table. A secret default is masked, so you can tell it is set without seeing it. Platform admins also get a box for overrides. A value entered there wins over the template for this agent and stays fixed when the template changes later. Each line is a key, then an equals sign, then the value, which may be left empty. Blank lines and comment lines are skipped. A line without a valid key returns you to the form with a message."
+      }
+    },
+    {
+      "id": "acting-on-it",
+      "title": "What each connection choice does",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You choose</th><th>What happens after Create agent</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>Connect Slack</strong></td><td>You are sent to Slack to authorize the app</td></tr>",
+        "    <tr><td><strong>Personal Access Token</strong></td><td>The token is stored for the agent</td></tr>",
+        "    <tr><td><strong>Create GitHub App</strong></td><td>You are sent to GitHub to create the App in your org</td></tr>",
+        "    <tr><td><strong>Use existing GitHub App</strong></td><td>The App ID, Installation ID and private key are stored</td></tr>",
+        "    <tr><td><strong>Skip</strong></td><td>You land on the agent's page and connect later</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "For an in-cluster agent, the form can carry you straight into connecting Slack and GitHub. Two of the choices finish on this page, because you supply everything they need. The other two hand you to Slack or to GitHub to approve the new app, and bring you back afterwards. Skipping is the default for GitHub, and it costs you nothing.",
+      "detail": {
+        "title": "Choosing Slack and GitHub together",
+        "html": [
+          "<div class=\"phase-list\">",
+          "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>GitHub details you supplied are stored</h4><p>A token, or an existing App.</p></div></div>",
+          "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>You authorize the Slack app</h4><p>A pasted Slack token is used once and not stored.</p></div></div>",
+          "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>Create GitHub App resumes</h4><p>It picks up after you return from Slack.</p></div></div>",
+          "</div>"
+        ],
+        "narration": "Here is the order when you ask for both at once. Anything you typed for GitHub is saved first. Then you go to Slack, since that step needs your approval in the browser. If you asked for a new GitHub App, that starts once you are back. If saving the GitHub details did not work, the Slack step still goes ahead, and a warning is shown when you return so you can enter them again on the agent's page."
+      }
+    },
+    {
+      "id": "when-something-looks-off",
+      "title": "When something looks off",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You see</th><th>It means</th><th>What to do</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td>In-cluster is greyed out</td><td>Provisioning is not enabled on this admin service</td><td>Create a self-hosted agent, or enable it</td></tr>",
+        "    <tr><td>A red banner on the form</td><td>Nothing was created</td><td>Correct the field it names and submit again</td></tr>",
+        "    <tr><td>The account has reached its agent limit</td><td>The quota is used up</td><td>Delete an agent, or ask for a higher limit</td></tr>",
+        "    <tr><td>An error on the agent's page</td><td>The agent exists; a connection did not finish</td><td>Connect again from that page</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "The page tells you plainly where you stand. If you are back on the form with a banner, no agent was made, so there is nothing to tidy up. If you arrive on the agent's page with a message, the agent is real and only a connection needs another try. That one distinction tells you where to go next."
+    },
+    {
+      "id": "shaping-it",
+      "title": "Shaping what the form offers",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You want</th><th>You change</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>In-cluster to be selectable</strong></td><td><code>SHIPWRIGHT_K8S_PROVISIONING=enabled</code></td></tr>",
+        "    <tr><td><strong>A different type for account owners</strong></td><td><code>SHIPWRIGHT_DEFAULT_AGENT_TYPE</code></td></tr>",
+        "    <tr><td><strong>The same defaults on every new agent</strong></td><td>Agent templates, in Settings</td></tr>",
+        "    <tr><td><strong>No Slack token to paste each time</strong></td><td>Store a Slack config token, in Settings</td></tr>",
+        "    <tr><td><strong>Agents created by a script</strong></td><td><code>POST /agents</code>; Slack and GitHub connect separately</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "The form has no settings of its own. What it offers follows the deployment. Two settings on the admin service decide whether in-cluster is available and which type account owners receive. Templates and a stored Slack token shorten the form for everyone who uses it. And the same create step is open to scripts through the admin interface. It covers the agent itself, and Slack and GitHub are connected separately."
+    },
+    {
+      "id": "where-to-start",
+      "title": "Where to start",
+      "html": [
+        "<div class=\"timeline\">",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Name, Specialty, Runtime</h4><p>Check which runtime is selected before anything else.</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>A Claude credential and one repo</h4><p>Enough for the agent to run and have somewhere to work.</p></div>",
+        "  <div class=\"tl-item success\"><div class=\"tl-label\">Later</div><h4>Slack, GitHub and the allowlists</h4><p>From the agent's page, once it is up.</p></div>",
+        "</div>",
+        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>A name, a specialty and a runtime create the agent. A platform admin also picks the account when more than one exists, and an account owner's specialty is already set. Everything else on the form is optional and can be added later.</div>"
+      ],
+      "narration": "Start with the runtime, because it decides how much of the form applies to you. Add a Claude credential and a repository if you have them to hand. Then create the agent and talk to it from the chat tab. Connect Slack and GitHub from its page when you are ready for it to work alongside your team."
+    }
+  ]
+}

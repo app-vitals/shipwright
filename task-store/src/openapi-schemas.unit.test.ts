@@ -16,6 +16,8 @@ import {
   ErrorSchema,
   OkSchema,
   PatchPrBodySchema,
+  CreateTaskBodySchema,
+  UpdateTaskBodySchema,
 } from "./openapi-schemas.ts";
 
 // ─── Fixtures ─────────────────────────────────────────────────────────────────
@@ -249,6 +251,28 @@ describe("TaskSchema", () => {
     const result = TaskSchema.safeParse(validTask);
     expect(result.success).toBe(true);
     if (result.success) expect(result.data.kind).toBe("dev");
+  });
+
+  test("parses kind: 'command'", () => {
+    const result = TaskSchema.safeParse({ ...validTask, kind: "command" });
+    expect(result.success).toBe(true);
+    if (result.success) expect(result.data.kind).toBe("command");
+  });
+
+  test("POST /tasks body accepts kind: 'dev', 'prd' and 'command'", () => {
+    for (const kind of ["dev", "prd", "command"] as const) {
+      const result = CreateTaskBodySchema.safeParse({ title: "t", kind });
+      expect(result.success).toBe(true);
+      if (result.success) expect(result.data.kind).toBe(kind);
+    }
+  });
+
+  test("PATCH /tasks/:id body accepts kind: 'dev', 'prd' and 'command'", () => {
+    for (const kind of ["dev", "prd", "command"] as const) {
+      const result = UpdateTaskBodySchema.safeParse({ kind });
+      expect(result.success).toBe(true);
+      if (result.success) expect(result.data.kind).toBe(kind);
+    }
   });
 
   test("rejects an unknown kind", () => {

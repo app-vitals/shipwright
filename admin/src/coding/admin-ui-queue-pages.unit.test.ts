@@ -1478,6 +1478,7 @@ describe("Queue & Activity help tooltips", () => {
     "queue-filter-outcome",
   ];
   const SHARED_IDS = [
+    "queue-activity",
     "queue-upcoming",
     "queue-past",
     "queue-col-type",
@@ -1535,6 +1536,33 @@ describe("Queue & Activity help tooltips", () => {
     }
     expect(count(html, "queue-col-eligible-agents")).toBe(0);
     expect(count(html, "queue-col-queued-by")).toBe(0);
+  });
+
+  test("the area overview tooltip sits in the page title on both pages", () => {
+    const tipInTitle =
+      /<h1 class="page-title"[^>]*>Queue &amp; Activity — [^<]*<span class="info-tip">[\s\S]*?id="help-queue-activity"[\s\S]*?admin-console-glossary\/#queue-activity"[\s\S]*?<\/h1>/;
+    const single = renderQueueActivityPage({
+      agent: { id: "agent-1", name: "A" },
+      snapshot: null,
+      crons: [],
+      runs: [],
+      filters: {},
+      pagination: { total: 0, limit: 20, page: 1 },
+      userName: "admin@example.com",
+    });
+    const merged = renderMergedQueueActivityPage({
+      agents: [{ id: "agent-1", name: "A" }],
+      agentNames: { "agent-1": "A" },
+      workQueueRows: [],
+      workQueuePagination: { total: 0, limit: 20, page: 1 },
+      runs: [],
+      runsPagination: { total: 0, limit: 20, page: 1 },
+      userName: "admin@example.com",
+    });
+    for (const html of [single, merged]) {
+      expect(html).toMatch(tipInTitle);
+      expect(count(html, "queue-activity")).toBe(1);
+    }
   });
 
   test("merged page renders each tooltip id exactly once", () => {

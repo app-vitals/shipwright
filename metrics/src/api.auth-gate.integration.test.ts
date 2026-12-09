@@ -9,7 +9,7 @@
 import { describe, expect, test } from "bun:test";
 import { sign } from "hono/jwt";
 import { createMetricsApp, type MetricsDeps } from "./api.ts";
-import type { AccountsClient, UserRecord } from "./lib/accounts-client.ts";
+import type { AccountsClient } from "./lib/accounts-client.ts";
 import { parseApiKeys } from "./lib/api-auth.ts";
 import { makeAccountsClientMock } from "./lib/test-helpers.ts";
 import type { MetricsProvider } from "./metrics-provider.ts";
@@ -25,7 +25,7 @@ const apiKeys = parseApiKeys(
 );
 const TEST_SESSION_SECRET = "test-session-secret-32-bytes-min";
 
-/** No-op AccountsClient — listUsers returns empty, getUser returns OWNER by default */
+/** No-op AccountsClient — lookupPrincipal resolves null, lists are empty */
 const noopAccountsClient = makeAccountsClientMock(async () => []);
 
 const summaryColumns = [
@@ -92,19 +92,10 @@ function authHeader(key: string): { Authorization: string } {
 function makeAccountsClientStub(
   role: "OWNER" | "MEMBER" | "AGENT",
 ): AccountsClient {
-  const user: UserRecord = {
-    id: "user-123",
-    email: "test@example.com",
-    name: "Test User",
-    role,
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-  };
   const notImpl = async (): Promise<never> => {
     throw new Error("not implemented");
   };
   return {
-    getUser: async (_id: string) => user,
     // Session callers resolve their account through the platform lookup.
     lookupPrincipal: async (id: string) => ({
       id,
@@ -112,7 +103,6 @@ function makeAccountsClientStub(
       role: role === "OWNER" ? ("owner" as const) : ("member" as const),
     }),
     listAccounts: async () => [{ id: "acc-1", name: "Acme" }],
-    listUsers: async () => [],
     listAgents: async () => [],
     createUser: notImpl,
     updateUser: notImpl,
@@ -238,6 +228,33 @@ describe("owner gate — off by default", () => {
     });
 
     expect(res.status).toBe(200);
+  });
+});
+
+describe("dashboard chart.js asset — session gated", () => {
+  const deps = (): MetricsDeps => ({
+    provider: makeMockProvider(),
+    sessionSecret: TEST_SESSION_SECRET,
+  });
+
+  test("with a session → 200 JavaScript with a one-day cache", async () => {
+    const cookie = await makeSessionCookie();
+    const app = createMetricsApp(apiKeys, noopAccountsClient, deps());
+    const res = await app.request("/dashboard/chart.js", {
+      headers: { Cookie: `admin_session=${cookie}` },
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("Content-Type")).toContain("application/javascript");
+    expect(res.headers.get("Cache-Control")).toBe("public, max-age=86400");
+    expect(await res.text()).toContain("Chart.js v4.6.3");
+  });
+
+  test("without a session → not served", async () => {
+    const app = createMetricsApp(apiKeys, noopAccountsClient, deps());
+    const res = await app.request("/dashboard/chart.js", {
+      redirect: "manual",
+    });
+    expect([302, 401]).toContain(res.status);
   });
 });
 
@@ -492,15 +509,55 @@ describe("dashboard Settings nav link", () => {
     expect(html).not.toContain("/admin/settings");
   });
 
+  test("OWNER with owner gate on is admitted and sees Settings", async () => {
+    const { status, html } = await dashboardHtml(
+      makeAccountsClientStub("OWNER"),
+      {},
+      true,
+    );
+    expect(status).toBe(200);
+    expect(html).toContain("/admin/settings");
+  });
+
   test("failed role lookup hides Settings without failing the page", async () => {
     const failing: AccountsClient = {
       ...makeAccountsClientStub("OWNER"),
-      getUser: async () => {
+      lookupPrincipal: async () => {
         throw new Error("accounts down");
       },
     };
     const { status, html } = await dashboardHtml(failing);
     expect(status).toBe(200);
     expect(html).not.toContain("/admin/settings");
+  });
+
+  test("null principal (gate off) hides Settings without failing the page", async () => {
+    const unknown: AccountsClient = {
+      ...makeAccountsClientStub("OWNER"),
+      lookupPrincipal: async () => null,
+    };
+    const { status, html } = await dashboardHtml(unknown);
+    expect(status).toBe(200);
+    expect(html).not.toContain("/admin/settings");
+  });
+
+  test("failed role lookup with owner gate on propagates as an error", async () => {
+    const failing: AccountsClient = {
+      ...makeAccountsClientStub("OWNER"),
+      lookupPrincipal: async () => {
+        throw new Error("accounts down");
+      },
+    };
+    const { status } = await dashboardHtml(failing, {}, true);
+    expect(status).toBe(500);
+  });
+
+  test("null principal with owner gate on is an error, like a missing user", async () => {
+    const unknown: AccountsClient = {
+      ...makeAccountsClientStub("OWNER"),
+      lookupPrincipal: async () => null,
+    };
+    const { status } = await dashboardHtml(unknown, {}, true);
+    expect(status).toBe(500);
   });
 });

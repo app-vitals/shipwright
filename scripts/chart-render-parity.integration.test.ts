@@ -75,7 +75,8 @@ beforeAll(() => {
   bootstrapValues = join(tmp, "bootstrap-values.yaml");
   writeFileSync(
     bootstrapValues,
-    `${readFileSync(VALUES, "utf8").replace(/^ {2}type: ClusterIP/m, "  type: ingress")}
+    `${readFileSync(VALUES, "utf8").replace(/^ {2}type: ClusterIP/m, "  type: ingress")
+  .replace(/^ {2}mode: open$/m, "  mode: open\n  allowInsecure: true")}
 tls:
   certManager:
     enabled: true

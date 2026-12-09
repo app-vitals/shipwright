@@ -90,6 +90,9 @@ jobs:
         env:
           TASK_STORE_URL: ${{ secrets.TASK_STORE_URL }}
           TASK_STORE_TOKEN: ${{ secrets.TASK_STORE_TOKEN }}
+          # Optional repo variable: narrow the (read-only) lookup to one
+          # account. Empty looks in every account, which is intended here.
+          TASK_STORE_ACCOUNT_ID: ${{ vars.TASK_STORE_ACCOUNT_ID }}
           DRY_RUN: ${{ inputs.dry_run }}
           REPO: ${{ github.repository }}
         run: |
@@ -123,7 +126,8 @@ jobs:
     name: bump @app-vitals/agent-* and open PR
     needs: defer
     if: needs.defer.outputs.deferred != 'true'
-    timeout-minutes: 30
+    # Covers waiting for CI (incl. the Helm kind install) plus up to 3 reruns.
+    timeout-minutes: 120
     runs-on: ubuntu-latest
     permissions:
       contents: write # push the bump branch

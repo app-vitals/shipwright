@@ -125,6 +125,7 @@ import {
   ORIGIN_KINDS,
   type OriginKind,
 } from "../origin-kinds.ts";
+import { normalizePriority } from "../priority.ts";
 import { CLOSED_STATUSES, OPEN_STATUSES } from "../statuses.ts";
 import {
   MAX_BULK_TASKS,
@@ -1193,7 +1194,10 @@ export function createTasksRoutes(
         accountId,
       );
       const tasks = projectTasks(
-        narrowToRepos(readyAll, narrowedRepos),
+        narrowToRepos(readyAll, narrowedRepos).map((t) => ({
+          ...t,
+          priority: normalizePriority(t.priority),
+        })),
         fields,
       );
       return c.json(

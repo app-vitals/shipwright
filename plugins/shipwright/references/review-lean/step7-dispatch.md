@@ -1,8 +1,8 @@
 # review-lean: Step 7 dispatch details
 
-Mechanics for `commands/review-lean.md` Step 7. The spine keeps the dispatch, the full input list, the failure-chain
-summary and the multi-reviewer trigger; this file holds the output shape and the override branches. Read it when the
-subagent response is malformed or an override `REVIEW_SUBAGENT_TYPE` is configured.
+Mechanics for `commands/review-lean.md` Step 7. The spine keeps the dispatch, the full input list, the failure
+summary and the multi-reviewer trigger; this file holds the output shape and the abort steps. Read it when the
+subagent response is malformed or fails.
 
 ## Inputs (full wording)
 
@@ -36,24 +36,26 @@ it (or returns a malformed one) contributes nothing; absence is never an error a
 empty, `RISK_ASSESSMENTS` is not valid JSON, or the script errors, leave `RISK_RATING` empty and omit the Risk line and Risk
 section — it never blocks Steps 8-11.
 
+## Reviewer model resolution
+
+Each reviewer's `model` is, in order: the entry's own `model` when it carries one; otherwise `TASK_MODEL`; otherwise
+`'sonnet'`. This holds for the single-reviewer path and for every reviewer in the multi-reviewer fan-out. A retry reuses
+the same subagent type and model. The finding verifier keeps its current model rule.
+
 ## Malformed or failed response (RVM-1.2)
 
 If the subagent returns malformed JSON, retry once with a reminder of the schema. Treat an outright failure of the Agent
 tool dispatch itself (it errors, or `REVIEW_SUBAGENT_TYPE` names an invalid/nonexistent `subagent_type` from a
-misconfigured override) identically. The retry re-dispatches the exact same `REVIEW_SUBAGENT_TYPE` that failed.
+misconfigured override) identically. The retry re-dispatches the exact same `REVIEW_SUBAGENT_TYPE` (same model) that failed.
 
-If the retry still fails, branch on what `REVIEW_SUBAGENT_TYPE` resolved to:
+If the retry still fails, the review fails: any reviewer (configured or built-in) still failing after its one retry
+fails the whole review. There is no substitute reviewer and no main-thread fallback. Abort:
 
-- **Built-in default** (`shipwright:code-reviewer`): fall back to an inline review in the main thread using the same
-  rules (see `agents/code-reviewer.md` for the canonical rule set).
-- **Configured override** (a non-default `subagent_type`): do not attempt an inline main-thread review of the failed
-  override — the main thread has no knowledge of a custom methodology's rules. Dispatch the built-in
-  `shipwright:code-reviewer` fresh as the safety net and print a one-line note that the configured subagent
-  `{REVIEW_SUBAGENT_TYPE}` failed after retry and the built-in reviewer was used as a fallback. If that fresh built-in
-  dispatch also fails, it is governed by the **Built-in default** branch: its own single retry, then the inline review.
-  Do not re-dispatch `{REVIEW_SUBAGENT_TYPE}` again and do not loop: at most override → override retry → built-in →
-  built-in retry → inline.
+1. Print one line naming the reviewer.
+2. Release the claim: `curl -s -o /dev/null -X POST -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN"
+   "$SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/release"`.
+3. Emit `[skip-reason:review:reviewer-failed:{subagent_type}:{pr}]` (bare subagent type, no model suffix) immediately before `[silent]` and stop: no review
+   file, no post, no PATCH of `reviewState` or `reviewedCommitSha`, no later steps.
 
-Either way, Step 7 must end with SOME valid parsed response before Step 8 runs. Steps 9-11's claim-owning writes
-(`reviewedCommitSha`/`reviewState`/`reviewedAt`) run afterward regardless of which path produced the response, so a hanging
-or unparsed Step 7 would leave the PR claim outstanding.
+Repeats need no new mechanism: the loop records a tagged silent run as a skip, and the task store blocks a PR record
+after 3 consecutive skips (`SKIP_BLOCK_THRESHOLD` in `task-store/src/pull-request-service.ts`).

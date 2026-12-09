@@ -22,7 +22,11 @@
  * Routes:
  *   GET   /system-crons              list (?enabled, ?accountId) → { systemCrons }
  *   POST  /system-crons              create a definition → 201
- *   PATCH /system-crons/:id          update name/schedule/timezone/templates/repoScope/repos
+ *   PATCH /system-crons/:id          update a definition. Default (platform-owned)
+ *                                    ids accept only repoScope/repos; name,
+ *                                    schedule, timezone and templates are 422.
+ *                                    Custom ids also edit name/schedule/templates.
+ *                                    timezone is never editable (UTC only).
  *   POST  /system-crons/:id/enable   set enabled=true
  *   POST  /system-crons/:id/disable  set enabled=false
  *   GET   /system-crons/:id/last-trigger → { scheduledFor: ISO | null }
@@ -58,10 +62,12 @@ import {
   SystemCronTriggersQuerySchema,
   SystemCronTriggersResponseSchema,
 } from "../openapi-schemas.ts";
-import type {
-  CreateSystemCronInput,
-  SystemCronServiceLike,
-  UpdateSystemCronInput,
+import {
+  assertPatchAllowed,
+  type CreateSystemCronInput,
+  type SystemCronServiceLike,
+  type UpdateSystemCronInput,
+  validateTimezone,
 } from "../system-cron-service.ts";
 
 /** The agent token's repo scope, or null for an admin token (unrestricted). */
@@ -83,6 +89,11 @@ const notFound = {
 const badRequest = {
   content: { "application/json": { schema: ErrorSchema } },
   description: "Bad request — invalid or missing fields",
+};
+const unprocessable = {
+  content: { "application/json": { schema: ErrorSchema } },
+  description:
+    "Unprocessable — a platform-managed field was sent for a default definition (names the field), or timezone was not the literal UTC",
 };
 const definitionResponse = {
   content: { "application/json": { schema: SystemCronDefinitionSchema } },
@@ -115,7 +126,7 @@ const createDefRoute = createRoute({
   tags: TAGS,
   summary: "Create a system-cron definition — admin-only",
   description:
-    "Creates a definition in `?accountId=` (default: 'default'). `id` must be a lowercase slug; it is embedded in every generated task id. `schedule` must be a 5-field cron expression and `timezone` (default UTC) a valid IANA zone. `repoScope` (default `all`) is `all` or `selected`; `selected` requires a non-empty, de-duplicated `repos` list of org/repo (max 500); `all` ignores `repos`. A duplicate id is `409`.",
+    "Creates a definition in `?accountId=` (default: 'default'). `id` must be a lowercase slug; it is embedded in every generated task id. `schedule` must be a 5-field cron expression. `timezone` is optional and accepted only as the literal `UTC` (anything else is `422`); it is always stored as UTC. `repoScope` (default `all`) is `all` or `selected`; `selected` requires a non-empty, de-duplicated `repos` list of org/repo (max 500); `all` ignores `repos`. A duplicate id is `409`.",
   request: {
     query: SystemCronAccountQuerySchema,
     body: {
@@ -127,6 +138,7 @@ const createDefRoute = createRoute({
     201: { ...definitionResponse, description: "Created definition" },
     400: badRequest,
     403: forbidden,
+    422: unprocessable,
     409: {
       content: { "application/json": { schema: ErrorSchema } },
       description: "Conflict — a definition with this id already exists",
@@ -140,7 +152,7 @@ const patchRoute = createRoute({
   tags: TAGS,
   summary: "Update a system-cron definition — admin-only",
   description:
-    "Updates any of `name`, `schedule`, `timezone`, `titleTemplate`, `descriptionTemplate`, `repoScope`, `repos` (`repoScope` is `all` or `selected`; `selected` needs a non-empty `repos` of org/repo, de-duplicated and capped; `all` clears `repos`); omitted fields are untouched. Use /enable and /disable to toggle `enabled`.",
+    "Updates `repoScope` and `repos` on any definition (`repoScope` is `all` or `selected`; `selected` needs a non-empty `repos` of org/repo, de-duplicated and capped; `all` clears `repos`). Definitions whose id is a platform default are owned by the platform: `name`, `schedule`, `timezone`, `titleTemplate` and `descriptionTemplate` are rejected with `422` naming the field. Definitions created via POST may also update `name`, `schedule`, `titleTemplate` and `descriptionTemplate`; `timezone` is accepted only as `UTC` (else `422`). Omitted fields are untouched. Use /enable and /disable to toggle `enabled`.",
   request: {
     params: SystemCronIdParamSchema,
     query: SystemCronAccountQuerySchema,
@@ -154,6 +166,7 @@ const patchRoute = createRoute({
     400: badRequest,
     403: forbidden,
     404: notFound,
+    422: unprocessable,
   },
 });
 
@@ -191,7 +204,7 @@ const fireRoute = createRoute({
   tags: TAGS,
   summary: "Fire one slot of a system cron, exactly once — admin-only",
   description:
-    "Claims the `(id, scheduledFor)` slot and, in the same transaction, creates one task per distinct repo: kind `dev`, status `pending`, `hitl: false`, no assignee, `source: 'system-cron'`, id `SC-{id}-{slot}-{owner}-{repo}` where slot is the compact UTC form of scheduledFor (`YYYYMMDDTHHMMSSZ`), and title/description rendered from the definition's templates by plain `{repo}` substitution (nothing else is evaluated). `scheduledFor` must carry an explicit timezone and is truncated to whole seconds. `201 { claimed: true, taskIds }` when this call claimed the slot; `200 { claimed: false, taskIds: [] }` when it was already claimed or a concurrent call won the race — nothing is created. A failed fire rolls back the claim with the tasks, so retrying is always safe. Disabled definition: `409`.",
+    "Claims the `(id, scheduledFor)` slot and, in the same transaction, creates one task per distinct repo that has no open scan task (a task with `source: 'system-cron'`, this cron as `originRef` and status `pending`, `in_progress` or `blocked`; tasks from other sources do not count): kind `dev`, status `pending`, `hitl: false`, no assignee, `source: 'system-cron'`, id `SC-{id}-{slot}-{owner}-{repo}` where slot is the compact UTC form of scheduledFor (`YYYYMMDDTHHMMSSZ`), and title/description rendered from the definition's templates by plain `{repo}` substitution (nothing else is evaluated). `scheduledFor` must carry an explicit timezone and is truncated to whole seconds. `201 { claimed: true, taskIds }` when this call claimed the slot; `200 { claimed: false, taskIds: [] }` when it was already claimed or a concurrent call won the race, or another fire for the same cron holds the per-cron advisory lock (the slot stays unclaimed and is retried next tick) — nothing is created. When every repo already has an open scan task the slot is still claimed (`201`, `taskIds: []`, trigger `taskCount` 0, no webhook). A failed fire rolls back the claim with the tasks, so retrying is always safe. Disabled definition: `409`.",
   request: {
     params: SystemCronIdParamSchema,
     query: SystemCronAccountQuerySchema,
@@ -343,6 +356,7 @@ export function createSystemCronsRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: see above
   app.openapi(createDefRoute, async (c): Promise<any> => {
     const body = await readJson(c);
+    if (body.timezone !== undefined) validateTimezone(body.timezone);
     const def = await service.create(
       {
         ...(pickKeys(body, ["id", ...PATCHABLE]) as CreateSystemCronInput),
@@ -357,6 +371,8 @@ export function createSystemCronsRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: see above
   app.openapi(patchRoute, async (c): Promise<any> => {
     const body = await readJson(c);
+    assertPatchAllowed(c.req.param("id"), body);
+    if (body.timezone !== undefined) validateTimezone(body.timezone);
     const def = await service.update(
       c.req.param("id"),
       {

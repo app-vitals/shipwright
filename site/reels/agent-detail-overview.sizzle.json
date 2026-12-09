@@ -1,0 +1,186 @@
+{
+  "title": "The agent detail page",
+  "subtitle": "One agent, five sections: what each one shows, how to read it, and what you can change.",
+  "slides": [
+    {
+      "id": "what-it-is",
+      "title": "One page for one agent",
+      "html": [
+        "<p class=\"big\">The agent detail page is where you see how one agent is set up, and change it.</p>",
+        "<div class=\"arch-flow\">",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Feeds it</div><div class=\"arch-name\">The admin service's records for this agent</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box primary\"><div class=\"arch-label\">The page</div><div class=\"arch-name\">Agent detail</div></div>",
+        "  <div class=\"arch-arrow\">&#8594;</div>",
+        "  <div class=\"arch-box\"><div class=\"arch-label\">Next</div><div class=\"arch-name\">Change a setting, or open a cron's Logs</div></div>",
+        "</div>"
+      ],
+      "narration": "Every agent has one page that holds everything about it. You reach it from the agents list by choosing an agent. It answers two questions. How is this agent set up, and is it healthy. From here you change its schedule, its repositories and who may use it, or follow a cron through to its logs."
+    },
+    {
+      "id": "the-tour",
+      "title": "Five sections in the sidebar",
+      "html": [
+        "<div class=\"phase-list\">",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>General</h4><p>Health cards, four counts, Danger Zone.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>Automation</h4><p>Cron Jobs: System and Custom.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>Configuration</h4><p>Agent template, Env Vars, Repos, Phase Methodology, Agent Policy.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">4</div><div class=\"phase-content\"><h4>Access</h4><p>Owner &amp; identities, Members, author allowlists, Slack, GitHub, Task Store Tokens.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">5</div><div class=\"phase-content\"><h4>Extensions</h4><p>Tools, Plugins, Marketplaces, MCP Servers.</p></div></div>",
+        "</div>"
+      ],
+      "narration": "The page is split into five sections, listed in a sidebar, and you see one at a time. General is the landing view and tells you how the agent is doing. Automation is its schedule. Configuration is what it works on and how. Access is who and what it acts as. Extensions is what it is able to use."
+    },
+    {
+      "id": "four-counts",
+      "title": "General: four counts at a glance",
+      "html": [
+        "<div class=\"stats-row\">",
+        "  <div class=\"stat-card info\"><div class=\"value\">crons active</div><div class=\"label\">Enabled top-level crons</div></div>",
+        "  <div class=\"stat-card warn\"><div class=\"value\">missing env vars</div><div class=\"label\">Required keys not set</div></div>",
+        "  <div class=\"stat-card info\"><div class=\"value\">members</div><div class=\"label\">People added to this agent</div></div>",
+        "  <div class=\"stat-card info\"><div class=\"value\">repos</div><div class=\"label\">Entries in the Repos list</div></div>",
+        "</div>",
+        "<div class=\"callout blue\"><div class=\"callout-title\">The one to watch</div>The <strong>missing env vars</strong> tile is highlighted whenever it is above zero.</div>"
+      ],
+      "narration": "The strip of four numbers on General is the quickest read of an agent. Three of them are plain sizes: how much is scheduled, how many people, how many repositories. The second one is a to-do. An agent's type can require certain environment variables, and this tile counts the ones still not set. Aim for zero."
+    },
+    {
+      "id": "cron-rows",
+      "title": "Automation: reading a cron row",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Column</th><th>What you see</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>Status</strong></td><td><span class=\"badge done\">enabled</span> or <span class=\"badge skip\">disabled</span></td></tr>",
+        "    <tr><td><strong>Last run</strong></td><td>How long ago it started, an outcome badge, and the runs today, counted from midnight UTC. <strong>never</strong> when the row has no recorded run. A loop phase's runs are recorded on the loop's row, so a phase row reads <strong>never</strong>, or the badge only if a run is recorded under the phase itself.</td></tr>",
+        "    <tr><td><strong>Outcome badge</strong></td><td><code>posted</code>, <code>dm</code>, <code>silent</code>, <code>skipped</code> or <code>error</code>, for example. <code>unknown</code> when the run has no outcome recorded</td></tr>",
+        "    <tr><td><strong>Pre-check</strong></td><td>The script that decides whether the run goes ahead</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "Automation holds one card, Cron Jobs, and each row is one scheduled job. Two columns carry the meaning. Status says whether the job is switched on. Last run says when it last started, how that run ended and how often it has run today, where today begins at midnight, universal time. A skipped run is normal. A job's pre-check can find nothing to do and skip the run.",
+      "detail": {
+        "title": "System, Custom and the loop's phases",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Kind</th><th>Where it comes from</th><th>What you can do</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td><strong>System</strong></td><td>Created and kept in sync by the platform</td><td>Logs, Enable or Disable</td></tr>",
+          "    <tr><td><strong>Phases of shipwright-loop</strong></td><td>Listed under the loop's row. Their runs are recorded on the loop's row</td><td>Logs, Enable or Disable, one phase at a time</td></tr>",
+          "    <tr><td><strong>Custom</strong></td><td>Added on this page, or supplied by the agent template</td><td>Logs, Enable or Disable, Edit, Delete</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is how the card is organised. There are two tables with the same columns. System crons are created by the platform and kept in step with it, so you can switch one on or off but not edit or delete it. The loop's phases are listed beneath the loop's own row, each with its own switch. The loop records the runs of its phases on its own row, so a phase reads never under last run unless a run is recorded against the phase itself. Custom crons are every other job. You add them yourself, with a schedule, a prompt and an optional channel, or the agent template supplies them, marked with a template badge. Those you can edit and delete."
+      }
+    },
+    {
+      "id": "health-cards",
+      "title": "General: two health cards",
+      "html": [
+        "<div class=\"before-after\">",
+        "  <div class=\"ba-card after\">",
+        "    <div class=\"ba-title\">Recent Verification Activity</div>",
+        "    <ul><li><span class=\"icon\">&#10003;</span><span>Status counts for the agent's recent work</span></li><li><span class=\"icon\">&#10003;</span><span>The same counts per check name</span></li><li><span class=\"icon\">&#10003;</span><span>Environmental issues, by repo</span></li></ul>",
+        "  </div>",
+        "  <div class=\"ba-card after\">",
+        "    <div class=\"ba-title\">GitHub Installations</div>",
+        "    <ul><li><span class=\"icon\">&#10003;</span><span>One row per owner</span></li><li><span class=\"icon\">&#10003;</span><span>State: in scope, discovered not in scope, broken or pinned</span></li><li><span class=\"icon\">&#10003;</span><span>When the agent last reported</span></li></ul>",
+        "  </div>",
+        "</div>"
+      ],
+      "narration": "Above the four counts sit two cards about the agent's coding work. The first sums up the lint, typecheck and test results the agent recorded on its recent work. The one below it lists where its GitHub App is installed and whether each installation is usable. Together they tell you how its checks are going and which repositories it can work on.",
+      "detail": {
+        "title": "Where these two cards get their data",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>Card</th><th>Source</th><th>How fresh</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td><strong>Recent Verification Activity</strong></td><td>The task store: checks for up to 10 distinct tasks and pull requests from the agent's 20 most recent cron runs, in the agent's own account</td><td>Computed on each page load</td></tr>",
+          "    <tr><td><strong>GitHub Installations</strong></td><td>The snapshot the agent last reported</td><td>As old as the report time on the card. A <strong>Stale</strong> warning shows past 90 minutes</td></tr>",
+          "  </tbody>",
+          "</table>"
+        ],
+        "narration": "Here is where the two cards get their data. The verification card is worked out each time the page loads. It looks at the agent's twenty most recent cron runs, takes up to ten distinct tasks and pull requests from them, and reads their checks from the task store, only within the agent's own account. The installations card shows a snapshot the agent reported about itself. The admin service does not ask GitHub. So the card is as fresh as the report time printed on it, and it warns you once that is more than ninety minutes old."
+      }
+    },
+    {
+      "id": "acting",
+      "title": "What you can change, and what it does",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>Action</th><th>What it changes</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>Enable</strong> or <strong>Disable</strong> a cron</td><td>Whether that job, or that one loop phase, is switched on</td></tr>",
+        "    <tr><td>Add or remove a <strong>repo</strong></td><td>The Repos list the agent is scoped to</td></tr>",
+        "    <tr><td>Save <strong>Agent Policy</strong></td><td>How reviews are posted, self-review, and worktree cleanup</td></tr>",
+        "    <tr><td>Add a <strong>member</strong></td><td>Who can see this agent without being an admin</td></tr>",
+        "    <tr><td><strong>Create Token</strong></td><td>A new task store token, shown once</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "Almost every card has its own small form, and each one saves on its own. You never save the whole page. After a change you land back on the section that owns the card. The actions in this table are the ones you will use most. Copy a new token straight away, because it is displayed only once.",
+      "detail": {
+        "title": "Who may change what",
+        "html": [
+          "<table>",
+          "  <thead><tr><th>You are</th><th>You get</th></tr></thead>",
+          "  <tbody>",
+          "    <tr><td><strong>A platform admin</strong></td><td>Every card and every control</td></tr>",
+          "    <tr><td><strong>The owner of the agent's account</strong></td><td>The controls to manage this agent, apart from a few GitHub ones kept for platform admins</td></tr>",
+          "    <tr><td><strong>A member of the agent</strong></td><td>A read-only view: no forms or buttons that change anything, and no Members, Slack or GitHub card or Danger Zone</td></tr>",
+          "  </tbody>",
+          "</table>",
+          "<div class=\"callout yellow\"><div class=\"callout-title\">Delete agent</div>In the Danger Zone on General. It asks you to confirm and cannot be undone.</div>"
+        ],
+        "narration": "Here is who may do what. Platform admins can change everything. The owner of the account the agent belongs to manages the agent too, apart from a few GitHub controls that only platform admins are shown. A member of the agent can open all five sections, but the page is drawn for them without any form or button that changes something, and without the Members, Slack and GitHub cards. The Danger Zone is hidden from them too. That is where an agent is deleted, which removes its settings and stops it for good."
+      }
+    },
+    {
+      "id": "looks-off",
+      "title": "When something looks off",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>What you see</th><th>What it means</th><th>What to do</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>missing env vars</strong> above zero</td><td>A key the agent's type requires is not set</td><td>Add it under Configuration, Env Vars</td></tr>",
+        "    <tr><td>A <strong>Stale</strong> warning on GitHub Installations</td><td>The agent last reported over 90 minutes ago</td><td>Check the agent is running and can reach the admin service</td></tr>",
+        "    <tr><td>Last run shows <code>error</code></td><td>The cron's most recent run ended in an error</td><td>Open <strong>Logs</strong> on that row</td></tr>",
+        "    <tr><td>No Add, Save or Delete controls</td><td>You have the read-only view</td><td>Ask an admin or the account owner</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "Four signs are worth knowing. A highlighted count on General points at a variable to add. A stale warning says the agent has gone quiet, so check that it is up. An error badge on a cron is your cue to open its logs, which list that cron's runs. And a page with no controls means you are viewing, not managing."
+    },
+    {
+      "id": "shaping",
+      "title": "Shaping the page",
+      "html": [
+        "<table>",
+        "  <thead><tr><th>You want</th><th>You change</th></tr></thead>",
+        "  <tbody>",
+        "    <tr><td><strong>To open one section directly</strong></td><td>The address: add <code>/automation</code>, <code>/configuration</code>, <code>/access</code> or <code>/extensions</code></td></tr>",
+        "    <tr><td><strong>The same rows on every agent a template covers</strong></td><td>The agent template, under Settings &gt; Templates. It covers one account or the whole deployment, and one specialty or every specialty</td></tr>",
+        "    <tr><td><strong>The verification card</strong></td><td>The task store address and admin token on the admin service</td></tr>",
+        "    <tr><td><strong>Your own card</strong></td><td>The <code>agentDetailCards</code> hook of an admin extension</td></tr>",
+        "  </tbody>",
+        "</table>"
+      ],
+      "narration": "The layout is fixed, but four things change what appears. Each section has its own address, so you can link a teammate straight to the cron list. A template fills in rows for every agent in its account and specialty scope that has not been detached from it, marked with a template badge until you override one. The verification card needs the admin service to be connected to the task store. And an extension can add cards of its own."
+    },
+    {
+      "id": "start-here",
+      "title": "Where to start",
+      "html": [
+        "<div class=\"timeline\">",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>General: the four counts</h4><p>Bring missing env vars to zero.</p></div>",
+        "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>Automation: Cron Jobs</h4><p>Check which crons are enabled and how each last run ended.</p></div>",
+        "  <div class=\"tl-item success\"><div class=\"tl-label\">After that</div><h4>Configuration and Access</h4><p>Confirm the repos, the policy and the members.</p></div>",
+        "</div>",
+        "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>General tells you how the agent is doing. The other four sections are where you change it.</div>"
+      ],
+      "narration": "When you open an agent for the first time, read General before anything else. Clear the missing variables. Then go to Automation and look down the status and last run columns, since that is where an agent's work shows up. Once those two look right, the remaining sections are settings you visit when you need them."
+    }
+  ]
+}
