@@ -387,8 +387,8 @@ export interface PrOriginStamper {
     repo: string,
     prNumber: number,
     data: StampOriginInput,
-    client?: PullRequestTxClient,
-    accountId?: string,
+    client: PullRequestTxClient | undefined,
+    accountId: string,
   ): Promise<PullRequest>;
 }
 
@@ -425,15 +425,15 @@ export interface PullRequestServiceLike {
     prNumber: number,
     commitSha: string,
     claimedBy: string,
-    phase?: PrPhase,
-    prCreatedAt?: string,
-    authorLogin?: string | null,
-    headRef?: string | null,
-    title?: string | null,
-    authorIsBot?: boolean,
-    hasAutomatedLabel?: boolean,
-    hasShipwrightLabel?: boolean,
-    accountId?: string,
+    phase: PrPhase | undefined,
+    prCreatedAt: string | undefined,
+    authorLogin: string | null | undefined,
+    headRef: string | null | undefined,
+    title: string | null | undefined,
+    authorIsBot: boolean | undefined,
+    hasAutomatedLabel: boolean | undefined,
+    hasShipwrightLabel: boolean | undefined,
+    accountId: string,
   ): Promise<{ status: 200 | 201; record: PullRequest }>;
   heartbeat(id: string): Promise<PullRequest>;
   complete(id: string): Promise<PullRequest>;
@@ -471,8 +471,8 @@ export interface PullRequestServiceLike {
     repo: string,
     prNumber: number,
     data: StampOriginInput,
-    client?: PullRequestTxClient,
-    accountId?: string,
+    client: PullRequestTxClient | undefined,
+    accountId: string,
   ): Promise<PullRequest>;
   /**
    * Batch upsert for POST /prs/census (max MAX_CENSUS_ENTRIES per call, all
@@ -484,7 +484,7 @@ export interface PullRequestServiceLike {
    */
   census(
     entries: CensusEntryInput[],
-    accountId?: string,
+    accountId: string,
   ): Promise<PullRequest[]>;
   /**
    * Max `mergedAt` (ISO string) among rows scoped to `repo` whose `origin`
@@ -492,7 +492,7 @@ export interface PullRequestServiceLike {
    * window POM-4.1's census sweep reads via GET /prs/census/cursor. Only rows
    * in `accountId` are considered.
    */
-  getCensusCursor(repo: string, accountId?: string): Promise<string | null>;
+  getCensusCursor(repo: string, accountId: string): Promise<string | null>;
 }
 
 export class PullRequestService implements PullRequestServiceLike {

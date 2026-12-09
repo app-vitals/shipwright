@@ -255,26 +255,26 @@ export interface SessionServiceLike {
   list(filters?: SessionListFilters): Promise<SessionListResult>;
   get(
     slug: string,
-    agentScope?: { agentId: string; repos: string[] },
-    accountId?: string,
+    agentScope: { agentId: string; repos: string[] } | undefined,
+    accountId: string,
   ): Promise<SessionListItem | null>;
   update(
     slug: string,
     patch: SessionUpdatePatch,
     actor: string,
-    accountId?: string,
+    accountId: string,
   ): Promise<SessionListItem>;
   /** PLU-2.4: take the session's planning lock; 409 when held and unexpired. */
   acquirePlanningLock(
     slug: string,
     holder: string,
-    accountId?: string,
+    accountId: string,
   ): Promise<PlanningLock>;
   /** PLU-2.4: release the lock; 403 when held (unexpired) by someone else. */
   releasePlanningLock(
     slug: string,
     holder: string,
-    accountId?: string,
+    accountId: string,
   ): Promise<void>;
   /**
    * multi-account-3.2: the accounts holding a session with this slug

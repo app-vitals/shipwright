@@ -96,7 +96,7 @@ describeOrSkip(
       expect(row?.claimedBy).toBe("agent-a");
     });
 
-    it("claim() without an accountId stamps DEFAULT_ACCOUNT_ID and re-claims the same row (regression)", async () => {
+    it("claim() with DEFAULT_ACCOUNT_ID stamps it and re-claims the same row (regression)", async () => {
       const first = await service.claim(
         REPO,
         13,
@@ -275,7 +275,7 @@ describeOrSkip(
       expect(again.title).toBe("t");
     });
 
-    it("stampOrigin() without an accountId stamps DEFAULT_ACCOUNT_ID (regression)", async () => {
+    it("stampOrigin() with DEFAULT_ACCOUNT_ID stamps it on the created row (regression)", async () => {
       const created = await service.stampOrigin(
         REPO,
         18,
