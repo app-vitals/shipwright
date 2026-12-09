@@ -47,7 +47,6 @@
  */
 
 import { type Clock, SystemClock } from "./clock.ts";
-import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import {
   BadRequestError,
   ConflictError,
@@ -432,7 +431,7 @@ export class SystemCronService implements SystemCronServiceLike {
 
   async create(
     data: CreateSystemCronInput,
-    accountId: string = DEFAULT_ACCOUNT_ID,
+    accountId: string,
   ): Promise<SystemCronDefinition> {
     if (typeof data.id !== "string" || !isValidCronId(data.id)) {
       throw new BadRequestError(

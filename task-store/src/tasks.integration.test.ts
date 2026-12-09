@@ -7,6 +7,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { TaskService } from "./task-service.ts";
 
@@ -41,6 +42,7 @@ describeOrSkip("Task store schema (integration)", () => {
     const testMetadata = { key: "value", nested: { field: 123 } };
     const created = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Scaffold the task store",
         // in_progress, not pending: claimedBy/claimedAt/heartbeatAt/agentHint
         // are populated below, and the pending/claimedBy DB invariant
@@ -162,7 +164,11 @@ describeOrSkip("Task store schema (integration)", () => {
 
   it("updates a Task with all execution fields and reads them back (update round-trip)", async () => {
     const task = await prisma.task.create({
-      data: { title: "Execution fields update test", status: "pending" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "Execution fields update test",
+        status: "pending",
+      },
     });
 
     const metadata = {
@@ -211,7 +217,11 @@ describeOrSkip("Task store schema (integration)", () => {
 
   it("defaults optional fields to null/empty and applies all status values", async () => {
     const minimal = await prisma.task.create({
-      data: { title: "Minimal", status: "in_progress" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "Minimal",
+        status: "in_progress",
+      },
     });
     const read = await prisma.task.findUnique({ where: { id: minimal.id } });
     expect(read?.status).toBe("in_progress");
@@ -234,7 +244,9 @@ describeOrSkip("Task store schema (integration)", () => {
       "cancelled",
     ] as const;
     for (const status of statuses) {
-      const t = await prisma.task.create({ data: { title: status, status } });
+      const t = await prisma.task.create({
+        data: { accountId: DEFAULT_ACCOUNT_ID, title: status, status },
+      });
       expect(t.status).toBe(status);
     }
   });
@@ -279,6 +291,7 @@ describeOrSkip("Task store schema (integration)", () => {
     // Task explicitly assigned to agent-1 in a repo NOT in scope — still visible (own task)
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Assigned to agent-1 out-of-scope repo",
         status: "pending",
         assignee: "agent-1",
@@ -289,6 +302,7 @@ describeOrSkip("Task store schema (integration)", () => {
     // Unassigned pool task in scope
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Unassigned in scope repo",
         status: "pending",
         assignee: null,
@@ -299,6 +313,7 @@ describeOrSkip("Task store schema (integration)", () => {
     // Task assigned to agent-2 in scope — visible because repo is in scope
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Assigned to agent-2 in scope repo",
         status: "pending",
         assignee: "agent-2",
@@ -309,6 +324,7 @@ describeOrSkip("Task store schema (integration)", () => {
     // Task assigned to agent-2 in a repo NOT in scope — not visible
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Assigned to agent-2 out-of-scope repo",
         status: "pending",
         assignee: "agent-2",
@@ -336,6 +352,7 @@ describeOrSkip("Task store schema (integration)", () => {
 
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Own blocked",
         status: "blocked",
         assignee: "agent-1",
@@ -344,6 +361,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Other blocked in scope",
         status: "blocked",
         assignee: "agent-2",
@@ -360,6 +378,7 @@ describeOrSkip("Task store schema (integration)", () => {
 
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Own blocked",
         status: "blocked",
         assignee: "agent-1",
@@ -368,6 +387,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Other blocked in scope",
         status: "blocked",
         assignee: "agent-2",
@@ -376,6 +396,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Other blocked out of scope",
         status: "blocked",
         assignee: "agent-2",
@@ -400,6 +421,7 @@ describeOrSkip("Task store schema (integration)", () => {
 
     const hitlGated = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "In-progress hitl-gated task",
         status: "in_progress",
         hitl: true,
@@ -407,6 +429,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     const notGated = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "In-progress task with no hitl gate",
         status: "in_progress",
         hitl: false,
@@ -425,6 +448,7 @@ describeOrSkip("Task store schema (integration)", () => {
 
     const hitlGated = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "PR-open hitl-gated task",
         status: "pr_open",
         hitl: true,
@@ -443,6 +467,7 @@ describeOrSkip("Task store schema (integration)", () => {
 
     const notBlocked = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "In-progress, not blocked",
         status: "in_progress",
         hitl: false,
@@ -458,6 +483,7 @@ describeOrSkip("Task store schema (integration)", () => {
 
     const merged = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Merged hitl task",
         status: "merged",
         hitl: true,
@@ -480,6 +506,7 @@ describeOrSkip("Task store schema (integration)", () => {
     // dependent below would be wrongly reported as unblocked.
     const depTask = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Dependency (different session, still pending)",
         status: "pending",
         session: "session-other",
@@ -488,6 +515,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     const dependentTask = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Dependent (in-scope session)",
         status: "pending",
         session: "session-a",
@@ -499,6 +527,7 @@ describeOrSkip("Task store schema (integration)", () => {
     // dependencies, to prove the filter doesn't just pass everything.
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Unrelated same-session task, wrong repo",
         status: "blocked",
         session: "session-a",
@@ -539,6 +568,7 @@ describeOrSkip("Task store schema (integration)", () => {
 
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Matches every filter",
         status: "blocked",
         assignee: "agent-1",
@@ -549,6 +579,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Wrong source, owned by agent-1",
         status: "blocked",
         assignee: "agent-1",
@@ -562,6 +593,7 @@ describeOrSkip("Task store schema (integration)", () => {
     // one is expected to be included — matches every filter + in scope repo.
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Matches filters, owned by a different agent, in-scope repo",
         status: "blocked",
         assignee: "agent-2",
@@ -572,6 +604,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Matches filters but out of repo scope",
         status: "blocked",
         assignee: "agent-2",
@@ -604,6 +637,7 @@ describeOrSkip("Task store schema (integration)", () => {
 
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Own",
         status: "pending",
         assignee: "agent-1",
@@ -613,6 +647,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Other",
         status: "pending",
         assignee: "agent-2",
@@ -631,6 +666,7 @@ describeOrSkip("Task store schema (integration)", () => {
 
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Own",
         status: "pending",
         assignee: "agent-1",
@@ -640,6 +676,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Warchild task",
         status: "pending",
         assignee: "agent-2",
@@ -649,6 +686,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Out of scope",
         status: "pending",
         assignee: "agent-2",
@@ -671,6 +709,7 @@ describeOrSkip("Task store schema (integration)", () => {
 
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Own pending",
         status: "pending",
         assignee: "agent-1",
@@ -679,6 +718,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Warchild pending in scope",
         status: "pending",
         assignee: "agent-2",
@@ -687,6 +727,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Unassigned pool in scope",
         status: "pending",
         assignee: null,
@@ -712,6 +753,7 @@ describeOrSkip("Task store schema (integration)", () => {
     // insertion/default DB order.
     const task3 = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Task 3 - middle",
         status: "pending",
         assignee: "agent-1",
@@ -721,6 +763,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     const task1 = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Task 1 - earliest",
         status: "pending",
         assignee: "agent-1",
@@ -730,6 +773,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     const task2 = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Task 2 - latest",
         status: "pending",
         assignee: "agent-1",
@@ -765,6 +809,7 @@ describeOrSkip("Task store schema (integration)", () => {
     // wrongly excluded from the ready set.
     const depTask = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Dependency (different session, already done)",
         status: "done",
         session: "session-other",
@@ -773,6 +818,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     const dependentTask = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Dependent (in-scope session)",
         status: "pending",
         session: "session-a",
@@ -784,6 +830,7 @@ describeOrSkip("Task store schema (integration)", () => {
     // dependencies, to prove the filter doesn't just pass everything.
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Unrelated same-session task, wrong repo",
         status: "pending",
         session: "session-a",
@@ -812,6 +859,7 @@ describeOrSkip("Task store schema (integration)", () => {
 
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Matches every filter",
         status: "pending",
         assignee: "agent-1",
@@ -822,6 +870,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Wrong source, owned by agent-1",
         status: "pending",
         assignee: "agent-1",
@@ -832,6 +881,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Matches filters but owned by a different agent",
         status: "pending",
         assignee: "agent-2",
@@ -861,6 +911,7 @@ describeOrSkip("Task store schema (integration)", () => {
     // Assigned task in the filtered repo
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Assigned in target repo",
         status: "pending",
         assignee: "agent-1",
@@ -871,6 +922,7 @@ describeOrSkip("Task store schema (integration)", () => {
     // Assigned task in a different repo
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Assigned in other repo",
         status: "pending",
         assignee: "agent-1",
@@ -881,6 +933,7 @@ describeOrSkip("Task store schema (integration)", () => {
     // Pool task in the filtered repo
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Pool task in target repo",
         status: "pending",
         assignee: null,
@@ -908,6 +961,7 @@ describeOrSkip("Task store schema (integration)", () => {
 
     const task3 = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Task 3 - middle",
         status: "pending",
         createdAt: new Date("2026-01-02T00:00:00Z"),
@@ -915,6 +969,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     const task1 = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Task 1 - earliest",
         status: "pending",
         createdAt: new Date("2026-01-01T00:00:00Z"),
@@ -922,6 +977,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     const task2 = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Task 2 - latest",
         status: "pending",
         createdAt: new Date("2026-01-03T00:00:00Z"),
@@ -941,6 +997,7 @@ describeOrSkip("Task store schema (integration)", () => {
 
     const task3 = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Task 3 - middle",
         status: "pending",
         createdAt: new Date("2026-01-02T00:00:00Z"),
@@ -948,6 +1005,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     const task1 = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Task 1 - earliest",
         status: "pending",
         createdAt: new Date("2026-01-01T00:00:00Z"),
@@ -955,6 +1013,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     const task2 = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Task 2 - latest",
         status: "pending",
         createdAt: new Date("2026-01-03T00:00:00Z"),
@@ -974,6 +1033,7 @@ describeOrSkip("Task store schema (integration)", () => {
 
     const task3 = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Task 3 - middle",
         status: "pending",
         createdAt: new Date("2026-01-02T00:00:00Z"),
@@ -981,6 +1041,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     const task1 = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Task 1 - earliest",
         status: "pending",
         createdAt: new Date("2026-01-01T00:00:00Z"),
@@ -988,6 +1049,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     const task2 = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Task 2 - latest",
         status: "pending",
         createdAt: new Date("2026-01-03T00:00:00Z"),
@@ -1007,6 +1069,7 @@ describeOrSkip("Task store schema (integration)", () => {
 
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Own task",
         status: "in_progress",
         assignee: "agent-1",
@@ -1015,6 +1078,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Warchild task in scope",
         status: "in_progress",
         assignee: "agent-2",
@@ -1023,6 +1087,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Unassigned pool task in scope",
         status: "in_progress",
         assignee: null,
@@ -1049,6 +1114,7 @@ describeOrSkip("Task store schema (integration)", () => {
 
     const oldTask = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Old task",
         status: "pending",
         updatedAt: new Date("2026-01-01T00:00:00Z"),
@@ -1056,6 +1122,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     const newTask = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "New task",
         status: "pending",
         updatedAt: new Date("2026-06-01T00:00:00Z"),
@@ -1075,6 +1142,7 @@ describeOrSkip("Task store schema (integration)", () => {
 
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Old task",
         status: "pending",
         updatedAt: new Date("2026-01-01T00:00:00Z"),
@@ -1082,6 +1150,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "New task",
         status: "pending",
         updatedAt: new Date("2026-06-01T00:00:00Z"),
@@ -1098,6 +1167,7 @@ describeOrSkip("Task store schema (integration)", () => {
 
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Old task, matching repo",
         status: "pending",
         repo: "acme-inc/backend-api",
@@ -1106,6 +1176,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     const newMatchingTask = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "New task, matching repo",
         status: "pending",
         repo: "acme-inc/backend-api",
@@ -1114,6 +1185,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "New task, other repo",
         status: "pending",
         repo: "acme-inc/other-repo",
@@ -1135,6 +1207,7 @@ describeOrSkip("Task store schema (integration)", () => {
 
     const boundaryTask = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Boundary task",
         status: "pending",
         updatedAt: new Date(cutoff),
@@ -1161,6 +1234,7 @@ describeOrSkip("Task store schema (integration)", () => {
 
     const matchingTask = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Entropy fix task",
         status: "pending",
         source: "entropy-fix",
@@ -1168,6 +1242,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Plan session task",
         status: "pending",
         source: "plan-session",
@@ -1175,6 +1250,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "No source task",
         status: "pending",
       },
@@ -1190,6 +1266,7 @@ describeOrSkip("Task store schema (integration)", () => {
 
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Entropy fix task",
         status: "pending",
         source: "entropy-fix",
@@ -1197,6 +1274,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "No source task",
         status: "pending",
       },
@@ -1217,6 +1295,7 @@ describeOrSkip("Task store schema (integration)", () => {
     // the dependency lookup is scoped by dependency ID, not by page.
     const dep = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Dependency task",
         status: "in_progress",
         createdAt: new Date("2026-01-01T00:00:00Z"),
@@ -1224,6 +1303,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     const dependent = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Dependent task",
         status: "pending",
         dependencies: [dep.id],
@@ -1254,6 +1334,7 @@ describeOrSkip("Task store schema (integration)", () => {
     // Matches: in the repo list AND in the org.
     const matchA = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "app-vitals/shipwright, in repo list",
         status: "pending",
         repo: "app-vitals/shipwright",
@@ -1262,6 +1343,7 @@ describeOrSkip("Task store schema (integration)", () => {
     // Matches: in the repo list AND in the org (different repo, same org).
     const matchB = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "app-vitals/second-repo, in repo list",
         status: "pending",
         repo: "app-vitals/second-repo",
@@ -1270,6 +1352,7 @@ describeOrSkip("Task store schema (integration)", () => {
     // In the repo list, but NOT in the org — excluded by the org filter.
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "acme-inc/backend-api, in repo list but wrong org",
         status: "pending",
         repo: "acme-inc/backend-api",
@@ -1278,6 +1361,7 @@ describeOrSkip("Task store schema (integration)", () => {
     // In the org, but NOT in the repo list — excluded by the repo filter.
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "app-vitals/other-repo, in org but not in repo list",
         status: "pending",
         repo: "app-vitals/other-repo",
@@ -1286,6 +1370,7 @@ describeOrSkip("Task store schema (integration)", () => {
     // Neither in the repo list nor the org.
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "unrelated-org/unrelated-repo",
         status: "pending",
         repo: "unrelated-org/unrelated-repo",
@@ -1307,6 +1392,7 @@ describeOrSkip("Task store schema (integration)", () => {
 
     const dep = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Same-page dependency",
         status: "done",
         createdAt: new Date("2026-02-01T00:00:00Z"),
@@ -1314,6 +1400,7 @@ describeOrSkip("Task store schema (integration)", () => {
     });
     const dependent = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "Same-page dependent",
         status: "pending",
         dependencies: [dep.id],

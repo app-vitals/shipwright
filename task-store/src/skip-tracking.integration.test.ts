@@ -20,6 +20,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { FixedClock } from "./clock.ts";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { ConflictError, NotFoundError } from "./errors.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { PullRequestService } from "./pull-request-service.ts";
@@ -57,7 +58,11 @@ describeOrSkip("TaskService.recordSkip/resetSkip (integration)", () => {
     const service = new TaskService(prisma, clock);
 
     const task = await prisma.task.create({
-      data: { title: "Skip me", status: "pending" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "Skip me",
+        status: "pending",
+      },
     });
 
     const updated = await service.recordSkip(task.id);
@@ -71,7 +76,11 @@ describeOrSkip("TaskService.recordSkip/resetSkip (integration)", () => {
     const t1 = new Date("2026-07-21T09:00:00.000Z");
     const t2 = new Date("2026-07-21T09:05:00.000Z");
     const task = await prisma.task.create({
-      data: { title: "Skip repeatedly", status: "pending" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "Skip repeatedly",
+        status: "pending",
+      },
     });
 
     const service1 = new TaskService(prisma, FixedClock(t1));
@@ -91,7 +100,11 @@ describeOrSkip("TaskService.recordSkip/resetSkip (integration)", () => {
       FixedClock(new Date("2026-07-21T09:00:00.000Z")),
     );
     const task = await prisma.task.create({
-      data: { title: "Skip until blocked", status: "pending" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "Skip until blocked",
+        status: "pending",
+      },
     });
 
     await service.recordSkip(task.id);
@@ -111,7 +124,11 @@ describeOrSkip("TaskService.recordSkip/resetSkip (integration)", () => {
       FixedClock(new Date("2026-07-21T09:00:00.000Z")),
     );
     const task = await prisma.task.create({
-      data: { title: "Skip past threshold", status: "pending" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "Skip past threshold",
+        status: "pending",
+      },
     });
 
     await service.recordSkip(task.id);
@@ -130,7 +147,11 @@ describeOrSkip("TaskService.recordSkip/resetSkip (integration)", () => {
       FixedClock(new Date("2026-07-21T09:00:00.000Z")),
     );
     const task = await prisma.task.create({
-      data: { title: "Skip then reset", status: "pending" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "Skip then reset",
+        status: "pending",
+      },
     });
 
     await service.recordSkip(task.id);
@@ -145,7 +166,11 @@ describeOrSkip("TaskService.recordSkip/resetSkip (integration)", () => {
   it("resetSkip() works even when skipCount is already 0 (no-op-ish)", async () => {
     const service = new TaskService(prisma);
     const task = await prisma.task.create({
-      data: { title: "Never skipped", status: "pending" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "Never skipped",
+        status: "pending",
+      },
     });
 
     const reset = await service.resetSkip(task.id);
@@ -204,7 +229,11 @@ describeOrSkip("TaskService.recordSkip() reason-aware streak (SRB-1.1)", () => {
       FixedClock(new Date("2026-09-01T00:00:00.000Z")),
     );
     const task = await prisma.task.create({
-      data: { title: "Reason-aware", status: "pending" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "Reason-aware",
+        status: "pending",
+      },
     });
 
     const updated = await service.recordSkip(
@@ -224,7 +253,11 @@ describeOrSkip("TaskService.recordSkip() reason-aware streak (SRB-1.1)", () => {
       FixedClock(new Date("2026-09-01T00:00:00.000Z")),
     );
     const task = await prisma.task.create({
-      data: { title: "Same reason streak", status: "pending" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "Same reason streak",
+        status: "pending",
+      },
     });
 
     await service.recordSkip(
@@ -249,7 +282,11 @@ describeOrSkip("TaskService.recordSkip() reason-aware streak (SRB-1.1)", () => {
       FixedClock(new Date("2026-09-01T00:00:00.000Z")),
     );
     const task = await prisma.task.create({
-      data: { title: "Reason change", status: "pending" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "Reason change",
+        status: "pending",
+      },
     });
 
     await service.recordSkip(task.id, "reason-a");
@@ -267,7 +304,11 @@ describeOrSkip("TaskService.recordSkip() reason-aware streak (SRB-1.1)", () => {
       FixedClock(new Date("2026-09-01T00:00:00.000Z")),
     );
     const task = await prisma.task.create({
-      data: { title: "Threshold by reason", status: "pending" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "Threshold by reason",
+        status: "pending",
+      },
     });
 
     await service.recordSkip(
@@ -298,7 +339,11 @@ describeOrSkip("TaskService.recordSkip() reason-aware streak (SRB-1.1)", () => {
       FixedClock(new Date("2026-09-01T00:00:00.000Z")),
     );
     const task = await prisma.task.create({
-      data: { title: "Reset avoids false block", status: "pending" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "Reset avoids false block",
+        status: "pending",
+      },
     });
 
     await service.recordSkip(task.id, "reason-a");
@@ -317,7 +362,11 @@ describeOrSkip("TaskService.recordSkip() reason-aware streak (SRB-1.1)", () => {
       FixedClock(new Date("2026-09-01T00:00:00.000Z")),
     );
     const task = await prisma.task.create({
-      data: { title: "Default reason", status: "pending" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "Default reason",
+        status: "pending",
+      },
     });
 
     const first = await service.recordSkip(task.id);
@@ -354,7 +403,11 @@ describeOrSkip("PullRequestService.recordSkip/resetSkip (integration)", () => {
     const service = new PullRequestService(prisma, clock);
 
     const pr = await prisma.pullRequest.create({
-      data: { repo: "app-vitals/shipwright", prNumber: 9001 },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        repo: "app-vitals/shipwright",
+        prNumber: 9001,
+      },
     });
 
     const updated = await service.recordSkip(pr.id);
@@ -368,7 +421,11 @@ describeOrSkip("PullRequestService.recordSkip/resetSkip (integration)", () => {
     const t1 = new Date("2026-07-21T09:00:00.000Z");
     const t2 = new Date("2026-07-21T09:05:00.000Z");
     const pr = await prisma.pullRequest.create({
-      data: { repo: "app-vitals/shipwright", prNumber: 9002 },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        repo: "app-vitals/shipwright",
+        prNumber: 9002,
+      },
     });
 
     const service1 = new PullRequestService(prisma, FixedClock(t1));
@@ -388,7 +445,11 @@ describeOrSkip("PullRequestService.recordSkip/resetSkip (integration)", () => {
       FixedClock(new Date("2026-07-21T09:00:00.000Z")),
     );
     const pr = await prisma.pullRequest.create({
-      data: { repo: "app-vitals/shipwright", prNumber: 9003 },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        repo: "app-vitals/shipwright",
+        prNumber: 9003,
+      },
     });
 
     await service.recordSkip(pr.id);
@@ -407,7 +468,11 @@ describeOrSkip("PullRequestService.recordSkip/resetSkip (integration)", () => {
       FixedClock(new Date("2026-07-21T09:00:00.000Z")),
     );
     const pr = await prisma.pullRequest.create({
-      data: { repo: "app-vitals/shipwright", prNumber: 9004 },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        repo: "app-vitals/shipwright",
+        prNumber: 9004,
+      },
     });
 
     await service.recordSkip(pr.id);
@@ -426,7 +491,11 @@ describeOrSkip("PullRequestService.recordSkip/resetSkip (integration)", () => {
       FixedClock(new Date("2026-07-21T09:00:00.000Z")),
     );
     const pr = await prisma.pullRequest.create({
-      data: { repo: "app-vitals/shipwright", prNumber: 9005 },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        repo: "app-vitals/shipwright",
+        prNumber: 9005,
+      },
     });
 
     await service.recordSkip(pr.id);
@@ -440,7 +509,11 @@ describeOrSkip("PullRequestService.recordSkip/resetSkip (integration)", () => {
   it("resetSkip() works even when skipCount is already 0 (no-op-ish)", async () => {
     const service = new PullRequestService(prisma);
     const pr = await prisma.pullRequest.create({
-      data: { repo: "app-vitals/shipwright", prNumber: 9006 },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        repo: "app-vitals/shipwright",
+        prNumber: 9006,
+      },
     });
 
     const reset = await service.resetSkip(pr.id);
@@ -477,6 +550,7 @@ describeOrSkip("PullRequestService.recordSkip/resetSkip (integration)", () => {
       const service = new PullRequestService(prisma, FixedClock(NOW));
       const pr = await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 9101,
           commitSha: "sha1",
@@ -498,6 +572,7 @@ describeOrSkip("PullRequestService.recordSkip/resetSkip (integration)", () => {
       const service = new PullRequestService(prisma, FixedClock(NOW));
       const pr = await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 9102,
           commitSha: "sha2",
@@ -542,6 +617,7 @@ describeOrSkip("PullRequestService.recordSkip/resetSkip (integration)", () => {
       const service = new PullRequestService(prisma, FixedClock(NOW));
       const pr = await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 9103,
           commitSha: "sha3",
@@ -582,7 +658,11 @@ describeOrSkip("PullRequestService.unblock() (integration, UBL-1.2)", () => {
       FixedClock(new Date("2026-07-21T09:00:00.000Z")),
     );
     const pr = await prisma.pullRequest.create({
-      data: { repo: "app-vitals/shipwright", prNumber: 9101 },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        repo: "app-vitals/shipwright",
+        prNumber: 9101,
+      },
     });
     await service.patch(pr.id, undefined, "sig-a");
     await service.patch(pr.id, undefined, "sig-a");
@@ -625,7 +705,11 @@ describeOrSkip("PullRequestService.unblock() (integration, UBL-1.2)", () => {
   it("throws ConflictError for a non-blocked PR and NotFoundError for a missing one", async () => {
     const service = new PullRequestService(prisma);
     const pr = await prisma.pullRequest.create({
-      data: { repo: "app-vitals/shipwright", prNumber: 9102 },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        repo: "app-vitals/shipwright",
+        prNumber: 9102,
+      },
     });
     await expect(service.unblock(pr.id)).rejects.toBeInstanceOf(ConflictError);
     await expect(service.unblock("does-not-exist")).rejects.toBeInstanceOf(

@@ -1,3 +1,4 @@
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 /**
  * task-store/src/released-merge-phase.integration.test.ts
  *
@@ -96,10 +97,18 @@ describeOrSkip("released task status (MPD-1.1, integration)", () => {
 
   it("GET /tasks?status=released and ?state=closed both include released tasks", async () => {
     await prisma.task.create({
-      data: { title: "released-task", status: "released" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "released-task",
+        status: "released",
+      },
     });
     await prisma.task.create({
-      data: { title: "open-task", status: "pending" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "open-task",
+        status: "pending",
+      },
     });
 
     const byStatus = await app.request("/tasks?status=released", {
@@ -131,10 +140,15 @@ describeOrSkip("released task status (MPD-1.1, integration)", () => {
 
   it("a pending task whose only dependency is released is ready", async () => {
     const dep = await prisma.task.create({
-      data: { title: "dep", status: "released" },
+      data: { accountId: DEFAULT_ACCOUNT_ID, title: "dep", status: "released" },
     });
     const dependent = await prisma.task.create({
-      data: { title: "dependent", status: "pending", dependencies: [dep.id] },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "dependent",
+        status: "pending",
+        dependencies: [dep.id],
+      },
     });
 
     const res = await app.request("/tasks?ready=true", { headers: auth() });
@@ -150,7 +164,11 @@ describeOrSkip("released task status (MPD-1.1, integration)", () => {
     "PATCH /tasks/:id {status:'%s', %s} from merged succeeds and writes TaskEvent rows",
     async (status, stampField) => {
       const task = await prisma.task.create({
-        data: { title: `merged-to-${status}`, status: "merged" },
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          title: `merged-to-${status}`,
+          status: "merged",
+        },
       });
       const stamp = "2026-07-02T00:00:00.000Z";
 
@@ -184,10 +202,16 @@ describeOrSkip("released task status (MPD-1.1, integration)", () => {
   it("moving a released task to deployed keeps its releasedAt and gates edges on the timestamps", async () => {
     const releasedAt = "2026-07-01T00:00:00.000Z";
     const dep = await prisma.task.create({
-      data: { title: "dep", status: "released", releasedAt },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "dep",
+        status: "released",
+        releasedAt,
+      },
     });
     const atReleased = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "needs-released",
         status: "pending",
         dependencies: [`${dep.id}@released`],
@@ -195,6 +219,7 @@ describeOrSkip("released task status (MPD-1.1, integration)", () => {
     });
     const atDeployed = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "needs-deployed",
         status: "pending",
         dependencies: [`${dep.id}@deployed`],
@@ -227,7 +252,11 @@ describeOrSkip("released task status (MPD-1.1, integration)", () => {
 
   it("a merged task moved straight to deployed gets both timestamps stamped", async () => {
     const task = await prisma.task.create({
-      data: { title: "skip-released", status: "merged" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "skip-released",
+        status: "merged",
+      },
     });
     const res = await app.request(`/tasks/${task.id}`, {
       method: "PATCH",
@@ -262,6 +291,7 @@ describeOrSkip("PR merge phase (MPD-1.1, integration)", () => {
     const service = new PullRequestService(prisma, FixedClock(now));
     await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: REPO,
         prNumber: 1101,
         commitSha: "sha-merge",
@@ -277,6 +307,14 @@ describeOrSkip("PR merge phase (MPD-1.1, integration)", () => {
       "sha-merge",
       "agent-m",
       "merge",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
     );
     expect(result.status).toBe(200);
     expect(result.record.phase).toBe("merge");
@@ -290,6 +328,7 @@ describeOrSkip("PR merge phase (MPD-1.1, integration)", () => {
     const earlier = "2026-07-01T00:00:00.000Z";
     await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: REPO,
         prNumber: 1102,
         commitSha: "sha-merge-2",
@@ -304,6 +343,14 @@ describeOrSkip("PR merge phase (MPD-1.1, integration)", () => {
       "sha-merge-2",
       "agent-m",
       "merge",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
     );
     expect(result.record.readyForMergeAt).toBe(earlier);
   });
@@ -316,6 +363,14 @@ describeOrSkip("PR merge phase (MPD-1.1, integration)", () => {
       "sha-merge-3",
       "agent-m",
       "merge",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
     );
     expect(result.status).toBe(201);
     expect(result.record.phase).toBe("merge");
@@ -329,24 +384,28 @@ describeOrSkip("PR merge phase (MPD-1.1, integration)", () => {
     await prisma.pullRequest.createMany({
       data: [
         {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: REPO,
           prNumber: 1201,
           reviewState: "approved",
           readyForMergeAt: "2026-07-01T04:00:00.000Z",
         },
         {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: REPO,
           prNumber: 1202,
           reviewState: "pending",
           readyForReviewAt: "2026-07-01T02:00:00.000Z",
         },
         {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: REPO,
           prNumber: 1203,
           reviewState: "approved",
           readyForMergeAt: "2026-07-01T01:00:00.000Z",
         },
         {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: REPO,
           prNumber: 1204,
           reviewState: "posted",

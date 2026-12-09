@@ -55,8 +55,8 @@ async function seed(
   status = "pending",
 ): Promise<void> {
   await prisma.$executeRawUnsafe(
-    `INSERT INTO "Task" ("id","title","status","priority","updatedAt")
-     VALUES ($1, 't', $2::"TaskStatus", $3, now());`,
+    `INSERT INTO "Task" ("accountId","id","title","status","priority","updatedAt")
+     VALUES ('default', $1, 't', $2::"TaskStatus", $3, now());`,
     id,
     status,
     priority,

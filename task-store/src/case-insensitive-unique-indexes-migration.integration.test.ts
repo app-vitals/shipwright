@@ -67,7 +67,7 @@ describeOrSkip(
 
     const insertTask = (id: string) =>
       client.query(
-        `INSERT INTO "Task" ("id","title","status","updatedAt") VALUES ($1,'t','pending',now())`,
+        `INSERT INTO "Task" ("accountId","id","title","status","updatedAt") VALUES ('default', $1,'t','pending',now())`,
         [id],
       );
 

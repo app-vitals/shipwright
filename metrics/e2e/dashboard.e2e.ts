@@ -1312,55 +1312,489 @@ test.describe("Dashboard — Coverage by repo section", () => {
   });
 });
 
-// ─── Dashboard — RDY-5.1 Readiness by repo section ───────────────────────────
+// ─── Dashboard — Readiness by repo section (level bars) ──────────────────────
 //
-// Like the coverage tests, these do NOT mock /metrics/readiness — requests fall
-// through to the test server's fixture provider: org/alpha (L4), org/beta (L2,
-// one failing check owned by a running cron and one with a non-running owner) and
-// a stale org/gamma; headline 50% of 2 repos.
+// /metrics/readiness is mocked per test so levels, level changes and cron
+// states are deterministic. The page's inline admin base URL is rewritten to a
+// fixed value in the served HTML where a test needs the admin links.
+
+const READINESS_ADMIN_BASE = "http://admin.test";
+
+function readinessCron(over: Record<string, unknown> = {}) {
+  return {
+    cron: "docs-freshness",
+    level: 2,
+    levelChange: 0,
+    cronOff: null,
+    failingAtNextLevel: false,
+    openTasks: 0,
+    waitingTasks: 0,
+    session: "docs-freshness-org-x",
+    ...over,
+  };
+}
+
+function readinessRepo(over: Record<string, unknown> = {}) {
+  return {
+    repo: "org/x",
+    level: 2,
+    failingChecks: [],
+    scoredAt: new Date().toISOString(),
+    stale: false,
+    cronLevels: {},
+    levelChange: 0,
+    anyOwnerRunning: true,
+    crons: [readinessCron()],
+    ...over,
+  };
+}
+
+const READINESS_REPOS = [
+  readinessRepo({
+    repo: "org/low",
+    level: 1,
+    levelChange: -1,
+    failingChecks: [
+      {
+        id: "lockfile",
+        level: 2,
+        owner: "test-readiness",
+        ownerRunning: true,
+        title: "Lockfile committed",
+        reason: "no lockfile found",
+      },
+      {
+        id: "no-reason-check",
+        level: 2,
+        owner: "test-readiness",
+        ownerRunning: true,
+        title: "Unexplained check",
+        reason: null,
+      },
+      {
+        id: "preview-env",
+        level: 3,
+        owner: "environments",
+        ownerRunning: true,
+        title: "Preview environment",
+        reason: "none configured",
+      },
+    ],
+    crons: [
+      readinessCron({ cron: "entropy-patrol", level: 1, cronOff: "disabled" }),
+      readinessCron({
+        cron: "environments",
+        level: 1,
+        cronOff: "out_of_scope",
+      }),
+    ],
+  }),
+  readinessRepo({
+    repo: "org/zero",
+    level: 0,
+    levelChange: null,
+    crons: [
+      readinessCron({
+        level: 0,
+        failingAtNextLevel: true,
+        waitingTasks: 1,
+        openTasks: 1,
+      }),
+    ],
+  }),
+  readinessRepo({
+    repo: "org/top",
+    level: 4,
+    levelChange: 2,
+    crons: [
+      readinessCron({ level: 4 }),
+      readinessCron({
+        cron: "test-readiness",
+        level: 4,
+        failingAtNextLevel: true,
+        openTasks: 2,
+        session: "test-readiness-org-top",
+      }),
+      readinessCron({
+        cron: "security-patrol",
+        level: 3,
+        failingAtNextLevel: true,
+      }),
+    ],
+  }),
+  readinessRepo({
+    repo: "org/hidden",
+    level: 3,
+    anyOwnerRunning: false,
+    crons: [readinessCron({ cronOff: "out_of_scope" })],
+  }),
+  readinessRepo({
+    repo: "org/stale",
+    level: 2,
+    stale: true,
+    levelChange: null,
+    anyOwnerRunning: false,
+    crons: [],
+  }),
+];
+
+const READINESS_CATALOGUE_CRONS = [
+  "docs-freshness",
+  "entropy-patrol",
+  "environments",
+  "test-readiness",
+  "security-patrol",
+];
+
+async function openReadiness(
+  page: Page,
+  opts: {
+    claims?: Record<string, unknown>;
+    adminBase?: string;
+    // Forces the viewer role the page script sees; the e2e user resolves to an
+    // owner, so a member view needs the served flag rewritten.
+    isAdmin?: boolean;
+    // "fail" makes the catalogue request answer 500.
+    catalogue?: "ok" | "fail";
+  } = {},
+): Promise<string[]> {
+  await mockMetricsAPIs(page);
+  const requested: string[] = [];
+  await page.route("**/metrics/readiness/catalogue**", (route) => {
+    if (opts.catalogue === "fail") {
+      route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "boom" }),
+      });
+      return;
+    }
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        data: {
+          version: 2,
+          levels: [],
+          checks: [],
+          systemCrons: [],
+          owners: READINESS_CATALOGUE_CRONS.map((id) => ({
+            id,
+            joinsAt: 1,
+            levels: [1, 2, 3, 4, 5].map((level) => ({
+              level,
+              description: `${id} description for level ${level}.`,
+              docsAnchor: `${id}-level-${level}`,
+              notYet: false,
+            })),
+          })),
+        },
+        meta: { generatedAt: new Date().toISOString(), queryTimeMs: 1 },
+      }),
+    });
+  });
+  await page.route("**/metrics/readiness?**", (route) => {
+    requested.push(route.request().url());
+    const win = Number(
+      new URL(route.request().url()).searchParams.get("changeWindowDays"),
+    );
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        data: {
+          changeWindowDays: win,
+          percentAtOrAboveFloor: 50,
+          repoCount: 4,
+          staleCount: 1,
+          levelDistribution: {},
+          repos: READINESS_REPOS.map((r) => ({
+            ...r,
+            levelChange:
+              r.levelChange === null
+                ? null
+                : r.levelChange * (win === 1 ? 1 : 2),
+          })),
+          trend: [],
+        },
+        meta: { generatedAt: new Date().toISOString(), queryTimeMs: 1 },
+      }),
+    });
+  });
+  if (opts.adminBase !== undefined || opts.isAdmin !== undefined) {
+    await page.route("**/dashboard", async (route) => {
+      const res = await route.fetch();
+      let html = await res.text();
+      if (opts.adminBase !== undefined) {
+        html = html.replace(
+          'window.__ADMIN_BASE__ = ""',
+          `window.__ADMIN_BASE__ = ${JSON.stringify(opts.adminBase)}`,
+        );
+      }
+      if (opts.isAdmin !== undefined) {
+        html = html.replace(
+          /window\.__IS_ADMIN__ = (true|false)/,
+          `window.__IS_ADMIN__ = ${opts.isAdmin}`,
+        );
+      }
+      await route.fulfill({ response: res, body: html });
+    });
+  }
+  await injectSessionCookie(page, opts.claims ?? {});
+  await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+  await scrollToSection(page, "#readiness-section");
+  await page.locator("#readiness-list .readiness-repo").first().waitFor();
+  return requested;
+}
 
 test.describe("Dashboard — Readiness by repo section", () => {
-  test("renders the headline, a level per repo and failing checks with owners", async ({
+  test("lists a bar per repo, highest level first, with no headline or trend chart", async ({
     page,
   }) => {
-    await mockMetricsAPIs(page);
-    await injectSessionCookie(page);
-    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
-
-    await expect(
-      page.locator('[aria-label="Readiness by repo"] .section-title'),
-    ).toHaveText("Readiness by repo");
-    await expect(page.locator("#readiness-headline")).toHaveText(
-      "50% of repos at Level 3+",
-    );
-    await expect(page.locator("#readiness-count")).toHaveText("2 repos");
-    await expect(page.locator("#readiness-tbody tr")).toHaveCount(3);
-
-    const beta = page.locator('#readiness-tbody tr[data-repo="org/beta"]');
-    await expect(beta).toContainText("L2");
-    await expect(beta.locator('[data-check="lockfile"]')).toContainText(
-      "test-readiness",
-    );
-    await expect(beta.locator('[data-check="preview-env"]')).toContainText(
-      "environments-scan not running",
+    await openReadiness(page);
+    await expect(page.locator("#readiness-headline")).toHaveCount(0);
+    await expect(page.locator("#readiness-trend-chart")).toHaveCount(0);
+    // org/hidden has no owning cron enabled, so it is not listed.
+    await expect(page.locator("#readiness-list .readiness-repo")).toHaveCount(
+      4,
     );
     await expect(
-      page.locator(
-        '#readiness-tbody tr[data-repo="org/gamma"] .coverage-stale-badge',
-      ),
+      page.locator("#readiness-list .readiness-repo-name"),
+    ).toHaveText(["org/top", "org/stale", "org/low", "org/zero"]);
+    await expect(page.locator('[data-repo="org/hidden"]')).toHaveCount(0);
+    const fill = (repo: string) =>
+      page.locator(`[data-repo="${repo}"] .readiness-bar-fill`);
+    await expect(fill("org/top")).toHaveCSS("width", /^[1-9]/);
+    // A Level 0 repo is listed with an empty bar.
+    await expect(
+      page.locator('[data-repo="org/zero"] .readiness-bar'),
+    ).toHaveAttribute("aria-valuenow", "0");
+    expect(
+      await fill("org/zero").evaluate((el) => el.getBoundingClientRect().width),
+    ).toBe(0);
+    await expect(
+      page.locator('[data-repo="org/stale"] .coverage-stale-badge'),
     ).toBeVisible();
   });
 
-  test("shows the empty state when no repo has been scored", async ({
+  test("expands to a row per cron with one status each, and collapses again", async ({
     page,
   }) => {
+    await openReadiness(page, { adminBase: READINESS_ADMIN_BASE });
+    const top = page.locator('[data-repo="org/top"]');
+    const toggle = top.locator(".readiness-repo-toggle");
+    const crons = top.locator(".readiness-crons");
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(crons).toBeHidden();
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(crons).toBeVisible();
+    await expect(top.locator(".readiness-cron-row")).toHaveCount(3);
+    const status = (cron: string) =>
+      top.locator(`[data-cron="${cron}"] [data-status]`);
+    await expect(status("docs-freshness")).toHaveText("Passing");
+    await expect(status("test-readiness")).toHaveText("In progress");
+    await expect(status("test-readiness")).toHaveAttribute(
+      "href",
+      `${READINESS_ADMIN_BASE}/admin/sessions/test-readiness-org-top`,
+    );
+    await expect(status("security-patrol")).toHaveText("Not started");
+
+    const zero = page.locator('[data-repo="org/zero"]');
+    await zero.locator(".readiness-repo-toggle").click();
+    await expect(zero.locator("[data-status]")).toHaveText("Waiting on you");
+
+    await toggle.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(crons).toBeHidden();
+  });
+
+  test("the detail table is collapsed on load, shows reasons when opened, and filters to next-level blockers until show all", async ({
+    page,
+  }) => {
+    await openReadiness(page);
+    const low = page.locator('[data-repo="org/low"]');
+    await low.locator(".readiness-repo-toggle").click();
+    const detail = low.locator("details.readiness-detail");
+    await expect(detail).not.toHaveAttribute("open", "");
+    await expect(detail.locator("table")).toBeHidden();
+
+    await detail.locator("summary").click();
+    await expect(
+      detail.getByRole("columnheader", {
+        name: "What's holding this repo back",
+      }),
+    ).toBeVisible();
+    const rows = detail.locator("tbody tr");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText("Lockfile committed");
+    await expect(rows.nth(0)).toContainText("no lockfile found");
+    await expect(rows.nth(1)).toContainText("Unexplained check");
+    await expect(detail).not.toContainText("Preview environment");
+
+    await detail.getByRole("button", { name: "Show all" }).click();
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(2)).toContainText("Preview environment");
+    await expect(rows.nth(2)).toContainText("none configured");
+  });
+
+  test("a repo with no failing checks reads All checks passing", async ({
+    page,
+  }) => {
+    await openReadiness(page);
+    const zero = page.locator('[data-repo="org/zero"]');
+    await zero.locator(".readiness-repo-toggle").click();
+    await zero.locator("details.readiness-detail summary").click();
+    await expect(zero.locator("details.readiness-detail")).toContainText(
+      "All checks passing",
+    );
+  });
+
+  test("every cron-by-level cell opens a popover with the description and a docs link; Escape dismisses and restores focus", async ({
+    page,
+  }) => {
+    await openReadiness(page);
+    const top = page.locator('[data-repo="org/top"]');
+    await top.locator(".readiness-repo-toggle").click();
+    const triggers = top.locator(".readiness-cron-level button");
+    await expect(triggers).toHaveCount(3);
+    const popover = page.locator("#readiness-popover");
+    await expect(popover).toBeHidden();
+
+    const trigger = top.locator('[data-cron="test-readiness"] button');
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    await expect(popover).toBeVisible();
+    await expect(popover).toContainText(
+      "test-readiness description for level 4.",
+    );
+    await expect(
+      popover.getByRole("link", { name: "Learn more" }),
+    ).toHaveAttribute(
+      "href",
+      "https://shipwrightharness.com/docs/system-crons/#test-readiness-level-4",
+    );
+
+    await page.keyboard.press("Escape");
+    await expect(popover).toBeHidden();
+    await expect(trigger).toBeFocused();
+
+    // Outside click also dismisses.
+    await trigger.click();
+    await expect(popover).toBeVisible();
+    await page.locator("#readiness-section .section-title").click();
+    await expect(popover).toBeHidden();
+
+    // A Level 0 cell is a trigger too, describing Level 1.
+    const zero = page.locator('[data-repo="org/zero"]');
+    await zero.locator(".readiness-repo-toggle").click();
+    await zero.locator(".readiness-cron-level button").click();
+    await expect(popover).toContainText("level 1.");
+  });
+
+  test("when the catalogue cannot be loaded the bars, cron rows and detail table still render without popovers", async ({
+    page,
+  }) => {
+    await openReadiness(page, { catalogue: "fail" });
+    await expect(page.locator("#readiness-list .readiness-repo")).toHaveCount(
+      4,
+    );
+    await expect(
+      page.locator('[data-repo="org/top"] .readiness-bar-fill'),
+    ).toHaveCSS("width", /^[1-9]/);
+    const top = page.locator('[data-repo="org/top"]');
+    await top.locator(".readiness-repo-toggle").click();
+    await expect(top.locator(".readiness-cron-row")).toHaveCount(3);
+    await expect(top.locator(".readiness-cron-level button")).toHaveCount(0);
+    await expect(top.locator(".readiness-cron-level").first()).toHaveText("L4");
+    const low = page.locator('[data-repo="org/low"]');
+    await low.locator(".readiness-repo-toggle").click();
+    await low.locator("details.readiness-detail summary").click();
+    await expect(low.locator("details.readiness-detail tbody tr")).toHaveCount(
+      2,
+    );
+  });
+
+  test("switching the date range refetches with the matching window and updates the arrow", async ({
+    page,
+  }) => {
+    const requested = await openReadiness(page);
+    const arrow = page.locator('[data-repo="org/top"] .readiness-arrow');
+    // Default range is 1D: window of 1 day, change +2.
+    expect(requested.at(-1)).toContain("changeWindowDays=1");
+    await expect(arrow).toHaveText("▲ +2");
+
+    for (const [range, days] of [
+      ["7d", 7],
+      ["30d", 30],
+      ["90d", 90],
+    ] as const) {
+      const before = requested.length;
+      await page.locator(`.date-btn[data-range="${range}"]`).click();
+      await expect.poll(() => requested.length).toBeGreaterThan(before);
+      expect(requested.at(-1)).toContain(`changeWindowDays=${days}`);
+      await expect(arrow).toHaveText("▲ +4");
+    }
+  });
+
+  test("an admin viewer gets Enable and Add links to the system-crons page", async ({
+    page,
+  }) => {
+    await openReadiness(page, {
+      claims: { isAdmin: true },
+      adminBase: READINESS_ADMIN_BASE,
+    });
+    const low = page.locator('[data-repo="org/low"]');
+    await low.locator(".readiness-repo-toggle").click();
+    const enable = low.locator('[data-cron="entropy-patrol"] [data-status]');
+    await expect(enable).toHaveText("Enable entropy-patrol");
+    await expect(enable).toHaveAttribute(
+      "href",
+      `${READINESS_ADMIN_BASE}/admin/settings/system-crons?cron=entropy-patrol`,
+    );
+    const add = low.locator('[data-cron="environments"] [data-status]');
+    await expect(add).toHaveText("Add this repo to environments");
+    await expect(add).toHaveAttribute("href", /\?cron=environments$/);
+  });
+
+  test("a member viewer sees text, not a link, for a cron that is off", async ({
+    page,
+  }) => {
+    await openReadiness(page, {
+      adminBase: READINESS_ADMIN_BASE,
+      isAdmin: false,
+    });
+    const low = page.locator('[data-repo="org/low"]');
+    await low.locator(".readiness-repo-toggle").click();
+    const off = low.locator('[data-cron="entropy-patrol"] [data-status]');
+    await expect(off).toHaveText(
+      "entropy-patrol is not enabled for this repo; ask an admin",
+    );
+    await expect(off).not.toHaveAttribute("href", /.*/);
+    await expect(low.locator("a.readiness-status--cron-off")).toHaveCount(0);
+  });
+
+  test("with no admin base URL the cron-off status is text only for an admin", async ({
+    page,
+  }) => {
+    await openReadiness(page, { claims: { isAdmin: true }, adminBase: "" });
+    const low = page.locator('[data-repo="org/low"]');
+    await low.locator(".readiness-repo-toggle").click();
+    const off = low.locator('[data-cron="entropy-patrol"] [data-status]');
+    await expect(off).toHaveText("Enable entropy-patrol");
+    await expect(off).not.toHaveAttribute("href", /.*/);
+  });
+
+  test("shows the empty state when no repo is listed", async ({ page }) => {
     await mockMetricsAPIs(page);
-    await page.route("**/metrics/readiness**", (route) => {
+    await page.route("**/metrics/readiness?**", (route) => {
       route.fulfill({
         status: 200,
         contentType: "application/json",
         body: JSON.stringify({
           data: {
+            changeWindowDays: 1,
             percentAtOrAboveFloor: null,
             repoCount: 0,
             staleCount: 0,
@@ -1374,12 +1808,14 @@ test.describe("Dashboard — Readiness by repo section", () => {
     });
     await injectSessionCookie(page);
     await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
-
+    await scrollToSection(page, "#readiness-section");
     await expect(page.locator("#readiness-empty")).toBeVisible();
     await expect(page.locator("#readiness-empty")).toContainText(
       "agent-readiness",
     );
-    await expect(page.locator("#readiness-tbody tr")).toHaveCount(0);
+    await expect(page.locator("#readiness-list .readiness-repo")).toHaveCount(
+      0,
+    );
   });
 
   test("public dashboard omits the section", async ({ page }) => {

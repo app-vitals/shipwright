@@ -41,7 +41,12 @@ import {
   RecordedTaskStoreClient,
 } from "../providers/task-store-recorded.ts";
 
-const DEFAULT_ACCOUNT = "default";
+/**
+ * The account every fixture row belongs to. Named explicitly (no schema
+ * default stands behind it since account-consistency-7.3); the e2e harness
+ * pins its owner session to the same id.
+ */
+export const FIXTURE_ACCOUNT_ID = "acct_fixture";
 
 /**
  * Build an offline TaskStoreProvider over the recorded cassettes with a clock
@@ -291,7 +296,7 @@ export function createFixtureTaskStoreProvider(
   const SYSTEM_CRONS: SystemCronRecord[] = [
     {
       id: "test-readiness",
-      accountId: "default",
+      accountId: FIXTURE_ACCOUNT_ID,
       name: "Test readiness",
       schedule: "0 7 * * *",
       enabled: true,
@@ -342,7 +347,28 @@ export function createFixtureTaskStoreProvider(
         cronLevels: { "docs-freshness": 4, "entropy-patrol": 4 },
         levelChange: 1,
         anyOwnerRunning: true,
-        crons: [],
+        crons: [
+          {
+            cron: "docs-freshness",
+            level: 4,
+            levelChange: 1,
+            cronOff: null,
+            failingAtNextLevel: false,
+            openTasks: 0,
+            waitingTasks: 0,
+            session: "docs-freshness-org-alpha",
+          },
+          {
+            cron: "entropy-patrol",
+            level: 4,
+            levelChange: 0,
+            cronOff: null,
+            failingAtNextLevel: true,
+            openTasks: 1,
+            waitingTasks: 0,
+            session: "entropy-patrol-org-alpha",
+          },
+        ],
       },
       {
         repo: "org/beta",
@@ -370,7 +396,38 @@ export function createFixtureTaskStoreProvider(
         cronLevels: { "docs-freshness": 2, "entropy-patrol": 3 },
         levelChange: -1,
         anyOwnerRunning: true,
-        crons: [],
+        crons: [
+          {
+            cron: "test-readiness",
+            level: 2,
+            levelChange: -1,
+            cronOff: null,
+            failingAtNextLevel: true,
+            openTasks: 0,
+            waitingTasks: 1,
+            session: "test-readiness-org-beta",
+          },
+          {
+            cron: "environments",
+            level: 2,
+            levelChange: 0,
+            cronOff: "disabled",
+            failingAtNextLevel: true,
+            openTasks: 0,
+            waitingTasks: 0,
+            session: "environments-org-beta",
+          },
+          {
+            cron: "docs-freshness",
+            level: 3,
+            levelChange: 0,
+            cronOff: null,
+            failingAtNextLevel: true,
+            openTasks: 0,
+            waitingTasks: 0,
+            session: "docs-freshness-org-beta",
+          },
+        ],
       },
       {
         repo: "org/gamma",
@@ -404,11 +461,11 @@ export function createFixtureTaskStoreProvider(
     }),
   };
 
-  // Seeded rows belong to the "default" account, matching the account the e2e
-  // owner session is pinned to; the recorded double filters on accountId like
+  // Seeded rows belong to FIXTURE_ACCOUNT_ID, the account the e2e owner
+  // session is pinned to; the recorded double filters on accountId like
   // the live store, so unowned rows would never match a scoped read.
   const owned = <T extends object>(rows: T[]): T[] =>
-    rows.map((r) => ({ accountId: DEFAULT_ACCOUNT, ...r }));
+    rows.map((r) => ({ accountId: FIXTURE_ACCOUNT_ID, ...r }));
 
   return new TaskStoreProvider(
     new RecordedTaskStoreClient(
