@@ -26,7 +26,9 @@ import {
 export const PRE_COMMIT_STANDARD =
   "Adopt Lefthook: the pre-commit hook runs the repo's existing format and lint commands on staged files, " +
   "plus a secret scan (e.g. gitleaks) on staged changes. Make no network calls and aim for about five seconds. " +
-  "A pre-push type check is recommended; tests stay in CI.";
+  "A pre-push type check is recommended; tests stay in CI. " +
+  "A hook is a fast local subset of CI: every check a hook runs must also run in CI, " +
+  "so add any missing CI step when you add a hook.";
 
 export type Ecosystem = "node" | "python" | "go" | "rust";
 export type BaselineRoute = "auto" | "review";

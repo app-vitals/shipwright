@@ -234,6 +234,8 @@ The `tooling_pre_commit` fix task prescribes one pre-commit standard, and stays 
   commands, plus a secret scan on staged changes.
 - **No network calls** in any hook; target about five seconds.
 - **Pre-push type check recommended.** Tests stay in CI, not in hooks.
+- **CI parity:** a hook is a fast local subset of CI. Every check a hook runs must also run in
+  CI, and the fix adds any missing CI step when it adds a hook.
 
 Dedup (6.2) applies unchanged, so re-running on an unchanged repo queues no duplicates. The
 shared `scripts/entropy-baseline.ts` (`planBaselineTasks`) builds these task objects.
