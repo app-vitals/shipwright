@@ -1,3 +1,4 @@
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: these tests assert that literal ${x} sequences in templates are NOT evaluated
 /**
  * task-store/src/system-cron-service.integration.test.ts
@@ -956,7 +957,10 @@ describeOrSkip(
     });
 
     it("defaults to 'all' with no repos (also for rows inserted without the columns)", async () => {
-      const created = await service.create({ id: "crs-default", ...base });
+      const created = await service.create(
+        { id: "crs-default", ...base },
+        DEFAULT_ACCOUNT_ID,
+      );
       expect(created.repoScope).toBe("all");
       expect(created.repos).toEqual([]);
 
@@ -974,12 +978,15 @@ describeOrSkip(
     });
 
     it("creates a 'selected' definition with de-duplicated repos", async () => {
-      const def = await service.create({
-        id: "crs-sel",
-        ...base,
-        repoScope: "selected",
-        repos: ["acme/a", "acme/b", "acme/a"],
-      });
+      const def = await service.create(
+        {
+          id: "crs-sel",
+          ...base,
+          repoScope: "selected",
+          repos: ["acme/a", "acme/b", "acme/a"],
+        },
+        DEFAULT_ACCOUNT_ID,
+      );
       expect(def.repoScope).toBe("selected");
       expect(def.repos).toEqual(["acme/a", "acme/b"]);
       const [listed] = await service.list({ accountId: null });
@@ -987,18 +994,24 @@ describeOrSkip(
     });
 
     it("'all' ignores repos on create", async () => {
-      const def = await service.create({
-        id: "crs-all",
-        ...base,
-        repoScope: "all",
-        repos: ["acme/a"],
-      });
+      const def = await service.create(
+        {
+          id: "crs-all",
+          ...base,
+          repoScope: "all",
+          repos: ["acme/a"],
+        },
+        DEFAULT_ACCOUNT_ID,
+      );
       expect(def.repos).toEqual([]);
     });
 
     it("rejects invalid scope, bad repos, empty selection and too many", async () => {
       const bad = (extra: Record<string, unknown>) =>
-        service.create({ id: "crs-bad", ...base, ...extra } as never);
+        service.create(
+          { id: "crs-bad", ...base, ...extra } as never,
+          DEFAULT_ACCOUNT_ID,
+        );
       await expect(bad({ repoScope: "some" })).rejects.toThrow(/repoScope/);
       await expect(bad({ repoScope: "selected" })).rejects.toThrow(/non-empty/);
       await expect(bad({ repoScope: "selected", repos: [] })).rejects.toThrow(
@@ -1018,7 +1031,7 @@ describeOrSkip(
     });
 
     it("update switches scope, keeps/clears repos, and validates", async () => {
-      await service.create({ id: "crs-upd", ...base });
+      await service.create({ id: "crs-upd", ...base }, DEFAULT_ACCOUNT_ID);
       // 'selected' without repos fails against an 'all' definition.
       await expect(
         service.update("crs-upd", { repoScope: "selected" }, null),

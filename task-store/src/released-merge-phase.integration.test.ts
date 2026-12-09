@@ -1,3 +1,4 @@
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 /**
  * task-store/src/released-merge-phase.integration.test.ts
  *
@@ -277,6 +278,14 @@ describeOrSkip("PR merge phase (MPD-1.1, integration)", () => {
       "sha-merge",
       "agent-m",
       "merge",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
     );
     expect(result.status).toBe(200);
     expect(result.record.phase).toBe("merge");
@@ -304,6 +313,14 @@ describeOrSkip("PR merge phase (MPD-1.1, integration)", () => {
       "sha-merge-2",
       "agent-m",
       "merge",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
     );
     expect(result.record.readyForMergeAt).toBe(earlier);
   });
@@ -316,6 +333,14 @@ describeOrSkip("PR merge phase (MPD-1.1, integration)", () => {
       "sha-merge-3",
       "agent-m",
       "merge",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
     );
     expect(result.status).toBe(201);
     expect(result.record.phase).toBe("merge");

@@ -25,7 +25,6 @@
  * scope behaves as not-found.
  */
 
-import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import {
   type PlanDocumentView,
   withDerivedFields,
@@ -147,7 +146,7 @@ export class DocumentService implements DocumentServiceLike {
    */
   async register(
     input: RegisterDocumentInput,
-    accountId: string = DEFAULT_ACCOUNT_ID,
+    accountId: string,
     scope: DocumentScope = { repos: null, accountId: null },
     tx?: DocumentTxClient,
     sessionPrincipal?: SessionPrincipal | null,

@@ -264,7 +264,7 @@ describeOrSkip("SessionRetentionReaper.sweep() (integration)", () => {
 
     // A new task write into the session un-archives it (mirrors what
     // TaskService.create() does inside its transaction).
-    await sessionService.upsert(prisma, "sess-reactivated");
+    await sessionService.upsert(prisma, "sess-reactivated", DEFAULT_ACCOUNT_ID);
     await prisma.task.create({
       data: {
         title: "brand new open task",

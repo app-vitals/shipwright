@@ -50,7 +50,6 @@ import {
   parseCursorState,
   renderCursorPager,
 } from "./cursor-paging.ts";
-import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { renderHelpTip } from "./help-catalogue.ts";
 import {
   normalizeOwnerParam,
@@ -323,11 +322,10 @@ function sessionRow(
   const isFollowing =
     followedSlugs.has(followKey(session.accountId, session.slug)) ||
     followedSlugs.has(followKey(null, session.slug));
-  // SSP-6.8: an admin's link into a non-default account's session carries
-  // that account, so the detail page (and its actions) address the right
-  // [accountId, slug] row rather than the default account's.
+  // SSP-6.8: an admin's link into a session carries its account, so the
+  // detail page (and its actions) address the right [accountId, slug] row.
   const accountQuery =
-    showAccount && session.accountId && session.accountId !== DEFAULT_ACCOUNT_ID
+    showAccount && session.accountId
       ? `?accountId=${encodeURIComponent(session.accountId)}`
       : "";
   const accountCell = showAccount

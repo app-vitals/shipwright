@@ -83,6 +83,13 @@ describeOrSkip(
           "agent-a",
           undefined,
           "review",
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          DEFAULT_ACCOUNT_ID,
         ),
         service.claim(
           repo,
@@ -91,6 +98,13 @@ describeOrSkip(
           "agent-b",
           undefined,
           "review",
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          DEFAULT_ACCOUNT_ID,
         ),
       ]);
 
@@ -144,7 +158,21 @@ describeOrSkip(
       const commitSha = "sha-sequential-guard";
 
       // First claim creates + claims the record for review.
-      const first = await service.claim(repo, prNumber, commitSha, "agent-a");
+      const first = await service.claim(
+        repo,
+        prNumber,
+        commitSha,
+        "agent-a",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        DEFAULT_ACCOUNT_ID,
+      );
       expect(first.record.claimedBy).toBe("agent-a");
 
       // A second claim at the same commitSha/phase while still claimed must 409
@@ -159,6 +187,13 @@ describeOrSkip(
           "agent-b",
           undefined,
           "review",
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          DEFAULT_ACCOUNT_ID,
         );
       } catch (err) {
         caught = err;
@@ -210,6 +245,13 @@ describeOrSkip(
           "agent-y",
           undefined,
           "review",
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          undefined,
+          DEFAULT_ACCOUNT_ID,
         );
       } catch (err) {
         caught = err;
@@ -386,6 +428,13 @@ describeOrSkip(
         "agent-a",
         undefined,
         "review",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        DEFAULT_ACCOUNT_ID,
       );
 
       const rows = await events(record.id);
@@ -410,6 +459,15 @@ describeOrSkip(
         7001,
         "sha-new",
         "agent-a",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        DEFAULT_ACCOUNT_ID,
       );
       expect(await events(record.id)).toHaveLength(0);
     });
@@ -472,6 +530,13 @@ describeOrSkip(
         "agent-a",
         undefined,
         "review",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        DEFAULT_ACCOUNT_ID,
       );
 
       const fetched = await service.get(record.id);
@@ -506,6 +571,13 @@ describeOrSkip(
         "agent-a",
         undefined,
         "review",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        DEFAULT_ACCOUNT_ID,
       );
 
       const { prs } = await service.list({ repo, prNumber });

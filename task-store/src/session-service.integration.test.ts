@@ -782,7 +782,11 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
   });
 
   it("get() returns null for a slug with no Session row", async () => {
-    const result = await sessionService.get("does-not-exist");
+    const result = await sessionService.get(
+      "does-not-exist",
+      undefined,
+      DEFAULT_ACCOUNT_ID,
+    );
     expect(result).toBeNull();
   });
 
@@ -794,10 +798,14 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
       repo: "org/other-repo",
     });
 
-    const result = await sessionService.get("not-mine", {
-      agentId: "agent-1",
-      repos: ["org/scoped-repo"],
-    });
+    const result = await sessionService.get(
+      "not-mine",
+      {
+        agentId: "agent-1",
+        repos: ["org/scoped-repo"],
+      },
+      DEFAULT_ACCOUNT_ID,
+    );
     expect(result).toBeNull();
   });
 
@@ -818,7 +826,11 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
       closed: 0,
     });
 
-    const got = await sessionService.get("legacy-session");
+    const got = await sessionService.get(
+      "legacy-session",
+      undefined,
+      DEFAULT_ACCOUNT_ID,
+    );
     expect(got?.accountId).toBe(DEFAULT_ACCOUNT_ID);
     expect(
       await sessionService.get("legacy-session", undefined, "other"),
@@ -832,7 +844,11 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
       session: "flat-session",
     });
 
-    const result = await sessionService.get("flat-session");
+    const result = await sessionService.get(
+      "flat-session",
+      undefined,
+      DEFAULT_ACCOUNT_ID,
+    );
     expect(result).not.toBeNull();
     expect(result?.slug).toBe("flat-session");
     expect(result?.accountId).toBe(DEFAULT_ACCOUNT_ID);
@@ -880,6 +896,7 @@ describeOrSkip("SessionService.update() (integration)", () => {
       "to-archive",
       { archived: true },
       "dan",
+      DEFAULT_ACCOUNT_ID,
     );
 
     expect(result.archived).toBe(true);
@@ -912,6 +929,7 @@ describeOrSkip("SessionService.update() (integration)", () => {
       "to-unarchive",
       { archived: false },
       "dan",
+      DEFAULT_ACCOUNT_ID,
     );
 
     expect(result.archived).toBe(false);
@@ -938,6 +956,7 @@ describeOrSkip("SessionService.update() (integration)", () => {
       "to-rename",
       { title: "New Title" },
       "dan",
+      DEFAULT_ACCOUNT_ID,
     );
 
     expect(result.title).toBe("New Title");
@@ -970,6 +989,7 @@ describeOrSkip("SessionService.update() (integration)", () => {
       "to-clear-title",
       { title: null },
       "dan",
+      DEFAULT_ACCOUNT_ID,
     );
 
     expect(result.title).toBeNull();
@@ -1001,7 +1021,12 @@ describeOrSkip("SessionService.update() (integration)", () => {
       data: { title: "Keep Me" },
     });
 
-    const result = await sessionService.update("untouched-fields", {}, "dan");
+    const result = await sessionService.update(
+      "untouched-fields",
+      {},
+      "dan",
+      DEFAULT_ACCOUNT_ID,
+    );
 
     expect(result.title).toBe("Keep Me");
     expect(result.archived).toBe(false);
@@ -1009,7 +1034,12 @@ describeOrSkip("SessionService.update() (integration)", () => {
 
   it("update() on a nonexistent slug rejects with NotFoundError", async () => {
     await expect(
-      sessionService.update("does-not-exist", { title: "x" }, "dan"),
+      sessionService.update(
+        "does-not-exist",
+        { title: "x" },
+        "dan",
+        DEFAULT_ACCOUNT_ID,
+      ),
     ).rejects.toThrow();
   });
 });
@@ -1083,7 +1113,11 @@ describeOrSkip(
 
     it("get() reports a hitl task waiting when its cross-session dependency is closed", async () => {
       await seed("done");
-      const result = await sessionService.get("rcd-b");
+      const result = await sessionService.get(
+        "rcd-b",
+        undefined,
+        DEFAULT_ACCOUNT_ID,
+      );
       expect(result?.state).toBe("waiting");
       expect(result?.waitingTasks).toEqual([
         { id: "rcd-gated", kind: "hitl", title: "hitl task in session B" },
@@ -1105,7 +1139,11 @@ describeOrSkip(
 
     it("an open cross-session dependency suppresses waiting in get() and list()", async () => {
       await seed("pending");
-      const got = await sessionService.get("rcd-b");
+      const got = await sessionService.get(
+        "rcd-b",
+        undefined,
+        DEFAULT_ACCOUNT_ID,
+      );
       expect(got?.waitingTasks).toEqual([]);
       expect(got?.state).toBe("active");
 
@@ -1124,7 +1162,11 @@ describeOrSkip(
         dependencies: ["no-such-task"],
         session: "rcd-b",
       });
-      const got = await sessionService.get("rcd-b");
+      const got = await sessionService.get(
+        "rcd-b",
+        undefined,
+        DEFAULT_ACCOUNT_ID,
+      );
       expect(got?.waitingTasks).toEqual([]);
     });
 
@@ -1280,7 +1322,11 @@ describeOrSkip(
 
     it("get() derives prState and planned for each embedded document", async () => {
       await seed();
-      const session = await sessionService.get("derived");
+      const session = await sessionService.get(
+        "derived",
+        undefined,
+        DEFAULT_ACCOUNT_ID,
+      );
       expect(
         session?.documents.map((d) => [d.number, d.prState, d.planned]),
       ).toEqual([
