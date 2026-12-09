@@ -33,6 +33,10 @@ import {
 import { escapeHtml } from "@app-vitals/agent-admin/admin-ui-styles";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import {
+  SYSTEM_CRONS_DOCS_URL,
+  systemCronDocs,
+} from "../../../plugins/shipwright/scripts/system-cron-text.ts";
+import {
   ACCOUNT_PARAM,
   AccountSelectionError,
   renderResolvedAccountMarker,
@@ -40,9 +44,7 @@ import {
   type SelectableAccount,
 } from "./account-selector.ts";
 import { renderHelpTip } from "./help-catalogue.ts";
-import { SYSTEM_CRONS_DOCS_URL, systemCronDocs } from "./system-cron-docs.ts";
 import { validateScopeForm } from "./system-cron-form.ts";
-import { nextSlot } from "./system-cron-schedule.ts";
 import {
   formatMetrics,
   formatScheduledFor,
@@ -57,6 +59,7 @@ import {
   shortSha,
   summarizeRepoHistory,
 } from "./system-cron-runs.ts";
+import { nextSlot } from "./system-cron-schedule.ts";
 
 export const SYSTEM_CRONS_SETTINGS_PATH = "/admin/settings/system-crons";
 export const GITHUB_ENTERPRISE_SETTINGS_PATH =
@@ -207,6 +210,8 @@ interface PageOpts {
   recentRuns?: Record<string, RecentRuns>;
   /** Latest run per repo, keyed by cron id (PCR-5.1); a missing cron entry hides the table. */
   repoHistory?: Record<string, RepoRunHistory>;
+  /** Id of the one cron card to render open (`?cron=`); unknown ids open nothing. */
+  openCron?: string;
   /** The one account this page renders; null when there is none to show. */
   account: SelectableAccount | null;
   /** IANA timezone the next run is rendered in (the viewer's, else the deployment default). */
@@ -433,7 +438,7 @@ function renderRepoHistory(repos: string[], history: RepoRunHistory): string {
   const note = noRuns
     ? `<p class="empty-state" data-repo-history-empty style="margin:4px 0 0">No runs yet — ${repos.length} ${repos.length === 1 ? "repository" : "repositories"} in scope</p>`
     : "";
-  return `<details data-repo-history="table" style="margin-top:16px"><summary class="form-label" style="cursor:pointer">${escapeHtml(summary)}</summary>${note}${HISTORY_CONTROLS}<table style="font-size:13px;width:100%;margin-top:4px"><thead><tr><th align="left">Repository</th><th align="left">Last run</th><th align="left">Outcome</th><th align="left">Commit</th><th align="left">Metrics</th></tr></thead><tbody>${rows}</tbody></table></details>`;
+  return `<div data-repo-history="table" style="margin-top:16px"><div class="form-label">${escapeHtml(summary)}</div>${note}${HISTORY_CONTROLS}<table style="font-size:13px;width:100%;margin-top:4px"><thead><tr><th align="left">Repository</th><th align="left">Last run</th><th align="left">Outcome</th><th align="left">Commit</th><th align="left">Metrics</th></tr></thead><tbody>${rows}</tbody></table></div>`;
 }
 
 /** Shared info tooltip for a cron with catalogue docs; "" otherwise. */
@@ -495,6 +500,12 @@ function renderNextRun(c: SystemCronItem, opts: PageOpts): string {
   }
 }
 
+/** Shared `<details name>` so opening one cron card closes the others. */
+const CRON_GROUP = "system-cron";
+
+/** Query parameter naming the cron card to open. */
+const CRON_PARAM = "cron";
+
 function renderCronCard(c: SystemCronItem, opts: PageOpts): string {
   const id = encodeURIComponent(c.id);
   const draft = opts.draft?.id === c.id ? opts.draft : undefined;
@@ -502,15 +513,16 @@ function renderCronCard(c: SystemCronItem, opts: PageOpts): string {
   const q = opts.account
     ? `?${ACCOUNT_PARAM}=${encodeURIComponent(opts.account.id)}`
     : "";
-  return `<details class="card" data-system-cron="${escapeHtml(c.id)}"${draft ? " open" : ""}>
+  const open = draft ? true : opts.openCron === c.id;
+  return `<details class="card" name="${CRON_GROUP}" data-system-cron="${escapeHtml(c.id)}"${open ? " open" : ""}>
     <summary class="card-title" style="display:flex;justify-content:space-between;align-items:center;gap:12px;cursor:pointer">
-      <span>${escapeHtml(c.name)} ${renderCronInfo(c.id)}</span>
+      <span>${escapeHtml(c.name)} ${renderCronInfo(c.id)}<span style="display:block;font-size:12px;font-weight:normal;color:var(--vos-text-muted, #6b7280)">Schedule <code data-summary-schedule>${escapeHtml(c.schedule)}</code> · Scope <span data-scope-summary>${escapeHtml(scopeSummary(c))}</span></span></span>
       <span class="badge">${c.enabled ? "Enabled" : "Disabled"}</span>
     </summary>
     <form method="POST" action="${SYSTEM_CRONS_SETTINGS_PATH}/${id}/${c.enabled ? "disable" : "enable"}${q}" style="margin:0 0 12px">
       <button type="submit" class="btn btn-secondary" style="font-size:12px">${toggleLabel}</button>
     </form>
-    <p style="font-size:12px;color:var(--vos-text-muted, #6b7280);margin:0 0 12px">Account <span data-cron-account>${escapeHtml(opts.account?.name ?? "")}</span> · Scope <span data-scope-summary>${escapeHtml(scopeSummary(c))}</span></p>
+    <p style="font-size:12px;color:var(--vos-text-muted, #6b7280);margin:0 0 12px">Account <span data-cron-account>${escapeHtml(opts.account?.name ?? "")}</span></p>
     <dl data-system-fields style="font-size:13px;margin:0 0 12px">
       <dt class="form-label">Schedule (UTC)</dt>
       <dd style="margin:0 0 8px"><code data-cron-schedule>${escapeHtml(c.schedule)}</code></dd>
@@ -724,6 +736,7 @@ export function registerSystemCronsRoutes(
         timezone: c.var.timezone ?? deps.timezone,
         degraded,
         lookupConfigured: await lookupAppConfigured(c),
+        openCron: c.req.query(CRON_PARAM),
         ...rest,
         notice: rest.notice ?? (noticeKey ? NOTICES[noticeKey] : undefined),
         error: error ?? (errorKey ? ERRORS[errorKey] : undefined),
@@ -732,20 +745,29 @@ export function registerSystemCronsRoutes(
     );
   }
 
-  const back = (accountId: string | undefined, key: string, code: string) =>
+  const back = (
+    accountId: string | undefined,
+    key: string,
+    code: string,
+    cronId?: string,
+  ) =>
     new Response(null, {
       status: 302,
       headers: {
         Location: `${SYSTEM_CRONS_SETTINGS_PATH}?${new URLSearchParams({
           ...(accountId ? { [ACCOUNT_PARAM]: accountId } : {}),
+          ...(cronId ? { [CRON_PARAM]: cronId } : {}),
           [key]: code,
         })}`,
       },
     });
   const fail = (accountId: string | undefined, code: keyof typeof ERRORS) =>
     back(accountId, "error", code);
-  const ok = (accountId: string | undefined, notice: keyof typeof NOTICES) =>
-    back(accountId, "notice", notice);
+  const ok = (
+    accountId: string | undefined,
+    notice: keyof typeof NOTICES,
+    cronId: string,
+  ) => back(accountId, "notice", notice, cronId);
 
   /**
    * A write's account: the request must name one (the card forms always do)
@@ -809,7 +831,7 @@ export function registerSystemCronsRoutes(
         } catch {
           return fail(w.accountId, "update_failed");
         }
-        return ok(w.accountId, enabled ? "enabled" : "disabled");
+        return ok(w.accountId, enabled ? "enabled" : "disabled", id);
       },
     );
   }
@@ -859,7 +881,7 @@ export function registerSystemCronsRoutes(
       } catch {
         return fail(w.accountId, "update_failed");
       }
-      return ok(w.accountId, "saved");
+      return ok(w.accountId, "saved", id);
     },
   );
 }

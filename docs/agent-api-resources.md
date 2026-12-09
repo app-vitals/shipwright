@@ -10,7 +10,7 @@ Base path: `/agents` (same resource as the core API — these are additional rou
 
 ## Phase Methodology
 
-Per-phase subagent-type overrides control which subagent type handles each pipeline phase (prd, plan-session, review, patch, deploy, dev-task) for a given agent. By default, each phase uses its global default methodology; setting an override causes that phase to use a custom subagent type instead.
+Per-phase subagent-type overrides control which subagent type handles each pipeline phase (prd, plan-session, review, patch, deploy, dev-task) for a given agent. By default, each phase uses its global default methodology; setting an override causes that phase to use a custom subagent type instead. A value is `subagent_type` or, for the `review` phase, `subagent_type@model` with model `haiku`, `sonnet` or `opus`. In the admin console's Phase Methodology card, a rejected save re-renders the agent page with the rejection message and leaves the stored value unchanged.
 
 ### List phase-methodology overrides
 

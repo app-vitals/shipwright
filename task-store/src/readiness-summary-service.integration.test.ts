@@ -9,6 +9,10 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import {
+  READINESS_CATALOGUE,
+  READINESS_OWNERS,
+} from "../../plugins/shipwright/scripts/readiness-catalogue.ts";
 import { FixedClock } from "./clock.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { ReadinessSnapshotService } from "./readiness-snapshot-service.ts";
@@ -52,17 +56,74 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
     snapshots = new ReadinessSnapshotService(prisma);
     crons = new SystemCronService(prisma);
     service = new ReadinessSummaryService(prisma, crons, FixedClock(NOW));
-    await prisma.readinessSnapshot.deleteMany();
-    await prisma.systemCronTrigger.deleteMany();
-    await prisma.systemCronDefinition.deleteMany();
+    await cleanup();
   });
 
   afterEach(async () => {
-    await prisma.readinessSnapshot.deleteMany();
-    await prisma.systemCronTrigger.deleteMany();
-    await prisma.systemCronDefinition.deleteMany();
+    await cleanup();
     await prisma.$disconnect();
   });
+
+  async function cleanup() {
+    await prisma.readinessSnapshot.deleteMany();
+    await prisma.repoCronRun.deleteMany();
+    await prisma.task.deleteMany({ where: { id: { startsWith: "rsum-" } } });
+    await prisma.systemCronTrigger.deleteMany();
+    await prisma.systemCronDefinition.deleteMany();
+  }
+
+  const run = (
+    repo: string,
+    ageMs: number,
+    metrics: Record<string, number>,
+    over: { accountId?: string; outcome?: string } = {},
+  ) =>
+    prisma.repoCronRun.create({
+      data: {
+        accountId: over.accountId ?? "default",
+        cronId: "agent-readiness",
+        repo,
+        startedAt: new Date(NOW.getTime() - ageMs - 1000),
+        finishedAt: new Date(NOW.getTime() - ageMs),
+        commitSha: "sha",
+        outcome: over.outcome ?? "ok",
+        metrics,
+      },
+    });
+
+  let taskSeq = 0;
+  const task = (
+    repo: string,
+    cron: string,
+    status: string,
+    over: { hitl?: boolean; accountId?: string; originKind?: string } = {},
+  ) =>
+    prisma.task.create({
+      data: {
+        id: `rsum-${++taskSeq}`,
+        accountId: over.accountId ?? "default",
+        title: "t",
+        status: status as never,
+        repo,
+        hitl: over.hitl ?? false,
+        originKind: over.originKind ?? "cron",
+        originRef: cron,
+      },
+    });
+
+  const mkCron = (
+    id: string,
+    over: { enabled?: boolean; repos?: string[] } = {},
+  ) =>
+    crons.create({
+      id,
+      name: id,
+      schedule: "0 4 * * 1",
+      titleTemplate: "t {repo}",
+      descriptionTemplate: "d {repo}",
+      enabled: over.enabled ?? true,
+      ...(over.repos ? { repoScope: "selected", repos: over.repos } : {}),
+    });
 
   it("trend has 12 weekly points built from each week's latest snapshot per repo", async () => {
     // Final week (0-7d ago): a goes 1 -> 4 (latest 4), b stays 2 => 1 of 2.
@@ -216,5 +277,161 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
     });
     const { repos } = await service.summary(ALL);
     expect(repos[0]?.failingChecks[0]?.ownerRunning).toBe(false);
+  });
+
+  describe("level change", () => {
+    it("compares with the newest run finished at or before each window start", async () => {
+      await record("org/a", 4, DAY);
+      // Newest at-or-before each start wins; runs inside the window are ignored.
+      await run("org/a", 100 * DAY, { level: 0 });
+      await run("org/a", 40 * DAY, { level: 1 });
+      await run("org/a", 10 * DAY, { level: 2 });
+      await run("org/a", 3 * DAY, { level: 3 });
+      await run("org/a", 12 * 60 * 60 * 1000, { level: 4 });
+      const change = async (days?: number) =>
+        (await service.summary(ALL, { changeWindowDays: days })).repos[0]
+          ?.levelChange;
+      expect(await change(1)).toBe(1); // run 3d ago (level 3)
+      expect(await change(7)).toBe(2); // run 10d ago (level 2)
+      expect(await change(30)).toBe(3); // run 40d ago (level 1)
+      expect(await change()).toBe(3); // default is 30
+      expect(await change(90)).toBe(4); // run 100d ago (level 0)
+      const s = await service.summary(ALL, { changeWindowDays: 7 });
+      expect(s.changeWindowDays).toBe(7);
+      expect((await service.summary(ALL)).changeWindowDays).toBe(30);
+    });
+
+    it("a run finished exactly at the window start counts", async () => {
+      await record("org/a", 3, DAY);
+      await run("org/a", 7 * DAY, { level: 1 });
+      const { repos } = await service.summary(ALL, { changeWindowDays: 7 });
+      expect(repos[0]?.levelChange).toBe(2);
+    });
+
+    it("is null with no earlier run, a failed-only run, or a stale repo", async () => {
+      await record("org/none", 3, DAY);
+      await record("org/failed", 3, DAY);
+      await run("org/failed", 10 * DAY, {}, { outcome: "failed" });
+      await record("org/stale", 3, 8 * DAY);
+      await run("org/stale", 40 * DAY, { level: 1 });
+      await run("org/none", DAY / 2, { level: 1 });
+      const { repos } = await service.summary(ALL);
+      expect(
+        Object.fromEntries(repos.map((r) => [r.repo, r.levelChange])),
+      ).toEqual({
+        "org/none": null,
+        "org/failed": null,
+        "org/stale": null,
+      });
+    });
+
+    it("ignores another account's runs", async () => {
+      await record("org/a", 3, DAY);
+      await run("org/a", 10 * DAY, { level: 0 }, { accountId: "acct-b" });
+      const { repos } = await service.summary(ALL);
+      expect(repos[0]?.levelChange).toBeNull();
+    });
+  });
+
+  describe("per-cron status inputs", () => {
+    const passAll = (failing: Record<string, string> = {}) =>
+      READINESS_CATALOGUE.map((c) => ({
+        id: c.id,
+        level: c.level,
+        owner: c.owner,
+        result: failing[c.id] ? "fail" : "pass",
+        ...(failing[c.id] ? { reason: failing[c.id] } : {}),
+      }));
+
+    it("emits one entry per owning cron with level, cronOff, next-level failure, task counts and session", async () => {
+      await mkCron("entropy-patrol");
+      await mkCron("docs-freshness", { enabled: false });
+      await mkCron("environments", { repos: ["org/other"] });
+      await mkCron("security-patrol", { repos: ["org/a"] });
+      await record("org/a", 1, DAY, {
+        checks: passAll({ "linter-configured": "no linter config" }),
+      });
+      await run("org/a", 10 * DAY, {
+        level: 0,
+        level_entropy_patrol: 0,
+        level_docs_freshness: 5,
+      });
+      await task("org/a", "entropy-patrol", "pending");
+      await task("org/a", "entropy-patrol", "blocked");
+      await task("org/a", "entropy-patrol", "in_progress", { hitl: true });
+      await task("org/a", "entropy-patrol", "done"); // closed: not counted
+      await task("org/b", "entropy-patrol", "pending"); // other repo
+      await task("org/a", "security-patrol", "pr_open");
+      await task("org/a", "entropy-patrol", "pending", { originKind: "human" });
+
+      const { repos } = await service.summary(ALL, { changeWindowDays: 7 });
+      const a = repos[0];
+      expect(a?.crons.map((c) => c.cron)).toEqual([...READINESS_OWNERS]);
+      const by = Object.fromEntries((a?.crons ?? []).map((c) => [c.cron, c]));
+      expect(by["entropy-patrol"]).toEqual({
+        cron: "entropy-patrol",
+        level: 0,
+        levelChange: 0,
+        cronOff: null,
+        failingAtNextLevel: true,
+        openTasks: 3,
+        waitingTasks: 2,
+        session: "entropy-patrol-a",
+      });
+      expect(by["docs-freshness"]).toMatchObject({
+        level: 5,
+        levelChange: 0,
+        cronOff: "disabled",
+        failingAtNextLevel: false,
+        openTasks: 0,
+      });
+      expect(by.environments?.cronOff).toBe("out_of_scope");
+      expect(by["security-patrol"]).toMatchObject({
+        cronOff: null,
+        openTasks: 1,
+        waitingTasks: 0,
+      });
+      // A cron with no definition counts as disabled.
+      expect(by["error-patrol"]?.cronOff).toBe("disabled");
+      expect(a?.anyOwnerRunning).toBe(true);
+      expect(a?.failingChecks[0]).toMatchObject({
+        id: "linter-configured",
+        title: "Linter configured",
+        reason: "no linter config",
+      });
+    });
+
+    it("anyOwnerRunning is false when no owning cron is enabled and in scope", async () => {
+      await mkCron("entropy-patrol", { enabled: false });
+      await mkCron("docs-freshness", { repos: ["org/other"] });
+      await record("org/a", 1, DAY, { checks: passAll() });
+      const { repos } = await service.summary(ALL);
+      expect(repos[0]?.anyOwnerRunning).toBe(false);
+    });
+
+    it("a stale repo has no cron entries", async () => {
+      await record("org/a", 1, 8 * DAY, { checks: passAll() });
+      const { repos } = await service.summary(ALL);
+      expect(repos[0]?.crons).toEqual([]);
+    });
+
+    it("task counts follow the caller's repo and account scope", async () => {
+      await mkCron("entropy-patrol");
+      await record("org/a", 1, DAY, { checks: passAll() });
+      await record("org/b", 1, DAY, { checks: passAll() });
+      await task("org/a", "entropy-patrol", "pending");
+      await task("org/b", "entropy-patrol", "pending");
+      await task("org/a", "entropy-patrol", "pending", { accountId: "acct-b" });
+      const scoped = await service.summary({
+        repos: ["org/a"],
+        accountId: "default",
+      });
+      expect(scoped.repos.map((r) => r.repo)).toEqual(["org/a"]);
+      const open = (r?: { crons: { cron: string; openTasks: number }[] }) =>
+        r?.crons.find((c) => c.cron === "entropy-patrol")?.openTasks;
+      expect(open(scoped.repos[0])).toBe(1);
+      const all = await service.summary(ALL);
+      expect(open(all.repos.find((r) => r.repo === "org/b"))).toBe(1);
+    });
   });
 });

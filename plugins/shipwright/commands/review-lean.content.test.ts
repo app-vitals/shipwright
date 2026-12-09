@@ -855,3 +855,47 @@ describe("review-lean — per-reviewer model resolution", () => {
     expect(norm(refs["multi-reviewer.md"])).toContain("(bare subagent type, no model suffix)");
   });
 });
+
+describe("review-lean — reviewer attribution in multi-reviewer reviews", () => {
+  it("multi-reviewer.md records sources on merge and counts verifier drops per reviewer", () => {
+    const s = norm(refs["multi-reviewer.md"]);
+    expect(s).toContain("`sources` side map");
+    expect(s).toContain("union of the subagent types");
+    expect(s).toContain("not added to the finding object");
+    expect(s).toContain("dropped by verifier total of every reviewer in its `sources` entry");
+  });
+
+  it("multi-reviewer.md specifies per-reviewer counts, Reported by line and roster line", () => {
+    const s = norm(refs["multi-reviewer.md"]);
+    expect(s).toContain("returned");
+    expect(s).toContain("`Reported by: {types}`");
+    expect(s).toContain("`Reviewers: type (model, N findings|no findings), ...`");
+    expect(s).toContain("configured order");
+    expect(s).toContain("before the risk details block");
+    expect(s).toMatch(/single-reviewer review is unchanged/);
+    expect(s).toContain("Staged reviews");
+  });
+
+  it("verdict-folding.md and the review file template carry the attribution", () => {
+    const v = norm(refs["verdict-folding.md"]);
+    expect(v).toContain("`Reported by: {types}`");
+    expect(v).toContain("`Reviewers: type (model, N findings|no findings), ...`");
+    const t = refs["review-file-template.md"];
+    expect(t).toContain("## Reviewers");
+    expect(t).toContain("- **Reported by**:");
+    expect(t).toContain("Dropped by verifier");
+  });
+
+  it("attribution wording never says verdict and names no .claude path", () => {
+    const m = refs["multi-reviewer.md"];
+    const block = m.slice(m.indexOf("## Reviewer attribution"));
+    expect(norm(block)).toContain("must not contain the word `verdict`");
+    const body = block.slice(0, block.indexOf("- **Wording.**"));
+    expect(body.toLowerCase()).not.toContain("verdict");
+    expect(block).not.toMatch(/`[^`]*\.claude\/[^`]*`/);
+  });
+
+  it("the spine only points at the attribution rules", () => {
+    expect(norm(spine)).toContain("it also holds the reviewer attribution rules for Steps 8-10");
+  });
+});

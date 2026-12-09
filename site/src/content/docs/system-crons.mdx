@@ -52,6 +52,28 @@ Checks that a repo's docs still match its code, opens a pull request refreshing 
 
 **Learn more:** the [research-docs command](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/commands/research-docs.md) and the [doc refresh recipe](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/doc-refresh-recipe.md) it applies.
 
+**By readiness level:** what this cron checks at each level of the agent-readiness ladder.
+
+<h3 id="docs-freshness-level-1">Level 1</h3>
+
+Checks that the repo has a README.
+
+<h3 id="docs-freshness-level-2">Level 2</h3>
+
+Checks that agent instructions exist and that the build and test commands are documented.
+
+<h3 id="docs-freshness-level-3">Level 3</h3>
+
+Checks that the docs were refreshed by a successful run within the last two weeks.
+
+<h3 id="docs-freshness-level-4">Level 4</h3>
+
+Checks that CI verifies the docs' links and the commands they document.
+
+<h3 id="docs-freshness-level-5">Level 5</h3>
+
+Checks that the docs-freshness cron is switched on for the repo and keeps running, so the docs maintain themselves.
+
 <h2 id="test-readiness">Test readiness</h2>
 
 Works out what a repo should test, designs the target test system, and queues tasks to close the gaps. Turn it off to stop the daily runs; tasks already queued stay in the queue.
@@ -90,6 +112,28 @@ To run it by hand, ask an agent to run `/shipwright:test-readiness --repo org/re
 
 **Learn more:** the [test-readiness skill](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/test-readiness/SKILL.md) the task runs, the [test-fix skill](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/test-fix/SKILL.md) for how rows are routed and held, and [Shipwright's own test-readiness documents](https://github.com/app-vitals/shipwright/blob/main/docs/test-readiness/) as an example of the output.
 
+**By readiness level:** what this cron checks at each level of the agent-readiness ladder.
+
+<h3 id="test-readiness-level-1">Level 1</h3>
+
+Checks that the repo has unit tests.
+
+<h3 id="test-readiness-level-2">Level 2</h3>
+
+Checks that the test suite passes from a clean checkout with a single command.
+
+<h3 id="test-readiness-level-3">Level 3</h3>
+
+Checks that CI runs the tests and that a smoke or end-to-end test layer exists.
+
+<h3 id="test-readiness-level-4">Level 4</h3>
+
+Checks that the test suite stays within its speed budget and that coverage reaches the gate's target.
+
+<h3 id="test-readiness-level-5">Level 5</h3>
+
+Checks that the test-readiness cron is switched on for the repo and keeps running, so the tests maintain themselves.
+
 <h2 id="entropy-patrol">Entropy patrol</h2>
 
 Scans a repo against its golden principles and a built-in tooling baseline, then queues one task for each violated rule that is worth a pull request. While it is off, the repo is not scanned and no entropy tasks are queued.
@@ -119,6 +163,28 @@ Scans a repo against its golden principles and a built-in tooling baseline, then
 | To see the trend | Ask the agent to run `/shipwright:entropy-scan --repo org/repo --trend`, which reads the recorded runs. |
 
 **Learn more:** the [entropy-scan skill](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/entropy-scan/SKILL.md), the [entropy-fix skill](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/entropy-fix/SKILL.md), the [default principles](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/principles.md), [customizing principles](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/entropy-scan/references/customization.md), and this repository's own [entropy patrol report](https://github.com/app-vitals/shipwright/blob/main/docs/patrols/entropy.md).
+
+**By readiness level:** what this cron checks at each level of the agent-readiness ladder.
+
+<h3 id="entropy-patrol-level-1">Level 1</h3>
+
+Checks that a linter, a type checker (where the language has one) and a formatter are configured.
+
+<h3 id="entropy-patrol-level-2">Level 2</h3>
+
+Checks that pre-commit hooks meet the standard.
+
+<h3 id="entropy-patrol-level-3">Level 3</h3>
+
+Checks that CI runs the linter and the type checker.
+
+<h3 id="entropy-patrol-level-4">Level 4</h3>
+
+Checks that no high-severity entropy finding is open and that few source files exceed the size limit.
+
+<h3 id="entropy-patrol-level-5">Level 5</h3>
+
+Checks that the entropy-patrol cron is switched on for the repo and keeps running, so code quality maintains itself.
 
 <h2 id="environments">Environments patrol</h2>
 
@@ -167,6 +233,28 @@ Each open check then becomes one task, never bundled, with the id `environments-
 | To act on a plan finding | Take the `prd` task through `/shipwright:prd` or `/shipwright:plan-session`. |
 
 **Learn more:** the [scan](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/environments-scan/SKILL.md) and [fix](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/environments-fix/SKILL.md) skills, the [readiness catalogue](https://github.com/app-vitals/shipwright/blob/main/docs/readiness.md) these checks belong to, and Shipwright's own [environments patrol report](https://github.com/app-vitals/shipwright/blob/main/docs/patrols/environments.md).
+
+**By readiness level:** what this cron checks at each level of the agent-readiness ladder.
+
+<h3 id="environments-level-1">Level 1</h3>
+
+Not yet: this cron joins the ladder at Level 2, so nothing is checked here and the level passes automatically.
+
+<h3 id="environments-level-2">Level 2</h3>
+
+Checks that dependencies are pinned in a lockfile, tool versions are pinned, and logging is structured.
+
+<h3 id="environments-level-3">Level 3</h3>
+
+Checks that a preview environment comes up from a pull request's own source, and that error tracking, tracing and metrics are in place.
+
+<h3 id="environments-level-4">Level 4</h3>
+
+Checks that the repo ships through a staged or canary deploy.
+
+<h3 id="environments-level-5">Level 5</h3>
+
+Checks that the environments cron is switched on for the repo and keeps running, so the environment basics maintain themselves.
 
 <h2 id="agent-readiness">Agent readiness</h2>
 
@@ -230,6 +318,28 @@ Scans a repo for leaked secrets, vulnerable dependencies and images, and risky p
 
 **Learn more:** the [security-scan](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/security-scan/SKILL.md) and [security-fix](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/security-fix/SKILL.md) skills, [finding suppressions](https://github.com/app-vitals/shipwright/blob/main/docs/suppressions.md), and the [dependency-scan](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/dependency-scan-workflow-template.md) and [image-scan](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/image-scan-workflow-template.md) workflow templates.
 
+**By readiness level:** what this cron checks at each level of the agent-readiness ladder.
+
+<h3 id="security-patrol-level-1">Level 1</h3>
+
+Not yet: this cron joins the ladder at Level 2, so nothing is checked here and the level passes automatically.
+
+<h3 id="security-patrol-level-2">Level 2</h3>
+
+Checks that the default branch is protected and requires CI, and that a CODEOWNERS file is present.
+
+<h3 id="security-patrol-level-3">Level 3</h3>
+
+Checks that CI scans for secrets and known vulnerabilities, that dependency updates are automated, and that no critical finding is open.
+
+<h3 id="security-patrol-level-4">Level 4</h3>
+
+Checks that no high-severity security finding has stayed open beyond the allowed number of days.
+
+<h3 id="security-patrol-level-5">Level 5</h3>
+
+Checks that the security-patrol cron is switched on for the repo and keeps running, so security maintains itself.
+
 <h2 id="duplication-patrol">Duplication patrol</h2>
 
 Finds the same logic written independently in more than one place in a repo, watches each pattern across weekly runs, and queues a task to merge it once it has recurred in a stable shape. Turn it off and no new scans are queued.
@@ -264,6 +374,28 @@ Finds the same logic written independently in more than one place in a repo, wat
 
 **Learn more:** [Duplication](https://github.com/app-vitals/shipwright/blob/main/docs/duplication.md) for the ledger, the fingerprint and the decisions registry, and the [duplication-scan](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/duplication-scan/SKILL.md) and [duplication-fix](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/duplication-fix/SKILL.md) skills the cron runs.
 
+**By readiness level:** what this cron checks at each level of the agent-readiness ladder.
+
+<h3 id="duplication-patrol-level-1">Level 1</h3>
+
+Not yet: this cron joins the ladder at Level 5, so nothing is checked here and the level passes automatically.
+
+<h3 id="duplication-patrol-level-2">Level 2</h3>
+
+Not yet: this cron joins the ladder at Level 5, so nothing is checked here and the level passes automatically.
+
+<h3 id="duplication-patrol-level-3">Level 3</h3>
+
+Not yet: this cron joins the ladder at Level 5, so nothing is checked here and the level passes automatically.
+
+<h3 id="duplication-patrol-level-4">Level 4</h3>
+
+Not yet: this cron joins the ladder at Level 5, so nothing is checked here and the level passes automatically.
+
+<h3 id="duplication-patrol-level-5">Level 5</h3>
+
+Checks that no duplication pattern has stayed ready to merge for too long, and that the duplication-patrol cron keeps running.
+
 <h2 id="error-patrol">Error patrol</h2>
 
 Each day, records the new and regressed Sentry errors that map to a repo, queues a fix task for each one that has no task yet, and resolves each Sentry issue once its fix is deployed. Turn it off and the schedule stops queuing patrol runs; it is off by default.
@@ -297,3 +429,25 @@ Each day, records the new and regressed Sentry errors that map to a repo, queues
 | One task for several issues with one cause | Fix writes a hint on tasks it suspects are related and never merges them itself. Ask the agent to confirm the cluster: the oldest task survives, the others are cancelled, and its deploy resolves every member issue. |
 
 **Learn more:** the [error-scan](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/error-scan/SKILL.md), [error-fix](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/error-fix/SKILL.md) and [error-resolve](https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/error-resolve/SKILL.md) skills the task runs.
+
+**By readiness level:** what this cron checks at each level of the agent-readiness ladder.
+
+<h3 id="error-patrol-level-1">Level 1</h3>
+
+Not yet: this cron joins the ladder at Level 3, so nothing is checked here and the level passes automatically.
+
+<h3 id="error-patrol-level-2">Level 2</h3>
+
+Not yet: this cron joins the ladder at Level 3, so nothing is checked here and the level passes automatically.
+
+<h3 id="error-patrol-level-3">Level 3</h3>
+
+Checks that no new or regressed production error has gone untriaged for a week.
+
+<h3 id="error-patrol-level-4">Level 4</h3>
+
+Checks that no new or regressed production error has gone untriaged for two days.
+
+<h3 id="error-patrol-level-5">Level 5</h3>
+
+Checks that the error-patrol cron is switched on for the repo and keeps running, so error triage maintains itself.

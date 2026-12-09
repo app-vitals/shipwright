@@ -9,6 +9,7 @@
 import { z } from "@hono/zod-openapi";
 
 import { ORIGIN_KINDS } from "./origin-kinds.ts";
+import { PRIORITIES } from "./priority.ts";
 import { MAX_CENSUS_ENTRIES } from "./pull-request-service.ts";
 import { TASK_COLUMNS } from "./statuses.ts";
 import {
@@ -143,7 +144,7 @@ export const TaskSchema = z
     priority: z.string().nullable().optional().openapi({
       example: "high",
       description:
-        "Free-form column; `GET /tasks?ready=true` returns it normalized to `low | medium | high` (unknown or null becomes `medium`).",
+        "Stored as a string; writes are limited to `low | medium | high` (400 otherwise). Legacy values are normalized on `GET /tasks?ready=true`.",
     }),
     cancelledAt: z.string().nullable().optional().openapi({ example: null }),
     completedAt: z
@@ -1211,7 +1212,11 @@ export const CreateTaskBodySchema = z
       .openapi({ description: DEPENDENCIES_DESCRIPTION, example: [] }),
     acceptanceCriteria: z.array(z.string()).optional().openapi({ example: [] }),
     assignee: z.string().optional().openapi({ example: "user@example.com" }),
-    priority: z.string().optional().openapi({ example: "high" }),
+    priority: z.enum(PRIORITIES).nullable().optional().openapi({
+      example: "high",
+      description:
+        "`low | medium | high`; other values are rejected with 400. Null/absent defaults to `medium` on create.",
+    }),
     type: z.string().optional().openapi({ example: "feature" }),
     source: z.string().optional().openapi({ example: "manual" }),
     owner: z.unknown().optional().openapi({
@@ -1252,6 +1257,10 @@ export const CreateTaskBodySchema = z
 export const UpdateTaskBodySchema = z
   .object({
     pr: PrInputSchema,
+    priority: z.enum(PRIORITIES).nullable().optional().openapi({
+      example: "high",
+      description: "`low | medium | high`; other values are rejected with 400.",
+    }),
     kind: z
       .enum(["dev", "prd", "initiative", "idea", "command"])
       .optional()
@@ -2334,6 +2343,11 @@ export const ReadinessSummaryQuerySchema = z
       example: "default",
       description: "Admin tokens only: narrow to one account.",
     }),
+    changeWindowDays: z.enum(["1", "7", "30", "90"]).optional().openapi({
+      example: "30",
+      description:
+        "Window for every `levelChange`: the current level is compared with the newest agent-readiness run finished at or before now minus this many days. One of 1, 7, 30 or 90; default 30. Any other value is a 400.",
+    }),
   })
   .openapi("ReadinessSummaryQuery");
 
@@ -2346,8 +2360,51 @@ export const ReadinessSummaryFailingCheckSchema = z
       description:
         "False when the owning system cron is disabled, does not exist, or is not scoped to this repo. The `operator` owner is always true.",
     }),
+    title: z.string().openapi({
+      example: "Linter configured",
+      description:
+        "Catalogue title of the check; the check id when the check is not in the catalogue.",
+    }),
+    reason: z.string().nullable().openapi({
+      example: "no linter config found",
+      description:
+        "Reason recorded on the snapshot check; null when none was recorded.",
+    }),
   })
   .openapi("ReadinessSummaryFailingCheck");
+
+export const ReadinessSummaryCronSchema = z
+  .object({
+    cron: z.string().openapi({ example: "entropy-patrol" }),
+    level: z.number().int().min(0).max(5).openapi({ example: 2 }),
+    levelChange: z.number().int().nullable().openapi({
+      example: 1,
+      description:
+        "Level now minus the `level_<cron>` metric on the newest agent-readiness run finished at or before the window start; null when there is no such run or metric.",
+    }),
+    cronOff: z.enum(["disabled", "out_of_scope"]).nullable().openapi({
+      description:
+        "`disabled` when the cron is disabled or missing; `out_of_scope` when it is enabled but does not cover this repo; null when it runs for the repo.",
+    }),
+    failingAtNextLevel: z.boolean().openapi({
+      description:
+        "True when a check owned by this cron fails at the cron's next level.",
+    }),
+    openTasks: z.number().int().openapi({
+      example: 1,
+      description: "Tasks of this cron for this repo in an open status.",
+    }),
+    waitingTasks: z.number().int().openapi({
+      example: 0,
+      description: "Open tasks that are blocked or need a human (hitl).",
+    }),
+    session: z.string().nullable().openapi({
+      example: "entropy-patrol-repo",
+      description:
+        "Session slug of the cron's tasks for this repo (derived from the cron id and repo name).",
+    }),
+  })
+  .openapi("ReadinessSummaryCron");
 
 export const ReadinessSummaryRepoSchema = z
   .object({
@@ -2370,6 +2427,19 @@ export const ReadinessSummaryRepoSchema = z
         description:
           "Level per system cron id from the latest snapshot; null when the repo is stale.",
       }),
+    levelChange: z.number().int().nullable().openapi({
+      example: -1,
+      description:
+        "Current level minus the `level` metric on the newest agent-readiness run finished at or before the start of the change window; null when there is no such run or the repo is stale.",
+    }),
+    anyOwnerRunning: z.boolean().openapi({
+      description:
+        "True when at least one owning system cron is enabled and covers the repo.",
+    }),
+    crons: z.array(ReadinessSummaryCronSchema).openapi({
+      description:
+        "One entry per owning system cron; empty when the repo is stale.",
+    }),
   })
   .openapi("ReadinessSummaryRepo");
 
@@ -2394,6 +2464,10 @@ export const ReadinessSummaryTrendPointSchema = z
 
 export const ReadinessSummaryResponseSchema = z
   .object({
+    changeWindowDays: z.number().int().openapi({
+      example: 30,
+      description: "The change window (days) used for every `levelChange`.",
+    }),
     percentAtOrAboveFloor: z.number().nullable().openapi({
       example: 75,
       description:
@@ -2415,6 +2489,75 @@ export const ReadinessSummaryResponseSchema = z
     }),
   })
   .openapi("ReadinessSummaryResponse");
+
+// ─── Readiness catalogue (RDY-13.2) ───────────────────────────────────────────
+
+export const ReadinessCatalogueResponseSchema = z
+  .object({
+    version: z.number().int().openapi({
+      example: 2,
+      description: "Readiness catalogue version.",
+    }),
+    levels: z
+      .array(
+        z.object({
+          level: z.number().int().openapi({ example: 1 }),
+          question: z
+            .string()
+            .openapi({ example: "Can an agent find its way around?" }),
+        }),
+      )
+      .openapi({
+        description: "The five levels, 1 to 5, with their question.",
+      }),
+    checks: z
+      .array(
+        z.object({
+          id: z.string().openapi({ example: "readme-present" }),
+          title: z.string().openapi({ example: "README present" }),
+          level: z.number().int().openapi({ example: 1 }),
+          owner: z.string().openapi({ example: "docs-freshness" }),
+        }),
+      )
+      .openapi({ description: "Every readiness check." }),
+    systemCrons: z
+      .array(
+        z.object({
+          id: z.string().openapi({ example: "docs-freshness" }),
+          summary: z.string(),
+          docsAnchor: z.string().openapi({ example: "docs-freshness" }),
+        }),
+      )
+      .openapi({
+        description:
+          "Summary and docs anchor for every seeded system cron (fragment on the system-crons docs page).",
+      }),
+    owners: z
+      .array(
+        z.object({
+          id: z.string().openapi({ example: "security-patrol" }),
+          joinsAt: z.number().int().openapi({ example: 2 }),
+          levels: z.array(
+            z.object({
+              level: z.number().int().openapi({ example: 1 }),
+              description: z.string(),
+              docsAnchor: z
+                .string()
+                .openapi({ example: "security-patrol-level-1" }),
+              notYet: z.boolean().openapi({
+                description:
+                  "True below the cron's joins-at level: it has no checks there yet.",
+              }),
+            }),
+          ),
+        }),
+      )
+      .openapi({
+        description:
+          "Every owning cron: joins-at level plus a description and docs anchor at each level 1-5.",
+      }),
+  })
+  .openapi("ReadinessCatalogueResponse");
 
 // ─── Repo Cron Run (PCR-1.1) ──────────────────────────────────────────────────
 

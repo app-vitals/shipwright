@@ -62,6 +62,16 @@ per-section walkthrough, no strengths list — that narrative stays in `PR_REVIE
 `comments[]` covers **one issue** and leads with the fix suggestion, then one short sentence of why; never batch several
 issues into one inline comment.
 
+## Reviewer attribution (multi-reviewer only)
+
+Only when more than one reviewer was configured and more than one response merged (otherwise omit all of this; a
+single-reviewer review is unchanged). Each entry in `comments[]` ends with its own final line
+`Reported by: {types}` (the subagent types from that finding's `sources` entry, comma-separated in configured order); a
+finding moved into the body by diff-line mapping carries the same text. The body ends its findings with ONE roster line
+`Reviewers: type (model, N findings|no findings), ...` listing every configured reviewer in configured order (N = posted
+count), after the lead-in label line and the findings and before the risk details block when one is present. Rules and
+counts: multi-reviewer.md.
+
 ## Diff-line mapping
 
 For each finding with a `file:line` reference, check whether the line is in the diff
