@@ -2047,7 +2047,7 @@ test.describe("Dashboard — long table paging", () => {
   });
 });
 
-test.describe("Account picker (platform admin)", () => {
+test.describe("Navbar account selector (platform admin)", () => {
   async function openAs(page: Page, claims: Record<string, unknown>, qs = "") {
     await mockMetricsAPIs(page);
     await injectSessionCookie(page, claims);
@@ -2056,7 +2056,7 @@ test.describe("Account picker (platform admin)", () => {
     });
   }
 
-  test("pinned owner sees no picker", async ({ page }) => {
+  test("pinned owner sees no selector", async ({ page }) => {
     await openAs(page, {});
     await expect(page.locator("#account-select")).toHaveCount(0);
   });
@@ -2091,32 +2091,80 @@ test.describe("Account picker (platform admin)", () => {
     await openAs(page, { isAdmin: true });
     await scrollToSection(page, "#readiness-section");
     expect(requests.length).toBeGreaterThan(0);
-    for (const r of requests) expect(r).not.toContain("accountId");
+    // "All accounts" is sent explicitly so the API never falls back to the
+    // selector cookie.
+    for (const r of requests) expect(r).toContain("accountId=all");
 
     requests.length = 0;
     fromPage.length = 0;
+    // The navbar selector reloads with `?account=` (and writes the cookie);
+    // the page still sends `accountId=` to the metrics API.
     await Promise.all([
-      page.waitForURL(/accountId=acct_a/),
+      page.waitForURL(/[?&]account=acct_a/),
       page.locator("#account-select").selectOption("acct_a"),
     ]);
     await page.waitForLoadState("networkidle");
     await scrollToSection(page, "#readiness-section");
     await expect(page.locator("#account-select")).toHaveValue("acct_a");
     const switched = requests.filter((_, i) =>
-      fromPage[i].includes("accountId=acct_a"),
+      fromPage[i].includes("account=acct_a"),
     );
     expect(switched.length).toBeGreaterThan(0);
     for (const r of switched) expect(r).toContain("accountId=acct_a");
     expect(switched.some((r) => r.includes("/metrics/readiness"))).toBe(true);
 
     await Promise.all([
-      page.waitForURL((u) => !u.search.includes("accountId")),
+      page.waitForURL(/[?&]account=all/),
       page.locator("#account-select").selectOption("all"),
     ]);
   });
 
-  test("a shared URL preselects the account", async ({ page }) => {
+  test("cookie names an account but `?account=all` sends accountId=all on every fetch", async ({
+    page,
+  }) => {
+    const requests: string[] = [];
+    page.on("request", (req) => {
+      const u = new URL(req.url());
+      if (/\/metrics\/[\w-]+$/.test(u.pathname)) requests.push(req.url());
+    });
+    await page.context().addCookies([
+      {
+        name: "shipwright_account",
+        value: "acct_b",
+        domain: "localhost",
+        path: "/",
+      },
+    ]);
+    await openAs(page, { isAdmin: true }, "?account=all");
+    await expect(page.locator("#account-select")).toHaveValue("all");
+    await scrollToSection(page, "#readiness-section");
+    expect(requests.length).toBeGreaterThan(0);
+    for (const r of requests) {
+      expect(r).toContain("accountId=all");
+      expect(r).not.toContain("acct_b");
+    }
+  });
+
+  test("a shared URL preselects the account (`?account=` and legacy `?accountId=`)", async ({
+    page,
+  }) => {
+    await openAs(page, { isAdmin: true }, "?account=acct_b");
+    await expect(page.locator("#account-select")).toHaveValue("acct_b");
     await openAs(page, { isAdmin: true }, "?accountId=acct_b");
     await expect(page.locator("#account-select")).toHaveValue("acct_b");
+  });
+
+  test("switching from a legacy `?accountId=` URL drops it so the new account renders", async ({
+    page,
+  }) => {
+    await openAs(page, { isAdmin: true }, "?accountId=acct_b");
+    await expect(page.locator("#account-select")).toHaveValue("acct_b");
+    await Promise.all([
+      page.waitForURL(/[?&]account=acct_a/),
+      page.locator("#account-select").selectOption("acct_a"),
+    ]);
+    await page.waitForLoadState("networkidle");
+    expect(new URL(page.url()).searchParams.has("accountId")).toBe(false);
+    await expect(page.locator("#account-select")).toHaveValue("acct_a");
   });
 });

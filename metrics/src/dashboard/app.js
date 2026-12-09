@@ -7,8 +7,9 @@
   const REFRESH_INTERVAL = 60;
 
   let currentRange = "today";
-  // Selected account (null = all). Set once at boot from `?accountId=`; a
-  // change reloads the page, so it never varies within a page view.
+  // Selected account (null = no param; "all" = explicit every account). Set once at boot from the server-resolved
+  // marker, else `?account=` / `?accountId=`, else the navbar selector's
+  // cookie; a change reloads the page, so it never varies within a page view.
   let currentAccount = null;
   let trendsChart = null;
   let lastTrendsRows = [];
@@ -151,11 +152,45 @@
     return v === "" || v.toLowerCase() === "all" ? null : v;
   }
 
-  function accountSearch(search) {
-    return normalizeAccountId(new URLSearchParams(search).get("accountId"));
+  /**
+   * The account a page URL / cookie names. `?accountId=` (legacy alias) and
+   * `?account=` (the navbar selector's param) beat the persisted
+   * `shipwright_account` cookie; `accountId` wins when both are present, the
+   * same precedence the server uses. null = all accounts.
+   */
+  function accountSearch(search, cookieHeader) {
+    const params = new URLSearchParams(search);
+    const explicit = params.get("accountId") ?? params.get("account");
+    if (explicit !== null) return normalizeAccountId(explicit);
+    const m = /(?:^|;\s*)shipwright_account=([^;]*)/.exec(cookieHeader || "");
+    if (!m) return null;
+    try {
+      return normalizeAccountId(decodeURIComponent(m[1]));
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Explicit "every account" selection. Sent as `accountId=all` so the API
+   * does not fall back to the `shipwright_account` cookie (which it does when
+   * no param is present). Only the navbar selector's marker produces it.
+   */
+  const ALL_ACCOUNTS = "all";
+
+  /**
+   * The account to scope `/metrics/*` calls to, from the server-rendered
+   * `#dashboard-account` marker value. No marker (null: pinned owners,
+   * members, public, or a failed account list) sends no param; a marker that
+   * resolves to all sends the explicit {@link ALL_ACCOUNTS}.
+   */
+  function bootAccount(markerValue) {
+    if (markerValue === null || markerValue === undefined) return null;
+    return normalizeAccountId(markerValue) ?? ALL_ACCOUNTS;
   }
 
   function accountParam(accountId) {
+    if (accountId === ALL_ACCOUNTS) return `accountId=${ALL_ACCOUNTS}`;
     const id = normalizeAccountId(accountId);
     return id ? `accountId=${encodeURIComponent(id)}` : "";
   }
@@ -2600,28 +2635,6 @@
     });
   }
 
-  // ─── Account Picker (platform admins) ─────────────────────────────────────
-
-  // The picker only exists for platform admins. Choosing an account puts it
-  // in the URL (`?accountId=`, "all" removes it) and reloads, so every fetch
-  // and drill-down link starts from the shared, bookmarkable URL.
-  function initAccountPicker() {
-    const select = document.getElementById("account-select");
-    if (!select) return;
-    // An account the picker doesn't list falls back to all, so the URL can't
-    // drive fetches the picker doesn't show.
-    const known = [...select.options].some((o) => o.value === currentAccount);
-    if (!known) currentAccount = null;
-    select.value = currentAccount ?? "all";
-    select.addEventListener("change", () => {
-      const url = new URL(window.location.href);
-      const next = normalizeAccountId(select.value);
-      if (next) url.searchParams.set("accountId", next);
-      else url.searchParams.delete("accountId");
-      window.location.assign(url.toString());
-    });
-  }
-
   // ─── Commits-per-PR aggregation (CPP-1.4) ───────────────────────────────────
 
   /**
@@ -2694,11 +2707,13 @@
     document.addEventListener("DOMContentLoaded", () => {
       const activeBtn = document.querySelector(".date-btn.active");
       if (activeBtn) currentRange = rangeFromButton(activeBtn);
-      // No picker (pinned owner/member, public) means no client-side choice.
-      currentAccount = document.getElementById("account-select")
-        ? accountSearch(window.location.search)
-        : null;
-      initAccountPicker();
+      // Only platform admins get the navbar selector (and the server-rendered
+      // `#dashboard-account` marker); pinned owners, members and the public
+      // have no client-side choice.
+      const accountMarker = document.getElementById("dashboard-account");
+      currentAccount = bootAccount(
+        accountMarker ? accountMarker.getAttribute("data-account") : null,
+      );
       initThemeToggle();
       initDateRangePicker();
       initMetricClicks();
@@ -2734,6 +2749,7 @@
       buildAdminTasksHref,
       normalizeAccountId,
       accountSearch,
+      bootAccount,
       buildQuery,
       buildCoreUrls,
       buildSectionPath,

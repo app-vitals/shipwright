@@ -31,6 +31,7 @@ let buildQuery;
 let buildCoreUrls;
 let buildSectionPath;
 let accountSearch;
+let bootAccount;
 
 beforeAll(async () => {
   await import("./app.js");
@@ -56,6 +57,7 @@ beforeAll(async () => {
     buildCoreUrls,
     buildSectionPath,
     accountSearch,
+    bootAccount,
   } = globalThis.__dashboardAppTestExports);
 });
 
@@ -1131,6 +1133,19 @@ describe("account param handling", () => {
     expect(normalizeAccountId(" acct_1 ")).toBe("acct_1");
   });
 
+  test("accountSearch prefers ?accountId=, then ?account=, then the cookie", () => {
+    expect(accountSearch("?account=acct_1")).toBe("acct_1");
+    expect(accountSearch("?account=all")).toBeNull();
+    // matches the server: the legacy accountId wins when both are present
+    expect(accountSearch("?account=a&accountId=b")).toBe("b");
+    expect(accountSearch("", "x=1; shipwright_account=acct_c")).toBe("acct_c");
+    expect(accountSearch("", "shipwright_account=all")).toBeNull();
+    expect(accountSearch("", "shipwright_account=%E0%A4%A")).toBeNull();
+    // an explicit param overrides the cookie, including an explicit "all"
+    expect(accountSearch("?account=a", "shipwright_account=c")).toBe("a");
+    expect(accountSearch("?accountId=all", "shipwright_account=c")).toBeNull();
+  });
+
   test("accountSearch reads accountId from a location search string", () => {
     expect(accountSearch("?accountId=acct_1")).toBe("acct_1");
     expect(accountSearch("?accountId=all")).toBeNull();
@@ -1156,6 +1171,38 @@ describe("account param handling", () => {
     for (const u of buildCoreUrls("/metrics", "30d", null)) {
       expect(u).not.toContain("accountId");
     }
+  });
+
+  test("bootAccount: a selector marker resolving to all sends an explicit accountId=all", () => {
+    // No marker (pinned owner/member, public, failed account list): no param.
+    expect(bootAccount(null)).toBeNull();
+    expect(bootAccount(undefined)).toBeNull();
+    // Marker present and resolving to all: explicit "all", so the API does
+    // not fall back to the shipwright_account cookie.
+    for (const v of ["all", "ALL", ""]) expect(bootAccount(v)).toBe("all");
+    expect(bootAccount("acct_1")).toBe("acct_1");
+
+    const all = bootAccount("all");
+    expect(buildQuery("7d", all)).toBe("preset=7d&accountId=all");
+    for (const u of buildCoreUrls("/metrics", "7d", all)) {
+      expect(u).toContain("accountId=all");
+    }
+    for (const key of [
+      "features",
+      "tokens",
+      "mergedPrs",
+      "coverage",
+      "readiness",
+      "systemCrons",
+      "costEfficiency",
+    ]) {
+      expect(buildSectionPath(key, "7d", all)).toContain("accountId=all");
+    }
+    expect(buildSectionPath("readiness", "7d", all)).toBe(
+      "/readiness?changeWindowDays=7&accountId=all",
+    );
+    // the admin tasks link keeps omitting `account` for all
+    expect(buildAdminTasksHref("", {}, all)).not.toContain("account=");
   });
 
   test("all seven staged sections carry accountId", () => {
