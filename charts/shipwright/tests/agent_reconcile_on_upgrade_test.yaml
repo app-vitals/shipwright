@@ -167,6 +167,16 @@ tests:
           path: spec.template.spec.containers[0].args[0]
           pattern: 'curl -sS -m 120 -o'
 
+  - it: polls admin /health/ready for readiness, not /health
+    set:
+      agent.provisioning.enabled: true
+      agent.provisioning.reconcileOnUpgrade.enabled: true
+      agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret: admin-key
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '\$\{ADMIN_URL\}/health/ready'
+
   - it: default failurePolicy=fail keeps the hook-succeeded delete policies
     set:
       agent.provisioning.enabled: true
