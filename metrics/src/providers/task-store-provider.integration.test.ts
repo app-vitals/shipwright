@@ -21,6 +21,7 @@ import { FixedClock } from "../lib/test-helpers.ts";
 import type { MetricQuery } from "../metrics-provider.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
 import {
+  CallCountingTaskStoreClient,
   FaultingBothAdminMetricsClient,
   FaultingChatAdminMetricsClient,
   FaultingCronAdminMetricsClient,
@@ -79,8 +80,14 @@ class CountingTaskStoreClient implements TaskStoreClient {
     return this.inner.listCoverageHistory(params);
   }
 
-  getReadinessSummary() {
-    return this.inner.getReadinessSummary();
+  getReadinessSummary(
+    params?: Parameters<TaskStoreClient["getReadinessSummary"]>[0],
+  ) {
+    return this.inner.getReadinessSummary(params);
+  }
+
+  getReadinessCatalogue() {
+    return this.inner.getReadinessCatalogue();
   }
 }
 
@@ -1108,6 +1115,46 @@ describe("TaskStoreProvider (integration)", () => {
       expect(t.columns.length).toBeGreaterThan(0);
       expect(Array.isArray(t.results)).toBe(true);
     }
+  });
+
+  test("readiness: forwards the change window, caches per window, passes the catalogue through", async () => {
+    const catalogue = {
+      version: 2,
+      levels: [{ level: 1, question: "Can an agent find its way around?" }],
+      checks: [],
+      systemCrons: [],
+      owners: [],
+    };
+    const counting = new CallCountingTaskStoreClient(
+      new RecordedTaskStoreClient(
+        [],
+        [],
+        [],
+        [],
+        [],
+        undefined,
+        true,
+        catalogue,
+      ),
+    );
+    const provider = new TaskStoreProvider(
+      counting,
+      new RecordedAdminMetricsClient(CRON_STATS, CHAT_STATS),
+      CLOCK,
+    );
+    expect((await provider.readiness(undefined, 7)).changeWindowDays).toBe(7);
+    await provider.readiness(undefined, 7);
+    expect((await provider.readiness()).changeWindowDays).toBe(30);
+    await provider.readiness(undefined, 90);
+    expect(counting.count("getReadinessSummary")).toBe(3);
+    expect(counting.calls.map((c) => c.params)).toEqual([
+      { changeWindowDays: 7 },
+      { changeWindowDays: 30 },
+      { changeWindowDays: 90 },
+    ]);
+    expect(await provider.readinessCatalogue()).toEqual(catalogue);
+    await provider.readinessCatalogue();
+    expect(counting.count("getReadinessCatalogue")).toBe(1);
   });
 
   test("coalescing cache: summary + summaryCycleTime in the same request share one listTasks() call", async () => {
