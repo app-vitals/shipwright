@@ -18,8 +18,12 @@ describe("rewriteBadgeLine", () => {
     const v2 = rewriteBadgeLine(v1, 2, "https://example.com/d");
     expect(v2).toContain("level-2.svg");
     expect(v2).not.toContain("level-1.svg");
-    expect(v2.split("\n").filter((l) => l.includes("agent readiness"))).toHaveLength(1);
-    expect(v2.replace("Level 2", "Level 1").replace("level-2", "level-1")).toBe(v1);
+    expect(
+      v2.split("\n").filter((l) => l.includes("agent readiness")),
+    ).toHaveLength(1);
+    expect(v2.replace("Level 2", "Level 1").replace("level-2", "level-1")).toBe(
+      v1,
+    );
   });
 
   test("is idempotent", () => {
@@ -30,6 +34,28 @@ describe("rewriteBadgeLine", () => {
   test("collapses duplicate badge lines to one", () => {
     const dup = `${badgeLine(1)}\n${badgeLine(1)}\n`;
     expect(rewriteBadgeLine(dup, 2).match(/agent readiness/g)).toHaveLength(1);
+  });
+
+  test("replaces only the badge when it shares a line with other badges", () => {
+    const ci = "[![CI](https://example.com/ci.svg)](https://example.com/ci)";
+    const lic = "![License](https://example.com/license.svg)";
+    const shared = `# T\n\n${ci} ${badgeLine(1, "https://example.com/d")} ${lic}\n\nText.\n`;
+    const out = rewriteBadgeLine(shared, 2, "https://example.com/d");
+    expect(out).toBe(
+      `# T\n\n${ci} ${badgeLine(2, "https://example.com/d")} ${lic}\n\nText.\n`,
+    );
+    expect(rewriteBadgeLine(out, 2, "https://example.com/d")).toBe(out);
+  });
+
+  test("keeps the badge's link wrapper choice from the new call", () => {
+    const shared = `${badgeLine(1, "https://example.com/d")} ![X](x.svg)\n`;
+    expect(rewriteBadgeLine(shared, 1)).toBe(`${badgeLine(1)} ![X](x.svg)\n`);
+  });
+
+  test("drops duplicate badges but keeps other content on their lines", () => {
+    const other = "![CI](https://example.com/ci.svg)";
+    const dup = `${badgeLine(1)}\n${other} ${badgeLine(1)}\n${badgeLine(1)}\ntext\n`;
+    expect(rewriteBadgeLine(dup, 2)).toBe(`${badgeLine(2)}\n${other}\ntext\n`);
   });
 
   test("inserts at the top when there is no heading", () => {
