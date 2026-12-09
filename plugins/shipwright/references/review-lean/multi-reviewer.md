@@ -15,16 +15,17 @@ has more than one entry.
 ## Parallel dispatch
 
 Dispatch every reviewer in ONE parallel Agent call: a single message containing one Agent tool use per entry in
-`REVIEWERS`, each with `subagent_type` set to that entry, the same `model: TASK_MODEL ?? 'sonnet'`,
+`REVIEWERS`, each with `subagent_type` set to that entry, that entry's resolved `model` (the entry's model, else `TASK_MODEL`, else
+`'sonnet'`),
 `run_in_background: false`, and the identical prompt block and contract inputs. The fan-out is still synchronous and
 blocking; there is no wakeup or poll step. Each response is parsed independently.
 
 ## Per-reviewer failure
 
 A reviewer whose response is malformed, or whose dispatch itself fails, is retried once by re-dispatching the same
-`subagent_type` with a reminder of the schema. If the retry also fails, that reviewer fails the whole review: print one
+`subagent_type` and model with a reminder of the schema. If the retry also fails, that reviewer fails the whole review: print one
 line naming it, release the claim (`POST "$SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/release"`), emit
-`[skip-reason:review:reviewer-failed:{subagent_type}:{pr}]` immediately before `[silent]`, and stop (no file, post or
+`[skip-reason:review:reviewer-failed:{subagent_type}:{pr}]` (bare subagent type, no model suffix) immediately before `[silent]`, and stop (no file, post or
 PATCH, no later steps). Survivors are not merged and no built-in reviewer is substituted.
 
 ## Merge (MPS-2.2)
@@ -60,7 +61,7 @@ reviewer's response.
 
 Runs only when `REVIEWERS` had more than one entry AND more than one surviving response was merged; after the Merge and
 BEFORE any policy threshold. The verifier is a fixed built-in: dispatch `shipwright:finding-verifier` — never read from
-config, no `phaseMethodology` key — with `model: TASK_MODEL ?? 'sonnet'` and `run_in_background: false`, passing the diff,
+config, no `phaseMethodology` key — with `model: TASK_MODEL ?? 'sonnet'` (unchanged: the verifier does not use per-reviewer models) and `run_in_background: false`, passing the diff,
 the changed-files list, and the merged `findings[]` each tagged with its `index`. It returns
 `{"verdicts": [{"index", "substantiated", "evidence"}]}`.
 

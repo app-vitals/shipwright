@@ -24,43 +24,82 @@ import type { PrismaTransactionClient } from "@app-vitals/agent-admin/prisma-tx"
 
 export type { AgentPhaseMethodology };
 
-/** Phase that accepts a comma-separated list of subagent types. */
+/** Phase that accepts a comma-separated list of subagent types (with optional @model). */
 export const MULTI_SUBAGENT_PHASE = "review";
 /** Maximum entries in a comma-separated subagent list (after de-duplication). */
 export const MAX_SUBAGENTS = 5;
 
+/** Models accepted in a `subagent_type@model` review entry. */
+export const REVIEW_MODELS = ["haiku", "sonnet", "opus"] as const;
+
 /**
- * Normalize a `subagentType` value for a phase. `null` and single values
- * (no comma) pass through unchanged. A comma-separated list is accepted only
- * for the `review` phase: entries are trimmed, duplicates dropped (first
- * occurrence wins), empty entries rejected, and the result capped at
- * MAX_SUBAGENTS. Throws BadRequestError on violation.
+ * Normalize a `subagentType` value for a phase. `null` passes through.
+ * The `review` phase accepts a single entry or a comma-separated list; each
+ * entry is `subagent_type` or `subagent_type@model` (model in REVIEW_MODELS).
+ * Whitespace around entries, types and models is trimmed and the result is
+ * stored as `type@model` with no spaces. Duplicates are detected by subagent
+ * type ignoring model: identical entries collapse (first wins), the same type
+ * with different models is rejected. The list is capped at MAX_SUBAGENTS.
+ * Other phases accept a single plain value only: a comma list or an `@model`
+ * suffix is rejected. Throws BadRequestError on violation.
  */
 export function normalizeSubagentList(
   phase: string,
   subagentType: string | null,
 ): string | null {
-  if (subagentType === null || !subagentType.includes(",")) {
+  if (subagentType === null) return subagentType;
+  if (phase !== MULTI_SUBAGENT_PHASE) {
+    if (subagentType.includes(",")) {
+      throw new BadRequestError(
+        `subagentType may be a comma-separated list only for the ${MULTI_SUBAGENT_PHASE} phase`,
+      );
+    }
+    if (subagentType.includes("@")) {
+      throw new BadRequestError(
+        `subagentType may carry an @model suffix only for the ${MULTI_SUBAGENT_PHASE} phase`,
+      );
+    }
     return subagentType;
   }
-  if (phase !== MULTI_SUBAGENT_PHASE) {
-    throw new BadRequestError(
-      `subagentType may be a comma-separated list only for the ${MULTI_SUBAGENT_PHASE} phase`,
-    );
+  const seen = new Map<string, string>();
+  for (const raw of subagentType.split(",")) {
+    const entry = raw.trim();
+    if (entry === "") {
+      throw new BadRequestError(
+        "subagentType list must not contain empty entries",
+      );
+    }
+    const at = entry.indexOf("@");
+    const type = (at === -1 ? entry : entry.slice(0, at)).trim();
+    const model = at === -1 ? null : entry.slice(at + 1).trim();
+    if (type === "") {
+      throw new BadRequestError(
+        "subagentType entries must have a subagent type before any @model suffix",
+      );
+    }
+    if (
+      model !== null &&
+      !(REVIEW_MODELS as readonly string[]).includes(model)
+    ) {
+      throw new BadRequestError(
+        `subagentType model must be one of: ${REVIEW_MODELS.join(", ")}`,
+      );
+    }
+    const normalized = model === null ? type : `${type}@${model}`;
+    const prior = seen.get(type);
+    if (prior !== undefined && prior !== normalized) {
+      throw new BadRequestError(
+        `subagentType list names ${type} more than once with different models`,
+      );
+    }
+    if (prior === undefined) seen.set(type, normalized);
   }
-  const entries = subagentType.split(",").map((e) => e.trim());
-  if (entries.some((e) => e === "")) {
-    throw new BadRequestError(
-      "subagentType list must not contain empty entries",
-    );
-  }
-  const unique = [...new Set(entries)];
-  if (unique.length > MAX_SUBAGENTS) {
+  if (seen.size > MAX_SUBAGENTS) {
     throw new BadRequestError(
       `subagentType list may contain at most ${MAX_SUBAGENTS} entries`,
     );
   }
-  return unique.join(",");
+  return [...seen.values()].join(",");
 }
 
 export class AgentPhaseMethodologyService {

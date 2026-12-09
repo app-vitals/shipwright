@@ -124,7 +124,7 @@ On receipt, `library-chart-release.yml`:
 4. Swaps the vendored agent-platform chart tarballs in `charts/shipwright/charts/`.
 5. Opens (or updates) a PR on the fixed branch `chore/library-chart-release`.
 
-The PR runs the full CI suite, but skips the `helm.yml` render-parity check
+The PR runs the full CI suite, but skips the render-parity check (`helm.yml`, called from `ci.yml`)
 (refactor-only gate — library-chart-release PRs have `chore(deps):` titles and
 do not run this check). Intentional library chart changes affect the renders and
 are expected. Once checks pass, the workflow auto-merges the PR using the
@@ -192,7 +192,8 @@ non-zero on any object, name, namespace or field change. Fields that differ
 between two renders of the same base (generated secrets and certs) are ignored.
 
 In CI, the `render-parity` job in
-[`helm.yml`](../.github/workflows/helm.yml) runs it against `origin/<base>` for
+[`helm.yml`](../.github/workflows/helm.yml) (a reusable workflow called from
+`ci.yml` when chart paths change, and covered by the required `CI` gate job) runs it against `origin/<base>` for
 every `ci/` and `examples/` values file, but **only on PRs whose title starts
 with `refactor`**: `feat`, `fix`, `chore` and `docs` PRs, and library-pin
 bumps, may change output and skip it.

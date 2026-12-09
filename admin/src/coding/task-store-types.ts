@@ -50,7 +50,7 @@ export interface paths {
           accountId?: string;
           hitl?: "true" | "false";
           /** @description Filter by TaskKind. Combines with every other filter as an AND. Note `?kind=<prd|initiative|idea>&ready=true` is always empty — ready.ts excludes every non-dev kind structurally. */
-          kind?: "dev" | "prd" | "initiative" | "idea";
+          kind?: "dev" | "prd" | "initiative" | "idea" | "command";
           /** @description Admin tokens only: comma-separated agent ids. With `scopeRepos`, restricts the list to tasks whose `assignee` is in these ids OR whose `repo` is in `scopeRepos` (assignee only, not claimedBy). The scope is active when either param is present; an empty scope returns no tasks. ANDs with every other filter. Agent tokens get a 400 — they cannot widen their own visibility. */
           scopeAgentIds?: string;
           /** @description Admin tokens only: comma-separated repos (`org/repo`) restricting the list (and its total) to tasks in those repos. An empty value returns no tasks; absent is unrestricted. Ignored for agent tokens (their own repo scope wins). */
@@ -4643,7 +4643,7 @@ export interface components {
        * @example dev
        * @enum {string}
        */
-      kind: "dev" | "prd" | "initiative" | "idea";
+      kind: "dev" | "prd" | "initiative" | "idea" | "command";
       /**
        * @description Consecutive skip count for the current lastSkipReason streak. A skip whose reason differs from lastSkipReason resets this to 1 instead of incrementing. Auto-blocks (hitl+blockedReason) once it crosses the threshold (3).
        * @default 0
@@ -4798,7 +4798,7 @@ export interface components {
        * @example dev
        * @enum {string}
        */
-      kind?: "dev" | "prd" | "initiative" | "idea";
+      kind?: "dev" | "prd" | "initiative" | "idea" | "command";
     } & {
       [key: string]: unknown;
     };
@@ -4893,7 +4893,7 @@ export interface components {
        * @example initiative
        * @enum {string}
        */
-      kind?: "dev" | "prd" | "initiative" | "idea";
+      kind?: "dev" | "prd" | "initiative" | "idea" | "command";
     } & {
       [key: string]: unknown;
     };

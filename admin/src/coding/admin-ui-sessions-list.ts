@@ -35,8 +35,7 @@ import {
   ACCOUNT_PARAM,
   AccountSelectionError,
   ALL_ACCOUNTS,
-  renderAccountSelector,
-  resolveSelectedAccount,
+  resolveRequestAccount,
   type SelectableAccount,
   withAccountParam,
 } from "./account-selector.ts";
@@ -456,8 +455,7 @@ export function renderSessionsListPage(
   userId: string | null = null,
   /** ACM-3.3: ownerId -> email from the page's one batch lookup. */
   ownerEmails: Record<string, string> = {},
-  /** account-consistency-2.4: admin account selector + current selection. */
-  accountSelectorHtml = "",
+  /** account-consistency-2.4: the current account selection. */
   selectedAccountId: string | null = null,
 ): string {
   const degradedHtml = degraded
@@ -606,7 +604,6 @@ export function renderSessionsListPage(
       <h1 class="page-title">Sessions ${renderHelpTip("sessions-overview", "Sessions")}</h1>
     </div>
     ${degradedHtml}
-    ${accountSelectorHtml}
     ${ownerSwitch}
     ${filterForm}
     ${sectionsHtml}
@@ -720,11 +717,7 @@ export function registerSessionsListRoutes(
       }
     }
     try {
-      const selection = resolveSelectedAccount(
-        viewScope,
-        new URL(c.req.url).searchParams,
-        accountChoices,
-      );
+      const selection = resolveRequestAccount(c, viewScope, accountChoices);
       if (isAdmin) selectedAccountId = selection.accountId;
     } catch (err) {
       if (err instanceof AccountSelectionError)
@@ -956,13 +949,6 @@ export function registerSessionsListRoutes(
         isAdmin,
         userId,
         ownerEmails,
-        renderAccountSelector({
-          viewScope,
-          accounts: accountChoices,
-          selectedAccountId,
-          action: SESSIONS_LIST_PATH,
-          params: new URL(c.req.url).searchParams,
-        }),
         selectedAccountId,
       ),
     );

@@ -38,11 +38,11 @@
           "    <tr><td>Enable it</td><td>The first run is the first slot after enabling. No backlog.</td></tr>",
           "    <tr><td>Disable it</td><td>No task is queued for any repo.</td></tr>",
           "    <tr><td>Enable it again</td><td>Slots that passed while it was off are not replayed.</td></tr>",
-          "    <tr><td>Nothing, and the scheduler was down or had no repo list</td><td>Missed slots are caught up, oldest first.</td></tr>",
+          "    <tr><td>Nothing, and the scheduler was down or had no repo list</td><td>Only the latest missed slot fires.</td></tr>",
           "  </tbody>",
           "</table>"
         ],
-        "narration": "Here is what the switch does exactly. The scheduler reads only the crons that are enabled. Turn this one on and the first run is the next scheduled time, never a backlog. Turn it off and nothing more is queued for any repository. Turn it on again and the times it missed while off are not replayed. Times missed because the scheduler was down, or because the lookup app gave it no repository list, are caught up, oldest first."
+        "narration": "Here is what the switch does exactly. The scheduler reads only the crons that are enabled. Turn this one on and the first run is the next scheduled time, never a backlog. Turn it off and nothing more is queued for any repository. Turn it on again and the times it missed while off are not replayed. Times missed because the scheduler was down, or because the lookup app gave it no repository list, only the latest one fires."
       }
     },
     {

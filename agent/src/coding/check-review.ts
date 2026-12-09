@@ -724,6 +724,7 @@ export async function getReviewCandidates(
       id: candidateId(pr.repo ?? "unknown", pr.number),
       age,
       phase: "review",
+      priority: linkedTask?.priority,
       title: pr.title,
       authorLogin: pr.author.login,
       headRefName: pr.headRefName,

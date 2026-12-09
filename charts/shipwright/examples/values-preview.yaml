@@ -42,6 +42,8 @@ networking:
 auth:
   # ⚠️ ADMIN_DEV_AUTH=true — no authentication at all. Throwaway clusters only.
   mode: open
+  # Basic-auth gate is added by the preview job; throwaway cluster.
+  allowInsecure: true
 
 postgresql:
   enabled: true

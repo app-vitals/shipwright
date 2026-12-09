@@ -16,6 +16,8 @@ spec:
         {{- include "shipwright.metrics.selectorLabels" . | nindent 8 }}
     spec:
       serviceAccountName: {{ include "shipwright.metrics.serviceAccountName" . }}
+      securityContext:
+        {{- include "shipwright.restrictedPodSecurityContext" . | nindent 8 }}
       {{- with .Values.global.imagePullSecrets }}
       imagePullSecrets:
         {{- range . }}
@@ -27,11 +29,18 @@ spec:
         - name: wait-for-postgres
           image: busybox:1.36
           command: ['sh', '-c', 'until nc -z {{ include "shipwright.postgresql.fullname" . }} 5432; do echo "waiting for postgresql..."; sleep 2; done']
+          securityContext:
+            {{- include "shipwright.restrictedContainerSecurityContext" . | nindent 12 }}
+            # busybox defaults to root; pod runAsNonRoot needs a numeric UID (nobody).
+            runAsUser: 65534
+            readOnlyRootFilesystem: true
       {{- end }}
       containers:
         - name: metrics
           image: {{ include "shipwright.imageRef" (dict "context" $ "repository" .Values.metrics.image.repository "tag" (.Values.metrics.image.tag | default .Chart.AppVersion)) | quote }}
           imagePullPolicy: {{ .Values.metrics.image.pullPolicy | default .Values.imagePullPolicy }}
+          securityContext:
+            {{- include "shipwright.restrictedContainerSecurityContext" . | nindent 12 }}
           ports:
             - name: http
               containerPort: 3460

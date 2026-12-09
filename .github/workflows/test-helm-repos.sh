@@ -4,7 +4,7 @@
 #
 # Unit-tests .github/actions/helm-repos/helm-repos.sh (the retrying
 # `helm repo add` / `helm repo update` wrapper used by chart-release.yml,
-# helm.yml and library-chart-release.yml) with a fake `helm` on PATH.
+# helm.yml (called from ci.yml) and library-chart-release.yml) with a fake `helm` on PATH.
 # No network, no real helm required.
 #
 # Run: bash .github/workflows/test-helm-repos.sh

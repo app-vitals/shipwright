@@ -3306,6 +3306,283 @@
           }
         }
       },
+      "AgentCredentialRoutesWrapper": {
+        "type": "object",
+        "properties": {
+          "routes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentCredentialRoute"
+            }
+          }
+        },
+        "required": [
+          "routes"
+        ]
+      },
+      "AgentCredentialRoute": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "clx1234567890"
+          },
+          "agentId": {
+            "type": "string",
+            "example": "clx1234567890"
+          },
+          "name": {
+            "type": "string",
+            "example": "widgets-api"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "http",
+              "git",
+              "gh"
+            ],
+            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls. `git` and `gh` upstreams must be https."
+          },
+          "upstream": {
+            "type": "string",
+            "example": "https://api.example.com/"
+          },
+          "credentialSource": {
+            "type": "string",
+            "description": "`agent-env:KEY` (an agent env var), `github-app` (git and gh routes only) or `literal` (the value is sent in `credentialValue`).",
+            "example": "agent-env:WIDGETS_KEY"
+          },
+          "credentialValue": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "`***` for a literal source; null otherwise.",
+            "example": "***"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/CredentialRoutePolicy"
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-01-01T00:00:00.000Z"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-01-01T00:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "agentId",
+          "name",
+          "kind",
+          "upstream",
+          "credentialSource",
+          "credentialValue",
+          "policy",
+          "enabled",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "CredentialRoutePolicy": {
+        "type": "object",
+        "properties": {
+          "methods": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Allowed HTTP methods (GET, HEAD, POST, PUT, PATCH, DELETE, OPTIONS), or `[\"*\"]` for all. Upper-cased and de-duplicated.",
+            "example": [
+              "GET"
+            ]
+          },
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Allowed path patterns: start with `/`; `*` is one whole segment; `**` is only allowed as the last segment.",
+            "example": [
+              "/v1/**"
+            ]
+          }
+        },
+        "required": [
+          "methods",
+          "paths"
+        ]
+      },
+      "AgentCredentialRouteWrapper": {
+        "type": "object",
+        "properties": {
+          "route": {
+            "$ref": "#/components/schemas/AgentCredentialRoute"
+          }
+        },
+        "required": [
+          "route"
+        ]
+      },
+      "CreateAgentCredentialRouteBody": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "widgets-api"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "http",
+              "git",
+              "gh"
+            ],
+            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls. `git` and `gh` upstreams must be https."
+          },
+          "upstream": {
+            "type": "string",
+            "example": "https://api.example.com"
+          },
+          "credentialSource": {
+            "type": "string",
+            "description": "`agent-env:KEY` (an agent env var), `github-app` (git and gh routes only) or `literal` (the value is sent in `credentialValue`)."
+          },
+          "credentialValue": {
+            "type": "string",
+            "description": "Required with (and only allowed for) a `literal` source. Write-only: encrypted at rest, shown as `***`."
+          },
+          "policy": {
+            "$ref": "#/components/schemas/CredentialRoutePolicy"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "name",
+          "kind",
+          "upstream",
+          "credentialSource",
+          "policy"
+        ],
+        "additionalProperties": {},
+        "description": "Unknown fields are rejected with 422."
+      },
+      "AgentCredentialRoutesResolvedWrapper": {
+        "type": "object",
+        "properties": {
+          "routes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AgentCredentialRouteResolved"
+            }
+          }
+        },
+        "required": [
+          "routes"
+        ]
+      },
+      "AgentCredentialRouteResolved": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "http",
+              "git",
+              "gh"
+            ],
+            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls. `git` and `gh` upstreams must be https."
+          },
+          "upstream": {
+            "type": "string"
+          },
+          "policy": {
+            "$ref": "#/components/schemas/CredentialRoutePolicy"
+          },
+          "credential": {
+            "$ref": "#/components/schemas/AgentCredentialRouteResolvedCredential"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "upstream",
+          "policy",
+          "credential"
+        ]
+      },
+      "AgentCredentialRouteResolvedCredential": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string"
+          },
+          "value": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Decrypted value. Never log. Null for `github-app` or an agent-env key that is not set."
+          }
+        },
+        "required": [
+          "source",
+          "value"
+        ]
+      },
+      "UpdateAgentCredentialRouteBody": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "http",
+              "git",
+              "gh"
+            ],
+            "description": "`http` routes plain HTTP(S) calls, `git` git-over-https, `gh` GitHub API calls. `git` and `gh` upstreams must be https."
+          },
+          "upstream": {
+            "type": "string"
+          },
+          "credentialSource": {
+            "type": "string",
+            "description": "`agent-env:KEY` (an agent env var), `github-app` (git and gh routes only) or `literal` (the value is sent in `credentialValue`)."
+          },
+          "credentialValue": {
+            "type": "string",
+            "description": "Rotates a stored literal. Write-only. Changing `credentialSource` away from `literal` clears the stored value."
+          },
+          "policy": {
+            "$ref": "#/components/schemas/CredentialRoutePolicy"
+          },
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": {},
+        "description": "Partial update. Unknown fields are rejected with 422."
+      },
       "McpOAuthProbeResult": {
         "type": "object",
         "properties": {
@@ -4080,6 +4357,7 @@
             "enum": [
               "dev-task",
               "plan",
+              "command",
               "review",
               "patch",
               "merge"
@@ -5719,6 +5997,136 @@
         },
         "required": [
           "ids"
+        ]
+      },
+      "AuditEventsListResponse": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AuditEvent"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as `cursor` for the next page; null on the last page"
+          }
+        },
+        "required": [
+          "events",
+          "nextCursor"
+        ]
+      },
+      "AuditEvent": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "actorKind": {
+            "type": "string",
+            "enum": [
+              "admin",
+              "platform-read",
+              "platform-ops",
+              "agent",
+              "session",
+              "system"
+            ]
+          },
+          "actorName": {
+            "type": "string"
+          },
+          "actorEmail": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "actorScope": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string"
+          },
+          "targetType": {
+            "type": "string"
+          },
+          "targetId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "agentId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "accountId": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "success",
+              "denied",
+              "failed"
+            ]
+          },
+          "statusCode": {
+            "type": "integer"
+          },
+          "ip": {
+            "type": "string"
+          },
+          "forwardedFor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Unverified client-supplied chain"
+          },
+          "userAgent": {
+            "type": "string"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "detail": {
+            "description": "Typed detail: key names and ids only, never secret values"
+          }
+        },
+        "required": [
+          "id",
+          "createdAt",
+          "actorKind",
+          "actorName",
+          "actorEmail",
+          "actorScope",
+          "action",
+          "targetType",
+          "targetId",
+          "agentId",
+          "accountId",
+          "outcome",
+          "statusCode",
+          "ip",
+          "forwardedFor",
+          "userAgent",
+          "requestId"
         ]
       },
       "AccountRepoLookupResponse": {
@@ -8140,7 +8548,7 @@
     "/agents/{id}/phase-methodology/{phase}": {
       "put": {
         "summary": "Set a phase's subagent-type override",
-        "description": "Upserts the `subagentType` override for one pipeline phase. Passing `subagentType: null` clears the override (the phase falls back to its default methodology). For the `review` phase only, `subagentType` may be a comma-separated list of up to 5 subagent types; entries are trimmed, duplicates dropped, and empty entries rejected. Any other phase rejects a multi-value list with a 400. `phase` must be one of prd, plan-session, review, patch, deploy, dev-task.",
+        "description": "Upserts the `subagentType` override for one pipeline phase. Passing `subagentType: null` clears the override (the phase falls back to its default methodology). For the `review` phase only, `subagentType` may be a comma-separated list of up to 5 subagent types; each entry is `subagent_type` or `subagent_type@model` (model: haiku, sonnet or opus); entries are trimmed, identical duplicates dropped, the same type with different models rejected, and empty entries rejected. Any other phase rejects a multi-value list or an `@model` suffix with a 400. `phase` must be one of prd, plan-session, review, patch, deploy, dev-task.",
         "parameters": [
           {
             "schema": {
@@ -8918,6 +9326,346 @@
           },
           "503": {
             "description": "MCP servers not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/{id}/credential-routes": {
+      "get": {
+        "summary": "List credential routes",
+        "description": "Returns the agent's credential routes by name. A literal credential is shown as `***`; its value is never returned.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "List of credential routes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentCredentialRoutesWrapper"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Credential routes not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "post": {
+        "summary": "Add a credential route",
+        "description": "Adds a credential route to the agent. A literal credential is encrypted and never returned. 409 when the agent already has this `name`; 422 on an invalid or unknown field. Only the agent's owner or an admin may call this (403 otherwise).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAgentCredentialRouteBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Credential route added",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentCredentialRouteWrapper"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only the agent owner or an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name already used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid or unknown field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Credential routes not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/{id}/credential-routes/resolved": {
+      "get": {
+        "summary": "Resolve credential routes (runtime only)",
+        "description": "Returns the agent's enabled credential routes with decrypted credentials. Accepted only for the agent's own runtime-kind token: tools-kind tokens, other agents' tokens, admin keys and sessions get 403.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Enabled credential routes with decrypted credentials",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentCredentialRoutesResolvedWrapper"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Not a runtime-kind token",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Credential routes not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/{id}/credential-routes/{routeId}": {
+      "patch": {
+        "summary": "Update a credential route",
+        "description": "Partial update: omitted fields are unchanged. `credentialValue` rotates a stored literal and is never returned.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx0987654321"
+            },
+            "required": true,
+            "name": "routeId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAgentCredentialRouteBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Credential route updated",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AgentCredentialRouteWrapper"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Only the agent owner or an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Credential route not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Name already used",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Invalid or unknown field",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Credential routes not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove a credential route",
+        "description": "Removes the route by id. 404 when the id does not exist or belongs to a different agent.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx0987654321"
+            },
+            "required": true,
+            "name": "routeId",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Credential route removed"
+          },
+          "403": {
+            "description": "Only the agent owner or an admin",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Credential route not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Credential routes not configured",
             "content": {
               "application/json": {
                 "schema": {
@@ -11953,7 +12701,7 @@
           "principals"
         ],
         "summary": "Batch-resolve principal ids",
-        "description": "Admin-only. Resolves AccountMember ids (type user) and Agent ids (type agent) to type and email. Agents have no email (null). Unknown ids are listed in notFound; they are not an error.",
+        "description": "Admin or platform.read/platform.ops. Resolves AccountMember ids (type user) and Agent ids (type agent) to type and email. Agents have no email (null). Unknown ids are listed in notFound; they are not an error.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -11995,7 +12743,7 @@
             }
           },
           "403": {
-            "description": "Forbidden (non-admin caller)",
+            "description": "Forbidden (not an admin or platform reader)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12013,7 +12761,7 @@
           "principals"
         ],
         "summary": "Resolve an email to its principal id",
-        "description": "Admin-only. Case-insensitive (emails are stored lowercased). 404 when no member has the email.",
+        "description": "Admin or platform.read/platform.ops. Case-insensitive (emails are stored lowercased). 404 when no member has the email.",
         "parameters": [
           {
             "schema": {
@@ -12058,7 +12806,7 @@
             }
           },
           "403": {
-            "description": "Forbidden (non-admin caller)",
+            "description": "Forbidden (not an admin or platform reader)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12080,13 +12828,165 @@
         }
       }
     },
+    "/audit-events": {
+      "get": {
+        "tags": [
+          "audit-events"
+        ],
+        "summary": "List admin audit events",
+        "description": "Platform-admin only (admin session or `*` key); platform readers, agent keys and tokens and member sessions get 403. Newest first, filtered by agentId, accountId, actorName, action, outcome and a createdAt range (from inclusive, to exclusive). Cursor pagination: pass the previous page's nextCursor as `cursor`; `limit` defaults to 50 and is capped at 200. An unknown query parameter or an invalid cursor is a 400. A read: it never writes an audit event.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "agentId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "accountId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1
+            },
+            "required": false,
+            "name": "actorName",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "example": "agent.env.set"
+            },
+            "required": false,
+            "name": "action",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "success",
+                "denied",
+                "failed"
+              ]
+            },
+            "required": false,
+            "name": "outcome",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Inclusive lower bound on createdAt",
+              "example": "2026-01-01T00:00:00Z"
+            },
+            "required": false,
+            "description": "Inclusive lower bound on createdAt",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "format": "date-time",
+              "description": "Exclusive upper bound on createdAt",
+              "example": "2026-02-01T00:00:00Z"
+            },
+            "required": false,
+            "description": "Exclusive upper bound on createdAt",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50,
+              "description": "Page size (max 200)",
+              "example": 50
+            },
+            "required": false,
+            "description": "Page size (max 200)",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "description": "nextCursor from the previous page"
+            },
+            "required": false,
+            "description": "nextCursor from the previous page",
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of audit events",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditEventsListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (not a platform admin)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/account-lookup/by-repos": {
       "post": {
         "tags": [
           "accounts"
         ],
         "summary": "Resolve repos to the accounts of the agents that list them",
-        "description": "Admin-only. For each repo, the distinct accounts of the agents that list it, matched case-insensitively. An agent with no account counts as the default account. Also reports whether the deployment has exactly one account and its id.",
+        "description": "Admin or platform.read/platform.ops. For each repo, the distinct accounts of the agents that list it, matched case-insensitively. An agent with no account counts as the default account. Also reports whether the deployment has exactly one account and its id.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -12128,7 +13028,7 @@
             }
           },
           "403": {
-            "description": "Forbidden (non-admin caller)",
+            "description": "Forbidden (not an admin or platform reader)",
             "content": {
               "application/json": {
                 "schema": {

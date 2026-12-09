@@ -92,6 +92,12 @@ export function computeVerdict(
 const VERDICT_APPROVE_LABEL = /verdict\**\s*:\s*\**approve\b/i;
 const VERDICT_COMMENT_LABEL = /verdict\**\s*:\s*\**comment\b/i;
 
+const VERDICT_ANY_LABEL_GLOBAL = /verdict\**\s*:\s*\**(?:approve|comment)\b/gi;
+
+function countVerdictLabels(body: string): number {
+  return body.match(VERDICT_ANY_LABEL_GLOBAL)?.length ?? 0;
+}
+
 function extractVerdictLabel(body: string): Verdict | null {
   if (VERDICT_APPROVE_LABEL.test(body)) return "APPROVE";
   if (VERDICT_COMMENT_LABEL.test(body)) return "COMMENT";
@@ -115,6 +121,13 @@ export function validateReviewVerdict(
     return {
       valid: false,
       error: `No "Verdict: APPROVE" or "Verdict: COMMENT" label found in the review body. Expected "Verdict: ${expected}" (selfReview=${input.selfReview}, unaddressedFindings=${input.unaddressedFindings}, currentPassHasBlockingFindings=${input.currentPassHasBlockingFindings}). Add the literal "Verdict: ${expected}" phrase to the body before posting.`,
+    };
+  }
+
+  if (countVerdictLabels(input.body) > 1) {
+    return {
+      valid: false,
+      error: `More than one verdict label found in the review body. Keep exactly one "Verdict: ${expected}" label (a trailing "Reviewers:" roster line is fine) and remove the others before posting.`,
     };
   }
 

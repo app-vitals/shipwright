@@ -12,6 +12,15 @@ docker build --platform linux/amd64 -f whisper/Dockerfile -t shipwright-whisper:
 docker run --rm --entrypoint dpkg-query shipwright-whisper:security -W libbrotli1 libbrotli-dev
 ```
 
+## Non-root runtime
+
+The image runs as uid/gid 10001 (`whisper`, home `/home/whisper`, no login shell).
+The model cache is `/home/whisper/.cache` (`HF_HOME=/home/whisper/.cache/huggingface`);
+any cache baked into the parent under `/root/.cache` is moved there at build time.
+Operators mounting a volume over the model cache must mount it at
+`/home/whisper/.cache` (not `/root/.cache`) and make it writable by uid 10001
+(for example `fsGroup: 10001`).
+
 The `whisper-*` jobs in `release.yml` build on pull requests and publishes only after a successful
 CI run for the same upstream-main commit. It uses a commit-specific tag
 `ghcr.io/app-vitals/shipwright-whisper:sha-<commit>`. No chart default or running

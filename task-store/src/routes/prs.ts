@@ -674,7 +674,11 @@ export function createPrsRoutes(
       {
         ...result,
         prs: fields
-          ? result.prs.map((p) => projectRecord(p, fields))
+          ? result.prs.map((p) => ({
+              ...projectRecord(p, fields),
+              // Derived (not a column) so it survives ?fields projection.
+              ...("priority" in p ? { priority: p.priority } : {}),
+            }))
           : result.prs,
         nextCursor: result.nextCursor ?? null,
       },
