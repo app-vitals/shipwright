@@ -17,6 +17,7 @@
  *   * /verification-checks/* — record/list structured per-check verification outcomes
  *   * /coverage-snapshots/* — record/list per-commit test-coverage snapshots
  *   * /readiness/summary — fleet readiness roll-up (RDY-4.1)
+ *   * /readiness/catalogue — static readiness catalogue text (RDY-13.2)
  *   * /readiness-snapshots/* — record/list per-commit agent-readiness snapshots
  *   * /cron-runs/* — append/list per-repo system-cron run records
  *   * /patrol-findings/* — batch-upsert/list cross-run patrol findings
@@ -64,6 +65,7 @@ import { createCronRunsRoutes } from "./routes/cron-runs.ts";
 import { createDocumentsRoutes } from "./routes/documents.ts";
 import { createPatrolFindingsRoutes } from "./routes/patrol-findings.ts";
 import { createPrsRoutes } from "./routes/prs.ts";
+import { createReadinessCatalogueRoutes } from "./routes/readiness-catalogue.ts";
 import { createReadinessSnapshotsRoutes } from "./routes/readiness-snapshots.ts";
 import { createReadinessSummaryRoutes } from "./routes/readiness-summary.ts";
 import { createSessionsRoutes } from "./routes/sessions.ts";
@@ -449,6 +451,7 @@ export function createTaskStoreApp(
       deps.readinessSummaryService ?? noopReadinessSummaryService,
     ),
   );
+  app.route("/readiness", createReadinessCatalogueRoutes());
   app.route(
     "/cron-runs",
     createCronRunsRoutes(deps.repoCronRunService ?? noopRepoCronRunService),

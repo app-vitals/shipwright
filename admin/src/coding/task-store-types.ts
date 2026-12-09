@@ -49,7 +49,7 @@ export interface paths {
           /** @description Admin tokens only: narrow results to one account. Ignored for agent tokens, which are always pinned to their own account. */
           accountId?: string;
           hitl?: "true" | "false";
-          /** @description Filter by TaskKind. Combines with every other filter as an AND. Note `?kind=<prd|initiative|idea>&ready=true` is always empty — ready.ts excludes every non-dev kind structurally. */
+          /** @description Filter by TaskKind. Combines with every other filter as an AND. Note `?kind=<prd|initiative|idea|command>&ready=true` is always empty — ready.ts excludes every non-dev kind structurally. */
           kind?: "dev" | "prd" | "initiative" | "idea" | "command";
           /** @description Admin tokens only: comma-separated agent ids. With `scopeRepos`, restricts the list to tasks whose `assignee` is in these ids OR whose `repo` is in `scopeRepos` (assignee only, not claimedBy). The scope is active when either param is present; an empty scope returns no tasks. ANDs with every other filter. Agent tokens get a 400 — they cannot widen their own visibility. */
           scopeAgentIds?: string;
@@ -3612,6 +3612,45 @@ export interface paths {
     patch?: never;
     trace?: never;
   };
+  "/readiness/catalogue": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Agent-readiness catalogue
+     * @description The readiness catalogue: `version`, the five `levels` with their question, every `checks` entry (id, title, level, owner), `systemCrons` (summary and docs anchor for every seeded system cron) and `owners` (each owning cron's `joinsAt` level plus a description, docs anchor and `notYet` flag per level 1-5). Identical for every token and account.
+     */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Readiness catalogue */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["ReadinessCatalogueResponse"];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
   "/cron-runs": {
     parameters: {
       query?: never;
@@ -4289,7 +4328,7 @@ export interface paths {
     put?: never;
     /**
      * Fire one slot of a system cron, exactly once — admin-only
-     * @description Claims the `(id, scheduledFor)` slot and, in the same transaction, creates one task per distinct repo: kind `dev`, status `pending`, `hitl: false`, no assignee, `source: 'system-cron'`, id `SC-{id}-{slot}-{owner}-{repo}` where slot is the compact UTC form of scheduledFor (`YYYYMMDDTHHMMSSZ`), and title/description rendered from the definition's templates by plain `{repo}` substitution (nothing else is evaluated). `scheduledFor` must carry an explicit timezone and is truncated to whole seconds. `201 { claimed: true, taskIds }` when this call claimed the slot; `200 { claimed: false, taskIds: [] }` when it was already claimed or a concurrent call won the race — nothing is created. A failed fire rolls back the claim with the tasks, so retrying is always safe. Disabled definition: `409`.
+     * @description Claims the `(id, scheduledFor)` slot and, in the same transaction, creates one task per distinct repo that has no open scan task (a task with `source: 'system-cron'`, this cron as `originRef` and status `pending`, `in_progress` or `blocked`; tasks from other sources do not count): kind `dev`, status `pending`, `hitl: false`, no assignee, `source: 'system-cron'`, id `SC-{id}-{slot}-{owner}-{repo}` where slot is the compact UTC form of scheduledFor (`YYYYMMDDTHHMMSSZ`), and title/description rendered from the definition's templates by plain `{repo}` substitution (nothing else is evaluated). `scheduledFor` must carry an explicit timezone and is truncated to whole seconds. `201 { claimed: true, taskIds }` when this call claimed the slot; `200 { claimed: false, taskIds: [] }` when it was already claimed or a concurrent call won the race, or another fire for the same cron holds the per-cron advisory lock (the slot stays unclaimed and is retried next tick) — nothing is created. When every repo already has an open scan task the slot is still claimed (`201`, `taskIds: []`, trigger `taskCount` 0, no webhook). A failed fire rolls back the claim with the tasks, so retrying is always safe. Disabled definition: `409`.
      */
     post: {
       parameters: {
@@ -4574,7 +4613,10 @@ export interface components {
       note?: string | null;
       /** @example feature */
       type?: string | null;
-      /** @example high */
+      /**
+       * @description Stored as a string; writes are limited to `low | medium | high` (400 otherwise). Legacy values are normalized on `GET /tasks?ready=true`.
+       * @example high
+       */
       priority?: string | null;
       /** @example null */
       cancelledAt?: string | null;
@@ -4638,7 +4680,7 @@ export interface components {
        */
       originRef?: string | null;
       /**
-       * @description What the task is: `dev` (ordinary work item, the default) `prd` (a product spec awaiting an autonomous plan session), `initiative` (rough work item the team intends to do soon) or `idea` (unprioritized, hidden by default in the UI). Only `dev` tasks are ever part of the `?ready=true` set.
+       * @description What the task is: `dev` (ordinary work item, the default) `prd` (a product spec awaiting an autonomous plan session), `initiative` (rough work item the team intends to do soon), `idea` (unprioritized, hidden by default in the UI) or `command` (dispatched and closed via `/complete` or `/fail`, never `pr_open`). Only `dev` tasks are ever part of the `?ready=true` set.
        * @default dev
        * @example dev
        * @enum {string}
@@ -4769,8 +4811,12 @@ export interface components {
       acceptanceCriteria?: string[];
       /** @example user@example.com */
       assignee?: string;
-      /** @example high */
-      priority?: string;
+      /**
+       * @description `low | medium | high`; other values are rejected with 400. Null/absent defaults to `medium` on create.
+       * @example high
+       * @enum {string|null}
+       */
+      priority?: "low" | "medium" | "high" | null;
       /** @example feature */
       type?: string;
       /** @example manual */
@@ -4888,6 +4934,12 @@ export interface components {
        * @example 42
        */
       pr?: unknown;
+      /**
+       * @description `low | medium | high`; other values are rejected with 400.
+       * @example high
+       * @enum {string|null}
+       */
+      priority?: "low" | "medium" | "high" | null;
       /**
        * @description Change what the task is (INI-1.1) — e.g. promote an `idea` to an `initiative`, or an `initiative` to `dev`.
        * @example initiative
@@ -5165,6 +5217,12 @@ export interface components {
       updatedAt: string;
       /** @description Review/patch findings recorded against this PR, if the caller's query included them (GET /prs/:id and list responses always include this array). */
       findings?: components["schemas"]["PrFinding"][];
+      /**
+       * @description Present on `?ready=true` list responses only: the highest normalized priority among tasks linked by (repo, pr), `medium` when none. Derived on read; not stored on the PR.
+       * @example medium
+       * @enum {string}
+       */
+      priority?: "low" | "medium" | "high";
       /** @description Field-level state transition audit trail for this PR, if the caller's query included them (GET /prs/:id and list responses always include this array). */
       events?: components["schemas"]["PullRequestEvent"][];
     };
@@ -6257,6 +6315,55 @@ export interface components {
       percentAtOrAboveFloor: number | null;
       /** @example 3 */
       repoCount: number;
+    };
+    ReadinessCatalogueResponse: {
+      /**
+       * @description Readiness catalogue version.
+       * @example 2
+       */
+      version: number;
+      /** @description The five levels, 1 to 5, with their question. */
+      levels: {
+        /** @example 1 */
+        level: number;
+        /** @example Can an agent find its way around? */
+        question: string;
+      }[];
+      /** @description Every readiness check. */
+      checks: {
+        /** @example readme-present */
+        id: string;
+        /** @example README present */
+        title: string;
+        /** @example 1 */
+        level: number;
+        /** @example docs-freshness */
+        owner: string;
+      }[];
+      /** @description Summary and docs anchor for every seeded system cron (fragment on the system-crons docs page). */
+      systemCrons: {
+        /** @example docs-freshness */
+        id: string;
+        summary: string;
+        /** @example docs-freshness */
+        docsAnchor: string;
+      }[];
+      /** @description Every owning cron: joins-at level plus a description and docs anchor at each level 1-5. */
+      owners: {
+        /** @example security-patrol */
+        id: string;
+        /** @example 2 */
+        joinsAt: number;
+        levels: {
+          /** @example 1 */
+          level: number;
+          description: string;
+          /** @example security-patrol-level-1 */
+          docsAnchor: string;
+          /** @description True below the cron's joins-at level: it has no checks there yet. */
+          notYet: boolean;
+        }[];
+      }[];
     };
     RepoCronRun: {
       /** @example clxrcr1234567890 */
