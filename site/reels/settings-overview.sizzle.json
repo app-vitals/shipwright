@@ -22,7 +22,7 @@
       "title": "A tour of the sidebar",
       "html": [
         "<div class=\"phase-list\">",
-        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>Personal</h4><p>Preferences and Notifications.</p></div></div>",
+        "  <div class=\"phase-item\"><div class=\"phase-num\">1</div><div class=\"phase-content\"><h4>Personal</h4><p>Preferences.</p></div></div>",
         "  <div class=\"phase-item\"><div class=\"phase-num\">2</div><div class=\"phase-content\"><h4>Account</h4><p>Account, and for platform admins, Accounts.</p></div></div>",
         "  <div class=\"phase-item\"><div class=\"phase-num\">3</div><div class=\"phase-content\"><h4>Platform</h4><p>GitHub Enterprise, Slack config token, Templates and System crons.</p></div></div>",
         "</div>",
@@ -37,7 +37,7 @@
         "<table>",
         "  <thead><tr><th>Role</th><th>Pages in the sidebar</th></tr></thead>",
         "  <tbody>",
-        "    <tr><td><strong>Member</strong></td><td>Preferences, Notifications</td></tr>",
+        "    <tr><td><strong>Member</strong></td><td>Preferences</td></tr>",
         "    <tr><td><strong>Account owner</strong></td><td>Those, plus Account, Slack config token and Templates</td></tr>",
         "    <tr><td><strong>Platform admin</strong></td><td>Every page, including Accounts, GitHub Enterprise and System crons. Account only for an admin who belongs to an account</td></tr>",
         "  </tbody>",
@@ -128,7 +128,7 @@
         "    <tr><td><strong>Save</strong> a timezone, with a member profile</td><td>Every date and time in the console, for you only</td></tr>",
         "    <tr><td><strong>Invite</strong></td><td>Adds a pending invite; the person joins as a member when they sign in</td></tr>",
         "    <tr><td><strong>Make owner</strong> / <strong>Make member</strong></td><td>That person's role in the account</td></tr>",
-        "    <tr><td><strong>Remove</strong></td><td>The membership, with the person's agent access and notification settings</td></tr>",
+        "    <tr><td><strong>Remove</strong></td><td>The membership, with the person's agent access</td></tr>",
         "    <tr><td><strong>Add</strong> a template item</td><td>What new agents in that scope start with</td></tr>",
         "  </tbody>",
         "</table>"
@@ -166,7 +166,7 @@
         "  </tbody>",
         "</table>"
       ],
-      "narration": "Settings is shaped mostly from outside the console. Platform admins and the default timezone are set on the admin service. Starting plugins are declared in the deployment's configuration. Accounts can be managed from a script. The sidebar can grow too, through the hook that adds System crons and Notifications. That one is a code change, so it means building your own admin image."
+      "narration": "Settings is shaped mostly from outside the console. Platform admins and the default timezone are set on the admin service. Starting plugins are declared in the deployment's configuration. Accounts can be managed from a script. The sidebar can grow too, through the hook that adds System crons. That one is a code change, so it means building your own admin image."
     },
     {
       "id": "where-to-start",
@@ -174,12 +174,11 @@
       "html": [
         "<div class=\"timeline\">",
         "  <div class=\"tl-item\"><div class=\"tl-label\">First</div><h4>Preferences</h4><p>Check the timezone the console is showing.</p></div>",
-        "  <div class=\"tl-item\"><div class=\"tl-label\">Then</div><h4>Notifications</h4><p>Turn on push for this device and choose a reminder hour.</p></div>",
         "  <div class=\"tl-item success\"><div class=\"tl-label\">If you own the account</div><h4>Account</h4><p>Invite your team, and check the agent count against the limit.</p></div>",
         "</div>",
         "<div class=\"callout green\"><div class=\"callout-title\">Takeaway</div>The sidebar shows what your role may open. Start at the top with Personal, and work down only as far as your job needs.</div>"
       ],
-      "narration": "Begin with the two personal pages, because they change how the whole console reads for you. Set the timezone, then decide how you want to hear about sessions that need you. If you own the account, the next stop is the Account page, to bring in your team. Everything under Platform can wait until you need a shared default."
+      "narration": "Begin with the Preferences page, because it changes how the whole console reads for you. Set the timezone. If you own the account, the next stop is the Account page, to bring in your team. Everything under Platform can wait until you need a shared default."
     }
   ]
 }

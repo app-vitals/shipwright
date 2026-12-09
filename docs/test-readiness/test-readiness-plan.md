@@ -226,7 +226,7 @@ Flat, ordered, agent-executable. Format: `T-NNN | M# | files | layer | bucket | 
   found no test currently missing coverage because of it.
 - **`admin/src/coding/session-scope.ts`'s visibility predicate remains not yet wired into most
   Session routes.** Documented, intentional interim state per
-  `docs/session-notifications.md` — the predicate itself is fully unit-tested, so this is an
+  `docs/agent-web-ui.md` — the predicate itself is fully unit-tested, so this is an
   application-logic sequencing gap, not a test-coverage gap. No task minted (this pipeline
   doesn't mint tasks for application logic, only test coverage) — listed so a human
   continues tracking the wiring-completion timeline.
