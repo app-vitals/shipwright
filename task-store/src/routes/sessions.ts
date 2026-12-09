@@ -64,9 +64,9 @@ import { rejectUnknownQuery } from "../lib/reject-unknown-query.ts";
 import {
   ACCOUNT_CHOICE_RESPONSES,
   ErrorSchema,
-  SESSION_ACCOUNT_CHOICE_RESPONSE,
   ScopePreflightQuerySchema,
   ScopePreflightResponseSchema,
+  SESSION_ACCOUNT_CHOICE_RESPONSE,
   SessionAccountQuerySchema,
   SessionListQuerySchema,
   SessionListResponseSchema,
@@ -152,9 +152,9 @@ const patchRoute = createRoute({
   method: "patch",
   path: "/:slug",
   tags: ["sessions"],
-  summary: "Update a session (title, archive, owner, homeRepo)",
+  summary: "Update a session (owner, homeRepo)",
   description:
-    "Follows task-store scope. Admin tokens are unrestricted. An agent token may write only when EVERY repo in the session — the union of its task repos and document repos (home and target) — is in the token's repo scope. A session the agent cannot see (same visibility rule as `GET /sessions/:slug`, or another account's session) is `404`, indistinguishable from a missing one; a visible session only partly in scope is `403`; a session with no repos at all is admin-only (`403` for agents). `archivedBy` records the caller (the agent id, or `admin`). Body: `{ title?: string | null, archived?: boolean, owner?: string | null, homeRepo?: string | null }`, all optional (an empty body is a no-op). `owner`/`homeRepo` accept `null` to clear. A `repos` key is not part of the body and is ignored (a session's repos derive from its tasks and documents). `title: null` clears the title; `archived: true` sets `archivedAt`/`archivedBy`, `archived: false` clears both. Returns `404` if the session doesn't exist (or is not visible to the agent). Only the `[accountId, slug]` row is touched — `?accountId=`, else the one account holding the slug (`422` when several do or no slug lookup is configured; never the default account) — so another account's same-slug session is never renamed or archived.",
+    "Follows task-store scope. Admin tokens are unrestricted. An agent token may write only when EVERY repo in the session — the union of its task repos and document repos (home and target) — is in the token's repo scope. A session the agent cannot see (same visibility rule as `GET /sessions/:slug`, or another account's session) is `404`, indistinguishable from a missing one; a visible session only partly in scope is `403`; a session with no repos at all is admin-only (`403` for agents). Body: `{ owner?: string | null, homeRepo?: string | null }`, all optional (an empty body is a no-op). `owner`/`homeRepo` accept `null` to clear. `title` and `archived` are no longer supported and return `400`. A `repos` key is not part of the body and is ignored (a session's repos derive from its tasks and documents). Returns `404` if the session doesn't exist (or is not visible to the agent). Only the `[accountId, slug]` row is touched — `?accountId=`, else the one account holding the slug (`422` when several do or no slug lookup is configured; never the default account) — so another account's same-slug session is never modified.",
   request: {
     params: SessionSlugParamSchema,
     query: SessionAccountQuerySchema,
@@ -521,17 +521,12 @@ export function createSessionsRoutes(
 
     const body = await readJson(c);
     const patch: SessionUpdatePatch = {};
-    if ("title" in body) {
-      if (body.title !== null && typeof body.title !== "string") {
-        throw new BadRequestError("title must be a string or null");
+    for (const field of ["title", "archived"] as const) {
+      if (field in body) {
+        throw new BadRequestError(
+          `${field} is no longer supported on PATCH /sessions/:slug`,
+        );
       }
-      patch.title = body.title as string | null;
-    }
-    if ("archived" in body) {
-      if (typeof body.archived !== "boolean") {
-        throw new BadRequestError("archived must be a boolean");
-      }
-      patch.archived = body.archived;
     }
     for (const field of ["owner", "ownerId", "homeRepo"] as const) {
       if (field in body) {

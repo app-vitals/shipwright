@@ -173,14 +173,11 @@ export interface SessionListResult {
 
 /**
  * Patch accepted by SessionService.update() (SESH-3.1). Each field is
- * independently optional/omittable:
- *   - `title` omitted: untouched. `title: "x"`: set. `title: null`: cleared.
- *   - `archived` omitted: archive fields untouched. `true`: stamps
- *     archivedAt/archivedBy (from `actor`). `false`: clears both.
+ * independently optional/omittable. Title and archive state are no longer
+ * patchable (SAR-1.2): archiving belongs to the retention reaper, un-archiving
+ * to a task write (upsert).
  */
 export interface SessionUpdatePatch {
-  title?: string | null;
-  archived?: boolean;
   /** Owner email: resolved to ownerId/ownerType, never stored; null clears. */
   owner?: string | null;
   /** ACM-3.1: principal id for the owner; null clears. */
@@ -759,15 +756,10 @@ export class SessionService implements SessionServiceLike {
   // ─── Write (SESH-3.1) ────────────────────────────────────────────────────────
 
   /**
-   * Rename and/or archive/un-archive the [accountId, slug] session — another
+   * Update owner / home repo of the [accountId, slug] session — another
    * account's same-slug session is never touched. Scope-gated at the route
    * layer (routes/sessions.ts, PWE-1.1, which passes ?accountId or the default
    * account) — `actor` is the caller's identity (the agent id, or "admin").
-   *
-   * `archived: true` stamps `archivedAt: this.clock.now()` and
-   * `archivedBy: actor`; `archived: false` clears both; omitted leaves the
-   * archive fields untouched. `title` follows the same omit/set/null-clear
-   * shape (see SessionUpdatePatch).
    *
    * Throws NotFoundError when (accountId, slug) has no Session row — Prisma's own
    * P2025 (record not found) on the update is translated, mirroring
@@ -784,9 +776,6 @@ export class SessionService implements SessionServiceLike {
     accountId: string,
   ): Promise<SessionListItem> {
     const data: Prisma.SessionUpdateInput = {};
-    if ("title" in patch) {
-      data.title = patch.title ?? null;
-    }
     if ("owner" in patch || "ownerId" in patch || "ownerType" in patch) {
       // ACM-8.1: resolve the owner email to ownerId/ownerType before the
       // write, outside any transaction (ACM-5.2: the email is not stored).
@@ -796,13 +785,6 @@ export class SessionService implements SessionServiceLike {
       );
     }
     if ("homeRepo" in patch) data.homeRepo = patch.homeRepo ?? null;
-    if (patch.archived === true) {
-      data.archivedAt = this.clock.now();
-      data.archivedBy = actor;
-    } else if (patch.archived === false) {
-      data.archivedAt = null;
-      data.archivedBy = null;
-    }
 
     try {
       await this.prisma.session.update({
