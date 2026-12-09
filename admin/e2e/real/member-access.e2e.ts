@@ -181,21 +181,25 @@ test.describe("member with a repo-scoped agent", () => {
     expect(body).not.toContain("hijacked");
   });
 
-  test("Settings shows only Notifications, and a setting saves and persists", async ({
+  test("Settings shows only Preferences, and the removed Notifications page is gone", async ({
     page,
     context,
   }) => {
-    await page.goto("/admin/settings/notifications");
-    const nav = page.locator("nav, aside").filter({ hasText: "Notifications" });
+    await page.goto("/admin/settings/preferences");
+    const nav = page.locator("nav, aside").filter({ hasText: "Preferences" });
     await expect(nav.first()).toBeVisible();
+    await expect(page.getByRole("link", { name: "Notifications" })).toHaveCount(
+      0,
+    );
     for (const label of ["System crons", "Users", "Tokens", "Templates"]) {
       await expect(page.getByRole("link", { name: label })).toHaveCount(0);
     }
 
-    await page.getByLabel("Reminder hour").fill("7");
-    await page.getByRole("button", { name: "Save" }).click();
-    await page.goto("/admin/settings/notifications");
-    await expect(page.getByLabel("Reminder hour")).toHaveValue("7");
+    const gone = await context.request.get(
+      `${ADMIN_URL}/admin/settings/notifications`,
+      { maxRedirects: 0 },
+    );
+    expect(gone.status()).toBe(404);
 
     for (const url of [
       "/admin/settings/system-crons",

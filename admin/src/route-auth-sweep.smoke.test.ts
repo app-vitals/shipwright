@@ -97,7 +97,9 @@ describe("admin route authentication sweep", () => {
     const registered = makeApp().routes.map((r) => `${r.method} ${r.path}`);
     expect(
       registered.filter((r) =>
-        /session-follows|sessions\/:slug\/(un)?follow/.test(r),
+        /session-follows|settings\/notifications|sessions\/:slug\/(un)?follow/.test(
+          r,
+        ),
       ),
     ).toEqual([]);
   });

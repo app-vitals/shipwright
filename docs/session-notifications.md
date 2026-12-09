@@ -2,7 +2,7 @@
 
 Session-follow lets a user follow a task-store [Session](./task-store.md) and receive a Web Push notification about it — the session-lifecycle sibling of the chat "your agent replied" push flow documented in [`docs/agent-web-ui.md`](./agent-web-ui.md)'s "PWA shell" section (service worker, VAPID env vars, and the `PushSubscription` model). It reuses that same `PushSubscription`/VAPID infrastructure, but adds its own business-domain state: follow/mute per user per session, per-user notification prefs, and a per-user/per-session `SessionAlertState` row kept for unfollow cleanup.
 
-Implemented across `admin/src/coding/session-follow-service.ts` (CRUD), `@app-vitals/agent-admin/push-content` (session notification content policy), `@app-vitals/agent-admin/push-service`'s `notifySession()` (delivery), `admin/src/coding/admin-ui-sessions.ts` (the settings page), `@app-vitals/agent-admin/admin-ui-push-test` (the "Send test notification" route mounted alongside it), and `admin/src/coding/session-scope.ts` (the visibility model). Per-file detail: [agent-key-files.md](./agent-key-files.md). Prisma models: [agent.md's Data model table](./agent.md#data-model).
+Nothing in this repo creates or reads follow state any more: the Settings notifications page, `SessionFollowService` (`session-follow-service.ts`), the Follow/Unfollow routes and the session alert sweeper were all removed. What remains here is the visibility model (`admin/src/coding/session-scope.ts`), and the platform-side pieces in `@app-vitals/agent-admin` (`push-content` for the notification content policy, `push-service`'s `notifySession()` for delivery, and the `SessionFollow`/`UserPrefs`/`SessionAlertState` Prisma models). Per-file detail: [agent-key-files.md](./agent-key-files.md). Prisma models: [agent.md's Data model table](./agent.md#data-model).
 
 ---
 
@@ -13,17 +13,10 @@ Three models, all in the `@app-vitals/agent-admin` Prisma schema (`prisma/schema
 | Model | Purpose | Key fields |
 |---|---|---|
 | `SessionFollow` | A user following a session | `userEmail`, `sessionSlug`, `muted` (boolean). Unique on `[userEmail, sessionSlug]`. |
-| `UserPrefs` (platform-owned; shipwright reads and writes it through `UserPrefsService` from `@app-vitals/agent-admin/user-prefs` and the `prisma.userPrefs` delegate) | Per-user settings | `memberId` (the `AccountMember.id`; one row per member, not per session — shipwright keys it by member and never reads or writes the email column), `autoFollowSessions` (default `true`), `reminderHourLocal` (default `9`, validated to an integer in `[0, 23]`), `autoFollowSince`, `timezone` (nullable IANA name; the user's display timezone, owned by the platform's Preferences page). |
-| `SessionAlertState` | Per-user/per-session alert state (no in-repo writer since the sweeper was removed; `unfollow()` deletes it) | `userEmail`, `sessionSlug`, `lastAlertedAt`. Unique on `[userEmail, sessionSlug]`. |
+| `UserPrefs` (platform-owned) | Per-user settings | `memberId` (the `AccountMember.id`), `timezone` (nullable IANA name; owned by the platform's Preferences page), plus platform-owned push columns. |
+| `SessionAlertState` | Per-user/per-session alert state | `userEmail`, `sessionSlug`, `lastAlertedAt`. Unique on `[userEmail, sessionSlug]`. |
 
-`SessionAlertState` has no in-repo writer since the session alert sweeper (`session-alert-sweeper.ts`) was removed. `SessionFollowService.unfollow()` still deletes the caller's `SessionAlertState` row for the slug as cleanup, so a leftover cooldown row does not linger past unfollowing.
-
-`SessionFollowService` (`admin/src/coding/session-follow-service.ts`) is the sole entry point — routes never touch these three Prisma models directly:
-
-- `follow(userEmail, sessionSlug)` — idempotent upsert. Re-following an already-followed (possibly muted) session un-mutes it rather than erroring.
-- `unfollow(userEmail, sessionSlug)` — idempotent delete of both the `SessionFollow` row and the matching `SessionAlertState` row.
-- `listByUser(userEmail)` — all sessions a user follows, muted or not.
-- `getOrCreatePrefs(userEmail)` / `updatePrefs(userEmail, input)` — resolve the email to its `AccountMember.id` (`PrincipalLookupService.findIdByEmail`) and read/write the `UserPrefs` row through `UserPrefsService`, upserting a default row on first access. A user with no member record gets `null` back and nothing is saved; the Notifications page shows a message instead. `updatePrefs` throws `BadRequestError` (mapped to HTTP 400 by callers) if `reminderHourLocal` is outside `[0, 23]`.
+Shipwright has no reader or writer for any of these three models: no code here follows or unfollows a session, reads or writes the auto-follow and reminder-hour preferences, or touches alert state.
 
 ## Notification detail-level policy
 
@@ -49,21 +42,9 @@ effective level = min(operator ceiling, per-subscription opt-in, per-call ceilin
 
 `PushService.notifySession()` (`@app-vitals/agent-admin/push-service`) is the delivery call for the session lifecycle kinds (`"immediate"`, `"reminder"`, `"completed"`). It has no caller in this repo since the session alert sweeper was removed.
 
-## `/admin/settings/notifications` page
+## Removed: the Notifications settings page
 
-`admin/src/coding/admin-ui-sessions.ts` registers three routes, mounted by the coding extension's admin UI (`coding/admin-ui-coding.ts`). All three are **admin-only** — a non-admin caller gets `403 Forbidden` (unlike the follow/unfollow routes below, which apply the session-visibility check instead of an admin gate):
-
-| Method | Path | Description |
-|---|---|---|
-| GET | `/admin/settings/notifications` | Renders the page inside the platform's settings layout (sidebar resolved from the extension's `settingsNavItems`, see `coding-settings-nav.ts`): the shared Web Push subscribe/unsubscribe toggle (reused verbatim from the chat push flow, with placeholder `agentId`/`threadId` values since the page isn't scoped to one thread), a "Send test notification" button (`renderPushTestControl()`, `admin-ui-push-test.ts`) shown under the toggle whenever push is enabled, the `autoFollowSessions` checkbox and `reminderHourLocal` number input (labelled in the requesting user's timezone, falling back to `SHIPWRIGHT_ADMIN_TZ`), and a table of the caller's non-muted followed sessions with per-row Unfollow buttons. |
-| POST | `/admin/settings/notifications` | Saves prefs from a form body (`autoFollowSessions`, `reminderHourLocal`). Calls `updatePrefs()`; a `BadRequestError` (bad `reminderHourLocal`) re-renders the page with a `400` and an inline error instead of throwing. |
-| POST | `/admin/settings/notifications/unfollow` | Form POST with `sessionSlug`; calls `unfollow()` and redirects back to the settings page (`302`). Missing `sessionSlug` is a silent no-op redirect. |
-
-The followed-sessions list filters out muted rows (`follows.filter(f => !f.muted)`) — a muted-but-still-followed session (not currently reachable from any UI, since nothing sets `muted` outside `follow()`'s un-mute-on-refollow path) would not appear here.
-
-## Follow rows without a Follow button
-
-The per-session Follow/Unfollow button on the sessions list and the `/admin/sessions/:slug/follow` and `/admin/sessions/:slug/unfollow` routes (`admin-ui-session-follow.ts`) have been removed, along with `GET /session-follows`. Follow rows are no longer created from the UI, and the background auto-follow pass that materialized them for opted-in users was removed with the session alert sweeper. Unfollowing goes through the Notifications settings page's `/admin/settings/notifications/unfollow` route.
+`GET`/`POST /admin/settings/notifications` and `POST /admin/settings/notifications/unfollow` no longer exist (they return 404), and the Settings sidebar has no Notifications item. The per-session Follow/Unfollow buttons, `/admin/sessions/:slug/{follow,unfollow}` and `GET /session-follows` were removed earlier. Chat threads keep their own push toggle, which lives in the agent repo.
 
 ## Session visibility model (`session-scope.ts`)
 
@@ -79,16 +60,9 @@ isSessionVisible(session, scope): boolean
 
 The module deliberately takes already-resolved `isAdmin`/`memberships`/session data as plain arguments rather than performing its own email lookup or task-store fetch — every real caller already has `isAdmin` from its own auth context and can resolve the rest itself, which keeps this module trivially unit-testable against plain fixtures.
 
-**As of 2026-09-12, this visibility model is wired into the session detail page** (`GET /admin/sessions/:id`, `admin-ui.ts` — SESH-4.2 — via `resolveVisibilityScope()`/`deriveSessionVisibilityFromTasks()`/`isSessionVisible()`; an admin always sees the page, a member only when one of the session's own tasks is assigned/claimed by one of their agents or is in one of those agents' repos, and a session outside the caller's scope 404s rather than 403s so its existence isn't leaked), **into the sessions list page** (`GET /admin/sessions`, `admin-ui-sessions-list.ts` — SESH-4.1/4.2 — via the same `resolveVisibilityScope()`/`isSessionVisible()`/`visibleAgentIdsFor()`; an admin sees every session, a non-admin member sees only sessions with a task assigned to one of their agents or in one of those agents' repos, and a member with zero `AgentMember` rows sees an empty page rather than an error). It is **not yet wired into**:
-
-- `/admin/settings/notifications` (admin-only gate instead; a non-admin member never reaches a place that would need this check)
-
-Wiring the remaining routes to this same visibility model is tracked as follow-up work, not part of this doc's scope.
+**As of 2026-09-12, this visibility model is wired into the session detail page** (`GET /admin/sessions/:id`, `admin-ui.ts` — SESH-4.2 — via `resolveVisibilityScope()`/`deriveSessionVisibilityFromTasks()`/`isSessionVisible()`; an admin always sees the page, a member only when one of the session's own tasks is assigned/claimed by one of their agents or is in one of those agents' repos, and a session outside the caller's scope 404s rather than 403s so its existence isn't leaked), **into the sessions list page** (`GET /admin/sessions`, `admin-ui-sessions-list.ts` — SESH-4.1/4.2 — via the same `resolveVisibilityScope()`/`isSessionVisible()`/`visibleAgentIdsFor()`; an admin sees every session, a non-admin member sees only sessions with a task assigned to one of their agents or in one of those agents' repos, and a member with zero `AgentMember` rows sees an empty page rather than an error). Other session-related routes are not covered by this model.
 
 ## Timezones
 
-Coding pages (queue activity, tasks, PRs, sessions, notification settings) render times in the requesting user's timezone: the platform resolves it per request (the user's saved `UserPrefs.timezone`, then the browser `tz` cookie, then `SHIPWRIGHT_ADMIN_TZ`) and exposes it as `c.var.timezone`. `createCodingAdminUIApp`'s `timezone` dep is only the fallback when the platform provides none (default `America/Los_Angeles`); there is no boot-time timezone closure.
+Coding pages (queue activity, tasks, PRs, sessions) render times in the requesting user's timezone: the platform resolves it per request (the user's saved `UserPrefs.timezone`, then the browser `tz` cookie, then `SHIPWRIGHT_ADMIN_TZ`) and exposes it as `c.var.timezone`. `createCodingAdminUIApp`'s `timezone` dep is only the fallback when the platform provides none (default `America/Los_Angeles`); there is no boot-time timezone closure.
 
-Follow and alert state is keyed on account + slug: the Notifications settings routes address `SessionFollow`/`SessionAlertState` rows by `[userEmail, accountId, sessionSlug]`, so the same slug in two accounts keeps independent state. Follow rows are keyed on the session's account. Unfollowing in an account also deletes any legacy (no account) follow and alert-state row for the slug, since a legacy row still counts as following that account's session.
-
-Prefs are read and written by `memberId` only.

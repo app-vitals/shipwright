@@ -15,7 +15,6 @@
  *   POST /admin/tasks/:id/promote                 — promote idea→initiative (INI-1.3)
  *   GET  /admin/sessions, /admin/sessions/:id     — sessions list and detail
  *   POST /admin/sessions/:slug/{archive,unarchive,rename}
- *   GET|POST /admin/settings/notifications        — session notification prefs
  *   GET|POST /admin/settings/system-crons[/:id[/enable|disable]] — system-cron settings (SCR-1.4)
  *   GET  /admin/prs, /admin/prs/:id               — task-store PRs (list, detail)
  *   GET  /public/tasks                            — unauthenticated read-only board
@@ -44,7 +43,6 @@ import {
   taskStoreViewScope,
 } from "@app-vitals/agent-admin/caller-scope";
 import { AGENT_PHASES } from "@app-vitals/agent-admin/openapi-schemas";
-import type { PushService } from "@app-vitals/agent-admin/push-service";
 import { type Context, Hono } from "hono";
 import {
   ACCOUNT_PARAM,
@@ -63,7 +61,6 @@ import {
   registerSessionAdminActionsRoutes,
   SESSION_ADMIN_ACTION_MESSAGES,
 } from "./admin-ui-session-admin-actions.ts";
-import { registerSessionSettingsRoutes } from "./admin-ui-sessions.ts";
 import {
   registerSessionsListRoutes,
   type Session,
@@ -109,10 +106,6 @@ import {
   resolveOwnerView,
   type SessionOwnership,
 } from "./session-documents.ts";
-import {
-  type SessionFollowPrismaLike,
-  SessionFollowService,
-} from "./session-follow-service.ts";
 import {
   deriveSessionVisibilityFromTasks,
   isPrVisible,
@@ -274,8 +267,8 @@ const DEFAULT_CODING_TIMEZONE = "America/Los_Angeles";
 
 export interface CodingAdminUIDeps extends CodingTaskStoreFetchers {
   /**
-   * Prisma client for the session-follow service (SessionFollow +
-   * UserNotificationPrefs). Typed loosely: see the cast at its construction.
+   * Platform Prisma client. No coding page reads it now that the session
+   * follow service is gone; kept so existing wiring and test doubles compile.
    */
   prisma: unknown;
   sessionSecret: string;
@@ -315,12 +308,6 @@ export interface CodingAdminUIDeps extends CodingTaskStoreFetchers {
    * degraded mode (empty table + warning notice).
    */
   publicRepo?: string;
-  /**
-   * Web Push (CFB-4.2), for the notification settings page's push toggle:
-   * enabled only with both the service and the VAPID public key.
-   */
-  pushService?: PushService;
-  vapidPublicKey?: string;
   /**
    * The platform's /github-enterprise API (`.request`), used by the
    * system-crons settings page to detect whether the GitHub lookup App is
@@ -450,7 +437,6 @@ export function createCodingAdminUIApp(
   deps: CodingAdminUIDeps,
 ): Hono<AdminUIEnv> {
   const {
-    prisma,
     sessionSecret,
     appBaseUrl,
     timezone = DEFAULT_CODING_TIMEZONE,
@@ -477,8 +463,6 @@ export function createCodingAdminUIApp(
     fetchTaskStoreSession,
     patchTaskStoreSession,
     publicRepo,
-    pushService,
-    vapidPublicKey = "",
     fetchSystemCrons,
     fetchSystemCronTriggers,
     fetchLatestCronRunsByRepo,
@@ -487,10 +471,6 @@ export function createCodingAdminUIApp(
     githubEnterpriseApi,
     githubLookup,
   } = deps;
-
-  // Push is enabled only when the service was constructed (VAPID fully set) AND
-  // a public key is available for the browser — same gate as the platform UI.
-  const pushEnabled = Boolean(pushService && vapidPublicKey);
 
   const app = new Hono<AdminUIEnv>();
   // Persists an admin's explicit `?account=` choice across pages (navbar selector).
@@ -522,17 +502,6 @@ export function createCodingAdminUIApp(
     ]);
     return scopeCanManageAgent(scope, agent?.accountId);
   }
-
-  // SES-6.1's service — CRUD over SessionFollow + UserNotificationPrefs.
-  // Constructed here (not injected) since it needs only the same `prisma`
-  // dep every other in-process service already gets. `prisma` is typed
-  // loosely (test doubles pass the platform's narrow PrismaLike, which lacks
-  // the two models only this service touches); the real PrismaClient wired by
-  // the coding extension structurally satisfies SessionFollowPrismaLike, so
-  // the cast here is safe and keeps the blast radius to this one call site.
-  const sessionFollowService = new SessionFollowService(
-    prisma as unknown as SessionFollowPrismaLike,
-  );
 
   // ─── Merged fleet-wide queue-activity view (AAV-2.1) ─────────────────────
   // Resolves the caller's accessible agents with the same scoping as
@@ -1699,18 +1668,6 @@ export function createCodingAdminUIApp(
     patchTaskStoreSession,
     callerScopeResolver,
     resolveSessionViewAccess,
-  });
-
-  // ─── Notification settings (SESH-6.3) ─────────────────────────────────────
-
-  registerSessionSettingsRoutes(app, {
-    requireAuth,
-    sessionFollowService,
-    pushEnabled,
-    vapidPublicKey,
-    pushService,
-    timezone,
-    html,
   });
 
   // ─── System-cron settings (SCR-1.4) ───────────────────────────────────────

@@ -22,7 +22,6 @@ const ADMIN = { ...USERS.admin, isAdmin: true };
  */
 const SETTINGS_URLS = [
   "/admin/settings/system-crons",
-  "/admin/settings/notifications",
   "/admin/settings/github-enterprise",
   "/admin/settings/slack-config-token",
   "/admin/settings/templates",

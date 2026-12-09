@@ -459,6 +459,19 @@ describe("GET /admin/sessions — no Follow button", () => {
       expect(res.status).toBe(404);
     }
   });
+
+  it("the Settings notifications page is not routed (404 for GET and POST)", async () => {
+    const app = buildApp();
+    for (const method of ["GET", "POST"]) {
+      for (const path of [
+        "/admin/settings/notifications",
+        "/admin/settings/notifications/unfollow",
+      ]) {
+        const res = await app.request(path, { method });
+        expect(res.status, `${method} ${path}`).toBe(404);
+      }
+    }
+  });
 });
 
 // ─── SPT-1.2 AC1: Pacific timezone ──────────────────────────────────────────

@@ -291,12 +291,6 @@ export const codingAdminExtension: AdminExtension = {
             `http://127.0.0.1:${Number(ctx.env.PORT ?? DEFAULT_PORT)}${path}`,
             init,
           ),
-        ...(ctx.push
-          ? {
-              pushService: ctx.push.service,
-              vapidPublicKey: ctx.push.vapidPublicKey,
-            }
-          : {}),
       }),
     },
   ],

@@ -9,13 +9,7 @@
  * task assigned to one of their agents, or in one of those agents' repos.
  * A member with zero AgentMember rows sees an empty page, not an error.
  *
- * Distinct from admin-ui-sessions.ts (GET/POST /admin/settings/notifications
- * — per-user session notification preferences, SESH-6.3) — that
- * module owns a different, unrelated route and is left untouched.
- *
- * Registered into admin-ui.ts's app via registerSessionsListRoutes(),
- * following the same "extracted route module" shape as
- * registerSessionSettingsRoutes()/admin-ui-sessions.ts.
+ * Registered into admin-ui.ts's app via registerSessionsListRoutes().
  */
 
 import type { AdminUIEnv } from "@app-vitals/agent-admin/admin-ui";

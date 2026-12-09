@@ -205,9 +205,11 @@ describe("GET /admin/settings/system-crons", () => {
     expect(html).toContain(
       `<a class="settings-nav-link" href="${PATH}" aria-current="page">System crons</a>`,
     );
-    expect(html).toContain('href="/admin/settings/notifications"');
+    expect(html).not.toContain('href="/admin/settings/notifications"');
     expect(html).toContain('<div class="settings-nav-label">Platform</div>');
-    expect(html).toContain('<div class="settings-nav-label">Personal</div>');
+    expect(html).not.toContain(
+      '<div class="settings-nav-label">Personal</div>',
+    );
     // The sidebar replaces the ad hoc header cross-link and page header.
     expect(html).not.toContain("GitHub Enterprise settings</a>");
     expect(html).not.toContain('class="page-header"');
