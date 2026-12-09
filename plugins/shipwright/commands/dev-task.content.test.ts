@@ -865,3 +865,25 @@ describe("dev-task.md — external text is data", () => {
     expect(idx).toBeLessThan(md.indexOf("## Step 1:"));
   });
 });
+
+describe("dev-task — PR is recorded on the task at creation", () => {
+  it("Step 9 PATCHes pr and prCreatedAt before the CI gate without changing status", () => {
+    const md = readFileSync(DEV_TASK_MD_PATH, "utf-8");
+    const step9 = md.slice(md.indexOf("## Step 9:"), md.indexOf("## Step 9b:"));
+    expect(step9).toContain("PATCH `pr` and `prCreatedAt`");
+    expect(step9).toContain("without changing `status`");
+    const ref = readFileSync(join(REFERENCES_DIR, "push-and-ci.md"), "utf-8");
+    const push = ref.slice(ref.indexOf("## Push and PR"), ref.indexOf("## CI gate"));
+    expect(push).toContain('PATCH\n`{"pr":N,"prCreatedAt":"$PR_CREATED_AT"}` with no `status` field');
+  });
+
+  it("the ci_max_retries_exhausted block PATCH carries pr", () => {
+    expect(content).toContain('"blockedReason":"ci_max_retries_exhausted","pr":N');
+  });
+
+  it("pr_open is still set only in Step 10, after the CI gate", () => {
+    const md = readFileSync(DEV_TASK_MD_PATH, "utf-8");
+    expect(md.slice(md.indexOf("## Step 10:"))).toContain("`status: pr_open`");
+    expect(md.slice(0, md.indexOf("## Step 10:"))).not.toContain("status: pr_open");
+  });
+});
