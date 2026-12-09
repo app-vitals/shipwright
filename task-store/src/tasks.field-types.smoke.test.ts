@@ -286,3 +286,44 @@ describe("task field type validation (smoke)", () => {
     expect(nulls.status).toBe(201);
   });
 });
+
+describe("task priority enum validation (smoke)", () => {
+  const app = () => makeApp(fakeTaskService());
+
+  it("POST /tasks rejects values outside low|medium|high", async () => {
+    for (const priority of ["urgent", "High", "3", 2, ""]) {
+      const res = await send(app(), "/tasks", "POST", { ...base, priority });
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it("POST /tasks/bulk rejects a bad priority in any item", async () => {
+    const res = await send(app(), "/tasks/bulk", "POST", [
+      base,
+      { ...base, priority: "urgent" },
+    ]);
+    expect(res.status).toBe(400);
+  });
+
+  it("PATCH rejects a bad priority", async () => {
+    const res = await send(app(), "/tasks/task-1", "PATCH", {
+      priority: "urgent",
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it("accepts each enum value, null and absent on every endpoint", async () => {
+    for (const priority of ["low", "medium", "high", null, undefined]) {
+      const post = await send(app(), "/tasks", "POST", { ...base, priority });
+      expect(post.status).toBe(201);
+      const patch = await send(app(), "/tasks/task-1", "PATCH", { priority });
+      expect(patch.status).toBe(200);
+    }
+    const bulk = await send(app(), "/tasks/bulk", "POST", [
+      { ...base, priority: "low" },
+      { ...base, priority: null },
+      base,
+    ]);
+    expect(bulk.status).toBe(200);
+  });
+});
