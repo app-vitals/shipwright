@@ -211,10 +211,7 @@
             ]
           },
           "accountId": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           },
           "createdAt": {
             "type": "string",
@@ -394,10 +391,7 @@
             "example": false
           },
           "accountId": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": "string",
             "minLength": 1,
             "example": "acct_123"
           },
@@ -3414,6 +3408,25 @@
             "example": [
               "/v1/**"
             ]
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "method",
+                "path"
+              ]
+            },
+            "description": "Additive method/path pairs allowed on top of `methods x paths`. When given, `methods` and `paths` may be empty."
           }
         },
         "required": [
@@ -3582,6 +3595,31 @@
         },
         "additionalProperties": {},
         "description": "Partial update. Unknown fields are rejected with 422."
+      },
+      "CredentialRouteGroupsWrapper": {
+        "type": "object",
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "groups"
+        ]
+      },
+      "SetCredentialRouteGroupBody": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ]
       },
       "McpOAuthProbeResult": {
         "type": "object",
@@ -5399,7 +5437,7 @@
               "string",
               "null"
             ],
-            "description": "Null for the deployment-wide App."
+            "description": "The owning account. Apps are per account."
           },
           "role": {
             "type": "string",
@@ -5867,7 +5905,7 @@
               "string",
               "null"
             ],
-            "description": "Owning account; null or omitted = deployment-wide (platform admins only). Account callers may omit it or send their own account."
+            "description": "Owning account. Templates are per account with no deployment-wide scope: platform admins must name one (422 when null or omitted). Account callers may omit it or send their own account."
           },
           "specialty": {
             "type": [
@@ -6353,7 +6391,7 @@
     "/agents/{id}": {
       "get": {
         "summary": "Get an agent",
-        "description": "Admin-only. Returns the full agent record including `selfHosted`, `repos`, `reviewAuthorAllowlist`, `patchAuthorAllowlist`, `restrictSlackToMembers`, `specialty`, `accountId` (null for unassigned agents), and `missingRequiredEnv` — required env keys declared by the agent's type with no corresponding AgentEnv row yet (informational only).",
+        "description": "Admin-only. Returns the full agent record including `selfHosted`, `repos`, `reviewAuthorAllowlist`, `patchAuthorAllowlist`, `restrictSlackToMembers`, `specialty`, `accountId`, and `missingRequiredEnv` — required env keys declared by the agent's type with no corresponding AgentEnv row yet (informational only).",
         "parameters": [
           {
             "schema": {
@@ -6400,7 +6438,7 @@
       },
       "patch": {
         "summary": "Update an agent",
-        "description": "Admin-only. Updates `selfHosted` (platform admin only to change — 403 otherwise; sending the current value is a no-op), `repos`, `reviewAuthorAllowlist`, `patchAuthorAllowlist`, `restrictSlackToMembers`, `slackId`, `trialExpiresAt`, `githubUsername` (platform admin only — 403 otherwise; `null` clears it; lower-cased on save; 422 for invalid GitHub login syntax; no GitHub call), `accountId` (platform admin only — 403 for session members; `null` clears it; reconciles the workload of in-cluster agents; does not move historical task-store rows), and/or `podServiceAccountName` (platform admin only — 403 otherwise; `null` clears it; 409 unless SHIPWRIGHT_K8S_AGENT_POD_SERVICE_ACCOUNT_ENABLED is on; 422 for agents with a per-agent federated identity; reconciles the workload so the pod is recreated under the new ServiceAccount). `specialty` (platform admin only — 403 otherwise; 422 when the type is unknown; a no-op when unchanged; otherwise persists the new type, reconciles the agent's system crons against it — system crons the new type does not declare are deleted, user crons survive — and reconciles the workload of in-cluster agents so the pod runs the image mapped to the new specialty). `trialExpiryWarnedAt` is not updatable via this route. `repos` here REPLACES the whole list; for incremental changes use `POST /agents/{id}/repos` (add) and `DELETE /agents/{id}/repos/{owner}/{name}` (remove). Returns the updated agent, including a `warning` field when `restrictSlackToMembers` is set true on an agent with zero members.",
+        "description": "Admin-only. Updates `selfHosted` (platform admin only to change — 403 otherwise; sending the current value is a no-op), `repos`, `reviewAuthorAllowlist`, `patchAuthorAllowlist`, `restrictSlackToMembers`, `slackId`, `trialExpiresAt`, `githubUsername` (platform admin only — 403 otherwise; `null` clears it; lower-cased on save; 422 for invalid GitHub login syntax; no GitHub call), `accountId` (platform admin only — 403 for session members; reassigns the agent, it cannot be cleared; reconciles the workload of in-cluster agents; does not move historical task-store rows), and/or `podServiceAccountName` (platform admin only — 403 otherwise; `null` clears it; 409 unless SHIPWRIGHT_K8S_AGENT_POD_SERVICE_ACCOUNT_ENABLED is on; 422 for agents with a per-agent federated identity; reconciles the workload so the pod is recreated under the new ServiceAccount). `specialty` (platform admin only — 403 otherwise; 422 when the type is unknown; a no-op when unchanged; otherwise persists the new type, reconciles the agent's system crons against it — system crons the new type does not declare are deleted, user crons survive — and reconciles the workload of in-cluster agents so the pod runs the image mapped to the new specialty). `trialExpiryWarnedAt` is not updatable via this route. `repos` here REPLACES the whole list; for incremental changes use `POST /agents/{id}/repos` (add) and `DELETE /agents/{id}/repos/{owner}/{name}` (remove). Returns the updated agent, including a `warning` field when `restrictSlackToMembers` is set true on an agent with zero members.",
         "parameters": [
           {
             "schema": {
@@ -9340,7 +9378,7 @@
     "/agents/{id}/credential-routes": {
       "get": {
         "summary": "List credential routes",
-        "description": "Returns the agent's credential routes by name. A literal credential is shown as `***`; its value is never returned.",
+        "description": "Returns the agent's credential routes by name. A literal credential is shown as `***`; its value is never returned. While a platform route group is switched on for the agent, the group's routes (`api`: `task-store`, `admin`, `chat`) are generated from code and listed with the id `platform:<name>`; they have no stored row (update and delete answer 404), and a stored route of the same name is left out until the group is switched off.",
         "parameters": [
           {
             "schema": {
@@ -9465,7 +9503,7 @@
     "/agents/{id}/credential-routes/resolved": {
       "get": {
         "summary": "Resolve credential routes (runtime only)",
-        "description": "Returns the agent's enabled credential routes with decrypted credentials. Accepted only for the agent's own runtime-kind token: tools-kind tokens, other agents' tokens, admin keys and sessions get 403.",
+        "description": "Returns the agent's enabled credential routes with decrypted credentials, including the generated platform routes of its switched-on groups (same collision rule as the list). Accepted only for the agent's own runtime-kind token: tools-kind tokens, other agents' tokens, admin keys and sessions get 403.",
         "parameters": [
           {
             "schema": {
@@ -9656,6 +9694,103 @@
           },
           "404": {
             "description": "Credential route not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Credential routes not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/{id}/credential-route-groups/{group}": {
+      "put": {
+        "summary": "Switch a platform credential route group on or off",
+        "description": "Temporary migration tooling (removed with the credential-hiding rollout). Switches one platform route group (`api`) on or off for the agent and returns the groups now on; the agent's generated routes follow on its next sync, and switching off restores direct access. Idempotent. Only an admin or a `platform.ops` key may call this: agent tokens (runtime and tools), `platform.read` keys and non-admin session members get 403. 422 on an unknown group or agent.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "api"
+            },
+            "required": true,
+            "name": "group",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetCredentialRouteGroupBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Platform groups now switched on for the agent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialRouteGroupsWrapper"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin or platform.ops key required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Agent not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unknown group or agent",
             "content": {
               "application/json": {
                 "schema": {
@@ -11431,10 +11566,10 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "description": "Account whose App pair to read/write. Omit for the deployment-wide pair."
+              "description": "Account whose App pair to read/write. Apps are per account with no deployment-wide pair: without it reads find nothing and writes are refused (422)."
             },
             "required": false,
-            "description": "Account whose App pair to read/write. Omit for the deployment-wide pair.",
+            "description": "Account whose App pair to read/write. Apps are per account with no deployment-wide pair: without it reads find nothing and writes are refused (422).",
             "name": "accountId",
             "in": "query"
           }
@@ -11498,10 +11633,10 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "description": "Account whose App pair to read/write. Omit for the deployment-wide pair."
+              "description": "Account whose App pair to read/write. Apps are per account with no deployment-wide pair: without it reads find nothing and writes are refused (422)."
             },
             "required": false,
-            "description": "Account whose App pair to read/write. Omit for the deployment-wide pair.",
+            "description": "Account whose App pair to read/write. Apps are per account with no deployment-wide pair: without it reads find nothing and writes are refused (422).",
             "name": "accountId",
             "in": "query"
           }
@@ -11592,10 +11727,10 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "description": "Account whose App pair to read/write. Omit for the deployment-wide pair."
+              "description": "Account whose App pair to read/write. Apps are per account with no deployment-wide pair: without it reads find nothing and writes are refused (422)."
             },
             "required": false,
-            "description": "Account whose App pair to read/write. Omit for the deployment-wide pair.",
+            "description": "Account whose App pair to read/write. Apps are per account with no deployment-wide pair: without it reads find nothing and writes are refused (422).",
             "name": "accountId",
             "in": "query"
           }
@@ -11722,10 +11857,10 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "description": "Account whose App pair to read/write. Omit for the deployment-wide pair."
+              "description": "Account whose App pair to read/write. Apps are per account with no deployment-wide pair: without it reads find nothing and writes are refused (422)."
             },
             "required": false,
-            "description": "Account whose App pair to read/write. Omit for the deployment-wide pair.",
+            "description": "Account whose App pair to read/write. Apps are per account with no deployment-wide pair: without it reads find nothing and writes are refused (422).",
             "name": "accountId",
             "in": "query"
           }
@@ -11786,10 +11921,10 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "description": "Account whose App pair to read/write. Omit for the deployment-wide pair."
+              "description": "Account whose App pair to read/write. Apps are per account with no deployment-wide pair: without it reads find nothing and writes are refused (422)."
             },
             "required": false,
-            "description": "Account whose App pair to read/write. Omit for the deployment-wide pair.",
+            "description": "Account whose App pair to read/write. Apps are per account with no deployment-wide pair: without it reads find nothing and writes are refused (422).",
             "name": "accountId",
             "in": "query"
           },
@@ -11931,10 +12066,10 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "description": "Account whose App pair to read/write. Omit for the deployment-wide pair."
+              "description": "Account whose App pair to read/write. Apps are per account with no deployment-wide pair: without it reads find nothing and writes are refused (422)."
             },
             "required": false,
-            "description": "Account whose App pair to read/write. Omit for the deployment-wide pair.",
+            "description": "Account whose App pair to read/write. Apps are per account with no deployment-wide pair: without it reads find nothing and writes are refused (422).",
             "name": "accountId",
             "in": "query"
           }
@@ -12082,10 +12217,10 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "description": "Account whose App pair to read/write. Omit for the deployment-wide pair."
+              "description": "Account whose App pair to read/write. Apps are per account with no deployment-wide pair: without it reads find nothing and writes are refused (422)."
             },
             "required": false,
-            "description": "Account whose App pair to read/write. Omit for the deployment-wide pair.",
+            "description": "Account whose App pair to read/write. Apps are per account with no deployment-wide pair: without it reads find nothing and writes are refused (422).",
             "name": "accountId",
             "in": "query"
           },
@@ -12313,7 +12448,7 @@
             }
           },
           "403": {
-            "description": "Forbidden (caller is not an account owner, or names another account / the deployment scope)",
+            "description": "Forbidden (caller is not an account owner, or names another account)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12339,7 +12474,7 @@
           "templates"
         ],
         "summary": "Create or replace an agent template",
-        "description": "Creates the template for the (accountId, specialty) scope, or replaces the items of the existing one (201 / 200). Account callers may only write their own account (403 otherwise); only platform admins write deployment-wide templates. 422 for an unknown specialty, a denylisted env key (per-agent credentials: Slack tokens, GH_TOKEN, Anthropic credentials, task-store URL/token), an invalid item payload, a cron item without a name key, a marketplace item with an invalid name, source or ref (same messages as POST /agents/:id/marketplaces), or a duplicate (kind, key). Env values are encrypted at rest; a secret env item sent as `\"***\"` keeps its stored value.",
+        "description": "Creates the template for the (accountId, specialty) scope, or replaces the items of the existing one (201 / 200). Account callers may only write their own account (403 otherwise); platform admins must name an account (templates are per account, there is no deployment-wide template). 422 for a missing or unknown account, an unknown specialty, a denylisted env key (per-agent credentials: Slack tokens, GH_TOKEN, Anthropic credentials, task-store URL/token), an invalid item payload, a cron item without a name key, a marketplace item with an invalid name, source or ref (same messages as POST /agents/:id/marketplaces), or a duplicate (kind, key). Env values are encrypted at rest; a secret env item sent as `\"***\"` keeps its stored value.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -12391,7 +12526,7 @@
             }
           },
           "403": {
-            "description": "Forbidden (caller is not an account owner, or names another account / the deployment scope)",
+            "description": "Forbidden (caller is not an account owner, or names another account)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12462,7 +12597,7 @@
             }
           },
           "403": {
-            "description": "Forbidden (caller is not an account owner, or names another account / the deployment scope)",
+            "description": "Forbidden (caller is not an account owner, or names another account)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12514,7 +12649,7 @@
             }
           },
           "403": {
-            "description": "Forbidden (caller is not an account owner, or names another account / the deployment scope)",
+            "description": "Forbidden (caller is not an account owner, or names another account)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12594,7 +12729,7 @@
             }
           },
           "403": {
-            "description": "Forbidden (caller is not an account owner, or names another account / the deployment scope)",
+            "description": "Forbidden (caller is not an account owner, or names another account)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12673,7 +12808,7 @@
             }
           },
           "403": {
-            "description": "Forbidden (caller is not an account owner, or names another account / the deployment scope)",
+            "description": "Forbidden (caller is not an account owner, or names another account)",
             "content": {
               "application/json": {
                 "schema": {
