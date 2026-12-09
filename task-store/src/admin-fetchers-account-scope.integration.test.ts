@@ -152,25 +152,24 @@ describeOrSkip(
         [ACCT_A, ACCT_B, DEFAULT_ACCOUNT_ID].sort(),
       );
 
-      const before = await prisma.session.findMany({
-        orderBy: { accountId: "asc" },
-      });
+      // The admin UI no longer offers rename, but the task-store route still
+      // accepts a title; send one (cast past the narrowed owner-only fetcher
+      // type) because it is a persisted, directly observable column.
       await fetchers.patchTaskStoreSession(
         SLUG,
-        { owner: "a-owner@example.com" },
+        { title: "A renamed" } as { owner?: string },
         ACCT_A,
       );
-      const after = await prisma.session.findMany({
+      const rows = await prisma.session.findMany({
         orderBy: { accountId: "asc" },
       });
-      // Only the caller account's row is written; same-slug rows elsewhere
-      // keep their updatedAt.
-      const touched = after
-        .filter(
-          (r, i) => r.updatedAt.getTime() !== before[i]?.updatedAt.getTime(),
-        )
-        .map((r) => r.accountId);
-      expect(touched).toEqual([ACCT_A]);
+      expect(
+        Object.fromEntries(rows.map((r) => [r.accountId, r.title ?? null])),
+      ).toEqual({
+        [ACCT_A]: "A renamed",
+        [ACCT_B]: null,
+        [DEFAULT_ACCOUNT_ID]: null,
+      });
     });
 
     it("distinct values are scoped to the account", async () => {
