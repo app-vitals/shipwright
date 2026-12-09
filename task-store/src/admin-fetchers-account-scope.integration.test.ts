@@ -152,9 +152,12 @@ describeOrSkip(
         [ACCT_A, ACCT_B, DEFAULT_ACCOUNT_ID].sort(),
       );
 
+      // The admin UI no longer offers rename, but the task-store route still
+      // accepts a title; send one (cast past the narrowed owner-only fetcher
+      // type) because it is a persisted, directly observable column.
       await fetchers.patchTaskStoreSession(
         SLUG,
-        { title: "A renamed" },
+        { title: "A renamed" } as { owner?: string },
         ACCT_A,
       );
       const rows = await prisma.session.findMany({

@@ -506,6 +506,7 @@
                       }
                     },
                     "readinessTimeoutSeconds": { "type": "integer", "minimum": 1 },
+                    "failurePolicy": { "type": "string", "enum": ["fail", "ignore"] },
                     "activeDeadlineSeconds": { "type": "integer", "minimum": 1 },
                     "allowIdentityMoves": { "type": "boolean" }
                   }

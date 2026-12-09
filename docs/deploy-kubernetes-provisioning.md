@@ -432,12 +432,38 @@ agent:
 
 It is off by default. When on, the chart renders one Job as a Helm
 `post-install,post-upgrade` hook and an Argo CD `PostSync` hook. The Job waits
-up to `readinessTimeoutSeconds` (300) for admin `/health`, then calls
+up to `readinessTimeoutSeconds` (300) for admin `/health/ready`, then calls
 `POST /agents/reconcile` with the bearer key. It exits non-zero on 401/403, any
 other non-2xx, or a non-empty `failed[]`, and prints the response so the Job log
 shows `recreated`, `updated`, `migrated`, `noOwner`, `orphans` and `failed`.
 `activeDeadlineSeconds` (600) caps the run. Requires
 `agent.provisioning.enabled=true`.
+
+`reconcileOnUpgrade.failurePolicy` controls what a failed reconcile does to the
+release. The default `fail` exits non-zero, which fails the hook. Set `ignore`
+to let the upgrade proceed anyway: every failure path (health timeout, curl not
+completing, 401/403, other non-2xx, non-empty `failed[]`, missing `failed[]`)
+still logs the `ERROR` line and prints the response, then the Job exits 0 with
+a `WARNING` line. A failed reconcile is then only visible in the Job log, so
+use `ignore` only if you monitor that log. To keep that log available, `ignore`
+drops the `hook-succeeded` / `HookSucceeded` delete policy: the Job and pod are
+kept after they exit 0 and are only replaced by the next hook run
+(`before-hook-creation` / `BeforeHookCreation`). `ignore` only covers failures
+detected inside the script: a missing admin key Secret, an image pull error, or
+the Job hitting `activeDeadlineSeconds` (`DeadlineExceeded`) still fails the hook.
+The health poll and the reconcile POST use curl timeouts (5s and 120s) so a hung
+admin is reported by the script rather than running into the deadline.
+
+Helm installs need `helm upgrade --install --wait` so the post-install/post-upgrade
+hook only runs after the rollout completes. Without `--wait` the hook can reach the
+old admin pod (a race gap). Argo CD `PostSync` needs nothing extra.
+
+```yaml
+agent:
+  provisioning:
+    reconcileOnUpgrade:
+      failurePolicy: ignore   # default: fail
+```
 
 Create the admin API key first. Add an entry with scope `*` to the admin's
 `SHIPWRIGHT_ADMIN_API_KEYS` registry (`name:token:scope`), then store the bare
