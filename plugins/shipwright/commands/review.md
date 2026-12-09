@@ -1,6 +1,6 @@
 ---
 description: Review a specific open PR -- deep single-pass review with inline comments, policy-controlled posting
-argument-hint: "org/repo#number"
+argument-hint: "org/repo#number [--reviewers type[@model],...]"
 ---
 
 # Review
@@ -44,6 +44,20 @@ Parse `$ARGUMENTS`:
   Pre-Claim Fast Path for how the marker is validated against the live head and used to
   skip re-claiming. A human invoking this command directly never supplies this marker; it
   is only ever produced by the orchestrator.
+- Optional **`--reviewers <list>`** (RRF-1.1) — pick the review subagent(s) for this run only,
+  e.g. `app-vitals/shipwright#123 --reviewers example-security-review@sonnet,example-arch-review@opus`.
+  It may come before or after the PR target (or the pre-claim marker); strip it before parsing
+  `org/repo#number`/`number`, the same way as the marker. The list is comma-separated
+  `subagent_type[@model]` entries, model one of `haiku|sonnet|opus`, with the same rules as
+  `phaseMethodology.review`: at most 5 entries; trim whitespace around entries (including a space
+  after a comma); identical duplicates collapse (first occurrence wins); the same type with
+  different models is rejected; an empty entry or unknown model is rejected. Normalize to
+  `type[@model]` joined by commas with no spaces and keep it as `REVIEWERS_FLAG`. On invalid
+  input print one error line naming the bad entry and the rule it broke (e.g. `Invalid
+  --reviewers entry "foo@gpt": model must be one of haiku, sonnet, opus`) and stop before any
+  GitHub or task store query or claim — this is an error, not `[silent]`. The flag is human-only;
+  the loop orchestrator never passes it. Precedence is in Step 4's "Resolve the configured
+  review-phase subagent".
 
 **No arguments**: respond `[silent]` and stop immediately — before any GitHub or task
 store query (i.e. before Step 1). This is the expected outcome for a manual invocation
@@ -223,6 +237,13 @@ agent tokens are scoped) or zero matching tasks (still the common case today) le
 `TASK_MODEL` unset; Step 7 falls back to `'sonnet'`, unchanged from before.
 
 ### Resolve the configured review-phase subagent (RVM-1.2)
+
+**If the `--reviewers` flag was supplied (RRF-1.1)**, skip the lookup below: set `REVIEW_SUBAGENT_TYPE`
+to the normalized flag list (`REVIEWERS_FLAG`) and do not read `phaseMethodology.review` on this
+run; the flag takes precedence over the admin config. Other config fields (`minConfidence`,
+`maxFindings`) are still read as today. With the flag, one entry takes the single-reviewer path; more than one
+takes the multi-reviewer fan-out, merge and finding-verifier path, with each entry's `@model`
+feeding the existing model resolution. When the flag is absent, everything below is unchanged.
 
 Runs once here too, same fail-soft, best-effort shape as the model-tier lookup above — any
 failure leaves `REVIEW_SUBAGENT_TYPE` at its built-in default, never a hard stop. Fetches the
