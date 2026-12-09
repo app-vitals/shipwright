@@ -1,3 +1,4 @@
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 /**
  * task-store/src/session-planning.integration.test.ts
  *
@@ -72,7 +73,7 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
     await registerSpec("s1", "org/home", ["org/target"]);
     const scope = { agentId: "agent-x", repos: ["org/target"] };
 
-    const got = await sessions.get("s1", scope);
+    const got = await sessions.get("s1", scope, DEFAULT_ACCOUNT_ID);
     expect(got?.slug).toBe("s1");
     expect(got?.documents.map((d) => d.number)).toEqual([1]);
 
@@ -83,14 +84,16 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
   it("a scoped token with the document's home repo in scope sees the session", async () => {
     await registerSpec("s1", "org/home", ["org/target"]);
     const scope = { agentId: "agent-x", repos: ["org/home"] };
-    expect((await sessions.get("s1", scope))?.slug).toBe("s1");
+    expect((await sessions.get("s1", scope, DEFAULT_ACCOUNT_ID))?.slug).toBe(
+      "s1",
+    );
   });
 
   it("a scoped token with none of the document's repos in scope cannot see the session", async () => {
     await registerSpec("s1", "org/home", ["org/target"]);
     const scope = { agentId: "agent-x", repos: ["org/other"] };
 
-    expect(await sessions.get("s1", scope)).toBeNull();
+    expect(await sessions.get("s1", scope, DEFAULT_ACCOUNT_ID)).toBeNull();
     const listed = await sessions.list({ agentScope: scope, state: "all" });
     expect(listed.sessions).toEqual([]);
   });
@@ -117,7 +120,7 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
       agentId: "agent-x",
       repos: ["org/task-repo", "org/target"],
     };
-    const got = await sessions.get("s1", scope);
+    const got = await sessions.get("s1", scope, DEFAULT_ACCOUNT_ID);
     expect(got?.documents.map((d) => d.kind)).toEqual(["spec"]);
   });
 
@@ -144,7 +147,7 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
     });
     await registerSpec("s1", "org/home", ["org/target"]);
 
-    const got = await sessions.get("s1");
+    const got = await sessions.get("s1", undefined, DEFAULT_ACCOUNT_ID);
     expect(got?.repos).toEqual(["org/task-repo"]);
     expect(got?.documents.map((d) => d.repo)).toEqual(["org/home"]);
 
@@ -177,8 +180,18 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
   it("ownerId filter returns only that principal's sessions (ACM-3.3)", async () => {
     await registerSpec("mine", "org/home", [], OWNER);
     await registerSpec("theirs", "org/home", [], "b@example.com");
-    await sessions.update("mine", { ownerId: "mem_1" }, "admin");
-    await sessions.update("theirs", { ownerId: "mem_2" }, "admin");
+    await sessions.update(
+      "mine",
+      { ownerId: "mem_1" },
+      "admin",
+      DEFAULT_ACCOUNT_ID,
+    );
+    await sessions.update(
+      "theirs",
+      { ownerId: "mem_2" },
+      "admin",
+      DEFAULT_ACCOUNT_ID,
+    );
 
     const res = await sessions.list({ ownerId: "mem_1", state: "all" });
     expect(res.sessions.map((s) => s.slug)).toEqual(["mine"]);
@@ -197,6 +210,7 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
       "s1",
       { owner: OWNER, homeRepo: "org/home" },
       "admin",
+      DEFAULT_ACCOUNT_ID,
     );
     expect(updated.ownerId).toBe("mem_a");
     expect(updated.homeRepo).toBe("org/home");
@@ -206,6 +220,7 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
       "s1",
       { owner: null, homeRepo: null },
       "admin",
+      DEFAULT_ACCOUNT_ID,
     );
     expect(cleared.ownerId).toBeNull();
     expect(cleared.homeRepo).toBeNull();
@@ -219,7 +234,7 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
       session: "s1",
       repo: "org/r",
     });
-    const got = await sessions.get("s1");
+    const got = await sessions.get("s1", undefined, DEFAULT_ACCOUNT_ID);
     expect(got?.repos).toEqual(["org/r"]);
     expect(got?.documents).toEqual([]);
     expect(got?.owner).toBeNull();

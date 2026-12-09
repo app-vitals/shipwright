@@ -16,8 +16,8 @@
  *      @@unique([repo, prNumber]), a cross-account INSERT for an existing
  *      repo#prNumber also lands here as a 409.)
  *
- * Every write that creates a row stamps `accountId` (DEFAULT_ACCOUNT_ID when
- * the caller omits it — never NULL), and every repo+prNumber lookup is also
+ * Every write that creates a row stamps the caller-supplied `accountId`
+ * (required — never NULL), and every repo+prNumber lookup is also
  * keyed by accountId (SSP-6.3).
  *
  * Timestamp fields are stored as ISO strings to match the application contract;
@@ -27,7 +27,6 @@
 import { isAccountScoped } from "./account-scope.ts";
 import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
 import { type Clock, SystemClock } from "./clock.ts";
-import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
 import {
   type PrFinding,
@@ -466,7 +465,7 @@ export interface PullRequestServiceLike {
    * directly (no nested transaction) so a caller — e.g. TaskService.update()
    * — can fold this into its own $transaction; when omitted, wraps the write
    * in its own transaction. Keyed by (accountId, repo, prNumber);
-   * `accountId` defaults to DEFAULT_ACCOUNT_ID.
+   * `accountId` is required.
    */
   stampOrigin(
     repo: string,
@@ -481,7 +480,7 @@ export interface PullRequestServiceLike {
    * fields; new rows get phase=null, reviewState='pending', staged=false.
    * The five commit-count fields (CPP-1.1) are written unconditionally
    * whenever supplied, same as authorLogin/headRef/title. Every entry is
-   * keyed/stamped with `accountId` (default DEFAULT_ACCOUNT_ID).
+   * keyed/stamped with `accountId`.
    */
   census(
     entries: CensusEntryInput[],
@@ -491,7 +490,7 @@ export interface PullRequestServiceLike {
    * Max `mergedAt` (ISO string) among rows scoped to `repo` whose `origin`
    * is not null, or null when no such row exists — the incremental search
    * window POM-4.1's census sweep reads via GET /prs/census/cursor. Only rows
-   * in `accountId` (default DEFAULT_ACCOUNT_ID) are considered.
+   * in `accountId` are considered.
    */
   getCensusCursor(repo: string, accountId?: string): Promise<string | null>;
 }
@@ -826,14 +825,14 @@ export class PullRequestService implements PullRequestServiceLike {
     commitSha: string,
     claimedBy: string,
     phase: PrPhase = "review",
-    prCreatedAt?: string,
-    authorLogin?: string | null,
-    headRef?: string | null,
-    title?: string | null,
-    authorIsBot?: boolean,
-    hasAutomatedLabel?: boolean,
-    hasShipwrightLabel?: boolean,
-    accountId: string = DEFAULT_ACCOUNT_ID,
+    prCreatedAt: string | undefined,
+    authorLogin: string | null | undefined,
+    headRef: string | null | undefined,
+    title: string | null | undefined,
+    authorIsBot: boolean | undefined,
+    hasAutomatedLabel: boolean | undefined,
+    hasShipwrightLabel: boolean | undefined,
+    accountId: string,
   ): Promise<{ status: 200 | 201; record: PullRequest }> {
     const now = this.clock.now().toISOString();
 
@@ -1725,8 +1724,8 @@ export class PullRequestService implements PullRequestServiceLike {
     repo: string,
     prNumber: number,
     data: StampOriginInput,
-    client?: PullRequestTxClient,
-    accountId: string = DEFAULT_ACCOUNT_ID,
+    client: PullRequestTxClient | undefined,
+    accountId: string,
   ): Promise<PullRequest> {
     const entry: CensusEntryInput = { repo, prNumber, ...data };
     if (client) {
@@ -1739,7 +1738,7 @@ export class PullRequestService implements PullRequestServiceLike {
 
   async census(
     entries: CensusEntryInput[],
-    accountId: string = DEFAULT_ACCOUNT_ID,
+    accountId: string,
   ): Promise<PullRequest[]> {
     if (entries.length > MAX_CENSUS_ENTRIES) {
       throw new BadRequestError(
@@ -1757,7 +1756,7 @@ export class PullRequestService implements PullRequestServiceLike {
 
   async getCensusCursor(
     repo: string,
-    accountId: string = DEFAULT_ACCOUNT_ID,
+    accountId: string,
   ): Promise<string | null> {
     const row = await this.prisma.pullRequest.findFirst({
       where: {
