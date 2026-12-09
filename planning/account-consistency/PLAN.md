@@ -238,3 +238,36 @@ Phase 3 of `ROADMAP.md`: nothing falls back to the `default` account any more. P
 - Roadmap said "about 15" parameter-default files; the code has fewer in task-store today, 7.2 removes whatever remains.
 - 5.1 was narrowed after dev-task blocked it (`requirements_not_met`): of the 17 scripts first listed, only cron-run-recorder, agent-readiness-scorer, coverage-summary and the leak-scan patrol write to the store with an admin token. The seed scripts write Postgres directly, hitl writes to the platform admin service, open-docs-pr and check-helpers PATCH by id, and the rest only read. Those need no change; that closes the admin-token caller inventory for scripts. 7.1's tests should confirm by-id PATCHes still work with an admin token.
 - Remaining fallbacks have owners: 7.1 removes the system-cron seed (`system-cron-service.ts:481`) the `account-scope.ts` fallbacks (lines 47, 75, 99, 101) and the no-resolver branch in `task-store/src/auth.ts:182` (sets `DEFAULT_ACCOUNT_ID` for every agent token; distinct from the unassigned-token fallback at `auth.ts:170`) as 422/no-access, since they are not parameter defaults and 7.2 would not reach them. The seed takes the account from the bootstrap (5.3) or the caller, and the `auth.ts` no-resolver branch reads it from the standalone config added in 5.3. 6.3 repoints the Helm template seed at the bootstrap account; 7.2 removes the metrics fixtures' hard-coded account and the admin copy's parity test together with the constant.
+
+## Pass 6 — 2026-12-09 — downstream consumer tasks for the breaking-change gate
+
+The breaking-change gate fails agent#618 (6.2), agent#617 (6.3) and agent#646
+(`security-audit-phase8-audit-trail-3.2`) with "2 downstream task(s) missing". Each PR was
+assessed against what the consumer repos actually import.
+
+### Design
+
+- 6.2 (`Agent.accountId` NOT NULL) and 6.3 (per-account templates, Slack tokens and GitHub Apps,
+  no deployment-wide fallback) are real breaks: both consumers import the changed admin modules
+  and the Prisma client.
+- 3.2 removes `AUDIT_BASELINE_*` and the sweep `baseline` option. No consumer imports them, but
+  `admin/package.json` exports `./*` so every `admin/src` file is public surface. The gate is
+  correct and is not patched; the removal is paired like the others.
+- One consumer task per downstream repo, depending on all three tasks `@released`. The repo and
+  branch of each come from the conductor's consumer lookup.
+
+### Tasks
+
+| Task | Repo | Depends on |
+|---|---|---|
+| account-consistency-8.1 | app-vitals/specialists | 6.2@released, 6.3@released, security-audit-phase8-audit-trail-3.2@released |
+| account-consistency-8.2 | app-vitals/shipwright | 6.2@released, 6.3@released, security-audit-phase8-audit-trail-3.2@released |
+
+Safe to deploy standalone: yes (adopt a release and adapt; adds no contract change).
+
+### Decision Log
+
+- Gate patch for 3.2: defaulted to no patch. The `./*` export makes every admin/src file public and
+  consumers import internal subpaths, so excluding internals would hide future breaks.
+- One task per repo covering all three PRs: defaulted to one, because a single release carries
+  all three and the gate accepts any task depending on each linked task `@released`.
