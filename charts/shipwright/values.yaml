@@ -690,6 +690,10 @@ agent:
         tag: 8.11.1
       # -- Seconds to wait for admin /health before failing the Job.
       readinessTimeoutSeconds: 300
+      # -- How the hook Job reacts to a failed reconcile. `fail` (default) exits
+      # non-zero, which fails the Helm/Argo hook. `ignore` still logs the ERROR
+      # and the response loudly but exits 0, so the upgrade is not blocked.
+      failurePolicy: fail
       # -- activeDeadlineSeconds for the Job (hard cap on the whole run).
       activeDeadlineSeconds: 600
       # -- Acknowledge that a full reconcile in perAgent anthropicFederation

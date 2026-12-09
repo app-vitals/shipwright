@@ -122,3 +122,44 @@ tests:
     asserts:
       - hasDocuments:
           count: 1
+
+  - it: defaults failurePolicy to fail (FAILURE_POLICY=fail)
+    set:
+      agent.provisioning.enabled: true
+      agent.provisioning.reconcileOnUpgrade.enabled: true
+      agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret: admin-key
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: FAILURE_POLICY
+            value: "fail"
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'FAILURE_POLICY:-fail'
+
+  - it: renders FAILURE_POLICY=ignore when failurePolicy is ignore
+    set:
+      agent.provisioning.enabled: true
+      agent.provisioning.reconcileOnUpgrade.enabled: true
+      agent.provisioning.reconcileOnUpgrade.failurePolicy: ignore
+      agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret: admin-key
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: FAILURE_POLICY
+            value: "ignore"
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'failurePolicy=ignore, not failing the upgrade'
+
+  - it: rejects an unknown failurePolicy value
+    set:
+      agent.provisioning.enabled: true
+      agent.provisioning.reconcileOnUpgrade.enabled: true
+      agent.provisioning.reconcileOnUpgrade.failurePolicy: bogus
+      agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret: admin-key
+    asserts:
+      - failedTemplate:
+          errorPattern: "agent/provisioning/reconcileOnUpgrade/failurePolicy"

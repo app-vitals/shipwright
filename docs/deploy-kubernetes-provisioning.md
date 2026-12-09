@@ -439,6 +439,21 @@ shows `recreated`, `updated`, `migrated`, `noOwner`, `orphans` and `failed`.
 `activeDeadlineSeconds` (600) caps the run. Requires
 `agent.provisioning.enabled=true`.
 
+`reconcileOnUpgrade.failurePolicy` controls what a failed reconcile does to the
+release. The default `fail` exits non-zero, which fails the hook. Set `ignore`
+to let the upgrade proceed anyway: every failure path (health timeout, curl not
+completing, 401/403, other non-2xx, non-empty `failed[]`, missing `failed[]`)
+still logs the `ERROR` line and prints the response, then the Job exits 0 with
+a `WARNING` line. A failed reconcile is then only visible in the Job log, so
+use `ignore` only if you monitor that log.
+
+```yaml
+agent:
+  provisioning:
+    reconcileOnUpgrade:
+      failurePolicy: ignore   # default: fail
+```
+
 Create the admin API key first. Add an entry with scope `*` to the admin's
 `SHIPWRIGHT_ADMIN_API_KEYS` registry (`name:token:scope`), then store the bare
 token in a Secret in the release namespace:
