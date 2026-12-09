@@ -126,7 +126,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
       "Audit acme/widgets dependencies. Leave ${x} {{x}} {other} alone.",
     );
     expect(task.repo).toBe("acme/widgets");
-    expect(task.kind).toBe("dev");
+    expect(task.kind).toBe("command");
     expect(task.hitl).toBe(false);
     expect(task.assignee).toBeNull();
     expect(task.status).toBe("pending");
