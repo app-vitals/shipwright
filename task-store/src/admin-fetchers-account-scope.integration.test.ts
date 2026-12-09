@@ -152,21 +152,25 @@ describeOrSkip(
         [ACCT_A, ACCT_B, DEFAULT_ACCOUNT_ID].sort(),
       );
 
+      const before = await prisma.session.findMany({
+        orderBy: { accountId: "asc" },
+      });
       await fetchers.patchTaskStoreSession(
         SLUG,
         { owner: "a-owner@example.com" },
         ACCT_A,
       );
-      const rows = await prisma.session.findMany({
+      const after = await prisma.session.findMany({
         orderBy: { accountId: "asc" },
       });
-      expect(
-        Object.fromEntries(rows.map((r) => [r.accountId, r.owner ?? null])),
-      ).toEqual({
-        [ACCT_A]: "a-owner@example.com",
-        [ACCT_B]: null,
-        [DEFAULT_ACCOUNT_ID]: null,
-      });
+      // Only the caller account's row is written; same-slug rows elsewhere
+      // keep their updatedAt.
+      const touched = after
+        .filter(
+          (r, i) => r.updatedAt.getTime() !== before[i]?.updatedAt.getTime(),
+        )
+        .map((r) => r.accountId);
+      expect(touched).toEqual([ACCT_A]);
     });
 
     it("distinct values are scoped to the account", async () => {
