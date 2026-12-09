@@ -873,17 +873,40 @@ describe("dev-task — PR is recorded on the task at creation", () => {
     expect(step9).toContain("PATCH `pr` and `prCreatedAt`");
     expect(step9).toContain("without changing `status`");
     const ref = readFileSync(join(REFERENCES_DIR, "push-and-ci.md"), "utf-8");
-    const push = ref.slice(ref.indexOf("## Push and PR"), ref.indexOf("## CI gate"));
-    expect(push).toContain('PATCH\n`{"pr":N,"prCreatedAt":"$PR_CREATED_AT"}` with no `status` field');
+    const push = ref
+      .slice(ref.indexOf("## Push and PR"), ref.indexOf("## CI gate"))
+      .replace(/\s+/g, " ");
+    expect(push).toContain(
+      'PATCH `{"pr":N,"prCreatedAt":"$PR_CREATED_AT"}` with no `status` field',
+    );
+  });
+
+  it("Step 9 assigns PR_CREATED_AT in the same Bash call, before the early PATCH", () => {
+    const ref = readFileSync(join(REFERENCES_DIR, "push-and-ci.md"), "utf-8");
+    const push = ref
+      .slice(ref.indexOf("## Push and PR"), ref.indexOf("## CI gate"))
+      .replace(/\s+/g, " ");
+    const assign = push.indexOf(
+      '`PR_CREATED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")`',
+    );
+    expect(assign).toBeGreaterThan(-1);
+    expect(assign).toBeLessThan(
+      push.indexOf('`{"pr":N,"prCreatedAt":"$PR_CREATED_AT"}`'),
+    );
+    expect(push).toContain("must be in the same call as the PATCH");
   });
 
   it("the ci_max_retries_exhausted block PATCH carries pr", () => {
-    expect(content).toContain('"blockedReason":"ci_max_retries_exhausted","pr":N');
+    expect(content).toContain(
+      '"blockedReason":"ci_max_retries_exhausted","pr":N',
+    );
   });
 
   it("pr_open is still set only in Step 10, after the CI gate", () => {
     const md = readFileSync(DEV_TASK_MD_PATH, "utf-8");
     expect(md.slice(md.indexOf("## Step 10:"))).toContain("`status: pr_open`");
-    expect(md.slice(0, md.indexOf("## Step 10:"))).not.toContain("status: pr_open");
+    expect(md.slice(0, md.indexOf("## Step 10:"))).not.toContain(
+      "status: pr_open",
+    );
   });
 });

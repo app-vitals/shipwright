@@ -7,9 +7,11 @@ Pre-push: `GET /verification-checks?taskId={id}&limit=1`; empty → record outco
 Existing open PR for the branch (bundled task) → push adds commits; skip creation.
 Otherwise write the body to `/tmp/shipwright-pr-body-{task-id}.txt` (task id
 in the path; `/tmp` is shared across worktrees), run `gh pr create --title ... --body-file ...`, then remove the file.
-Immediately after the PR is created or reused (before the CI gate), record it on the task: PATCH
-`{"pr":N,"prCreatedAt":"$PR_CREATED_AT"}` with no `status` field (the task stays `in_progress`), so a block or crash before Step 10 never
-leaves an open PR with `pr: null`. A non-2xx here is logged and does not stop the run; Step 10 PATCHes `pr` again.
+Immediately after the PR is created or reused (before the CI gate), record it on the task. In one Bash call, set
+`PR_CREATED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")` and then PATCH `{"pr":N,"prCreatedAt":"$PR_CREATED_AT"}` with no `status` field
+(the task stays `in_progress`); shell variables do not carry between Bash calls, so the assignment must be in the same call as
+the PATCH. This way a block or crash before Step 10 never leaves an open PR with `pr: null`. A non-2xx here is logged and does
+not stop the run; Step 10 PATCHes `pr` again.
 Do not create or pass any label: the agent PR reconciler applies the `shipwright` label from the task record and is the only cron (`cron:<id>`) labeler. No heredocs in
 the command string (they defeat permission glob matching).
 
