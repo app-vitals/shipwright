@@ -261,8 +261,35 @@ const ReadinessFailingCheckSchema = z
       description:
         "False when the owner cron is disabled, missing, or not scoped to the repo.",
     }),
+    title: z.string().openapi({
+      example: "CI required",
+      description: "Catalogue title; the check id when not in the catalogue.",
+    }),
+    reason: z.string().nullable().openapi({
+      example: "no required status checks",
+      description: "Reason recorded on the snapshot check; null when none.",
+    }),
   })
   .openapi("ReadinessFailingCheck");
+
+const ReadinessRepoCronSchema = z
+  .object({
+    cron: z.string().openapi({ example: "entropy-patrol" }),
+    level: z.number().int().openapi({ example: 2 }),
+    levelChange: z.number().int().nullable().openapi({
+      description:
+        "Level now minus the level at the change window start; null when unknown.",
+    }),
+    cronOff: z.enum(["disabled", "out_of_scope"]).nullable().openapi({
+      description:
+        "`disabled` when the cron is disabled or missing; `out_of_scope` when enabled but not covering the repo; null when it runs.",
+    }),
+    failingAtNextLevel: z.boolean(),
+    openTasks: z.number().int(),
+    waitingTasks: z.number().int(),
+    session: z.string().nullable().openapi({ example: "entropy-patrol-repo" }),
+  })
+  .openapi("ReadinessRepoCron");
 
 const ReadinessRepoSchema = z
   .object({
@@ -281,6 +308,17 @@ const ReadinessRepoSchema = z
         example: { "docs-freshness": 4, "entropy-patrol": 3 },
         description: "Level per system cron id; null for a stale repo.",
       }),
+    levelChange: z.number().int().nullable().openapi({
+      description:
+        "Current level minus the level at the change window start; null when unknown or stale.",
+    }),
+    anyOwnerRunning: z.boolean().openapi({
+      description:
+        "True when at least one owning system cron is enabled and covers the repo.",
+    }),
+    crons: z.array(ReadinessRepoCronSchema).openapi({
+      description: "One entry per owning cron; empty when the repo is stale.",
+    }),
   })
   .openapi("ReadinessRepo");
 
@@ -293,8 +331,22 @@ const ReadinessTrendPointSchema = z
   })
   .openapi("ReadinessTrendPoint");
 
+export const READINESS_CHANGE_WINDOW_VALUES = ["1", "7", "30", "90"] as const;
+
+export const ReadinessQuerySchema = AccountIdQuerySchema.extend({
+  changeWindowDays: z.enum(READINESS_CHANGE_WINDOW_VALUES).optional().openapi({
+    description:
+      "Window (days) for every levelChange. One of 1, 7, 30 or 90; default 30. Any other value is a 400.",
+    example: "30",
+  }),
+});
+
 export const ReadinessResultSchema = z
   .object({
+    changeWindowDays: z.number().int().openapi({
+      example: 30,
+      description: "The change window (days) used for every levelChange.",
+    }),
     percentAtOrAboveFloor: z.number().nullable().openapi({
       example: 50,
       description:
@@ -309,6 +361,40 @@ export const ReadinessResultSchema = z
     }),
   })
   .openapi("ReadinessResult");
+
+export const ReadinessCatalogueSchema = z
+  .object({
+    version: z.number().int().openapi({ example: 2 }),
+    levels: z.array(
+      z.object({ level: z.number().int(), question: z.string() }),
+    ),
+    checks: z.array(
+      z.object({
+        id: z.string(),
+        title: z.string(),
+        level: z.number().int(),
+        owner: z.string(),
+      }),
+    ),
+    systemCrons: z.array(
+      z.object({ id: z.string(), summary: z.string(), docsAnchor: z.string() }),
+    ),
+    owners: z.array(
+      z.object({
+        id: z.string(),
+        joinsAt: z.number().int(),
+        levels: z.array(
+          z.object({
+            level: z.number().int(),
+            description: z.string(),
+            docsAnchor: z.string(),
+            notYet: z.boolean(),
+          }),
+        ),
+      }),
+    ),
+  })
+  .openapi("ReadinessCatalogue");
 
 // ─── PR outcomes schemas (PAU-1.8) ───────────────────────────────────────────
 

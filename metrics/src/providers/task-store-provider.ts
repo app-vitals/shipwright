@@ -39,9 +39,11 @@ import {
   slotOf,
 } from "../lib/system-cron-buckets.ts";
 import {
+  DEFAULT_READINESS_CHANGE_WINDOW,
   inWindow,
   type PrRecord,
   prAnchor,
+  type ReadinessCatalogueRecord,
   type ReadinessSummaryRecord,
   type TaskRecord,
   type TaskStoreClient,
@@ -405,20 +407,38 @@ export class TaskStoreProvider implements MetricsProvider {
    * assignee=agent OR repo IN agent repos), never the repo-scoped public
    * provider — so `this.repo` is deliberately not applied.
    */
-  async readiness(account?: string | null): Promise<ReadinessSummaryRecord> {
+  async readiness(
+    account?: string | null,
+    changeWindowDays: number = DEFAULT_READINESS_CHANGE_WINDOW,
+  ): Promise<ReadinessSummaryRecord> {
     const view = this.forAccount(account);
-    if (view !== this) return view.readiness();
+    if (view !== this) return view.readiness(undefined, changeWindowDays);
     // Fleet-wide, read with the service's own account-wide token — like
     // systemCrons(), the repo scope of a public provider is not applied.
     const summary = await this.cache.get(
-      readKey({ kind: "readiness", scope: this.accountScope }),
-      () => this.taskStore.getReadinessSummary(this.scope()),
+      readKey({
+        kind: "readiness",
+        scope: this.accountScope,
+        changeWindowDays,
+      }),
+      () =>
+        this.taskStore.getReadinessSummary({
+          ...this.scope(),
+          changeWindowDays,
+        }),
     );
     // LIMITATION: `trend` is passed through unmerged. The store's trend points
     // are per-week aggregates (percent + repoCount) with no per-repo detail,
     // so with all accounts selected a repo present in two accounts is counted
     // in each account's trend and cannot be de-duplicated here.
     return this.account ? summary : mergeReadinessRepos(summary);
+  }
+
+  /** Static readiness catalogue; identical for every account, so one cache entry. */
+  async readinessCatalogue(): Promise<ReadinessCatalogueRecord> {
+    return this.cache.get(readKey({ kind: "readinessCatalogue" }), () =>
+      this.taskStore.getReadinessCatalogue(),
+    );
   }
 
   async systemCrons(

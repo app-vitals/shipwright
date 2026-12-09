@@ -29,15 +29,25 @@ import {
   type PrRecord,
   prAnchor,
   projectRows,
+  type ReadinessCatalogueRecord,
   type ReadinessSummaryRecord,
   type SystemCronRecord,
-  type TaskRecord,
   TASK_RECORD_FIELDS,
+  type TaskRecord,
   type TaskStoreClient,
   taskAnchor,
 } from "../lib/task-store-client.ts";
 
+const EMPTY_CATALOGUE: ReadinessCatalogueRecord = {
+  version: 2,
+  levels: [],
+  checks: [],
+  systemCrons: [],
+  owners: [],
+};
+
 const EMPTY_READINESS: ReadinessSummaryRecord = {
+  changeWindowDays: 30,
   percentAtOrAboveFloor: null,
   repoCount: 0,
   staleCount: 0,
@@ -84,6 +94,8 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
      * down to the TaskRecord/PrRecord keys. `false` serves full-width rows.
      */
     private readonly projected: boolean = true,
+    /** Canned GET /readiness/catalogue body (RDY-15.2). */
+    private readonly catalogue: ReadinessCatalogueRecord = EMPTY_CATALOGUE,
   ) {}
 
   private projectTasks(rows: TaskRecord[]): TaskRecord[] {
@@ -95,9 +107,16 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
   }
 
   async getReadinessSummary(
-    _params?: AccountScope,
+    params?: AccountScope & { changeWindowDays?: number },
   ): Promise<ReadinessSummaryRecord> {
-    return this.readiness;
+    // Like the live store, echo the requested window in the response.
+    return params?.changeWindowDays === undefined
+      ? this.readiness
+      : { ...this.readiness, changeWindowDays: params.changeWindowDays };
+  }
+
+  async getReadinessCatalogue(): Promise<ReadinessCatalogueRecord> {
+    return this.catalogue;
   }
 
   async listSystemCrons(params?: AccountScope): Promise<SystemCronRecord[]> {
@@ -271,9 +290,14 @@ export class CallCountingTaskStoreClient implements TaskStoreClient {
     return this.inner.listCoverageHistory(params);
   }
 
-  getReadinessSummary(params?: AccountScope) {
+  getReadinessSummary(params?: AccountScope & { changeWindowDays?: number }) {
     this.record("getReadinessSummary", params);
     return this.inner.getReadinessSummary(params);
+  }
+
+  getReadinessCatalogue() {
+    this.record("getReadinessCatalogue", undefined);
+    return this.inner.getReadinessCatalogue();
   }
 }
 

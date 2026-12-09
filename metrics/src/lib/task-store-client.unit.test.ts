@@ -369,6 +369,7 @@ describe("HttpTaskStoreClient readiness summary (RDY-5.1)", () => {
   test("getReadinessSummary reads GET /readiness/summary with the bearer token", async () => {
     const calls: { url: string; auth?: string }[] = [];
     const body = {
+      changeWindowDays: 30,
       percentAtOrAboveFloor: 50,
       repoCount: 2,
       staleCount: 0,
@@ -397,6 +398,51 @@ describe("HttpTaskStoreClient readiness summary (RDY-5.1)", () => {
     expect(calls[0]?.url).toBe("http://store/readiness/summary");
     expect(calls[0]?.auth).toBe("Bearer tok");
     expect(got).toEqual(body);
+  });
+
+  test("getReadinessSummary forwards changeWindowDays as a query param", async () => {
+    const urls: string[] = [];
+    const client = new HttpTaskStoreClient(
+      "http://store",
+      "tok",
+      async (input) => {
+        urls.push(input);
+        return {
+          ok: true,
+          status: 200,
+          text: async () => "",
+          json: async () => ({}),
+        };
+      },
+    );
+    await client.getReadinessSummary({ changeWindowDays: 7 });
+    expect(urls[0]).toBe("http://store/readiness/summary?changeWindowDays=7");
+  });
+
+  test("getReadinessCatalogue reads GET /readiness/catalogue", async () => {
+    const urls: string[] = [];
+    const catalogue = {
+      version: 2,
+      levels: [],
+      checks: [],
+      systemCrons: [],
+      owners: [],
+    };
+    const client = new HttpTaskStoreClient(
+      "http://store",
+      "tok",
+      async (input) => {
+        urls.push(input);
+        return {
+          ok: true,
+          status: 200,
+          text: async () => "",
+          json: async () => catalogue,
+        };
+      },
+    );
+    expect(await client.getReadinessCatalogue()).toEqual(catalogue);
+    expect(urls[0]).toBe("http://store/readiness/catalogue");
   });
 
   test("a non-2xx response throws TaskStoreClientError", async () => {
