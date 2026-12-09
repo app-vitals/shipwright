@@ -5,7 +5,11 @@ enabled service; no egress rules. Enforced only where the cluster CNI supports
 NetworkPolicy.
 
 Caller matrix (pod/container port: admitted callers):
-  admin       3001  agent pods; ingress/gateway namespace when exposed   (library)
+  admin       3001  agent pods; ingress/gateway namespace when exposed   (library);
+                    plus in-release callers: metrics pods (when metrics.enabled
+                    and metrics.provider.adminUrl is set), the helm test pod
+                    (test-connection) and the agent-reconcile hook job pod
+                    (when reconcileOnUpgrade is enabled). Admin policy only.
   chat        3000  admin pods; agent pods                               (library)
   whisper     9000  agent pods                                           (library)
   task-store  3000  admin, agent, metrics and mcp-server pods; ingress/gateway
@@ -18,8 +22,27 @@ networkPolicy.services.extraIngress peers are appended to every policy.
 {{- if .Values.networkPolicy.services.enabled }}
 {{- $docs := list }}
 {{- $platform := include "agent-platform.servicesNetworkPolicies" . | trim }}
-{{- if $platform }}
-{{- $docs = append $docs $platform }}
+{{- /* In-release callers of admin the library flags cannot express. Appended to the
+admin policy only (not via extraIngress, which fans out to every policy). */}}
+{{- $inRelease := list }}
+{{- $ns := dict "kubernetes.io/metadata.name" .Release.Namespace }}
+{{- if and .Values.metrics.enabled .Values.metrics.provider.adminUrl }}
+{{- $inRelease = append $inRelease (dict "namespaceSelector" (dict "matchLabels" $ns) "podSelector" (dict "matchLabels" (include "shipwright.metrics.selectorLabels" . | fromYaml))) }}
+{{- end }}
+{{- $callerBase := dict "app.kubernetes.io/name" (include "shipwright.name" .) "app.kubernetes.io/instance" .Release.Name }}
+{{- $inRelease = append $inRelease (dict "namespaceSelector" (dict "matchLabels" $ns) "podSelector" (dict "matchLabels" (merge (dict "app.kubernetes.io/component" "test-connection") $callerBase))) }}
+{{- if .Values.agent.provisioning.reconcileOnUpgrade.enabled }}
+{{- $inRelease = append $inRelease (dict "namespaceSelector" (dict "matchLabels" $ns) "podSelector" (dict "matchLabels" (merge (dict "app.kubernetes.io/component" "agent-reconcile") $callerBase))) }}
+{{- end }}
+{{- range $platformDoc := splitList "\n---\n" $platform }}
+{{- $pd := $platformDoc | trim | fromYaml }}
+{{- if eq (dig "spec" "podSelector" "matchLabels" "app.kubernetes.io/component" "" $pd) "admin" }}
+{{- $rule := dict "from" $inRelease "ports" (list (dict "protocol" "TCP" "port" 3001)) }}
+{{- $_ := set $pd.spec "ingress" (append ($pd.spec.ingress | default list) $rule) }}
+{{- $docs = append $docs (toYaml $pd | trim) }}
+{{- else if $platformDoc | trim }}
+{{- $docs = append $docs ($platformDoc | trim) }}
+{{- end }}
 {{- end }}
 {{- /* In-namespace peers the library flags cannot express: metrics and mcp-server call the task-store. */}}
 {{- $peers := list }}
