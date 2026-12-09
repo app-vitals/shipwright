@@ -55,7 +55,7 @@
     "mysql2": "^3.23.1",
     "tar": "^8.0.0",
     "deepmerge-ts": "^8.0.2",
-    "effect": "^3.22.5"
+    "effect": "^4.0.0"
   },
   "patchedDependencies": {
     "@slack/socket-mode@3.0.1": "patches/@slack%2Fsocket-mode@3.0.1.patch"
