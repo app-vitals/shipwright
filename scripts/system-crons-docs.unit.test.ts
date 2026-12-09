@@ -15,7 +15,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { SYSTEM_CRON_DOCS } from "../plugins/shipwright/scripts/system-cron-text";
+import {
+  SYSTEM_CRON_DOCS,
+  SYSTEM_CRON_LEVEL_DOCS,
+} from "../plugins/shipwright/scripts/system-cron-text";
 import { DEFAULT_SYSTEM_CRONS } from "../task-store/src/system-cron-service";
 import {
   checkSectionDrift,
@@ -64,6 +67,47 @@ export function checkSystemCronDocs(
   return problems;
 }
 
+/** Matches a per-level anchor: `<cron-id>-level-<n>`. */
+const LEVEL_ANCHOR = /^.+-level-\d+$/;
+
+/**
+ * Per-level drift: every level description in the shared module must appear
+ * as the first paragraph of an `<h3 id="<cron-id>-level-<n>">` section, and
+ * every level anchor on the page must belong to a cron and level.
+ */
+export function checkLevelDocs(
+  levelDocs: Readonly<
+    Record<
+      string,
+      Readonly<Record<string, { description: string; docsAnchor: string }>>
+    >
+  >,
+  levelSections: readonly Section[],
+): string[] {
+  const problems: string[] = [];
+  const byAnchor = new Map(levelSections.map((s) => [s.anchor, s]));
+  const expected = new Set<string>();
+  for (const row of Object.values(levelDocs)) {
+    for (const { description, docsAnchor } of Object.values(row)) {
+      expected.add(docsAnchor);
+      const section = byAnchor.get(docsAnchor);
+      if (!section)
+        problems.push(
+          `level section '#${docsAnchor}' is missing from the page`,
+        );
+      else if (section.firstParagraph !== description)
+        problems.push(
+          `level section '#${docsAnchor}' first paragraph differs from the shared description`,
+        );
+    }
+  }
+  for (const s of levelSections) {
+    if (LEVEL_ANCHOR.test(s.anchor) && !expected.has(s.anchor))
+      problems.push(`page anchor '#${s.anchor}' matches no cron and level`);
+  }
+  return problems;
+}
+
 describe("system crons docs page", () => {
   const cronIds = DEFAULT_SYSTEM_CRONS.map((c) => c.id);
   const sections = parseSections(readFileSync(PAGE_PATH, "utf8"));
@@ -81,6 +125,49 @@ describe("system crons docs page", () => {
     expect(checkSystemCronDocs(cronIds, SYSTEM_CRON_DOCS, sections)).toEqual(
       [],
     );
+  });
+});
+
+describe("system crons docs page per-level sections", () => {
+  test("real page matches every per-level description", () => {
+    const levelSections = parseSections(readFileSync(PAGE_PATH, "utf8"), 3);
+    expect(checkLevelDocs(SYSTEM_CRON_LEVEL_DOCS, levelSections)).toEqual([]);
+  });
+});
+
+describe("checkLevelDocs drift detection (fixtures)", () => {
+  const levels = {
+    a: { "1": { description: "Checks A1.", docsAnchor: "a-level-1" } },
+  };
+  const good: Section[] = [
+    { anchor: "a-level-1", firstParagraph: "Checks A1." },
+  ];
+
+  test("in-sync fixture passes", () => {
+    expect(checkLevelDocs(levels, good)).toEqual([]);
+  });
+
+  test("differing description fails naming the anchor", () => {
+    expect(
+      checkLevelDocs(levels, [
+        { anchor: "a-level-1", firstParagraph: "Other." },
+      ]),
+    ).toEqual([
+      "level section '#a-level-1' first paragraph differs from the shared description",
+    ]);
+  });
+
+  test("missing level sub-section fails naming the anchor", () => {
+    expect(checkLevelDocs(levels, [])).toEqual([
+      "level section '#a-level-1' is missing from the page",
+    ]);
+  });
+
+  test("stray level anchor fails naming the anchor", () => {
+    const extra = [...good, { anchor: "ghost-level-2", firstParagraph: "x" }];
+    expect(checkLevelDocs(levels, extra)).toEqual([
+      "page anchor '#ghost-level-2' matches no cron and level",
+    ]);
   });
 });
 
