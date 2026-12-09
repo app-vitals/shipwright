@@ -202,10 +202,18 @@ bun ${CLAUDE_PLUGIN_ROOT}/scripts/check-patrol-docs.ts {doc} /tmp/{slug}.current
 
 Read `materiallyChanged` from the JSON (ignore its `violations` and exit code). `CLAUDE.md` reference additions or removals count as material. If no doc is materially changed, discard the cosmetic edits (`git checkout -- docs/ CLAUDE.md`), print `⏭ No doc is materially changed — skipping PR-open step`, and continue to Step A8. Otherwise create a dedicated branch, commit, push, and open a PR with the shipwright label:
 
+**Readiness badge (only here, after the material-change decision).** The badge never counts toward materiality and never opens a PR by itself: the checks above ran without it, so a badge-only difference is discarded with everything else in the no-material-change branch. In that branch the discard also covers the badge paths: `git checkout -- docs/ CLAUDE.md README.md docs/readiness-badges/` (and remove untracked copies of the six images with `git clean -fdq -- docs/readiness-badges/`), leaving the working tree clean. Only docs-freshness updates the badge; a day's lag is accepted.
+
+In the branch that opens the PR, before staging:
+
+1. Read the repo's level from the latest `agent-readiness` run: `bun ${CLAUDE_PLUGIN_ROOT}/scripts/cron-run-recorder.ts prior --cron agent-readiness --repo {org/repo}` and take `latest.metrics.level`. If there is no `latest` (no agent-readiness run for the repo) or it has no `level`, write no badge: skip the rest of this block and change no README or image.
+2. Rewrite the README badge line with `rewriteBadgeLine(readme, level)` from `${CLAUDE_PLUGIN_ROOT}/scripts/readiness-badge.ts` (run via `bun -e`), writing `README.md` only if the text changed.
+3. On first use, copy the six images from `badgeAssets()` (`source` under `${CLAUDE_PLUGIN_ROOT}`, `destination` under `docs/readiness-badges/`) into the repo, skipping any already present.
+
 ```bash
 YYYYMMDD=$(date -u +%Y%m%d)
 git checkout -b docs/auto-refresh-$YYYYMMDD
-git add docs/ CLAUDE.md
+git add docs/ CLAUDE.md README.md docs/readiness-badges/
 git commit -m "docs: auto-refresh from docs-freshness cron"
 git push -u origin docs/auto-refresh-$YYYYMMDD
 gh label create shipwright --description "Opened by a Shipwright agent" --color 4F8EF7 --force

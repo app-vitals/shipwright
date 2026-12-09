@@ -106,3 +106,39 @@ describe("SCM-8.2 — auto-mode follow-on tasks carry the cron origin", () => {
     expect(a7).toContain('originRef: "docs-freshness"');
   });
 });
+
+describe("research-docs.md — readiness badge step (RDY-16.2)", () => {
+  const section = (): string => {
+    const content = readResearchDocs();
+    const start = content.indexOf("### Step A7.5:");
+    const end = content.indexOf("### Step A8:");
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    return content.slice(start, end);
+  };
+
+  it("places the badge step after the material-change decision", () => {
+    const s = section();
+    const decision = s.indexOf("No doc is materially changed");
+    const badge = s.indexOf("Readiness badge");
+    expect(decision).toBeGreaterThan(-1);
+    expect(badge).toBeGreaterThan(decision);
+  });
+
+  it("stages and discards the README and image paths", () => {
+    const s = section();
+    expect(s).toContain("git add docs/ CLAUDE.md README.md docs/readiness-badges/");
+    expect(s).toContain(
+      "git checkout -- docs/ CLAUDE.md README.md docs/readiness-badges/",
+    );
+    expect(s).toContain("six images");
+  });
+
+  it("states the no-run and badge-only rules", () => {
+    const s = section();
+    expect(s).toContain("no agent-readiness run for the repo");
+    expect(s).toContain("write no badge");
+    expect(s).toContain("never counts toward materiality");
+    expect(s).toContain("never opens a PR by itself");
+  });
+});
