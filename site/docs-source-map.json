@@ -16,7 +16,6 @@
     "admin/src/coding/admin-ui-system-crons.ts",
     "admin/src/coding/admin-ui-agent-cards.ts",
     "admin/src/coding/session-follow-service.ts",
-    "admin/src/coding/session-alert-sweeper.ts",
     "task-store/src/statuses.ts",
     "task-store/src/session-rollup.ts",
     "task-store/src/pull-request-service.ts",
