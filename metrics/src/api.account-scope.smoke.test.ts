@@ -285,6 +285,36 @@ describe("selector cookie defaulting (platform admin)", () => {
     }
   });
 
+  test("API: explicit accountId=all (what the dashboard sends for 'All accounts') beats the cookie", async () => {
+    const app = buildApp();
+    const h = await withAccountCookie("acc-b");
+    // `/dashboard?account=all` with the cookie set renders an "all" marker…
+    expect(await dashboardAccount(h, "?account=all")).toBe("all");
+    // …and the API calls it then makes carry accountId=all, which must not
+    // fall back to the cookie account.
+    for (const route of ROUTES) {
+      const r = await get(app, route, h, "?accountId=all");
+      expect(r.status).toBe(200);
+    }
+    for (const route of ["summary", "readiness"]) {
+      expect(
+        echoed((await get(app, route, h, "?accountId=all")).body) ?? null,
+      ).toBeNull();
+    }
+  });
+
+  test("API: pinned owner sending accountId=all stays on their own account", async () => {
+    const app = buildApp(async (id) => ({
+      id,
+      accountId: "acc-a",
+      role: "owner",
+    }));
+    const h = await withAccountCookie("acc-b", {} as never);
+    const r = await get(app, "summary", h, "?accountId=all");
+    expect(r.status).toBe(200);
+    expect(echoed(r.body)).toBe("acc-a");
+  });
+
   test("API: cookie 'all' / unknown cookie is ignored silently", async () => {
     const app = buildApp();
     for (const v of ["all", "nope"]) {

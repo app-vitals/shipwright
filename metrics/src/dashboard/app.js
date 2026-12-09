@@ -7,7 +7,7 @@
   const REFRESH_INTERVAL = 60;
 
   let currentRange = "today";
-  // Selected account (null = all). Set once at boot from the server-resolved
+  // Selected account (null = no param; "all" = explicit every account). Set once at boot from the server-resolved
   // marker, else `?account=` / `?accountId=`, else the navbar selector's
   // cookie; a change reloads the page, so it never varies within a page view.
   let currentAccount = null;
@@ -172,7 +172,26 @@
     }
   }
 
+  /**
+   * Explicit "every account" selection. Sent as `accountId=all` so the API
+   * does not fall back to the `shipwright_account` cookie (which it does when
+   * no param is present). Only the navbar selector's marker produces it.
+   */
+  const ALL_ACCOUNTS = "all";
+
+  /**
+   * The account to scope `/metrics/*` calls to, from the server-rendered
+   * `#dashboard-account` marker value. No marker (null: pinned owners,
+   * members, public, or a failed account list) sends no param; a marker that
+   * resolves to all sends the explicit {@link ALL_ACCOUNTS}.
+   */
+  function bootAccount(markerValue) {
+    if (markerValue === null || markerValue === undefined) return null;
+    return normalizeAccountId(markerValue) ?? ALL_ACCOUNTS;
+  }
+
   function accountParam(accountId) {
+    if (accountId === ALL_ACCOUNTS) return `accountId=${ALL_ACCOUNTS}`;
     const id = normalizeAccountId(accountId);
     return id ? `accountId=${encodeURIComponent(id)}` : "";
   }
@@ -2423,9 +2442,9 @@
       // `#dashboard-account` marker); pinned owners, members and the public
       // have no client-side choice.
       const accountMarker = document.getElementById("dashboard-account");
-      currentAccount = accountMarker
-        ? normalizeAccountId(accountMarker.getAttribute("data-account"))
-        : null;
+      currentAccount = bootAccount(
+        accountMarker ? accountMarker.getAttribute("data-account") : null,
+      );
       initThemeToggle();
       initDateRangePicker();
       initMetricClicks();
@@ -2461,6 +2480,7 @@
       buildAdminTasksHref,
       normalizeAccountId,
       accountSearch,
+      bootAccount,
       buildQuery,
       buildCoreUrls,
       buildSectionPath,

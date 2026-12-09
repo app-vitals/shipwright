@@ -1655,7 +1655,9 @@ test.describe("Navbar account selector (platform admin)", () => {
     await openAs(page, { isAdmin: true });
     await scrollToSection(page, "#readiness-section");
     expect(requests.length).toBeGreaterThan(0);
-    for (const r of requests) expect(r).not.toContain("accountId");
+    // "All accounts" is sent explicitly so the API never falls back to the
+    // selector cookie.
+    for (const r of requests) expect(r).toContain("accountId=all");
 
     requests.length = 0;
     fromPage.length = 0;
@@ -1679,6 +1681,32 @@ test.describe("Navbar account selector (platform admin)", () => {
       page.waitForURL(/[?&]account=all/),
       page.locator("#account-select").selectOption("all"),
     ]);
+  });
+
+  test("cookie names an account but `?account=all` sends accountId=all on every fetch", async ({
+    page,
+  }) => {
+    const requests: string[] = [];
+    page.on("request", (req) => {
+      const u = new URL(req.url());
+      if (/\/metrics\/[\w-]+$/.test(u.pathname)) requests.push(req.url());
+    });
+    await page.context().addCookies([
+      {
+        name: "shipwright_account",
+        value: "acct_b",
+        domain: "localhost",
+        path: "/",
+      },
+    ]);
+    await openAs(page, { isAdmin: true }, "?account=all");
+    await expect(page.locator("#account-select")).toHaveValue("all");
+    await scrollToSection(page, "#readiness-section");
+    expect(requests.length).toBeGreaterThan(0);
+    for (const r of requests) {
+      expect(r).toContain("accountId=all");
+      expect(r).not.toContain("acct_b");
+    }
   });
 
   test("a shared URL preselects the account (`?account=` and legacy `?accountId=`)", async ({
