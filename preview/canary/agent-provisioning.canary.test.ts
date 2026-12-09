@@ -89,7 +89,8 @@ describe("agent provisioning canary", () => {
         accountId: t.accountId,
       }),
     });
-    expect(res.status).toBe(200);
+    const createBody = await res.clone().text();
+    expect(res.status, `POST /agents: ${createBody}`).toBe(200);
     agentId = ((await res.json()) as { id: string }).id;
 
     const provision = await fetch(`${t.adminUrl}/agents/${agentId}/provision`, {
