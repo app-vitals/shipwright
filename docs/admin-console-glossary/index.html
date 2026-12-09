@@ -346,10 +346,10 @@ conflicts, or failing checks. It resets nothing; it only counts up.</p>
 <h3 id="sessions-overview">Sessions</h3>
 <p>Each session is one batch of work: a set of tasks tracked together until every task has finished. Start with Waiting on you, where at least one open task needs a person.</p>
 <figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">The Sessions pages</div></figcaption><div class="mt-4"><a href="/reels/sessions-overview.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="sessions-overview" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/sessions-overview.sizzle.html" title="The Sessions pages" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
-<p><strong>What it shows:</strong> Three pages. The Sessions list (<code>/admin/sessions</code>) has, from the top, the <a href="#sessions-owner-view">Mine and All</a> switch, a filter form (Search, Agent, Org, Repo, Sort, and the <a href="#sessions-archived">Archived</a> button), then three tables: <a href="#sessions-section-waiting">Waiting on you</a>, <a href="#sessions-section-active">Active</a> and <a href="#sessions-section-closed">Closed</a>, each with its count, and the <a href="#sessions-pager">pager</a>. Every row shows Session, Owner, Agents, Repos, <a href="#sessions-open-total">Open/Total</a>, <a href="#sessions-waiting-since">Waiting since</a>, Last activity and a Follow button; platform admins also get an account selector and an Account column. Session detail (<code>/admin/sessions/:id</code>) has the <a href="#session-state">state</a> badge and <a href="#session-follow">Follow</a> button in the header, then the owner and repos, the actions, a Documents table when the session has planning documents, three stat cards (Total Tasks, <a href="#session-est-hours">Est. Hours</a>, <a href="#session-layers">Layers</a>), the <a href="#session-needs-you">Needs you</a> table while the session is waiting, the task table grouped into Ready, In Progress, Blocked and Closed, and the <a href="#session-dependency-graph">dependency graph</a>, which has one node for every task and appears whenever the session has at least one task. Notification settings (<code>/admin/settings/notifications</code>) has three cards: <a href="#notification-push">Push notifications</a>, Session follow preferences, and Followed sessions.</p>
-<p><strong>What you can do here:</strong> Anyone who can see a session can open it, Follow or unfollow it, copy the <a href="#session-needs-you-command">command</a> for a waiting task, and use <a href="#session-assign-to-me">Assign to me</a> (offered when you are not already the owner). <a href="#session-archive">Archive</a>, Unarchive and Rename are in the Admin actions card, shown to platform admins and to an account’s owners for their own account’s sessions; members do not get them. A blank Rename clears the title, and the list then shows the session’s slug. There is no delete. On Notification settings each person sets their own push toggle, <a href="#notification-auto-follow">Automatic follow</a> and <a href="#notification-reminder-hour">Reminder hour</a>, and can unfollow from the Followed sessions table. An admin sees every session; an account’s owners see their account’s sessions; a member sees the sessions whose repos are all among their agents’ repos.</p>
+<p><strong>What it shows:</strong> Two pages. The Sessions list (<code>/admin/sessions</code>) has, from the top, the <a href="#sessions-owner-view">Mine and All</a> switch, a filter form (Search, Agent, Org, Repo, Sort, and the <a href="#sessions-archived">Archived</a> button), then three tables: <a href="#sessions-section-waiting">Waiting on you</a>, <a href="#sessions-section-active">Active</a> and <a href="#sessions-section-closed">Closed</a>, each with its count, and the <a href="#sessions-pager">pager</a>. Every row shows Session, Owner, Agents, Repos, <a href="#sessions-open-total">Open/Total</a>, <a href="#sessions-waiting-since">Waiting since</a>, Last activity; platform admins also get an account selector and an Account column. Session detail (<code>/admin/sessions/:id</code>) has the <a href="#session-state">state</a> badge in the header, then the owner and repos, the actions, a Documents table when the session has planning documents, three stat cards (Total Tasks, <a href="#session-est-hours">Est. Hours</a>, <a href="#session-layers">Layers</a>), the <a href="#session-needs-you">Needs you</a> table while the session is waiting, the task table grouped into Ready, In Progress, Blocked and Closed, and the <a href="#session-dependency-graph">dependency graph</a>, which has one node for every task and appears whenever the session has at least one task.</p>
+<p><strong>What you can do here:</strong> Anyone who can see a session can open it, copy the <a href="#session-needs-you-command">command</a> for a waiting task, and use <a href="#session-assign-to-me">Assign to me</a> (offered when you are not already the owner). <a href="#session-archive">Archive</a>, Unarchive and Rename are in the Admin actions card, shown to platform admins and to an account’s owners for their own account’s sessions; members do not get them. A blank Rename clears the title, and the list then shows the session’s slug. There is no delete. An admin sees every session; an account’s owners see their account’s sessions; a member sees the sessions whose repos are all among their agents’ repos.</p>
 <p><strong>How to read it:</strong> A session’s <a href="#session-state">state</a> decides its table. It is Waiting when at least one open task needs a person; the <a href="#session-needs-you-kind">Kind</a> column on the detail page says which of the three reasons applies. A task that is only waiting for another task to finish does not make a session Waiting. <a href="#sessions-open-total">Open/Total</a> reaching zero open is what moves a session to Closed. <a href="#sessions-waiting-since">Waiting since</a> is the earliest update time among the waiting tasks, and the list sorts by it unless you pick another order. The pager’s total, and the count shown beside it, cover every session matching your filters. That includes archived and Empty sessions, which are in none of the three tables, so the total can be larger than the three tables added together across pages. An Empty session has no tasks and appears in none of the three tables. On the Documents table, read <a href="#session-documents-kind">Document kind</a> and <a href="#session-documents-pr-status">Document PR status</a>.</p>
-<p><strong>Where the data comes from:</strong> Sessions, their tasks and their planning documents are read from the task store each time a page loads; the state, counts and timestamps are computed from the session’s tasks at that moment, so reload to refresh. If the task store cannot be reached the page still renders, with a “Task store unavailable” banner. Follows and notification preferences are stored by the admin service. Notifications are sent by a background sweep in the admin service that runs every 60 seconds by default, and only when Web Push and the task store connection are both configured: one push the first time a followed session is found waiting, at most one reminder on each later day once your reminder hour has passed, and one when the session closes, after which the follow is removed. The task store archives a session by itself once every task has finished and nothing in it has changed for 30 days, checking hourly, and a new task written to an archived session brings it back.</p>
+<p><strong>Where the data comes from:</strong> Sessions, their tasks and their planning documents are read from the task store each time a page loads; the state, counts and timestamps are computed from the session’s tasks at that moment, so reload to refresh. If the task store cannot be reached the page still renders, with a “Task store unavailable” banner. The task store archives a session by itself once every task has finished and nothing in it has changed for 30 days, checking hourly, and a new task written to an archived session brings it back.</p>
 <p><strong>Extending it:</strong></p>
 <table>
 <thead>
@@ -370,18 +370,6 @@ conflicts, or failing checks. It resets nothing; it only counts up.</p>
 <tr>
 <td>Sessions archived sooner, later or never</td>
 <td><code>SHIPWRIGHT_TASK_STORE_SESSION_ARCHIVE_AFTER_DAYS</code> on the task store (default 30; 0 turns automatic archiving off).</td>
-</tr>
-<tr>
-<td>Notifications checked more or less often</td>
-<td><code>SHIPWRIGHT_ADMIN_SESSION_ALERT_INTERVAL_MS</code> on the admin service (default 60000).</td>
-</tr>
-<tr>
-<td>Fewer sessions followed for you</td>
-<td>Turn off <a href="#notification-auto-follow">Automatic follow</a>, then follow sessions one by one.</td>
-</tr>
-<tr>
-<td>Reminders at a different time</td>
-<td><a href="#notification-reminder-hour">Reminder hour</a>, a whole hour from 0 to 23; the default is 9.</td>
 </tr>
 </tbody>
 </table>
@@ -407,8 +395,6 @@ apply to the whole list, not just the page on screen.</p>
 <p>Sessions you have archived are hidden from the main list. Use this view to find them again.</p>
 <h3 id="session-state">Session state</h3>
 <p>Where the session stands: Waiting needs a person, Active has work moving, Closed has every task finished, and Empty has no tasks yet.</p>
-<h3 id="session-follow">Follow</h3>
-<p>Follow a session to get notified when it starts waiting on you. Following does not change the session for anyone else.</p>
 <h3 id="session-needs-you">Needs you</h3>
 <p>The tasks in this session that are waiting on a person before the agents can continue.</p>
 <h3 id="session-needs-you-kind">Kind</h3>
@@ -429,12 +415,6 @@ apply to the whole list, not just the page on screen.</p>
 <p>The type of planning document attached to the session, such as a product spec or a plan.</p>
 <h3 id="session-documents-pr-status">Document PR status</h3>
 <p>Whether the pull request that adds or changes the document is open, merged, or closed. Blank means no pull request is tracked.</p>
-<h3 id="notification-push">Push notifications</h3>
-<p>Browser notifications on this device, sent when a session you follow needs you. You must turn them on for each device or browser.</p>
-<h3 id="notification-auto-follow">Automatic follow</h3>
-<p>Follows every new session in the agents and repos you can access, so you do not have to follow them one by one.</p>
-<h3 id="notification-reminder-hour">Reminder hour</h3>
-<p>The hour of the day, in your time zone, after which a session that is still waiting on you sends a daily reminder.</p>
 <h2 id="prs">PRs</h2>
 <h3 id="prs-overview">PRs</h3>
 <p>The pull requests your agents are tracking, with where each one stands in review and which agent is working on it. The pages are read-only: open a row for its full record, then follow its links to GitHub, the task or the agent to act.</p>
@@ -846,11 +826,6 @@ decision.</p>
 <td>The <strong>Display timezone</strong> card: the zone every date and time in the console is shown in.</td>
 </tr>
 <tr>
-<td>Personal</td>
-<td>Notifications</td>
-<td><strong>Push notifications</strong> for this device, <strong>Session follow preferences</strong>, and the <strong>Followed sessions</strong> list.</td>
-</tr>
-<tr>
 <td>Account</td>
 <td>Account</td>
 <td>Your own account: its agent count against its limit, <strong>Members</strong> with a role each, and <strong>Pending invites</strong>.</td>
@@ -895,8 +870,8 @@ decision.</p>
 <tbody>
 <tr>
 <td>Member</td>
-<td>Preferences, Notifications</td>
-<td>Save a timezone or go back to the browser’s. Turn push notifications on for this device, follow new sessions automatically, set the reminder hour, and unfollow a session.</td>
+<td>Preferences</td>
+<td>Save a timezone or go back to the browser’s.</td>
 </tr>
 <tr>
 <td>Account owner</td>
@@ -910,7 +885,7 @@ decision.</p>
 </tr>
 </tbody>
 </table>
-<p>The last owner of an account cannot be removed or made a member. Removing a member also removes their agent access and notification settings. A platform admin who belongs to an account without owning it sees its Account page read-only. A sign-in with no member profile, such as a platform admin who belongs to no account, gets no timezone form on Preferences and cannot save one.</p>
+<p>The last owner of an account cannot be removed or made a member. Removing a member also removes their agent access. A platform admin who belongs to an account without owning it sees its Account page read-only. A sign-in with no member profile, such as a platform admin who belongs to no account, gets no timezone form on Preferences and cannot save one.</p>
 <p><strong>How to read it:</strong></p>
 <ul>
 <li><strong>Agents: 2 / 3</strong> on an account is the number of agents it has against its limit. At the limit, creating another agent is refused with “This account has reached its agent limit. Delete an agent to free a slot.” An account whose limit is zero sees a disabled <strong>+ New agent</strong> button instead, and only a platform admin raising <strong>Max agents</strong> opens it.</li>
@@ -919,7 +894,7 @@ decision.</p>
 <li>A <strong>Deployment-wide fallback</strong> badge, shown only on the GitHub Enterprise page, means the account has no App of its own and uses the shared one. On the Slack config token page an account’s own token overrides the deployment-wide one.</li>
 <li><strong>from Helm values</strong> on a template item means the deployment sets it. An edit to such an item in the console is overwritten when the admin service next starts.</li>
 <li>On Preferences, <strong>Currently showing</strong> is the timezone in effect: your saved one, otherwise your browser’s, otherwise the deployment default.</li>
-<li>The Notifications controls are defined under <a href="#notification-push">Push notifications</a>, <a href="#notification-auto-follow">Automatic follow</a> and <a href="#notification-reminder-hour">Reminder hour</a>, and the System crons fields under <a href="#system-crons">System crons</a>.</li>
+<li>The System crons fields are defined under <a href="#system-crons">System crons</a>.</li>
 </ul>
 <p><strong>Where the data comes from:</strong> the admin service renders each page when you load it, and nothing refreshes on a timer, so reload to see a change someone else made. Accounts, members, invites, templates and preferences are records in the admin service’s database; the System crons page reads its definitions from the task store. Your role is worked out on every request, first from the admin allowlist and then from your account membership. Secrets are write-only: a stored Slack config token is never shown, only when it was last rotated and its last error, and a secret environment variable is shown as <code>***</code>.</p>
 <p><strong>Extending it:</strong> five settings and API routes, and one hook in the admin service’s code.</p>
@@ -953,7 +928,7 @@ decision.</p>
 </tr>
 <tr>
 <td>Your own page in the sidebar</td>
-<td>The <code>settingsNavItems</code> hook of an admin extension. It names the section the page joins, and can mark it admin-only or owner-only. System crons and Notifications are added this way. This one is a code change: the extensions are listed in <code>admin/src/main.ts</code>, so you add yours there and build your own admin image.</td>
+<td>The <code>settingsNavItems</code> hook of an admin extension. It names the section the page joins, and can mark it admin-only or owner-only. System crons is added this way. This one is a code change: the extensions are listed in <code>admin/src/main.ts</code>, so you add yours there and build your own admin image.</td>
 </tr>
 </tbody>
 </table>
@@ -962,7 +937,7 @@ decision.</p>
 <p>The list of email addresses allowed to sign in as full admins of the console.</p>
 <h2 id="platform">Platform</h2>
 <!-- GENERATED: platform docs snapshot. Do not edit. -->
-<!-- Source: https://github.com/app-vitals/agent/blob/v1.195.5/docs/admin-console-glossary.md -->
+<!-- Source: https://github.com/app-vitals/agent/blob/v1.196.3/docs/admin-console-glossary.md -->
 <!-- Regenerated by .github/workflows/bump-agent.yml (scripts/platform-docs-snapshot.ts). -->
 <h1 id="admin-console-glossary-platform">Admin Console Glossary: Platform</h1>
 <blockquote>
