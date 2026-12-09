@@ -407,16 +407,20 @@ describeOrSkip("PR routes stamp the caller's account (integration)", () => {
     expect(body.accountId).toBe(ACCOUNT_B);
   });
 
-  it("POST /prs/claim with an admin token and no ?accountId= stamps 'default'", async () => {
+  it("POST /prs/claim with an admin token and no ?accountId= is a 422 and writes nothing", async () => {
     const res = await post("/prs/claim", adminToken, {
       repo: REPO,
       prNumber: 33,
       commitSha: "sha-1",
       claimedBy: "admin-agent",
     });
-    expect(res.status).toBe(201);
-    const body = (await res.json()) as { accountId: string };
-    expect(body.accountId).toBe(DEFAULT_ACCOUNT_ID);
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: string }).error).toContain(
+      "accountId",
+    );
+    expect(
+      await prisma.pullRequest.count({ where: { repo: REPO, prNumber: 33 } }),
+    ).toBe(0);
   });
 
   it("POST /prs/census with an agent token stamps the agent's resolved account", async () => {

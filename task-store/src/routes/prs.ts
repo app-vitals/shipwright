@@ -62,6 +62,7 @@ import {
   projectRecord,
 } from "../lib/fields-projection.ts";
 import {
+  ACCOUNT_REQUIRED_RESPONSE,
   CensusBodySchema,
   CensusCursorQuerySchema,
   CensusCursorResponseSchema,
@@ -203,6 +204,7 @@ const claimRoute = createRoute({
     },
   },
   responses: {
+    ...ACCOUNT_REQUIRED_RESPONSE,
     200: {
       content: { "application/json": { schema: PullRequestSchema } },
       description: "Updated existing claim",
@@ -552,6 +554,7 @@ const censusRoute = createRoute({
     },
   },
   responses: {
+    ...ACCOUNT_REQUIRED_RESPONSE,
     200: {
       content: { "application/json": { schema: CensusResponseSchema } },
       description: "Upserted PR rows, one per input entry",
@@ -579,6 +582,7 @@ const censusCursorRoute = createRoute({
     query: CensusCursorQuerySchema,
   },
   responses: {
+    ...ACCOUNT_REQUIRED_RESPONSE,
     200: {
       content: { "application/json": { schema: CensusCursorResponseSchema } },
       description: "Census cursor",
@@ -761,7 +765,7 @@ export function createPrsRoutes(
       boolOrUndefined(hasAutomatedLabel),
       boolOrUndefined(hasShipwrightLabel),
       // SSP-6.3: key/stamp the PR by the caller's account (agent token:
-      // resolved account; admin token: ?accountId= or 'default').
+      // resolved account; admin token: ?accountId=, else a 422).
       resolveWriteAccountId(c),
     );
 

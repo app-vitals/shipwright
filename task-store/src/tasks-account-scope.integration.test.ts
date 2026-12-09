@@ -219,19 +219,27 @@ describeOrSkip("Task account scope — TaskService (integration)", () => {
 describeOrSkip("Task account scope — HTTP (integration)", () => {
   let prisma: PrismaClient;
   let app: ReturnType<typeof createTaskStoreApp>;
-  const tokens: Record<"admin" | "a" | "b" | "def", string> = {
+  const tokens: Record<"admin" | "a" | "b" | "def" | "none", string> = {
     admin: "",
     a: "",
     b: "",
     def: "",
+    none: "",
   };
 
   // Fixture resolver: every agent is scoped to the same repo string; only
-  // the account differs. agent-def is an unassigned agent (null → default).
+  // the account differs. agent-def is assigned to the `default` account;
+  // agent-none is unassigned (null → no access, account-consistency-7.1).
   const scopeResolver: ScopeResolver = async (agentId) => ({
     repos: [SHARED_REPO],
     accountId:
-      agentId === "agent-a" ? ACCT_A : agentId === "agent-b" ? ACCT_B : null,
+      agentId === "agent-a"
+        ? ACCT_A
+        : agentId === "agent-b"
+          ? ACCT_B
+          : agentId === "agent-def"
+            ? DEFAULT_ACCOUNT_ID
+            : null,
   });
 
   beforeEach(async () => {
@@ -245,6 +253,7 @@ describeOrSkip("Task account scope — HTTP (integration)", () => {
     tokens.a = (await tokenService.create("a", "agent-a")).rawToken;
     tokens.b = (await tokenService.create("b", "agent-b")).rawToken;
     tokens.def = (await tokenService.create("def", "agent-def")).rawToken;
+    tokens.none = (await tokenService.create("none", "agent-none")).rawToken;
 
     app = createTaskStoreApp({
       taskService: new TaskService(prisma),
@@ -290,6 +299,25 @@ describeOrSkip("Task account scope — HTTP (integration)", () => {
   it("default-account agent tokens see only 'default' rows (regression)", async () => {
     expect(await listIds(tokens.def)).toEqual(["D-1"]);
     expect(await listIds(tokens.def, "?ready=true")).toEqual(["D-1"]);
+  });
+
+  it("an unassigned agent token sees no rows and cannot create (never the default account)", async () => {
+    expect(await listIds(tokens.none)).toEqual([]);
+    expect(await listIds(tokens.none, "?ready=true")).toEqual([]);
+    const res = await app.request("/tasks", {
+      method: "POST",
+      headers: auth(tokens.none),
+      body: JSON.stringify({
+        id: "NEW-NONE",
+        title: "x",
+        status: "pending",
+        repo: SHARED_REPO,
+      }),
+    });
+    expect(res.status).toBe(403);
+    expect(await prisma.task.findUnique({ where: { id: "NEW-NONE" } })).toBe(
+      null,
+    );
   });
 
   it("admin token without ?accountId sees all rows; with ?accountId narrows to one", async () => {
@@ -365,7 +393,7 @@ describeOrSkip("Task account scope — HTTP (integration)", () => {
     expect(b1?.note).toBeNull();
   });
 
-  it("POST /tasks stamps accountId from the caller (agent: resolved; admin: ?accountId or default)", async () => {
+  it("POST /tasks stamps accountId from the caller (agent: resolved; admin: ?accountId, else 422)", async () => {
     const create = async (token: string, id: string, query = "") => {
       const res = await app.request(`/tasks${query}`, {
         method: "POST",
@@ -384,7 +412,21 @@ describeOrSkip("Task account scope — HTTP (integration)", () => {
     };
     expect(await create(tokens.a, "NEW-A")).toBe(ACCT_A);
     expect(await create(tokens.def, "NEW-D")).toBe(DEFAULT_ACCOUNT_ID);
-    expect(await create(tokens.admin, "NEW-ADM")).toBe(DEFAULT_ACCOUNT_ID);
+    // No account lookup configured: an admin create names its account.
+    const refused = await app.request("/tasks", {
+      method: "POST",
+      headers: auth(tokens.admin),
+      body: JSON.stringify({
+        id: "NEW-ADM",
+        title: "NEW-ADM",
+        status: "pending",
+        repo: SHARED_REPO,
+      }),
+    });
+    expect(refused.status).toBe(422);
+    expect(await prisma.task.findUnique({ where: { id: "NEW-ADM" } })).toBe(
+      null,
+    );
     expect(
       await create(tokens.admin, "NEW-ADM-A", `?accountId=${ACCT_A}`),
     ).toBe(ACCT_A);
