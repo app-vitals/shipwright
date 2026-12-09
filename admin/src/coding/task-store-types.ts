@@ -3579,13 +3579,15 @@ export interface paths {
     };
     /**
      * Fleet agent-readiness summary
-     * @description Rolls up each repo's latest readiness snapshot: `percentAtOrAboveFloor` (Level 3+) and `repoCount`, `levelDistribution` (count per level 0-5), `repos` (latest level, failing checks with `owner` and server-computed `ownerRunning`, `scoredAt`, `stale`) and a 12-point weekly `trend` (oldest first; each week uses every repo's latest snapshot in that week). Repos whose latest snapshot is more than 7 days old are listed with `stale: true` and excluded from the percentage, `repoCount` and `levelDistribution`. `ownerRunning` is false when the owner system cron is disabled, missing, or not scoped to the repo; the `operator` owner is always true. Agent tokens see only repos in their scope and their own account; admin tokens see everything and may narrow with `?accountId=`.
+     * @description Rolls up each repo's latest readiness snapshot: `percentAtOrAboveFloor` (Level 3+) and `repoCount`, `levelDistribution` (count per level 0-5), `repos` (latest level, failing checks with `owner` and server-computed `ownerRunning`, `scoredAt`, `stale`) and a 12-point weekly `trend`, and per repo `levelChange` (vs. the newest agent-readiness run at or before the `changeWindowDays` window start: 1, 7, 30 (default) or 90, else 400), `anyOwnerRunning` and one `crons` entry per owning cron (level, `levelChange`, `cronOff`, `failingAtNextLevel`, `openTasks`, `waitingTasks`, `session`); failing checks also carry `title` and `reason`. Task counts follow the caller's account and repo scope. The response echoes `changeWindowDays` (oldest first; each week uses every repo's latest snapshot in that week). Repos whose latest snapshot is more than 7 days old are listed with `stale: true` and excluded from the percentage, `repoCount` and `levelDistribution`. `ownerRunning` is false when the owner system cron is disabled, missing, or not scoped to the repo; the `operator` owner is always true. Agent tokens see only repos in their scope and their own account; admin tokens see everything and may narrow with `?accountId=`.
      */
     get: {
       parameters: {
         query?: {
           /** @description Admin tokens only: narrow to one account. */
           accountId?: string;
+          /** @description Window for every `levelChange`: the current level is compared with the newest agent-readiness run finished at or before now minus this many days. One of 1, 7, 30 or 90; default 30. Any other value is a 400. */
+          changeWindowDays?: "1" | "7" | "30" | "90";
         };
         header?: never;
         path?: never;
@@ -6232,6 +6234,11 @@ export interface components {
     };
     ReadinessSummaryResponse: {
       /**
+       * @description The change window (days) used for every `levelChange`.
+       * @example 30
+       */
+      changeWindowDays: number;
+      /**
        * @description Percent (0-100, 1 decimal) of non-stale repos at Level 3+; null when there are none.
        * @example 75
        */
@@ -6284,6 +6291,15 @@ export interface components {
       cronLevels: {
         [key: string]: number;
       } | null;
+      /**
+       * @description Current level minus the `level` metric on the newest agent-readiness run finished at or before the start of the change window; null when there is no such run or the repo is stale.
+       * @example -1
+       */
+      levelChange: number | null;
+      /** @description True when at least one owning system cron is enabled and covers the repo. */
+      anyOwnerRunning: boolean;
+      /** @description One entry per owning system cron; empty when the repo is stale. */
+      crons: components["schemas"]["ReadinessSummaryCron"][];
     };
     ReadinessSummaryFailingCheck: {
       /** @example linter-configured */
@@ -6294,6 +6310,49 @@ export interface components {
       owner: string;
       /** @description False when the owning system cron is disabled, does not exist, or is not scoped to this repo. The `operator` owner is always true. */
       ownerRunning: boolean;
+      /**
+       * @description Catalogue title of the check; the check id when the check is not in the catalogue.
+       * @example Linter configured
+       */
+      title: string;
+      /**
+       * @description Reason recorded on the snapshot check; null when none was recorded.
+       * @example no linter config found
+       */
+      reason: string | null;
+    };
+    ReadinessSummaryCron: {
+      /** @example entropy-patrol */
+      cron: string;
+      /** @example 2 */
+      level: number;
+      /**
+       * @description Level now minus the `level_<cron>` metric on the newest agent-readiness run finished at or before the window start; null when there is no such run or metric.
+       * @example 1
+       */
+      levelChange: number | null;
+      /**
+       * @description `disabled` when the cron is disabled or missing; `out_of_scope` when it is enabled but does not cover this repo; null when it runs for the repo.
+       * @enum {string|null}
+       */
+      cronOff: "disabled" | "out_of_scope" | null;
+      /** @description True when a check owned by this cron fails at the cron's next level. */
+      failingAtNextLevel: boolean;
+      /**
+       * @description Tasks of this cron for this repo in an open status.
+       * @example 1
+       */
+      openTasks: number;
+      /**
+       * @description Open tasks that are blocked or need a human (hitl).
+       * @example 0
+       */
+      waitingTasks: number;
+      /**
+       * @description Session slug of the cron's tasks for this repo (derived from the cron id and repo name).
+       * @example entropy-patrol-repo
+       */
+      session: string | null;
     };
     ReadinessSummaryTrendPoint: {
       /**

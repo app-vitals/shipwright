@@ -2343,6 +2343,11 @@ export const ReadinessSummaryQuerySchema = z
       example: "default",
       description: "Admin tokens only: narrow to one account.",
     }),
+    changeWindowDays: z.enum(["1", "7", "30", "90"]).optional().openapi({
+      example: "30",
+      description:
+        "Window for every `levelChange`: the current level is compared with the newest agent-readiness run finished at or before now minus this many days. One of 1, 7, 30 or 90; default 30. Any other value is a 400.",
+    }),
   })
   .openapi("ReadinessSummaryQuery");
 
@@ -2355,8 +2360,51 @@ export const ReadinessSummaryFailingCheckSchema = z
       description:
         "False when the owning system cron is disabled, does not exist, or is not scoped to this repo. The `operator` owner is always true.",
     }),
+    title: z.string().openapi({
+      example: "Linter configured",
+      description:
+        "Catalogue title of the check; the check id when the check is not in the catalogue.",
+    }),
+    reason: z.string().nullable().openapi({
+      example: "no linter config found",
+      description:
+        "Reason recorded on the snapshot check; null when none was recorded.",
+    }),
   })
   .openapi("ReadinessSummaryFailingCheck");
+
+export const ReadinessSummaryCronSchema = z
+  .object({
+    cron: z.string().openapi({ example: "entropy-patrol" }),
+    level: z.number().int().min(0).max(5).openapi({ example: 2 }),
+    levelChange: z.number().int().nullable().openapi({
+      example: 1,
+      description:
+        "Level now minus the `level_<cron>` metric on the newest agent-readiness run finished at or before the window start; null when there is no such run or metric.",
+    }),
+    cronOff: z.enum(["disabled", "out_of_scope"]).nullable().openapi({
+      description:
+        "`disabled` when the cron is disabled or missing; `out_of_scope` when it is enabled but does not cover this repo; null when it runs for the repo.",
+    }),
+    failingAtNextLevel: z.boolean().openapi({
+      description:
+        "True when a check owned by this cron fails at the cron's next level.",
+    }),
+    openTasks: z.number().int().openapi({
+      example: 1,
+      description: "Tasks of this cron for this repo in an open status.",
+    }),
+    waitingTasks: z.number().int().openapi({
+      example: 0,
+      description: "Open tasks that are blocked or need a human (hitl).",
+    }),
+    session: z.string().nullable().openapi({
+      example: "entropy-patrol-repo",
+      description:
+        "Session slug of the cron's tasks for this repo (derived from the cron id and repo name).",
+    }),
+  })
+  .openapi("ReadinessSummaryCron");
 
 export const ReadinessSummaryRepoSchema = z
   .object({
@@ -2379,6 +2427,19 @@ export const ReadinessSummaryRepoSchema = z
         description:
           "Level per system cron id from the latest snapshot; null when the repo is stale.",
       }),
+    levelChange: z.number().int().nullable().openapi({
+      example: -1,
+      description:
+        "Current level minus the `level` metric on the newest agent-readiness run finished at or before the start of the change window; null when there is no such run or the repo is stale.",
+    }),
+    anyOwnerRunning: z.boolean().openapi({
+      description:
+        "True when at least one owning system cron is enabled and covers the repo.",
+    }),
+    crons: z.array(ReadinessSummaryCronSchema).openapi({
+      description:
+        "One entry per owning system cron; empty when the repo is stale.",
+    }),
   })
   .openapi("ReadinessSummaryRepo");
 
@@ -2403,6 +2464,10 @@ export const ReadinessSummaryTrendPointSchema = z
 
 export const ReadinessSummaryResponseSchema = z
   .object({
+    changeWindowDays: z.number().int().openapi({
+      example: 30,
+      description: "The change window (days) used for every `levelChange`.",
+    }),
     percentAtOrAboveFloor: z.number().nullable().openapi({
       example: 75,
       description:

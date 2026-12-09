@@ -4308,7 +4308,7 @@
           "Readiness"
         ],
         "summary": "Fleet agent-readiness summary",
-        "description": "Rolls up each repo's latest readiness snapshot: `percentAtOrAboveFloor` (Level 3+) and `repoCount`, `levelDistribution` (count per level 0-5), `repos` (latest level, failing checks with `owner` and server-computed `ownerRunning`, `scoredAt`, `stale`) and a 12-point weekly `trend` (oldest first; each week uses every repo's latest snapshot in that week). Repos whose latest snapshot is more than 7 days old are listed with `stale: true` and excluded from the percentage, `repoCount` and `levelDistribution`. `ownerRunning` is false when the owner system cron is disabled, missing, or not scoped to the repo; the `operator` owner is always true. Agent tokens see only repos in their scope and their own account; admin tokens see everything and may narrow with `?accountId=`.",
+        "description": "Rolls up each repo's latest readiness snapshot: `percentAtOrAboveFloor` (Level 3+) and `repoCount`, `levelDistribution` (count per level 0-5), `repos` (latest level, failing checks with `owner` and server-computed `ownerRunning`, `scoredAt`, `stale`) and a 12-point weekly `trend` (oldest first; each week uses every repo's latest snapshot in that week), and per repo `levelChange` (vs. the newest agent-readiness run at or before the `changeWindowDays` window start: 1, 7, 30 (default) or 90, else 400), `anyOwnerRunning` and one `crons` entry per owning cron (level, `levelChange`, `cronOff`, `failingAtNextLevel`, `openTasks`, `waitingTasks`, `session`); failing checks also carry `title` and `reason`. Task counts follow the caller's account and repo scope. The response echoes `changeWindowDays`. Repos whose latest snapshot is more than 7 days old are listed with `stale: true` and excluded from the percentage, `repoCount` and `levelDistribution`. `ownerRunning` is false when the owner system cron is disabled, missing, or not scoped to the repo; the `operator` owner is always true. Agent tokens see only repos in their scope and their own account; admin tokens see everything and may narrow with `?accountId=`.",
         "parameters": [
           {
             "schema": {
@@ -4319,6 +4319,23 @@
             "required": false,
             "description": "Admin tokens only: narrow to one account.",
             "name": "accountId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1",
+                "7",
+                "30",
+                "90"
+              ],
+              "example": "30",
+              "description": "Window for every `levelChange`: the current level is compared with the newest agent-readiness run finished at or before now minus this many days. One of 1, 7, 30 or 90; default 30. Any other value is a 400."
+            },
+            "required": false,
+            "description": "Window for every `levelChange`: the current level is compared with the newest agent-readiness run finished at or before now minus this many days. One of 1, 7, 30 or 90; default 30. Any other value is a 400.",
+            "name": "changeWindowDays",
             "in": "query"
           }
         ],
@@ -8976,6 +8993,11 @@
       "ReadinessSummaryResponse": {
         "type": "object",
         "properties": {
+          "changeWindowDays": {
+            "type": "integer",
+            "example": 30,
+            "description": "The change window (days) used for every `levelChange`."
+          },
           "percentAtOrAboveFloor": {
             "type": [
               "number",
@@ -9023,6 +9045,7 @@
           }
         },
         "required": [
+          "changeWindowDays",
           "percentAtOrAboveFloor",
           "repoCount",
           "staleCount",
@@ -9074,6 +9097,25 @@
               "entropy-patrol": 3
             },
             "description": "Level per system cron id from the latest snapshot; null when the repo is stale."
+          },
+          "levelChange": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "example": -1,
+            "description": "Current level minus the `level` metric on the newest agent-readiness run finished at or before the start of the change window; null when there is no such run or the repo is stale."
+          },
+          "anyOwnerRunning": {
+            "type": "boolean",
+            "description": "True when at least one owning system cron is enabled and covers the repo."
+          },
+          "crons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReadinessSummaryCron"
+            },
+            "description": "One entry per owning system cron; empty when the repo is stale."
           }
         },
         "required": [
@@ -9082,7 +9124,10 @@
           "failingChecks",
           "scoredAt",
           "stale",
-          "cronLevels"
+          "cronLevels",
+          "levelChange",
+          "anyOwnerRunning",
+          "crons"
         ]
       },
       "ReadinessSummaryFailingCheck": {
@@ -9105,13 +9150,95 @@
           "ownerRunning": {
             "type": "boolean",
             "description": "False when the owning system cron is disabled, does not exist, or is not scoped to this repo. The `operator` owner is always true."
+          },
+          "title": {
+            "type": "string",
+            "example": "Linter configured",
+            "description": "Catalogue title of the check; the check id when the check is not in the catalogue."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "no linter config found",
+            "description": "Reason recorded on the snapshot check; null when none was recorded."
           }
         },
         "required": [
           "id",
           "level",
           "owner",
-          "ownerRunning"
+          "ownerRunning",
+          "title",
+          "reason"
+        ]
+      },
+      "ReadinessSummaryCron": {
+        "type": "object",
+        "properties": {
+          "cron": {
+            "type": "string",
+            "example": "entropy-patrol"
+          },
+          "level": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5,
+            "example": 2
+          },
+          "levelChange": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "example": 1,
+            "description": "Level now minus the `level_<cron>` metric on the newest agent-readiness run finished at or before the window start; null when there is no such run or metric."
+          },
+          "cronOff": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "disabled",
+              "out_of_scope",
+              null
+            ],
+            "description": "`disabled` when the cron is disabled or missing; `out_of_scope` when it is enabled but does not cover this repo; null when it runs for the repo."
+          },
+          "failingAtNextLevel": {
+            "type": "boolean",
+            "description": "True when a check owned by this cron fails at the cron's next level."
+          },
+          "openTasks": {
+            "type": "integer",
+            "example": 1,
+            "description": "Tasks of this cron for this repo in an open status."
+          },
+          "waitingTasks": {
+            "type": "integer",
+            "example": 0,
+            "description": "Open tasks that are blocked or need a human (hitl)."
+          },
+          "session": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "entropy-patrol-repo",
+            "description": "Session slug of the cron's tasks for this repo (derived from the cron id and repo name)."
+          }
+        },
+        "required": [
+          "cron",
+          "level",
+          "levelChange",
+          "cronOff",
+          "failingAtNextLevel",
+          "openTasks",
+          "waitingTasks",
+          "session"
         ]
       },
       "ReadinessSummaryTrendPoint": {
