@@ -9,6 +9,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { createStandaloneAccountLookup } from "./account-lookup.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { ConflictError } from "./errors.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
@@ -60,6 +61,10 @@ describeOrSkip("task id case-insensitivity (integration)", () => {
       taskService: service,
       tokenService,
       sessionService: {} as SessionServiceLike,
+      // account-consistency-7.1: a standalone store's account (nothing
+      // defaults): admin creates and resolver-less agent tokens use it.
+      accountLookup: createStandaloneAccountLookup("default"),
+      standaloneAccountId: "default",
     });
     await prisma.taskEvent.deleteMany();
     await prisma.task.deleteMany();

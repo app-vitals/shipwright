@@ -20,6 +20,7 @@ import { createTaskStoreApp } from "./app.ts";
 import { createScopeResolver } from "./auth.ts";
 import { checkClaimTtlBuffer } from "./claim-ttl-buffer-check.ts";
 import { CoverageSnapshotService } from "./coverage-snapshot-service.ts";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { DocumentService } from "./document-service.ts";
 import { createPrincipalLookup } from "./owner-sync.ts";
 import { PatrolFindingService } from "./patrol-finding-service.ts";
@@ -264,9 +265,28 @@ async function startServer(): Promise<void> {
     systemCronService,
   );
 
+  // multi-account-3.2: account lookup by repo for admin-created work (same
+  // admin URL and key as the scope resolver). account-consistency-5.3/7.1:
+  // without the admin URL/key, a standalone store uses
+  // SHIPWRIGHT_TASK_STORE_ACCOUNT_ID; with neither, admin-token writes must
+  // pass ?accountId= (422 otherwise) and agent tokens have no access.
+  const accountConfig = resolveAccountLookupFromEnv(process.env);
+  const accountLookup = accountConfig.lookup;
+  if (accountConfig.mode === "standalone") {
+    console.log(
+      `[task-store] standalone account configured (${accountConfig.accountId})`,
+    );
+  }
+
   // SCR-1.3: the default system-cron definitions: insert missing (disabled),
   // re-apply system-owned fields on drift, never touch operator-owned fields.
-  await systemCronService.reconcileDefaults();
+  // account-consistency-7.1: the seed names its account explicitly — the
+  // standalone account when configured, else the bootstrap account
+  // (`default`, created at bootstrap on local/self-host installs and the
+  // platform's backfill target). Only missing ids are inserted; existing rows
+  // keep their account.
+  const systemCronSeedAccountId = accountConfig.accountId ?? DEFAULT_ACCOUNT_ID;
+  await systemCronService.reconcileDefaults(systemCronSeedAccountId);
   console.log("[task-store] default system-cron definitions reconciled");
 
   const seedToken = process.env.TASK_STORE_SEED_ADMIN_TOKEN;
@@ -284,18 +304,6 @@ async function startServer(): Promise<void> {
     agentsServiceUrl && agentsServiceApiKey
       ? createScopeResolver(agentsServiceUrl, agentsServiceApiKey)
       : undefined;
-  // multi-account-3.2: account lookup by repo for admin-created work (same
-  // admin URL and key). account-consistency-5.3: without the admin URL/key, a
-  // standalone store uses SHIPWRIGHT_TASK_STORE_ACCOUNT_ID when set; with
-  // neither, admin creates keep the default account (removed in 7.1).
-  const accountConfig = resolveAccountLookupFromEnv(process.env);
-  const accountLookup = accountConfig.lookup;
-  if (accountConfig.mode === "standalone") {
-    console.log(
-      `[task-store] standalone account configured (${accountConfig.accountId})`,
-    );
-  }
-
   if (scopeResolver) {
     console.log(`[task-store] scope resolver configured (${agentsServiceUrl})`);
   } else {
@@ -326,6 +334,9 @@ async function startServer(): Promise<void> {
     systemCronService,
     scopeResolver,
     accountLookup,
+    // Agent tokens fall back to the standalone account only when no scope
+    // resolver is configured (auth.ts); otherwise they have no access.
+    standaloneAccountId: accountConfig.accountId,
     sentryClient: process.env.SENTRY_DSN ? Sentry : undefined,
     pool,
     // Once a shutdown signal has been received, fail readiness immediately

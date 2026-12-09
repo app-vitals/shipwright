@@ -808,6 +808,7 @@ export const AccountChoiceErrorSchema = z
         "no_repos",
         "lookup_failed",
         "session_in_several_accounts",
+        "account_required",
       ])
       .openapi({ example: "multiple_accounts" }),
     accountIds: z.array(z.string()).openapi({ example: ["acme-a", "acme-b"] }),
@@ -821,7 +822,7 @@ export const AccountChoiceErrorSchema = z
 export const ACCOUNT_CHOICE_RESPONSES = {
   422: {
     description:
-      "Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, or no repo in a multi-account deployment. The body lists the choices; nothing was written",
+      "Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, no repo in a multi-account deployment, or no account lookup configured (`reason: account_required`). The body lists the choices; nothing was written",
     content: { "application/json": { schema: AccountChoiceErrorSchema } },
   },
   503: {
@@ -835,7 +836,20 @@ export const ACCOUNT_CHOICE_RESPONSES = {
 export const SESSION_ACCOUNT_CHOICE_RESPONSE = {
   422: {
     description:
-      "Admin token without `?accountId=` and several accounts hold this slug; `accountIds` lists them",
+      "Admin token without `?accountId=` and several accounts hold this slug (`accountIds` lists them), or no slug lookup is configured (`reason: account_required`)",
+    content: { "application/json": { schema: AccountChoiceErrorSchema } },
+  },
+} as const;
+
+/**
+ * account-consistency-7.1: the 422 of an admin-token write that names no
+ * account (no `?accountId=`, nor `accountId` in the body where accepted).
+ * Never falls back to the default account.
+ */
+export const ACCOUNT_REQUIRED_RESPONSE = {
+  422: {
+    description:
+      "Admin token without an account (`reason: account_required`): pass `?accountId=`; nothing was written (never the default account)",
     content: { "application/json": { schema: AccountChoiceErrorSchema } },
   },
 } as const;

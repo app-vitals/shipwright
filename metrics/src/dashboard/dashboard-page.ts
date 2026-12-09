@@ -559,7 +559,7 @@ ${costEfficiencySection}
 
   </div>
 
-  <script>window.__METRICS_BASE__ = ${JSON.stringify(base)}; window.__ADMIN_BASE__ = ${JSON.stringify(opts.adminBaseUrl ?? "")};</script>
+  <script>window.__METRICS_BASE__ = ${JSON.stringify(base)}; window.__ADMIN_BASE__ = ${JSON.stringify(opts.adminBaseUrl ?? "")}; window.__IS_ADMIN__ = ${audience === "admin" ? "true" : "false"};</script>
   <script src="${base}/dashboard/chart.js"></script>
   <script src="${base}/dashboard/app.js"></script>
 </body>

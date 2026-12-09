@@ -17,6 +17,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { createStandaloneAccountLookup } from "./account-lookup.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { SessionService } from "./session-service.ts";
@@ -48,7 +49,15 @@ describeOrSkip("task-store API (integration)", () => {
     const created = await tokenService.create("integration");
     rawToken = created.rawToken;
 
-    app = createTaskStoreApp({ taskService, tokenService, sessionService });
+    app = createTaskStoreApp({
+      taskService,
+      tokenService,
+      sessionService,
+      // account-consistency-7.1: a standalone store's account (nothing
+      // defaults): admin creates and resolver-less agent tokens use it.
+      accountLookup: createStandaloneAccountLookup("default"),
+      standaloneAccountId: "default",
+    });
   });
 
   afterEach(async () => {

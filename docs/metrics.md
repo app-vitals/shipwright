@@ -76,7 +76,8 @@ Rules and failures:
 | GET | `/metrics/queue` | Shipwright v3 queue metrics: funnel counts, block rate, avg cycle time (days), avg review findings. |
 | GET | `/metrics/merged-prs` | Merged PRs grouped by repo, origin, and time bucket. Requires `groupBy` (`day` \| `week`). |
 | GET | `/metrics/coverage` | Latest test coverage per repo plus a line-coverage trend over the selected date range (CVT-3.1). Accepts `preset` / `from` / `to` like the other endpoints (defaults to `today`); the per-repo latest rows do not depend on the range. See the response shape below. |
-| GET | `/metrics/readiness` | Fleet agent-readiness roll-up (RDY-5.1): the task store's `GET /readiness/summary`, scoped by `?accountId=` when one account is selected. With all accounts, a repo that appears in more than one account is collapsed to its newest score and the counts and percentage are recomputed from the merged rows. Not date-range scoped. Authenticated only — no `/public/metrics/readiness` (404). See the response shape below. |
+| GET | `/metrics/readiness` | Fleet agent-readiness roll-up (RDY-5.1): the task store's `GET /readiness/summary`, scoped by `?accountId=` when one account is selected. With all accounts, a repo that appears in more than one account is collapsed to its newest score and the counts and percentage are recomputed from the merged rows. Accepts `?changeWindowDays=` (1, 7, 30 default, or 90; anything else is a `400`), forwarded to the task store and echoed in the response; per-repo `levelChange`, `anyOwnerRunning`, per-cron `crons` entries and failing-check `title`/`reason` pass through unchanged. Not date-range scoped. Authenticated only — no `/public/metrics/readiness` (404). See the response shape below. |
+| GET | `/metrics/readiness/catalogue` | The task store's static `GET /readiness/catalogue` (levels, checks, owning crons, per-level descriptions) passed through (RDY-15.2). Authenticated only, absent from the public surface; `501` when the provider lacks it. |
 | GET | `/metrics/pr-outcomes` | Read-only PR outcomes per context fingerprint (PAU-1.8): `reviewState` mix, avg `reviewCycles`/`patchCycles`, median time-to-merge over the window between the fingerprint's first and last seen. Response carries `attribution: "window-correlation"` — a time-window correlation, not per-PR attribution. |
 | GET | `/metrics/system-crons` | System-cron work (SCM-8.3), one row per registered cron (0 when nothing was created in range). Honors `preset`/`from`/`to`. Per cron: `fires` (distinct slots), `tasksCreated` (SC- tasks), `buckets` derived from task status + linked PR state only (`shipped` = PR merged or task merged/deployed/released; `inFlight` = PR open <24h; `stuck` = PR open >=24h or task blocked; `failed` = task cancelled; `noOp` = task done with no PR; `pending` = the rest), and `followOn.created`/`shipped` (originKind=cron, same originRef, source != system-cron). Each count is `{ count, filter }` where `filter` holds the task-store `GET /tasks` drill-down params. `meta` has `generatedAt`, `repoCount`, `accountId`. Read with the service's own account-wide `METRICS_TASK_STORE_TOKEN` (agent tokens see only a slice). |
 | GET | `/metrics/cost-efficiency` | Fleet-wide and per-cron cost efficiency: routed cost vs. all-Opus counterfactual. Run/cron-centric. |
@@ -137,6 +138,7 @@ Authenticated only — there is deliberately no `/public/metrics/readiness` (it 
 ```jsonc
 {
   "data": {
+    "changeWindowDays": 30,        // echoed from ?changeWindowDays= (default 30); the window every levelChange uses
     "percentAtOrAboveFloor": 50,   // % of non-stale repos at Level 3+; null when none
     "repoCount": 2,                // non-stale repos behind the percentage
     "staleCount": 1,               // repos whose latest snapshot is over 7 days old or was recorded under an older catalogue version
@@ -145,10 +147,15 @@ Authenticated only — there is deliberately no `/public/metrics/readiness` (it 
       {
         "repo": "org/repo",
         "level": 2,
+        "levelChange": 1,          // level now minus the level at the window start; null when unknown or stale
+        "anyOwnerRunning": false,  // true when at least one owning system cron is enabled and covers the repo
         "failingChecks": [
-          { "id": "preview-environment", "level": 3, "owner": "environments", "ownerRunning": false }
+          { "id": "preview-environment", "title": "Preview environment", "reason": "no preview workflow", "level": 3, "owner": "environments", "ownerRunning": false }
         ],
         "cronLevels": { "environments": 2, "docs-freshness": 4 },   // level per system cron id; null when stale
+        "crons": [
+          { "cron": "environments", "level": 2, "levelChange": 1, "cronOff": null, "failingAtNextLevel": true, "openTasks": 1, "waitingTasks": 0, "session": "environments-repo" }
+        ],                         // one entry per owning cron; empty when stale. cronOff: "disabled" | "out_of_scope" | null
         "scoredAt": "2026-06-18T12:00:00.000Z",
         "stale": false
       }

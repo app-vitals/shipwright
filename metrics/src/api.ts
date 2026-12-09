@@ -52,7 +52,6 @@ import type {
   TrendsGroupBy,
 } from "./metrics-provider.ts";
 import {
-  AccountIdQuerySchema,
   CostEfficiencyResultSchema,
   CoverageResultSchema,
   DateRangeQuerySchema,
@@ -61,6 +60,8 @@ import {
   MergedPrsResultSchema,
   PrOutcomesResultSchema,
   QueueResultSchema,
+  ReadinessCatalogueSchema,
+  ReadinessQuerySchema,
   ReadinessResultSchema,
   SummaryResultSchema,
   SystemCronsResultSchema,
@@ -391,12 +392,16 @@ const readinessRoute = createRoute({
   path: "/metrics/readiness",
   summary: "Fleet agent-readiness roll-up",
   description:
-    "The task store's fleet readiness summary: percent of repos at Level 3+, per-repo level and failing checks (each with its owner cron and whether that owner is running), and a 12-week trend. Not date-range scoped. Authenticated only; there is no public variant.",
-  request: { query: AccountIdQuerySchema },
+    "The task store's fleet readiness summary: percent of repos at Level 3+, per-repo level and failing checks (each with its owner cron and whether that owner is running), and a 12-week trend. Per-repo level changes, per-cron status inputs and failing-check titles/reasons are passed through; `changeWindowDays` (1, 7, 30 default, 90) sets the level-change window. Not date-range scoped. Authenticated only; there is no public variant.",
+  request: { query: ReadinessQuerySchema },
   responses: {
     200: {
       description: "Readiness summary",
       content: { "application/json": { schema: ReadinessResultSchema } },
+    },
+    400: {
+      description: "Unsupported changeWindowDays",
+      content: { "application/json": { schema: ErrorSchema } },
     },
     401: {
       description: "Unauthorized",
@@ -408,6 +413,32 @@ const readinessRoute = createRoute({
     },
     501: {
       description: "Provider does not support readiness",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+  },
+});
+
+const readinessCatalogueRoute = createRoute({
+  method: "get",
+  path: "/metrics/readiness/catalogue",
+  summary: "Agent-readiness catalogue",
+  description:
+    "The task store's static readiness catalogue (levels, checks, owning crons and per-level descriptions), passed through. Authenticated only; there is no public variant.",
+  responses: {
+    200: {
+      description: "Readiness catalogue",
+      content: { "application/json": { schema: ReadinessCatalogueSchema } },
+    },
+    401: {
+      description: "Unauthorized",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    500: {
+      description: "Query error",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    501: {
+      description: "Provider does not support the readiness catalogue",
       content: { "application/json": { schema: ErrorSchema } },
     },
   },
@@ -1114,6 +1145,32 @@ function makeSystemCronsHandler(
 
 // ─── /metrics/readiness (RDY-5.1) ─────────────────────────────────────────
 
+function makeReadinessCatalogueHandler(
+  provider: MetricsProvider,
+): AppHandler<typeof readinessCatalogueRoute> {
+  return async (c) => {
+    const readinessCatalogue = scoped(provider, c).readinessCatalogue;
+    if (!readinessCatalogue) {
+      return c.json({ error: "readiness catalogue not supported" }, 501);
+    }
+    const startMs = Date.now();
+    try {
+      const result = await readinessCatalogue();
+      return c.json(
+        wrapResponse(result, {
+          dateRange: resolveDateRangeForMeta(undefined, undefined, undefined),
+          generatedAt: new Date().toISOString(),
+          queryTimeMs: Date.now() - startMs,
+          ...accountMeta(c),
+        }),
+        200,
+      );
+    } catch (err) {
+      return handleQueryError(c, err);
+    }
+  };
+}
+
 function makeReadinessHandler(
   provider: MetricsProvider,
 ): AppHandler<typeof readinessRoute> {
@@ -1122,9 +1179,13 @@ function makeReadinessHandler(
     if (!readiness) {
       return c.json({ error: "readiness not supported" }, 501);
     }
+    const { changeWindowDays } = c.req.valid("query");
     const startMs = Date.now();
     try {
-      const result = await readiness();
+      const result = await readiness(
+        undefined,
+        changeWindowDays === undefined ? undefined : Number(changeWindowDays),
+      );
       const now = new Date();
       return c.json(
         wrapResponse(result, {
@@ -1415,12 +1476,17 @@ function scoped(
 ): MetricsProvider {
   const account = c.get("accountId");
   if (account === undefined) return provider;
-  const { systemCrons, readiness } = provider;
+  const { systemCrons, readiness, readinessCatalogue } = provider;
   return {
     query: (q) => provider.query({ ...q, account }),
     systemCrons:
       systemCrons && ((range) => systemCrons.call(provider, range, account)),
-    readiness: readiness && (() => readiness.call(provider, account)),
+    readiness:
+      readiness &&
+      ((_account, changeWindowDays) =>
+        readiness.call(provider, account, changeWindowDays)),
+    readinessCatalogue:
+      readinessCatalogue && (() => readinessCatalogue.call(provider)),
   };
 }
 
@@ -1844,6 +1910,12 @@ export function createMetricsApp(
     readinessRoute,
     metricsPolicy,
     makeReadinessHandler(provider),
+  );
+  registerWithAuthz(
+    app,
+    readinessCatalogueRoute,
+    metricsPolicy,
+    makeReadinessCatalogueHandler(provider),
   );
   registerWithAuthz(
     app,
