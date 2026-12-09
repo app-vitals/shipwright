@@ -48,7 +48,7 @@ All metric endpoints are `GET`, return JSON, and accept the same date-window que
 
 Require a bearer token (scope `"*"`) or session cookie (with `OWNER` role if required).
 
-**Account selection.** Every `/metrics/*` read is scoped to an account. `?accountId=<id>` selects one account; absent, empty or `all` means every account the caller may see. Who sees which accounts:
+**Account selection.** Every `/metrics/*` read is scoped to an account. `?account=<id>` selects one account (`?accountId=<id>` is a legacy alias and wins when both are sent); empty or `all` means every account the caller may see. With neither param, a platform admin's browser session falls back to the navbar selector cookie (`shipwright_account`) when it names a known account; bearer callers never read the cookie. Who sees which accounts:
 
 | Caller | Allowed accounts | Naming an account |
 |---|---|---|
@@ -66,7 +66,7 @@ Rules and failures:
 
 **Cross-account aggregation.** With all accounts selected, the metrics service reads every account and merges: counts and sums add together, and ratios (for example the readiness percentage) are recomputed from the merged counts, never averaged per account. A repo that exists in more than one account is collapsed to a single row using its newest snapshot, for `/metrics/readiness` (newest `scoredAt`) and `/metrics/coverage` (newest `measuredAt`). Known limitations: the readiness `trend` is passed through unmerged (weekly aggregates have no per-repo detail, so a repo in two accounts counts in each), and a coverage delta compares against a snapshot from the same account when the store reports one.
 
-**Dashboard account picker.** Only platform admins get the "Account" picker (`#account-select`, in `metrics/src/dashboard/dashboard-page.ts`); it lists "All accounts" (the default) plus every account. Owners and members are pinned to their own account and see no picker, as does the public dashboard. Choosing an account reloads the page with `accountId` set in its URL, and every `/metrics/*` call the dashboard makes carries that selection. An `accountId` in the URL that the picker does not list falls back to all accounts. If listing accounts fails the picker is omitted and the API default (all accounts the caller may see) applies.
+**Dashboard account selector.** Only platform admins get the navbar account selector: a toolbar slot rendered by `renderAccountSelector()` in `admin/src/coding/account-selector-ui.ts`, passed in from `metrics/src/dashboard/dashboard-page.ts`. It lists "All accounts" (the default) plus every account. Owners and members are pinned to their own account and see no selector, as does the public dashboard. Choosing an account reloads the page with `?account=` set and writes the `shipwright_account` cookie, so the choice persists across pages; `?account=all` clears the cookie's effect. The server resolves the account for the page view (explicit param, else the cookie) and renders it into a hidden `#dashboard-account` marker that `metrics/src/dashboard/app.js` reads at boot; every `/metrics/*` call the dashboard makes carries that selection. A cookie or `?account=` naming an account the selector does not list falls back to all accounts. If listing accounts fails the selector is omitted and the API default (all accounts the caller may see) applies.
 
 | Method | Path | Description |
 |---|---|---|
