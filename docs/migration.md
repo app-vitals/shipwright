@@ -23,6 +23,28 @@ account, and agent tokens whose agent has no account.
   `task store:local` already set it to `default`). The default system crons are seeded into that
   account, else into the bootstrap `default` account; existing rows keep their account.
 
+### Upgrade steps and what else changed (account-consistency-7.2, 7.3)
+
+- **`default` is a normal account.** Local and self-host installs create it at bootstrap (the
+  local image entrypoint inserts it idempotently); nothing falls back to it any more. Code that
+  relied on the implicit fallback must name an account.
+- **No code or database defaults.** The `DEFAULT_ACCOUNT_ID` parameter defaults and the admin copy
+  of the constant are gone, and the `20261209000000_drop_account_id_defaults` task-store migration
+  drops the `@default("default")` from `accountId` on the 11 account-scoped models (tasks, pull
+  requests, verification checks, coverage and readiness snapshots, cron runs, patrol findings,
+  sessions, plan documents, system cron definitions and triggers). It is default-only: existing
+  rows keep their account, and an insert with no account now fails at the database.
+- **Order for platform deployments.** (1) Run the platform backfill (6.1): agents, templates,
+  Slack config tokens and GitHub Enterprise apps with no account are set to `default`. (2) The
+  platform constraint migrations (6.2, 6.3) make `Agent.accountId` and the template, Slack and
+  GitHub App `accountId` required, with a unique index per account, and fail closed if any null
+  remains, so a failed migration means the backfill missed rows. Re-run the backfill, then the
+  migration. (3) Deploy the task store with the hard cut (7.1); then the default drop (7.3) is a
+  safe no-op for existing data. The deployment-wide fallback and its guard are removed.
+- **A missed caller shows up as a `422`** (`reason: "account_required"`) and an agent with no
+  account as no access. Fix by passing `?accountId=` or assigning the agent an account; there is
+  no warn-first period.
+
 ---
 
 ## Breaking: the duplicate-code patrol is renamed to `duplication-patrol` _(RDY-6.1)_
