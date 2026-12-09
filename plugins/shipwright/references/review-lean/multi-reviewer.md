@@ -43,7 +43,11 @@ merge. Merge BEFORE applying any policy threshold.
 - **Agreement count.** Record `agreement` = the number of DISTINCT reviewers that reported a member of the group, in a
   main-thread side map keyed by the merged finding. It is NOT added to the finding object; use it only to break ties when
   Step 8 applies the `max_findings` cap (higher `agreement` kept first among equal severity and `confidence`).
-- **Non-duplicates** pass through unchanged, with `agreement` = 1.
+- **Source types.** In a second main-thread `sources` side map keyed by the merged finding, record the source subagent
+  types: the `subagent_type` of every reviewer that reported a member of the group, in configured order. On merge keep the
+  union of the subagent types of all group members (never only the winning member's). Like `agreement`, it is not added to
+  the finding object, so the review contract output shape is unchanged.
+- **Non-duplicates** pass through unchanged, with `agreement` = 1 and `sources` = the one reviewer that reported it.
 - **`priorFindingsStatus[]`.** Merge conservatively, per `ref`: `resolved: true` only if EVERY surviving reviewer that
   returned an entry for that `ref` attested `resolved: true`; if any said `false`, the merged entry is `resolved: false`
   with `evidence` from a `resolved: false` reviewer. A reviewer that omitted the `ref` does not count as attesting
@@ -65,8 +69,27 @@ config, no `phaseMethodology` key — with `model: TASK_MODEL ?? 'sonnet'` (unch
 the changed-files list, and the merged `findings[]` each tagged with its `index`. It returns
 `{"verdicts": [{"index", "substantiated", "evidence"}]}`.
 
-- Drop every merged finding whose verdict is `substantiated: false`, and remove it from the `agreement` side map.
-  Findings with `substantiated: true`, or with no verdict, are kept.
+- Drop every merged finding whose verdict is `substantiated: false`, and remove it from the `agreement` side map and from the
+  `sources` side map. Count each dropped finding toward the dropped by verifier total of every reviewer in its `sources`
+  entry before removing it. Findings with `substantiated: true`, or with no verdict, are kept.
 - The verifier can only drop findings: it never adds findings or alters `severity`, `confidence`, or any other field.
 - **Non-fatal failure.** If the dispatch fails or the output is malformed (no retry), keep the merged findings unverified
   and print `finding verifier failed; using unverified merged findings`. Verifier failure never blocks Step 8.
+
+## Reviewer attribution (Step 8-10)
+
+Only when more than one reviewer was configured and more than one response merged; a single-reviewer review is unchanged
+and omits all of this.
+
+- **Per-reviewer counts (Step 8).** Tally for each reviewer from the `sources` side map: returned (findings that reviewer
+  reported before merging), posted (kept findings whose `sources` entry names it), withheld (removed by the confidence floor
+  or the cap), and dropped by verifier. The review file's `## Reviewers` section and the roster line read these counts.
+- **Reported by line.** Each entry in `comments[]` ends with its own final line `Reported by: {types}`, listing the
+  subagent types from that finding's `sources` entry, comma-separated in configured order. A finding moved into the body by
+  diff-line mapping carries the same `Reported by: {types}` text.
+- **Roster line.** The body ends its findings with ONE roster line `Reviewers: type (model, N findings|no findings), ...`
+  listing every configured reviewer in configured order, where N is that reviewer's posted count (`no findings` when it is
+  zero). It goes after the lead-in label line and the findings, and before the risk details block when one is present.
+- **Wording.** Attribution text states only who reported what. It must not contain the word `verdict`, never reports a
+  reviewer's own recommendation, and never mentions config paths. Staged reviews (`auto_post_reviews` false) carry the
+  attribution through the same review JSON, so nothing extra is stored.

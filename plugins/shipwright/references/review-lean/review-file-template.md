@@ -70,11 +70,21 @@ DEPENDENCY_RISK_ANALYSIS and never folded into the Critical/Important/Suggestion
 
 **Withheld**: {WITHHELD_BELOW_FLOOR} below the confidence floor ({min_confidence}), {WITHHELD_OVER_CAP} over the cap ({max_findings})
 
+## Reviewers
+
+{Only when more than one reviewer was configured and more than one response merged; omit the whole section, heading
+included, otherwise. Do not reuse the Critical, Important or Suggestions headings for the roster.}
+
+| Reviewer | Model | Returned | Posted | Withheld | Dropped by verifier |
+|----------|-------|----------|--------|----------|---------------------|
+| {subagent_type} | {model} | {n} | {n} | {n} | {n} |
+
 ## Critical Issues ({count})
 
 ### 1. {Issue title}
 - **File**: `path/to/file.ts:123`
 - **Confidence**: 95
+- **Reported by**: {types, comma-separated; multi-reviewer reviews only}
 - **Issue**: {description}
 - **Suggestion**: {fix, if applicable}
 
@@ -116,7 +126,13 @@ the signal that *this* agent has a prior review.
 | {ref} | Addressed | {evidence, e.g. Fixed in `file.ts:45`} |
 | {ref} | Not addressed | {evidence, e.g. Still missing validation} |
 
+### Reviewers
+
+{the same Reviewers table, for this pass; multi-reviewer reviews only}
+
 ### New Issues ({count})
+
+Each issue carries `- **Reported by**: {types}` the same way (multi-reviewer reviews only).
 
 ### Updated Recommendation
 
