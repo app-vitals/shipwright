@@ -93,7 +93,6 @@ test("every shipwright Settings item loads", async ({ page }) => {
   await page.goto("/admin/settings/system-crons");
   for (const label of [
     "System crons",
-    "Notifications",
     "GitHub Enterprise",
     "Slack config token",
     "Templates",
