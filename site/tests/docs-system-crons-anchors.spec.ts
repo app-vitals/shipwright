@@ -18,7 +18,9 @@ const levelAnchors = Object.values(SYSTEM_CRON_LEVEL_DOCS).flatMap((row) =>
   Object.values(row).map((d) => d.docsAnchor),
 );
 
-test("every cron anchor resolves on the system crons page", async ({ page }) => {
+test("every cron anchor resolves on the system crons page", async ({
+  page,
+}) => {
   await page.goto("/docs/system-crons");
   for (const anchor of cronAnchors) {
     await expect(page.locator(`[id="${anchor}"]`)).toHaveCount(1);

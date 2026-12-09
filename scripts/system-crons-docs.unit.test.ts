@@ -77,7 +77,10 @@ const LEVEL_ANCHOR = /^.+-level-\d+$/;
  */
 export function checkLevelDocs(
   levelDocs: Readonly<
-    Record<string, Readonly<Record<string, { description: string; docsAnchor: string }>>>
+    Record<
+      string,
+      Readonly<Record<string, { description: string; docsAnchor: string }>>
+    >
   >,
   levelSections: readonly Section[],
 ): string[] {
@@ -89,7 +92,9 @@ export function checkLevelDocs(
       expected.add(docsAnchor);
       const section = byAnchor.get(docsAnchor);
       if (!section)
-        problems.push(`level section '#${docsAnchor}' is missing from the page`);
+        problems.push(
+          `level section '#${docsAnchor}' is missing from the page`,
+        );
       else if (section.firstParagraph !== description)
         problems.push(
           `level section '#${docsAnchor}' first paragraph differs from the shared description`,
@@ -134,7 +139,9 @@ describe("checkLevelDocs drift detection (fixtures)", () => {
   const levels = {
     a: { "1": { description: "Checks A1.", docsAnchor: "a-level-1" } },
   };
-  const good: Section[] = [{ anchor: "a-level-1", firstParagraph: "Checks A1." }];
+  const good: Section[] = [
+    { anchor: "a-level-1", firstParagraph: "Checks A1." },
+  ];
 
   test("in-sync fixture passes", () => {
     expect(checkLevelDocs(levels, good)).toEqual([]);
@@ -142,7 +149,9 @@ describe("checkLevelDocs drift detection (fixtures)", () => {
 
   test("differing description fails naming the anchor", () => {
     expect(
-      checkLevelDocs(levels, [{ anchor: "a-level-1", firstParagraph: "Other." }]),
+      checkLevelDocs(levels, [
+        { anchor: "a-level-1", firstParagraph: "Other." },
+      ]),
     ).toEqual([
       "level section '#a-level-1' first paragraph differs from the shared description",
     ]);
