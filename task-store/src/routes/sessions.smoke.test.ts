@@ -16,9 +16,11 @@
 
 import { describe, expect, it } from "bun:test";
 import { OpenAPIHono } from "@hono/zod-openapi";
+import { createStandaloneAccountLookup } from "../account-lookup.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import { DEFAULT_ACCOUNT_ID } from "../default-account.ts";
 import {
+  AccountChoiceRequiredError,
   ApiError,
   ConflictError,
   ForbiddenError,
@@ -158,6 +160,15 @@ function fakeSessionService(records: FakeSessionRecord[]): SessionServiceLike {
       const limit = filters.limit ?? 50;
       const paged = sorted.slice(0, limit).map(toItem);
       return { sessions: paged, total, limit };
+    },
+
+    // Mirrors SessionService.accountsForSlug: the accounts holding the slug
+    // (case-insensitive) — admin single-session routes resolve through it.
+    async accountsForSlug(slug: string): Promise<string[]> {
+      return records
+        .filter((r) => r.slug.toLowerCase() === slug.toLowerCase())
+        .map((r) => r.accountId)
+        .sort();
     },
 
     async get(
@@ -364,7 +375,12 @@ function makeParent(
   });
   parent.onError((err, c) => {
     if (err instanceof ApiError) {
-      const details = err instanceof ConflictError ? err.details : undefined;
+      // Mirrors app.ts: conflict and account-choice errors carry details.
+      const details =
+        err instanceof ConflictError ||
+        err instanceof AccountChoiceRequiredError
+          ? err.details
+          : undefined;
       return c.json({ ...details, error: err.message }, err.statusCode as 400);
     }
     return c.json({ error: "internal error" }, 500);
@@ -841,10 +857,30 @@ describe("/sessions account scoping (smoke, SSP-6.7)", () => {
     expect(body.title).toBe("A");
   });
 
-  it("GET /:slug with admin token and no ?accountId resolves the default account (unchanged behavior)", async () => {
+  it("GET /:slug with admin token and no ?accountId resolves the one account holding the slug; several is a 422", async () => {
     const parent = makeAdminParent(makeApp(accountFixtures()));
     expect((await parent.request("/legacy")).status).toBe(200);
-    expect((await parent.request("/shared")).status).toBe(404);
+    expect((await parent.request("/missing")).status).toBe(404);
+    const shared = await parent.request("/shared");
+    expect(shared.status).toBe(422);
+    expect(
+      ((await shared.json()) as { accountIds: string[] }).accountIds,
+    ).toEqual(["acct-a", "acct-b"]);
+  });
+
+  it("GET /:slug with admin token, no ?accountId and no slug lookup is a 422 naming accountId (never the default account)", async () => {
+    const { accountsForSlug: _omit, ...service } = fakeSessionService(
+      accountFixtures(),
+    );
+    const parent = makeAdminParent(createSessionsRoutes(service));
+    const res = await parent.request("/legacy");
+    expect(res.status).toBe(422);
+    const body = (await res.json()) as { error: string; reason: string };
+    expect(body.error).toContain("accountId");
+    expect(body.reason).toBe("account_required");
+    expect((await parent.request("/legacy?accountId=default")).status).toBe(
+      200,
+    );
   });
 
   it("GET /:slug for an agent token resolves within its own account only", async () => {
@@ -879,14 +915,18 @@ describe("/sessions account scoping (smoke, SSP-6.7)", () => {
     expect(a?.archived).toBe(false);
   });
 
-  it("PATCH /:slug with admin token and no ?accountId targets the default account", async () => {
-    const parent = makeAdminParent(makeApp(accountFixtures()));
+  it("PATCH /:slug with admin token and no ?accountId on a slug in several accounts is a 422 and writes nothing", async () => {
+    const records = accountFixtures();
+    const parent = makeAdminParent(makeApp(records));
     const res = await parent.request("/shared", {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ archived: true }),
     });
-    expect(res.status).toBe(404);
+    expect(res.status).toBe(422);
+    expect(
+      records.filter((r) => r.slug === "shared").map((r) => r.archived),
+    ).toEqual([false, false]);
   });
 });
 
@@ -1128,7 +1168,9 @@ describe("POST /sessions/:slug/plan new-slug validation (smoke)", () => {
     };
     // biome-ignore lint/suspicious/noExplicitAny: minimal prisma double
     const planner = new SessionPlanService(prisma as any, {} as any, {} as any);
-    const app = createSessionsRoutes(fakeSessionService([]), planner);
+    const app = createSessionsRoutes(fakeSessionService([]), planner, {
+      accountLookup: createStandaloneAccountLookup("default"),
+    });
     const parent = makeAdminParent(app);
     parent.onError((err, c) => {
       if (err instanceof ApiError) {
@@ -1186,7 +1228,9 @@ describe("POST /sessions/:slug/plan request/response shapes (smoke)", () => {
       },
     };
     // biome-ignore lint/suspicious/noExplicitAny: minimal planner double
-    const app = createSessionsRoutes(fakeSessionService([]), planner as any);
+    const app = createSessionsRoutes(fakeSessionService([]), planner as any, {
+      accountLookup: createStandaloneAccountLookup("default"),
+    });
     const parent = makeAdminParent(app);
     parent.onError((err, c) => {
       if (err instanceof ApiError) {

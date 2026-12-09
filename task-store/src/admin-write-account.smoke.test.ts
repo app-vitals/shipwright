@@ -6,7 +6,8 @@
  * POST /tasks, POST /tasks/bulk, POST /documents and POST
  * /sessions/{slug}/plan stamp the chosen account, answer 422 with
  * `{ error, reason, accountIds, repos }` when the caller must choose, and 503
- * when the lookup fails — and without a lookup configured keep the default.
+ * when the lookup fails — and without a lookup configured answer 422 asking
+ * for `accountId` (account-consistency-7.1), never the default account.
  */
 
 import { describe, expect, it } from "bun:test";
@@ -201,11 +202,47 @@ describe("admin create routes choose an account (multi-account-3.2)", () => {
     expect(captured.plans[0]?.tasks[0]?.accountId).toBe("acme-a");
   });
 
-  it("without a lookup configured, admin creates keep the default account", async () => {
+  it("without a lookup configured, admin creates answer 422 naming accountId", async () => {
     const { app, captured } = makeApp(undefined);
-    const res = await post(app, "/tasks", task("T-1", "org/repo-z"));
+    for (const [path, body] of [
+      ["/tasks", task("T-1", "org/repo-z")],
+      ["/tasks/bulk", [task("T-2", "org/repo-z")]],
+      [
+        "/documents",
+        {
+          session: "s",
+          kind: "spec",
+          number: 1,
+          repo: "org/repo-a",
+          path: "planning/s/SPEC-0001.md",
+        },
+      ],
+      [
+        "/sessions/s/plan",
+        {
+          plan: { repo: "org/repo-a", path: "planning/s/PLAN.md" },
+          tasks: [task("S-1.1", "org/repo-a")],
+          specs: [],
+        },
+      ],
+    ] as const) {
+      const res = await post(app, path, body);
+      expect(res.status).toBe(422);
+      const json = (await res.json()) as { error: string; reason: string };
+      expect(json.error).toContain("accountId");
+      expect(json.reason).toBe("account_required");
+    }
+    expect(captured.created).toEqual([]);
+    expect(captured.bulk).toEqual([]);
+    expect(captured.docAccounts).toEqual([]);
+    expect(captured.plans).toEqual([]);
+  });
+
+  it("without a lookup configured, an explicit ?accountId= still writes", async () => {
+    const { app, captured } = makeApp(undefined);
+    const res = await post(app, "/tasks?accountId=acme-a", task("T-1", null));
     expect(res.status).toBe(201);
-    expect(captured.created[0]?.accountId).toBe("default");
+    expect(captured.created[0]?.accountId).toBe("acme-a");
   });
 });
 

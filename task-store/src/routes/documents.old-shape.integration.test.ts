@@ -12,6 +12,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { createStandaloneAccountLookup } from "../account-lookup.ts";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import type { Clock } from "../clock.ts";
@@ -71,12 +72,15 @@ describeOrSkip("old-shape document bodies (integration)", () => {
         ? c.json({ error: err.message }, err.statusCode as 400)
         : c.json({ error: String(err) }, 500),
     );
-    parent.route("/documents", createDocumentsRoutes(docs));
+    // account-consistency-7.1: admin creates need an account.
+    const accountLookup = createStandaloneAccountLookup("default");
+    parent.route("/documents", createDocumentsRoutes(docs, { accountLookup }));
     parent.route(
       "/sessions",
       createSessionsRoutes(
         new SessionService(prisma, clock),
         new SessionPlanService(prisma, tasks, docs, clock),
+        { accountLookup },
       ),
     );
     return parent;

@@ -12,6 +12,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { createStandaloneAccountLookup } from "../account-lookup.ts";
 import { OpenAPIHono } from "@hono/zod-openapi";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import type { Clock } from "../clock.ts";
@@ -98,7 +99,10 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
     });
     parent.route(
       "/",
-      createSessionsRoutes(new SessionService(prisma, clock), planner),
+      // account-consistency-7.1: admin plans need an account.
+      createSessionsRoutes(new SessionService(prisma, clock), planner, {
+        accountLookup: createStandaloneAccountLookup("default"),
+      }),
     );
     return parent;
   }

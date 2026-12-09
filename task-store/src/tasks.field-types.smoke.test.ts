@@ -8,6 +8,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import { createStandaloneAccountLookup } from "./account-lookup.ts";
 import { createTaskStoreApp } from "./app.ts";
 import type { Task } from "./index.ts";
 import type { SessionServiceLike } from "./session-service.ts";
@@ -192,6 +193,8 @@ function makeApp(taskService: TaskServiceLike) {
     taskService,
     tokenService: fakeTokenService(),
     sessionService: fakeSessionService(),
+    // account-consistency-7.1: admin creates need an account.
+    accountLookup: createStandaloneAccountLookup("default"),
   });
 }
 
