@@ -73,6 +73,17 @@ doing), or <strong>failed</strong> (it errored and is recorded as such).</p>
 </tbody>
 </table>
 <p><strong>Learn more:</strong> the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/commands/research-docs.md">research-docs command</a> and the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/doc-refresh-recipe.md">doc refresh recipe</a> it applies.</p>
+<p><strong>By readiness level:</strong> what this cron checks at each level of the agent-readiness ladder.</p>
+<h3 id="docs-freshness-level-1">Level 1</h3>
+<p>Checks that the repo has a README.</p>
+<h3 id="docs-freshness-level-2">Level 2</h3>
+<p>Checks that agent instructions exist and that the build and test commands are documented.</p>
+<h3 id="docs-freshness-level-3">Level 3</h3>
+<p>Checks that the docs were refreshed by a successful run within the last two weeks.</p>
+<h3 id="docs-freshness-level-4">Level 4</h3>
+<p>Checks that CI verifies the docs’ links and the commands they document.</p>
+<h3 id="docs-freshness-level-5">Level 5</h3>
+<p>Checks that the docs-freshness cron is switched on for the repo and keeps running, so the docs maintain themselves.</p>
 <h2 id="test-readiness">Test readiness</h2>
 <p>Works out what a repo should test, designs the target test system, and queues tasks to close the gaps. Turn it off to stop the daily runs; tasks already queued stay in the queue.</p>
 <figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">Test readiness</div></figcaption><div class="mt-4"><a href="/reels/test-readiness.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="test-readiness" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/test-readiness.sizzle.html" title="Test readiness" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
@@ -132,6 +143,17 @@ doing), or <strong>failed</strong> (it errored and is recorded as such).</p>
 </table>
 <p>To run it by hand, ask an agent to run <code>/shipwright:test-readiness --repo org/repo</code>. With no other flag the run is gated on document age and the queueing phase is a preview.</p>
 <p><strong>Learn more:</strong> the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/test-readiness/SKILL.md">test-readiness skill</a> the task runs, the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/test-fix/SKILL.md">test-fix skill</a> for how rows are routed and held, and <a href="https://github.com/app-vitals/shipwright/blob/main/docs/test-readiness/">Shipwright’s own test-readiness documents</a> as an example of the output.</p>
+<p><strong>By readiness level:</strong> what this cron checks at each level of the agent-readiness ladder.</p>
+<h3 id="test-readiness-level-1">Level 1</h3>
+<p>Checks that the repo has unit tests.</p>
+<h3 id="test-readiness-level-2">Level 2</h3>
+<p>Checks that the test suite passes from a clean checkout with a single command.</p>
+<h3 id="test-readiness-level-3">Level 3</h3>
+<p>Checks that CI runs the tests and that a smoke or end-to-end test layer exists.</p>
+<h3 id="test-readiness-level-4">Level 4</h3>
+<p>Checks that the test suite stays within its speed budget and that coverage reaches the gate’s target.</p>
+<h3 id="test-readiness-level-5">Level 5</h3>
+<p>Checks that the test-readiness cron is switched on for the repo and keeps running, so the tests maintain themselves.</p>
 <h2 id="entropy-patrol">Entropy patrol</h2>
 <p>Scans a repo against its golden principles and a built-in tooling baseline, then queues one task for each violated rule that is worth a pull request. While it is off, the repo is not scanned and no entropy tasks are queued.</p>
 <figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">Entropy patrol</div></figcaption><div class="mt-4"><a href="/reels/entropy-patrol.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="entropy-patrol" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/entropy-patrol.sizzle.html" title="Entropy patrol" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
@@ -180,6 +202,17 @@ doing), or <strong>failed</strong> (it errored and is recorded as such).</p>
 </tbody>
 </table>
 <p><strong>Learn more:</strong> the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/entropy-scan/SKILL.md">entropy-scan skill</a>, the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/entropy-fix/SKILL.md">entropy-fix skill</a>, the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/principles.md">default principles</a>, <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/entropy-scan/references/customization.md">customizing principles</a>, and this repository’s own <a href="https://github.com/app-vitals/shipwright/blob/main/docs/patrols/entropy.md">entropy patrol report</a>.</p>
+<p><strong>By readiness level:</strong> what this cron checks at each level of the agent-readiness ladder.</p>
+<h3 id="entropy-patrol-level-1">Level 1</h3>
+<p>Checks that a linter, a type checker (where the language has one) and a formatter are configured.</p>
+<h3 id="entropy-patrol-level-2">Level 2</h3>
+<p>Checks that pre-commit hooks meet the standard.</p>
+<h3 id="entropy-patrol-level-3">Level 3</h3>
+<p>Checks that CI runs the linter and the type checker.</p>
+<h3 id="entropy-patrol-level-4">Level 4</h3>
+<p>Checks that no high-severity entropy finding is open and that few source files exceed the size limit.</p>
+<h3 id="entropy-patrol-level-5">Level 5</h3>
+<p>Checks that the entropy-patrol cron is switched on for the repo and keeps running, so code quality maintains itself.</p>
 <h2 id="environments">Environments patrol</h2>
 <p>Checks a repo for seven environment basics, from a committed lockfile to a staged or canary deploy, and queues one task per gap. While it is off, the default, no scan runs and nothing is queued.</p>
 <figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">Environments patrol</div></figcaption><div class="mt-4"><a href="/reels/environments.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="environments" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/environments.sizzle.html" title="Environments patrol" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
@@ -301,6 +334,17 @@ doing), or <strong>failed</strong> (it errored and is recorded as such).</p>
 </tbody>
 </table>
 <p><strong>Learn more:</strong> the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/environments-scan/SKILL.md">scan</a> and <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/environments-fix/SKILL.md">fix</a> skills, the <a href="https://github.com/app-vitals/shipwright/blob/main/docs/readiness.md">readiness catalogue</a> these checks belong to, and Shipwright’s own <a href="https://github.com/app-vitals/shipwright/blob/main/docs/patrols/environments.md">environments patrol report</a>.</p>
+<p><strong>By readiness level:</strong> what this cron checks at each level of the agent-readiness ladder.</p>
+<h3 id="environments-level-1">Level 1</h3>
+<p>Not yet: this cron joins the ladder at Level 2, so nothing is checked here and the level passes automatically.</p>
+<h3 id="environments-level-2">Level 2</h3>
+<p>Checks that dependencies are pinned in a lockfile, tool versions are pinned, and logging is structured.</p>
+<h3 id="environments-level-3">Level 3</h3>
+<p>Checks that a preview environment comes up from a pull request’s own source, and that error tracking, tracing and metrics are in place.</p>
+<h3 id="environments-level-4">Level 4</h3>
+<p>Checks that the repo ships through a staged or canary deploy.</p>
+<h3 id="environments-level-5">Level 5</h3>
+<p>Checks that the environments cron is switched on for the repo and keeps running, so the environment basics maintain themselves.</p>
 <h2 id="agent-readiness">Agent readiness</h2>
 <p>Scores a repo from Level 0 to 5 against the agent-readiness catalogue and records a readiness snapshot, without creating tasks or editing files. Turned off, repos are no longer scored and their readiness reading goes stale after 7 days.</p>
 <figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">Agent readiness</div></figcaption><div class="mt-4"><a href="/reels/agent-readiness.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="agent-readiness" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/agent-readiness.sizzle.html" title="Agent readiness" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
@@ -398,6 +442,17 @@ doing), or <strong>failed</strong> (it errored and is recorded as such).</p>
 </tbody>
 </table>
 <p><strong>Learn more:</strong> the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/security-scan/SKILL.md">security-scan</a> and <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/security-fix/SKILL.md">security-fix</a> skills, <a href="https://github.com/app-vitals/shipwright/blob/main/docs/suppressions.md">finding suppressions</a>, and the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/dependency-scan-workflow-template.md">dependency-scan</a> and <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/references/image-scan-workflow-template.md">image-scan</a> workflow templates.</p>
+<p><strong>By readiness level:</strong> what this cron checks at each level of the agent-readiness ladder.</p>
+<h3 id="security-patrol-level-1">Level 1</h3>
+<p>Not yet: this cron joins the ladder at Level 2, so nothing is checked here and the level passes automatically.</p>
+<h3 id="security-patrol-level-2">Level 2</h3>
+<p>Checks that the default branch is protected and requires CI, and that a CODEOWNERS file is present.</p>
+<h3 id="security-patrol-level-3">Level 3</h3>
+<p>Checks that CI scans for secrets and known vulnerabilities, that dependency updates are automated, and that no critical finding is open.</p>
+<h3 id="security-patrol-level-4">Level 4</h3>
+<p>Checks that no high-severity security finding has stayed open beyond the allowed number of days.</p>
+<h3 id="security-patrol-level-5">Level 5</h3>
+<p>Checks that the security-patrol cron is switched on for the repo and keeps running, so security maintains itself.</p>
 <h2 id="duplication-patrol">Duplication patrol</h2>
 <p>Finds the same logic written independently in more than one place in a repo, watches each pattern across weekly runs, and queues a task to merge it once it has recurred in a stable shape. Turn it off and no new scans are queued.</p>
 <figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">Duplication patrol</div></figcaption><div class="mt-4"><a href="/reels/duplication-patrol.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="duplication-patrol" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/duplication-patrol.sizzle.html" title="Duplication patrol" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
@@ -450,6 +505,17 @@ doing), or <strong>failed</strong> (it errored and is recorded as such).</p>
 </tbody>
 </table>
 <p><strong>Learn more:</strong> <a href="https://github.com/app-vitals/shipwright/blob/main/docs/duplication.md">Duplication</a> for the ledger, the fingerprint and the decisions registry, and the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/duplication-scan/SKILL.md">duplication-scan</a> and <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/duplication-fix/SKILL.md">duplication-fix</a> skills the cron runs.</p>
+<p><strong>By readiness level:</strong> what this cron checks at each level of the agent-readiness ladder.</p>
+<h3 id="duplication-patrol-level-1">Level 1</h3>
+<p>Not yet: this cron joins the ladder at Level 5, so nothing is checked here and the level passes automatically.</p>
+<h3 id="duplication-patrol-level-2">Level 2</h3>
+<p>Not yet: this cron joins the ladder at Level 5, so nothing is checked here and the level passes automatically.</p>
+<h3 id="duplication-patrol-level-3">Level 3</h3>
+<p>Not yet: this cron joins the ladder at Level 5, so nothing is checked here and the level passes automatically.</p>
+<h3 id="duplication-patrol-level-4">Level 4</h3>
+<p>Not yet: this cron joins the ladder at Level 5, so nothing is checked here and the level passes automatically.</p>
+<h3 id="duplication-patrol-level-5">Level 5</h3>
+<p>Checks that no duplication pattern has stayed ready to merge for too long, and that the duplication-patrol cron keeps running.</p>
 <h2 id="error-patrol">Error patrol</h2>
 <p>Each day, records the new and regressed Sentry errors that map to a repo, queues a fix task for each one that has no task yet, and resolves each Sentry issue once its fix is deployed. Turn it off and the schedule stops queuing patrol runs; it is off by default.</p>
 <figure class="sw-reel not-prose my-6 rounded-lg p-5" style="border: 1px solid var(--sw-color-border-muted); background: var(--sw-color-bg-raised);"><figcaption><div class="text-xs uppercase" style="letter-spacing: 0.12em; color: var(--sw-color-text-editorial);">Narrated walkthrough · 3 to 4 min</div><div class="mt-1 text-lg font-semibold" style="color: var(--sw-color-text-heading);">Error patrol</div></figcaption><div class="mt-4"><a href="/reels/error-patrol.sizzle.html" target="_blank" rel="noopener" class="sw-btn" data-reel-play="error-patrol" style="color: var(--sw-color-brand-on-brand-text); text-decoration: none;">▶ Play the reel ↗</a></div><details class="mt-4"><summary class="cursor-pointer text-sm" style="color: var(--sw-color-text-editorial);">Or play it on this page</summary><div class="mt-3 overflow-hidden rounded-lg" style="border: 1px solid var(--sw-color-border-muted);"><iframe src="/reels/error-patrol.sizzle.html" title="Error patrol" loading="lazy" allow="autoplay" style="width: 100%; height: 800px; border: 0; display: block;"></iframe></div></details></figure>
@@ -502,6 +568,17 @@ doing), or <strong>failed</strong> (it errored and is recorded as such).</p>
 </tr>
 </tbody>
 </table>
-<p><strong>Learn more:</strong> the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/error-scan/SKILL.md">error-scan</a>, <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/error-fix/SKILL.md">error-fix</a> and <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/error-resolve/SKILL.md">error-resolve</a> skills the task runs.</p><!-- Prev/next navigation --><div class="docs-prevnext" data-astro-cid-ccykbmgk><a href="/docs/cron-jobs" data-nav="prev" data-astro-cid-ccykbmgk>← Previous</a><a href="/docs/the-shipwright-loop" data-nav="next" data-astro-cid-ccykbmgk>Next →</a></div><!-- Star CTA (STAR-1.1) — desktop-visible star ask. The sidebar's
+<p><strong>Learn more:</strong> the <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/error-scan/SKILL.md">error-scan</a>, <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/error-fix/SKILL.md">error-fix</a> and <a href="https://github.com/app-vitals/shipwright/blob/main/plugins/shipwright/skills/error-resolve/SKILL.md">error-resolve</a> skills the task runs.</p>
+<p><strong>By readiness level:</strong> what this cron checks at each level of the agent-readiness ladder.</p>
+<h3 id="error-patrol-level-1">Level 1</h3>
+<p>Not yet: this cron joins the ladder at Level 3, so nothing is checked here and the level passes automatically.</p>
+<h3 id="error-patrol-level-2">Level 2</h3>
+<p>Not yet: this cron joins the ladder at Level 3, so nothing is checked here and the level passes automatically.</p>
+<h3 id="error-patrol-level-3">Level 3</h3>
+<p>Checks that no new or regressed production error has gone untriaged for a week.</p>
+<h3 id="error-patrol-level-4">Level 4</h3>
+<p>Checks that no new or regressed production error has gone untriaged for two days.</p>
+<h3 id="error-patrol-level-5">Level 5</h3>
+<p>Checks that the error-patrol cron is switched on for the repo and keeps running, so error triage maintains itself.</p><!-- Prev/next navigation --><div class="docs-prevnext" data-astro-cid-ccykbmgk><a href="/docs/cron-jobs" data-nav="prev" data-astro-cid-ccykbmgk>← Previous</a><a href="/docs/the-shipwright-loop" data-nav="next" data-astro-cid-ccykbmgk>Next →</a></div><!-- Star CTA (STAR-1.1) — desktop-visible star ask. The sidebar's
                GitHub link above only renders in the mobile-only nav, so
                desktop docs readers otherwise never see a GitHub/star link. --><div class="docs-star-cta" style="margin-top: 2.5rem; padding-top: 1.5rem; border-top: 1px solid var(--sw-color-border-subtle);" data-astro-cid-ccykbmgk><p data-astro-cid-ccykbmgk>Finding Shipwright useful? <a href="https://github.com/app-vitals/shipwright?utm_source=shipwrightharness.com&amp;utm_medium=site&amp;utm_campaign=star_cta&amp;utm_content=docs" class="sw-btn sw-btn-secondary" data-astro-cid-ccykbmgk>Star us on GitHub ↗</a></p></div></main><!-- TOC (on-page, static) --></div></div><!-- Footer --><footer class="sw-container relative z-10 py-12"><div class="flex flex-col gap-6 pt-8 sm:flex-row sm:items-center sm:justify-between" style="border-top: 1px solid var(--sw-color-border-subtle);"><p class="sw-label flex items-center gap-2"><img src="/shipwright-icon.svg" alt="" width="20" height="20" class="rounded">Shipwright Harness by <a href="https://app-vitals.com/">App Vitals</a> · MIT-licensed · © 2026</p><nav class="flex flex-wrap gap-x-6 gap-y-2 text-sm" aria-label="Footer"><a href="/story">Story</a><a href="https://github.com/app-vitals/shipwright?utm_source=shipwrightharness.com&amp;utm_medium=site&amp;utm_campaign=star_cta&amp;utm_content=nav_footer">GitHub</a><a href="https://github.com/app-vitals/shipwright/blob/main/LICENSE">MIT License</a><a href="https://claude.com/claude-code">Claude Code</a><a href="https://github.com/app-vitals/shipwright/discussions">GitHub Discussions</a><a href="/crew/">Crew</a><a href="/vs/devin">vs Devin</a><a href="https://vitals-os.com/cal/book/discovery">Book a call</a></nav></div></footer></body></html>
