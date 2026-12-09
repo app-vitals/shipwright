@@ -887,7 +887,13 @@ passes through unchanged. Merge BEFORE applying any policy threshold.
   to the finding object (the review contract output shape is unchanged); use it only to break
   ties when Step 8 applies the `max_findings` cap (higher `agreement` kept first among equal
   severity and `confidence`).
-- **Non-duplicates** pass through unchanged, with `agreement` = 1.
+- **Source types.** In a second main-thread `sources` side map keyed by the merged finding,
+  record the source subagent types: the `subagent_type` of every reviewer that reported a
+  member of the group, in configured order. On merge keep the union of the subagent types of
+  all group members (never only the winning member's). Like `agreement`, it is not added to the
+  finding object, so the review contract output shape is unchanged.
+- **Non-duplicates** pass through unchanged, with `agreement` = 1 and `sources` = the one
+  reviewer that reported it.
 - **`priorFindingsStatus[]`.** Merge conservatively, per `ref`: `resolved: true` only if EVERY
   surviving reviewer that returned an entry for that `ref` attested `resolved: true`; if any
   said `false`, the merged entry is `resolved: false` and its `evidence` is taken from a
@@ -931,7 +937,8 @@ merged `findings[]` each tagged with its `index`. It returns `{"verdicts": [{"in
 "substantiated", "evidence"}]}`.
 
 - Drop every merged finding whose verdict is `substantiated: false`, and remove it from the
-  `agreement` side map. Findings with `substantiated: true`, or with no verdict, are kept.
+  `agreement` side map and from the `sources` side map. Count each dropped finding toward the
+  dropped by verifier total of every reviewer in its `sources` entry before removing it. Findings with `substantiated: true`, or with no verdict, are kept.
 - The verifier can only drop findings: it never adds findings or alters `severity`,
   `confidence`, or any other field, and the review contract output shape is unchanged.
 - **Non-fatal failure.** If the dispatch fails or the output is malformed (no retry), keep the
@@ -963,6 +970,11 @@ Apply policy thresholds to the subagent's `findings[]` (for a multi-reviewer run
   `max_findings` in total) with the rest in that order. Count the findings removed by the cap as
   `WITHHELD_OVER_CAP`
 - Group remaining findings by their `severity` field (`critical`, `important`, `suggestion`)
+- **Per-reviewer counts.** Only when more than one reviewer was configured and more than one
+  response merged, tally for each reviewer from the `sources` side map: returned (findings that
+  reviewer reported before merging), posted (kept findings whose `sources` entry names it),
+  withheld (removed by the confidence floor or the cap), and dropped by verifier. Step 9's
+  `## Reviewers` section and Step 10's roster line read these counts.
 
 **Keep it tight.** A good review has 2-5 actionable items. If the subagent returned
 more, the cap keeps the most severe, then most confident, few.
@@ -1042,11 +1054,18 @@ ordinary findings.}
 
 **Withheld**: {WITHHELD_BELOW_FLOOR} below the confidence floor ({min_confidence}), {WITHHELD_OVER_CAP} over the cap ({max_findings})
 
+## Reviewers
+
+| Reviewer | Model | Returned | Posted | Withheld | Dropped by verifier |
+|----------|-------|----------|--------|----------|---------------------|
+| {subagent_type} | {model} | {n} | {n} | {n} | {n} |
+
 ## Critical Issues ({count})
 
 ### 1. {Issue title}
 - **File**: `path/to/file.ts:123`
 - **Confidence**: 95
+- **Reported by**: {types, comma-separated; multi-reviewer reviews only}
 - **Issue**: {description}
 - **Suggestion**: {fix, if applicable}
 
@@ -1068,6 +1087,13 @@ ordinary findings.}
 {APPROVE or COMMENT}
 {One-sentence reasoning}
 ```
+
+**Reviewer roster (Step 9).** The `## Reviewers` section (type, model, returned, posted,
+withheld, dropped by verifier, from Step 8's per-reviewer counts) and each issue's
+`Reported by` bullet (from the `sources` side map) are written only when more than one
+reviewer was configured and more than one response merged. For a single-reviewer review omit
+both and write the file exactly as before. Do not reuse the Critical, Important or
+Suggestions headings for the roster.
 
 ### Re-Review (Update)
 
@@ -1103,7 +1129,13 @@ Only present when Step 7's subagent dispatch included the `Prior Findings — Re
 Resolution Check` input (i.e. `priorQualifyingReviews` was non-empty); omit this
 subsection when there was nothing to check.
 
+### Reviewers
+
+{the same Reviewers table, for this pass; multi-reviewer reviews only}
+
 ### New Issues ({count})
+
+Each issue carries `- **Reported by**: {types}` the same way (multi-reviewer reviews only).
 ...
 
 ### Updated Recommendation
@@ -1438,6 +1470,22 @@ Use `RISK_RATING.level` capitalized (`Low`/`Medium`/`High`) and a short reason f
 (rating failure is non-fatal — post the body without it). The Risk text is purely additive:
 it does not feed `compute-review-verdict.ts`, and the Step 10.5 validation still passes
 because the body leads with the `Verdict: APPROVE` label.
+
+**Reviewer attribution (Step 10).** Only when more than one reviewer was configured and more
+than one response merged (otherwise omit all of this; a single-reviewer review is unchanged):
+
+- Each inline comment in `comments[]` ends with its own final line `Reported by: {types}`,
+  listing the subagent types from that finding's `sources` entry, comma-separated in configured
+  order. A finding moved into the body by diff-line mapping carries the same `Reported by:
+  {types}` text.
+- The body ends its findings with ONE roster line `Reviewers: type (model, N findings|no
+  findings), ...` listing every configured reviewer in configured order, where N is that
+  reviewer's posted count from Step 8 (`no findings` when it is zero). It goes after the
+  lead-in label line and the findings, and before the risk details block when one is present.
+- Attribution text states only who reported what. It follows the Review Quality Rules attribution wording rule, never
+  reports a reviewer's own recommendation, and never mentions config paths.
+- Staged reviews (`auto_post_reviews` false) carry the attribution through the same review
+  JSON, so nothing extra is stored.
 
 **Diff-line mapping**: for each finding with a `file:line` reference, check if the
 line is in the diff (`git diff origin/{base}...HEAD -- {file}`). Only lines within diff
@@ -1989,6 +2037,9 @@ These rules are non-negotiable regardless of policy settings:
 - **Keep it tight**: 2-5 actionable items in the review file (the posted body surfaces only the top 1-3). Drop low-confidence suggestions and nitpicks.
 - **Verdict first**: the posted body leads with the verdict and the 1-3 findings that
   matter; inline comments are one issue each, fix suggestion first.
+- **Attribution wording**: Attribution text must not contain the word `verdict`, must never
+  report a reviewer's own recommendation, and must never put a backticked `.claude/` path in
+  a sentence with an edit verb. It appears only in multi-reviewer reviews.
 - **Organize by file and line**: list issues in diff order.
 - **Never REQUEST_CHANGES**: only APPROVE or COMMENT.
 - **APPROVE means clean**: any finding at important or critical severity means COMMENT —
