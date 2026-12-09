@@ -14,7 +14,7 @@
  *   POST /admin/tasks/:id/priority                — set low/medium/high
  *   POST /admin/tasks/:id/promote                 — promote idea→initiative (INI-1.3)
  *   GET  /admin/sessions, /admin/sessions/:id     — sessions list and detail
- *   POST /admin/sessions/:slug/{archive,unarchive,rename}
+ *   POST /admin/sessions/:slug/assign-to-me
  *   GET|POST /admin/settings/system-crons[/:id[/enable|disable]] — system-cron settings (SCR-1.4)
  *   GET  /admin/prs, /admin/prs/:id               — task-store PRs (list, detail)
  *   GET  /public/tasks                            — unauthenticated read-only board
