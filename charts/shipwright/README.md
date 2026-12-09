@@ -139,6 +139,13 @@ environment, set `postgresql.auth.existingSecret` to a pre-created Secret (or se
 | `agent.provisioning.persistence.size` | `2Gi` | Agent PVC size. |
 | `agent.provisioning.persistence.storageClass` | `""` | Agent PVC StorageClass (cluster default if empty). |
 | `agent.provisioning.homePath` | `/data/agent-home` | Mount path for the agent persistent home. |
+| `agent.provisioning.reconcileOnUpgrade.enabled` | `false` | Render a post-install/post-upgrade hook Job (Helm hook and Argo CD PostSync) that waits for admin `/health` and calls `POST /agents/reconcile`. Fails on 401/403, any non-2xx, or a non-empty `failed[]`. Requires `agent.provisioning.enabled`. |
+| `agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret` | `""` | Existing Secret holding an admin API key (scope `*`). Required when enabled. |
+| `agent.provisioning.reconcileOnUpgrade.adminApiKey.key` | `api-key` | Key within the Secret holding the bare token. |
+| `agent.provisioning.reconcileOnUpgrade.image.repository` / `.tag` | `curlimages/curl` / `8.11.1` | Hook Job image (needs `sh` and `curl`). |
+| `agent.provisioning.reconcileOnUpgrade.readinessTimeoutSeconds` | `300` | Seconds to wait for admin `/health`. |
+| `agent.provisioning.reconcileOnUpgrade.activeDeadlineSeconds` | `600` | Hard cap on the Job run. |
+| `agent.provisioning.reconcileOnUpgrade.allowIdentityMoves` | `false` | Must be `true` in `perAgent` identity mode: the full reconcile moves every existing owned agent onto a per-agent identity. |
 | `agent.provisioning.anthropicFederation.enabled` | `false` | Anthropic Workload Identity Federation for provisioned agent pods. Injects `SHIPWRIGHT_K8S_AGENT_SERVICE_ACCOUNT` (the agent ServiceAccount) and `SHIPWRIGHT_K8S_AGENT_ANTHROPIC_FEDERATION_*` into admin. Requires `agent.provisioning.enabled`, the three IDs below, and an agent ServiceAccount (`serviceAccount.create=true` or a non-empty `serviceAccount.name`). |
 | `agent.provisioning.anthropicFederation.federationRuleId` | `""` | Anthropic federation rule ID. Required when enabled. |
 | `agent.provisioning.anthropicFederation.organizationId` | `""` | Anthropic organization ID. Required when enabled. |
