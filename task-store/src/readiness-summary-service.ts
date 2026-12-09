@@ -149,7 +149,6 @@ export function isOldCatalogue(version: string | null | undefined): boolean {
   return Number.parseInt(version ?? "", 10) < READINESS_CATALOGUE_VERSION;
 }
 
-const READINESS_OWNER_IDS = READINESS_OWNERS;
 const titleById = new Map(READINESS_CATALOGUE.map((c) => [c.id, c.title]));
 
 function pct(atFloor: number, total: number): number | null {
@@ -229,7 +228,7 @@ export class ReadinessSummaryService implements ReadinessSummaryServiceLike {
               where: {
                 ...accountFilter,
                 originKind: "cron",
-                originRef: { in: [...READINESS_OWNER_IDS] },
+                originRef: { in: [...READINESS_OWNERS] },
                 repo: { in: repoNames },
                 status: { in: [...OPEN_STATUSES] },
               },
@@ -312,7 +311,7 @@ export class ReadinessSummaryService implements ReadinessSummaryServiceLike {
       const cronLevels = stale ? null : computeCronLevels(effective);
       const earlier = earlierMetrics.get(`${s.accountId}|${s.repo}`);
       const crons: ReadinessSummaryCron[] = cronLevels
-        ? READINESS_OWNER_IDS.map((cronId) => {
+        ? READINESS_OWNERS.map((cronId) => {
             const level = cronLevels[cronId];
             const def = cronsByKey.get(`${s.accountId}|${cronId}`);
             const counts = taskCounts.get(`${s.accountId}|${s.repo}|${cronId}`);
