@@ -78,3 +78,34 @@ Because of the behavior changes, 2.1-2.4 each ship standalone only in the sense 
 - `?accountId=` stays as an alias for `?account=` on agent pages — existing bookmarks and links keep working.
 - Edge 2.4 -> account-consistency-6.4 is a plain edge, not `@released`: no task in `app-vitals/agent` has a recorded `releasedAt`, so the gate cannot be confirmed. 2.5 bumps the `@app-vitals/agent-*` pin to the release containing 2.1 and 2.4.
 - No unplanned spec exists for this pass; the Slack request is the spec, so `specs` is empty and tasks carry no `specNumber`.
+
+## Pass 3 — 2026-12-09 — downstream consumer pairing for 2.4 (no spec; requested in Slack)
+
+The breaking-change gate blocked 2.4: it removes the optional `accounts?` property from the exported `GithubEnterpriseSettingsPageOpts` interface. Every file under `admin/src` is a public subpath of `@app-vitals/agent-admin` (the `./*` export), so that is a real, if small, surface removal. Decision (Dan): keep the removal, no deprecated shim, and have the downstream consumers adapt.
+
+### Design
+- The consumer lookup returns two downstream repos, each with its own bump branch. Each consumer bumps its `@app-vitals/agent-*` pin or base tag to the release containing 2.4 and adapts if it passed `accounts` to that interface.
+- Shipwright: existing task 2.5 already owns the pin bump. It is still `pending`, so it is patched in place: its 2.4 edge becomes `2.4@released` and its branch becomes the lookup's bump branch.
+- Second consumer: new task 2.6 (base-tag bump on the lookup's branch).
+
+### Tasks
+| Task | Repo | Depends on | Layer |
+|------|------|-----------|-------|
+| admin-navbar-account-selector-2.5 (patched) | app-vitals/shipwright | 2.1, 2.3, 2.4@released | Frontend |
+| admin-navbar-account-selector-2.6 (new) | app-vitals/specialists | 2.4@released | Frontend |
+
+### Dependency Map
+```
+2.4 agent: Templates + GitHub Enterprise follow navbar
+  ├─@released─> 2.5 shipwright: pin bump + accountCookieName + smoke
+  └─@released─> 2.6 specialists: base-tag bump
+```
+
+### Breaking Change Safety
+2.4 removes `accounts?` from `GithubEnterpriseSettingsPageOpts`: a removal. Add -> migrate -> remove is satisfied by the paired consumer tasks, which are the migrate step. Nothing else in 2.4's diff removes or renames an export.
+
+### Decision Log
+- `@released` edges verified: tasks in both consumer repos reach `releasedAt` (shipwright 2.5's sibling 1.2, 21 specialists tasks).
+- 2.5 patched instead of adding a duplicate shipwright bump task.
+- Bump branches taken from the consumer lookup, not invented.
+- No spec exists for this pass; `specs` is empty.
