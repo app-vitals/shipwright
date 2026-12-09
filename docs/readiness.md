@@ -1,6 +1,6 @@
 # Agent Readiness
 
-Shipwright scores each repo from Level 1 to Level 5 on how ready it is for agents to deliver changes autonomously. The org-wide number is the percentage of repos at Level 3 or above, the floor every repo aims for.
+Shipwright scores each repo from Level 1 to Level 5 on how ready it is for agents to deliver changes autonomously. Level 3 is the floor every repo aims for.
 
 The model is open and versioned (catalogue version 2). The source of truth is [`plugins/shipwright/scripts/readiness-catalogue.ts`](../plugins/shipwright/scripts/readiness-catalogue.ts); a content test keeps this page in sync with it.
 

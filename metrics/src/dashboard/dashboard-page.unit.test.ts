@@ -693,14 +693,15 @@ describe("renderDashboardPage — CVT-3.2 Coverage by repo section", () => {
 });
 
 describe("renderDashboardPage — RDY-5.1 Readiness by repo section", () => {
-  test("renders headline, trend canvas, table and empty state on the authenticated page", () => {
+  test("renders the repo list and empty state, with no headline or trend chart", () => {
     const html = renderDashboardPage(BASE_OPTS);
     expect(html).toContain('aria-label="Readiness by repo"');
     expect(html).toContain("Readiness by repo");
-    expect(html).toContain('id="readiness-headline"');
-    expect(html).toContain('id="readiness-trend-chart"');
-    expect(html).toContain('id="readiness-tbody"');
+    expect(html).toContain('id="readiness-list"');
     expect(html).toContain('id="readiness-empty"');
+    expect(html).not.toContain("readiness-headline");
+    expect(html).not.toContain("readiness-trend-chart");
+    expect(html).not.toContain("Level 3+");
   });
 
   test("sits right after Coverage by repo", () => {
@@ -719,7 +720,7 @@ describe("renderDashboardPage — RDY-5.1 Readiness by repo section", () => {
     const html = renderDashboardPage({ userName: "Public", readOnly: true });
     expect(html).not.toContain("Readiness by repo");
     expect(html).not.toContain('id="readiness-section"');
-    expect(html).not.toContain('id="readiness-trend-chart"');
+    expect(html).not.toContain('id="readiness-list"');
   });
 });
 

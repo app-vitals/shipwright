@@ -211,24 +211,10 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
         </div>
         ${stagedStatus("readiness")}
         <div id="readiness-content">
-          <p class="readiness-headline"><span id="readiness-headline" class="stat-value">--</span> <span id="readiness-count" class="readiness-count"></span></p>
-          <div class="chart-container">
-            <canvas id="readiness-trend-chart" aria-label="Share of repos at Level 3 or above, weekly over the last 12 weeks"></canvas>
-          </div>
-          <div class="readiness-table-wrapper">
-            <table class="token-table" id="readiness-repo-table">
-              <thead>
-                <tr>
-                  <th>Repo</th>
-                  <th>Level${infoIcon("Highest agent-readiness level the repo passes; rows not scored in the last 7 days are marked stale")}</th>
-                  <th>Failing checks${infoIcon("Lowest level first, each with the system cron that owns the fix")}</th>
-                </tr>
-              </thead>
-              <tbody id="readiness-tbody"></tbody>
-            </table>
-          </div>
+          <p class="readiness-legend">Level on a 0 to 5 scale, highest first. The arrow shows the change over the selected date range.${infoIcon("Expand a repo to see each owning system cron with its level and status")}</p>
+          <div id="readiness-list" class="readiness-list"></div>
         </div>
-        <p id="readiness-empty" class="empty-state" style="display:none">No readiness snapshots yet. A repo starts reporting once the agent-readiness cron has scored it; it then appears here with its level and failing checks.</p>
+        <p id="readiness-empty" class="empty-state" style="display:none">No readiness snapshots yet. A repo starts reporting once the agent-readiness cron has scored it; it then appears here with its level.</p>
       </section>`;
 
   // System-cron work reads the authenticated-only /metrics/system-crons

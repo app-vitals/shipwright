@@ -587,27 +587,104 @@ body {
 
 /* ─── Readiness by Repo ─────────────────────────────────────────────────── */
 
-.readiness-headline {
-  margin: 0 0 1rem;
-  font-size: 1.5rem;
+.readiness-legend {
+  margin: 0 0 0.75rem;
+  color: var(--text-dim);
+  font-size: 0.85rem;
 }
 
-.readiness-count {
+.readiness-list {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.readiness-repo-toggle {
+  display: grid;
+  grid-template-columns: minmax(8rem, 16rem) minmax(6rem, 1fr) 2.5rem 4.5rem auto;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  padding: 0.5rem 0.75rem;
+  background: transparent;
+  border: 1px solid var(--surface-raised);
+  border-radius: 4px;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.readiness-repo-toggle:hover {
+  background: var(--surface-raised);
+}
+
+.readiness-repo--stale .readiness-repo-name,
+.readiness-repo--stale .readiness-level {
+  opacity: 0.6;
+}
+
+.readiness-bar {
+  display: block;
+  height: 0.6rem;
+  background: var(--surface-raised);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.readiness-bar-fill {
+  display: block;
+  height: 100%;
+  background: var(--accent, currentColor);
+}
+
+.readiness-level {
+  font-family: var(--mono);
+  font-weight: 600;
+}
+
+.readiness-arrow {
+  font-family: var(--mono);
+  font-size: 0.8rem;
+}
+
+.readiness-arrow--up {
+  color: var(--good, currentColor);
+}
+
+.readiness-arrow--down {
+  color: var(--critical);
+}
+
+.readiness-arrow--flat {
   color: var(--text-dim);
+}
+
+.readiness-crons {
+  margin: 0.25rem 0 0.5rem 1.5rem;
+}
+
+.readiness-cron-row {
+  display: grid;
+  grid-template-columns: minmax(8rem, 16rem) 2.5rem 1fr;
+  gap: 0.75rem;
+  padding: 0.25rem 0.75rem;
   font-size: 0.9rem;
 }
 
-.readiness-table-wrapper {
-  margin-top: 1rem;
-  overflow-x: auto;
+.readiness-crons-empty {
+  margin: 0;
+  color: var(--text-dim);
+  font-size: 0.85rem;
 }
 
-.readiness-check {
-  display: block;
-}
-
-.readiness-no-owner {
+.readiness-status--cron-off {
   color: var(--warn);
+  font-weight: 600;
+}
+
+.readiness-status--waiting {
+  color: var(--critical);
   font-weight: 600;
 }
 

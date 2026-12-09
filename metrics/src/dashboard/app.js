@@ -21,7 +21,6 @@
   let lastMergedPrsTrend = [];
   let coverageTrendChart = null;
   let lastCoverageTrend = [];
-  let readinessTrendChart = null;
 
   // ─── Theme ───────────────────────────────────────────────────────────────
 
@@ -530,10 +529,12 @@
     },
     readiness: {
       elId: "readiness-section",
-      // Not range-scoped (fixed 12-week trend) but refetched with the rest.
-      path: (q, range, accountId) => {
+      // The level-change window follows the date range, so a range switch
+      // refetches with the matching window.
+      path: (_q, range, accountId) => {
         const acct = accountParam(accountId);
-        return acct ? `/readiness?${acct}` : "/readiness";
+        const win = `changeWindowDays=${readinessWindowDays(range)}`;
+        return acct ? `/readiness?${win}&${acct}` : `/readiness?${win}`;
       },
       render: (res) => updateReadiness(res),
     },
@@ -1552,177 +1553,221 @@
     });
   }
 
-  // ─── Readiness by Repo (RDY-5.1) ─────────────────────────────────────────
+  // ─── Readiness by Repo (RDY-5.1, RDY-15.3) ───────────────────────────────
 
-  // "N% of repos at Level 3+" plus the count of repos behind it.
-  function fmtReadinessHeadline(summary) {
-    const n = summary.repoCount ?? 0;
-    const count = `${n} ${n === 1 ? "repo" : "repos"}`;
-    const pct = summary.percentAtOrAboveFloor;
-    if (pct === null || pct === undefined) {
-      return { headline: "No up-to-date repos scored", count };
-    }
-    return { headline: `${pct}% of repos at Level 3+`, count };
+  const READINESS_DOCS_URL = "https://shipwrightharness.com/docs/system-crons/";
+  const READINESS_MAX_LEVEL = 5;
+
+  // The level-change window follows the page's date range (1, 7, 30 or 90
+  // days); a custom range falls back to the API default of 30.
+  function readinessWindowDays(range) {
+    if (range === "today") return 1;
+    if (range === "7d") return 7;
+    if (range === "30d") return 30;
+    if (range === "90d") return 90;
+    return 30;
   }
 
-  // Lowest level first, ties by id. Returns a copy.
-  function sortFailingChecks(checks) {
-    return [...(checks || [])].sort(
-      (a, b) => a.level - b.level || String(a.id).localeCompare(String(b.id)),
+  function readinessDocsHref(cron, level) {
+    const n = Math.min(Math.max(level, 1), READINESS_MAX_LEVEL);
+    return `${READINESS_DOCS_URL}#${cron}-level-${n}`;
+  }
+
+  function readinessAdminHref(adminBase, path) {
+    return `${String(adminBase ?? "").replace(/\/+$/, "")}${path}`;
+  }
+
+  // Exactly one status per owning cron, derived from the summary's inputs:
+  // { status, label, href } where href is null for text-only statuses.
+  function deriveCronStatus(c, opts = {}) {
+    const base = opts.adminBase || "";
+    const sessionHref = c.session
+      ? readinessAdminHref(
+          base,
+          `/admin/sessions/${encodeURIComponent(c.session)}`,
+        )
+      : null;
+    if (c.cronOff) {
+      if (!opts.isAdmin) {
+        return {
+          status: "cron-off",
+          label: `${c.cron} is not enabled for this repo; ask an admin`,
+          href: null,
+        };
+      }
+      return {
+        status: "cron-off",
+        label:
+          c.cronOff === "out_of_scope"
+            ? `Add this repo to ${c.cron}`
+            : `Enable ${c.cron}`,
+        href: base
+          ? readinessAdminHref(
+              base,
+              `/admin/settings/system-crons?cron=${encodeURIComponent(c.cron)}`,
+            )
+          : null,
+      };
+    }
+    if (!c.failingAtNextLevel) {
+      return {
+        status: "passing",
+        label: "Passing",
+        href: readinessDocsHref(c.cron, c.level + 1),
+      };
+    }
+    if ((c.waitingTasks ?? 0) > 0) {
+      return { status: "waiting", label: "Waiting on you", href: sessionHref };
+    }
+    if ((c.openTasks ?? 0) > 0) {
+      return { status: "in-progress", label: "In progress", href: sessionHref };
+    }
+    return {
+      status: "not-started",
+      label: "Not started",
+      href: readinessDocsHref(c.cron, c.level + 1),
+    };
+  }
+
+  function fmtLevelChange(change) {
+    if (change === null || change === undefined) return null;
+    if (change > 0) return { dir: "up", text: `+${change}` };
+    if (change < 0) return { dir: "down", text: String(change) };
+    return { dir: "flat", text: "0" };
+  }
+
+  // One row per listed repo, highest level first. A fresh repo with no owning
+  // cron enabled for it is not listed; a stale repo (no cron data) is.
+  function buildReadinessRows(repos, opts = {}) {
+    return (repos || [])
+      .filter((r) => r.stale === true || r.anyOwnerRunning === true)
+      .map((r) => ({
+        repo: r.repo,
+        level: r.level,
+        barPct: Math.round((r.level / READINESS_MAX_LEVEL) * 100),
+        stale: r.stale === true,
+        arrow: fmtLevelChange(r.levelChange),
+        crons: (r.crons || []).map((c) => ({
+          cron: c.cron,
+          level: c.level,
+          status: deriveCronStatus(c, opts),
+        })),
+      }))
+      .sort((a, b) => b.level - a.level || a.repo.localeCompare(b.repo));
+  }
+
+  function statusNode(status) {
+    const node = document.createElement(status.href ? "a" : "span");
+    node.className = `readiness-status readiness-status--${status.status}`;
+    node.dataset.status = status.status;
+    node.textContent = status.label;
+    if (status.href) node.href = status.href;
+    return node;
+  }
+
+  function renderReadinessRow(row, windowDays) {
+    const item = document.createElement("div");
+    item.className = "readiness-repo";
+    item.dataset.repo = row.repo;
+    if (row.stale) item.classList.add("readiness-repo--stale");
+
+    const toggle = document.createElement("button");
+    toggle.type = "button";
+    toggle.className = "readiness-repo-toggle";
+    toggle.setAttribute("aria-expanded", "false");
+    const name = document.createElement("span");
+    name.className = "readiness-repo-name";
+    name.textContent = row.repo;
+    const bar = document.createElement("span");
+    bar.className = "readiness-bar";
+    bar.setAttribute("role", "meter");
+    bar.setAttribute("aria-valuemin", "0");
+    bar.setAttribute("aria-valuemax", String(READINESS_MAX_LEVEL));
+    bar.setAttribute("aria-valuenow", String(row.level));
+    bar.setAttribute(
+      "aria-label",
+      `Level ${row.level} of ${READINESS_MAX_LEVEL}`,
     );
-  }
-
-  function fmtFailingCheck(check) {
-    const noOwner = check.ownerRunning === false;
-    return {
-      id: check.id,
-      level: check.level,
-      ownerText: noOwner ? `${check.owner} not running` : check.owner,
-      noOwner,
-    };
-  }
-
-  function buildReadinessRows(repos) {
-    return (repos || []).map((r) => ({
-      repo: r.repo,
-      level: r.level,
-      stale: r.stale === true,
-      checks: sortFailingChecks(r.failingChecks).map(fmtFailingCheck),
-    }));
-  }
-
-  // Weekly points, oldest first; weeks with no scored repo stay null (gap).
-  function buildReadinessTrend(trend) {
-    const points = trend || [];
-    return {
-      labels: points.map((p) => String(p.weekStart).slice(0, 10)),
-      data: points.map((p) => p.percentAtOrAboveFloor ?? null),
-    };
-  }
-
-  function destroyReadinessChart() {
-    if (readinessTrendChart) {
-      readinessTrendChart.destroy();
-      readinessTrendChart = window.readinessTrendChart = null;
+    const fill = document.createElement("span");
+    fill.className = "readiness-bar-fill";
+    fill.style.width = `${row.barPct}%`;
+    bar.appendChild(fill);
+    const level = document.createElement("span");
+    level.className = "readiness-level";
+    level.textContent = `L${row.level}`;
+    toggle.append(name, bar, level);
+    if (row.arrow) {
+      const arrow = document.createElement("span");
+      arrow.className = `readiness-arrow readiness-arrow--${row.arrow.dir}`;
+      arrow.dataset.dir = row.arrow.dir;
+      const glyph = { up: "▲", down: "▼", flat: "▬" }[row.arrow.dir];
+      arrow.textContent = `${glyph} ${row.arrow.text}`;
+      arrow.title = `Level change over the last ${windowDays} ${windowDays === 1 ? "day" : "days"}`;
+      toggle.appendChild(arrow);
     }
-  }
+    if (row.stale) {
+      const badge = document.createElement("span");
+      badge.className = "coverage-stale-badge";
+      badge.textContent = "stale";
+      badge.title = "Last scored more than 7 days ago";
+      toggle.appendChild(badge);
+    }
+    item.appendChild(toggle);
 
-  function renderReadinessTable(repos) {
-    const tbody = document.getElementById("readiness-tbody");
-    if (!tbody) return;
-    tbody.innerHTML = "";
-    pageTableRows(tbody, buildReadinessRows(repos), (row) => {
-      const tr = document.createElement("tr");
-      tr.dataset.repo = row.repo;
-      if (row.stale) tr.classList.add("coverage-row-stale");
-      const repoTd = document.createElement("td");
-      repoTd.textContent = row.repo;
-      tr.appendChild(repoTd);
-      const levelTd = document.createElement("td");
-      levelTd.textContent = `L${row.level}`;
-      if (row.stale) {
-        const badge = document.createElement("span");
-        badge.className = "coverage-stale-badge";
-        badge.textContent = "stale";
-        badge.title = "Last scored more than 7 days ago";
-        levelTd.appendChild(badge);
-      }
-      tr.appendChild(levelTd);
-      const checksTd = document.createElement("td");
-      if (row.checks.length === 0) {
-        checksTd.textContent = "—";
-      }
-      for (const c of row.checks) {
-        const line = document.createElement("span");
-        line.className = "readiness-check";
-        line.dataset.check = c.id;
-        line.append(`${c.id} (L${c.level}) · `);
-        const owner = document.createElement("span");
-        owner.className = c.noOwner ? "readiness-no-owner" : "readiness-owner";
-        owner.textContent = c.ownerText;
-        line.appendChild(owner);
-        checksTd.appendChild(line);
-      }
-      tr.appendChild(checksTd);
-      return tr;
+    const detail = document.createElement("div");
+    detail.className = "readiness-crons";
+    detail.hidden = true;
+    if (row.crons.length === 0) {
+      const none = document.createElement("p");
+      none.className = "readiness-crons-empty";
+      none.textContent =
+        "Not scored recently, so no per-cron status is available.";
+      detail.appendChild(none);
+    }
+    for (const c of row.crons) {
+      const line = document.createElement("div");
+      line.className = "readiness-cron-row";
+      line.dataset.cron = c.cron;
+      const cronName = document.createElement("span");
+      cronName.className = "readiness-cron-name";
+      cronName.textContent = c.cron;
+      const cronLevel = document.createElement("span");
+      cronLevel.className = "readiness-cron-level";
+      cronLevel.textContent = `L${c.level}`;
+      line.append(cronName, cronLevel, statusNode(c.status));
+      detail.appendChild(line);
+    }
+    item.appendChild(detail);
+
+    toggle.addEventListener("click", () => {
+      const open = toggle.getAttribute("aria-expanded") === "true";
+      toggle.setAttribute("aria-expanded", open ? "false" : "true");
+      detail.hidden = open;
     });
-  }
-
-  function drawReadinessTrendChart(trend) {
-    const canvas = document.getElementById("readiness-trend-chart");
-    if (!canvas) return;
-    destroyReadinessChart();
-    const { labels, data } = buildReadinessTrend(trend);
-    const hasData = data.some((v) => v !== null);
-    if (canvas.parentElement) {
-      canvas.parentElement.style.display = hasData ? "" : "none";
-    }
-    if (!hasData) return;
-    const tickStyle = {
-      color: themeColor("--text-dim"),
-      font: { family: "'JetBrains Mono', monospace", size: 10 },
-    };
-    try {
-      readinessTrendChart = window.readinessTrendChart = new Chart(
-        canvas.getContext("2d"),
-        {
-          type: "line",
-          data: {
-            labels,
-            datasets: [
-              {
-                ...makeDataset(
-                  "% of repos at Level 3+",
-                  data,
-                  COVERAGE_COLORS[0],
-                ),
-                spanGaps: true,
-              },
-            ],
-          },
-          options: {
-            responsive: true,
-            maintainAspectRatio: false,
-            plugins: { legend: { display: false } },
-            scales: {
-              x: {
-                ticks: { ...tickStyle, maxRotation: 45 },
-                grid: { color: themeColor("--surface-raised") },
-              },
-              y: {
-                min: 0,
-                max: 100,
-                ticks: tickStyle,
-                grid: { color: themeColor("--surface-raised") },
-              },
-            },
-          },
-        },
-      );
-    } catch (_err) {
-      showError("Failed to render readiness trend chart");
-    }
+    return item;
   }
 
   function updateReadiness(res) {
     const contentEl = document.getElementById("readiness-content");
     const emptyEl = document.getElementById("readiness-empty");
-    if (!contentEl) return;
+    const listEl = document.getElementById("readiness-list");
+    if (!contentEl || !listEl) return;
     const data = res && !res.error ? res.data : null;
-    const repos = data?.repos ?? [];
-    if (!data || repos.length === 0) {
+    const rows = buildReadinessRows(data?.repos ?? [], {
+      adminBase: window.__ADMIN_BASE__ || "",
+      isAdmin: window.__IS_ADMIN__ === true,
+    });
+    listEl.innerHTML = "";
+    if (rows.length === 0) {
       contentEl.style.display = "none";
       if (emptyEl) emptyEl.style.display = "";
-      destroyReadinessChart();
       return;
     }
     contentEl.style.display = "";
     if (emptyEl) emptyEl.style.display = "none";
-    const { headline, count } = fmtReadinessHeadline(data);
-    document.getElementById("readiness-headline").textContent = headline;
-    document.getElementById("readiness-count").textContent = count;
-    renderReadinessTable(repos);
-    drawReadinessTrendChart(data.trend);
+    const windowDays = data?.changeWindowDays ?? 30;
+    for (const row of rows)
+      listEl.appendChild(renderReadinessRow(row, windowDays));
   }
 
   function drawChart(rows) {
@@ -2457,11 +2502,9 @@
       computeFleetWeightedAvgCommits,
       buildCoverageTrend,
       fmtCoverageDelta,
-      fmtReadinessHeadline,
-      sortFailingChecks,
-      fmtFailingCheck,
       buildReadinessRows,
-      buildReadinessTrend,
+      deriveCronStatus,
+      readinessWindowDays,
       buildAdminTasksHref,
       normalizeAccountId,
       accountSearch,

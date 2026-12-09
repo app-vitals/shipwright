@@ -21,11 +21,9 @@ let buildAdminTasksHref;
 let fmtAsOfMeta;
 let resolveTheme;
 let nextTheme;
-let fmtReadinessHeadline;
-let sortFailingChecks;
-let fmtFailingCheck;
 let buildReadinessRows;
-let buildReadinessTrend;
+let deriveCronStatus;
+let readinessWindowDays;
 let normalizeAccountId;
 let buildQuery;
 let buildCoreUrls;
@@ -46,11 +44,9 @@ beforeAll(async () => {
     fmtAsOfMeta,
     resolveTheme,
     nextTheme,
-    fmtReadinessHeadline,
-    sortFailingChecks,
-    fmtFailingCheck,
     buildReadinessRows,
-    buildReadinessTrend,
+    deriveCronStatus,
+    readinessWindowDays,
     normalizeAccountId,
     buildQuery,
     buildCoreUrls,
@@ -588,118 +584,184 @@ describe("nextTheme", () => {
   });
 });
 
-describe("readiness formatters (RDY-5.1)", () => {
-  test("fmtReadinessHeadline renders the percentage and repo count", () => {
-    expect(
-      fmtReadinessHeadline({ percentAtOrAboveFloor: 50, repoCount: 2 }),
-    ).toEqual({
-      headline: "50% of repos at Level 3+",
-      count: "2 repos",
-    });
-    expect(
-      fmtReadinessHeadline({ percentAtOrAboveFloor: 33.3, repoCount: 1 }),
-    ).toEqual({
-      headline: "33.3% of repos at Level 3+",
-      count: "1 repo",
-    });
+describe("readiness by repo rows and statuses (RDY-15.3)", () => {
+  const ADMIN = { adminBase: "http://admin.test", isAdmin: true };
+  const MEMBER = { adminBase: "http://admin.test", isAdmin: false };
+  const cron = (over = {}) => ({
+    cron: "docs-freshness",
+    level: 2,
+    levelChange: 0,
+    cronOff: null,
+    failingAtNextLevel: false,
+    openTasks: 0,
+    waitingTasks: 0,
+    session: "docs-freshness-org-repo",
+    ...over,
+  });
+  const repo = (over = {}) => ({
+    repo: "org/repo",
+    level: 2,
+    stale: false,
+    levelChange: 0,
+    anyOwnerRunning: true,
+    crons: [cron()],
+    ...over,
   });
 
-  test("fmtReadinessHeadline handles no fresh repos", () => {
-    expect(
-      fmtReadinessHeadline({ percentAtOrAboveFloor: null, repoCount: 0 }),
-    ).toEqual({
-      headline: "No up-to-date repos scored",
-      count: "0 repos",
-    });
+  test("passing links to the docs for the next level", () => {
+    const s = deriveCronStatus(cron(), ADMIN);
+    expect(s.status).toBe("passing");
+    expect(s.label).toBe("Passing");
+    expect(s.href).toBe(
+      "https://shipwrightharness.com/docs/system-crons/#docs-freshness-level-3",
+    );
   });
 
-  test("sortFailingChecks orders lowest level first, then by id, without mutating", () => {
-    const checks = [
-      { id: "b", level: 3, owner: "x", ownerRunning: true },
-      { id: "z", level: 2, owner: "x", ownerRunning: true },
-      { id: "a", level: 3, owner: "x", ownerRunning: true },
-    ];
-    expect(sortFailingChecks(checks).map((c) => c.id)).toEqual(["z", "a", "b"]);
-    expect(checks.map((c) => c.id)).toEqual(["b", "z", "a"]);
+  test("passing at Level 5 links to the Level 5 docs", () => {
+    const s = deriveCronStatus(cron({ level: 5 }), ADMIN);
+    expect(s.href).toEndWith("#docs-freshness-level-5");
   });
 
-  test("fmtFailingCheck names the owner cron, or '<owner> not running'", () => {
-    expect(
-      fmtFailingCheck({
-        id: "lockfile",
-        level: 2,
-        owner: "test-readiness",
-        ownerRunning: true,
-      }),
-    ).toEqual({
-      id: "lockfile",
-      level: 2,
-      ownerText: "test-readiness",
-      noOwner: false,
-    });
-    expect(
-      fmtFailingCheck({
-        id: "preview-env",
-        level: 3,
-        owner: "environments-scan",
-        ownerRunning: false,
-      }),
-    ).toEqual({
-      id: "preview-env",
-      level: 3,
-      ownerText: "environments-scan not running",
-      noOwner: true,
-    });
+  test("in progress links to the cron's session for the repo", () => {
+    const s = deriveCronStatus(
+      cron({ failingAtNextLevel: true, openTasks: 2 }),
+      ADMIN,
+    );
+    expect(s.status).toBe("in-progress");
+    expect(s.label).toBe("In progress");
+    expect(s.href).toBe(
+      "http://admin.test/admin/sessions/docs-freshness-org-repo",
+    );
   });
 
-  test("buildReadinessRows maps repos to level plus sorted failing checks and stale flag", () => {
-    const rows = buildReadinessRows([
-      {
-        repo: "org/beta",
-        level: 2,
-        stale: true,
-        failingChecks: [
-          {
-            id: "preview-env",
-            level: 3,
-            owner: "environments-scan",
-            ownerRunning: false,
-          },
-          {
-            id: "lockfile",
-            level: 2,
-            owner: "test-readiness",
-            ownerRunning: true,
-          },
-        ],
-      },
+  test("waiting on you wins over in progress and links to the session", () => {
+    const s = deriveCronStatus(
+      cron({ failingAtNextLevel: true, openTasks: 2, waitingTasks: 1 }),
+      ADMIN,
+    );
+    expect(s.status).toBe("waiting");
+    expect(s.label).toBe("Waiting on you");
+    expect(s.href).toBe(
+      "http://admin.test/admin/sessions/docs-freshness-org-repo",
+    );
+  });
+
+  test("not started links to the docs for the failing level", () => {
+    const s = deriveCronStatus(cron({ failingAtNextLevel: true }), ADMIN);
+    expect(s.status).toBe("not-started");
+    expect(s.label).toBe("Not started");
+    expect(s.href).toEndWith("#docs-freshness-level-3");
+  });
+
+  test("cron off, disabled: admin gets an Enable link to the cron", () => {
+    const s = deriveCronStatus(cron({ cronOff: "disabled" }), ADMIN);
+    expect(s.status).toBe("cron-off");
+    expect(s.label).toBe("Enable docs-freshness");
+    expect(s.href).toBe(
+      "http://admin.test/admin/settings/system-crons?cron=docs-freshness",
+    );
+  });
+
+  test("cron off, out of scope: admin gets an Add this repo link", () => {
+    const s = deriveCronStatus(cron({ cronOff: "out_of_scope" }), ADMIN);
+    expect(s.label).toBe("Add this repo to docs-freshness");
+    expect(s.href).toEndWith("?cron=docs-freshness");
+  });
+
+  test("cron off for a member is text only", () => {
+    const s = deriveCronStatus(cron({ cronOff: "disabled" }), MEMBER);
+    expect(s.label).toBe(
+      "docs-freshness is not enabled for this repo; ask an admin",
+    );
+    expect(s.href).toBeNull();
+  });
+
+  test("cron off with no admin base is text only", () => {
+    const s = deriveCronStatus(cron({ cronOff: "disabled" }), {
+      adminBase: "",
+      isAdmin: true,
+    });
+    expect(s.label).toBe("Enable docs-freshness");
+    expect(s.href).toBeNull();
+  });
+
+  test("window days follow the page range, defaulting to 30", () => {
+    expect(readinessWindowDays("today")).toBe(1);
+    expect(readinessWindowDays("7d")).toBe(7);
+    expect(readinessWindowDays("30d")).toBe(30);
+    expect(readinessWindowDays("90d")).toBe(90);
+    expect(readinessWindowDays({ from: "a", to: "b" })).toBe(30);
+  });
+
+  test("rows sort highest level first, ties by repo", () => {
+    const rows = buildReadinessRows(
+      [
+        repo({ repo: "org/b", level: 2 }),
+        repo({ repo: "org/c", level: 4 }),
+        repo({ repo: "org/a", level: 2 }),
+      ],
+      ADMIN,
+    );
+    expect(rows.map((r) => r.repo)).toEqual(["org/c", "org/a", "org/b"]);
+  });
+
+  test("a repo with no owning cron enabled is not listed", () => {
+    const rows = buildReadinessRows(
+      [repo({ anyOwnerRunning: false }), repo({ repo: "org/ok" })],
+      ADMIN,
+    );
+    expect(rows.map((r) => r.repo)).toEqual(["org/ok"]);
+  });
+
+  test("a Level 0 repo in scope is listed with an empty bar", () => {
+    const [row] = buildReadinessRows([repo({ level: 0 })], ADMIN);
+    expect(row.level).toBe(0);
+    expect(row.barPct).toBe(0);
+  });
+
+  test("bar fills on a fixed 0 to 5 scale", () => {
+    const rows = buildReadinessRows(
+      [repo({ level: 5 }), repo({ repo: "org/x", level: 2 })],
+      ADMIN,
+    );
+    expect(rows.map((r) => r.barPct)).toEqual([100, 40]);
+  });
+
+  test("arrow reflects the level change; none when unknown", () => {
+    const arrows = [3, -1, 0, null].map(
+      (levelChange) =>
+        buildReadinessRows([repo({ levelChange })], ADMIN)[0].arrow,
+    );
+    expect(arrows).toEqual([
+      { dir: "up", text: "+3" },
+      { dir: "down", text: "-1" },
+      { dir: "flat", text: "0" },
+      null,
     ]);
-    expect(rows).toHaveLength(1);
-    expect(rows[0].repo).toBe("org/beta");
-    expect(rows[0].level).toBe(2);
-    expect(rows[0].stale).toBe(true);
-    expect(rows[0].checks.map((c) => c.id)).toEqual([
-      "lockfile",
-      "preview-env",
-    ]);
-    expect(rows[0].checks[1].ownerText).toBe("environments-scan not running");
   });
 
-  test("buildReadinessTrend labels weeks and keeps null gaps", () => {
-    const t = buildReadinessTrend([
-      {
-        weekStart: "2026-06-01T00:00:00.000Z",
-        percentAtOrAboveFloor: null,
-        repoCount: 0,
-      },
-      {
-        weekStart: "2026-06-08T00:00:00.000Z",
-        percentAtOrAboveFloor: 50,
-        repoCount: 2,
-      },
+  test("a stale repo is listed with the stale marker and no cron rows", () => {
+    const [row] = buildReadinessRows(
+      [repo({ stale: true, anyOwnerRunning: false, crons: [] })],
+      ADMIN,
+    );
+    expect(row.stale).toBe(true);
+    expect(row.crons).toEqual([]);
+  });
+
+  test("each repo row carries one status row per cron", () => {
+    const [row] = buildReadinessRows(
+      [
+        repo({
+          crons: [cron(), cron({ cron: "environments", cronOff: "disabled" })],
+        }),
+      ],
+      ADMIN,
+    );
+    expect(row.crons.map((c) => [c.cron, c.status.status])).toEqual([
+      ["docs-freshness", "passing"],
+      ["environments", "cron-off"],
     ]);
-    expect(t.labels).toEqual(["2026-06-01", "2026-06-08"]);
-    expect(t.data).toEqual([null, 50]);
   });
 });
 
@@ -1092,7 +1154,7 @@ describe("account param handling", () => {
     }
   });
 
-  test("all seven staged sections, incl. range-less readiness, carry accountId", () => {
+  test("all seven staged sections carry accountId", () => {
     const keys = [
       "features",
       "tokens",
@@ -1109,9 +1171,14 @@ describe("account param handling", () => {
       expect(buildSectionPath(key, "7d", null)).not.toContain("accountId");
     }
     expect(buildSectionPath("readiness", "7d", "acct_1")).toBe(
-      "/readiness?accountId=acct_1",
+      "/readiness?changeWindowDays=7&accountId=acct_1",
     );
-    expect(buildSectionPath("readiness", "7d", null)).toBe("/readiness");
+    expect(buildSectionPath("readiness", "90d", null)).toBe(
+      "/readiness?changeWindowDays=90",
+    );
+    expect(buildSectionPath("readiness", "today", null)).toBe(
+      "/readiness?changeWindowDays=1",
+    );
   });
 
   test("buildAdminTasksHref carries the account as the admin `account` param", () => {
