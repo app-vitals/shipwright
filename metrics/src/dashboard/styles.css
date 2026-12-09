@@ -179,24 +179,6 @@ body {
   border-color: var(--border-accent);
 }
 
-.account-picker {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  font-size: 0.8rem;
-  color: var(--text-dim);
-}
-
-.account-picker select {
-  font-family: var(--sans);
-  font-size: 0.8rem;
-  padding: 0.35rem 0.5rem;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--text);
-}
-
 /* ─── Date Range Picker ─────────────────────────────────────────────────── */
 
 .date-range-picker {

@@ -185,7 +185,7 @@ describe("no access", () => {
   });
 });
 
-describe("dashboard account picker visibility", () => {
+describe("dashboard navbar account selector visibility", () => {
   async function page(app: ReturnType<typeof buildApp>, extra = {}) {
     const res = await app.request("/dashboard", {
       headers: await cookie(extra),
@@ -193,19 +193,122 @@ describe("dashboard account picker visibility", () => {
     return res.text();
   }
 
-  test("platform admin session gets the picker with every account", async () => {
+  test("platform admin session gets the navbar selector with every account", async () => {
     const html = await page(buildApp(), { isAdmin: true });
-    expect(html).toContain('id="account-select"');
-    expect(html).toContain('<option value="acc-a">A</option>');
-    expect(html).toContain('<option value="acc-b">B</option>');
+    const slot = html.slice(html.indexOf("vos-toolbar-slot"));
+    expect(slot).toContain('id="account-select"');
+    expect(slot).toContain('<option value="acc-a">A</option>');
+    expect(slot).toContain('<option value="acc-b">B</option>');
+    expect(html).not.toContain("account-picker");
   });
 
-  test("pinned owner / member sessions get no picker", async () => {
+  test("pinned owner / member sessions get no selector", async () => {
     const app = buildApp(async (id) => ({
       id,
       accountId: "acc-a",
       role: "owner",
     }));
     expect(await page(app)).not.toContain("account-select");
+  });
+});
+
+describe("selector cookie defaulting (platform admin)", () => {
+  async function withAccountCookie(value: string, claims = { isAdmin: true }) {
+    const h = await cookie(claims);
+    return { Cookie: `${h.Cookie}; shipwright_account=${value}` };
+  }
+
+  async function dashboardAccount(
+    headers: Record<string, string>,
+    qs = "",
+  ): Promise<string | undefined> {
+    const res = await buildApp().request(`/dashboard${qs}`, { headers });
+    const html = await res.text();
+    return /id="dashboard-account" data-account="([^"]*)"/.exec(html)?.[1];
+  }
+
+  test("/dashboard defaults to the cookie account and marks it resolved", async () => {
+    const h = await withAccountCookie("acc-b");
+    expect(await dashboardAccount(h)).toBe("acc-b");
+    const html = await (
+      await buildApp().request("/dashboard", { headers: h })
+    ).text();
+    expect(html).toContain('data-resolved-account="acc-b"');
+  });
+
+  test("/dashboard: cookie 'all' and unknown cookie values mean all", async () => {
+    expect(await dashboardAccount(await withAccountCookie("all"))).toBe("all");
+    expect(await dashboardAccount(await withAccountCookie("nope"))).toBe("all");
+  });
+
+  test("/dashboard: explicit ?account= and ?accountId= override the cookie", async () => {
+    const h = await withAccountCookie("acc-b");
+    expect(await dashboardAccount(h, "?account=acc-a")).toBe("acc-a");
+    expect(await dashboardAccount(h, "?accountId=acc-a")).toBe("acc-a");
+    expect(await dashboardAccount(h, "?account=all")).toBe("all");
+  });
+
+  test("/dashboard: non-admin sessions ignore the cookie", async () => {
+    const app = buildApp(async (id) => ({
+      id,
+      accountId: "acc-a",
+      role: "owner",
+    }));
+    const h = await withAccountCookie("acc-b", {} as never);
+    const html = await (await app.request("/dashboard", { headers: h })).text();
+    expect(html).not.toContain("dashboard-account");
+  });
+
+  for (const route of ROUTES) {
+    test(`${route}: explicit param overrides cookie; unknown is 400`, async () => {
+      const app = buildApp();
+      const h = await withAccountCookie("acc-b");
+      expect((await get(app, route, h)).status).toBe(200);
+      expect((await get(app, route, h, "?account=acc-a")).status).toBe(200);
+      expect((await get(app, route, h, "?accountId=acc-a")).status).toBe(200);
+      expect((await get(app, route, h, "?account=nope")).status).toBe(400);
+      expect((await get(app, route, h, "?accountId=nope")).status).toBe(400);
+    });
+  }
+
+  test("API: cookie default applies, explicit param overrides it", async () => {
+    const app = buildApp();
+    const h = await withAccountCookie("acc-b");
+    for (const route of ["summary", "readiness"]) {
+      expect(echoed((await get(app, route, h)).body)).toBe("acc-b");
+      expect(echoed((await get(app, route, h, "?account=acc-a")).body)).toBe(
+        "acc-a",
+      );
+      expect(echoed((await get(app, route, h, "?accountId=acc-a")).body)).toBe(
+        "acc-a",
+      );
+    }
+  });
+
+  test("API: cookie 'all' / unknown cookie is ignored silently", async () => {
+    const app = buildApp();
+    for (const v of ["all", "nope"]) {
+      const r = await get(app, "summary", await withAccountCookie(v));
+      expect(r.status).toBe(200);
+      expect(echoed(r.body) ?? null).toBeNull();
+    }
+  });
+
+  test("API: bearer callers never inherit the cookie", async () => {
+    const r = await get(buildApp(), "summary", {
+      ...bearer,
+      Cookie: "shipwright_account=acc-b",
+    });
+    expect(echoed(r.body) ?? null).toBeNull();
+  });
+
+  test("API: pinned owner with another account's cookie is unaffected", async () => {
+    const app = buildApp(async (id) => ({
+      id,
+      accountId: "acc-a",
+      role: "owner",
+    }));
+    const h = await withAccountCookie("acc-b", {} as never);
+    expect(echoed((await get(app, "summary", h)).body)).toBe("acc-a");
   });
 });

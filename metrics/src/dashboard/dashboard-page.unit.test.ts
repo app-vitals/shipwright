@@ -8,6 +8,10 @@
 
 import { describe, expect, test } from "bun:test";
 import {
+  renderAccountSelector,
+  renderResolvedAccountMarker,
+} from "../../../admin/src/coding/account-selector-ui.ts";
+import {
   type DashboardPageOptions,
   renderDashboardPage,
   THEME_STORAGE_KEY,
@@ -820,18 +824,25 @@ describe("renderDashboardPage — staged section markers", () => {
   });
 });
 
-describe("renderDashboardPage — account picker", () => {
+describe("renderDashboardPage — navbar account selector", () => {
   const ACCOUNTS = [
     { id: "acct_1", name: "Acme" },
     { id: "acct_2", name: "Bolt <b>" },
   ];
+  const ADMIN = {
+    ...BASE_OPTS,
+    isOwner: true,
+    audience: "admin" as const,
+    accounts: ACCOUNTS,
+  };
 
-  test("omits the picker when no accounts are supplied (pinned / member)", () => {
+  test("omits the selector when no accounts are supplied (pinned / member)", () => {
     const html = renderDashboardPage({ ...BASE_OPTS, isOwner: true });
     expect(html).not.toContain("account-select");
+    expect(html).not.toContain("dashboard-account");
   });
 
-  test("omits the picker in the read-only public variant", () => {
+  test("omits the selector in the read-only public variant", () => {
     const html = renderDashboardPage({
       ...BASE_OPTS,
       readOnly: true,
@@ -840,27 +851,36 @@ describe("renderDashboardPage — account picker", () => {
     expect(html).not.toContain("account-select");
   });
 
-  test("renders All plus each account for platform admins, escaped", () => {
-    const html = renderDashboardPage({
-      ...BASE_OPTS,
-      isOwner: true,
-      audience: "admin",
-      accounts: ACCOUNTS,
-    });
-    expect(html).toContain('id="account-select"');
-    expect(html).toContain('<option value="all">All accounts</option>');
-    expect(html).toContain('<option value="acct_1">Acme</option>');
+  test("renders the shared selector in the toolbar slot, All plus each account, escaped", () => {
+    const html = renderDashboardPage(ADMIN);
+    const slot = html.slice(html.indexOf("vos-toolbar-slot"));
+    expect(slot).toContain('id="account-select"');
+    expect(slot).toContain('<option value="all">All accounts</option>');
+    expect(slot).toContain('<option value="acct_1">Acme</option>');
     expect(html).toContain("Bolt &lt;b&gt;");
     expect(html).not.toContain("Bolt <b>");
   });
 
-  test("renders the admin picker (snapshot)", () => {
-    const html = renderDashboardPage({
-      ...BASE_OPTS,
-      isOwner: true,
-      audience: "admin",
-      accounts: ACCOUNTS,
-    });
-    expect(html).toMatchSnapshot();
+  test("no inline picker markup remains in the page controls", () => {
+    const html = renderDashboardPage(ADMIN);
+    expect(html).not.toContain("account-picker");
+    expect(html).not.toContain('aria-label="Account"');
+  });
+
+  test("the selector markup is exactly the shared renderAccountSelector output", () => {
+    const html = renderDashboardPage(ADMIN);
+    expect(html).toContain(renderAccountSelector({ accounts: ACCOUNTS }));
+  });
+
+  test("emits the resolved-account marker for a single resolved account", () => {
+    const html = renderDashboardPage({ ...ADMIN, resolvedAccount: "acct_2" });
+    expect(html).toContain(renderResolvedAccountMarker("acct_2"));
+    expect(html).toContain('id="dashboard-account" data-account="acct_2"');
+  });
+
+  test("all accounts: no selector marker, dashboard marker says all", () => {
+    const html = renderDashboardPage({ ...ADMIN, resolvedAccount: null });
+    expect(html).not.toContain("data-resolved-account=");
+    expect(html).toContain('id="dashboard-account" data-account="all"');
   });
 });

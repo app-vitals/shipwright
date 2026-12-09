@@ -1065,6 +1065,18 @@ describe("account param handling", () => {
     expect(normalizeAccountId(" acct_1 ")).toBe("acct_1");
   });
 
+  test("accountSearch prefers ?account=, then ?accountId=, then the cookie", () => {
+    expect(accountSearch("?account=acct_1")).toBe("acct_1");
+    expect(accountSearch("?account=all")).toBeNull();
+    expect(accountSearch("?account=a&accountId=b")).toBe("a");
+    expect(accountSearch("", "x=1; shipwright_account=acct_c")).toBe("acct_c");
+    expect(accountSearch("", "shipwright_account=all")).toBeNull();
+    expect(accountSearch("", "shipwright_account=%E0%A4%A")).toBeNull();
+    // an explicit param overrides the cookie, including an explicit "all"
+    expect(accountSearch("?account=a", "shipwright_account=c")).toBe("a");
+    expect(accountSearch("?accountId=all", "shipwright_account=c")).toBeNull();
+  });
+
   test("accountSearch reads accountId from a location search string", () => {
     expect(accountSearch("?accountId=acct_1")).toBe("acct_1");
     expect(accountSearch("?accountId=all")).toBeNull();

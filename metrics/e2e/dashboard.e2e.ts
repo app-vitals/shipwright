@@ -1611,7 +1611,7 @@ test.describe("Dashboard — long table paging", () => {
   });
 });
 
-test.describe("Account picker (platform admin)", () => {
+test.describe("Navbar account selector (platform admin)", () => {
   async function openAs(page: Page, claims: Record<string, unknown>, qs = "") {
     await mockMetricsAPIs(page);
     await injectSessionCookie(page, claims);
@@ -1620,7 +1620,7 @@ test.describe("Account picker (platform admin)", () => {
     });
   }
 
-  test("pinned owner sees no picker", async ({ page }) => {
+  test("pinned owner sees no selector", async ({ page }) => {
     await openAs(page, {});
     await expect(page.locator("#account-select")).toHaveCount(0);
   });
@@ -1659,27 +1659,33 @@ test.describe("Account picker (platform admin)", () => {
 
     requests.length = 0;
     fromPage.length = 0;
+    // The navbar selector reloads with `?account=` (and writes the cookie);
+    // the page still sends `accountId=` to the metrics API.
     await Promise.all([
-      page.waitForURL(/accountId=acct_a/),
+      page.waitForURL(/[?&]account=acct_a/),
       page.locator("#account-select").selectOption("acct_a"),
     ]);
     await page.waitForLoadState("networkidle");
     await scrollToSection(page, "#readiness-section");
     await expect(page.locator("#account-select")).toHaveValue("acct_a");
     const switched = requests.filter((_, i) =>
-      fromPage[i].includes("accountId=acct_a"),
+      fromPage[i].includes("account=acct_a"),
     );
     expect(switched.length).toBeGreaterThan(0);
     for (const r of switched) expect(r).toContain("accountId=acct_a");
     expect(switched.some((r) => r.includes("/metrics/readiness"))).toBe(true);
 
     await Promise.all([
-      page.waitForURL((u) => !u.search.includes("accountId")),
+      page.waitForURL(/[?&]account=all/),
       page.locator("#account-select").selectOption("all"),
     ]);
   });
 
-  test("a shared URL preselects the account", async ({ page }) => {
+  test("a shared URL preselects the account (`?account=` and legacy `?accountId=`)", async ({
+    page,
+  }) => {
+    await openAs(page, { isAdmin: true }, "?account=acct_b");
+    await expect(page.locator("#account-select")).toHaveValue("acct_b");
     await openAs(page, { isAdmin: true }, "?accountId=acct_b");
     await expect(page.locator("#account-select")).toHaveValue("acct_b");
   });
