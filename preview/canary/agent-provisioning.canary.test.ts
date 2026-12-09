@@ -90,7 +90,9 @@ describe("agent provisioning canary", () => {
       }),
     });
     const createBody = await res.clone().text();
-    expect(res.status, `POST /agents: ${createBody}`).toBe(200);
+    if (res.status !== 200) {
+      throw new Error(`POST /agents ${res.status}: ${createBody}`);
+    }
     agentId = ((await res.json()) as { id: string }).id;
 
     const provision = await fetch(`${t.adminUrl}/agents/${agentId}/provision`, {
