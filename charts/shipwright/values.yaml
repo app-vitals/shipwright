@@ -270,12 +270,7 @@ admin:
   appBaseUrl: ""
   # -- Extra environment variables injected into the admin container.
   # List of Kubernetes envVar objects (name/value or name/valueFrom). Use for
-  # env vars not otherwise covered by chart values. Example (commented out —
-  # the sweeper's own default of 60000ms applies when unset; see
-  # docs/configuration.md for the session-alert sweeper):
-  #   extraEnv:
-  #     - name: SHIPWRIGHT_ADMIN_SESSION_ALERT_INTERVAL_MS
-  #       value: "60000"
+  # env vars not otherwise covered by chart values.
   extraEnv: []
   # -- Optional Sentry error reporting for the admin service. Leave
   # dsn.existingSecret empty to disable (no Sentry init, no middleware mounted).

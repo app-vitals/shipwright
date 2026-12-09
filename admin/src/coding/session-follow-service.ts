@@ -280,9 +280,7 @@ export class SessionFollowService {
     if (!current) return null;
 
     // Stamp the opt-in moment the first time a user explicitly turns
-    // auto-follow on. session-alert-sweeper.ts reads `autoFollowSince` as the
-    // backfill boundary — without this write it would stay null forever and
-    // the boundary could never apply. Only set on a genuine off→on (or
+    // auto-follow on, so the opt-in moment is recorded. Only set on a genuine off→on (or
     // never-stamped) transition, so re-saving the form with the box already
     // ticked doesn't silently move the boundary forward.
     const stampAutoFollowSince =
