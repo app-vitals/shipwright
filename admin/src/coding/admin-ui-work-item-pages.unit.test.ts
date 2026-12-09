@@ -7375,7 +7375,8 @@ describe("renderSessionDetailPage — help tooltips (admin-ui-tooltips-6.1)", ()
           prUrl: null,
         },
       ],
-    },    true,
+    },
+    true,
   );
 
   test.each([
