@@ -255,7 +255,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Admin tokens only: narrow results to one account. Ignored for agent tokens, which are always pinned to their own account."
             },
             "required": false,
@@ -2945,7 +2945,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Admin tokens only: restrict to one account's sessions. Omitted: every account's sessions, each labeled by `accountId`. Ignored for agent tokens, which are pinned to their own account."
             },
             "required": false,
@@ -3671,7 +3671,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Admin tokens only: narrow to one account. Ignored for agent tokens."
             },
             "required": false,
@@ -4064,7 +4064,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Admin tokens only: narrow to one account."
             },
             "required": false,
@@ -4118,7 +4118,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Admin tokens only: narrow to one account."
             },
             "required": false,
@@ -4254,7 +4254,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Admin tokens only: narrow to one account."
             },
             "required": false,
@@ -4319,7 +4319,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Admin tokens only: narrow to one account."
             },
             "required": false,
@@ -4363,7 +4363,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Admin tokens only: narrow to one account."
             },
             "required": false,
@@ -4534,7 +4534,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Admin tokens only: narrow to one account."
             },
             "required": false,
@@ -4606,7 +4606,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Admin tokens only: narrow to one account."
             },
             "required": false,
@@ -4680,7 +4680,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Admin tokens only: narrow to one account."
             },
             "required": false,
@@ -4823,7 +4823,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Admin tokens only: narrow to one account."
             },
             "required": false,
@@ -4902,7 +4902,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Restrict to one account's definitions. Omitted: every account's definitions."
             },
             "required": false,
@@ -4934,7 +4934,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Optional: require the definition to belong to this account (404 otherwise)."
             },
             "required": false,
@@ -5027,7 +5027,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Optional: require the definition to belong to this account (404 otherwise)."
             },
             "required": false,
@@ -5120,7 +5120,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Optional: require the definition to belong to this account (404 otherwise)."
             },
             "required": false,
@@ -5183,7 +5183,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Optional: require the definition to belong to this account (404 otherwise)."
             },
             "required": false,
@@ -5246,7 +5246,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Optional: require the definition to belong to this account (404 otherwise)."
             },
             "required": false,
@@ -5349,7 +5349,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Optional: require the definition to belong to this account (404 otherwise)."
             },
             "required": false,
@@ -5402,7 +5402,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Optional: require the definition to belong to this account (404 otherwise)."
             },
             "required": false,
@@ -7574,7 +7574,7 @@
           },
           "accountId": {
             "type": "string",
-            "example": "default",
+            "example": "acct_123",
             "description": "The account this session belongs to. Sessions are keyed by [accountId, slug]; two accounts may use the same slug independently."
           },
           "title": {
@@ -7823,7 +7823,7 @@
           },
           "accountId": {
             "type": "string",
-            "example": "default"
+            "example": "acct_123"
           },
           "session": {
             "type": "string",
@@ -8590,7 +8590,7 @@
           },
           "accountId": {
             "type": "string",
-            "example": "default"
+            "example": "acct_123"
           },
           "repo": {
             "type": "string",
@@ -8763,8 +8763,8 @@
           },
           "accountId": {
             "type": "string",
-            "example": "default",
-            "description": "Admin tokens only: the account to stamp the snapshot with (defaults to `default`). Ignored for agent tokens, which always write to their own account."
+            "example": "acct_123",
+            "description": "Admin tokens only: the account to stamp the snapshot with (required: pass it here or as `?accountId=`, `422` without one; there is no default account). Ignored for agent tokens, which always write to their own account."
           }
         },
         "required": [
@@ -8834,7 +8834,7 @@
           },
           "accountId": {
             "type": "string",
-            "example": "default"
+            "example": "acct_123"
           },
           "repo": {
             "type": "string",
@@ -8998,8 +8998,8 @@
           },
           "accountId": {
             "type": "string",
-            "example": "default",
-            "description": "Admin tokens only: the account to stamp the snapshot with (defaults to `default`). Ignored for agent tokens, which always write to their own account."
+            "example": "acct_123",
+            "description": "Admin tokens only: the account to stamp the snapshot with (required: pass it here or as `?accountId=`, `422` without one; there is no default account). Ignored for agent tokens, which always write to their own account."
           }
         },
         "required": [
@@ -9501,7 +9501,7 @@
           },
           "accountId": {
             "type": "string",
-            "example": "default"
+            "example": "acct_123"
           },
           "cronId": {
             "type": "string",
@@ -9659,8 +9659,8 @@
           },
           "accountId": {
             "type": "string",
-            "example": "default",
-            "description": "Admin tokens only: the account to stamp the run with (defaults to `default`). Ignored for agent tokens."
+            "example": "acct_123",
+            "description": "Admin tokens only: the account to stamp the run with (required: pass it here or as `?accountId=`, `422` without one; there is no default account). Ignored for agent tokens."
           }
         },
         "required": [
@@ -9745,7 +9745,7 @@
           },
           "accountId": {
             "type": "string",
-            "example": "default"
+            "example": "acct_123"
           },
           "cronId": {
             "type": "string",
@@ -9920,8 +9920,8 @@
           },
           "accountId": {
             "type": "string",
-            "example": "default",
-            "description": "Admin tokens only: the account to stamp the rows with (defaults to `default`). Ignored for agent tokens."
+            "example": "acct_123",
+            "description": "Admin tokens only: the account to stamp the rows with (required: pass it here or as `?accountId=`, `422` without one; there is no default account). Ignored for agent tokens."
           }
         },
         "required": [
@@ -9988,7 +9988,7 @@
           },
           "accountId": {
             "type": "string",
-            "example": "default",
+            "example": "acct_123",
             "description": "The account this definition belongs to. Tasks it generates inherit it."
           },
           "name": {

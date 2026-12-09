@@ -9,6 +9,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { TaskService } from "./task-service.ts";
 
@@ -48,11 +49,22 @@ describeOrSkip("task provenance (integration)", () => {
   async function seed() {
     await prisma.session.createMany({
       data: [
-        { slug: "sess-a", ownerId: "mem_a", ownerType: "user" },
-        { slug: "sess-b", ownerId: "mem_b", ownerType: "user" },
+        {
+          accountId: DEFAULT_ACCOUNT_ID,
+          slug: "sess-a",
+          ownerId: "mem_a",
+          ownerType: "user",
+        },
+        {
+          accountId: DEFAULT_ACCOUNT_ID,
+          slug: "sess-b",
+          ownerId: "mem_b",
+          ownerType: "user",
+        },
       ],
     });
     await service.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       id: "p-a",
       title: "A",
       status: "pending",
@@ -64,6 +76,7 @@ describeOrSkip("task provenance (integration)", () => {
       specDocumentId: "doc-spec",
     });
     await service.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       id: "p-b",
       title: "B",
       status: "pending",
@@ -73,6 +86,7 @@ describeOrSkip("task provenance (integration)", () => {
       originRef: "Docs freshness",
     });
     await service.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       id: "p-c",
       title: "C",
       status: "blocked",
@@ -112,6 +126,7 @@ describeOrSkip("task provenance (integration)", () => {
 
   it("list filters on originRef (exact) and combines with originKind", async () => {
     await service.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       id: "r-a",
       title: "A",
       status: "pending",
@@ -120,6 +135,7 @@ describeOrSkip("task provenance (integration)", () => {
       originRef: "test-readiness",
     });
     await service.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       id: "r-b",
       title: "B",
       status: "pending",
@@ -128,6 +144,7 @@ describeOrSkip("task provenance (integration)", () => {
       originRef: "docs-freshness",
     });
     await service.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       id: "r-c",
       title: "C",
       status: "pending",
@@ -152,6 +169,7 @@ describeOrSkip("task provenance (integration)", () => {
     ] as const) {
       await service.create({
         id,
+        accountId: DEFAULT_ACCOUNT_ID,
         title: id,
         status: "pending",
         repo: null,

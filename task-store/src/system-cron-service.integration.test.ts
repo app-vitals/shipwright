@@ -271,6 +271,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
   it("an out-of-band task with a colliding id rolls the claim back with 409", async () => {
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         id: `SC-${CRON_ID}-${SLOT}-acme-widgets`,
         title: "preexisting",
         status: "pending",
@@ -306,6 +307,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
     ): Promise<void> {
       await prisma.task.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           id: `SC-seed-${suffix}`,
           title: "seed",
           status,
@@ -966,6 +968,7 @@ describeOrSkip(
 
       const raw = await prisma.systemCronDefinition.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           id: "crs-raw",
           name: "r",
           schedule: "* * * * *",
@@ -1107,6 +1110,7 @@ describeOrSkip("SystemCronService agent repo scope (integration)", () => {
     });
     await prisma.systemCronTrigger.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         cronId: "scope-out",
         slot: SLOT,
         scheduledFor: new Date("2026-11-14T09:00:00Z"),

@@ -16,6 +16,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { SystemCronService } from "./system-cron-service.ts";
 
@@ -65,6 +66,7 @@ async function seedCron(prisma: PrismaClient, id: string): Promise<void> {
   const at = new Date("2026-11-23T05:00:00.000Z");
   await prisma.systemCronDefinition.create({
     data: {
+      accountId: DEFAULT_ACCOUNT_ID,
       id,
       name: id,
       schedule: "0 5 * * 1",
@@ -76,6 +78,7 @@ async function seedCron(prisma: PrismaClient, id: string): Promise<void> {
   });
   await prisma.systemCronTrigger.create({
     data: {
+      accountId: DEFAULT_ACCOUNT_ID,
       cronId: id,
       scheduledFor: at,
       slot: "20261123T050000Z",
@@ -85,6 +88,7 @@ async function seedCron(prisma: PrismaClient, id: string): Promise<void> {
   for (const repo of ["acme/widgets", "acme/gadgets"]) {
     await prisma.repoCronRun.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         cronId: id,
         repo,
         startedAt: at,
@@ -96,6 +100,7 @@ async function seedCron(prisma: PrismaClient, id: string): Promise<void> {
     });
     await prisma.patrolFinding.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         cronId: id,
         repo,
         fingerprint: "dup-a",

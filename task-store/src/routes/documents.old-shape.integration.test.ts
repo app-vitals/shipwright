@@ -12,13 +12,14 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { createStandaloneAccountLookup } from "../account-lookup.ts";
 import { OpenAPIHono } from "@hono/zod-openapi";
+import { createStandaloneAccountLookup } from "../account-lookup.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import type { Clock } from "../clock.ts";
+import { DEFAULT_ACCOUNT_ID } from "../default-account.ts";
 import { DocumentService } from "../document-service.ts";
-import type { PrincipalLookup } from "../owner-sync.ts";
 import { ApiError } from "../errors.ts";
+import type { PrincipalLookup } from "../owner-sync.ts";
 import { createPrismaClient, type PrismaClient } from "../prisma-client.ts";
 import { SessionPlanService } from "../session-plan-service.ts";
 import { SessionService } from "../session-service.ts";
@@ -185,6 +186,7 @@ describeOrSkip("old-shape document bodies (integration)", () => {
 
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         id: "t-old",
         title: "t",
         status: "pending",

@@ -45,6 +45,7 @@ describeOrSkip("PullRequest model (integration)", () => {
   it("inserts a PullRequest with all defaults", async () => {
     const created = await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 42,
       },
@@ -84,6 +85,7 @@ describeOrSkip("PullRequest model (integration)", () => {
   it("readyFor*At timestamps default to null on creation", async () => {
     const created = await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 500,
       },
@@ -98,6 +100,7 @@ describeOrSkip("PullRequest model (integration)", () => {
     // Insert PRs with different phase timestamps — oldest ready timestamp wins
     await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 601,
         phase: "patch",
@@ -106,6 +109,7 @@ describeOrSkip("PullRequest model (integration)", () => {
     });
     await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 602,
         phase: "review",
@@ -114,6 +118,7 @@ describeOrSkip("PullRequest model (integration)", () => {
     });
     await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 603,
         phase: "merge",
@@ -140,6 +145,7 @@ describeOrSkip("PullRequest model (integration)", () => {
 
     const created = await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 55,
         prCreatedAt,
@@ -161,6 +167,7 @@ describeOrSkip("PullRequest model (integration)", () => {
 
     const created = await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 56,
         reviewedCommitSha,
@@ -180,6 +187,7 @@ describeOrSkip("PullRequest model (integration)", () => {
   it("rejects duplicate (repo, prNumber)", async () => {
     await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 99,
       },
@@ -189,6 +197,7 @@ describeOrSkip("PullRequest model (integration)", () => {
     try {
       await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 99,
         },
@@ -386,6 +395,7 @@ describeOrSkip("PullRequestService.claim() atomicity (integration)", () => {
     // Create a record with same sha but pending state (simulating a released claim)
     await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo,
         prNumber,
         commitSha,
@@ -442,6 +452,7 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
     // Create a record that has reviewState=posted (review complete, waiting for patch)
     await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo,
         prNumber,
         commitSha,
@@ -485,6 +496,7 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
 
       await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo,
           prNumber,
           commitSha,
@@ -521,6 +533,7 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
 
     await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo,
         prNumber,
         commitSha,
@@ -636,6 +649,7 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
     // Create record already claimed for patch with fresh heartbeat
     await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo,
         prNumber,
         commitSha,
@@ -1025,6 +1039,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
     await prisma.pullRequest.createMany({
       data: [
         {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 901,
           commitSha: "sha-a",
@@ -1035,6 +1050,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
           heartbeatAt: freshHb,
         },
         {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 902,
           commitSha: "sha-b",
@@ -1050,6 +1066,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
     // Also create an unclaimed PR that would normally be picked up
     await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 903,
         reviewState: "pending",
@@ -1065,6 +1082,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
     // PR 1: posted (ready for patch), readyForPatchAt=T+2
     await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 910,
         commitSha: "sha-patch",
@@ -1078,6 +1096,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
     // PR 2: pending (ready for review), readyForReviewAt=T+1 (oldest)
     await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 911,
         commitSha: "sha-review",
@@ -1091,6 +1110,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
     // PR 3: approved (ready for merge), readyForMergeAt=T+3
     await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 912,
         commitSha: "sha-merge",
@@ -1112,6 +1132,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
     // Only one PR, posted
     await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 920,
         commitSha: "sha-phase",
@@ -1134,6 +1155,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
 
     await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 925,
         commitSha: "sha-approved",
@@ -1158,6 +1180,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
 
     await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 930,
         reviewState: "pending",
@@ -1176,6 +1199,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
     // Only a closed PR — should not be picked up
     await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 940,
         reviewState: "pending",
@@ -1194,6 +1218,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
     // PR claimed by someone else with fresh heartbeat
     await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 950,
         commitSha: "sha-claimed",
@@ -1214,6 +1239,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
     // Out-of-scope PR is globally older (would win without SQL filter)
     await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/other-repo",
         prNumber: 1,
         commitSha: "sha-out",
@@ -1226,6 +1252,7 @@ describeOrSkip("PullRequestService.claimNext() (integration)", () => {
     // In-scope PR is newer
     const inScopePr = await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 2,
         commitSha: "sha-in",
@@ -1268,8 +1295,16 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
   it("list() with no filters returns all PRs with pagination defaults", async () => {
     await prisma.pullRequest.createMany({
       data: [
-        { repo: "app-vitals/shipwright", prNumber: 1001 },
-        { repo: "app-vitals/shipwright", prNumber: 1002 },
+        {
+          accountId: DEFAULT_ACCOUNT_ID,
+          repo: "app-vitals/shipwright",
+          prNumber: 1001,
+        },
+        {
+          accountId: DEFAULT_ACCOUNT_ID,
+          repo: "app-vitals/shipwright",
+          prNumber: 1002,
+        },
       ],
     });
 
@@ -1282,6 +1317,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
   it("list() filters by repo, prNumber, state, reviewState, and staged", async () => {
     await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 1010,
         state: "open",
@@ -1291,6 +1327,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
     });
     await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/other-repo",
         prNumber: 1011,
         state: "closed",
@@ -1323,10 +1360,22 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
   it("list() filters by repo array, org, and combined repo-list + org", async () => {
     await prisma.pullRequest.createMany({
       data: [
-        { repo: "app-vitals/shipwright", prNumber: 2001 },
-        { repo: "app-vitals/other-repo", prNumber: 2002 },
-        { repo: "acme/widgets", prNumber: 2003 },
-        { repo: "other-org/thing", prNumber: 2004 },
+        {
+          accountId: DEFAULT_ACCOUNT_ID,
+          repo: "app-vitals/shipwright",
+          prNumber: 2001,
+        },
+        {
+          accountId: DEFAULT_ACCOUNT_ID,
+          repo: "app-vitals/other-repo",
+          prNumber: 2002,
+        },
+        { accountId: DEFAULT_ACCOUNT_ID, repo: "acme/widgets", prNumber: 2003 },
+        {
+          accountId: DEFAULT_ACCOUNT_ID,
+          repo: "other-org/thing",
+          prNumber: 2004,
+        },
       ],
     });
 
@@ -1353,9 +1402,21 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
   it("list() respects limit and cursor for pagination", async () => {
     await prisma.pullRequest.createMany({
       data: [
-        { repo: "app-vitals/shipwright", prNumber: 1020 },
-        { repo: "app-vitals/shipwright", prNumber: 1021 },
-        { repo: "app-vitals/shipwright", prNumber: 1022 },
+        {
+          accountId: DEFAULT_ACCOUNT_ID,
+          repo: "app-vitals/shipwright",
+          prNumber: 1020,
+        },
+        {
+          accountId: DEFAULT_ACCOUNT_ID,
+          repo: "app-vitals/shipwright",
+          prNumber: 1021,
+        },
+        {
+          accountId: DEFAULT_ACCOUNT_ID,
+          repo: "app-vitals/shipwright",
+          prNumber: 1022,
+        },
       ],
     });
 
@@ -1375,7 +1436,11 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
 
   it("get() returns the PR when it exists", async () => {
     const created = await prisma.pullRequest.create({
-      data: { repo: "app-vitals/shipwright", prNumber: 1030 },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        repo: "app-vitals/shipwright",
+        prNumber: 1030,
+      },
     });
 
     const found = await service.get(created.id);
@@ -1391,6 +1456,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
   it("list({ ready: true }) returns only unclaimed PRs, excluding claimed ones", async () => {
     const claimed = await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 1040,
         claimedBy: "agent-a",
@@ -1400,6 +1466,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
     });
     const unclaimed = await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 1041,
         claimedBy: null,
@@ -1419,6 +1486,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
     const base = new Date("2026-01-01T00:00:00.000Z").getTime();
     const first = await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 1060,
         createdAt: new Date(base),
@@ -1426,6 +1494,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
     });
     const second = await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 1061,
         createdAt: new Date(base + 1000),
@@ -1433,6 +1502,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
     });
     const third = await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 1062,
         createdAt: new Date(base + 2000),
@@ -1460,6 +1530,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
   it("list() without ready returns both claimed and unclaimed PRs (backward compatible)", async () => {
     await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 1050,
         claimedBy: "agent-a",
@@ -1469,6 +1540,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
     });
     await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 1051,
         claimedBy: null,
@@ -1485,6 +1557,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
   it("list({ updatedSince }) excludes PRs whose updatedAt is before the cutoff", async () => {
     const oldPr = await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 1060,
         updatedAt: new Date("2026-01-01T00:00:00Z"),
@@ -1492,6 +1565,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
     });
     const newPr = await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 1061,
         updatedAt: new Date("2026-06-01T00:00:00Z"),
@@ -1509,6 +1583,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
   it("list() without updatedSince returns PRs regardless of updatedAt (preserves current unfiltered behavior)", async () => {
     await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 1070,
         updatedAt: new Date("2026-01-01T00:00:00Z"),
@@ -1516,6 +1591,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
     });
     await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 1071,
         updatedAt: new Date("2026-06-01T00:00:00Z"),
@@ -1530,6 +1606,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
   it("list({ updatedSince, repo }) applies both filters together", async () => {
     await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 1080,
         updatedAt: new Date("2026-01-01T00:00:00Z"),
@@ -1537,6 +1614,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
     });
     const newMatchingPr = await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 1081,
         updatedAt: new Date("2026-06-01T00:00:00Z"),
@@ -1544,6 +1622,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
     });
     await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/other-repo",
         prNumber: 1082,
         updatedAt: new Date("2026-06-01T00:00:00Z"),
@@ -1563,6 +1642,7 @@ describeOrSkip("PullRequestService.list() and get() (integration)", () => {
 
     const boundaryPr = await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo: "app-vitals/shipwright",
         prNumber: 1090,
         updatedAt: new Date(cutoff),
@@ -1603,6 +1683,7 @@ describeOrSkip(
     it("returns the prNumber of a blocked PR matching (repo, prNumber)", async () => {
       await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 2001,
           blocked: true,
@@ -1622,6 +1703,7 @@ describeOrSkip(
     it("excludes a PR that is not blocked", async () => {
       await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 2002,
           blocked: false,
@@ -1642,6 +1724,7 @@ describeOrSkip(
       // Same prNumber, different repo — blocked in a repo the caller didn't ask about.
       await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/other-repo",
           prNumber: 2003,
           blocked: true,
@@ -1666,9 +1749,24 @@ describeOrSkip(
     it("batches multiple (repo, prNumber) pairs in one call", async () => {
       await prisma.pullRequest.createMany({
         data: [
-          { repo: "app-vitals/shipwright", prNumber: 2010, blocked: true },
-          { repo: "app-vitals/shipwright", prNumber: 2011, blocked: false },
-          { repo: "app-vitals/other-repo", prNumber: 2012, blocked: true },
+          {
+            accountId: DEFAULT_ACCOUNT_ID,
+            repo: "app-vitals/shipwright",
+            prNumber: 2010,
+            blocked: true,
+          },
+          {
+            accountId: DEFAULT_ACCOUNT_ID,
+            repo: "app-vitals/shipwright",
+            prNumber: 2011,
+            blocked: false,
+          },
+          {
+            accountId: DEFAULT_ACCOUNT_ID,
+            repo: "app-vitals/other-repo",
+            prNumber: 2012,
+            blocked: true,
+          },
         ],
       });
 
@@ -1727,6 +1825,7 @@ describeOrSkip(
     it("returns a PR with its own blocked:true, independent of reviewState/status", async () => {
       const ownBlocked = await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 2001,
           blocked: true,
@@ -1743,6 +1842,7 @@ describeOrSkip(
     it("returns a PR with no own blocked but a linked task with status:'blocked'", async () => {
       await prisma.task.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           title: "blocked-via-task-status",
           status: "blocked",
           repo: "app-vitals/shipwright",
@@ -1751,6 +1851,7 @@ describeOrSkip(
       });
       const pr = await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 2002,
           blocked: false,
@@ -1768,12 +1869,14 @@ describeOrSkip(
       await prisma.task.createMany({
         data: [
           {
+            accountId: DEFAULT_ACCOUNT_ID,
             title: "bundle-mate-open",
             status: "pr_open",
             repo: "app-vitals/shipwright",
             pr: 2020,
           },
           {
+            accountId: DEFAULT_ACCOUNT_ID,
             title: "bundle-mate-blocked",
             status: "blocked",
             repo: "app-vitals/shipwright",
@@ -1783,6 +1886,7 @@ describeOrSkip(
       });
       const pr = await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 2020,
           blocked: false,
@@ -1797,6 +1901,7 @@ describeOrSkip(
     it("does not match a blocked task carrying the same PR number in a different repo (PTL-3.1)", async () => {
       await prisma.task.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           title: "blocked-elsewhere",
           status: "blocked",
           repo: "other-org/other-repo",
@@ -1805,6 +1910,7 @@ describeOrSkip(
       });
       await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 2021,
           blocked: false,
@@ -1820,6 +1926,7 @@ describeOrSkip(
     it("excludes a PR whose linked task has hitl:true but status is not 'blocked' (task.hitl branch removed)", async () => {
       await prisma.task.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           title: "hitl-only-not-blocked",
           status: "in_progress",
           hitl: true,
@@ -1829,6 +1936,7 @@ describeOrSkip(
       });
       await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 2003,
           blocked: false,
@@ -1845,6 +1953,7 @@ describeOrSkip(
     it("excludes a PR with neither its own blocked nor a blocked linked task", async () => {
       await prisma.task.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           title: "not-blocked",
           status: "pr_open",
           repo: "app-vitals/shipwright",
@@ -1853,6 +1962,7 @@ describeOrSkip(
       });
       await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 2004,
           blocked: false,
@@ -1869,6 +1979,7 @@ describeOrSkip(
     it("evaluates a PR with no linked task on pr.blocked alone (no crash/false-positive)", async () => {
       await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 2005,
           blocked: false,
@@ -1876,6 +1987,7 @@ describeOrSkip(
       });
       const ownBlockedNoTask = await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 2006,
           blocked: true,
@@ -1891,12 +2003,14 @@ describeOrSkip(
       await prisma.task.createMany({
         data: [
           {
+            accountId: DEFAULT_ACCOUNT_ID,
             title: "blocked-task",
             status: "blocked",
             repo: "app-vitals/shipwright",
             pr: 2007,
           },
           {
+            accountId: DEFAULT_ACCOUNT_ID,
             title: "blocked-task-closed-pr",
             status: "blocked",
             repo: "app-vitals/shipwright",
@@ -1906,6 +2020,7 @@ describeOrSkip(
       });
       const blockedOpen = await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 2007,
           state: "open",
@@ -1913,6 +2028,7 @@ describeOrSkip(
       });
       await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 2008,
           state: "closed",
@@ -1920,6 +2036,7 @@ describeOrSkip(
       });
       await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 2009,
           state: "open",
@@ -1936,6 +2053,7 @@ describeOrSkip(
     it("list() without blocked param is unaffected by blocked/blocked-status task data (fully additive)", async () => {
       await prisma.task.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           title: "blocked-task-2",
           status: "blocked",
           repo: "app-vitals/shipwright",
@@ -1944,12 +2062,17 @@ describeOrSkip(
       });
       await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 2010,
         },
       });
       await prisma.pullRequest.create({
-        data: { repo: "app-vitals/shipwright", prNumber: 2011 },
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          repo: "app-vitals/shipwright",
+          prNumber: 2011,
+        },
       });
 
       const result = await service.list({});
@@ -1986,7 +2109,11 @@ describeOrSkip(
       const svc = new PullRequestService(prisma, clock);
 
       const created = await prisma.pullRequest.create({
-        data: { repo: "app-vitals/shipwright", prNumber: 1100 },
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          repo: "app-vitals/shipwright",
+          prNumber: 1100,
+        },
       });
 
       const updated = await svc.heartbeat(created.id);
@@ -2045,6 +2172,7 @@ describeOrSkip(
 
       const created = await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 1120,
           reviewState: "posted",
@@ -2077,6 +2205,7 @@ describeOrSkip(
 
       const created = await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 1130,
           commitSha: sha,
@@ -2116,6 +2245,7 @@ describeOrSkip(
       const sha = "sha-ci-reset";
       const created = await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 1131,
           commitSha: sha,
@@ -2141,6 +2271,7 @@ describeOrSkip(
     it("patch() without ciFailureSignature leaves lastCiFailureSignature/consecutiveCiFailureCount untouched (merge-conflict/review-fix patch calls)", async () => {
       const created = await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber: 1132,
           reviewState: "posted",
@@ -2227,6 +2358,7 @@ describeOrSkip(
       const now = new Date().toISOString();
       const pr = await prisma.pullRequest.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           repo: "app-vitals/shipwright",
           prNumber,
           commitSha: "sha-review",
@@ -2329,6 +2461,7 @@ describeOrSkip("PullRequestService.getEvents() (integration)", () => {
     // (see computePrTransitionDiff), so it wouldn't exercise the audit trail.
     const seeded = await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo,
         prNumber,
         commitSha,
@@ -2394,7 +2527,11 @@ describeOrSkip("PullRequestService.getEvents() (integration)", () => {
 
   it("returns an empty array (not a 404-equivalent error) for a PR with zero events", async () => {
     const created = await prisma.pullRequest.create({
-      data: { repo: "app-vitals/shipwright", prNumber: 9101 },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        repo: "app-vitals/shipwright",
+        prNumber: 9101,
+      },
     });
 
     const service = new PullRequestService(prisma);
@@ -2421,6 +2558,7 @@ describeOrSkip("PullRequestService.getEvents() (integration)", () => {
 
     const seeded = await prisma.pullRequest.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         repo,
         prNumber,
         commitSha,

@@ -41,7 +41,12 @@ import {
   RecordedTaskStoreClient,
 } from "../providers/task-store-recorded.ts";
 
-const DEFAULT_ACCOUNT = "default";
+/**
+ * The account every fixture row belongs to. Named explicitly (no schema
+ * default stands behind it since account-consistency-7.3); the e2e harness
+ * pins its owner session to the same id.
+ */
+export const FIXTURE_ACCOUNT_ID = "acct_fixture";
 
 /**
  * Build an offline TaskStoreProvider over the recorded cassettes with a clock
@@ -291,7 +296,7 @@ export function createFixtureTaskStoreProvider(
   const SYSTEM_CRONS: SystemCronRecord[] = [
     {
       id: "test-readiness",
-      accountId: "default",
+      accountId: FIXTURE_ACCOUNT_ID,
       name: "Test readiness",
       schedule: "0 7 * * *",
       enabled: true,
@@ -404,11 +409,11 @@ export function createFixtureTaskStoreProvider(
     }),
   };
 
-  // Seeded rows belong to the "default" account, matching the account the e2e
-  // owner session is pinned to; the recorded double filters on accountId like
+  // Seeded rows belong to FIXTURE_ACCOUNT_ID, the account the e2e owner
+  // session is pinned to; the recorded double filters on accountId like
   // the live store, so unowned rows would never match a scoped read.
   const owned = <T extends object>(rows: T[]): T[] =>
-    rows.map((r) => ({ accountId: DEFAULT_ACCOUNT, ...r }));
+    rows.map((r) => ({ accountId: FIXTURE_ACCOUNT_ID, ...r }));
 
   return new TaskStoreProvider(
     new RecordedTaskStoreClient(

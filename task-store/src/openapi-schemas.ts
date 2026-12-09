@@ -617,7 +617,7 @@ const PLAN_DOCUMENT_KIND_VALUES = ["spec", "plan"] as const;
 export const PlanDocumentSchema = z
   .object({
     id: z.string().openapi({ example: "clxdoc1234567890" }),
-    accountId: z.string().openapi({ example: "default" }),
+    accountId: z.string().openapi({ example: "acct_123" }),
     session: z.string().openapi({ example: "shipwright-may-launch" }),
     kind: z.enum(PLAN_DOCUMENT_KIND_VALUES).openapi({ example: "spec" }),
     number: z.number().int().openapi({
@@ -681,7 +681,7 @@ export const SessionSchema = z
   .object({
     slug: z.string().openapi({ example: "shipwright-may-launch" }),
     accountId: z.string().openapi({
-      example: "default",
+      example: "acct_123",
       description:
         "The account this session belongs to. Sessions are keyed by [accountId, slug]; two accounts may use the same slug independently.",
     }),
@@ -913,7 +913,7 @@ export const SessionListQuerySchema = z
         "ACM-3.3: only sessions whose ownerId (AccountMember.id or Agent.id) equals this exactly.",
     }),
     accountId: z.string().optional().openapi({
-      example: "default",
+      example: "acct_123",
       description:
         "Admin tokens only: restrict to one account's sessions. Omitted: every account's sessions, each labeled by `accountId`. Ignored for agent tokens, which are pinned to their own account.",
     }),
@@ -1130,7 +1130,7 @@ export const TaskListQuerySchema = z.object({
   }),
   ready: z.enum(["true", "false"]).optional().openapi({ example: "true" }),
   accountId: z.string().optional().openapi({
-    example: "default",
+    example: "acct_123",
     description:
       "Admin tokens only: narrow results to one account. Ignored for agent tokens, which are always pinned to their own account.",
   }),
@@ -2033,7 +2033,7 @@ export const VerificationCheckListResponseSchema = z
 export const CoverageSnapshotSchema = z
   .object({
     id: z.string().openapi({ example: "clxcov1234567890" }),
-    accountId: z.string().openapi({ example: "default" }),
+    accountId: z.string().openapi({ example: "acct_123" }),
     repo: z.string().openapi({ example: "org/repo" }),
     branch: z.string().openapi({ example: "main" }),
     commitSha: z
@@ -2115,9 +2115,9 @@ export const CreateCoverageSnapshotBodySchema = z
         "ISO timestamp of the measurement. Defaults to the current time.",
     }),
     accountId: z.string().optional().openapi({
-      example: "default",
+      example: "acct_123",
       description:
-        "Admin tokens only: the account to stamp the snapshot with (defaults to `default`). Ignored for agent tokens, which always write to their own account.",
+        "Admin tokens only: the account to stamp the snapshot with (required: pass it here or as `?accountId=`, `422` without one; there is no default account). Ignored for agent tokens, which always write to their own account.",
     }),
   })
   .openapi("CreateCoverageSnapshotBody");
@@ -2138,7 +2138,7 @@ export const CoverageSnapshotListQuerySchema = z
       .optional()
       .openapi({ example: "50", description: "Max records to return" }),
     accountId: z.string().optional().openapi({
-      example: "default",
+      example: "acct_123",
       description: "Admin tokens only: narrow to one account.",
     }),
     cursor: cursorQueryParam("snapshots"),
@@ -2149,7 +2149,7 @@ export const CoverageSnapshotListQuerySchema = z
 export const CoverageSnapshotLatestQuerySchema = z
   .object({
     accountId: z.string().optional().openapi({
-      example: "default",
+      example: "acct_123",
       description: "Admin tokens only: narrow to one account.",
     }),
   })
@@ -2220,7 +2220,7 @@ export const ReadinessCheckResultSchema = z
 export const ReadinessSnapshotSchema = z
   .object({
     id: z.string().openapi({ example: "clxrdy1234567890" }),
-    accountId: z.string().openapi({ example: "default" }),
+    accountId: z.string().openapi({ example: "acct_123" }),
     repo: z.string().openapi({ example: "org/repo" }),
     commitSha: z
       .string()
@@ -2281,9 +2281,9 @@ export const CreateReadinessSnapshotBodySchema = z
         "ISO timestamp of the measurement. Defaults to the current time.",
     }),
     accountId: z.string().optional().openapi({
-      example: "default",
+      example: "acct_123",
       description:
-        "Admin tokens only: the account to stamp the snapshot with (defaults to `default`). Ignored for agent tokens, which always write to their own account.",
+        "Admin tokens only: the account to stamp the snapshot with (required: pass it here or as `?accountId=`, `422` without one; there is no default account). Ignored for agent tokens, which always write to their own account.",
     }),
   })
   .openapi("CreateReadinessSnapshotBody");
@@ -2304,7 +2304,7 @@ export const ReadinessSnapshotListQuerySchema = z
       .optional()
       .openapi({ example: "50", description: "Max records to return" }),
     accountId: z.string().optional().openapi({
-      example: "default",
+      example: "acct_123",
       description: "Admin tokens only: narrow to one account.",
     }),
     cursor: cursorQueryParam("snapshots"),
@@ -2320,7 +2320,7 @@ export const ReadinessSnapshotLatestQuerySchema = z
         "Only this repo's newest snapshot. An out-of-scope repo is 403 for agent tokens.",
     }),
     accountId: z.string().optional().openapi({
-      example: "default",
+      example: "acct_123",
       description: "Admin tokens only: narrow to one account.",
     }),
   })
@@ -2354,7 +2354,7 @@ export const ReadinessSnapshotLatestResponseSchema = z
 export const ReadinessSummaryQuerySchema = z
   .object({
     accountId: z.string().optional().openapi({
-      example: "default",
+      example: "acct_123",
       description: "Admin tokens only: narrow to one account.",
     }),
     changeWindowDays: z.enum(["1", "7", "30", "90"]).optional().openapi({
@@ -2580,7 +2580,7 @@ const REPO_CRON_RUN_OUTCOME = z.enum(["ok", "no_op", "failed"]);
 export const RepoCronRunSchema = z
   .object({
     id: z.string().openapi({ example: "clxrcr1234567890" }),
-    accountId: z.string().openapi({ example: "default" }),
+    accountId: z.string().openapi({ example: "acct_123" }),
     cronId: z.string().openapi({ example: "error-patrol" }),
     repo: z.string().openapi({ example: "org/repo" }),
     taskId: z.string().nullable().openapi({ example: "SC-2026-11-27-1" }),
@@ -2653,9 +2653,9 @@ export const CreateRepoCronRunBodySchema = z
     }),
     machineState: z.record(z.string(), z.unknown()).optional().nullable(),
     accountId: z.string().optional().openapi({
-      example: "default",
+      example: "acct_123",
       description:
-        "Admin tokens only: the account to stamp the run with (defaults to `default`). Ignored for agent tokens.",
+        "Admin tokens only: the account to stamp the run with (required: pass it here or as `?accountId=`, `422` without one; there is no default account). Ignored for agent tokens.",
     }),
   })
   .openapi("CreateRepoCronRunBody");
@@ -2674,7 +2674,7 @@ export const RepoCronRunListQuerySchema = z
       .optional()
       .openapi({ example: "50", description: "Max records to return" }),
     accountId: z.string().optional().openapi({
-      example: "default",
+      example: "acct_123",
       description: "Admin tokens only: narrow to one account.",
     }),
     cursor: cursorQueryParam("runs"),
@@ -2687,7 +2687,7 @@ export const RepoCronRunLatestQuerySchema = z
     cronId: z.string().openapi({ example: "error-patrol" }),
     repo: z.string().openapi({ example: "org/repo" }),
     accountId: z.string().optional().openapi({
-      example: "default",
+      example: "acct_123",
       description: "Admin tokens only: narrow to one account.",
     }),
   })
@@ -2703,7 +2703,7 @@ export const RepoCronRunLatestByRepoQuerySchema = z
         "Comma-separated `owner/repo` filter (max 500). Omit for the caller's repos — at most 500 are returned (first by repo name), so pass `repos` to page larger sets.",
     }),
     accountId: z.string().optional().openapi({
-      example: "default",
+      example: "acct_123",
       description: "Admin tokens only: narrow to one account.",
     }),
   })
@@ -2752,7 +2752,7 @@ export const PatrolFindingHistoryEntrySchema = z
 export const PatrolFindingSchema = z
   .object({
     id: z.string().openapi({ example: "clxpf1234567890" }),
-    accountId: z.string().openapi({ example: "default" }),
+    accountId: z.string().openapi({ example: "acct_123" }),
     cronId: z.string().openapi({ example: "duplication-patrol" }),
     repo: z.string().openapi({ example: "org/repo" }),
     fingerprint: z.string().openapi({ example: "dup-3f9a1c" }),
@@ -2808,9 +2808,9 @@ export const UpsertPatrolFindingsBodySchema = z
       )
       .openapi({ description: "At most 500 findings; fingerprints unique." }),
     accountId: z.string().optional().openapi({
-      example: "default",
+      example: "acct_123",
       description:
-        "Admin tokens only: the account to stamp the rows with (defaults to `default`). Ignored for agent tokens.",
+        "Admin tokens only: the account to stamp the rows with (required: pass it here or as `?accountId=`, `422` without one; there is no default account). Ignored for agent tokens.",
     }),
   })
   .openapi("UpsertPatrolFindingsBody");
@@ -2831,7 +2831,7 @@ export const PatrolFindingListQuerySchema = z
       .optional()
       .openapi({ example: "50", description: "Max records to return" }),
     accountId: z.string().optional().openapi({
-      example: "default",
+      example: "acct_123",
       description: "Admin tokens only: narrow to one account.",
     }),
     cursor: cursorQueryParam("findings"),
@@ -2860,7 +2860,7 @@ export const SystemCronDefinitionSchema = z
         "Lowercase slug ([a-z0-9][a-z0-9-]*, max 63 chars). Embedded verbatim in generated task ids.",
     }),
     accountId: z.string().openapi({
-      example: "default",
+      example: "acct_123",
       description:
         "The account this definition belongs to. Tasks it generates inherit it.",
     }),
@@ -2927,7 +2927,7 @@ export const SystemCronListQuerySchema = z
       description: "Only definitions with this enabled state.",
     }),
     accountId: z.string().optional().openapi({
-      example: "default",
+      example: "acct_123",
       description:
         "Restrict to one account's definitions. Omitted: every account's definitions.",
     }),
@@ -2938,7 +2938,7 @@ export const SystemCronListQuerySchema = z
 export const SystemCronAccountQuerySchema = z
   .object({
     accountId: z.string().optional().openapi({
-      example: "default",
+      example: "acct_123",
       description:
         "Optional: require the definition to belong to this account (404 otherwise).",
     }),
@@ -3069,7 +3069,7 @@ export const LastTriggerResponseSchema = z
 export const SystemCronTriggersQuerySchema = z
   .object({
     accountId: z.string().optional().openapi({
-      example: "default",
+      example: "acct_123",
       description:
         "Optional: require the definition to belong to this account (404 otherwise).",
     }),
@@ -3192,7 +3192,7 @@ export const PlanDocumentListQuerySchema = z
         "Derived from tasks: `false` returns specs no task references (via `specDocumentId`) whose PR is not `closed`; `true` returns specs a task references.",
     }),
     accountId: z.string().optional().openapi({
-      example: "default",
+      example: "acct_123",
       description:
         "Admin tokens only: narrow to one account. Ignored for agent tokens.",
     }),
