@@ -167,7 +167,7 @@ tests:
           path: spec.template.spec.containers[0].args[0]
           pattern: 'curl -sS -m 120 -o'
 
-  - it: polls admin /health/ready for readiness, not /health
+  - it: polls admin /health/ready for readiness
     set:
       agent.provisioning.enabled: true
       agent.provisioning.reconcileOnUpgrade.enabled: true
