@@ -688,6 +688,84 @@ body {
   font-weight: 600;
 }
 
+.readiness-level-trigger {
+  padding: 0 0.25rem;
+  background: transparent;
+  border: 1px dashed var(--text-dim);
+  border-radius: 3px;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.readiness-level-trigger:hover,
+.readiness-level-trigger:focus-visible {
+  background: var(--surface-raised);
+}
+
+.readiness-popover {
+  position: absolute;
+  z-index: 50;
+  max-width: 20rem;
+  padding: 0.6rem 0.8rem;
+  background: var(--surface-raised);
+  border: 1px solid var(--text-dim);
+  border-radius: 6px;
+  font-size: 0.85rem;
+}
+
+.readiness-popover[hidden] {
+  display: none;
+}
+
+.readiness-popover p {
+  margin: 0 0 0.4rem;
+}
+
+.readiness-popover-title {
+  font-family: var(--mono);
+  font-weight: 600;
+}
+
+.readiness-detail {
+  margin: 0.5rem 0 0.25rem 0.75rem;
+  font-size: 0.85rem;
+}
+
+.readiness-detail summary {
+  cursor: pointer;
+  color: var(--text-dim);
+}
+
+.readiness-detail-table {
+  width: 100%;
+  margin: 0.5rem 0;
+  border-collapse: collapse;
+}
+
+.readiness-detail-table th,
+.readiness-detail-table td {
+  padding: 0.25rem 0.5rem;
+  text-align: left;
+  vertical-align: top;
+  border-bottom: 1px solid var(--surface-raised);
+}
+
+.readiness-detail-empty {
+  margin: 0.5rem 0;
+  color: var(--text-dim);
+}
+
+.readiness-show-all {
+  background: transparent;
+  border: 0;
+  padding: 0;
+  color: inherit;
+  font: inherit;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
 /* ─── Error Toast ───────────────────────────────────────────────────────── */
 
 #error-toast {

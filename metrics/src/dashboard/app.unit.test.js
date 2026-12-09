@@ -23,6 +23,8 @@ let resolveTheme;
 let nextTheme;
 let buildReadinessRows;
 let deriveCronStatus;
+let filterReadinessBlockers;
+let buildLevelPopoverContent;
 let readinessWindowDays;
 let normalizeAccountId;
 let buildQuery;
@@ -46,6 +48,8 @@ beforeAll(async () => {
     nextTheme,
     buildReadinessRows,
     deriveCronStatus,
+    filterReadinessBlockers,
+    buildLevelPopoverContent,
     readinessWindowDays,
     normalizeAccountId,
     buildQuery,
@@ -1189,5 +1193,82 @@ describe("account param handling", () => {
     expect(url.searchParams.get("account")).toBe("acct_1");
     expect(url.searchParams.get("source")).toBe("system-cron");
     expect(buildAdminTasksHref("", {}, null)).not.toContain("account");
+  });
+});
+
+describe("filterReadinessBlockers (RDY-15.4)", () => {
+  const checks = [
+    { id: "a", level: 3, title: "A", reason: null },
+    { id: "b", level: 4, title: "B", reason: "why" },
+    { id: "c", level: 3, title: "C", reason: "x" },
+  ];
+
+  test("lists only the checks at the repo's next level by default", () => {
+    expect(filterReadinessBlockers(checks, 2).map((c) => c.id)).toEqual([
+      "a",
+      "c",
+    ]);
+  });
+
+  test("show all returns every failing check", () => {
+    expect(filterReadinessBlockers(checks, 2, true)).toHaveLength(3);
+  });
+
+  test("empty input yields an empty list", () => {
+    expect(filterReadinessBlockers([], 2)).toEqual([]);
+    expect(filterReadinessBlockers(undefined, 2, true)).toEqual([]);
+  });
+
+  test("a repo with failures only above the next level has no blockers", () => {
+    expect(filterReadinessBlockers(checks, 0)).toEqual([]);
+  });
+});
+
+describe("buildLevelPopoverContent (RDY-15.4)", () => {
+  const catalogue = {
+    owners: [
+      {
+        id: "docs-freshness",
+        levels: [
+          {
+            level: 1,
+            description: "One.",
+            docsAnchor: "docs-freshness-level-1",
+            notYet: false,
+          },
+          {
+            level: 2,
+            description: "Two.",
+            docsAnchor: "odd-anchor",
+            notYet: true,
+          },
+        ],
+      },
+    ],
+  };
+
+  test("returns the description and a docs link on the catalogue anchor", () => {
+    const c = buildLevelPopoverContent(catalogue, "docs-freshness", 1);
+    expect(c.description).toBe("One.");
+    expect(c.href).toBe(
+      "https://shipwrightharness.com/docs/system-crons/#docs-freshness-level-1",
+    );
+  });
+
+  test("falls back to the cron-level anchor when the catalogue anchor differs", () => {
+    const c = buildLevelPopoverContent(catalogue, "docs-freshness", 2);
+    expect(c.href).toMatch(/#docs-freshness-level-2$/);
+  });
+
+  test("level 0 describes level 1", () => {
+    expect(buildLevelPopoverContent(catalogue, "docs-freshness", 0).level).toBe(
+      1,
+    );
+  });
+
+  test("returns null without a catalogue or a matching cron or level", () => {
+    expect(buildLevelPopoverContent(null, "docs-freshness", 1)).toBeNull();
+    expect(buildLevelPopoverContent(catalogue, "nope", 1)).toBeNull();
+    expect(buildLevelPopoverContent(catalogue, "docs-freshness", 4)).toBeNull();
   });
 });
