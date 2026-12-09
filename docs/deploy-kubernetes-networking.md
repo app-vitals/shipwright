@@ -227,6 +227,13 @@ The chart ships opt-in building blocks. Wider cluster policy is yours to add.
   It has no egress rules. Add callers that sit outside the release (a managed
   gateway's source CIDR, an extension caller) with
   `networkPolicy.services.extraIngress`. Default `false` renders nothing.
+  The admin policy also admits the in-release callers of admin: metrics pods
+  (when `metrics.enabled` and `metrics.provider.adminUrl` is set), the
+  `helm test` pod and the post-install/post-upgrade agent-reconcile job pod
+  (when `agent.provisioning.reconcileOnUpgrade.enabled`). No other policy
+  gains these peers. With `networking.type: ClusterIP` behind an externally
+  managed gateway, list the gateway namespace in `extraIngress`; otherwise the
+  metrics policy renders deny-all.
 - **Default-deny and egress restriction: yours to add.** The chart does not
   render a namespace-wide default-deny policy or egress rules for the platform
   services. Write them for your CNI (DNS, database, identity provider and

@@ -210,3 +210,79 @@ tests:
           value:
             - protocol: TCP
               port: 3460
+
+  - it: admin admits the helm test pod, and metrics pods when metrics calls admin
+    set:
+      networkPolicy.services.enabled: true
+      metrics.enabled: true
+      metrics.provider.adminUrl: http://rel-shipwright-admin:3001
+    asserts:
+      - equal:
+          path: spec.ingress[1].from[0].podSelector.matchLabels["app.kubernetes.io/component"]
+          value: metrics
+        documentIndex: 0
+      - equal:
+          path: spec.ingress[1].from[1].podSelector.matchLabels["app.kubernetes.io/component"]
+          value: test-connection
+        documentIndex: 0
+      - equal:
+          path: spec.ingress[1].ports[0].port
+          value: 3001
+        documentIndex: 0
+
+  - it: admin omits the metrics peer when metrics is disabled or has no adminUrl
+    set:
+      networkPolicy.services.enabled: true
+      metrics.enabled: false
+    asserts:
+      - lengthEqual:
+          path: spec.ingress[1].from
+          count: 1
+        documentIndex: 0
+      - equal:
+          path: spec.ingress[1].from[0].podSelector.matchLabels["app.kubernetes.io/component"]
+          value: test-connection
+        documentIndex: 0
+
+  - it: admin omits the metrics peer when metrics is enabled without adminUrl
+    set:
+      networkPolicy.services.enabled: true
+      metrics.enabled: true
+    asserts:
+      - lengthEqual:
+          path: spec.ingress[1].from
+          count: 1
+        documentIndex: 0
+
+  - it: admin admits the agent-reconcile job pod when reconcileOnUpgrade is enabled
+    set:
+      networkPolicy.services.enabled: true
+      agent.provisioning.enabled: true
+      agent.provisioning.reconcileOnUpgrade.enabled: true
+      agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret: s
+      agent.provisioning.reconcileOnUpgrade.adminApiKey.key: k
+    asserts:
+      - equal:
+          path: spec.ingress[1].from[1].podSelector.matchLabels["app.kubernetes.io/component"]
+          value: agent-reconcile
+        documentIndex: 0
+
+  - it: in-release admin callers are not added to other policies
+    set:
+      networkPolicy.services.enabled: true
+      taskStore.enabled: true
+      metrics.enabled: true
+      metrics.provider.adminUrl: http://rel-shipwright-admin:3001
+    asserts:
+      - notContains:
+          path: spec.ingress[0].from
+          content:
+            namespaceSelector:
+              matchLabels:
+                kubernetes.io/metadata.name: ns1
+            podSelector:
+              matchLabels:
+                app.kubernetes.io/component: test-connection
+                app.kubernetes.io/instance: rel
+                app.kubernetes.io/name: shipwright
+        documentIndex: 1
