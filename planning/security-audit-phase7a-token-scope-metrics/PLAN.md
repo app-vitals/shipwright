@@ -185,3 +185,34 @@ Task 3.2 blocked after its PR existed but with `pr: null`, so `/unblock` would i
 Breaking change safety: additive earlier write of an existing field. Safe to deploy standalone: yes.
 
 HITL scan: no task requires human steps.
+
+## Pass 5 — 2026-12-09 — preview stack has no active account (no new spec)
+
+### Why this pass exists
+
+With 4.1 merged, the 3.2 bump PR's Preview Test still fails: the canary now sends `accountId` and the response body shows `POST /agents` returning 403 `{"error":"This account is not active."}` on platform 1.213.0.
+
+### Investigation findings
+
+- The platform's agent create path (`checkAccountQuota` in the installed 1.196.x admin package) returns `account_inactive` when no `Account` row exists for the id or its `status` is not `active`.
+- The preview stack names a single account, `default` (`scripts/preview-env.ts:56`, `charts/shipwright/examples/values-preview.yaml:111`), but nothing in the preview setup was found that creates an active `Account` row for it. Which of the two conditions applies on 1.213.0 is not confirmed; 4.3 starts by reading the row the stack actually has.
+- `preview-env` scripts run from the `trusted/` base checkout, so a fix there lands via main and applies to the bump PR; chart changes are taken from the PR head.
+
+### Design
+
+- 4.3: make the preview stack create or activate an active `default` Account before the canary and e2e steps run, in `scripts/preview-env.ts` (trusted side), working with both the pinned and the bumped platform versions.
+- 3.2 gains a plain dependency on 4.3.
+
+### Tasks
+
+| Task | Repo | Title | Depends on |
+|---|---|---|---|
+| 4.3 | shipwright | fix: seed an active default account in the preview stack | none |
+| 3.2 | shipwright | (existing, blocked) | 3.1@released, 4.1, 4.3 |
+
+Breaking change safety: preview-only seeding, additive. Safe to deploy standalone: yes.
+
+HITL scan: no task requires human steps.
+
+Decision Log:
+- Seeding location: preview-env (trusted side) rather than the chart, because chart changes come from the PR head and a bump PR cannot rely on them.
