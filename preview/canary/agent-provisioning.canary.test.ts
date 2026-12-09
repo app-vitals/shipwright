@@ -86,13 +86,9 @@ describe("agent provisioning canary", () => {
         name: uniqueName("canary-agent"),
         specialty: "coding",
         runtime: "in-cluster",
-        accountId: t.accountId,
       }),
     });
-    const createBody = await res.clone().text();
-    if (res.status !== 200) {
-      throw new Error(`POST /agents ${res.status}: ${createBody}`);
-    }
+    expect(res.status).toBe(200);
     agentId = ((await res.json()) as { id: string }).id;
 
     const provision = await fetch(`${t.adminUrl}/agents/${agentId}/provision`, {
