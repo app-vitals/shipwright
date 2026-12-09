@@ -5,7 +5,7 @@
 # Admin Console Glossary: Platform
 
 > The shipwright site renders this file as the Platform group of its admin console glossary. The
-> anchors below are the targets of the help links defined in `admin/src/admin-ui-help-catalogue.ts`;
+> anchors below are the targets of the help links defined in `admin/src/coding/help-catalogue.ts`;
 > `docs/admin-console-glossary.content.test.ts` checks that every catalogue anchor has a section here.
 > Some sections (for example the `badge-*` terms and `marketplaces`) have no catalogue entry.
 
