@@ -1647,6 +1647,7 @@
         barPct: Math.round((r.level / READINESS_MAX_LEVEL) * 100),
         stale: r.stale === true,
         arrow: fmtLevelChange(r.levelChange),
+        failingChecks: r.failingChecks || [],
         crons: (r.crons || []).map((c) => ({
           cron: c.cron,
           level: c.level,
@@ -1654,6 +1655,221 @@
         })),
       }))
       .sort((a, b) => b.level - a.level || a.repo.localeCompare(b.repo));
+  }
+
+  // The checks blocking a repo's next level (level + 1), or every failing
+  // check when `showAll` is set (RDY-15.4).
+  function filterReadinessBlockers(failingChecks, repoLevel, showAll) {
+    const checks = failingChecks || [];
+    if (showAll) return checks.slice();
+    return checks.filter((c) => c.level === repoLevel + 1);
+  }
+
+  // Popover content for a cron-by-level cell from the catalogue (RDY-15.4).
+  // A Level 0 cell describes Level 1, the level it is working towards. Null
+  // when the catalogue or the matching description is unavailable. The docs
+  // link uses the catalogue anchor when it has the `<cron>-level-<n>` format.
+  function buildLevelPopoverContent(catalogue, cron, level) {
+    const owner = (catalogue?.owners ?? []).find((o) => o.id === cron);
+    const n = Math.min(Math.max(level, 1), READINESS_MAX_LEVEL);
+    const entry = (owner?.levels ?? []).find((l) => l.level === n);
+    if (!entry || !entry.description) return null;
+    const anchor =
+      entry.docsAnchor === `${cron}-level-${n}`
+        ? `${READINESS_DOCS_URL}#${entry.docsAnchor}`
+        : readinessDocsHref(cron, n);
+    return {
+      cron,
+      level: n,
+      description: entry.description,
+      href: anchor,
+    };
+  }
+
+  // One shared popover for the section: a button trigger opens it, Escape or
+  // an outside click closes it and returns focus to the trigger.
+  let readinessPopover = null;
+  let readinessPopoverTrigger = null;
+
+  function closeReadinessPopover(restoreFocus) {
+    if (!readinessPopover || readinessPopover.hidden) return;
+    readinessPopover.hidden = true;
+    const trigger = readinessPopoverTrigger;
+    readinessPopoverTrigger = null;
+    if (trigger) {
+      trigger.setAttribute("aria-expanded", "false");
+      if (restoreFocus) trigger.focus();
+    }
+  }
+
+  function ensureReadinessPopover() {
+    if (readinessPopover) return readinessPopover;
+    const pop = document.createElement("div");
+    pop.id = "readiness-popover";
+    pop.className = "readiness-popover";
+    pop.setAttribute("role", "dialog");
+    pop.setAttribute("aria-label", "Level description");
+    pop.hidden = true;
+    document.body.appendChild(pop);
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") closeReadinessPopover(true);
+    });
+    document.addEventListener("click", (e) => {
+      if (!readinessPopover || readinessPopover.hidden) return;
+      if (readinessPopover.contains(e.target)) return;
+      if (readinessPopoverTrigger?.contains(e.target)) return;
+      closeReadinessPopover(false);
+    });
+    readinessPopover = pop;
+    return pop;
+  }
+
+  function openReadinessPopover(trigger, content) {
+    const pop = ensureReadinessPopover();
+    closeReadinessPopover(false);
+    pop.innerHTML = "";
+    const title = document.createElement("p");
+    title.className = "readiness-popover-title";
+    title.textContent = `${content.cron} · Level ${content.level}`;
+    const text = document.createElement("p");
+    text.className = "readiness-popover-text";
+    text.textContent = content.description;
+    const link = document.createElement("a");
+    link.className = "readiness-popover-link";
+    link.href = content.href;
+    link.target = "_blank";
+    link.rel = "noopener noreferrer";
+    link.textContent = "Learn more";
+    pop.append(title, text, link);
+    const rect = trigger.getBoundingClientRect();
+    pop.style.top = `${rect.bottom + window.scrollY + 4}px`;
+    pop.style.left = `${Math.max(8, rect.left + window.scrollX)}px`;
+    pop.hidden = false;
+    trigger.setAttribute("aria-expanded", "true");
+    readinessPopoverTrigger = trigger;
+  }
+
+  let readinessCatalogue = null;
+  let readinessCataloguePromise = null;
+
+  // Loaded once per page; a failure leaves the cells without popovers and is
+  // retried on the next section load.
+  function loadReadinessCatalogue() {
+    if (readinessCatalogue) return Promise.resolve(readinessCatalogue);
+    if (!readinessCataloguePromise) {
+      readinessCataloguePromise = fetch(`${getApiBase()}/readiness/catalogue`)
+        .then(parseMetricsResponse)
+        .then((res) => {
+          readinessCatalogue = res?.data ?? null;
+          return readinessCatalogue;
+        })
+        .catch((err) => {
+          console.error("readiness catalogue failed to load:", err);
+          return null;
+        })
+        .finally(() => {
+          readinessCataloguePromise = null;
+        });
+    }
+    return readinessCataloguePromise;
+  }
+
+  // Turns each cron-by-level cell into a popover trigger; idempotent.
+  function attachLevelPopovers(root, catalogue) {
+    if (!root || !catalogue) return;
+    for (const cell of root.querySelectorAll(".readiness-cron-level")) {
+      if (cell.querySelector("button")) continue;
+      const cron = cell.dataset.cron;
+      const level = Number(cell.dataset.level);
+      const content = buildLevelPopoverContent(catalogue, cron, level);
+      if (!content) continue;
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "readiness-level-trigger";
+      btn.setAttribute("aria-haspopup", "dialog");
+      btn.setAttribute("aria-expanded", "false");
+      btn.setAttribute("aria-label", `${cron} Level ${level}: what this means`);
+      btn.textContent = cell.textContent;
+      btn.addEventListener("click", () => {
+        if (readinessPopoverTrigger === btn) closeReadinessPopover(true);
+        else openReadinessPopover(btn, content);
+      });
+      cell.textContent = "";
+      cell.appendChild(btn);
+    }
+  }
+
+  // Collapsed-by-default table of failing checks for one repo (RDY-15.4).
+  function renderReadinessDetailTable(row) {
+    const details = document.createElement("details");
+    details.className = "readiness-detail";
+    const summary = document.createElement("summary");
+    summary.textContent = "Details";
+    details.appendChild(summary);
+    const body = document.createElement("div");
+    details.appendChild(body);
+
+    let showAll = false;
+    function paint() {
+      body.innerHTML = "";
+      if (row.failingChecks.length === 0) {
+        const ok = document.createElement("p");
+        ok.className = "readiness-detail-empty";
+        ok.textContent = "All checks passing";
+        body.appendChild(ok);
+        return;
+      }
+      const checks = filterReadinessBlockers(
+        row.failingChecks,
+        row.level,
+        showAll,
+      );
+      const table = document.createElement("table");
+      table.className = "readiness-detail-table";
+      const head = document.createElement("tr");
+      for (const text of ["What's holding this repo back", "Reason"]) {
+        const th = document.createElement("th");
+        th.scope = "col";
+        th.textContent = text;
+        head.appendChild(th);
+      }
+      const thead = document.createElement("thead");
+      thead.appendChild(head);
+      const tbody = document.createElement("tbody");
+      for (const c of checks) {
+        const tr = document.createElement("tr");
+        tr.dataset.check = c.id;
+        const title = document.createElement("td");
+        title.textContent = c.title;
+        const reason = document.createElement("td");
+        reason.className = "readiness-detail-reason";
+        reason.textContent = c.reason || "No reason recorded";
+        tr.append(title, reason);
+        tbody.appendChild(tr);
+      }
+      table.append(thead, tbody);
+      if (checks.length === 0) {
+        const none = document.createElement("p");
+        none.className = "readiness-detail-empty";
+        none.textContent = "No checks are blocking the next level.";
+        body.appendChild(none);
+      } else {
+        body.appendChild(table);
+      }
+      const toggle = document.createElement("button");
+      toggle.type = "button";
+      toggle.className = "readiness-show-all";
+      toggle.setAttribute("aria-pressed", String(showAll));
+      toggle.textContent = showAll ? "Show next level only" : "Show all";
+      toggle.addEventListener("click", () => {
+        showAll = !showAll;
+        paint();
+        body.querySelector(".readiness-show-all")?.focus();
+      });
+      body.appendChild(toggle);
+    }
+    paint();
+    return details;
   }
 
   function statusNode(status) {
@@ -1733,10 +1949,13 @@
       cronName.textContent = c.cron;
       const cronLevel = document.createElement("span");
       cronLevel.className = "readiness-cron-level";
+      cronLevel.dataset.cron = c.cron;
+      cronLevel.dataset.level = String(c.level);
       cronLevel.textContent = `L${c.level}`;
       line.append(cronName, cronLevel, statusNode(c.status));
       detail.appendChild(line);
     }
+    detail.appendChild(renderReadinessDetailTable(row));
     item.appendChild(detail);
 
     toggle.addEventListener("click", () => {
@@ -1768,6 +1987,11 @@
     const windowDays = data?.changeWindowDays ?? 30;
     for (const row of rows)
       listEl.appendChild(renderReadinessRow(row, windowDays));
+    // Popovers are an enhancement: the section is complete without them.
+    attachLevelPopovers(listEl, readinessCatalogue);
+    loadReadinessCatalogue().then((catalogue) => {
+      attachLevelPopovers(listEl, catalogue);
+    });
   }
 
   function drawChart(rows) {
@@ -2504,6 +2728,8 @@
       fmtCoverageDelta,
       buildReadinessRows,
       deriveCronStatus,
+      filterReadinessBlockers,
+      buildLevelPopoverContent,
       readinessWindowDays,
       buildAdminTasksHref,
       normalizeAccountId,

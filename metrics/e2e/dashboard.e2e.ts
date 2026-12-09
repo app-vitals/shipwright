@@ -1354,6 +1354,32 @@ const READINESS_REPOS = [
     repo: "org/low",
     level: 1,
     levelChange: -1,
+    failingChecks: [
+      {
+        id: "lockfile",
+        level: 2,
+        owner: "test-readiness",
+        ownerRunning: true,
+        title: "Lockfile committed",
+        reason: "no lockfile found",
+      },
+      {
+        id: "no-reason-check",
+        level: 2,
+        owner: "test-readiness",
+        ownerRunning: true,
+        title: "Unexplained check",
+        reason: null,
+      },
+      {
+        id: "preview-env",
+        level: 3,
+        owner: "environments",
+        ownerRunning: true,
+        title: "Preview environment",
+        reason: "none configured",
+      },
+    ],
     crons: [
       readinessCron({ cron: "entropy-patrol", level: 1, cronOff: "disabled" }),
       readinessCron({
@@ -1412,6 +1438,14 @@ const READINESS_REPOS = [
   }),
 ];
 
+const READINESS_CATALOGUE_CRONS = [
+  "docs-freshness",
+  "entropy-patrol",
+  "environments",
+  "test-readiness",
+  "security-patrol",
+];
+
 async function openReadiness(
   page: Page,
   opts: {
@@ -1420,10 +1454,45 @@ async function openReadiness(
     // Forces the viewer role the page script sees; the e2e user resolves to an
     // owner, so a member view needs the served flag rewritten.
     isAdmin?: boolean;
+    // "fail" makes the catalogue request answer 500.
+    catalogue?: "ok" | "fail";
   } = {},
 ): Promise<string[]> {
   await mockMetricsAPIs(page);
   const requested: string[] = [];
+  await page.route("**/metrics/readiness/catalogue**", (route) => {
+    if (opts.catalogue === "fail") {
+      route.fulfill({
+        status: 500,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "boom" }),
+      });
+      return;
+    }
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        data: {
+          version: 2,
+          levels: [],
+          checks: [],
+          systemCrons: [],
+          owners: READINESS_CATALOGUE_CRONS.map((id) => ({
+            id,
+            joinsAt: 1,
+            levels: [1, 2, 3, 4, 5].map((level) => ({
+              level,
+              description: `${id} description for level ${level}.`,
+              docsAnchor: `${id}-level-${level}`,
+              notYet: false,
+            })),
+          })),
+        },
+        meta: { generatedAt: new Date().toISOString(), queryTimeMs: 1 },
+      }),
+    });
+  });
   await page.route("**/metrics/readiness?**", (route) => {
     requested.push(route.request().url());
     const win = Number(
@@ -1539,6 +1608,112 @@ test.describe("Dashboard — Readiness by repo section", () => {
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(crons).toBeHidden();
+  });
+
+  test("the detail table is collapsed on load, shows reasons when opened, and filters to next-level blockers until show all", async ({
+    page,
+  }) => {
+    await openReadiness(page);
+    const low = page.locator('[data-repo="org/low"]');
+    await low.locator(".readiness-repo-toggle").click();
+    const detail = low.locator("details.readiness-detail");
+    await expect(detail).not.toHaveAttribute("open", "");
+    await expect(detail.locator("table")).toBeHidden();
+
+    await detail.locator("summary").click();
+    await expect(
+      detail.getByRole("columnheader", {
+        name: "What's holding this repo back",
+      }),
+    ).toBeVisible();
+    const rows = detail.locator("tbody tr");
+    await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText("Lockfile committed");
+    await expect(rows.nth(0)).toContainText("no lockfile found");
+    await expect(rows.nth(1)).toContainText("Unexplained check");
+    await expect(detail).not.toContainText("Preview environment");
+
+    await detail.getByRole("button", { name: "Show all" }).click();
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(2)).toContainText("Preview environment");
+    await expect(rows.nth(2)).toContainText("none configured");
+  });
+
+  test("a repo with no failing checks reads All checks passing", async ({
+    page,
+  }) => {
+    await openReadiness(page);
+    const zero = page.locator('[data-repo="org/zero"]');
+    await zero.locator(".readiness-repo-toggle").click();
+    await zero.locator("details.readiness-detail summary").click();
+    await expect(zero.locator("details.readiness-detail")).toContainText(
+      "All checks passing",
+    );
+  });
+
+  test("every cron-by-level cell opens a popover with the description and a docs link; Escape dismisses and restores focus", async ({
+    page,
+  }) => {
+    await openReadiness(page);
+    const top = page.locator('[data-repo="org/top"]');
+    await top.locator(".readiness-repo-toggle").click();
+    const triggers = top.locator(".readiness-cron-level button");
+    await expect(triggers).toHaveCount(3);
+    const popover = page.locator("#readiness-popover");
+    await expect(popover).toBeHidden();
+
+    const trigger = top.locator('[data-cron="test-readiness"] button');
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    await expect(popover).toBeVisible();
+    await expect(popover).toContainText(
+      "test-readiness description for level 4.",
+    );
+    await expect(
+      popover.getByRole("link", { name: "Learn more" }),
+    ).toHaveAttribute(
+      "href",
+      "https://shipwrightharness.com/docs/system-crons/#test-readiness-level-4",
+    );
+
+    await page.keyboard.press("Escape");
+    await expect(popover).toBeHidden();
+    await expect(trigger).toBeFocused();
+
+    // Outside click also dismisses.
+    await trigger.click();
+    await expect(popover).toBeVisible();
+    await page.locator("#readiness-section .section-title").click();
+    await expect(popover).toBeHidden();
+
+    // A Level 0 cell is a trigger too, describing Level 1.
+    const zero = page.locator('[data-repo="org/zero"]');
+    await zero.locator(".readiness-repo-toggle").click();
+    await zero.locator(".readiness-cron-level button").click();
+    await expect(popover).toContainText("level 1.");
+  });
+
+  test("when the catalogue cannot be loaded the bars, cron rows and detail table still render without popovers", async ({
+    page,
+  }) => {
+    await openReadiness(page, { catalogue: "fail" });
+    await expect(page.locator("#readiness-list .readiness-repo")).toHaveCount(
+      4,
+    );
+    await expect(
+      page.locator('[data-repo="org/top"] .readiness-bar-fill'),
+    ).toHaveCSS("width", /^[1-9]/);
+    const top = page.locator('[data-repo="org/top"]');
+    await top.locator(".readiness-repo-toggle").click();
+    await expect(top.locator(".readiness-cron-row")).toHaveCount(3);
+    await expect(top.locator(".readiness-cron-level button")).toHaveCount(0);
+    await expect(top.locator(".readiness-cron-level").first()).toHaveText("L4");
+    const low = page.locator('[data-repo="org/low"]');
+    await low.locator(".readiness-repo-toggle").click();
+    await low.locator("details.readiness-detail summary").click();
+    await expect(low.locator("details.readiness-detail tbody tr")).toHaveCount(
+      2,
+    );
   });
 
   test("switching the date range refetches with the matching window and updates the arrow", async ({
