@@ -19,13 +19,11 @@ import { codingAdminExtension } from "./coding/coding-admin-extension.ts";
 export {
   buildProvisioner,
   checkDbReady,
-  DEFAULT_SESSION_ALERT_INTERVAL_MS,
   isAnthropicFederationEnabled,
   type ParsedAnthropicFederation,
   type PerAgentAnthropicFederation,
   parseAnthropicFederation,
   resolvePublicRepo,
-  resolveSessionAlertIntervalMs,
   resolveTrialExpiryWarningDays,
   runMigrations,
 } from "@app-vitals/agent-admin/admin-boot-config";

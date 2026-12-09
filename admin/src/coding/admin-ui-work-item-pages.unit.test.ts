@@ -7393,7 +7393,6 @@ describe("renderSessionDetailPage — help tooltips (admin-ui-tooltips-6.1)", ()
     {},
     true,
     undefined,
-    false,
     "",
     {
       documents: [
@@ -7418,7 +7417,6 @@ describe("renderSessionDetailPage — help tooltips (admin-ui-tooltips-6.1)", ()
 
   test.each([
     "session-state",
-    "session-follow",
     "session-needs-you",
     "session-needs-you-kind",
     "session-needs-you-command",

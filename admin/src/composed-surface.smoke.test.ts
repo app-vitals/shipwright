@@ -189,21 +189,7 @@ describe("settings sidebar parity between platform and coding pages (SNC-1.1)", 
     delete: async () => ({}),
   } as never;
   const githubEnterpriseApi = async () => new Response("[]");
-  // Backs the notifications page's prefs read.
-  const prisma = {
-    accountMember: {
-      findUnique: async () => ({ id: "mem_admin", email: "admin@example.com" }),
-    },
-    userPrefs: {
-      findFirst: async () => ({
-        memberId: "mem_admin",
-        autoFollowSessions: true,
-        reminderHourLocal: 9,
-        autoFollowSince: new Date("2024-01-01"),
-      }),
-    },
-    sessionFollow: { findMany: async () => [] },
-  } as never;
+  const prisma = {} as never;
 
   /** Sidebar link hrefs, sorted; aria-current state is not part of the href. */
   function sidebarHrefs(html: string): string[] {
@@ -232,7 +218,6 @@ describe("settings sidebar parity between platform and coding pages (SNC-1.1)", 
     const platform = await get("/admin/settings/templates");
     expect(platform).toContain("/admin/settings/templates");
     expect(await get("/admin/settings/system-crons")).toEqual(platform);
-    expect(await get("/admin/settings/notifications")).toEqual(platform);
   });
 
   it.each([
@@ -266,7 +251,6 @@ describe("settings sidebar parity between platform and coding pages (SNC-1.1)", 
       expect(platform).toContain("/admin/account");
       expect(platform).toContain("/admin/accounts");
       expect(await get("/admin/settings/system-crons")).toEqual(platform);
-      expect(await get("/admin/settings/notifications")).toEqual(platform);
     },
   );
 });

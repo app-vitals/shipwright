@@ -125,7 +125,6 @@ describe("codingAdminExtension", () => {
       "/agents/{id}/phase-methodology",
       "/agents/{id}/phase-methodology/{phase}",
       "/agents/{id}/work-queue",
-      "/session-follows",
     ]);
     // Every contributed path has a placement, so the composed document keeps
     // the pre-split path order.
@@ -169,33 +168,22 @@ describe("codingAdminExtension", () => {
     expect(typeof configured.fetchTaskStoreTasks).toBe("function");
   });
 
-  it("starts the session alert sweeper only with push AND the task-store configured", () => {
-    const env = {
-      SHIPWRIGHT_TASK_STORE_URL: "http://task-store.svc:3002",
-      SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN: "admin",
-    };
-    const services = {
-      agentMemberService: {},
-      agentService: {},
-      callerScopeResolver: {},
-    };
-    const push = { service: {}, maxDetail: "title" };
-    const passes = (extra: Record<string, unknown>) =>
-      resolveAdminExtensions([codingAdminExtension], {
-        prisma: {},
-        adminAllowedEmails: [],
-        services,
-        ...extra,
-      } as unknown as AdminExtensionContext).backgroundPasses;
+  it("registers no session alert pass, even with push and the task-store configured", () => {
+    const passes = resolveAdminExtensions([codingAdminExtension], {
+      prisma: {},
+      adminAllowedEmails: [],
+      services: {},
+      env: {
+        SHIPWRIGHT_TASK_STORE_URL: "http://task-store.svc:3002",
+        SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN: "admin",
+      },
+      push: { service: {}, maxDetail: "title" },
+    } as unknown as AdminExtensionContext).backgroundPasses;
 
-    expect(passes({ env })).toEqual([]);
-    expect(passes({ env: {}, push })).toEqual([]);
-    const [pass] = passes({ env, push });
-    expect(pass).toMatchObject({
-      name: "session alert sweeper",
-      logPrefix: "[session-alert-sweeper]",
-    });
-    expect(passes({ env, push })).toHaveLength(1);
+    expect(passes).toEqual([]);
+    expect(passes.map((pass) => pass.name)).not.toContain(
+      "session alert sweeper",
+    );
   });
 
   it("starts the system-cron scheduler (60s) only with the task-store AND the platform's lookup lister", async () => {
