@@ -8,6 +8,11 @@
 
 export const ACCOUNT_PARAM = "account";
 export const ALL_ACCOUNTS = "all";
+/**
+ * Legacy alias of {@link ACCOUNT_PARAM}. Servers that honor it resolve it
+ * *before* `account`, so the selector reads it first and drops it on change.
+ */
+export const LEGACY_ACCOUNT_PARAM = "accountId";
 /** Remembers a platform admin's account selection across pages. */
 export const ACCOUNT_COOKIE = "shipwright_account";
 export const ACCOUNT_COOKIE_MAX_AGE_SECONDS = 60 * 60 * 24 * 365;
@@ -43,8 +48,9 @@ export interface SelectableAccount {
  * The slot resolver sees no request (no path, query or cookie), so the
  * selection is wired client-side: a tiny inline script marks the current
  * option from the page's resolved account ({@link renderResolvedAccountMarker}),
- * else `?account=`, else the cookie, and on change writes the cookie
- * and reloads the current URL with `account` set. Cursor paging (`cursor`,
+ * else `?accountId=` (legacy; wins over `account` server-side), else
+ * `?account=`, else the cookie, and on change writes the cookie and reloads
+ * the current URL with `account` set and any legacy `accountId` removed. Cursor paging (`cursor`,
  * `prev` and the board's `more_<column>`) is dropped on change because a cursor
  * is only valid within the account it was issued for.
  *
@@ -62,8 +68,8 @@ export function renderAccountSelector(opts: {
   ].join("");
   const script = `(function(){
 var sel=document.getElementById("account-select");if(!sel)return;
-var P=${JSON.stringify(ACCOUNT_PARAM)},K=${JSON.stringify(ACCOUNT_COOKIE)};
-var fromUrl=new URLSearchParams(location.search).get(P);
+var P=${JSON.stringify(ACCOUNT_PARAM)},L=${JSON.stringify(LEGACY_ACCOUNT_PARAM)},K=${JSON.stringify(ACCOUNT_COOKIE)};
+var q=new URLSearchParams(location.search),fromUrl=q.has(L)?q.get(L):q.get(P);
 var m=document.cookie.match(new RegExp("(?:^|; )"+K+"=([^;]*)"));
 var fromCookie=null;try{fromCookie=m?decodeURIComponent(m[1]):null}catch(e){}
 function mark(){var r=document.querySelector("[${RESOLVED_ACCOUNT_ATTR}]");
@@ -72,7 +78,7 @@ if(want){for(var i=0;i<sel.options.length;i++){if(sel.options[i].value===want){s
 if(document.readyState==="loading")document.addEventListener("DOMContentLoaded",mark);else mark();
 sel.addEventListener("change",function(){
 document.cookie=K+"="+encodeURIComponent(sel.value)+"; Path=/; Max-Age=${ACCOUNT_COOKIE_MAX_AGE_SECONDS}; SameSite=Lax";
-var u=new URL(location.href);u.searchParams.set(P,sel.value);
+var u=new URL(location.href);u.searchParams.delete(L);u.searchParams.set(P,sel.value);
 var drop=[];var paging=${JSON.stringify(PAGING_PARAMS)};u.searchParams.forEach(function(v,k){if(paging.indexOf(k)>=0||k.indexOf(${JSON.stringify(BOARD_MORE_PREFIX)})===0)drop.push(k)});
 drop.forEach(function(k){u.searchParams.delete(k)});
 location.href=u.toString();

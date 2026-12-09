@@ -1689,4 +1689,18 @@ test.describe("Navbar account selector (platform admin)", () => {
     await openAs(page, { isAdmin: true }, "?accountId=acct_b");
     await expect(page.locator("#account-select")).toHaveValue("acct_b");
   });
+
+  test("switching from a legacy `?accountId=` URL drops it so the new account renders", async ({
+    page,
+  }) => {
+    await openAs(page, { isAdmin: true }, "?accountId=acct_b");
+    await expect(page.locator("#account-select")).toHaveValue("acct_b");
+    await Promise.all([
+      page.waitForURL(/[?&]account=acct_a/),
+      page.locator("#account-select").selectOption("acct_a"),
+    ]);
+    await page.waitForLoadState("networkidle");
+    expect(new URL(page.url()).searchParams.has("accountId")).toBe(false);
+    await expect(page.locator("#account-select")).toHaveValue("acct_a");
+  });
 });

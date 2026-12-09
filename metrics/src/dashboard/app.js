@@ -154,13 +154,14 @@
   }
 
   /**
-   * The account a page URL / cookie names. `?account=` (the navbar selector's
-   * param) and `?accountId=` (legacy alias) beat the persisted
-   * `shipwright_account` cookie; null = all accounts.
+   * The account a page URL / cookie names. `?accountId=` (legacy alias) and
+   * `?account=` (the navbar selector's param) beat the persisted
+   * `shipwright_account` cookie; `accountId` wins when both are present, the
+   * same precedence the server uses. null = all accounts.
    */
   function accountSearch(search, cookieHeader) {
     const params = new URLSearchParams(search);
-    const explicit = params.get("account") ?? params.get("accountId");
+    const explicit = params.get("accountId") ?? params.get("account");
     if (explicit !== null) return normalizeAccountId(explicit);
     const m = /(?:^|;\s*)shipwright_account=([^;]*)/.exec(cookieHeader || "");
     if (!m) return null;

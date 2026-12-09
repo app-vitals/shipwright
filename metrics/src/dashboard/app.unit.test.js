@@ -1065,10 +1065,11 @@ describe("account param handling", () => {
     expect(normalizeAccountId(" acct_1 ")).toBe("acct_1");
   });
 
-  test("accountSearch prefers ?account=, then ?accountId=, then the cookie", () => {
+  test("accountSearch prefers ?accountId=, then ?account=, then the cookie", () => {
     expect(accountSearch("?account=acct_1")).toBe("acct_1");
     expect(accountSearch("?account=all")).toBeNull();
-    expect(accountSearch("?account=a&accountId=b")).toBe("a");
+    // matches the server: the legacy accountId wins when both are present
+    expect(accountSearch("?account=a&accountId=b")).toBe("b");
     expect(accountSearch("", "x=1; shipwright_account=acct_c")).toBe("acct_c");
     expect(accountSearch("", "shipwright_account=all")).toBeNull();
     expect(accountSearch("", "shipwright_account=%E0%A4%A")).toBeNull();
