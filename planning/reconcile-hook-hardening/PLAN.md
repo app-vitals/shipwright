@@ -14,3 +14,15 @@ Soft-fail: `failurePolicy: fail|ignore` (default `fail`); `ignore` logs loudly a
 | reconcile-hook-hardening-1.2 feat(chart): add failurePolicy to reconcile hook | — | |
 
 Both safe to deploy standalone: yes (additive, defaults preserve behavior).
+
+## Pass 2 — 2026-12-09 — specs 1
+
+### Correction
+Pass 1 assumed the admin Deployment had no readiness probe (read from `admin-deployment.yaml`, which is a one-line include of the `agent-platform` library chart). The library chart (0.5.1) already ships `readinessProbe` on `/health/ready` and a `livenessProbe` on `/health`, so task `-1.1` was unachievable and is cancelled. Helm `--wait` and Argo CD health already mean "serving".
+
+### Tasks
+| Task | Depends on | HITL |
+|---|---|---|
+| reconcile-hook-hardening-2.1 fix(chart): reconcile hook polls /health/ready and docs require Helm --wait | 1.2 | |
+
+Depends on 1.2 (open PR #6182) because both edit the hook script and the provisioning docs; sequencing avoids conflicts. Safe to deploy standalone: yes.
