@@ -125,7 +125,7 @@ import {
   ORIGIN_KINDS,
   type OriginKind,
 } from "../origin-kinds.ts";
-import { normalizePriority } from "../priority.ts";
+import { normalizePriority, PRIORITIES } from "../priority.ts";
 import { CLOSED_STATUSES, OPEN_STATUSES } from "../statuses.ts";
 import {
   MAX_BULK_TASKS,
@@ -338,6 +338,15 @@ export function assertTaskFieldTypes(body: Record<string, unknown>): void {
     if (v != null && !(typeof v === "number" && Number.isFinite(v))) {
       bad(f, "a number or null");
     }
+  }
+  // Strict enum: null/absent stay allowed (create defaults to medium).
+  if (
+    body.priority != null &&
+    !(PRIORITIES as readonly unknown[]).includes(body.priority)
+  ) {
+    throw new BadRequestError(
+      `invalid priority: '${String(body.priority)}' (accepted: ${PRIORITIES.join(", ")})`,
+    );
   }
   if (body.hitl != null && typeof body.hitl !== "boolean") {
     bad("hitl", "a boolean or null");
