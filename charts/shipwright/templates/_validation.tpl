@@ -207,7 +207,7 @@ these on every manifest render without re-running the ingress checks.
 {{- if or (not $r.adminApiKey.existingSecret) (not $r.adminApiKey.key) -}}
 {{- fail "agent.provisioning.reconcileOnUpgrade.enabled=true requires agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret and .key (a Secret holding an admin API key with scope '*')." -}}
 {{- end -}}
-{{- if and (eq (.Values.agent.provisioning.anthropicFederation.identityMode | default "shared") "perAgent") (not $r.allowIdentityMoves) -}}
+{{- if and .Values.agent.provisioning.anthropicFederation.enabled (eq (.Values.agent.provisioning.anthropicFederation.identityMode | default "shared") "perAgent") (not $r.allowIdentityMoves) -}}
 {{- fail "agent.provisioning.reconcileOnUpgrade.enabled=true with agent.provisioning.anthropicFederation.identityMode=perAgent runs a FULL reconcile that moves every existing owned agent onto a per-agent Anthropic identity. Review it first (POST /agents/reconcile?dryRun=true), then set agent.provisioning.reconcileOnUpgrade.allowIdentityMoves=true to acknowledge." -}}
 {{- end -}}
 {{- end -}}
