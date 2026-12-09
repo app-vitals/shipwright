@@ -142,7 +142,7 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
   },
   "queue-upcoming": {
     summary:
-      "The ranked list of work the agent will pick up next, highest priority first.",
+      "The ranked list of work the agent will pick up next, highest priority first, then oldest first. A low-priority item older than 7 days ranks as medium (SHIPWRIGHT_PRIORITY_LOW_AGING_DAYS).",
     anchor: "queue-upcoming",
   },
   "queue-past": {

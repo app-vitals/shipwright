@@ -127,6 +127,18 @@ Paused status: `blocked` (returned to `pending` on retry).
 
 **Create-as-blocked.** `POST /tasks` and `POST /tasks/bulk` accept `status: blocked` with a `blockedReason`, so a task can land blocked in a single call and is never briefly ready (it is absent from `?ready=true`). The server stamps `blockedAt` on create when none is supplied; a supplied `blockedAt` wins. `POST /tasks/:id/unblock` returns it to `pending`, clears `blockedReason`/`blockedAt`, and it then appears in `?ready=true`.
 
+### Task priority
+
+`Task.priority` is one of `low`, `medium`, or `high`; a new task without one defaults to `medium`. The column is a plain string (no DB enum) and the values are validated by the shared module `task-store/src/priority.ts`. Legacy values are normalized to the enum (`urgent`/`critical`/`high` → `high`, `low` → `low`, everything else → `medium`).
+
+**Who sets it.** Patrol fix skills and `test-fix` write `low`, since a coverage or entropy finding is not urgent. `plan-session` stamps the session's default (`medium`) onto its tasks and sets `high` only when the engineer asks for it. Priority lives on the task, not the session.
+
+**PR inheritance.** A pull request has no priority column. `GET /prs?ready=true` derives it on read as the highest priority among the tasks linked to the PR; a PR with no linked task counts as `medium`.
+
+**Ranking.** The loop orders ready work by priority (`high` > `medium` > `low`), then oldest first. See `agent/src/coding/work-selector.ts`.
+
+**Low aging.** A `low` item at least 7 days old competes as `medium`, so low-priority work cannot starve. `high` never ages. Set `SHIPWRIGHT_PRIORITY_LOW_AGING_DAYS` to change the threshold; an invalid or negative value falls back to 7.
+
 ### Task kind
 
 `Task.kind` is a `TaskKind` enum — `dev` (the default), `prd`, `initiative`, `idea`, or `command` — recording what a task *is*, as

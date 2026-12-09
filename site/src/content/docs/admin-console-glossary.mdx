@@ -44,7 +44,7 @@ admins see every agent, an account owner sees every agent in their account, and 
 agents they have been added to (see [Agent members](#agent-members)).
 
 **How to read it:** Read [Upcoming](#queue-upcoming) from row 1 down: it is the order the loop takes
-work in, oldest first, and each row says what kind of item it is ([Type](#queue-col-type)), which
+work in, highest priority first and oldest first within a priority, and each row says what kind of item it is ([Type](#queue-col-type)), which
 step it is waiting for ([Phase](#queue-col-phase)) and how long it has waited ([Age](#queue-col-age)).
 Check [Last computed](#queue-last-computed) first, because the list is only as fresh as that time;
 while a run is in progress the list is not recomputed, so that time can be as old as the current run,
@@ -88,7 +88,7 @@ ranked and dispatched.
 
 <h3 id="queue-upcoming">Upcoming</h3>
 
-The ranked list of work the agent will pick up next, highest priority first.
+The ranked list of work the agent will pick up next, highest priority first, then oldest first. A low-priority item older than 7 days ranks as medium (SHIPWRIGHT_PRIORITY_LOW_AGING_DAYS).
 
 <h3 id="queue-past">Past</h3>
 
