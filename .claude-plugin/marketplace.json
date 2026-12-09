@@ -11,6 +11,5 @@
       "description": "The autonomous software factory for Claude Code — conversational planning, queue-driven execution, policy-controlled code review, a five-phase test-readiness pipeline, and autonomous deploy (merge → canary → promote) for any software project.",
       "source": "./plugins/shipwright"
     }
-  ],
-  "version": "1.505.2"
+  ]
 }

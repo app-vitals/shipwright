@@ -22,6 +22,5 @@
     "coverage",
     "deploy",
     "merge"
-  ],
-  "version": "1.505.2"
+  ]
 }
