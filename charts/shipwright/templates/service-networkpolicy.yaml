@@ -10,13 +10,18 @@ Caller matrix (pod/container port: admitted callers):
                     and metrics.provider.adminUrl is set), the helm test pod
                     (test-connection) and the agent-reconcile hook job pod
                     (when reconcileOnUpgrade is enabled). Admin policy only.
-  chat        3000  admin pods; agent pods                               (library)
+  chat        3000  admin pods; agent pods                               (library);
+                    plus the helm test pod (test-connection probes /health)
   whisper     9000  agent pods                                           (library)
   task-store  3000  admin, agent, metrics and mcp-server pods; ingress/gateway
-                    namespace when taskStore.expose.enabled
-  metrics     3460  ingress/gateway namespace when exposed (/dashboard);
-                    deny-all when there are no peers (ClusterIP, no extraIngress)
+                    namespace when taskStore.expose.enabled; plus the helm test
+                    pod (test-connection probes /health)
+  metrics     3460  ingress/gateway namespace when exposed (/dashboard); plus the
+                    helm test pod (test-connection probes /dashboard), so with no
+                    other peers (ClusterIP, no extraIngress) only the test pod is admitted
   mcp-server  3010  agent pods
+The helm test pod is admitted only to the services test-connection probes
+directly (admin, chat, task-store, metrics); never whisper or mcp-server.
 networkPolicy.services.extraIngress peers are appended to every policy.
 */ -}}
 {{- if .Values.networkPolicy.services.enabled }}
@@ -30,7 +35,8 @@ admin policy only (not via extraIngress, which fans out to every policy). */}}
 {{- $inRelease = append $inRelease (dict "namespaceSelector" (dict "matchLabels" $ns) "podSelector" (dict "matchLabels" (include "shipwright.metrics.selectorLabels" . | fromYaml))) }}
 {{- end }}
 {{- $callerBase := dict "app.kubernetes.io/name" (include "shipwright.name" .) "app.kubernetes.io/instance" .Release.Name }}
-{{- $inRelease = append $inRelease (dict "namespaceSelector" (dict "matchLabels" $ns) "podSelector" (dict "matchLabels" (merge (dict "app.kubernetes.io/component" "test-connection") $callerBase))) }}
+{{- $testPeer := dict "namespaceSelector" (dict "matchLabels" $ns) "podSelector" (dict "matchLabels" (merge (dict "app.kubernetes.io/component" "test-connection") $callerBase)) }}
+{{- $inRelease = append $inRelease $testPeer }}
 {{- if .Values.agent.provisioning.reconcileOnUpgrade.enabled }}
 {{- $inRelease = append $inRelease (dict "namespaceSelector" (dict "matchLabels" $ns) "podSelector" (dict "matchLabels" (merge (dict "app.kubernetes.io/component" "agent-reconcile") $callerBase))) }}
 {{- end }}
@@ -38,6 +44,10 @@ admin policy only (not via extraIngress, which fans out to every policy). */}}
 {{- $pd := $platformDoc | trim | fromYaml }}
 {{- if eq (dig "spec" "podSelector" "matchLabels" "app.kubernetes.io/component" "" $pd) "admin" }}
 {{- $rule := dict "from" $inRelease "ports" (list (dict "protocol" "TCP" "port" 3001)) }}
+{{- $_ := set $pd.spec "ingress" (append ($pd.spec.ingress | default list) $rule) }}
+{{- $docs = append $docs (toYaml $pd | trim) }}
+{{- else if eq (dig "spec" "podSelector" "matchLabels" "app.kubernetes.io/component" "" $pd) "chat" }}
+{{- $rule := dict "from" (list $testPeer) "ports" (list (dict "protocol" "TCP" "port" 3000)) }}
 {{- $_ := set $pd.spec "ingress" (append ($pd.spec.ingress | default list) $rule) }}
 {{- $docs = append $docs (toYaml $pd | trim) }}
 {{- else if $platformDoc | trim }}
@@ -52,8 +62,9 @@ admin policy only (not via extraIngress, which fans out to every policy). */}}
 {{- if .Values.mcpServer.enabled }}
 {{- $peers = append $peers (dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" .Release.Namespace)) "podSelector" (dict "matchLabels" (include "shipwright.mcpServer.selectorLabels" . | fromYaml))) }}
 {{- end }}
+{{- $tsPeers := append $peers $testPeer }}
 {{- $vals := deepCopy .Values }}
-{{- $_ := set $vals.networkPolicy.services "extraIngress" (concat ($vals.networkPolicy.services.extraIngress | default list) $peers) }}
+{{- $_ := set $vals.networkPolicy.services "extraIngress" (concat ($vals.networkPolicy.services.extraIngress | default list) $tsPeers) }}
 {{- $tsCtx := dict "Values" $vals "Release" .Release "Chart" .Chart "Capabilities" .Capabilities "Template" .Template }}
 {{- if .Values.taskStore.enabled }}
 {{- $docs = append $docs (include "agent-platform.serviceNetworkPolicy" (dict "context" $tsCtx "component" "task-store" "ports" (list 3000) "fromAdmin" true "fromAgents" true "fromExposure" .Values.taskStore.expose.enabled) | trim) }}
@@ -66,6 +77,8 @@ reads as allow-all — render deny-all (no ingress rules) instead. */}}
 {{- if not (or (has .Values.networking.type (list "ingress" "gateway")) .Values.networkPolicy.services.extraIngress) }}
 {{- $_ := set $mp.spec "ingress" list }}
 {{- end }}
+{{- /* Helm test pod probes /dashboard: separate rule so the peer rule above is untouched. */}}
+{{- $_ := set $mp.spec "ingress" (append ($mp.spec.ingress | default list) (dict "from" (list $testPeer) "ports" (list (dict "protocol" "TCP" "port" 3460)))) }}
 {{- $docs = append $docs (toYaml $mp | trim) }}
 {{- end }}
 {{- if .Values.mcpServer.enabled }}
