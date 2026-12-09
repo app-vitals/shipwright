@@ -229,6 +229,7 @@ const noopReadinessSummaryService: ReadinessSummaryServiceLike = {
       "5": 0,
     };
     return {
+      changeWindowDays: 30,
       percentAtOrAboveFloor: null,
       repoCount: 0,
       staleCount: 0,

@@ -26,20 +26,34 @@
  *   - ownerRunning (per failing check) = the owner is "operator", or the owner
  *     id is an enabled system cron in the snapshot's account whose repo scope
  *     is "all" or includes the repo.
+ *   - levelChange (RDY-15.1) = current level minus the `level` metric (or
+ *     `level_<cron>` per cron) on the newest ok `agent-readiness` run record
+ *     finished at or before now minus `changeWindowDays` (1, 7, 30 default, 90);
+ *     null when there is no such run/metric or the repo is stale.
+ *   - crons (per fresh repo) = one entry per owning cron: level, levelChange,
+ *     cronOff (disabled | out_of_scope), failingAtNextLevel, and open / waiting
+ *     task counts (cron-origin tasks for the repo; waiting = blocked or hitl)
+ *     plus the derived session slug. A cron with no definition is `disabled`.
+ *   - anyOwnerRunning = some owning cron is enabled and covers the repo.
  */
 
 import {
   type CheckResult,
   computeCronLevels,
+  cronLevelMetric,
+  READINESS_CATALOGUE,
   READINESS_CATALOGUE_VERSION,
+  READINESS_OWNERS,
 } from "../../plugins/shipwright/scripts/readiness-catalogue.ts";
 import { effectiveResult } from "../../plugins/shipwright/scripts/readiness-unknown.ts";
 import { type Clock, SystemClock } from "./clock.ts";
+import { deriveCronSession } from "./cron-session.ts";
 import type { PrismaClient, SystemCronDefinition } from "./index.ts";
 import {
   type ReadinessSnapshotScope,
   ReadinessSnapshotService,
 } from "./readiness-snapshot-service.ts";
+import { OPEN_STATUSES } from "./statuses.ts";
 import type { SystemCronServiceLike } from "./system-cron-service.ts";
 
 /** Level at/above which a repo counts as "agent-ready". */
@@ -47,15 +61,44 @@ export const READINESS_FLOOR_LEVEL = 3;
 /** A latest snapshot older than this is stale. */
 export const READINESS_STALE_MS = 7 * 24 * 60 * 60 * 1000;
 export const READINESS_TREND_WEEKS = 12;
-const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const WEEK_MS = 7 * DAY_MS;
 /** Owner that is not a system cron and is always considered running. */
 export const OPERATOR_OWNER = "operator";
+
+/** Run-record cron id the scorer records `level` / `level_<cron>` metrics under. */
+export const READINESS_RUN_CRON_ID = "agent-readiness";
+/** Accepted `changeWindowDays` values; the default is 30. */
+export const READINESS_CHANGE_WINDOWS = [1, 7, 30, 90] as const;
+export const DEFAULT_CHANGE_WINDOW_DAYS = 30;
 
 export interface ReadinessSummaryFailingCheck {
   id: string;
   level: number;
   owner: string;
   ownerRunning: boolean;
+  /** Catalogue title; falls back to the check id for an unknown check. */
+  title: string;
+  /** Reason recorded on the snapshot check, or null when none was recorded. */
+  reason: string | null;
+}
+
+export type ReadinessCronOff = "disabled" | "out_of_scope";
+
+export interface ReadinessSummaryCron {
+  cron: string;
+  level: number;
+  /** Level now minus the level on the window-start run's `level_<cron>` metric. */
+  levelChange: number | null;
+  cronOff: ReadinessCronOff | null;
+  /** True when a check owned by this cron fails at the cron's next level. */
+  failingAtNextLevel: boolean;
+  /** Tasks of this cron for this repo in an open status. */
+  openTasks: number;
+  /** Open tasks that are blocked or need a human (hitl). */
+  waitingTasks: number;
+  /** Session slug of the cron's tasks for this repo. */
+  session: string | null;
 }
 
 export interface ReadinessSummaryRepo {
@@ -66,6 +109,12 @@ export interface ReadinessSummaryRepo {
   stale: boolean;
   /** Level (0-5) per system cron id; null when the repo is stale. */
   cronLevels: Record<string, number> | null;
+  /** Level now minus the level on the newest run finished at or before the window start; null when none or stale. */
+  levelChange: number | null;
+  /** True when at least one owning cron is enabled and covers the repo. */
+  anyOwnerRunning: boolean;
+  /** One entry per owning cron; empty for a stale repo. */
+  crons: ReadinessSummaryCron[];
 }
 
 export interface ReadinessSummaryTrendPoint {
@@ -78,6 +127,8 @@ export interface ReadinessSummaryTrendPoint {
 }
 
 export interface ReadinessSummary {
+  /** The change window used for every `levelChange`. */
+  changeWindowDays: number;
   percentAtOrAboveFloor: number | null;
   repoCount: number;
   staleCount: number;
@@ -87,13 +138,19 @@ export interface ReadinessSummary {
 }
 
 export interface ReadinessSummaryServiceLike {
-  summary(scope: ReadinessSnapshotScope): Promise<ReadinessSummary>;
+  summary(
+    scope: ReadinessSnapshotScope,
+    opts?: { changeWindowDays?: number },
+  ): Promise<ReadinessSummary>;
 }
 
 /** A snapshot from an older catalogue version cannot be scored against this one. */
 export function isOldCatalogue(version: string | null | undefined): boolean {
   return Number.parseInt(version ?? "", 10) < READINESS_CATALOGUE_VERSION;
 }
+
+const READINESS_OWNER_IDS = READINESS_OWNERS;
+const titleById = new Map(READINESS_CATALOGUE.map((c) => [c.id, c.title]));
 
 function pct(atFloor: number, total: number): number | null {
   return total === 0 ? null : Math.round((atFloor / total) * 1000) / 10;
@@ -110,9 +167,15 @@ export class ReadinessSummaryService implements ReadinessSummaryServiceLike {
     this.snapshots = new ReadinessSnapshotService(prisma, clock);
   }
 
-  async summary(scope: ReadinessSnapshotScope): Promise<ReadinessSummary> {
+  async summary(
+    scope: ReadinessSnapshotScope,
+    opts: { changeWindowDays?: number } = {},
+  ): Promise<ReadinessSummary> {
+    const changeWindowDays =
+      opts.changeWindowDays ?? DEFAULT_CHANGE_WINDOW_DAYS;
     const now = this.clock.now();
     const nowMs = now.getTime();
+    const windowStart = new Date(nowMs - changeWindowDays * DAY_MS);
     const trendStartMs = nowMs - READINESS_TREND_WEEKS * WEEK_MS;
 
     const emptyScope = scope.repos !== null && scope.repos.length === 0;
@@ -141,6 +204,67 @@ export class ReadinessSummaryService implements ReadinessSummaryServiceLike {
     const cronsByKey = new Map<string, SystemCronDefinition>();
     for (const cron of crons)
       cronsByKey.set(`${cron.accountId}|${cron.id}`, cron);
+
+    const repoNames = [...new Set(latest.map((s) => s.repo))];
+    const accountFilter =
+      scope.accountId !== null ? { accountId: scope.accountId } : {};
+    const [runs, tasks] =
+      repoNames.length === 0
+        ? [[], []]
+        : await Promise.all([
+            // Newest ok run per (account, repo) finished at or before the window start.
+            this.prisma.repoCronRun.findMany({
+              where: {
+                ...accountFilter,
+                cronId: READINESS_RUN_CRON_ID,
+                outcome: "ok",
+                repo: { in: repoNames },
+                finishedAt: { lte: windowStart },
+              },
+              orderBy: { finishedAt: "desc" },
+              distinct: ["accountId", "repo"],
+              select: { accountId: true, repo: true, metrics: true },
+            }),
+            this.prisma.task.findMany({
+              where: {
+                ...accountFilter,
+                originKind: "cron",
+                originRef: { in: [...READINESS_OWNER_IDS] },
+                repo: { in: repoNames },
+                status: { in: [...OPEN_STATUSES] },
+              },
+              select: {
+                accountId: true,
+                repo: true,
+                originRef: true,
+                status: true,
+                hitl: true,
+              },
+            }),
+          ]);
+    const earlierMetrics = new Map<string, Record<string, unknown>>();
+    for (const r of runs) {
+      earlierMetrics.set(
+        `${r.accountId}|${r.repo}`,
+        (r.metrics ?? {}) as Record<string, unknown>,
+      );
+    }
+    const taskCounts = new Map<string, { open: number; waiting: number }>();
+    for (const t of tasks) {
+      const key = `${t.accountId}|${t.repo}|${t.originRef}`;
+      const c = taskCounts.get(key) ?? { open: 0, waiting: 0 };
+      c.open += 1;
+      if (t.status === "blocked" || t.hitl === true) c.waiting += 1;
+      taskCounts.set(key, c);
+    }
+    const change = (
+      current: number,
+      earlier: Record<string, unknown> | undefined,
+      metric: string,
+    ): number | null => {
+      const v = earlier?.[metric];
+      return typeof v === "number" && Number.isFinite(v) ? current - v : null;
+    };
 
     const ownerRunning = (
       accountId: string,
@@ -176,6 +300,7 @@ export class ReadinessSummaryService implements ReadinessSummaryServiceLike {
         level: number;
         result: string;
         owner: string;
+        reason?: string;
         lastResult?: string | null;
         unknownSince?: string | null;
       }[];
@@ -183,18 +308,51 @@ export class ReadinessSummaryService implements ReadinessSummaryServiceLike {
       for (const c of checks) {
         effective[c.id] = effectiveResult(c, now);
       }
+      const failing = checks.filter((c) => effectiveResult(c, now) === "fail");
+      const cronLevels = stale ? null : computeCronLevels(effective);
+      const earlier = earlierMetrics.get(`${s.accountId}|${s.repo}`);
+      const crons: ReadinessSummaryCron[] = cronLevels
+        ? READINESS_OWNER_IDS.map((cronId) => {
+            const level = cronLevels[cronId];
+            const def = cronsByKey.get(`${s.accountId}|${cronId}`);
+            const counts = taskCounts.get(`${s.accountId}|${s.repo}|${cronId}`);
+            return {
+              cron: cronId,
+              level,
+              levelChange: change(level, earlier, cronLevelMetric(cronId)),
+              cronOff: !def?.enabled
+                ? ("disabled" as const)
+                : def.repoScope === "all" || def.repos.includes(s.repo)
+                  ? null
+                  : ("out_of_scope" as const),
+              failingAtNextLevel: failing.some(
+                (c) => c.owner === cronId && c.level === level + 1,
+              ),
+              openTasks: counts?.open ?? 0,
+              waitingTasks: counts?.waiting ?? 0,
+              session: deriveCronSession({
+                originKind: "cron",
+                originRef: cronId,
+                repo: s.repo,
+              }),
+            };
+          })
+        : [];
       return {
         repo: s.repo,
         level: s.level,
-        cronLevels: stale ? null : computeCronLevels(effective),
-        failingChecks: checks
-          .filter((c) => effectiveResult(c, now) === "fail")
-          .map((c) => ({
-            id: c.id,
-            level: c.level,
-            owner: c.owner,
-            ownerRunning: ownerRunning(s.accountId, s.repo, c.owner),
-          })),
+        cronLevels,
+        levelChange: stale ? null : change(s.level, earlier, "level"),
+        anyOwnerRunning: crons.some((c) => c.cronOff === null),
+        crons,
+        failingChecks: failing.map((c) => ({
+          id: c.id,
+          level: c.level,
+          owner: c.owner,
+          ownerRunning: ownerRunning(s.accountId, s.repo, c.owner),
+          title: titleById.get(c.id) ?? c.id,
+          reason: c.reason ?? null,
+        })),
         scoredAt: s.measuredAt.toISOString(),
         stale,
       };
@@ -231,6 +389,7 @@ export class ReadinessSummaryService implements ReadinessSummaryServiceLike {
     }
 
     return {
+      changeWindowDays,
       percentAtOrAboveFloor: pct(atFloor, fresh),
       repoCount: fresh,
       staleCount,
