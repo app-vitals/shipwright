@@ -395,7 +395,7 @@ Each session is one batch of work: a set of tasks tracked together until every t
 
 **What it shows:** Two pages. The Sessions list (`/admin/sessions`) has, from the top, the [Mine and All](#sessions-owner-view) switch, a filter form (Search, Agent, Org, Repo, Sort, and the [Archived](#sessions-archived) button), then three tables: [Waiting on you](#sessions-section-waiting), [Active](#sessions-section-active) and [Closed](#sessions-section-closed), each with its count, and the [pager](#sessions-pager). Every row shows Session, Owner, Agents, Repos, [Open/Total](#sessions-open-total), [Waiting since](#sessions-waiting-since), Last activity; platform admins also get an account selector and an Account column. Session detail (`/admin/sessions/:id`) has the [state](#session-state) badge in the header, then the owner and repos, the actions, a Documents table when the session has planning documents, three stat cards (Total Tasks, [Est. Hours](#session-est-hours), [Layers](#session-layers)), the [Needs you](#session-needs-you) table while the session is waiting, the task table grouped into Ready, In Progress, Blocked and Closed, and the [dependency graph](#session-dependency-graph), which has one node for every task and appears whenever the session has at least one task.
 
-**What you can do here:** Anyone who can see a session can open it, copy the [command](#session-needs-you-command) for a waiting task, and use [Assign to me](#session-assign-to-me) (offered when you are not already the owner). [Archive](#session-archive), Unarchive and Rename are in the Admin actions card, shown to platform admins and to an account's owners for their own account's sessions; members do not get them. A blank Rename clears the title, and the list then shows the session's slug. There is no delete. An admin sees every session; an account's owners see their account's sessions; a member sees the sessions whose repos are all among their agents' repos.
+**What you can do here:** Anyone who can see a session can open it, copy the [command](#session-needs-you-command) for a waiting task, and use [Assign to me](#session-assign-to-me) (offered when you are not already the owner). Sessions are archived automatically after a period of inactivity; there is no manual archive, rename or delete. An admin sees every session; an account's owners see their account's sessions; a member sees the sessions whose repos are all among their agents' repos.
 
 **How to read it:** A session's [state](#session-state) decides its table. It is Waiting when at least one open task needs a person; the [Kind](#session-needs-you-kind) column on the detail page says which of the three reasons applies. A task that is only waiting for another task to finish does not make a session Waiting. [Open/Total](#sessions-open-total) reaching zero open is what moves a session to Closed. [Waiting since](#sessions-waiting-since) is the earliest update time among the waiting tasks, and the list sorts by it unless you pick another order. The pager's total, and the count shown beside it, cover every session matching your filters. That includes archived and Empty sessions, which are in none of the three tables, so the total can be larger than the three tables added together across pages. An Empty session has no tasks and appears in none of the three tables. On the Documents table, read [Document kind](#session-documents-kind) and [Document PR status](#session-documents-pr-status).
 
@@ -475,10 +475,6 @@ How many distinct parts of the system, such as Frontend or Backend, the session'
 <h3 id="session-dependency-graph">Dependency graph</h3>
 
 Shows which tasks must finish before others can start, so you can see what is blocking what.
-
-<h3 id="session-archive">Archive</h3>
-
-Hides the session from the main sessions list. Nothing is deleted, and you can unarchive it later.
 
 <h3 id="session-assign-to-me">Assign to me</h3>
 

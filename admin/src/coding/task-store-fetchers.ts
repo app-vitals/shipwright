@@ -296,7 +296,7 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
      */
     patchTaskStoreSession: async (
       slug: string,
-      patch: { title?: string | null; archived?: boolean; owner?: string },
+      patch: { owner?: string },
       accountId?: string,
     ): Promise<unknown> => {
       const res = await doFetch(

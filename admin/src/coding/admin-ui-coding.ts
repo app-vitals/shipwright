@@ -40,7 +40,6 @@ import {
   memberOnlyCallerScopeResolver,
   scopeCanManageAgent,
   type TaskStoreViewScope,
-  taskStoreViewScope,
 } from "@app-vitals/agent-admin/caller-scope";
 import { BadRequestError } from "@app-vitals/agent-admin/errors";
 import { AGENT_PHASES } from "@app-vitals/agent-admin/openapi-schemas";
@@ -250,15 +249,14 @@ export interface CodingTaskStoreFetchers extends SystemCronsFetchers {
     (SessionForVisibility & SessionOwnership & { repos: string[] }) | null
   >;
   /**
-   * Apply a rename/archive patch to a session via the task-store's
+   * Apply an owner patch to a session via the task-store's
    * `PATCH /sessions/:slug` (SESH-3.1, admin-token only). Backs the session
-   * detail page's admin-only Archive/Unarchive/Rename actions (SESH-5.2). If
-   * absent, those POST routes redirect back with an `?error=` flash instead
-   * of throwing — not every admin deployment has task-store configured.
+   * detail page's Assign to me action (ACM-8.4). If absent, that POST route
+   * redirects back with an `?error=` flash instead of throwing — not every admin deployment has task-store configured.
    */
   patchTaskStoreSession?: (
     slug: string,
-    patch: { title?: string | null; archived?: boolean; owner?: string },
+    patch: { owner?: string },
     accountId?: string,
   ) => Promise<unknown>;
 }
@@ -1613,11 +1611,9 @@ export function createCodingAdminUIApp(
       }
     }
 
-    // SESH-5.2: the ?success=/?error= flash-message convention used
-    // elsewhere in this file (e.g. the agent detail page's
-    // ?success=manifest_synced handling) — set by
-    // registerSessionAdminActionsRoutes()'s archive/unarchive/rename
-    // redirects below.
+    // The ?success=/?error= flash-message convention used elsewhere in this
+    // file (e.g. the agent detail page's ?success=manifest_synced handling) —
+    // set by registerSessionAdminActionsRoutes()'s assign-to-me redirects.
     const successParam = c.req.query("success");
     const errorParam = c.req.query("error");
     const notice = successParam
@@ -1659,8 +1655,6 @@ export function createCodingAdminUIApp(
         degraded,
         backHref,
         prsByTaskId,
-        // SSP-6.8: account users may rename/archive their own sessions.
-        c.var.isAdmin || view.kind === "account",
         notice,
         view.kind === "all" && accountId
           ? `?accountId=${encodeURIComponent(accountId)}`
@@ -1671,12 +1665,11 @@ export function createCodingAdminUIApp(
     );
   });
 
-  // ─── Session admin actions: archive/unarchive/rename (SESH-5.2) ───────────
+  // ─── Session admin actions: assign-to-me (ACM-8.4) ────────────────────────
 
   registerSessionAdminActionsRoutes(app, {
     requireAuth,
     patchTaskStoreSession,
-    callerScopeResolver,
     resolveSessionViewAccess,
   });
 

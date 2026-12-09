@@ -425,17 +425,12 @@ describe("admin UI — session detail page", () => {
     expect(html).toContain("Task store unavailable");
   });
 
-  // ─── Admin actions: flash banner + admin gating at the route (SESH-5.2) ───
+  // ─── Flash banner + removed admin actions at the route (SAR-1.1) ──────────
   //
-  // registerSessionAdminActionsRoutes()'s own smoke tests (in
-  // admin-ui-session-admin-actions.smoke.test.ts) verify the POST routes
-  // redirect with ?success=/?error=; renderSessionDetailPage()'s own unit
-  // tests (in admin-ui-pages.unit.test.ts) verify the render function hides
-  // the forms when isAdmin is false. Neither exercises this GET route's own
-  // query-param-to-notice mapping or its c.var.isAdmin passthrough — both are
-  // route-level glue, so they're covered here instead.
+  // The GET route's query-param-to-notice mapping is route-level glue, so it
+  // is covered here. Archive/unarchive/rename controls no longer exist.
 
-  it("GET /admin/sessions/:id?success=archived renders the success flash banner", async () => {
+  it("GET /admin/sessions/:id?success=assigned renders the success flash banner", async () => {
     const app = createCodingTestApp(
       makeCodingMockDeps({
         fetchTaskStoreTasks: async () => ({
@@ -446,7 +441,7 @@ describe("admin UI — session detail page", () => {
       }),
     );
     const res = await app.request(
-      "/admin/sessions/session-abc?success=archived",
+      "/admin/sessions/session-abc?success=assigned",
       {
         headers: { Cookie: `admin_session=${cookie}` },
       },
@@ -454,10 +449,10 @@ describe("admin UI — session detail page", () => {
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain('class="alert alert-success"');
-    expect(html).toContain("Session archived.");
+    expect(html).toContain("Session assigned to you.");
   });
 
-  it("GET /admin/sessions/:id?error=rename_failed renders the error flash banner", async () => {
+  it("GET /admin/sessions/:id?error=assign_failed renders the error flash banner", async () => {
     const app = createCodingTestApp(
       makeCodingMockDeps({
         fetchTaskStoreTasks: async () => ({
@@ -468,16 +463,16 @@ describe("admin UI — session detail page", () => {
       }),
     );
     const res = await app.request(
-      "/admin/sessions/session-abc?error=rename_failed",
+      "/admin/sessions/session-abc?error=assign_failed",
       { headers: { Cookie: `admin_session=${cookie}` } },
     );
     expect(res.status).toBe(200);
     const html = await res.text();
     expect(html).toContain('class="alert alert-error"');
-    expect(html).toContain("Failed to rename the session.");
+    expect(html).toContain("Failed to assign the session to you.");
   });
 
-  it("GET /admin/sessions/:id as admin includes the archive/unarchive/rename controls", async () => {
+  it("GET /admin/sessions/:id as admin renders no archive/unarchive/rename controls", async () => {
     const app = createCodingTestApp(
       makeCodingMockDeps({
         fetchTaskStoreTasks: async () => ({
@@ -492,9 +487,10 @@ describe("admin UI — session detail page", () => {
     });
     expect(res.status).toBe(200);
     const html = await res.text();
-    expect(html).toContain('action="/admin/sessions/session-abc/archive"');
-    expect(html).toContain('action="/admin/sessions/session-abc/unarchive"');
-    expect(html).toContain('action="/admin/sessions/session-abc/rename"');
+    expect(html).not.toContain("/admin/sessions/session-abc/archive");
+    expect(html).not.toContain("/admin/sessions/session-abc/unarchive");
+    expect(html).not.toContain("/admin/sessions/session-abc/rename");
+    expect(html).not.toContain("Admin actions");
   });
 
   it("GET /admin/sessions/:id as a visible member never renders the archive/unarchive/rename controls", async () => {

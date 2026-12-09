@@ -154,16 +154,16 @@ describeOrSkip(
 
       await fetchers.patchTaskStoreSession(
         SLUG,
-        { title: "A renamed" },
+        { owner: "a-owner@example.com" },
         ACCT_A,
       );
       const rows = await prisma.session.findMany({
         orderBy: { accountId: "asc" },
       });
       expect(
-        Object.fromEntries(rows.map((r) => [r.accountId, r.title ?? null])),
+        Object.fromEntries(rows.map((r) => [r.accountId, r.owner ?? null])),
       ).toEqual({
-        [ACCT_A]: "A renamed",
+        [ACCT_A]: "a-owner@example.com",
         [ACCT_B]: null,
         [DEFAULT_ACCOUNT_ID]: null,
       });
