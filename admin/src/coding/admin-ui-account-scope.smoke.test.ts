@@ -505,7 +505,6 @@ function twoAccountFetchers(calls: Calls): Partial<CodingMockDeps> {
       );
       return row ? { ...row, ...patch } : null;
     },
-    fetchIsFollowingSession: async () => false,
   };
 }
 
@@ -520,22 +519,12 @@ const callerScopeResolver: CallerScopeResolver = async (email, isAdmin) => {
 };
 
 function makeApp(calls: Calls = {}, overrides: Partial<CodingMockDeps> = {}) {
-  const followed: string[] = [];
   const deps = makeMockDeps({
     callerScopeResolver,
     ...twoAccountFetchers(calls),
     ...overrides,
   });
-  // Minimal sessionFollow double so POST .../follow can succeed.
-  (deps.prisma as unknown as Record<string, unknown>).sessionFollow = {
-    upsert: async (args: { create: { sessionSlug: string } }) => {
-      followed.push(args.create.sessionSlug);
-      return {};
-    },
-    findMany: async () => [],
-    deleteMany: async () => ({ count: 0 }),
-  };
-  return { app: createCodingTestApp(deps), followed };
+  return { app: createCodingTestApp(deps) };
 }
 
 async function get(
@@ -782,15 +771,13 @@ describe("SSP-6.8 — sessions scoped by account", () => {
     expect(calls["patchTaskStoreSession:sess-b"]).toEqual(["acct-b"]);
   });
 
-  it("follow: own session 200, another account's 404", async () => {
-    const { app, followed } = makeApp();
-    expect(
-      (await post(app, "/admin/sessions/sess-a/follow", A_USER)).status,
-    ).toBe(200);
-    expect(
-      (await post(app, "/admin/sessions/sess-b/follow", A_USER)).status,
-    ).toBe(404);
-    expect(followed).toEqual(["sess-a"]);
+  it("follow/unfollow routes are gone: 404 for any session", async () => {
+    const { app } = makeApp();
+    for (const action of ["follow", "unfollow"]) {
+      expect(
+        (await post(app, `/admin/sessions/sess-a/${action}`, A_USER)).status,
+      ).toBe(404);
+    }
   });
 });
 
@@ -867,7 +854,11 @@ describe("SSP-6.8 — agent detail verification rollup scoped by account", () =>
         }),
       },
     });
-    const res = await get(createCodingTestApp(deps), "/admin/agents/agt-b", ADMIN);
+    const res = await get(
+      createCodingTestApp(deps),
+      "/admin/agents/agt-b",
+      ADMIN,
+    );
     expect(res.status).toBe(200);
     expect(calls.fetchTaskStorePrs).toEqual(["acct-b"]);
     expect(calls.fetchVerificationChecks).toEqual(["acct-b"]);

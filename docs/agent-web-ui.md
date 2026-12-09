@@ -4,7 +4,7 @@
 
 > The Shipwright agent's browser-facing surfaces — split out of
 > [`docs/agent.md`](./agent.md) to keep that file under the docs size-governance
-> threshold. Covers the admin chat UI, sessions list UI, session alert sweeper,
+> threshold. Covers the admin chat UI, sessions list UI,
 > public read-only task board, dev auto-login, PWA shell, and local-agent chat.
 > See [`docs/agent.md`](./agent.md) for run modes, the runtime/admin CRUD APIs,
 > and the Prisma data model.
@@ -13,7 +13,7 @@
 
 ## Sessions list UI (`admin-ui-sessions-list.ts`) — authenticated
 
-Mounted at `/admin/sessions*`. **Requires authentication** — session cookie or bearer token (same auth as admin CRUD API). Renders a paginated list of sessions grouped by state (Waiting on you / Active / Closed), with query-based filtering and member-scoped visibility. Admins see all sessions; non-admin members see only sessions whose tasks all sit in the repositories of their agents (repo-only, ACM-7.8). When task-store access is unavailable, the page renders in degraded mode (empty sections + warning banner). Each row shows a single merged Session column — the title (falling back to the slug when untitled), with the slug shown underneath in small muted mono text only when it differs from the title — and resolves each session's `agentIds` to agent names (`agentService.listByIds`, raw id fallback when unmatched). Waiting since / Last activity timestamps render in the requesting user's timezone (SPT-1.2): the per-request `c.var.timezone` the platform resolves (saved `UserPrefs.timezone`, then the browser `tz` cookie, then `SHIPWRIGHT_ADMIN_TZ`), with the app's `timezone` dep (default `America/Los_Angeles`) used only when the platform provides none. Same pattern as every other coding admin page. The **Waiting on you** section adds a **Status** column (`waitingStatusBadge()` in `admin-ui-sessions-list.ts`): a red `Blocked` badge when any waiting task is `blocked` or any waiting PR is `pr_blocked`, otherwise a purple `HITL` badge. Blocked wins when a session has both; the column header carries the `sessions-waiting-status` help tooltip. Each row also displays a Follow button (wired to `SessionFollowService` via delegated click handler, FLW-1.1) showing "Follow" or "Following" based on the caller's follow state; clicking posts to the `/admin/sessions/:slug/follow` or `/admin/sessions/:slug/unfollow` endpoint.
+Mounted at `/admin/sessions*`. **Requires authentication** — session cookie or bearer token (same auth as admin CRUD API). Renders a paginated list of sessions grouped by state (Waiting on you / Active / Closed), with query-based filtering and member-scoped visibility. Admins see all sessions; non-admin members see only sessions whose tasks all sit in the repositories of their agents (repo-only, ACM-7.8). When task-store access is unavailable, the page renders in degraded mode (empty sections + warning banner). Each row shows a single merged Session column — the title (falling back to the slug when untitled), with the slug shown underneath in small muted mono text only when it differs from the title — and resolves each session's `agentIds` to agent names (`agentService.listByIds`, raw id fallback when unmatched). Waiting since / Last activity timestamps render in the requesting user's timezone (SPT-1.2): the per-request `c.var.timezone` the platform resolves (saved `UserPrefs.timezone`, then the browser `tz` cookie, then `SHIPWRIGHT_ADMIN_TZ`), with the app's `timezone` dep (default `America/Los_Angeles`) used only when the platform provides none. Same pattern as every other coding admin page. The **Waiting on you** section adds a **Status** column (`waitingStatusBadge()` in `admin-ui-sessions-list.ts`): a red `Blocked` badge when any waiting task is `blocked` or any waiting PR is `pr_blocked`, otherwise a purple `HITL` badge. Blocked wins when a session has both; the column header carries the `sessions-waiting-status` help tooltip. Rows carry no Follow button; session follows are not toggled from this list.
 
 | Method | Path | Auth | Description |
 |---|---|---|---|
@@ -28,25 +28,25 @@ Mounted at `/admin/sessions*`. **Requires authentication** — session cookie or
 
 - Task-store connection is inherited from the agent's main config (`SHIPWRIGHT_TASK_STORE_URL` and `SHIPWRIGHT_TASK_STORE_TOKEN`). No additional env vars required for this route.
 
-## Session alert sweeper (`session-alert-sweeper.ts`) — background job
+## Session visibility model (`session-scope.ts`)
 
-`SessionAlertSweeper` is one of the admin service's background loops (SESH-7.4); alongside per-agent `trial-expiry-sweeper.ts` and `trial-expiry-warning-sweeper.ts` (for cron lockdown and pre-expiry warnings), plus account-level `account-trial-expiry-sweeper.ts` and `account-trial-warning-sweeper.ts`, it is registered as a background pass via the coding `AdminExtension`'s `backgroundPasses` hook during admin boot (in `@app-vitals/agent-admin/admin-boot`), never inside route handlers like `createAdminUIApp()` which must stay side-effect-free. The other four have no browser-facing surface of their own; see [`agent-key-files.md`](./agent-key-files.md) for their per-file detail. `SessionAlertSweeper` itself, every tick:
+`admin/src/coding/session-scope.ts` is a pure, no-I/O module deciding which sessions a caller may see:
 
-1. Fetches the task-store's `waiting` and `closed` sessions (`GET /sessions?state=waiting`/`?state=closed`, admin token, `limit=500`).
-2. Materializes auto-follows: for each user with `UserPrefs.autoFollowSessions = true` who can already see a waiting session, has no existing `SessionFollow` row, and whose auto-follow boundary (`autoFollowSince`, else the prefs row's `createdAt`) predates the session, upserts a `SessionFollow` row.
-3. Sends one `immediate` push the first time a follower is alerted about a waiting session, and at most one `reminder` per later local day once that user's `reminderHourLocal` has passed — derived entirely from `SessionAlertState.lastAlertedAt` (the schema stores no "kind" column).
-4. Sends one `completed` push per follower of a closed session, then deletes that pair's `SessionFollow` + `SessionAlertState` rows so it never fires again.
-5. Prunes the `SessionAlertState` row of any follower who has lost visibility of the session (membership revoked / repo removed), sending them nothing.
+```ts
+visibleAgentIdsFor(isAdmin, memberships): "all" | string[]
+isSessionVisible(session, scope): boolean
+```
 
-Pushes reuse `PushService.notifySession()` — the same Web Push delivery path as the chat-reply notifier (`POST /admin/push/notify`) — so they share the same VAPID configuration and the same `SHIPWRIGHT_ADMIN_PUSH_MAX_DETAIL` operator ceiling. Not re-entrant: an in-flight guard makes an overlapping tick (a slow task-store fetch under a short interval) return an all-zero result rather than racing the sweep already running; this guard is per-process, so running more than one admin replica needs a shared lock not introduced by this task.
+- **Admin** (`isAdmin = true`) → `visibleAgentIdsFor` resolves to `"all"`, and `isSessionVisible` always returns `true` regardless of the session's `agentIds`/`repos`.
+- **Member** (non-admin) → resolves to the list of `agentId`s the caller has an `AgentMember` row for (empty list for a member with zero memberships — not an error). When the scope carries an `accountId` (account-bound callers), a session from any other account (or with no `accountId`) is never visible, whatever agents/repos it shares. `isSessionVisible` then returns `true` iff the session's `agentIds` intersects the scope's `agentIds`, **or** the session's `repos` intersects the scope's `repos` (repos are resolved by the caller from the accessible agents' own `repos[]` field, not by this module). Since ACM-7.8 the list and detail routes set `repoOnly` on the scope, so for members the agent-id branch is skipped: `isSessionVisible` returns `true` only when the session has repos and **every** one of them is in the scope's `repos`.
 
-See [`docs/session-notifications.md`](./session-notifications.md) for the follow/mute data model, the per-user notification-detail policy, and the `session-scope.ts` visibility model this sweeper enforces when pruning followers.
+The module deliberately takes already-resolved `isAdmin`/`memberships`/session data as plain arguments rather than performing its own email lookup or task-store fetch — every real caller already has `isAdmin` from its own auth context and can resolve the rest itself, which keeps this module trivially unit-testable against plain fixtures.
 
-**Configuration:**
+**As of 2026-09-12, this visibility model is wired into the session detail page** (`GET /admin/sessions/:id`, `admin-ui.ts` — SESH-4.2 — via `resolveVisibilityScope()`/`deriveSessionVisibilityFromTasks()`/`isSessionVisible()`; an admin always sees the page, a member only when one of the session's own tasks is assigned/claimed by one of their agents or is in one of those agents' repos, and a session outside the caller's scope 404s rather than 403s so its existence isn't leaked), **into the sessions list page** (`GET /admin/sessions`, `admin-ui-sessions-list.ts` — SESH-4.1/4.2 — via the same `resolveVisibilityScope()`/`isSessionVisible()`/`visibleAgentIdsFor()`; an admin sees every session, a non-admin member sees only sessions with a task assigned to one of their agents or in one of those agents' repos, and a member with zero `AgentMember` rows sees an empty page rather than an error). Other session-related routes are not covered by this model.
 
-- The sweeper only starts when Web Push is fully configured (`SHIPWRIGHT_ADMIN_VAPID_PUBLIC_KEY` + `SHIPWRIGHT_ADMIN_VAPID_PRIVATE_KEY` + `SHIPWRIGHT_ADMIN_VAPID_SUBJECT`) **and** `SHIPWRIGHT_TASK_STORE_URL` + `SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN` are set — otherwise it is never registered (not degraded-mode; simply absent).
-- `SHIPWRIGHT_ADMIN_SESSION_ALERT_INTERVAL_MS` (optional, default `60000`) — tick cadence in ms. Blank, non-numeric, zero, or negative values fall back to the default.
-- See [`configuration-agent.md`](./configuration-agent.md#metrics--admin--chat--task-store-services) for the full env var reference.
+## Timezones
+
+Coding pages (queue activity, tasks, PRs, sessions) render times in the requesting user's timezone: the platform resolves it per request (the user's saved `UserPrefs.timezone`, then the browser `tz` cookie, then `SHIPWRIGHT_ADMIN_TZ`) and exposes it as `c.var.timezone`. `createCodingAdminUIApp`'s `timezone` dep is only the fallback when the platform provides none (default `America/Los_Angeles`); there is no boot-time timezone closure.
 
 ## Tasks list owner, origin and Mine / All (PLU-5.2)
 

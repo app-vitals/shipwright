@@ -1753,3 +1753,31 @@ describe("plan-session.md — task priority (TP-1.4)", () => {
     expect(content.slice(idx, idx + 200)).toContain("high");
   });
 });
+
+describe("plan-session.md — sufficiency claims need a verified call set", () => {
+  function step(md: string, from: string, to: string): string {
+    const a = md.indexOf(from);
+    const b = md.indexOf(to);
+    expect(a).toBeGreaterThan(-1);
+    expect(b).toBeGreaterThan(a);
+    return md.slice(a, b);
+  }
+
+  it("Step 2 requires enumerating the full call set against the real handler gate", () => {
+    const s = step(content, "## Step 2: Explore the Codebase", "## Step 3: Research");
+    expect(s).toContain("enumerated, verified call set");
+    expect(s).toContain("every path it requests");
+    expect(s).toContain("`file:line`");
+    expect(s).toContain("handler gate");
+    expect(s).toContain("middleware allowlist");
+    expect(s).toContain("never against route descriptions or docs");
+    expect(s).toContain("enumeration table");
+  });
+
+  it("Step 5 requires a verification acceptance criterion and a dependency edge", () => {
+    const s = step(content, "## Step 5: Task Breakdown", "## Step 5.5: HITL Detection");
+    expect(s).toContain("asserts sufficiency, equivalence or safe removal");
+    expect(s).toContain("evidence to record in the PR");
+    expect(s).toContain("must depend on the task that widens or verifies it");
+  });
+});

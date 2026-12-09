@@ -132,7 +132,7 @@ test("Settings shows the owner's items and refuses the platform-admin ones", asy
   context,
 }) => {
   for (const url of [
-    "/admin/settings/notifications",
+    "/admin/settings/preferences",
     "/admin/settings/templates",
     "/admin/settings/slack-config-token",
     "/admin/account",
