@@ -38,6 +38,7 @@ describeOrSkip("SessionAlertSweeper (integration) — prefs by memberId", () => 
     await prisma.sessionAlertState.deleteMany();
     await prisma.userPrefs.deleteMany();
     await prisma.accountMember.deleteMany();
+    await prisma.agent.deleteMany();
     await prisma.account.deleteMany();
     sent = [];
   });

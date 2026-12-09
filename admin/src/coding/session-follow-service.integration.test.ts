@@ -35,6 +35,7 @@ describeOrSkip("SessionFollowService (integration)", () => {
     await prisma.sessionAlertState.deleteMany();
     await prisma.userPrefs.deleteMany();
     await prisma.accountMember.deleteMany();
+    await prisma.agent.deleteMany();
     await prisma.account.deleteMany();
     const account = await prisma.account.create({ data: { name: "Acme" } });
     const dave = await prisma.accountMember.create({
