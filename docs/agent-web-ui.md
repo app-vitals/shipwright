@@ -4,7 +4,7 @@
 
 > The Shipwright agent's browser-facing surfaces — split out of
 > [`docs/agent.md`](./agent.md) to keep that file under the docs size-governance
-> threshold. Covers the admin chat UI, sessions list UI, session alert sweeper,
+> threshold. Covers the admin chat UI, sessions list UI,
 > public read-only task board, dev auto-login, PWA shell, and local-agent chat.
 > See [`docs/agent.md`](./agent.md) for run modes, the runtime/admin CRUD APIs,
 > and the Prisma data model.
@@ -27,26 +27,6 @@ Mounted at `/admin/sessions*`. **Requires authentication** — session cookie or
 **Configuration:**
 
 - Task-store connection is inherited from the agent's main config (`SHIPWRIGHT_TASK_STORE_URL` and `SHIPWRIGHT_TASK_STORE_TOKEN`). No additional env vars required for this route.
-
-## Session alert sweeper (`session-alert-sweeper.ts`) — background job
-
-`SessionAlertSweeper` is one of the admin service's background loops (SESH-7.4); alongside per-agent `trial-expiry-sweeper.ts` and `trial-expiry-warning-sweeper.ts` (for cron lockdown and pre-expiry warnings), plus account-level `account-trial-expiry-sweeper.ts` and `account-trial-warning-sweeper.ts`, it is registered as a background pass via the coding `AdminExtension`'s `backgroundPasses` hook during admin boot (in `@app-vitals/agent-admin/admin-boot`), never inside route handlers like `createAdminUIApp()` which must stay side-effect-free. The other four have no browser-facing surface of their own; see [`agent-key-files.md`](./agent-key-files.md) for their per-file detail. `SessionAlertSweeper` itself, every tick:
-
-1. Fetches the task-store's `waiting` and `closed` sessions (`GET /sessions?state=waiting`/`?state=closed`, admin token, `limit=500`).
-2. Materializes auto-follows: for each user with `UserPrefs.autoFollowSessions = true` who can already see a waiting session, has no existing `SessionFollow` row, and whose auto-follow boundary (`autoFollowSince`, else the prefs row's `createdAt`) predates the session, upserts a `SessionFollow` row.
-3. Sends one `immediate` push the first time a follower is alerted about a waiting session, and at most one `reminder` per later local day once that user's `reminderHourLocal` has passed — derived entirely from `SessionAlertState.lastAlertedAt` (the schema stores no "kind" column).
-4. Sends one `completed` push per follower of a closed session, then deletes that pair's `SessionFollow` + `SessionAlertState` rows so it never fires again.
-5. Prunes the `SessionAlertState` row of any follower who has lost visibility of the session (membership revoked / repo removed), sending them nothing.
-
-Pushes reuse `PushService.notifySession()` — the same Web Push delivery path as the chat-reply notifier (`POST /admin/push/notify`) — so they share the same VAPID configuration and the same `SHIPWRIGHT_ADMIN_PUSH_MAX_DETAIL` operator ceiling. Not re-entrant: an in-flight guard makes an overlapping tick (a slow task-store fetch under a short interval) return an all-zero result rather than racing the sweep already running; this guard is per-process, so running more than one admin replica needs a shared lock not introduced by this task.
-
-See [`docs/session-notifications.md`](./session-notifications.md) for the follow/mute data model, the per-user notification-detail policy, and the `session-scope.ts` visibility model this sweeper enforces when pruning followers.
-
-**Configuration:**
-
-- The sweeper only starts when Web Push is fully configured (`SHIPWRIGHT_ADMIN_VAPID_PUBLIC_KEY` + `SHIPWRIGHT_ADMIN_VAPID_PRIVATE_KEY` + `SHIPWRIGHT_ADMIN_VAPID_SUBJECT`) **and** `SHIPWRIGHT_TASK_STORE_URL` + `SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN` are set — otherwise it is never registered (not degraded-mode; simply absent).
-- `SHIPWRIGHT_ADMIN_SESSION_ALERT_INTERVAL_MS` (optional, default `60000`) — tick cadence in ms. Blank, non-numeric, zero, or negative values fall back to the default.
-- See [`configuration-agent.md`](./configuration-agent.md#metrics--admin--chat--task-store-services) for the full env var reference.
 
 ## Tasks list owner, origin and Mine / All (PLU-5.2)
 
