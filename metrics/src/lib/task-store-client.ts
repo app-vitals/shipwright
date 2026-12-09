@@ -218,7 +218,30 @@ export interface ReadinessFailingCheck {
   level: number;
   owner: string;
   ownerRunning: boolean;
+  /** Catalogue title; the check id when the check is not in the catalogue. */
+  title: string;
+  /** Reason recorded on the snapshot check; null when none was recorded. */
+  reason: string | null;
 }
+
+/** One owning system cron's status inputs for a repo (RDY-15.1). */
+export interface ReadinessRepoCron {
+  cron: string;
+  level: number;
+  /** Level now minus the level at the window start; null when unknown. */
+  levelChange: number | null;
+  /** `disabled`, `out_of_scope`, or null when the cron runs for the repo. */
+  cronOff: "disabled" | "out_of_scope" | null;
+  failingAtNextLevel: boolean;
+  openTasks: number;
+  waitingTasks: number;
+  session: string | null;
+}
+
+/** The change windows (days) GET /readiness/summary accepts. */
+export const READINESS_CHANGE_WINDOWS = [1, 7, 30, 90] as const;
+export type ReadinessChangeWindow = (typeof READINESS_CHANGE_WINDOWS)[number];
+export const DEFAULT_READINESS_CHANGE_WINDOW: ReadinessChangeWindow = 30;
 
 export interface ReadinessRepoRecord {
   repo: string;
@@ -228,6 +251,12 @@ export interface ReadinessRepoRecord {
   stale: boolean;
   /** Level (0-5) per system cron id; null for a stale repo. */
   cronLevels: Record<string, number> | null;
+  /** Level change over the change window; null when unknown or stale. */
+  levelChange: number | null;
+  /** True when at least one owning system cron is enabled and covers the repo. */
+  anyOwnerRunning: boolean;
+  /** One entry per owning cron; empty when the repo is stale. */
+  crons: ReadinessRepoCron[];
 }
 
 export interface ReadinessTrendPoint {
@@ -238,12 +267,35 @@ export interface ReadinessTrendPoint {
 }
 
 export interface ReadinessSummaryRecord {
+  /** The change window (days) used for every `levelChange`. */
+  changeWindowDays: number;
   percentAtOrAboveFloor: number | null;
   repoCount: number;
   staleCount: number;
   levelDistribution: Record<string, number>;
   repos: ReadinessRepoRecord[];
   trend: ReadinessTrendPoint[];
+}
+
+/**
+ * The task store's GET /readiness/catalogue body (RDY-13.2), passed through
+ * unchanged. Identical for every token and account.
+ */
+export interface ReadinessCatalogueRecord {
+  version: number;
+  levels: Array<{ level: number; question: string }>;
+  checks: Array<{ id: string; title: string; level: number; owner: string }>;
+  systemCrons: Array<{ id: string; summary: string; docsAnchor: string }>;
+  owners: Array<{
+    id: string;
+    joinsAt: number;
+    levels: Array<{
+      level: number;
+      description: string;
+      docsAnchor: string;
+      notYet: boolean;
+    }>;
+  }>;
 }
 
 /**
@@ -346,7 +398,11 @@ export interface TaskStoreClient {
     accountId?: string;
   }): Promise<CoverageSnapshotRecord[]>;
   /** Fleet readiness roll-up (GET /readiness/summary). */
-  getReadinessSummary(params?: AccountScope): Promise<ReadinessSummaryRecord>;
+  getReadinessSummary(
+    params?: AccountScope & { changeWindowDays?: number },
+  ): Promise<ReadinessSummaryRecord>;
+  /** Static readiness catalogue (GET /readiness/catalogue). */
+  getReadinessCatalogue(): Promise<ReadinessCatalogueRecord>;
 }
 
 // ─── Window filtering ─────────────────────────────────────────────────────────
@@ -645,10 +701,20 @@ export class HttpTaskStoreClient implements TaskStoreClient {
   }
 
   async getReadinessSummary(
-    params: AccountScope = {},
+    params: AccountScope & { changeWindowDays?: number } = {},
   ): Promise<ReadinessSummaryRecord> {
     return this.fetch<ReadinessSummaryRecord>(
-      `/readiness/summary${HttpTaskStoreClient.query({ accountId: this.account(params.accountId) })}`,
+      `/readiness/summary${HttpTaskStoreClient.query({
+        accountId: this.account(params.accountId),
+        changeWindowDays:
+          params.changeWindowDays === undefined
+            ? undefined
+            : String(params.changeWindowDays),
+      })}`,
     );
+  }
+
+  async getReadinessCatalogue(): Promise<ReadinessCatalogueRecord> {
+    return this.fetch<ReadinessCatalogueRecord>("/readiness/catalogue");
   }
 }

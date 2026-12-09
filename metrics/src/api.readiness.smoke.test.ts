@@ -6,15 +6,24 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import { createMetricsApp, type MetricsDeps } from "./api.ts";
+import {
+  createMetricsApp,
+  createPublicMetricsApp,
+  type MetricsDeps,
+} from "./api.ts";
 import { createFixtureTaskStoreProvider } from "./fixtures/task-store-fixtures.ts";
+import type {
+  ReadinessCatalogueRecord,
+  TaskStoreClient,
+} from "./lib/task-store-client.ts";
 import { FixedClock, makeAccountsClientMock } from "./lib/test-helpers.ts";
 import { TaskStoreProvider } from "./providers/task-store-provider.ts";
 import {
+  CallCountingTaskStoreClient,
   RecordedAdminMetricsClient,
   RecordedTaskStoreClient,
 } from "./providers/task-store-recorded.ts";
-import { ReadinessResultSchema } from "./schemas.ts";
+import { ReadinessCatalogueSchema, ReadinessResultSchema } from "./schemas.ts";
 
 const noopAccountsClient = makeAccountsClientMock(async () => []);
 
@@ -27,6 +36,7 @@ const ZERO_AGG = {
 };
 
 const SUMMARY = {
+  changeWindowDays: 30,
   percentAtOrAboveFloor: 50,
   repoCount: 2,
   staleCount: 0,
@@ -39,22 +49,59 @@ const SUMMARY = {
       scoredAt: "2026-06-19T00:00:00.000Z",
       stale: false,
       cronLevels: { "docs-freshness": 4, "entropy-patrol": 4 },
+      levelChange: 1,
+      anyOwnerRunning: true,
+      crons: [
+        {
+          cron: "docs-freshness",
+          level: 4,
+          levelChange: 1,
+          cronOff: null,
+          failingAtNextLevel: false,
+          openTasks: 0,
+          waitingTasks: 0,
+          session: "docs-freshness-alpha",
+        },
+      ],
     },
     {
       repo: "org/beta",
       level: 2,
       failingChecks: [
-        { id: "ci-required", level: 3, owner: "ci-patrol", ownerRunning: true },
+        {
+          id: "ci-required",
+          level: 3,
+          owner: "ci-patrol",
+          ownerRunning: true,
+          title: "CI required",
+          reason: "no required status checks",
+        },
         {
           id: "preview-env",
           level: 3,
           owner: "environments-scan",
           ownerRunning: false,
+          title: "Preview environment",
+          reason: null,
         },
       ],
       scoredAt: "2026-06-19T00:00:00.000Z",
       stale: false,
       cronLevels: null,
+      levelChange: -1,
+      anyOwnerRunning: true,
+      crons: [
+        {
+          cron: "environments-scan",
+          level: 2,
+          levelChange: null,
+          cronOff: "disabled" as const,
+          failingAtNextLevel: true,
+          openTasks: 2,
+          waitingTasks: 1,
+          session: "environments-scan-beta",
+        },
+      ],
     },
   ],
   trend: [
@@ -67,9 +114,45 @@ const SUMMARY = {
   ],
 };
 
-function makeProvider(): TaskStoreProvider {
+const CATALOGUE: ReadinessCatalogueRecord = {
+  version: 2,
+  levels: [{ level: 1, question: "Can an agent find its way around?" }],
+  checks: [
+    { id: "ci-required", title: "CI required", level: 3, owner: "ci-patrol" },
+  ],
+  systemCrons: [
+    { id: "docs-freshness", summary: "Keeps docs fresh", docsAnchor: "docs" },
+  ],
+  owners: [
+    {
+      id: "docs-freshness",
+      joinsAt: 1,
+      levels: [
+        {
+          level: 1,
+          description: "Docs exist",
+          docsAnchor: "docs-freshness-level-1",
+          notYet: false,
+        },
+      ],
+    },
+  ],
+};
+
+function makeProvider(
+  store: TaskStoreClient = new RecordedTaskStoreClient(
+    [],
+    [],
+    [],
+    [],
+    [],
+    SUMMARY,
+    true,
+    CATALOGUE,
+  ),
+): TaskStoreProvider {
   return new TaskStoreProvider(
-    new RecordedTaskStoreClient([], [], [], [], [], SUMMARY),
+    store,
     new RecordedAdminMetricsClient(
       {
         totals: ZERO_AGG,
@@ -91,6 +174,114 @@ const devAuthDeps: MetricsDeps = {
   sessionSecret: "",
   dashboardDevAuth: true,
 };
+
+describe("GET /metrics/readiness change window and new fields (RDY-15.2)", () => {
+  function appWithCalls() {
+    const store = new CallCountingTaskStoreClient(
+      new RecordedTaskStoreClient([], [], [], [], [], SUMMARY, true, CATALOGUE),
+    );
+    const app = createMetricsApp(new Map(), noopAccountsClient, {
+      provider: makeProvider(store),
+      sessionSecret: "",
+      dashboardDevAuth: true,
+    });
+    return { app, store };
+  }
+
+  test("forwards changeWindowDays and passes the new fields through", async () => {
+    const { app, store } = appWithCalls();
+    const res = await app.request("/metrics/readiness?changeWindowDays=7");
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(() => ReadinessResultSchema.parse(body.data)).not.toThrow();
+    expect(body.data.changeWindowDays).toBe(7);
+    expect(body.data.repos).toEqual(SUMMARY.repos);
+    const beta = body.data.repos[1];
+    expect(beta.crons[0].cronOff).toBe("disabled");
+    expect(beta.failingChecks[0].title).toBe("CI required");
+    expect(beta.failingChecks[0].reason).toBe("no required status checks");
+    expect(
+      store.calls.filter((c) => c.method === "getReadinessSummary"),
+    ).toEqual([
+      { method: "getReadinessSummary", params: { changeWindowDays: 7 } },
+    ]);
+  });
+
+  test("defaults the window to 30", async () => {
+    const { app, store } = appWithCalls();
+    const res = await app.request("/metrics/readiness");
+    expect((await res.json()).data.changeWindowDays).toBe(30);
+    expect(store.calls[0]?.params).toEqual({ changeWindowDays: 30 });
+  });
+
+  test("caches per window", async () => {
+    const { app, store } = appWithCalls();
+    await app.request("/metrics/readiness?changeWindowDays=7");
+    await app.request("/metrics/readiness?changeWindowDays=7");
+    await app.request("/metrics/readiness?changeWindowDays=90");
+    expect(store.count("getReadinessSummary")).toBe(2);
+  });
+
+  for (const bad of ["3", "0", "abc", "-7", "7.5"]) {
+    test(`unsupported window ${bad} → 400`, async () => {
+      const { app, store } = appWithCalls();
+      const res = await app.request(
+        `/metrics/readiness?changeWindowDays=${bad}`,
+      );
+      expect(res.status).toBe(400);
+      expect(store.count("getReadinessSummary")).toBe(0);
+    });
+  }
+});
+
+describe("GET /metrics/readiness/catalogue (RDY-15.2)", () => {
+  test("passes the task-store catalogue through", async () => {
+    const app = createMetricsApp(new Map(), noopAccountsClient, devAuthDeps);
+    const res = await app.request("/metrics/readiness/catalogue");
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect(() => ReadinessCatalogueSchema.parse(body.data)).not.toThrow();
+    expect(body.data).toEqual(CATALOGUE);
+  });
+
+  test("unauthenticated request → 401", async () => {
+    const app = createMetricsApp(new Map(), noopAccountsClient, {
+      provider: makeProvider(),
+      sessionSecret: "test-secret-test-secret-test-secret",
+      dashboardToken: "dash-token",
+    });
+    expect((await app.request("/metrics/readiness/catalogue")).status).toBe(
+      401,
+    );
+  });
+
+  test("is not served on the public surface", async () => {
+    const app = createMetricsApp(new Map(), noopAccountsClient, devAuthDeps);
+    expect(
+      (await app.request("/public/metrics/readiness/catalogue")).status,
+    ).toBe(404);
+    const pub = createPublicMetricsApp(makeProvider());
+    expect(
+      (await pub.request("/public/metrics/readiness/catalogue")).status,
+    ).toBe(404);
+    expect((await pub.request("/metrics/readiness/catalogue")).status).toBe(
+      404,
+    );
+  });
+
+  test("a provider without catalogue support answers 501", async () => {
+    const app = createMetricsApp(new Map(), noopAccountsClient, {
+      provider: {
+        query: async () => ({ columns: [], results: [], types: [] }),
+      },
+      sessionSecret: "",
+      dashboardDevAuth: true,
+    });
+    expect((await app.request("/metrics/readiness/catalogue")).status).toBe(
+      501,
+    );
+  });
+});
 
 describe("GET /metrics/readiness (RDY-5.1)", () => {
   test("200, body matches ReadinessResultSchema and mirrors the task-store summary", async () => {

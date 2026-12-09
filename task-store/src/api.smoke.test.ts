@@ -13,6 +13,10 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import {
+  type AccountLookup,
+  createStandaloneAccountLookup,
+} from "./account-lookup.ts";
 import { createTaskStoreApp } from "./app.ts";
 import type { ScopeResolver } from "./auth.ts";
 import {
@@ -300,6 +304,8 @@ function makeApp(
     taskService?: TaskServiceLike;
     tokenService?: TokenServiceLike;
     scopeResolver?: ScopeResolver;
+    /** null = no account lookup configured. */
+    accountLookup?: AccountLookup | null;
   } = {},
 ) {
   return createTaskStoreApp({
@@ -307,6 +313,13 @@ function makeApp(
     tokenService: deps.tokenService ?? fakeTokenService(),
     sessionService: fakeSessionService(),
     scopeResolver: deps.scopeResolver,
+    // account-consistency-7.1: a standalone store's account, so admin creates
+    // and resolver-less agent tokens have one (nothing defaults any more).
+    accountLookup:
+      deps.accountLookup === null
+        ? undefined
+        : (deps.accountLookup ?? createStandaloneAccountLookup("default")),
+    standaloneAccountId: "default",
   });
 }
 
@@ -314,7 +327,7 @@ function makeApp(
 function makeScopeResolver(repos: string[]): ScopeResolver {
   return async (agentId: string) => ({
     repos: agentId === "agent-1" ? repos : [],
-    accountId: null,
+    accountId: "default",
   });
 }
 
@@ -1590,21 +1603,34 @@ describe("task-store API (smoke) — account scope (SSP-6.5)", () => {
     expect(calls.created).toEqual([]);
   });
 
-  it("admin POST /tasks stamps ?accountId= or falls back to 'default'", async () => {
+  it("admin POST /tasks stamps ?accountId= and, with no account lookup, answers 422 without it", async () => {
     const { service, calls } = recordingTaskService();
-    const { app, token } = scopedApp(service, false);
+    const app = makeApp({
+      taskService: service,
+      tokenService: fakeTokenService(),
+      scopeResolver: acctResolver,
+      accountLookup: null,
+    });
     const body = JSON.stringify({ title: "t", status: "pending", repo: null });
-    const headers = { ...auth(token), "content-type": "application/json" };
-    await app.request("/tasks", { method: "POST", headers, body });
+    const headers = {
+      ...auth(VALID_TOKEN),
+      "content-type": "application/json",
+    };
+    const refused = await app.request("/tasks", {
+      method: "POST",
+      headers,
+      body,
+    });
+    expect(refused.status).toBe(422);
+    expect(((await refused.json()) as { error: string }).error).toContain(
+      "accountId",
+    );
     await app.request("/tasks?accountId=acct-b", {
       method: "POST",
       headers,
       body,
     });
-    expect(calls.created.map((t) => t.accountId)).toEqual([
-      "default",
-      "acct-b",
-    ]);
+    expect(calls.created.map((t) => t.accountId)).toEqual(["acct-b"]);
   });
 
   it("agent-token id collisions on POST /tasks and /tasks/bulk return a generic 409", async () => {

@@ -47,7 +47,6 @@
  */
 
 import { type Clock, SystemClock } from "./clock.ts";
-import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import {
   BadRequestError,
   ConflictError,
@@ -432,7 +431,7 @@ export class SystemCronService implements SystemCronServiceLike {
 
   async create(
     data: CreateSystemCronInput,
-    accountId: string = DEFAULT_ACCOUNT_ID,
+    accountId: string,
   ): Promise<SystemCronDefinition> {
     if (typeof data.id !== "string" || !isValidCronId(data.id)) {
       throw new BadRequestError(
@@ -519,7 +518,9 @@ export class SystemCronService implements SystemCronServiceLike {
   }
 
   /**
-   * Reconciles DEFAULT_SYSTEM_CRONS (default account for inserts).
+   * Reconciles DEFAULT_SYSTEM_CRONS, inserting missing ids into `accountId`
+   * (account-consistency-7.1: an explicit account from the caller, never an
+   * implicit default).
    *  - Missing ids are inserted disabled (enabledAt null, scope all).
    *  - Existing rows get the system-owned fields (name, schedule, timezone,
    *    titleTemplate, descriptionTemplate) re-applied only when they differ,
@@ -530,11 +531,11 @@ export class SystemCronService implements SystemCronServiceLike {
    * NOTHING and each update is conditional on the row differing, so a second
    * run writes nothing (updatedAt stays put).
    */
-  async reconcileDefaults(): Promise<void> {
+  async reconcileDefaults(accountId: string): Promise<void> {
     await this.prisma.systemCronDefinition.createMany({
       data: DEFAULT_SYSTEM_CRONS.map((d) => ({
         id: d.id,
-        accountId: DEFAULT_ACCOUNT_ID,
+        accountId,
         name: d.name,
         schedule: d.schedule,
         timezone: d.timezone ?? "UTC",
@@ -608,7 +609,7 @@ export class SystemCronService implements SystemCronServiceLike {
         title: renderRepoTemplate(def.titleTemplate, repo),
         description: renderRepoTemplate(def.descriptionTemplate, repo),
         status: "pending",
-        kind: "dev",
+        kind: "command",
         hitl: false,
         assignee: null,
         repo,

@@ -43,3 +43,23 @@ describe("post-review-guide.md — withheld-findings sentence", () => {
     expect(flat).toContain("Don't enumerate findings in the body");
   });
 });
+
+describe("post-review-guide.md — reviewer attribution", () => {
+  const flat = () => content.replace(/\s+/g, " ");
+
+  it("describes the source line and the roster line", () => {
+    expect(flat()).toContain("`Reported by: {types}`");
+    expect(flat()).toContain("`Reviewers: type (model, N findings|no findings), ...`");
+    expect(flat()).toContain("configured order");
+    expect(flat()).toContain("before any risk details block");
+  });
+
+  it("states it applies only to multi-reviewer reviews", () => {
+    const start = content.indexOf("### Reviewer Attribution");
+    expect(start).toBeGreaterThan(-1);
+    const section = content.slice(start, content.indexOf("### Tone")).replace(/\s+/g, " ");
+    expect(section).toContain("multi-reviewer reviews only");
+    expect(section).toContain("single-reviewer review is written exactly as above");
+    expect(section).toContain("never contains the word `verdict`");
+  });
+});

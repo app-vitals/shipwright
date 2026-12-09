@@ -7,6 +7,7 @@
 
 import { describe, expect, it } from "bun:test";
 import { makeSessionCookie } from "@app-vitals/agent-admin/admin-ui.fixtures";
+import { SYSTEM_CRON_DOCS } from "../../../plugins/shipwright/scripts/system-cron-text.ts";
 import {
   createCodingTestApp,
   makeCodingMockDeps as makeBaseCodingMockDeps,
@@ -17,7 +18,6 @@ import type {
 } from "./admin-ui-system-crons.ts";
 import { CODING_SETTINGS_NAV_ITEMS } from "./coding-settings-nav.ts";
 import { HELP_GLOSSARY_URL, lookupHelp } from "./help-catalogue.ts";
-import { SYSTEM_CRON_DOCS } from "./system-cron-docs.ts";
 
 /** Base deps plus what the platform merges in from the extension at composition time. */
 const makeCodingMockDeps = () => ({
@@ -161,7 +161,7 @@ describe("GET /admin/settings/system-crons", () => {
       await app.request(PATH, { headers: { Cookie: await adminCookie() } })
     ).text();
     const cards = html.match(
-      /<details class="card" data-system-cron="[^"]+"[^>]*>/g,
+      /<details class="card" name="system-cron" data-system-cron="[^"]+"[^>]*>/g,
     );
     expect(cards).toHaveLength(2);
     for (const tag of cards ?? []) expect(tag).not.toMatch(/\bopen\b/);
@@ -170,11 +170,39 @@ describe("GET /admin/settings/system-crons", () => {
     const summary = html.slice(start, summaryEnd);
     expect(summary).toContain("Dependency audit");
     expect(summary).toContain("Enabled");
+    expect(summary).toContain("Schedule");
+    expect(summary).toContain("data-scope-summary");
     expect(summary).not.toContain(`${PATH}/dep-audit/disable`);
     expect(summary).not.toContain("<form");
     const body = html.slice(summaryEnd, html.indexOf("</details>", start));
+    // nothing collapsible inside a card
+    expect(body).not.toContain("<details");
+    expect(body).not.toContain("<summary");
     expect(body).toContain("Title template");
     expect(body).toContain(`${PATH}/dep-audit/disable`);
+  });
+
+  it("puts every card in one exclusive group and opens only the ?cron= card", async () => {
+    const app = createCodingTestApp({
+      ...makeCodingMockDeps(),
+      ...makeStore([makeCron(), makeCron({ id: "docs-sweep", name: "Docs" })]),
+    });
+    const get = async (qs: string) =>
+      (
+        await app.request(`${PATH}${qs}`, {
+          headers: { Cookie: await adminCookie() },
+        })
+      ).text();
+    const none = await get("");
+    expect(
+      none.match(/<details class="card" name="system-cron"/g),
+    ).toHaveLength(2);
+    expect(none).not.toMatch(/data-system-cron="[^"]+" open/);
+    const linked = await get("?account=acct-a&cron=docs-sweep");
+    expect(linked).toMatch(/data-system-cron="docs-sweep" open>/);
+    expect(linked.match(/data-system-cron="[^"]+" open/g)).toHaveLength(1);
+    const unknown = await get("?cron=nope");
+    expect(unknown).not.toMatch(/data-system-cron="[^"]+" open/);
   });
 
   it("shows the banner linking to GitHub enterprise settings when the lookup App is missing", async () => {
@@ -267,7 +295,7 @@ describe("POST toggle and template edit", () => {
     });
     expect(off.status).toBe(302);
     expect(off.headers.get("location")).toBe(
-      `${PATH}?account=acct-a&notice=disabled`,
+      `${PATH}?account=acct-a&cron=dep-audit&notice=disabled`,
     );
     expect(store.crons[0]?.enabled).toBe(false);
     const on = await app.request(`${PATH}/dep-audit/enable${Q}`, {
@@ -275,7 +303,7 @@ describe("POST toggle and template edit", () => {
       headers,
     });
     expect(on.headers.get("location")).toBe(
-      `${PATH}?account=acct-a&notice=enabled`,
+      `${PATH}?account=acct-a&cron=dep-audit&notice=enabled`,
     );
     expect(store.crons[0]?.enabled).toBe(true);
   });
@@ -299,16 +327,17 @@ describe("POST toggle and template edit", () => {
     });
     expect(res.status).toBe(302);
     expect(res.headers.get("location")).toBe(
-      `${PATH}?account=acct-a&notice=saved`,
+      `${PATH}?account=acct-a&cron=dep-audit&notice=saved`,
     );
     expect(store.crons[0]?.titleTemplate).not.toBe("New {repo}");
     expect(store.calls.some((c) => c.includes("Template"))).toBe(false);
     const page = await (
-      await app.request(`${PATH}?account=acct-a&notice=saved`, {
+      await app.request(`${PATH}?account=acct-a&cron=dep-audit&notice=saved`, {
         headers: { Cookie: cookie },
       })
     ).text();
     expect(page).toContain("Scope saved.");
+    expect(page).toMatch(/data-system-cron="dep-audit" open>/);
   });
 
   it("redirects with an error code when the definition is missing or the store is unavailable", async () => {
@@ -527,7 +556,7 @@ describe("Repo selection (CRS-1.3)", () => {
     expect(html).toContain("Select at least one repository");
     expect(html).toContain('value="selected" checked');
     expect(html).toMatch(
-      /<details class="card" data-system-cron="dep-audit" open>/,
+      /<details class="card" name="system-cron" data-system-cron="dep-audit" open>/,
     );
     expect(store.calls.filter((c) => !c.startsWith("list "))).toEqual([]);
   });
@@ -656,7 +685,8 @@ describe("per-repo run history (PCR-5.1)", () => {
     expect(html).toMatch(
       /data-repo-run="acme\/new" data-state="never"[^>]* hidden[\s\S]*?never run/,
     );
-    expect(html).toMatch(/<details data-repo-history="table"(?![^>]*\bopen\b)/);
+    expect(html).toMatch(/<div data-repo-history="table"/);
+    expect(html).not.toContain("<details data-repo-history");
     expect(html).toContain(
       "Run history by repository — 1 ran · 1 failed · 1 never run",
     );
@@ -694,9 +724,9 @@ describe("per-repo run history (PCR-5.1)", () => {
     ])
       expect(controls).toContain(`>${label}</option>`);
     expect(controls.match(/ selected>/g)?.length).toBe(2);
-    // controls live inside the card's details, before the table
+    // controls render inline in the card, before the table
     expect(html).toMatch(
-      /<details data-repo-history="table"[\s\S]*?data-history-controls[\s\S]*?<table/,
+      /<div data-repo-history="table"[\s\S]*?data-history-controls[\s\S]*?<table/,
     );
   });
 
@@ -715,7 +745,7 @@ describe("per-repo run history (PCR-5.1)", () => {
     });
     const html = await res.text();
     expect(html.match(/<div data-history-controls/g)?.length).toBe(2);
-    expect(html.match(/<details data-repo-history="table"/g)?.length).toBe(2);
+    expect(html.match(/<div data-repo-history="table"/g)?.length).toBe(2);
     expect(html).toContain("closest('[data-repo-history]')");
     expect(html).toContain("data-history-search");
     expect(html).toContain("data-history-outcome");

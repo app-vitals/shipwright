@@ -601,7 +601,7 @@ exports[`renderDashboardPage — snapshot renders full page for a regular user 1
 
   </div>
 
-  <script>window.__METRICS_BASE__ = ""; window.__ADMIN_BASE__ = "";</script>
+  <script>window.__METRICS_BASE__ = ""; window.__ADMIN_BASE__ = ""; window.__IS_ADMIN__ = false;</script>
   <script src="/dashboard/chart.js"></script>
   <script src="/dashboard/app.js"></script>
 </body>
@@ -1209,7 +1209,7 @@ exports[`renderDashboardPage — snapshot renders full page for an owner 1`] = `
 
   </div>
 
-  <script>window.__METRICS_BASE__ = ""; window.__ADMIN_BASE__ = "";</script>
+  <script>window.__METRICS_BASE__ = ""; window.__ADMIN_BASE__ = ""; window.__IS_ADMIN__ = false;</script>
   <script src="/dashboard/chart.js"></script>
   <script src="/dashboard/app.js"></script>
 </body>
@@ -1817,7 +1817,7 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs snapshot matches
 
   </div>
 
-  <script>window.__METRICS_BASE__ = ""; window.__ADMIN_BASE__ = "";</script>
+  <script>window.__METRICS_BASE__ = ""; window.__ADMIN_BASE__ = ""; window.__IS_ADMIN__ = false;</script>
   <script src="/dashboard/chart.js"></script>
   <script src="/dashboard/app.js"></script>
 </body>
@@ -2425,7 +2425,7 @@ exports[`renderDashboardPage — TK-1.2 token trends chart snapshot matches afte
 
   </div>
 
-  <script>window.__METRICS_BASE__ = ""; window.__ADMIN_BASE__ = "";</script>
+  <script>window.__METRICS_BASE__ = ""; window.__ADMIN_BASE__ = ""; window.__IS_ADMIN__ = false;</script>
   <script src="/dashboard/chart.js"></script>
   <script src="/dashboard/app.js"></script>
 </body>
@@ -2921,7 +2921,7 @@ exports[`renderDashboardPage — PCE-1.4 Cost Efficiency card readOnly page snap
 
   </div>
 
-  <script>window.__METRICS_BASE__ = ""; window.__ADMIN_BASE__ = "";</script>
+  <script>window.__METRICS_BASE__ = ""; window.__ADMIN_BASE__ = ""; window.__IS_ADMIN__ = false;</script>
   <script src="/dashboard/chart.js"></script>
   <script src="/dashboard/app.js"></script>
 </body>
@@ -3534,7 +3534,7 @@ exports[`renderDashboardPage — account picker renders the admin picker (snapsh
 
   </div>
 
-  <script>window.__METRICS_BASE__ = ""; window.__ADMIN_BASE__ = "";</script>
+  <script>window.__METRICS_BASE__ = ""; window.__ADMIN_BASE__ = ""; window.__IS_ADMIN__ = true;</script>
   <script src="/dashboard/chart.js"></script>
   <script src="/dashboard/app.js"></script>
 </body>

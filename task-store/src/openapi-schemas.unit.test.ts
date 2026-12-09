@@ -7,16 +7,16 @@
 import { describe, expect, test } from "bun:test";
 import { buildTaskStoreSpec } from "./generate-spec.ts";
 import {
-  type Task,
-  TaskSchema,
-  type PullRequest,
-  PullRequestSchema,
-  type TaskToken,
-  TaskTokenSchema,
+  CreateTaskBodySchema,
   ErrorSchema,
   OkSchema,
   PatchPrBodySchema,
-  CreateTaskBodySchema,
+  type PullRequest,
+  PullRequestSchema,
+  type Task,
+  TaskSchema,
+  type TaskToken,
+  TaskTokenSchema,
   UpdateTaskBodySchema,
 } from "./openapi-schemas.ts";
 
@@ -264,6 +264,21 @@ describe("TaskSchema", () => {
       const result = CreateTaskBodySchema.safeParse({ title: "t", kind });
       expect(result.success).toBe(true);
       if (result.success) expect(result.data.kind).toBe(kind);
+    }
+  });
+
+  test("POST /tasks and PATCH bodies use the priority enum", () => {
+    for (const schema of [CreateTaskBodySchema, UpdateTaskBodySchema]) {
+      for (const priority of ["low", "medium", "high", null]) {
+        const body =
+          schema === CreateTaskBodySchema
+            ? { title: "t", priority }
+            : { priority };
+        expect(schema.safeParse(body).success).toBe(true);
+      }
+      expect(schema.safeParse({ title: "t", priority: "urgent" }).success).toBe(
+        false,
+      );
     }
   });
 

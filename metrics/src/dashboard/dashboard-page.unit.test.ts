@@ -748,6 +748,20 @@ describe("renderDashboardPage system crons tile (SCM-8.4)", () => {
   });
 });
 
+describe("renderDashboardPage — viewer role flag (RDY-15.2)", () => {
+  test("window.__IS_ADMIN__ is true for the admin audience only", () => {
+    expect(renderDashboardPage({ userName: "T", audience: "admin" })).toContain(
+      "window.__IS_ADMIN__ = true;",
+    );
+    expect(
+      renderDashboardPage({ userName: "T", audience: "member" }),
+    ).toContain("window.__IS_ADMIN__ = false;");
+    expect(renderDashboardPage({ userName: "T", readOnly: true })).toContain(
+      "window.__IS_ADMIN__ = false;",
+    );
+  });
+});
+
 describe("renderDashboardPage — light and dark theme", () => {
   test("sets data-theme in <head> before the stylesheet loads", () => {
     const html = renderDashboardPage(BASE_OPTS);

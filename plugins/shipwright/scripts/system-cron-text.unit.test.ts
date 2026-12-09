@@ -1,15 +1,24 @@
 /**
- * admin/src/coding/system-cron-docs.unit.test.ts
+ * plugins/shipwright/scripts/system-cron-text.unit.test.ts
  * Unit tests for the system-cron docs catalogue (SCU-2.1).
  */
 
 import { describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
+import { sentenceCount } from "../../../scripts/docs-drift-checker.ts";
+import {
+  CRON_JOINS_AT,
+  READINESS_OWNERS,
+  type ReadinessLevel,
+} from "./readiness-catalogue.ts";
 import {
   SYSTEM_CRON_DOCS,
+  SYSTEM_CRON_LEVEL_DOCS,
   SYSTEM_CRONS_DOCS_URL,
   systemCronDocs,
-} from "./system-cron-docs.ts";
+} from "./system-cron-text.ts";
+
+const LEVELS: readonly ReadinessLevel[] = [1, 2, 3, 4, 5];
 
 // admin's tsconfig rootDir excludes task-store/, so read the seed ids from source.
 function defaultSystemCronIds(): string[] {
@@ -54,6 +63,51 @@ describe("system-cron docs catalogue", () => {
       expect(`${SYSTEM_CRONS_DOCS_URL}#${doc.docsAnchor}`).toBe(
         `https://shipwrightharness.com/docs/system-crons/#${id}`,
       );
+    }
+  });
+});
+
+describe("per-level cron descriptions", () => {
+  it("covers every owning cron at every level 1 to 5", () => {
+    expect(Object.keys(SYSTEM_CRON_LEVEL_DOCS).sort()).toEqual(
+      [...READINESS_OWNERS].sort(),
+    );
+    for (const cron of READINESS_OWNERS) {
+      for (const level of LEVELS) {
+        expect(
+          SYSTEM_CRON_LEVEL_DOCS[cron][level].description.length,
+        ).toBeGreaterThan(10);
+      }
+    }
+  });
+
+  it("marks exactly the cells below CRON_JOINS_AT as not-yet", () => {
+    for (const cron of READINESS_OWNERS) {
+      for (const level of LEVELS) {
+        expect(SYSTEM_CRON_LEVEL_DOCS[cron][level].notYet).toBe(
+          level < CRON_JOINS_AT[cron],
+        );
+      }
+    }
+  });
+
+  it("keeps every description to at most two sentences", () => {
+    for (const cron of READINESS_OWNERS) {
+      for (const level of LEVELS) {
+        const { description } = SYSTEM_CRON_LEVEL_DOCS[cron][level];
+        expect(sentenceCount(description)).toBeGreaterThanOrEqual(1);
+        expect(sentenceCount(description)).toBeLessThanOrEqual(2);
+      }
+    }
+  });
+
+  it("uses the <cron-id>-level-<n> anchor format", () => {
+    for (const cron of READINESS_OWNERS) {
+      for (const level of LEVELS) {
+        expect(SYSTEM_CRON_LEVEL_DOCS[cron][level].docsAnchor).toBe(
+          `${cron}-level-${level}`,
+        );
+      }
     }
   });
 });

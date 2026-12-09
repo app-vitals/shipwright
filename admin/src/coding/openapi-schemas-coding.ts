@@ -34,7 +34,7 @@ export const PutAgentPhaseMethodologyBodySchema = z
     subagentType: z.string().min(1).nullable().openapi({
       example: "shipwright:code-reviewer",
       description:
-        "Subagent type for the phase, or null to clear. For the `review` phase only, a comma-separated list of up to 5 types (trimmed, de-duplicated, no empty entries); other phases accept a single value.",
+        "Subagent type for the phase, or null to clear. For the `review` phase only: a comma-separated list of up to 5 entries (trimmed, de-duplicated, no empty entries), each `subagent_type` or `subagent_type@model` with model `haiku`, `sonnet` or `opus`; other phases accept a single plain value with no `@model`.",
     }),
   })
   .openapi("PutAgentPhaseMethodologyBody");

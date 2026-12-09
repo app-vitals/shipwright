@@ -1,3 +1,4 @@
+import { DEFAULT_ACCOUNT_ID } from "../default-account.ts";
 /**
  * task-store/src/routes/sessions.write-scope.integration.test.ts
  *
@@ -190,7 +191,7 @@ describeOrSkip("PATCH /sessions/:slug write scope (integration)", () => {
     expect(body.repos).toEqual(["org/a"]);
     expect(body.repos).not.toContain("org/ghost");
 
-    const got = await sessions.get("s");
+    const got = await sessions.get("s", undefined, DEFAULT_ACCOUNT_ID);
     expect(got?.repos).toEqual(["org/a"]);
     expect(got?.documents.map((d) => d.repo)).toEqual(["org/docs"]);
 

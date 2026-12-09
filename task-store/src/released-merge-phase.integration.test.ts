@@ -1,3 +1,4 @@
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 /**
  * task-store/src/released-merge-phase.integration.test.ts
  *
@@ -14,6 +15,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { createStandaloneAccountLookup } from "./account-lookup.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { FixedClock } from "./clock.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
@@ -50,6 +52,10 @@ describeOrSkip("released task status (MPD-1.1, integration)", () => {
       taskService: new TaskService(prisma),
       tokenService,
       sessionService: new SessionService(prisma),
+      // account-consistency-7.1: a standalone store's account (nothing
+      // defaults): admin creates and resolver-less agent tokens use it.
+      accountLookup: createStandaloneAccountLookup("default"),
+      standaloneAccountId: "default",
     });
   });
 
@@ -272,6 +278,14 @@ describeOrSkip("PR merge phase (MPD-1.1, integration)", () => {
       "sha-merge",
       "agent-m",
       "merge",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
     );
     expect(result.status).toBe(200);
     expect(result.record.phase).toBe("merge");
@@ -299,6 +313,14 @@ describeOrSkip("PR merge phase (MPD-1.1, integration)", () => {
       "sha-merge-2",
       "agent-m",
       "merge",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
     );
     expect(result.record.readyForMergeAt).toBe(earlier);
   });
@@ -311,6 +333,14 @@ describeOrSkip("PR merge phase (MPD-1.1, integration)", () => {
       "sha-merge-3",
       "agent-m",
       "merge",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
     );
     expect(result.status).toBe(201);
     expect(result.record.phase).toBe("merge");

@@ -17,7 +17,6 @@ import {
 } from "./admin-ui-verification-cards.ts";
 import type { PrListItem } from "./admin-ui-work-item-pages.ts";
 import type { AgentPhaseMethodologyService } from "./agent-phase-methodology.ts";
-import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { renderHelpTip } from "./help-catalogue.ts";
 import { buildVerificationActivityRollup } from "./verification-checks.ts";
 
@@ -120,7 +119,7 @@ export function renderPhaseMethodologyCard(
   return `<div class="card">
       <div class="card-title">Phase Methodology</div>
       <p style="font-size:12px;color:var(--vos-text-muted, #6b7280);margin-bottom:12px">
-        Override which subagent type handles each pipeline phase. The review phase also accepts a comma-separated list (up to 5, duplicates dropped); other phases take a single value. Clear the field and Save to fall back to the default.
+        Override which subagent type handles each pipeline phase. Each entry is <code>subagent_type</code> or <code>subagent_type@model</code> (model: haiku, sonnet or opus). The review phase also accepts a comma-separated list (up to 5, duplicates dropped); other phases take a single plain value with no @model. Clear the field and Save to fall back to the default.
       </p>
       <div class="data-table-wrapper">
         <table class="data-table">
@@ -182,14 +181,18 @@ export function codingAgentDetailCards(
           ctx.agentId,
           { limit: 20 },
         );
-        const accountId = ctx.accountId ?? DEFAULT_ACCOUNT_ID;
+        // An agent with no account has no account-scoped checks or PRs to
+        // read, so the rollup skips the fetchers rather than guessing one.
+        const accountId = ctx.accountId;
         const { fetchVerificationChecks, fetchTaskStorePrs } = deps;
         const verificationActivity = await buildVerificationActivityRollup(
           recentRuns.items,
-          fetchVerificationChecks &&
-            ((params) => fetchVerificationChecks(params, accountId)),
-          fetchTaskStorePrs &&
-            ((params) => fetchTaskStorePrs(params, accountId)),
+          accountId !== null && fetchVerificationChecks
+            ? (params) => fetchVerificationChecks(params, accountId)
+            : undefined,
+          accountId !== null && fetchTaskStorePrs
+            ? (params) => fetchTaskStorePrs(params, accountId)
+            : undefined,
         );
         return renderVerificationActivityCard(verificationActivity);
       },

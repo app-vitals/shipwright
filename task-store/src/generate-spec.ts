@@ -25,6 +25,7 @@ import { createCronRunsRoutes } from "./routes/cron-runs.ts";
 import { createDocumentsRoutes } from "./routes/documents.ts";
 import { createPatrolFindingsRoutes } from "./routes/patrol-findings.ts";
 import { createPrsRoutes } from "./routes/prs.ts";
+import { createReadinessCatalogueRoutes } from "./routes/readiness-catalogue.ts";
 import { createReadinessSnapshotsRoutes } from "./routes/readiness-snapshots.ts";
 import { createReadinessSummaryRoutes } from "./routes/readiness-summary.ts";
 import { createSessionsRoutes } from "./routes/sessions.ts";
@@ -329,6 +330,7 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
   const readinessSnapshotsApp = createReadinessSnapshotsRoutes(
     stubReadinessSnapshotService,
   );
+  const readinessCatalogueApp = createReadinessCatalogueRoutes();
   const readinessSummaryApp = createReadinessSummaryRoutes(
     stubReadinessSummaryService,
   );
@@ -354,6 +356,8 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
     coverageSnapshotsApp.getOpenAPI31Document(innerDocInfo);
   const readinessSnapshotsSpec =
     readinessSnapshotsApp.getOpenAPI31Document(innerDocInfo);
+  const readinessCatalogueSpec =
+    readinessCatalogueApp.getOpenAPI31Document(innerDocInfo);
   const readinessSummarySpec =
     readinessSummaryApp.getOpenAPI31Document(innerDocInfo);
   const cronRunsSpec = cronRunsApp.getOpenAPI31Document(innerDocInfo);
@@ -411,6 +415,13 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
       "/readiness",
     ),
     ...prefixPaths(
+      (readinessCatalogueSpec.paths ?? {}) as Record<
+        string,
+        Record<string, unknown>
+      >,
+      "/readiness",
+    ),
+    ...prefixPaths(
       (cronRunsSpec.paths ?? {}) as Record<string, Record<string, unknown>>,
       "/cron-runs",
     ),
@@ -448,6 +459,7 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
         ...(coverageSnapshotsSpec.components?.schemas ?? {}),
         ...(readinessSnapshotsSpec.components?.schemas ?? {}),
         ...(readinessSummarySpec.components?.schemas ?? {}),
+        ...(readinessCatalogueSpec.components?.schemas ?? {}),
         ...(cronRunsSpec.components?.schemas ?? {}),
         ...(patrolFindingsSpec.components?.schemas ?? {}),
         ...(systemCronsSpec.components?.schemas ?? {}),

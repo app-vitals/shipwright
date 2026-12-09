@@ -17,10 +17,25 @@ import {
   SESSION_SECRET,
 } from "@app-vitals/agent-admin/admin-ui.fixtures";
 import type { CallerScope } from "@app-vitals/agent-admin/caller-scope";
+import { BadRequestError } from "@app-vitals/agent-admin/errors";
 import {
   createCodingTestApp,
   makeCodingMockDeps,
 } from "./admin-ui-coding.fixtures.ts";
+
+/** Overrides so the mock agent belongs to an account (the rollup reads only the agent's own account). */
+function agentInAccount(accountId = "acct-a") {
+  const base = makeCodingMockDeps();
+  return {
+    agentService: {
+      ...base.agentService,
+      getDetail: async (id: string) => {
+        const detail = await base.agentService.getDetail(id);
+        return detail ? { ...detail, accountId } : null;
+      },
+    },
+  };
+}
 
 describe("admin UI — authenticated pages", () => {
   let cookie: string;
@@ -86,6 +101,7 @@ describe("admin UI — authenticated pages", () => {
     const rollupLimits: number[] = [];
     const app = createCodingTestApp(
       makeCodingMockDeps({
+        ...agentInAccount(),
         agentCronRunService: {
           listForAgent: async () => ({
             items: [
@@ -251,6 +267,7 @@ describe("admin UI — authenticated pages", () => {
   it("authenticated GET /admin/agents/:id renders per-repo and environmental-issue breakdowns from multi-repo, mixed-reasonCategory verification checks", async () => {
     const app = createCodingTestApp(
       makeCodingMockDeps({
+        ...agentInAccount(),
         agentCronRunService: {
           listForAgent: async () => ({
             items: [
@@ -509,6 +526,7 @@ describe("admin UI — authenticated pages", () => {
   it("authenticated GET /admin/agents/:id renders the Recent Verification Activity empty state when no recent runs carry a dispatch target", async () => {
     const app = createCodingTestApp(
       makeCodingMockDeps({
+        ...agentInAccount(),
         agentCronRunService: {
           listForAgent: async () => ({
             items: [
@@ -790,6 +808,52 @@ describe("admin UI — phase methodology panel", () => {
       `/admin/agents/${AGENT_ID}?error=invalid_phase`,
     );
     expect(upsertCalled).toBe(false);
+  });
+
+  it("a rejected save redirects with the message, the page shows it, and the stored value is unchanged", async () => {
+    const stored = new Map<string, string | null>([["review", "stored-type"]]);
+    const app = createCodingTestApp(
+      makeCodingMockDeps({
+        agentPhaseMethodologyService: {
+          list: async () =>
+            [...stored].map(([phase, subagentType]) => ({
+              id: "pm1",
+              agentId: AGENT_ID,
+              phase,
+              subagentType,
+              updatedAt: new Date("2024-01-01"),
+            })),
+          upsert: async () => {
+            throw new BadRequestError(
+              "Unknown model 'gpt' for the review phase",
+            );
+          },
+        },
+      }),
+    );
+    const headers = { Cookie: `admin_session=${cookie}` };
+    const post = await app.request(
+      `/admin/agents/${AGENT_ID}/phase-methodology/review`,
+      {
+        method: "POST",
+        body: new URLSearchParams({ subagentType: "a@gpt" }).toString(),
+        headers: {
+          ...headers,
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+      },
+    );
+    expect(post.status).toBe(302);
+    const location = post.headers.get("Location") ?? "";
+    expect(location).toContain(
+      `/admin/agents/${AGENT_ID}/configuration?error=`,
+    );
+
+    const page = await app.request(location, { headers });
+    const html = await page.text();
+    expect(html).toContain("Unknown model &#39;gpt&#39; for the review phase");
+    expect(html).toContain("stored-type");
+    expect(html).not.toContain("a@gpt");
   });
 });
 

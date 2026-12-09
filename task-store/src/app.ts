@@ -17,6 +17,7 @@
  *   * /verification-checks/* — record/list structured per-check verification outcomes
  *   * /coverage-snapshots/* — record/list per-commit test-coverage snapshots
  *   * /readiness/summary — fleet readiness roll-up (RDY-4.1)
+ *   * /readiness/catalogue — static readiness catalogue text (RDY-13.2)
  *   * /readiness-snapshots/* — record/list per-commit agent-readiness snapshots
  *   * /cron-runs/* — append/list per-repo system-cron run records
  *   * /patrol-findings/* — batch-upsert/list cross-run patrol findings
@@ -64,6 +65,7 @@ import { createCronRunsRoutes } from "./routes/cron-runs.ts";
 import { createDocumentsRoutes } from "./routes/documents.ts";
 import { createPatrolFindingsRoutes } from "./routes/patrol-findings.ts";
 import { createPrsRoutes } from "./routes/prs.ts";
+import { createReadinessCatalogueRoutes } from "./routes/readiness-catalogue.ts";
 import { createReadinessSnapshotsRoutes } from "./routes/readiness-snapshots.ts";
 import { createReadinessSummaryRoutes } from "./routes/readiness-summary.ts";
 import { createSessionsRoutes } from "./routes/sessions.ts";
@@ -229,6 +231,7 @@ const noopReadinessSummaryService: ReadinessSummaryServiceLike = {
       "5": 0,
     };
     return {
+      changeWindowDays: 30,
       percentAtOrAboveFloor: null,
       repoCount: 0,
       staleCount: 0,
@@ -285,9 +288,16 @@ export interface TaskStoreDeps {
    * multi-account-3.2: the admin account lookup by repo, used to choose the
    * account for admin-token creates of tasks, plans and planning documents
    * sent without `?accountId=` (see account-lookup.ts). Absent (no admin
-   * service configured) → those creates keep the default account.
+   * service and no standalone account) → those creates are a 422 asking for
+   * `?accountId=` (account-consistency-7.1; never the default account).
    */
   accountLookup?: AccountLookup;
+  /**
+   * account-consistency-7.1: the standalone account
+   * (SHIPWRIGHT_TASK_STORE_ACCOUNT_ID) agent tokens get when no scope
+   * resolver is configured. Absent → such agents have no access.
+   */
+  standaloneAccountId?: string;
   /**
    * Optional Sentry client for reporting unhandled errors. Undefined means
    * Sentry is not initialized (SENTRY_DSN unset) — onError simply skips the
@@ -406,6 +416,7 @@ export function createTaskStoreApp(
     createBearerAuthMiddleware({
       tokenService: deps.tokenService,
       scopeResolver: deps.scopeResolver,
+      standaloneAccountId: deps.standaloneAccountId,
     }),
   );
 
@@ -449,6 +460,7 @@ export function createTaskStoreApp(
       deps.readinessSummaryService ?? noopReadinessSummaryService,
     ),
   );
+  app.route("/readiness", createReadinessCatalogueRoutes());
   app.route(
     "/cron-runs",
     createCronRunsRoutes(deps.repoCronRunService ?? noopRepoCronRunService),

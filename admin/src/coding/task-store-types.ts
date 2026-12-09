@@ -49,7 +49,7 @@ export interface paths {
           /** @description Admin tokens only: narrow results to one account. Ignored for agent tokens, which are always pinned to their own account. */
           accountId?: string;
           hitl?: "true" | "false";
-          /** @description Filter by TaskKind. Combines with every other filter as an AND. Note `?kind=<prd|initiative|idea>&ready=true` is always empty — ready.ts excludes every non-dev kind structurally. */
+          /** @description Filter by TaskKind. Combines with every other filter as an AND. Note `?kind=<prd|initiative|idea|command>&ready=true` is always empty — ready.ts excludes every non-dev kind structurally. */
           kind?: "dev" | "prd" | "initiative" | "idea" | "command";
           /** @description Admin tokens only: comma-separated agent ids. With `scopeRepos`, restricts the list to tasks whose `assignee` is in these ids OR whose `repo` is in `scopeRepos` (assignee only, not claimedBy). The scope is active when either param is present; an empty scope returns no tasks. ANDs with every other filter. Agent tokens get a 400 — they cannot widen their own visibility. */
           scopeAgentIds?: string;
@@ -157,7 +157,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, or no repo in a multi-account deployment. The body lists the choices; nothing was written */
+        /** @description Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, no repo in a multi-account deployment, or no account lookup configured (`reason: account_required`). The body lists the choices; nothing was written */
         422: {
           headers: {
             [name: string]: unknown;
@@ -257,7 +257,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, or no repo in a multi-account deployment. The body lists the choices; nothing was written */
+        /** @description Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, no repo in a multi-account deployment, or no account lookup configured (`reason: account_required`). The body lists the choices; nothing was written */
         422: {
           headers: {
             [name: string]: unknown;
@@ -1609,6 +1609,15 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        /** @description Admin token without an account (`reason: account_required`): pass `?accountId=`; nothing was written (never the default account) */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AccountChoiceError"];
+          };
+        };
       };
     };
     delete?: never;
@@ -1729,6 +1738,15 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        /** @description Admin token without an account (`reason: account_required`): pass `?accountId=`; nothing was written (never the default account) */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AccountChoiceError"];
+          };
+        };
       };
     };
     delete?: never;
@@ -1785,6 +1803,15 @@ export interface paths {
           };
           content: {
             "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Admin token without an account (`reason: account_required`): pass `?accountId=`; nothing was written (never the default account) */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AccountChoiceError"];
           };
         };
       };
@@ -2505,7 +2532,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Admin token without `?accountId=` and several accounts hold this slug; `accountIds` lists them */
+        /** @description Admin token without `?accountId=` and several accounts hold this slug (`accountIds` lists them), or no slug lookup is configured (`reason: account_required`) */
         422: {
           headers: {
             [name: string]: unknown;
@@ -2523,7 +2550,7 @@ export interface paths {
     head?: never;
     /**
      * Update a session (title, archive, owner, homeRepo)
-     * @description Follows task-store scope. Admin tokens are unrestricted. An agent token may write only when EVERY repo in the session — the union of its task repos and document repos (home and target) — is in the token's repo scope. A session the agent cannot see (same visibility rule as `GET /sessions/:slug`, or another account's session) is `404`, indistinguishable from a missing one; a visible session only partly in scope is `403`; a session with no repos at all is admin-only (`403` for agents). `archivedBy` records the caller (the agent id, or `admin`). Body: `{ title?: string | null, archived?: boolean, owner?: string | null, homeRepo?: string | null }`, all optional (an empty body is a no-op). `owner`/`homeRepo` accept `null` to clear. A `repos` key is not part of the body and is ignored (a session's repos derive from its tasks and documents). `title: null` clears the title; `archived: true` sets `archivedAt`/`archivedBy`, `archived: false` clears both. Returns `404` if the session doesn't exist (or is not visible to the agent). Only the `[accountId, slug]` row is touched — `?accountId=` (default: `default`) — so another account's same-slug session is never renamed or archived.
+     * @description Follows task-store scope. Admin tokens are unrestricted. An agent token may write only when EVERY repo in the session — the union of its task repos and document repos (home and target) — is in the token's repo scope. A session the agent cannot see (same visibility rule as `GET /sessions/:slug`, or another account's session) is `404`, indistinguishable from a missing one; a visible session only partly in scope is `403`; a session with no repos at all is admin-only (`403` for agents). `archivedBy` records the caller (the agent id, or `admin`). Body: `{ title?: string | null, archived?: boolean, owner?: string | null, homeRepo?: string | null }`, all optional (an empty body is a no-op). `owner`/`homeRepo` accept `null` to clear. A `repos` key is not part of the body and is ignored (a session's repos derive from its tasks and documents). `title: null` clears the title; `archived: true` sets `archivedAt`/`archivedBy`, `archived: false` clears both. Returns `404` if the session doesn't exist (or is not visible to the agent). Only the `[accountId, slug]` row is touched — `?accountId=`, else the one account holding the slug (`422` when several do or no slug lookup is configured; never the default account) — so another account's same-slug session is never renamed or archived.
      */
     patch: {
       parameters: {
@@ -2579,7 +2606,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Admin token without `?accountId=` and several accounts hold this slug; `accountIds` lists them */
+        /** @description Admin token without `?accountId=` and several accounts hold this slug (`accountIds` lists them), or no slug lookup is configured (`reason: account_required`) */
         422: {
           headers: {
             [name: string]: unknown;
@@ -2719,7 +2746,7 @@ export interface paths {
             "application/json": components["schemas"]["SessionLockConflict"];
           };
         };
-        /** @description Admin token without `?accountId=` and several accounts hold this slug; `accountIds` lists them */
+        /** @description Admin token without `?accountId=` and several accounts hold this slug (`accountIds` lists them), or no slug lookup is configured (`reason: account_required`) */
         422: {
           headers: {
             [name: string]: unknown;
@@ -2788,7 +2815,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Admin token without `?accountId=` and several accounts hold this slug; `accountIds` lists them */
+        /** @description Admin token without `?accountId=` and several accounts hold this slug (`accountIds` lists them), or no slug lookup is configured (`reason: account_required`) */
         422: {
           headers: {
             [name: string]: unknown;
@@ -2880,7 +2907,7 @@ export interface paths {
             "application/json": components["schemas"]["SessionLockConflict"];
           };
         };
-        /** @description Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, or no repo in a multi-account deployment. The body lists the choices; nothing was written */
+        /** @description Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, no repo in a multi-account deployment, or no account lookup configured (`reason: account_required`). The body lists the choices; nothing was written */
         422: {
           headers: {
             [name: string]: unknown;
@@ -3028,7 +3055,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, or no repo in a multi-account deployment. The body lists the choices; nothing was written */
+        /** @description Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, no repo in a multi-account deployment, or no account lookup configured (`reason: account_required`). The body lists the choices; nothing was written */
         422: {
           headers: {
             [name: string]: unknown;
@@ -3303,7 +3330,7 @@ export interface paths {
     put?: never;
     /**
      * Record (upsert) a coverage snapshot for a commit
-     * @description Records the measured coverage for one commit. The body carries covered/total counts; the server computes `linesPct` (and `branchesPct`/`functionsPct` when those pairs are supplied). The row is unique on (account, `repo`, `commitSha`): the first POST returns `201`, a repeat POST for the same commit replaces the measurements and returns `200`. `400` when `linesTotal` is not > 0, any covered exceeds its total, `commitSha` is empty, or `repo` is not `owner/repo`. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and may pass `accountId` (default `default`).
+     * @description Records the measured coverage for one commit. The body carries covered/total counts; the server computes `linesPct` (and `branchesPct`/`functionsPct` when those pairs are supplied). The row is unique on (account, `repo`, `commitSha`): the first POST returns `201`, a repeat POST for the same commit replaces the measurements and returns `200`. `400` when `linesTotal` is not > 0, any covered exceeds its total, `commitSha` is empty, or `repo` is not `owner/repo`. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and must pass `accountId` (body or `?accountId=`; `422` without one).
      */
     post: {
       parameters: {
@@ -3352,6 +3379,15 @@ export interface paths {
           };
           content: {
             "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Admin token without an account (`reason: account_required`): pass `?accountId=`; nothing was written (never the default account) */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AccountChoiceError"];
           };
         };
       };
@@ -3458,7 +3494,7 @@ export interface paths {
     put?: never;
     /**
      * Record (upsert) a readiness snapshot for a commit
-     * @description Records the agent-readiness score for one commit: `level` (integer 0-5), `passing`/`failing` counts, the per-check `checks` array (`{id, level 1-5, result pass|fail|n/a|unknown, owner, reason?, lastResult?, unknownSince?}`) and `catalogueVersion`. The row is unique on (account, `repo`, `commitSha`): the first POST returns `201`, a repeat POST for the same commit replaces the measurements and returns `200`. `400` when `level` is not an integer 0-5, a count is negative, a `checks` entry is malformed, `commitSha` is empty, or `repo` is not `owner/repo`. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and may pass `accountId` (default `default`).
+     * @description Records the agent-readiness score for one commit: `level` (integer 0-5), `passing`/`failing` counts, the per-check `checks` array (`{id, level 1-5, result pass|fail|n/a|unknown, owner, reason?, lastResult?, unknownSince?}`) and `catalogueVersion`. The row is unique on (account, `repo`, `commitSha`): the first POST returns `201`, a repeat POST for the same commit replaces the measurements and returns `200`. `400` when `level` is not an integer 0-5, a count is negative, a `checks` entry is malformed, `commitSha` is empty, or `repo` is not `owner/repo`. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and must pass `accountId` (body or `?accountId=`; `422` without one).
      */
     post: {
       parameters: {
@@ -3507,6 +3543,15 @@ export interface paths {
           };
           content: {
             "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Admin token without an account (`reason: account_required`): pass `?accountId=`; nothing was written (never the default account) */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AccountChoiceError"];
           };
         };
       };
@@ -3579,13 +3624,15 @@ export interface paths {
     };
     /**
      * Fleet agent-readiness summary
-     * @description Rolls up each repo's latest readiness snapshot: `percentAtOrAboveFloor` (Level 3+) and `repoCount`, `levelDistribution` (count per level 0-5), `repos` (latest level, failing checks with `owner` and server-computed `ownerRunning`, `scoredAt`, `stale`) and a 12-point weekly `trend` (oldest first; each week uses every repo's latest snapshot in that week). Repos whose latest snapshot is more than 7 days old are listed with `stale: true` and excluded from the percentage, `repoCount` and `levelDistribution`. `ownerRunning` is false when the owner system cron is disabled, missing, or not scoped to the repo; the `operator` owner is always true. Agent tokens see only repos in their scope and their own account; admin tokens see everything and may narrow with `?accountId=`.
+     * @description Rolls up each repo's latest readiness snapshot: `percentAtOrAboveFloor` (Level 3+) and `repoCount`, `levelDistribution` (count per level 0-5), `repos` (latest level, failing checks with `owner` and server-computed `ownerRunning`, `scoredAt`, `stale`) and a 12-point weekly `trend`, and per repo `levelChange` (vs. the newest agent-readiness run at or before the `changeWindowDays` window start: 1, 7, 30 (default) or 90, else 400), `anyOwnerRunning` and one `crons` entry per owning cron (level, `levelChange`, `cronOff`, `failingAtNextLevel`, `openTasks`, `waitingTasks`, `session`); failing checks also carry `title` and `reason`. Task counts follow the caller's account and repo scope. The response echoes `changeWindowDays` (oldest first; each week uses every repo's latest snapshot in that week). Repos whose latest snapshot is more than 7 days old are listed with `stale: true` and excluded from the percentage, `repoCount` and `levelDistribution`. `ownerRunning` is false when the owner system cron is disabled, missing, or not scoped to the repo; the `operator` owner is always true. Agent tokens see only repos in their scope and their own account; admin tokens see everything and may narrow with `?accountId=`.
      */
     get: {
       parameters: {
         query?: {
           /** @description Admin tokens only: narrow to one account. */
           accountId?: string;
+          /** @description Window for every `levelChange`: the current level is compared with the newest agent-readiness run finished at or before now minus this many days. One of 1, 7, 30 or 90; default 30. Any other value is a 400. */
+          changeWindowDays?: "1" | "7" | "30" | "90";
         };
         header?: never;
         path?: never;
@@ -3600,6 +3647,45 @@ export interface paths {
           };
           content: {
             "application/json": components["schemas"]["ReadinessSummaryResponse"];
+          };
+        };
+      };
+    };
+    put?: never;
+    post?: never;
+    delete?: never;
+    options?: never;
+    head?: never;
+    patch?: never;
+    trace?: never;
+  };
+  "/readiness/catalogue": {
+    parameters: {
+      query?: never;
+      header?: never;
+      path?: never;
+      cookie?: never;
+    };
+    /**
+     * Agent-readiness catalogue
+     * @description The readiness catalogue: `version`, the five `levels` with their question, every `checks` entry (id, title, level, owner), `systemCrons` (summary and docs anchor for every seeded system cron) and `owners` (each owning cron's `joinsAt` level plus a description, docs anchor and `notYet` flag per level 1-5). Identical for every token and account.
+     */
+    get: {
+      parameters: {
+        query?: never;
+        header?: never;
+        path?: never;
+        cookie?: never;
+      };
+      requestBody?: never;
+      responses: {
+        /** @description Readiness catalogue */
+        200: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["ReadinessCatalogueResponse"];
           };
         };
       };
@@ -3666,7 +3752,7 @@ export interface paths {
     put?: never;
     /**
      * Append a per-repo cron run record
-     * @description Appends one record of a system-cron run for a repo. Append-only: every POST creates a new row (`201`), even for the same `cronId` + `repo`. `400` when `repo` is not `owner/repo`, `outcome` is not `ok | no_op | failed`, a timestamp is not valid ISO, `cronId`/`commitSha` is empty, `metrics` is not an object of finite numbers, or the `auto`/`review`/`plan` routing counts in `metrics` are not non-negative integers. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and may pass `accountId` (default `default`).
+     * @description Appends one record of a system-cron run for a repo. Append-only: every POST creates a new row (`201`), even for the same `cronId` + `repo`. `400` when `repo` is not `owner/repo`, `outcome` is not `ok | no_op | failed`, a timestamp is not valid ISO, `cronId`/`commitSha` is empty, `metrics` is not an object of finite numbers, or the `auto`/`review`/`plan` routing counts in `metrics` are not non-negative integers. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and must pass `accountId` (body or `?accountId=`; `422` without one).
      */
     post: {
       parameters: {
@@ -3706,6 +3792,15 @@ export interface paths {
           };
           content: {
             "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Admin token without an account (`reason: account_required`): pass `?accountId=`; nothing was written (never the default account) */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AccountChoiceError"];
           };
         };
       };
@@ -3843,7 +3938,7 @@ export interface paths {
     put?: never;
     /**
      * Batch-upsert patrol findings for one cron + repo
-     * @description Upserts findings keyed by `(account, cronId, repo, fingerprint)`. New fingerprints are created (`occurrenceCount` 1, `firstSeen = lastSeen = observedAt`). Continued ones get `occurrenceCount + 1`, `lastSeen = observedAt`, the new `status`, and a new `history` entry appended — earlier history entries are never rewritten. A finding whose `lastSeen` is already >= `observedAt` is a replay and is returned unchanged, so retrying an identical request does not corrupt history. `detail` / `taskId`, when omitted, keep their existing values. `400` when `repo` is not `owner/repo`, `cronId`/`fingerprint` is empty, `status` is not one of `tracking | ready_to_propose | open | resolved | suppressed`, `observedAt` is not ISO, fingerprints repeat, or more than 500 findings are sent. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and may pass `accountId` (default `default`).
+     * @description Upserts findings keyed by `(account, cronId, repo, fingerprint)`. New fingerprints are created (`occurrenceCount` 1, `firstSeen = lastSeen = observedAt`). Continued ones get `occurrenceCount + 1`, `lastSeen = observedAt`, the new `status`, and a new `history` entry appended — earlier history entries are never rewritten. A finding whose `lastSeen` is already >= `observedAt` is a replay and is returned unchanged, so retrying an identical request does not corrupt history. `detail` / `taskId`, when omitted, keep their existing values. `400` when `repo` is not `owner/repo`, `cronId`/`fingerprint` is empty, `status` is not one of `tracking | ready_to_propose | open | resolved | suppressed`, `observedAt` is not ISO, fingerprints repeat, or more than 500 findings are sent. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and must pass `accountId` (body or `?accountId=`; `422` without one).
      */
     post: {
       parameters: {
@@ -3883,6 +3978,15 @@ export interface paths {
           };
           content: {
             "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Admin token without an account (`reason: account_required`): pass `?accountId=`; nothing was written (never the default account) */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AccountChoiceError"];
           };
         };
       };
@@ -3999,7 +4103,7 @@ export interface paths {
     put?: never;
     /**
      * Create a system-cron definition — admin-only
-     * @description Creates a definition in `?accountId=` (default: 'default'). `id` must be a lowercase slug; it is embedded in every generated task id. `schedule` must be a 5-field cron expression. `timezone` is optional and accepted only as the literal `UTC` (anything else is `422`); it is always stored as UTC. `repoScope` (default `all`) is `all` or `selected`; `selected` requires a non-empty, de-duplicated `repos` list of org/repo (max 500); `all` ignores `repos`. A duplicate id is `409`.
+     * @description Creates a definition in `?accountId=` (required for admin tokens: `422` without it, never the default account). `id` must be a lowercase slug; it is embedded in every generated task id. `schedule` must be a 5-field cron expression. `timezone` is optional and accepted only as the literal `UTC` (anything else is `422`); it is always stored as UTC. `repoScope` (default `all`) is `all` or `selected`; `selected` requires a non-empty, de-duplicated `repos` list of org/repo (max 500); `all` ignores `repos`. A duplicate id is `409`.
      */
     post: {
       parameters: {
@@ -4289,7 +4393,7 @@ export interface paths {
     put?: never;
     /**
      * Fire one slot of a system cron, exactly once — admin-only
-     * @description Claims the `(id, scheduledFor)` slot and, in the same transaction, creates one task per distinct repo: kind `dev`, status `pending`, `hitl: false`, no assignee, `source: 'system-cron'`, id `SC-{id}-{slot}-{owner}-{repo}` where slot is the compact UTC form of scheduledFor (`YYYYMMDDTHHMMSSZ`), and title/description rendered from the definition's templates by plain `{repo}` substitution (nothing else is evaluated). `scheduledFor` must carry an explicit timezone and is truncated to whole seconds. `201 { claimed: true, taskIds }` when this call claimed the slot; `200 { claimed: false, taskIds: [] }` when it was already claimed or a concurrent call won the race — nothing is created. A failed fire rolls back the claim with the tasks, so retrying is always safe. Disabled definition: `409`.
+     * @description Claims the `(id, scheduledFor)` slot and, in the same transaction, creates one task per distinct repo that has no open scan task (a task with `source: 'system-cron'`, this cron as `originRef` and status `pending`, `in_progress` or `blocked`; tasks from other sources do not count): kind `dev`, status `pending`, `hitl: false`, no assignee, `source: 'system-cron'`, id `SC-{id}-{slot}-{owner}-{repo}` where slot is the compact UTC form of scheduledFor (`YYYYMMDDTHHMMSSZ`), and title/description rendered from the definition's templates by plain `{repo}` substitution (nothing else is evaluated). `scheduledFor` must carry an explicit timezone and is truncated to whole seconds. `201 { claimed: true, taskIds }` when this call claimed the slot; `200 { claimed: false, taskIds: [] }` when it was already claimed or a concurrent call won the race, or another fire for the same cron holds the per-cron advisory lock (the slot stays unclaimed and is retried next tick) — nothing is created. When every repo already has an open scan task the slot is still claimed (`201`, `taskIds: []`, trigger `taskCount` 0, no webhook). A failed fire rolls back the claim with the tasks, so retrying is always safe. Disabled definition: `409`.
      */
     post: {
       parameters: {
@@ -4574,7 +4678,10 @@ export interface components {
       note?: string | null;
       /** @example feature */
       type?: string | null;
-      /** @example high */
+      /**
+       * @description Stored as a string; writes are limited to `low | medium | high` (400 otherwise). Legacy values are normalized on `GET /tasks?ready=true`.
+       * @example high
+       */
       priority?: string | null;
       /** @example null */
       cancelledAt?: string | null;
@@ -4638,7 +4745,7 @@ export interface components {
        */
       originRef?: string | null;
       /**
-       * @description What the task is: `dev` (ordinary work item, the default) `prd` (a product spec awaiting an autonomous plan session), `initiative` (rough work item the team intends to do soon) or `idea` (unprioritized, hidden by default in the UI). Only `dev` tasks are ever part of the `?ready=true` set.
+       * @description What the task is: `dev` (ordinary work item, the default) `prd` (a product spec awaiting an autonomous plan session), `initiative` (rough work item the team intends to do soon), `idea` (unprioritized, hidden by default in the UI) or `command` (dispatched and closed via `/complete` or `/fail`, never `pr_open`). Only `dev` tasks are ever part of the `?ready=true` set.
        * @default dev
        * @example dev
        * @enum {string}
@@ -4727,7 +4834,8 @@ export interface components {
         | "no_account"
         | "no_repos"
         | "lookup_failed"
-        | "session_in_several_accounts";
+        | "session_in_several_accounts"
+        | "account_required";
       /**
        * @example [
        *       "acme-a",
@@ -4769,8 +4877,12 @@ export interface components {
       acceptanceCriteria?: string[];
       /** @example user@example.com */
       assignee?: string;
-      /** @example high */
-      priority?: string;
+      /**
+       * @description `low | medium | high`; other values are rejected with 400. Null/absent defaults to `medium` on create.
+       * @example high
+       * @enum {string|null}
+       */
+      priority?: "low" | "medium" | "high" | null;
       /** @example feature */
       type?: string;
       /** @example manual */
@@ -4888,6 +5000,12 @@ export interface components {
        * @example 42
        */
       pr?: unknown;
+      /**
+       * @description `low | medium | high`; other values are rejected with 400.
+       * @example high
+       * @enum {string|null}
+       */
+      priority?: "low" | "medium" | "high" | null;
       /**
        * @description Change what the task is (INI-1.1) — e.g. promote an `idea` to an `initiative`, or an `initiative` to `dev`.
        * @example initiative
@@ -5165,6 +5283,12 @@ export interface components {
       updatedAt: string;
       /** @description Review/patch findings recorded against this PR, if the caller's query included them (GET /prs/:id and list responses always include this array). */
       findings?: components["schemas"]["PrFinding"][];
+      /**
+       * @description Present on `?ready=true` list responses only: the highest normalized priority among tasks linked by (repo, pr), `medium` when none. Derived on read; not stored on the PR.
+       * @example medium
+       * @enum {string}
+       */
+      priority?: "low" | "medium" | "high";
       /** @description Field-level state transition audit trail for this PR, if the caller's query included them (GET /prs/:id and list responses always include this array). */
       events?: components["schemas"]["PullRequestEvent"][];
     };
@@ -6174,6 +6298,11 @@ export interface components {
     };
     ReadinessSummaryResponse: {
       /**
+       * @description The change window (days) used for every `levelChange`.
+       * @example 30
+       */
+      changeWindowDays: number;
+      /**
        * @description Percent (0-100, 1 decimal) of non-stale repos at Level 3+; null when there are none.
        * @example 75
        */
@@ -6226,6 +6355,15 @@ export interface components {
       cronLevels: {
         [key: string]: number;
       } | null;
+      /**
+       * @description Current level minus the `level` metric on the newest agent-readiness run finished at or before the start of the change window; null when there is no such run or the repo is stale.
+       * @example -1
+       */
+      levelChange: number | null;
+      /** @description True when at least one owning system cron is enabled and covers the repo. */
+      anyOwnerRunning: boolean;
+      /** @description One entry per owning system cron; empty when the repo is stale. */
+      crons: components["schemas"]["ReadinessSummaryCron"][];
     };
     ReadinessSummaryFailingCheck: {
       /** @example linter-configured */
@@ -6236,6 +6374,49 @@ export interface components {
       owner: string;
       /** @description False when the owning system cron is disabled, does not exist, or is not scoped to this repo. The `operator` owner is always true. */
       ownerRunning: boolean;
+      /**
+       * @description Catalogue title of the check; the check id when the check is not in the catalogue.
+       * @example Linter configured
+       */
+      title: string;
+      /**
+       * @description Reason recorded on the snapshot check; null when none was recorded.
+       * @example no linter config found
+       */
+      reason: string | null;
+    };
+    ReadinessSummaryCron: {
+      /** @example entropy-patrol */
+      cron: string;
+      /** @example 2 */
+      level: number;
+      /**
+       * @description Level now minus the `level_<cron>` metric on the newest agent-readiness run finished at or before the window start; null when there is no such run or metric.
+       * @example 1
+       */
+      levelChange: number | null;
+      /**
+       * @description `disabled` when the cron is disabled or missing; `out_of_scope` when it is enabled but does not cover this repo; null when it runs for the repo.
+       * @enum {string|null}
+       */
+      cronOff: "disabled" | "out_of_scope" | null;
+      /** @description True when a check owned by this cron fails at the cron's next level. */
+      failingAtNextLevel: boolean;
+      /**
+       * @description Tasks of this cron for this repo in an open status.
+       * @example 1
+       */
+      openTasks: number;
+      /**
+       * @description Open tasks that are blocked or need a human (hitl).
+       * @example 0
+       */
+      waitingTasks: number;
+      /**
+       * @description Session slug of the cron's tasks for this repo (derived from the cron id and repo name).
+       * @example entropy-patrol-repo
+       */
+      session: string | null;
     };
     ReadinessSummaryTrendPoint: {
       /**
@@ -6257,6 +6438,55 @@ export interface components {
       percentAtOrAboveFloor: number | null;
       /** @example 3 */
       repoCount: number;
+    };
+    ReadinessCatalogueResponse: {
+      /**
+       * @description Readiness catalogue version.
+       * @example 2
+       */
+      version: number;
+      /** @description The five levels, 1 to 5, with their question. */
+      levels: {
+        /** @example 1 */
+        level: number;
+        /** @example Can an agent find its way around? */
+        question: string;
+      }[];
+      /** @description Every readiness check. */
+      checks: {
+        /** @example readme-present */
+        id: string;
+        /** @example README present */
+        title: string;
+        /** @example 1 */
+        level: number;
+        /** @example docs-freshness */
+        owner: string;
+      }[];
+      /** @description Summary and docs anchor for every seeded system cron (fragment on the system-crons docs page). */
+      systemCrons: {
+        /** @example docs-freshness */
+        id: string;
+        summary: string;
+        /** @example docs-freshness */
+        docsAnchor: string;
+      }[];
+      /** @description Every owning cron: joins-at level plus a description and docs anchor at each level 1-5. */
+      owners: {
+        /** @example security-patrol */
+        id: string;
+        /** @example 2 */
+        joinsAt: number;
+        levels: {
+          /** @example 1 */
+          level: number;
+          description: string;
+          /** @example security-patrol-level-1 */
+          docsAnchor: string;
+          /** @description True below the cron's joins-at level: it has no checks there yet. */
+          notYet: boolean;
+        }[];
+      }[];
     };
     RepoCronRun: {
       /** @example clxrcr1234567890 */

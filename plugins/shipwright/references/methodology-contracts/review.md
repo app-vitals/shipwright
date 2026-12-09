@@ -143,6 +143,11 @@ reviewers:
   built-in `shipwright:finding-verifier`, which can only drop findings it cannot substantiate
   against the diff. It is not configurable (no phase key) and its failure is non-fatal.
 
+- **Attribution** — the caller tracks which reviewers reported each finding and adds a roster
+  line (`Reviewers: ...`) and a source line (`Reported by: ...`) to the posted review and the
+  review file. These apply only to multi-reviewer reviews; a single-reviewer review is
+  unchanged, and the output shape above is unchanged.
+
 A compliant reviewer needs no awareness of any of this; the merged result conforms to the
 output shape above. See `commands/review.md` Step 7 for the full procedure.
 

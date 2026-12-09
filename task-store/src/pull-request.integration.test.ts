@@ -225,8 +225,36 @@ describeOrSkip("PullRequestService.claim() atomicity (integration)", () => {
 
     // Race two simultaneous claim() calls against an empty table.
     const results = await Promise.allSettled([
-      service.claim(repo, prNumber, commitSha, "agent-a"),
-      service.claim(repo, prNumber, commitSha, "agent-b"),
+      service.claim(
+        repo,
+        prNumber,
+        commitSha,
+        "agent-a",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        DEFAULT_ACCOUNT_ID,
+      ),
+      service.claim(
+        repo,
+        prNumber,
+        commitSha,
+        "agent-b",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        DEFAULT_ACCOUNT_ID,
+      ),
     ]);
 
     const fulfilled = results.filter((r) => r.status === "fulfilled");
@@ -265,14 +293,42 @@ describeOrSkip("PullRequestService.claim() atomicity (integration)", () => {
     const commitSha = "def456";
 
     // First claim — creates the record
-    const first = await service.claim(repo, prNumber, commitSha, "agent-a");
+    const first = await service.claim(
+      repo,
+      prNumber,
+      commitSha,
+      "agent-a",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
+    );
     expect(first.status).toBe(201);
     expect(first.record.reviewState).toBe("in_progress");
 
     // Second claim with same commitSha — should conflict (same sha + in_progress)
     let threw = false;
     try {
-      await service.claim(repo, prNumber, commitSha, "agent-b");
+      await service.claim(
+        repo,
+        prNumber,
+        commitSha,
+        "agent-b",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        DEFAULT_ACCOUNT_ID,
+      );
     } catch {
       threw = true;
     }
@@ -284,10 +340,38 @@ describeOrSkip("PullRequestService.claim() atomicity (integration)", () => {
     const prNumber = 300;
 
     // First claim
-    await service.claim(repo, prNumber, "sha-1", "agent-a");
+    await service.claim(
+      repo,
+      prNumber,
+      "sha-1",
+      "agent-a",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
+    );
 
     // Second claim with different sha — should reset (200)
-    const second = await service.claim(repo, prNumber, "sha-2", "agent-b");
+    const second = await service.claim(
+      repo,
+      prNumber,
+      "sha-2",
+      "agent-b",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
+    );
     expect(second.status).toBe(200);
     expect(second.record.commitSha).toBe("sha-2");
     expect(second.record.claimedBy).toBe("agent-b");
@@ -310,7 +394,21 @@ describeOrSkip("PullRequestService.claim() atomicity (integration)", () => {
     });
 
     // Claim should succeed (200) even with same sha because reviewState is pending
-    const result = await service.claim(repo, prNumber, commitSha, "agent-a");
+    const result = await service.claim(
+      repo,
+      prNumber,
+      commitSha,
+      "agent-a",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
+    );
     expect(result.status).toBe(200);
     expect(result.record.reviewState).toBe("in_progress");
     expect(result.record.claimedBy).toBe("agent-a");
@@ -360,6 +458,14 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
       commitSha,
       "agent-b",
       "patch",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
     );
     expect(result.record.reviewState).toBe("posted");
     expect(result.record.phase).toBe("patch");
@@ -394,6 +500,14 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
         commitSha,
         "agent-b",
         "patch",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        DEFAULT_ACCOUNT_ID,
       );
       expect(result.record.reviewState).toBe(priorReviewState);
       expect(result.record.phase).toBe("patch");
@@ -422,6 +536,14 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
       commitSha,
       "agent-c",
       "merge",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
     );
     expect(result.record.phase).toBe("merge");
     expect(result.record.reviewState).toBe("approved");
@@ -439,6 +561,14 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
       commitSha,
       "agent-a",
       "review",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
     );
     expect(result.status).toBe(201);
     expect(result.record.phase).toBe("review");
@@ -460,6 +590,14 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
       commitSha,
       "agent-a",
       "review",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
     );
     expect(result.status).toBe(201);
     expect(result.record.readyForReviewAt).toBe(now.toISOString());
@@ -476,6 +614,14 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
       commitSha,
       "agent-a",
       "patch",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
     );
     expect(result.status).toBe(201);
     expect(result.record.readyForReviewAt).toBeNull();
@@ -503,7 +649,21 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
 
     let threw = false;
     try {
-      await service.claim(repo, prNumber, commitSha, "agent-y", "patch");
+      await service.claim(
+        repo,
+        prNumber,
+        commitSha,
+        "agent-y",
+        "patch",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        DEFAULT_ACCOUNT_ID,
+      );
     } catch (err) {
       threw = true;
       expect(err).toBeInstanceOf(ConflictError);
@@ -517,7 +677,21 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
     const commitSha = "sha-idle-reclaim";
 
     // First claim creates the record and reviews it.
-    const first = await service.claim(repo, prNumber, commitSha, "agent-a");
+    const first = await service.claim(
+      repo,
+      prNumber,
+      commitSha,
+      "agent-a",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
+    );
     expect(first.status).toBe(201);
 
     // Simulate the review flow completing: reviewState -> posted, claim
@@ -541,6 +715,14 @@ describeOrSkip("PullRequestService.claim() phase support (integration)", () => {
       commitSha,
       "agent-b",
       "review",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
     );
     expect(result.status).toBe(200);
     expect(result.record.claimedBy).toBe("agent-b");
@@ -582,6 +764,13 @@ describeOrSkip(
         "agent-a",
         "review",
         prCreatedAt,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        DEFAULT_ACCOUNT_ID,
       );
 
       expect(result.status).toBe(201);
@@ -592,7 +781,21 @@ describeOrSkip(
       const repo = "app-vitals/shipwright";
       const prNumber = 801;
 
-      const result = await service.claim(repo, prNumber, "sha-1", "agent-a");
+      const result = await service.claim(
+        repo,
+        prNumber,
+        "sha-1",
+        "agent-a",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        DEFAULT_ACCOUNT_ID,
+      );
 
       expect(result.status).toBe(201);
       expect(result.record.prCreatedAt).toBeNull();
@@ -611,6 +814,13 @@ describeOrSkip(
         "agent-a",
         "review",
         originalPrCreatedAt,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        DEFAULT_ACCOUNT_ID,
       );
 
       // Release so a new claim can proceed, then claim again with a different
@@ -635,6 +845,13 @@ describeOrSkip(
         "agent-b",
         "review",
         "2026-12-31T00:00:00.000Z",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        DEFAULT_ACCOUNT_ID,
       );
 
       expect(second.status).toBe(200);
@@ -674,6 +891,15 @@ describeOrSkip(
         800,
         "sha-complete",
         "agent-a",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        DEFAULT_ACCOUNT_ID,
       );
 
       const completed = await svc.complete(created.id);
@@ -692,6 +918,15 @@ describeOrSkip(
         801,
         "sha-approve",
         "agent-a",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        DEFAULT_ACCOUNT_ID,
       );
       expect(created.readyForMergeAt).toBeNull();
 
@@ -711,6 +946,14 @@ describeOrSkip(
         "sha-approve-2",
         "agent-a",
         "merge",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        DEFAULT_ACCOUNT_ID,
       );
       expect(created.readyForMergeAt).toBe(now.toISOString());
 
@@ -733,6 +976,15 @@ describeOrSkip(
         803,
         "sha-approve-3",
         "agent-a",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        DEFAULT_ACCOUNT_ID,
       );
       expect(created.readyForMergeAt).toBeNull();
 
@@ -1757,6 +2009,15 @@ describeOrSkip(
         1110,
         "sha-release",
         "agent-a",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        DEFAULT_ACCOUNT_ID,
       );
       expect(created.claimedBy).toBe("agent-a");
 
@@ -2088,6 +2349,14 @@ describeOrSkip("PullRequestService.getEvents() (integration)", () => {
       commitSha,
       "agent-a",
       "review",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
     );
     expect(claimed.status).toBe(200);
 
@@ -2169,7 +2438,21 @@ describeOrSkip("PullRequestService.getEvents() (integration)", () => {
     // claim() (pending -> in_progress), complete() (in_progress -> posted),
     // patch() (posted -> pending) — three distinct auditable transitions.
     const svcClaim = new PullRequestService(prisma, FixedClock(times[0]));
-    await svcClaim.claim(repo, prNumber, commitSha, "agent-a", "review");
+    await svcClaim.claim(
+      repo,
+      prNumber,
+      commitSha,
+      "agent-a",
+      "review",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
+    );
 
     const svcComplete = new PullRequestService(prisma, FixedClock(times[1]));
     await svcComplete.complete(seeded.id);
