@@ -343,11 +343,6 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
       "Shows which tasks must finish before others can start, so you can see what is blocking what.",
     anchor: "session-dependency-graph",
   },
-  "session-archive": {
-    summary:
-      "Hides the session from the main sessions list. Nothing is deleted, and you can unarchive it later.",
-    anchor: "session-archive",
-  },
   "session-assign-to-me": {
     summary:
       "Makes you the owner of this session, so it appears under Mine in the sessions list.",

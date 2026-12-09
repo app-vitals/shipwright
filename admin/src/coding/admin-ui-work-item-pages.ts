@@ -2460,10 +2460,9 @@ export function renderSessionDetailPage(
   degraded = false,
   backHref = "/admin/tasks",
   prsByTaskId: Record<string, PrListItem> = {},
-  isAdmin = false,
   notice?: { kind: "success" | "error"; message: string },
   /**
-   * Query string appended to the action forms' URLs (SSP-6.8) — e.g.
+   * Query string appended to the Assign-to-me form's URL (SSP-6.8) — e.g.
    * `?accountId=acct-b` when a platform admin is viewing another account's
    * session, so the action addresses that account's same-slug row.
    */
@@ -2479,34 +2478,6 @@ export function renderSessionDetailPage(
 
   const noticeHtml = notice
     ? `<div class="alert alert-${notice.kind === "success" ? "success" : "error"}">${escapeHtml(notice.message)}</div>`
-    : "";
-
-  // SESH-5.2: admin-only archive/unarchive/rename controls. Both archive and
-  // unarchive forms are always rendered together (rather than resolving the
-  // session's current archived state to show only the applicable one) —
-  // task-store's SessionService.update() treats either as a harmless,
-  // idempotent re-stamp when already in that state, and this route has no
-  // cheap access to the session's current archived flag without an extra
-  // fetch. Never rendered at all for a caller who can't manage the session
-  // (`isAdmin` is true for platform admins and, under SSP-6.8, for an
-  // account user viewing their own account's session).
-  const adminActionsHtml = isAdmin
-    ? `<div class="card" style="margin-bottom:16px">
-      <div style="font-size:12px;font-weight:600;color:var(--vos-text-body, #374151);margin-bottom:12px;text-transform:uppercase;letter-spacing:.05em">Admin actions</div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        <form method="POST" action="/admin/sessions/${encodeURIComponent(sessionId)}/archive${escapeHtml(actionsQuery)}" style="margin:0">
-          <button type="submit" class="btn btn-secondary">Archive</button>
-          ${renderHelpTip("session-archive", "Archive")}
-        </form>
-        <form method="POST" action="/admin/sessions/${encodeURIComponent(sessionId)}/unarchive${escapeHtml(actionsQuery)}" style="margin:0">
-          <button type="submit" class="btn btn-secondary">Unarchive</button>
-        </form>
-        <form method="POST" action="/admin/sessions/${encodeURIComponent(sessionId)}/rename${escapeHtml(actionsQuery)}" style="margin:0;display:flex;gap:6px;align-items:center">
-          <input type="text" name="newTitle" placeholder="New title (blank clears it)" class="form-input" style="max-width:240px" />
-          <button type="submit" class="btn btn-secondary">Rename</button>
-        </form>
-      </div>
-    </div>`
     : "";
 
   const assignToMeHtml = canAssignToMe
@@ -2606,7 +2577,6 @@ export function renderSessionDetailPage(
     ${noticeHtml}
     ${renderOwnershipHeader(sessionInfo, sessionInfo?.repos)}
     ${assignToMeHtml}
-    ${adminActionsHtml}
     ${renderDocumentsBlock(sessionInfo?.documents)}
     <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px">
       ${statCard("Total Tasks", String(totalTasks))}

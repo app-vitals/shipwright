@@ -8,7 +8,7 @@
  * accountId the route forwarded.
  *
  *   - account user: only their account's rows; another account's
- *     task/PR/session id → 404; may rename/archive their own sessions
+ *     task/PR/session id → 404; may assign their own sessions to themselves
  *   - platform admin: every row, plus an Account column on the sessions list
  *   - caller with no account: an agent member sees Tasks and PRs
  *     scoped to their agents (MPV-1.2/1.3) but cannot mutate
@@ -688,14 +688,14 @@ describe("SSP-6.8 — sessions scoped by account", () => {
     expect(body).toContain("/admin/sessions/sess-b?accountId=acct-b");
   });
 
-  it("session detail: own session 200 with actions, another account's 404", async () => {
+  it("session detail: own session 200 without archive/rename controls, another account's 404", async () => {
     const calls: Calls = {};
     const { app } = makeApp(calls);
     const own = await get(app, "/admin/sessions/sess-a", A_USER);
     expect(own.status).toBe(200);
     const body = await own.text();
-    expect(body).toContain("/admin/sessions/sess-a/rename");
-    expect(body).toContain("/admin/sessions/sess-a/archive");
+    expect(body).not.toContain("/admin/sessions/sess-a/rename");
+    expect(body).not.toContain("/admin/sessions/sess-a/archive");
     expect((await get(app, "/admin/sessions/sess-b", A_USER)).status).toBe(404);
     expect(calls.fetchTaskStoreTasks?.every((a) => a === "acct-a")).toBe(true);
   });
@@ -712,63 +712,26 @@ describe("SSP-6.8 — sessions scoped by account", () => {
     expect(calls.fetchTaskStoreTasks).toEqual(["acct-a"]);
   });
 
-  it("an account user can rename and archive their own session", async () => {
+  it("archive/unarchive/rename routes are gone: 404 for any session and caller", async () => {
     const calls: Calls = {};
     const { app } = makeApp(calls);
-    const rename = await post(app, "/admin/sessions/sess-a/rename", A_USER, {
-      newTitle: "Renamed",
-    });
-    expect(rename.status).toBe(302);
-    expect(rename.headers.get("location")).toContain("success=renamed");
-    const archive = await post(app, "/admin/sessions/sess-a/archive", A_USER);
-    expect(archive.status).toBe(302);
-    expect(archive.headers.get("location")).toContain("success=archived");
-    expect(calls["patchTaskStoreSession:sess-a"]).toEqual(["acct-a", "acct-a"]);
-  });
-
-  it("an account user cannot rename, archive or unarchive another account's session", async () => {
-    const calls: Calls = {};
-    const { app } = makeApp(calls);
-    for (const action of ["rename", "archive", "unarchive"]) {
-      const res = await post(app, `/admin/sessions/sess-b/${action}`, A_USER, {
-        newTitle: "x",
-      });
-      expect(res.status).toBe(404);
+    for (const user of [A_USER, ADMIN, NO_ACCOUNT]) {
+      for (const slug of ["sess-a", "sess-b"]) {
+        for (const action of ["archive", "unarchive", "rename"]) {
+          const res = await post(
+            app,
+            `/admin/sessions/${slug}/${action}`,
+            user,
+            {
+              newTitle: "x",
+            },
+          );
+          expect(res.status).toBe(404);
+        }
+      }
     }
-    // Every patch was pinned to A's account, never B's.
-    expect(
-      calls["patchTaskStoreSession:sess-b"]?.every((a) => a === "acct-a"),
-    ).toBe(true);
-  });
-
-  it("session actions stay admin-only for a caller with no account", async () => {
-    const { app } = makeApp();
-    const res = await post(app, "/admin/sessions/sess-a/archive", NO_ACCOUNT);
-    expect(res.status).toBe(403);
-  });
-
-  it("a platform admin acts on another account's session via ?accountId=", async () => {
-    const calls: Calls = {};
-    const { app } = makeApp(calls);
-    const detail = await get(
-      app,
-      "/admin/sessions/sess-b?accountId=acct-b",
-      ADMIN,
-    );
-    expect(detail.status).toBe(200);
-    expect(await detail.text()).toContain(
-      "/admin/sessions/sess-b/archive?accountId=acct-b",
-    );
-    const res = await post(
-      app,
-      "/admin/sessions/sess-b/archive?accountId=acct-b",
-      ADMIN,
-    );
-    expect(res.status).toBe(302);
-    expect(res.headers.get("location")).toBe(
-      "/admin/sessions/sess-b?accountId=acct-b&success=archived",
-    );
-    expect(calls["patchTaskStoreSession:sess-b"]).toEqual(["acct-b"]);
+    expect(calls["patchTaskStoreSession:sess-a"]).toBeUndefined();
+    expect(calls["patchTaskStoreSession:sess-b"]).toBeUndefined();
   });
 
   it("follow/unfollow routes are gone: 404 for any session", async () => {
