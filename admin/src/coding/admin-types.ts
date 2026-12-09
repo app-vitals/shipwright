@@ -454,7 +454,7 @@ export interface components {
         };
         PutAgentPhaseMethodologyBody: {
             /**
-             * @description Subagent type for the phase, or null to clear. For the `review` phase only, a comma-separated list of up to 5 types (trimmed, de-duplicated, no empty entries); other phases accept a single value.
+             * @description Subagent type for the phase, or null to clear. For the `review` phase only: a comma-separated list of up to 5 entries (trimmed, de-duplicated, no empty entries), each `subagent_type` or `subagent_type@model` with model `haiku`, `sonnet` or `opus`; other phases accept a single plain value with no `@model`.
              * @example shipwright:code-reviewer
              */
             subagentType: string | null;
