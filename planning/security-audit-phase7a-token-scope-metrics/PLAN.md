@@ -157,3 +157,31 @@ HITL scan: no task requires human steps.
 Decision Log:
 - Edge type for 3.2 on 4.1: plain, not `@released` — the canary runs from the base SHA, so merge is enough.
 - Process note (canary-before-bump ordering in docs or dev-task): not added; raised and left out by the planner's call at approval time.
+
+## Pass 4 — 2026-12-09 — dev-task records the PR when it opens it (no new spec)
+
+### Why this pass exists
+
+Task 3.2 blocked after its PR existed but with `pr: null`, so `/unblock` would infer `pending` instead of `pr_open`. `dev-task` writes `pr` only in Step 10, after the CI gate; a block or crash between PR creation (Step 9) and Step 10 leaves an open PR the task record does not know about.
+
+### Investigation findings
+
+- `references/dev-task/handoff.md` (Step 10) is the only place `pr` is set on a fresh PR; `push-and-ci.md` sets it only for the bundled "existing open PR" case, and the `ci_max_retries_exhausted` / `pr_creation_failed` block PATCHes carry no `pr`.
+- Step 4's reality check (`worktree-recovery.md`) already recovers a crashed run from GitHub state (branch, open PR), so retries as `pending`/`in_progress` are covered. The gap is the `blocked` path, where `/unblock` reads the task's `pr`, not GitHub.
+- `task-store/src/ready.ts` reads `dep.pr` only for `pr_open` dependencies, so setting `pr` earlier does not change dispatch.
+
+### Design
+
+- Step 9: right after the PR is created or reused, PATCH `{pr, prCreatedAt}` only; the status stays `in_progress` until Step 10 sets `pr_open` after the CI gate (the "never PATCH `pr_open` before the loop finishes" rule is unchanged).
+- Step 9b: the `ci_max_retries_exhausted` block PATCH includes `pr`.
+- Step 4's recovery PATCH keeps working unchanged.
+
+### Tasks
+
+| Task | Repo | Title | Depends on |
+|---|---|---|---|
+| 4.2 | shipwright | fix: record the PR on the task when dev-task opens it | none |
+
+Breaking change safety: additive earlier write of an existing field. Safe to deploy standalone: yes.
+
+HITL scan: no task requires human steps.
