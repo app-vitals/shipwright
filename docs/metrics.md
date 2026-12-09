@@ -330,7 +330,7 @@ The `/public/*` endpoints require **no authentication**. Access is controlled by
 |---|---|---|---|
 | `METRICS_TASK_STORE_URL` | ✅ (taskstore mode) | — | Shipwright task-store base URL (`http(s)://…`). With `METRICS_ADMIN_URL` also set to http(s), selects taskstore mode. |
 | `METRICS_TASK_STORE_TOKEN` | | — | Bearer token for the task-store service (taskstore mode). |
-| `METRICS_TASK_STORE_ACCOUNT_ID` | | all accounts | Account the task-store token reads, sent as `?accountId=` on every task-store call that names no account of its own (a per-request account selection still wins). Unset, blank or `all` reads every account, on purpose: the service only reads, so none of its calls depends on the store's default-account fallback. Chart value: `metrics.provider.taskStoreAccountId`. |
+| `METRICS_TASK_STORE_ACCOUNT_ID` | | all accounts | Account the task-store token reads, sent as `?accountId=` on every task-store call that names no account of its own (a per-request account selection still wins). Unset, blank or `all` reads every account, on purpose: the service only reads and does not rely on any single account being selected. Chart value: `metrics.provider.taskStoreAccountId`. |
 | `METRICS_OFFLINE` | | `false` | When `true`, injects fixture (cassette-backed) data and bypasses dashboard session auth. |
 | `METRICS_BASE_PATH` | | — | URL path prefix the app is mounted at (e.g. `/sw`). All routes including `/dashboard` and `/metrics/*` are served under this prefix. |
 | `METRICS_API_PORT` | | `3460` | Listen port. |
