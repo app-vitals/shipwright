@@ -120,7 +120,7 @@ Also observed but not declared in CLAUDE.md: `.github/workflows/test-*.sh` — p
 | `task-store/src/claim-ttl.ts` (`CLAIM_TTL_BUFFER_MS`, `DEFAULT_CLAIM_TTL_MS`; vendored from agent-lib, CET-1.2) | 1. Pure business logic | unit | high | n/a |
 | `task-store/src/default-account.ts` (`DEFAULT_ACCOUNT_ID`; vendored from agent-lib, CET-1.2) | 1. Pure business logic | unit | critical | n/a |
 | `agent/src/coding/claim-ttl.ts` (agent copy of `CLAIM_TTL_BUFFER_MS` / `DEFAULT_CLAIM_TTL_MS`) | 1. Pure business logic | unit | high | n/a |
-| `admin/src/coding/claim-ttl.ts`, `default-account.ts` (admin copies of the task-store constants; parity pinned by `task-store-constants-parity.unit.test.ts`) | 1. Pure business logic | unit | medium | n/a |
+| `admin/src/coding/claim-ttl.ts` (admin copy of the task-store claim-TTL constants; parity pinned by `task-store-constants-parity.unit.test.ts`) | 1. Pure business logic | unit | medium | n/a |
 | `admin/src/coding/coding-specialty-defaults.ts` (CET-4.1 coding default crons/tools/plugin as code; the manifest it was pinned to was removed in CET-4.2, so the code is now the sole source) | 1. Pure business logic (static config) | unit | high | n/a |
 | `task-store/src/auth.ts` (bearer middleware) | 2. Service-boundary code | integration | critical | n/a |
 | `task-store/src/validate.ts` (re-export) | 1. Pure business logic | unit | medium | n/a |

@@ -4,6 +4,49 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Breaking: no implicit `default` account for task-store writes _(account-consistency-7.1)_
+
+**Version**: next (account-consistency-7.1)
+
+**Who this affects**: anything that writes to the task store with an admin token without naming an
+account, and agent tokens whose agent has no account.
+
+- An admin-token write with no resolvable account is now a `422` (`reason: "account_required"`,
+  the error names `accountId`) instead of landing in `default`: PR claim and census, system-cron
+  create, patrol findings, cron runs, coverage and readiness snapshots, the single-session routes
+  without a slug lookup, and task, plan and document creates with no account lookup. Pass
+  `?accountId=<id>` (the four snapshot/run/finding routes also accept `accountId` in the body).
+- An agent token with no account has no access: an unassigned agent (the scope resolver returns
+  `accountId: null`) and, on a store with no scope resolver, every agent token unless
+  `SHIPWRIGHT_TASK_STORE_ACCOUNT_ID` names the store's account.
+- **Standalone stores**: set `SHIPWRIGHT_TASK_STORE_ACCOUNT_ID` (the local image and
+  `task store:local` already set it to `default`). The default system crons are seeded into that
+  account, else into the bootstrap `default` account; existing rows keep their account.
+
+### Upgrade steps and what else changed (account-consistency-7.2, 7.3)
+
+- **`default` is a normal account.** Local and self-host installs create it at bootstrap (the
+  local image entrypoint inserts it idempotently); nothing falls back to it any more. Code that
+  relied on the implicit fallback must name an account.
+- **No code or database defaults.** The `DEFAULT_ACCOUNT_ID` parameter defaults and the admin copy
+  of the constant are gone, and the `20261209000000_drop_account_id_defaults` task-store migration
+  drops the `@default("default")` from `accountId` on the 11 account-scoped models (tasks, pull
+  requests, verification checks, coverage and readiness snapshots, cron runs, patrol findings,
+  sessions, plan documents, system cron definitions and triggers). It is default-only: existing
+  rows keep their account, and an insert with no account now fails at the database.
+- **Order for platform deployments.** (1) Run the platform backfill (6.1): agents, templates,
+  Slack config tokens and GitHub Enterprise apps with no account are set to `default`. (2) The
+  platform constraint migrations (6.2, 6.3) make `Agent.accountId` and the template, Slack and
+  GitHub App `accountId` required, with a unique index per account, and fail closed if any null
+  remains, so a failed migration means the backfill missed rows. Re-run the backfill, then the
+  migration. (3) Deploy the task store with the hard cut (7.1); then the default drop (7.3) is a
+  safe no-op for existing data. The deployment-wide fallback and its guard are removed.
+- **A missed caller shows up as a `422`** (`reason: "account_required"`) and an agent with no
+  account as no access. Fix by passing `?accountId=` or assigning the agent an account; there is
+  no warn-first period.
+
+---
+
 ## Breaking: the duplicate-code patrol is renamed to `duplication-patrol` _(RDY-6.1)_
 
 **Version**: 1.505.0 (RDY-6.1)

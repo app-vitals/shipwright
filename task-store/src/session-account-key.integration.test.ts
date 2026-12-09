@@ -4,7 +4,7 @@
  * SSP-6.7: Sessions are keyed by [accountId, slug]. Covers, against a real
  * Postgres DB:
  *   - TaskService create()/bulk() stamp the Session row with the task's own
- *     accountId (DEFAULT_ACCOUNT_ID when the task carries none)
+ *     accountId (every task names one; 7.3 dropped the column default)
  *   - SSP-6.9: the slug-only primary key is gone, so the same slug under two
  *     accounts succeeds while the same slug and account conflicts
  *   - with [accountId, slug] as the sole identity:
@@ -21,7 +21,6 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { FixedClock } from "./clock.ts";
-import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { SessionRetentionReaper } from "./session-retention-reaper.ts";
 import { SessionService } from "./session-service.ts";
@@ -73,19 +72,6 @@ describeOrSkip("Session accountId stamping (integration)", () => {
     });
     expect(row).not.toBeNull();
     expect(row?.accountId).toBe(ACCOUNT_A);
-  });
-
-  it("create() without an accountId stamps the Session row with DEFAULT_ACCOUNT_ID", async () => {
-    await taskService.create({
-      title: "default task",
-      status: "pending",
-      session: SLUG,
-    });
-
-    const row = await prisma.session.findUnique({
-      where: { accountId_slug: { accountId: DEFAULT_ACCOUNT_ID, slug: SLUG } },
-    });
-    expect(row?.accountId).toBe(DEFAULT_ACCOUNT_ID);
   });
 
   it("bulk() stamps each Session row with its own task's accountId", async () => {

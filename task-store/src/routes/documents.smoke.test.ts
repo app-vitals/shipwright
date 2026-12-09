@@ -7,6 +7,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import { createStandaloneAccountLookup } from "../account-lookup.ts";
 import { createTaskStoreApp } from "../app.ts";
 import type { ScopeResolver } from "../auth.ts";
 import type {
@@ -67,6 +68,8 @@ function build() {
     sessionService: {} as SessionServiceLike,
     documentService,
     scopeResolver,
+    // account-consistency-7.1: admin creates need an account.
+    accountLookup: createStandaloneAccountLookup("default"),
   });
   return {
     app,

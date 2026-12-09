@@ -1,4 +1,5 @@
 import { describe, expect, it } from "bun:test";
+import { createStandaloneAccountLookup } from "./account-lookup.ts";
 import { createTaskStoreApp } from "./app.ts";
 import type { Task } from "./index.ts";
 import type { SessionServiceLike } from "./session-service.ts";
@@ -232,6 +233,8 @@ function makeAdminApp(deps: { taskService?: TaskServiceLike } = {}) {
     taskService: deps.taskService ?? fakeTaskService(),
     tokenService: fakeAdminTokenService(),
     sessionService: fakeSessionService(),
+    // account-consistency-7.1: admin creates need an account.
+    accountLookup: createStandaloneAccountLookup("default"),
   });
 }
 
@@ -245,10 +248,11 @@ function makeAgentApp(
     taskService: deps.taskService ?? fakeTaskService(),
     tokenService,
     sessionService: fakeSessionService(),
-    // Scope resolver returns the repos the agent was configured with.
+    // Scope resolver returns the repos and account the agent was configured
+    // with (an unassigned agent would have no access).
     scopeResolver: async (_agentId: string) => ({
       repos: scopedRepos,
-      accountId: null,
+      accountId: "default",
     }),
   });
 }

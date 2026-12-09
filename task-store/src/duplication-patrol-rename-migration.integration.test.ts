@@ -5,7 +5,7 @@
  * the boot seeder. Seeds an ENABLED definition under the retired cron id with
  * a claimed trigger slot, recorded runs and tracked findings (alongside rows
  * for an unrelated cron that must survive), runs the exact SQL shipped in
- * migration.sql, then runs SystemCronService.reconcileDefaults() the way boot
+ * migration.sql, then runs SystemCronService.reconcileDefaults(account) the way boot
  * does. Asserts no definition/trigger/run/finding row carries the old id and
  * a disabled `duplication-patrol` definition exists. No data is backfilled:
  * tracking under the new id starts from zero.
@@ -16,6 +16,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { SystemCronService } from "./system-cron-service.ts";
 
@@ -65,6 +66,7 @@ async function seedCron(prisma: PrismaClient, id: string): Promise<void> {
   const at = new Date("2026-11-23T05:00:00.000Z");
   await prisma.systemCronDefinition.create({
     data: {
+      accountId: DEFAULT_ACCOUNT_ID,
       id,
       name: id,
       schedule: "0 5 * * 1",
@@ -76,6 +78,7 @@ async function seedCron(prisma: PrismaClient, id: string): Promise<void> {
   });
   await prisma.systemCronTrigger.create({
     data: {
+      accountId: DEFAULT_ACCOUNT_ID,
       cronId: id,
       scheduledFor: at,
       slot: "20261123T050000Z",
@@ -85,6 +88,7 @@ async function seedCron(prisma: PrismaClient, id: string): Promise<void> {
   for (const repo of ["acme/widgets", "acme/gadgets"]) {
     await prisma.repoCronRun.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         cronId: id,
         repo,
         startedAt: at,
@@ -96,6 +100,7 @@ async function seedCron(prisma: PrismaClient, id: string): Promise<void> {
     });
     await prisma.patrolFinding.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         cronId: id,
         repo,
         fingerprint: "dup-a",
@@ -149,7 +154,7 @@ describeOrSkip(
       await runMigration(prisma);
       // Idempotent: a re-run is a no-op.
       await runMigration(prisma);
-      await new SystemCronService(prisma).reconcileDefaults();
+      await new SystemCronService(prisma).reconcileDefaults("default");
 
       expect(await rowsFor(prisma, OLD_ID)).toEqual({
         definitions: 0,

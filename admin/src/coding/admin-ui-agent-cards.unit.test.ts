@@ -11,7 +11,6 @@ import {
   renderGitHubInstallationsCard,
   renderPhaseMethodologyCard,
 } from "./admin-ui-agent-cards.ts";
-import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 
 // ─── renderGitHubInstallationsCard (MGI-4.3) ─────────────────────────────────
 
@@ -98,9 +97,10 @@ describe("renderGitHubInstallationsCard", () => {
 
 describe("codingAgentDetailCards — verification-activity account scope", () => {
   /** Renders the verification-activity slot for a caller and returns the accountId each check fetch was scoped to. */
-  async function rollupAccountIds(
-    ctx: { isAdmin: boolean; accountId: string | null },
-  ): Promise<(string | undefined)[]> {
+  async function rollupAccountIds(ctx: {
+    isAdmin: boolean;
+    accountId: string | null;
+  }): Promise<(string | undefined)[]> {
     const scoped: (string | undefined)[] = [];
     const slot = codingAgentDetailCards({
       agentCronRunService: {
@@ -133,10 +133,10 @@ describe("codingAgentDetailCards — verification-activity account scope", () =>
     ).toEqual(["acct-b"]);
   });
 
-  test("an admin's rollup for an unassigned agent reads the default account", async () => {
-    expect(
-      await rollupAccountIds({ isAdmin: true, accountId: null }),
-    ).toEqual([DEFAULT_ACCOUNT_ID]);
+  test("an admin's rollup for an unassigned agent reads no account", async () => {
+    expect(await rollupAccountIds({ isAdmin: true, accountId: null })).toEqual(
+      [],
+    );
   });
 
   test("a non-admin's rollup reads the agent's own account", async () => {
@@ -149,7 +149,10 @@ describe("codingAgentDetailCards — verification-activity account scope", () =>
 describe("agent card help tooltips (admin-ui-tooltips-8.1)", () => {
   test("Phase Methodology card outputs Phase and Subagent Type tooltips once", () => {
     const html = renderPhaseMethodologyCard("agent-1", []);
-    for (const id of ["phase-methodology-phase", "phase-methodology-subagent-type"]) {
+    for (const id of [
+      "phase-methodology-phase",
+      "phase-methodology-subagent-type",
+    ]) {
       expect(html.split(`id="help-${id}"`).length - 1).toBe(1);
     }
   });

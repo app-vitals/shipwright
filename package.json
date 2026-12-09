@@ -1,6 +1,6 @@
 {
   "name": "shipwright-monorepo",
-  "version": "1.505.0",
+  "version": "1.505.2",
   "private": true,
   "workspaces": [
     "plugins/shipwright",
@@ -30,9 +30,9 @@
   },
   "dependencies": {
     "@shipwright/admin": "workspace:*",
-    "@app-vitals/agent-admin": "1.195.5",
-    "@app-vitals/agent-lib": "1.195.5",
-    "@app-vitals/agent-runtime": "1.195.5",
+    "@app-vitals/agent-admin": "1.196.3",
+    "@app-vitals/agent-lib": "1.196.3",
+    "@app-vitals/agent-runtime": "1.196.3",
     "@prisma/client": "^7.0.0",
     "prisma": "^7.0.0"
   },

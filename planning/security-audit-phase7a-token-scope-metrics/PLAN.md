@@ -79,3 +79,49 @@ Breaking change safety: all tasks are additive or internal. 1.1 widens acceptanc
 HITL scan: no task requires human steps. Issuing the narrower key to each service is a deployment change done in a later phase.
 
 Not carried: per-service key issuance (chart work, later phase); the metrics signing-key change (later phase); metrics session scope (existing account-consistency work).
+
+## Pass 2 — 2026-12-09 — gap found by 2.4 (no new spec)
+
+### Why this pass exists
+
+Task 2.4 (docs: run the task store and metrics on a `platform.read` key) blocked with `requirements_not_met`. Pass 1 asserted that a `platform.read` key was enough for both services. It is not: the metrics client calls two platform routes whose handlers check `isAdmin !== true`.
+
+### Investigation findings (verified against code)
+
+| Service call | Route | `platform.read` today |
+|---|---|---|
+| Metrics | `GET /agents/all/cron-runs/stats` | 403 (`agents-api.ts` handler checks `isAdmin`) |
+| Metrics | `GET /agents/chat-tokens/daily/stats` | 403 (same) |
+| Task store | `GET /agents/{id}` (`task-store/src/auth.ts`) | allowed (`isAdminOrSessionMember` includes `isPlatformCaller`; smoke test covers it) |
+| Platform | `GET /agents`, `GET /agents/{id}` | allowed, but the OpenAPI descriptions still say "Admin-only" and misled the 2.4 run |
+
+Pass 1's call table was written by hand and listed `GET /agents` and `/agents/{id}/crons` for metrics; the two stats routes the client really calls (`metrics/src/lib/admin-metrics-client.ts`) were never listed. No task verified that the full call set was reachable with a `platform.read` key.
+
+### Design
+
+- 3.1 (agent): the three fleet-wide read handlers (`/agents/all/cron-runs/stats`, `/agents/all/cron-runs/outcomes`, `/agents/chat-tokens/daily/stats`) accept admin or a platform reader (decided: include `outcomes` for symmetry). Read-only; the optional `accountId` filter is unchanged. Correct the stale "Admin-only" route descriptions for `GET /agents` and `GET /agents/{id}`; regenerate both OpenAPI documents; smoke test per route and caller kind (admin, `platform.read`, `platform.ops`, agent key, member session, no auth).
+- 3.2 / 3.3: the contract-pairing bump tasks for the two downstream consumers returned by the lookup (branches taken from the lookup response).
+- 3.4 (shipwright): the docs task, replacing 2.4. It requires every service call listed in the docs to be checked against the agent route list, not against route descriptions.
+- 2.4 is `blocked`, so it is not edited; it is cancelled with its `blockedReason` kept, and 3.4 supersedes it. The unpushed docs commit `fcd04a749` is reference only.
+
+### Tasks
+
+| Task | Repo | Title | Depends on |
+|---|---|---|---|
+| 3.1 | agent | feat: let platform.read read the fleet-wide stats routes | none |
+| 3.2 | shipwright | chore: adopt the platform.read fleet-stats widening | 3.1@released |
+| 3.3 | specialists | chore: adopt the platform.read fleet-stats widening | 3.1@released |
+| 3.4 | shipwright | docs: run the task store and metrics on a platform.read key | 3.2, 1.2, 2.3 |
+
+```
+[START]
+  └─ 3.1 (agent)
+        ├─ 3.2@released ── 3.4 (also needs 1.2, 2.3)
+        └─ 3.3@released
+```
+
+Breaking change safety: 3.1 widens acceptance only (additive); 3.2/3.3 bump versions; 3.4 is docs. Safe to deploy standalone: yes for each.
+
+HITL scan: no task requires human steps.
+
+Not carried: per-service key issuance (later phase), as in pass 1.

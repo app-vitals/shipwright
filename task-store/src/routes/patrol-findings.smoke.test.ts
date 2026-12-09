@@ -200,7 +200,9 @@ function upsert(
   body: unknown,
   headers: Record<string, string> = admin,
 ) {
-  return app.request("/patrol-findings/batch", {
+  // account-consistency-7.1: admin writes name an account (a body
+  // `accountId` still wins; agent tokens ignore it).
+  return app.request("/patrol-findings/batch?accountId=default", {
     method: "POST",
     headers: { ...headers, "content-type": "application/json" },
     body: JSON.stringify(body),

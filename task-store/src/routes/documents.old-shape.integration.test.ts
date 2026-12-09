@@ -13,11 +13,13 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { OpenAPIHono } from "@hono/zod-openapi";
+import { createStandaloneAccountLookup } from "../account-lookup.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import type { Clock } from "../clock.ts";
+import { DEFAULT_ACCOUNT_ID } from "../default-account.ts";
 import { DocumentService } from "../document-service.ts";
-import type { PrincipalLookup } from "../owner-sync.ts";
 import { ApiError } from "../errors.ts";
+import type { PrincipalLookup } from "../owner-sync.ts";
 import { createPrismaClient, type PrismaClient } from "../prisma-client.ts";
 import { SessionPlanService } from "../session-plan-service.ts";
 import { SessionService } from "../session-service.ts";
@@ -71,12 +73,15 @@ describeOrSkip("old-shape document bodies (integration)", () => {
         ? c.json({ error: err.message }, err.statusCode as 400)
         : c.json({ error: String(err) }, 500),
     );
-    parent.route("/documents", createDocumentsRoutes(docs));
+    // account-consistency-7.1: admin creates need an account.
+    const accountLookup = createStandaloneAccountLookup("default");
+    parent.route("/documents", createDocumentsRoutes(docs, { accountLookup }));
     parent.route(
       "/sessions",
       createSessionsRoutes(
         new SessionService(prisma, clock),
         new SessionPlanService(prisma, tasks, docs, clock),
+        { accountLookup },
       ),
     );
     return parent;
@@ -181,6 +186,7 @@ describeOrSkip("old-shape document bodies (integration)", () => {
 
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         id: "t-old",
         title: "t",
         status: "pending",

@@ -46,6 +46,16 @@ const DROP_COLUMNS_SQL_PATH = join(
   "migration.sql",
 );
 
+/** account-consistency-7.3: the later migration that drops the accountId default this one adds. */
+const DROP_ACCOUNT_ID_DEFAULTS_SQL_PATH = join(
+  import.meta.dir,
+  "..",
+  "prisma",
+  "migrations",
+  "20261209000000_drop_account_id_defaults",
+  "migration.sql",
+);
+
 /** Columns this migration adds to existing tables — all must be nullable. */
 const NEW_SESSION_COLUMNS = [
   "owner",
@@ -107,7 +117,8 @@ async function runMigration(prisma: PrismaClient): Promise<void> {
 /**
  * Bring the re-created PlanDocument table up to the current schema: the
  * ACM-3.1 ownerId/ownerType columns, then the 2.3 drop of the legacy columns,
- * then the ACM-5.2 drop of ownerId/ownerType again.
+ * then the ACM-5.2 drop of ownerId/ownerType again, then the
+ * account-consistency-7.3 drop of the accountId default.
  */
 async function runLaterPlanDocumentMigrations(
   prisma: PrismaClient,
@@ -121,6 +132,11 @@ async function runLaterPlanDocumentMigrations(
   await prisma.$executeRawUnsafe(
     'ALTER TABLE "PlanDocument" DROP COLUMN IF EXISTS "ownerId", DROP COLUMN IF EXISTS "ownerType";',
   );
+  for (const statement of migrationStatements(
+    DROP_ACCOUNT_ID_DEFAULTS_SQL_PATH,
+  ).filter((statement) => /"PlanDocument"/.test(statement))) {
+    await prisma.$executeRawUnsafe(statement);
+  }
 }
 
 async function clear(prisma: PrismaClient): Promise<void> {
@@ -216,12 +232,12 @@ describeOrSkip("add planning documents migration (integration)", () => {
 
   it("leaves pre-existing Task and Session rows unchanged with every new column NULL", async () => {
     await prisma.$executeRawUnsafe(
-      `INSERT INTO "Task" ("id","title","status","repo","session","source","acceptanceCriteria","dependencies","updatedAt")
-       VALUES ('t-plu-pre','pre','pending','app-vitals/shipwright','plu-sess','planning/plu-sess/PLAN.md',
+      `INSERT INTO "Task" ("accountId","id","title","status","repo","session","source","acceptanceCriteria","dependencies","updatedAt")
+       VALUES ('default', 't-plu-pre','pre','pending','app-vitals/shipwright','plu-sess','planning/plu-sess/PLAN.md',
                ARRAY['ac-1']::TEXT[], ARRAY['t-dep']::TEXT[], now());`,
     );
     await prisma.$executeRawUnsafe(
-      `INSERT INTO "Session" ("slug","title","updatedAt") VALUES ('s-plu-pre','Pre session', now());`,
+      `INSERT INTO "Session" ("accountId","slug","title","updatedAt") VALUES ('default', 's-plu-pre','Pre session', now());`,
     );
 
     const taskBefore = await rowSnapshot(prisma, TASK_ROW_SQL);
@@ -312,15 +328,15 @@ describeOrSkip("add planning documents migration (integration)", () => {
     await expect(
       (async () =>
         prisma.$executeRawUnsafe(
-          `INSERT INTO "PlanDocument" ("id","session","kind","number","repo","path","updatedAt")
-         VALUES ('pd-bad-kind','plu-sess','bogus',1,'a/b','p.md', now());`,
+          `INSERT INTO "PlanDocument" ("accountId","id","session","kind","number","repo","path","updatedAt")
+         VALUES ('default', 'pd-bad-kind','plu-sess','bogus',1,'a/b','p.md', now());`,
         ))(),
     ).rejects.toThrow();
     await expect(
       (async () =>
         prisma.$executeRawUnsafe(
-          `INSERT INTO "PlanDocument" ("id","session","kind","number","repo","path","state","updatedAt")
-         VALUES ('pd-bad-state','plu-sess','spec',1,'a/b','p.md','bogus', now());`,
+          `INSERT INTO "PlanDocument" ("accountId","id","session","kind","number","repo","path","state","updatedAt")
+         VALUES ('default', 'pd-bad-state','plu-sess','spec',1,'a/b','p.md','bogus', now());`,
         ))(),
     ).rejects.toThrow();
   });
@@ -332,6 +348,7 @@ describeOrSkip("add planning documents migration (integration)", () => {
 
     const doc = await prisma.planDocument.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         session: "plu-sess",
         kind: "spec",
         number: 1,
@@ -346,6 +363,7 @@ describeOrSkip("add planning documents migration (integration)", () => {
 
     const task = await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         id: "t-plu-new",
         title: "new",
         status: "pending",
@@ -361,6 +379,7 @@ describeOrSkip("add planning documents migration (integration)", () => {
     const lockExpiry = new Date("2026-11-17T18:15:00.000Z");
     const session = await prisma.session.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         slug: "plu-sess",
         homeRepo: "app-vitals/shipwright",
         planningLockHolder: "agent-1",

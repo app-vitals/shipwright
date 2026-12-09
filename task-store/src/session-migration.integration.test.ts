@@ -55,6 +55,8 @@ const LATER_SESSION_MIGRATION_DIRS = [
   "20261119000000_drop_session_declared_repos",
   // ACM-3.1: nullable ownerId / ownerType.
   "20261129000000_add_owner_id_owner_type",
+  // account-consistency-7.3: drops the accountId default SSP-6.1 added.
+  "20261209000000_drop_account_id_defaults",
 ];
 
 function makePrisma(): PrismaClient {

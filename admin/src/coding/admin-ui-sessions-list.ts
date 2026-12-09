@@ -44,7 +44,6 @@ import {
   parseCursorState,
   renderCursorPager,
 } from "./cursor-paging.ts";
-import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { renderHelpTip } from "./help-catalogue.ts";
 import {
   normalizeOwnerParam,
@@ -298,7 +297,7 @@ function sessionRow(
   // that account, so the detail page (and its actions) address the right
   // [accountId, slug] row rather than the default account's.
   const accountQuery =
-    showAccount && session.accountId && session.accountId !== DEFAULT_ACCOUNT_ID
+    showAccount && session.accountId
       ? `?accountId=${encodeURIComponent(session.accountId)}`
       : "";
   const accountCell = showAccount

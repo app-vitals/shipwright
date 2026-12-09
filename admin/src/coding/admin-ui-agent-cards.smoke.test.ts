@@ -23,6 +23,20 @@ import {
   makeCodingMockDeps,
 } from "./admin-ui-coding.fixtures.ts";
 
+/** Overrides so the mock agent belongs to an account (the rollup reads only the agent's own account). */
+function agentInAccount(accountId = "acct-a") {
+  const base = makeCodingMockDeps();
+  return {
+    agentService: {
+      ...base.agentService,
+      getDetail: async (id: string) => {
+        const detail = await base.agentService.getDetail(id);
+        return detail ? { ...detail, accountId } : null;
+      },
+    },
+  };
+}
+
 describe("admin UI — authenticated pages", () => {
   let cookie: string;
 
@@ -87,6 +101,7 @@ describe("admin UI — authenticated pages", () => {
     const rollupLimits: number[] = [];
     const app = createCodingTestApp(
       makeCodingMockDeps({
+        ...agentInAccount(),
         agentCronRunService: {
           listForAgent: async () => ({
             items: [
@@ -252,6 +267,7 @@ describe("admin UI — authenticated pages", () => {
   it("authenticated GET /admin/agents/:id renders per-repo and environmental-issue breakdowns from multi-repo, mixed-reasonCategory verification checks", async () => {
     const app = createCodingTestApp(
       makeCodingMockDeps({
+        ...agentInAccount(),
         agentCronRunService: {
           listForAgent: async () => ({
             items: [
@@ -510,6 +526,7 @@ describe("admin UI — authenticated pages", () => {
   it("authenticated GET /admin/agents/:id renders the Recent Verification Activity empty state when no recent runs carry a dispatch target", async () => {
     const app = createCodingTestApp(
       makeCodingMockDeps({
+        ...agentInAccount(),
         agentCronRunService: {
           listForAgent: async () => ({
             items: [

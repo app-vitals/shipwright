@@ -5,7 +5,10 @@
  */
 
 import { createMetricsApp, createPublicMetricsApp } from "../src/api.ts";
-import { createFixtureTaskStoreProvider } from "../src/fixtures/task-store-fixtures.ts";
+import {
+  createFixtureTaskStoreProvider,
+  FIXTURE_ACCOUNT_ID,
+} from "../src/fixtures/task-store-fixtures.ts";
 import { startTaskStoreStandIn } from "../src/fixtures/task-store-standin.ts";
 import type {
   AdminMetricsClient,
@@ -27,7 +30,7 @@ const noopAccountsClient = {
   ...makeAccountsClientMock(async () => []),
   lookupPrincipal: async (id: string) => ({
     id,
-    accountId: "default",
+    accountId: FIXTURE_ACCOUNT_ID,
     role: "owner" as const,
   }),
   // Platform-admin sessions (isAdmin claim) get an account picker fed by this.

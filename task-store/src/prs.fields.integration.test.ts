@@ -8,6 +8,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { parseFields } from "./lib/fields-projection.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { PullRequestService } from "./pull-request-service.ts";
@@ -42,7 +43,14 @@ describeOrSkip(
       await prisma.pullRequest.deleteMany();
       for (const [id, prNumber, createdAt, blocked] of ROWS) {
         await prisma.pullRequest.create({
-          data: { id, repo: "org/fields", prNumber, blocked, createdAt },
+          data: {
+            accountId: DEFAULT_ACCOUNT_ID,
+            id,
+            repo: "org/fields",
+            prNumber,
+            blocked,
+            createdAt,
+          },
         });
       }
       service = new PullRequestService(prisma);

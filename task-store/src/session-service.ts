@@ -31,7 +31,6 @@
 
 import type { Clock } from "./clock.ts";
 import { SystemClock } from "./clock.ts";
-import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { dependencyIds } from "./dependency.ts";
 import type { PlanDocumentView } from "./document-derived.ts";
 import { withDerivedFields } from "./document-derived.ts";
@@ -256,26 +255,26 @@ export interface SessionServiceLike {
   list(filters?: SessionListFilters): Promise<SessionListResult>;
   get(
     slug: string,
-    agentScope?: { agentId: string; repos: string[] },
-    accountId?: string,
+    agentScope: { agentId: string; repos: string[] } | undefined,
+    accountId: string,
   ): Promise<SessionListItem | null>;
   update(
     slug: string,
     patch: SessionUpdatePatch,
     actor: string,
-    accountId?: string,
+    accountId: string,
   ): Promise<SessionListItem>;
   /** PLU-2.4: take the session's planning lock; 409 when held and unexpired. */
   acquirePlanningLock(
     slug: string,
     holder: string,
-    accountId?: string,
+    accountId: string,
   ): Promise<PlanningLock>;
   /** PLU-2.4: release the lock; 403 when held (unexpired) by someone else. */
   releasePlanningLock(
     slug: string,
     holder: string,
-    accountId?: string,
+    accountId: string,
   ): Promise<void>;
   /**
    * multi-account-3.2: the accounts holding a session with this slug
@@ -632,8 +631,8 @@ export class SessionService implements SessionServiceLike {
    */
   async get(
     slug: string,
-    agentScope?: { agentId: string; repos: string[] },
-    accountId: string = DEFAULT_ACCOUNT_ID,
+    agentScope: { agentId: string; repos: string[] } | undefined,
+    accountId: string,
   ): Promise<SessionListItem | null> {
     // Case-insensitive (STI-1.2): resolve to the canonical stored slug, then
     // use it for the exact-match task/document lookups below. The STI-1.1
@@ -693,7 +692,7 @@ export class SessionService implements SessionServiceLike {
   /**
    * Upsert the [accountId, slug] Session row implied by a task write's
    * `session` value. `accountId` is the writing task's own account
-   * (DEFAULT_ACCOUNT_ID when omitted — never null).
+   * (required — never null).
    *
    * - Blank (see isBlankSession): a pure no-op — does not touch the DB at
    *   all, so tasks with session: null/""/"   " never create a Session row.
@@ -729,7 +728,7 @@ export class SessionService implements SessionServiceLike {
   async upsert(
     client: PrismaTxClient,
     session: string | null | undefined,
-    accountId: string = DEFAULT_ACCOUNT_ID,
+    accountId: string,
   ): Promise<void> {
     if (isBlankSession(session)) return;
     // Non-null/undefined per isBlankSession's guard above.
@@ -782,7 +781,7 @@ export class SessionService implements SessionServiceLike {
     slug: string,
     patch: SessionUpdatePatch,
     actor: string,
-    accountId: string = DEFAULT_ACCOUNT_ID,
+    accountId: string,
   ): Promise<SessionListItem> {
     const data: Prisma.SessionUpdateInput = {};
     if ("title" in patch) {
@@ -849,7 +848,7 @@ export class SessionService implements SessionServiceLike {
   async acquirePlanningLock(
     slug: string,
     holder: string,
-    accountId: string = DEFAULT_ACCOUNT_ID,
+    accountId: string,
   ): Promise<PlanningLock> {
     const now = this.clock.now();
     const expiresAt = new Date(now.getTime() + PLANNING_LOCK_TTL_MS);
@@ -874,7 +873,7 @@ export class SessionService implements SessionServiceLike {
   async releasePlanningLock(
     slug: string,
     holder: string,
-    accountId: string = DEFAULT_ACCOUNT_ID,
+    accountId: string,
   ): Promise<void> {
     const now = this.clock.now();
     const { count } = await this.prisma.session.updateMany({

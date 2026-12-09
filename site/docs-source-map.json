@@ -137,7 +137,7 @@
     "admin/src/coding/system-cron-scheduler.ts",
     "plugins/shipwright/skills/error-scan/SKILL.md",
     "plugins/shipwright/skills/leak-scan/SKILL.md",
-    "admin/src/coding/system-cron-docs.ts",
+    "plugins/shipwright/scripts/system-cron-text.ts",
     "admin/src/coding/admin-ui-system-crons.ts",
     "task-store/src/system-cron-service.ts",
     "plugins/shipwright/scripts/cron-run-recorder.ts",

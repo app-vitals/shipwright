@@ -255,7 +255,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Admin tokens only: narrow results to one account. Ignored for agent tokens, which are always pinned to their own account."
             },
             "required": false,
@@ -477,7 +477,7 @@
             }
           },
           "422": {
-            "description": "Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, or no repo in a multi-account deployment. The body lists the choices; nothing was written",
+            "description": "Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, no repo in a multi-account deployment, or no account lookup configured (`reason: account_required`). The body lists the choices; nothing was written",
             "content": {
               "application/json": {
                 "schema": {
@@ -580,7 +580,7 @@
             }
           },
           "422": {
-            "description": "Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, or no repo in a multi-account deployment. The body lists the choices; nothing was written",
+            "description": "Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, no repo in a multi-account deployment, or no account lookup configured (`reason: account_required`). The body lists the choices; nothing was written",
             "content": {
               "application/json": {
                 "schema": {
@@ -2078,6 +2078,16 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Admin token without an account (`reason: account_required`): pass `?accountId=`; nothing was written (never the default account)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountChoiceError"
+                }
+              }
+            }
           }
         }
       }
@@ -2173,6 +2183,16 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Admin token without an account (`reason: account_required`): pass `?accountId=`; nothing was written (never the default account)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountChoiceError"
+                }
+              }
+            }
           }
         }
       }
@@ -2224,6 +2244,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Admin token without an account (`reason: account_required`): pass `?accountId=`; nothing was written (never the default account)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountChoiceError"
                 }
               }
             }
@@ -2915,7 +2945,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Admin tokens only: restrict to one account's sessions. Omitted: every account's sessions, each labeled by `accountId`. Ignored for agent tokens, which are pinned to their own account."
             },
             "required": false,
@@ -3028,7 +3058,7 @@
             }
           },
           "422": {
-            "description": "Admin token without `?accountId=` and several accounts hold this slug; `accountIds` lists them",
+            "description": "Admin token without `?accountId=` and several accounts hold this slug (`accountIds` lists them), or no slug lookup is configured (`reason: account_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3044,7 +3074,7 @@
           "sessions"
         ],
         "summary": "Update a session (title, archive, owner, homeRepo)",
-        "description": "Follows task-store scope. Admin tokens are unrestricted. An agent token may write only when EVERY repo in the session — the union of its task repos and document repos (home and target) — is in the token's repo scope. A session the agent cannot see (same visibility rule as `GET /sessions/:slug`, or another account's session) is `404`, indistinguishable from a missing one; a visible session only partly in scope is `403`; a session with no repos at all is admin-only (`403` for agents). `archivedBy` records the caller (the agent id, or `admin`). Body: `{ title?: string | null, archived?: boolean, owner?: string | null, homeRepo?: string | null }`, all optional (an empty body is a no-op). `owner`/`homeRepo` accept `null` to clear. A `repos` key is not part of the body and is ignored (a session's repos derive from its tasks and documents). `title: null` clears the title; `archived: true` sets `archivedAt`/`archivedBy`, `archived: false` clears both. Returns `404` if the session doesn't exist (or is not visible to the agent). Only the `[accountId, slug]` row is touched — `?accountId=` (default: `default`) — so another account's same-slug session is never renamed or archived.",
+        "description": "Follows task-store scope. Admin tokens are unrestricted. An agent token may write only when EVERY repo in the session — the union of its task repos and document repos (home and target) — is in the token's repo scope. A session the agent cannot see (same visibility rule as `GET /sessions/:slug`, or another account's session) is `404`, indistinguishable from a missing one; a visible session only partly in scope is `403`; a session with no repos at all is admin-only (`403` for agents). `archivedBy` records the caller (the agent id, or `admin`). Body: `{ title?: string | null, archived?: boolean, owner?: string | null, homeRepo?: string | null }`, all optional (an empty body is a no-op). `owner`/`homeRepo` accept `null` to clear. A `repos` key is not part of the body and is ignored (a session's repos derive from its tasks and documents). `title: null` clears the title; `archived: true` sets `archivedAt`/`archivedBy`, `archived: false` clears both. Returns `404` if the session doesn't exist (or is not visible to the agent). Only the `[accountId, slug]` row is touched — `?accountId=`, else the one account holding the slug (`422` when several do or no slug lookup is configured; never the default account) — so another account's same-slug session is never renamed or archived.",
         "parameters": [
           {
             "schema": {
@@ -3118,7 +3148,7 @@
             }
           },
           "422": {
-            "description": "Admin token without `?accountId=` and several accounts hold this slug; `accountIds` lists them",
+            "description": "Admin token without `?accountId=` and several accounts hold this slug (`accountIds` lists them), or no slug lookup is configured (`reason: account_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3275,7 +3305,7 @@
             }
           },
           "422": {
-            "description": "Admin token without `?accountId=` and several accounts hold this slug; `accountIds` lists them",
+            "description": "Admin token without `?accountId=` and several accounts hold this slug (`accountIds` lists them), or no slug lookup is configured (`reason: account_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3366,7 +3396,7 @@
             }
           },
           "422": {
-            "description": "Admin token without `?accountId=` and several accounts hold this slug; `accountIds` lists them",
+            "description": "Admin token without `?accountId=` and several accounts hold this slug (`accountIds` lists them), or no slug lookup is configured (`reason: account_required`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -3469,7 +3499,7 @@
             }
           },
           "422": {
-            "description": "Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, or no repo in a multi-account deployment. The body lists the choices; nothing was written",
+            "description": "Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, no repo in a multi-account deployment, or no account lookup configured (`reason: account_required`). The body lists the choices; nothing was written",
             "content": {
               "application/json": {
                 "schema": {
@@ -3573,7 +3603,7 @@
             }
           },
           "422": {
-            "description": "Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, or no repo in a multi-account deployment. The body lists the choices; nothing was written",
+            "description": "Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, no repo in a multi-account deployment, or no account lookup configured (`reason: account_required`). The body lists the choices; nothing was written",
             "content": {
               "application/json": {
                 "schema": {
@@ -3641,7 +3671,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Admin tokens only: narrow to one account. Ignored for agent tokens."
             },
             "required": false,
@@ -3927,7 +3957,7 @@
           "Coverage Snapshots"
         ],
         "summary": "Record (upsert) a coverage snapshot for a commit",
-        "description": "Records the measured coverage for one commit. The body carries covered/total counts; the server computes `linesPct` (and `branchesPct`/`functionsPct` when those pairs are supplied). The row is unique on (account, `repo`, `commitSha`): the first POST returns `201`, a repeat POST for the same commit replaces the measurements and returns `200`. `400` when `linesTotal` is not > 0, any covered exceeds its total, `commitSha` is empty, or `repo` is not `owner/repo`. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and may pass `accountId` (default `default`).",
+        "description": "Records the measured coverage for one commit. The body carries covered/total counts; the server computes `linesPct` (and `branchesPct`/`functionsPct` when those pairs are supplied). The row is unique on (account, `repo`, `commitSha`): the first POST returns `201`, a repeat POST for the same commit replaces the measurements and returns `200`. `400` when `linesTotal` is not > 0, any covered exceeds its total, `commitSha` is empty, or `repo` is not `owner/repo`. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and must pass `accountId` (body or `?accountId=`; `422` without one).",
         "requestBody": {
           "required": true,
           "content": {
@@ -3978,6 +4008,16 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Admin token without an account (`reason: account_required`): pass `?accountId=`; nothing was written (never the default account)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountChoiceError"
+                }
+              }
+            }
           }
         }
       },
@@ -4024,7 +4064,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Admin tokens only: narrow to one account."
             },
             "required": false,
@@ -4078,7 +4118,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Admin tokens only: narrow to one account."
             },
             "required": false,
@@ -4107,7 +4147,7 @@
           "Readiness Snapshots"
         ],
         "summary": "Record (upsert) a readiness snapshot for a commit",
-        "description": "Records the agent-readiness score for one commit: `level` (integer 0-5), `passing`/`failing` counts, the per-check `checks` array (`{id, level 1-5, result pass|fail|n/a|unknown, owner, reason?, lastResult?, unknownSince?}`) and `catalogueVersion`. The row is unique on (account, `repo`, `commitSha`): the first POST returns `201`, a repeat POST for the same commit replaces the measurements and returns `200`. `400` when `level` is not an integer 0-5, a count is negative, a `checks` entry is malformed, `commitSha` is empty, or `repo` is not `owner/repo`. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and may pass `accountId` (default `default`).",
+        "description": "Records the agent-readiness score for one commit: `level` (integer 0-5), `passing`/`failing` counts, the per-check `checks` array (`{id, level 1-5, result pass|fail|n/a|unknown, owner, reason?, lastResult?, unknownSince?}`) and `catalogueVersion`. The row is unique on (account, `repo`, `commitSha`): the first POST returns `201`, a repeat POST for the same commit replaces the measurements and returns `200`. `400` when `level` is not an integer 0-5, a count is negative, a `checks` entry is malformed, `commitSha` is empty, or `repo` is not `owner/repo`. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and must pass `accountId` (body or `?accountId=`; `422` without one).",
         "requestBody": {
           "required": true,
           "content": {
@@ -4158,6 +4198,16 @@
                 }
               }
             }
+          },
+          "422": {
+            "description": "Admin token without an account (`reason: account_required`): pass `?accountId=`; nothing was written (never the default account)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountChoiceError"
+                }
+              }
+            }
           }
         }
       },
@@ -4204,7 +4254,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Admin tokens only: narrow to one account."
             },
             "required": false,
@@ -4269,7 +4319,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Admin tokens only: narrow to one account."
             },
             "required": false,
@@ -4308,17 +4358,34 @@
           "Readiness"
         ],
         "summary": "Fleet agent-readiness summary",
-        "description": "Rolls up each repo's latest readiness snapshot: `percentAtOrAboveFloor` (Level 3+) and `repoCount`, `levelDistribution` (count per level 0-5), `repos` (latest level, failing checks with `owner` and server-computed `ownerRunning`, `scoredAt`, `stale`) and a 12-point weekly `trend` (oldest first; each week uses every repo's latest snapshot in that week). Repos whose latest snapshot is more than 7 days old are listed with `stale: true` and excluded from the percentage, `repoCount` and `levelDistribution`. `ownerRunning` is false when the owner system cron is disabled, missing, or not scoped to the repo; the `operator` owner is always true. Agent tokens see only repos in their scope and their own account; admin tokens see everything and may narrow with `?accountId=`.",
+        "description": "Rolls up each repo's latest readiness snapshot: `percentAtOrAboveFloor` (Level 3+) and `repoCount`, `levelDistribution` (count per level 0-5), `repos` (latest level, failing checks with `owner` and server-computed `ownerRunning`, `scoredAt`, `stale`) and a 12-point weekly `trend` (oldest first; each week uses every repo's latest snapshot in that week), and per repo `levelChange` (vs. the newest agent-readiness run at or before the `changeWindowDays` window start: 1, 7, 30 (default) or 90, else 400), `anyOwnerRunning` and one `crons` entry per owning cron (level, `levelChange`, `cronOff`, `failingAtNextLevel`, `openTasks`, `waitingTasks`, `session`); failing checks also carry `title` and `reason`. Task counts follow the caller's account and repo scope. The response echoes `changeWindowDays`. Repos whose latest snapshot is more than 7 days old are listed with `stale: true` and excluded from the percentage, `repoCount` and `levelDistribution`. `ownerRunning` is false when the owner system cron is disabled, missing, or not scoped to the repo; the `operator` owner is always true. Agent tokens see only repos in their scope and their own account; admin tokens see everything and may narrow with `?accountId=`.",
         "parameters": [
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Admin tokens only: narrow to one account."
             },
             "required": false,
             "description": "Admin tokens only: narrow to one account.",
             "name": "accountId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "1",
+                "7",
+                "30",
+                "90"
+              ],
+              "example": "30",
+              "description": "Window for every `levelChange`: the current level is compared with the newest agent-readiness run finished at or before now minus this many days. One of 1, 7, 30 or 90; default 30. Any other value is a 400."
+            },
+            "required": false,
+            "description": "Window for every `levelChange`: the current level is compared with the newest agent-readiness run finished at or before now minus this many days. One of 1, 7, 30 or 90; default 30. Any other value is a 400.",
+            "name": "changeWindowDays",
             "in": "query"
           }
         ],
@@ -4336,13 +4403,34 @@
         }
       }
     },
+    "/readiness/catalogue": {
+      "get": {
+        "tags": [
+          "Readiness"
+        ],
+        "summary": "Agent-readiness catalogue",
+        "description": "The readiness catalogue: `version`, the five `levels` with their question, every `checks` entry (id, title, level, owner), `systemCrons` (summary and docs anchor for every seeded system cron) and `owners` (each owning cron's `joinsAt` level plus a description, docs anchor and `notYet` flag per level 1-5). Identical for every token and account.",
+        "responses": {
+          "200": {
+            "description": "Readiness catalogue",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReadinessCatalogueResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/cron-runs": {
       "post": {
         "tags": [
           "Cron Runs"
         ],
         "summary": "Append a per-repo cron run record",
-        "description": "Appends one record of a system-cron run for a repo. Append-only: every POST creates a new row (`201`), even for the same `cronId` + `repo`. `400` when `repo` is not `owner/repo`, `outcome` is not `ok | no_op | failed`, a timestamp is not valid ISO, `cronId`/`commitSha` is empty, `metrics` is not an object of finite numbers, or the `auto`/`review`/`plan` routing counts in `metrics` are not non-negative integers. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and may pass `accountId` (default `default`).",
+        "description": "Appends one record of a system-cron run for a repo. Append-only: every POST creates a new row (`201`), even for the same `cronId` + `repo`. `400` when `repo` is not `owner/repo`, `outcome` is not `ok | no_op | failed`, a timestamp is not valid ISO, `cronId`/`commitSha` is empty, `metrics` is not an object of finite numbers, or the `auto`/`review`/`plan` routing counts in `metrics` are not non-negative integers. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and must pass `accountId` (body or `?accountId=`; `422` without one).",
         "requestBody": {
           "required": true,
           "content": {
@@ -4380,6 +4468,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Admin token without an account (`reason: account_required`): pass `?accountId=`; nothing was written (never the default account)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountChoiceError"
                 }
               }
             }
@@ -4436,7 +4534,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Admin tokens only: narrow to one account."
             },
             "required": false,
@@ -4508,7 +4606,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Admin tokens only: narrow to one account."
             },
             "required": false,
@@ -4582,7 +4680,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Admin tokens only: narrow to one account."
             },
             "required": false,
@@ -4621,7 +4719,7 @@
           "Patrol Findings"
         ],
         "summary": "Batch-upsert patrol findings for one cron + repo",
-        "description": "Upserts findings keyed by `(account, cronId, repo, fingerprint)`. New fingerprints are created (`occurrenceCount` 1, `firstSeen = lastSeen = observedAt`). Continued ones get `occurrenceCount + 1`, `lastSeen = observedAt`, the new `status`, and a new `history` entry appended — earlier history entries are never rewritten. A finding whose `lastSeen` is already >= `observedAt` is a replay and is returned unchanged, so retrying an identical request does not corrupt history. `detail` / `taskId`, when omitted, keep their existing values. `400` when `repo` is not `owner/repo`, `cronId`/`fingerprint` is empty, `status` is not one of `tracking | ready_to_propose | open | resolved | suppressed`, `observedAt` is not ISO, fingerprints repeat, or more than 500 findings are sent. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and may pass `accountId` (default `default`).",
+        "description": "Upserts findings keyed by `(account, cronId, repo, fingerprint)`. New fingerprints are created (`occurrenceCount` 1, `firstSeen = lastSeen = observedAt`). Continued ones get `occurrenceCount + 1`, `lastSeen = observedAt`, the new `status`, and a new `history` entry appended — earlier history entries are never rewritten. A finding whose `lastSeen` is already >= `observedAt` is a replay and is returned unchanged, so retrying an identical request does not corrupt history. `detail` / `taskId`, when omitted, keep their existing values. `400` when `repo` is not `owner/repo`, `cronId`/`fingerprint` is empty, `status` is not one of `tracking | ready_to_propose | open | resolved | suppressed`, `observedAt` is not ISO, fingerprints repeat, or more than 500 findings are sent. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and must pass `accountId` (body or `?accountId=`; `422` without one).",
         "requestBody": {
           "required": true,
           "content": {
@@ -4659,6 +4757,16 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Admin token without an account (`reason: account_required`): pass `?accountId=`; nothing was written (never the default account)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountChoiceError"
                 }
               }
             }
@@ -4715,7 +4823,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Admin tokens only: narrow to one account."
             },
             "required": false,
@@ -4794,7 +4902,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Restrict to one account's definitions. Omitted: every account's definitions."
             },
             "required": false,
@@ -4821,12 +4929,12 @@
           "System Crons"
         ],
         "summary": "Create a system-cron definition — admin-only",
-        "description": "Creates a definition in `?accountId=` (default: 'default'). `id` must be a lowercase slug; it is embedded in every generated task id. `schedule` must be a 5-field cron expression. `timezone` is optional and accepted only as the literal `UTC` (anything else is `422`); it is always stored as UTC. `repoScope` (default `all`) is `all` or `selected`; `selected` requires a non-empty, de-duplicated `repos` list of org/repo (max 500); `all` ignores `repos`. A duplicate id is `409`.",
+        "description": "Creates a definition in `?accountId=` (required for admin tokens: `422` without it, never the default account). `id` must be a lowercase slug; it is embedded in every generated task id. `schedule` must be a 5-field cron expression. `timezone` is optional and accepted only as the literal `UTC` (anything else is `422`); it is always stored as UTC. `repoScope` (default `all`) is `all` or `selected`; `selected` requires a non-empty, de-duplicated `repos` list of org/repo (max 500); `all` ignores `repos`. A duplicate id is `409`.",
         "parameters": [
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Optional: require the definition to belong to this account (404 otherwise)."
             },
             "required": false,
@@ -4919,7 +5027,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Optional: require the definition to belong to this account (404 otherwise)."
             },
             "required": false,
@@ -5012,7 +5120,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Optional: require the definition to belong to this account (404 otherwise)."
             },
             "required": false,
@@ -5075,7 +5183,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Optional: require the definition to belong to this account (404 otherwise)."
             },
             "required": false,
@@ -5138,7 +5246,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Optional: require the definition to belong to this account (404 otherwise)."
             },
             "required": false,
@@ -5241,7 +5349,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Optional: require the definition to belong to this account (404 otherwise)."
             },
             "required": false,
@@ -5294,7 +5402,7 @@
           {
             "schema": {
               "type": "string",
-              "example": "default",
+              "example": "acct_123",
               "description": "Optional: require the definition to belong to this account (404 otherwise)."
             },
             "required": false,
@@ -5920,7 +6028,8 @@
               "no_account",
               "no_repos",
               "lookup_failed",
-              "session_in_several_accounts"
+              "session_in_several_accounts",
+              "account_required"
             ],
             "example": "multiple_accounts"
           },
@@ -7465,7 +7574,7 @@
           },
           "accountId": {
             "type": "string",
-            "example": "default",
+            "example": "acct_123",
             "description": "The account this session belongs to. Sessions are keyed by [accountId, slug]; two accounts may use the same slug independently."
           },
           "title": {
@@ -7714,7 +7823,7 @@
           },
           "accountId": {
             "type": "string",
-            "example": "default"
+            "example": "acct_123"
           },
           "session": {
             "type": "string",
@@ -8481,7 +8590,7 @@
           },
           "accountId": {
             "type": "string",
-            "example": "default"
+            "example": "acct_123"
           },
           "repo": {
             "type": "string",
@@ -8654,8 +8763,8 @@
           },
           "accountId": {
             "type": "string",
-            "example": "default",
-            "description": "Admin tokens only: the account to stamp the snapshot with (defaults to `default`). Ignored for agent tokens, which always write to their own account."
+            "example": "acct_123",
+            "description": "Admin tokens only: the account to stamp the snapshot with (required: pass it here or as `?accountId=`, `422` without one; there is no default account). Ignored for agent tokens, which always write to their own account."
           }
         },
         "required": [
@@ -8725,7 +8834,7 @@
           },
           "accountId": {
             "type": "string",
-            "example": "default"
+            "example": "acct_123"
           },
           "repo": {
             "type": "string",
@@ -8889,8 +8998,8 @@
           },
           "accountId": {
             "type": "string",
-            "example": "default",
-            "description": "Admin tokens only: the account to stamp the snapshot with (defaults to `default`). Ignored for agent tokens, which always write to their own account."
+            "example": "acct_123",
+            "description": "Admin tokens only: the account to stamp the snapshot with (required: pass it here or as `?accountId=`, `422` without one; there is no default account). Ignored for agent tokens, which always write to their own account."
           }
         },
         "required": [
@@ -8955,6 +9064,11 @@
       "ReadinessSummaryResponse": {
         "type": "object",
         "properties": {
+          "changeWindowDays": {
+            "type": "integer",
+            "example": 30,
+            "description": "The change window (days) used for every `levelChange`."
+          },
           "percentAtOrAboveFloor": {
             "type": [
               "number",
@@ -9002,6 +9116,7 @@
           }
         },
         "required": [
+          "changeWindowDays",
           "percentAtOrAboveFloor",
           "repoCount",
           "staleCount",
@@ -9053,6 +9168,25 @@
               "entropy-patrol": 3
             },
             "description": "Level per system cron id from the latest snapshot; null when the repo is stale."
+          },
+          "levelChange": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "example": -1,
+            "description": "Current level minus the `level` metric on the newest agent-readiness run finished at or before the start of the change window; null when there is no such run or the repo is stale."
+          },
+          "anyOwnerRunning": {
+            "type": "boolean",
+            "description": "True when at least one owning system cron is enabled and covers the repo."
+          },
+          "crons": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReadinessSummaryCron"
+            },
+            "description": "One entry per owning system cron; empty when the repo is stale."
           }
         },
         "required": [
@@ -9061,7 +9195,10 @@
           "failingChecks",
           "scoredAt",
           "stale",
-          "cronLevels"
+          "cronLevels",
+          "levelChange",
+          "anyOwnerRunning",
+          "crons"
         ]
       },
       "ReadinessSummaryFailingCheck": {
@@ -9084,13 +9221,95 @@
           "ownerRunning": {
             "type": "boolean",
             "description": "False when the owning system cron is disabled, does not exist, or is not scoped to this repo. The `operator` owner is always true."
+          },
+          "title": {
+            "type": "string",
+            "example": "Linter configured",
+            "description": "Catalogue title of the check; the check id when the check is not in the catalogue."
+          },
+          "reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "no linter config found",
+            "description": "Reason recorded on the snapshot check; null when none was recorded."
           }
         },
         "required": [
           "id",
           "level",
           "owner",
-          "ownerRunning"
+          "ownerRunning",
+          "title",
+          "reason"
+        ]
+      },
+      "ReadinessSummaryCron": {
+        "type": "object",
+        "properties": {
+          "cron": {
+            "type": "string",
+            "example": "entropy-patrol"
+          },
+          "level": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5,
+            "example": 2
+          },
+          "levelChange": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "example": 1,
+            "description": "Level now minus the `level_<cron>` metric on the newest agent-readiness run finished at or before the window start; null when there is no such run or metric."
+          },
+          "cronOff": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "disabled",
+              "out_of_scope",
+              null
+            ],
+            "description": "`disabled` when the cron is disabled or missing; `out_of_scope` when it is enabled but does not cover this repo; null when it runs for the repo."
+          },
+          "failingAtNextLevel": {
+            "type": "boolean",
+            "description": "True when a check owned by this cron fails at the cron's next level."
+          },
+          "openTasks": {
+            "type": "integer",
+            "example": 1,
+            "description": "Tasks of this cron for this repo in an open status."
+          },
+          "waitingTasks": {
+            "type": "integer",
+            "example": 0,
+            "description": "Open tasks that are blocked or need a human (hitl)."
+          },
+          "session": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "entropy-patrol-repo",
+            "description": "Session slug of the cron's tasks for this repo (derived from the cron id and repo name)."
+          }
+        },
+        "required": [
+          "cron",
+          "level",
+          "levelChange",
+          "cronOff",
+          "failingAtNextLevel",
+          "openTasks",
+          "waitingTasks",
+          "session"
         ]
       },
       "ReadinessSummaryTrendPoint": {
@@ -9128,6 +9347,151 @@
           "repoCount"
         ]
       },
+      "ReadinessCatalogueResponse": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "integer",
+            "example": 2,
+            "description": "Readiness catalogue version."
+          },
+          "levels": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "level": {
+                  "type": "integer",
+                  "example": 1
+                },
+                "question": {
+                  "type": "string",
+                  "example": "Can an agent find its way around?"
+                }
+              },
+              "required": [
+                "level",
+                "question"
+              ]
+            },
+            "description": "The five levels, 1 to 5, with their question."
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "example": "readme-present"
+                },
+                "title": {
+                  "type": "string",
+                  "example": "README present"
+                },
+                "level": {
+                  "type": "integer",
+                  "example": 1
+                },
+                "owner": {
+                  "type": "string",
+                  "example": "docs-freshness"
+                }
+              },
+              "required": [
+                "id",
+                "title",
+                "level",
+                "owner"
+              ]
+            },
+            "description": "Every readiness check."
+          },
+          "systemCrons": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "example": "docs-freshness"
+                },
+                "summary": {
+                  "type": "string"
+                },
+                "docsAnchor": {
+                  "type": "string",
+                  "example": "docs-freshness"
+                }
+              },
+              "required": [
+                "id",
+                "summary",
+                "docsAnchor"
+              ]
+            },
+            "description": "Summary and docs anchor for every seeded system cron (fragment on the system-crons docs page)."
+          },
+          "owners": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "example": "security-patrol"
+                },
+                "joinsAt": {
+                  "type": "integer",
+                  "example": 2
+                },
+                "levels": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "level": {
+                        "type": "integer",
+                        "example": 1
+                      },
+                      "description": {
+                        "type": "string"
+                      },
+                      "docsAnchor": {
+                        "type": "string",
+                        "example": "security-patrol-level-1"
+                      },
+                      "notYet": {
+                        "type": "boolean",
+                        "description": "True below the cron's joins-at level: it has no checks there yet."
+                      }
+                    },
+                    "required": [
+                      "level",
+                      "description",
+                      "docsAnchor",
+                      "notYet"
+                    ]
+                  }
+                }
+              },
+              "required": [
+                "id",
+                "joinsAt",
+                "levels"
+              ]
+            },
+            "description": "Every owning cron: joins-at level plus a description and docs anchor at each level 1-5."
+          }
+        },
+        "required": [
+          "version",
+          "levels",
+          "checks",
+          "systemCrons",
+          "owners"
+        ]
+      },
       "RepoCronRun": {
         "type": "object",
         "properties": {
@@ -9137,7 +9501,7 @@
           },
           "accountId": {
             "type": "string",
-            "example": "default"
+            "example": "acct_123"
           },
           "cronId": {
             "type": "string",
@@ -9295,8 +9659,8 @@
           },
           "accountId": {
             "type": "string",
-            "example": "default",
-            "description": "Admin tokens only: the account to stamp the run with (defaults to `default`). Ignored for agent tokens."
+            "example": "acct_123",
+            "description": "Admin tokens only: the account to stamp the run with (required: pass it here or as `?accountId=`, `422` without one; there is no default account). Ignored for agent tokens."
           }
         },
         "required": [
@@ -9381,7 +9745,7 @@
           },
           "accountId": {
             "type": "string",
-            "example": "default"
+            "example": "acct_123"
           },
           "cronId": {
             "type": "string",
@@ -9556,8 +9920,8 @@
           },
           "accountId": {
             "type": "string",
-            "example": "default",
-            "description": "Admin tokens only: the account to stamp the rows with (defaults to `default`). Ignored for agent tokens."
+            "example": "acct_123",
+            "description": "Admin tokens only: the account to stamp the rows with (required: pass it here or as `?accountId=`, `422` without one; there is no default account). Ignored for agent tokens."
           }
         },
         "required": [
@@ -9624,7 +9988,7 @@
           },
           "accountId": {
             "type": "string",
-            "example": "default",
+            "example": "acct_123",
             "description": "The account this definition belongs to. Tasks it generates inherit it."
           },
           "name": {
