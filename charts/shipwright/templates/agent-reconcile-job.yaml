@@ -1,0 +1,83 @@
+{{- $r := .Values.agent.provisioning.reconcileOnUpgrade }}
+{{- if $r.enabled }}
+{{- include "shipwright.validate.reconcileOnUpgrade" . }}
+{{- $adminUrl := printf "http://%s:%v" (include "shipwright.admin.fullname" .) .Values.admin.service.port }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ printf "%s-agent-reconcile" (include "shipwright.admin.fullname" .) | trunc 63 | trimSuffix "-" }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "shipwright.admin.labels" . | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    helm.sh/hook-weight: "10"
+    helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded
+    argocd.argoproj.io/hook: PostSync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation,HookSucceeded
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: {{ $r.activeDeadlineSeconds }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ include "shipwright.name" . }}
+        app.kubernetes.io/instance: {{ .Release.Name }}
+        app.kubernetes.io/component: agent-reconcile
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: reconcile
+          image: {{ printf "%s:%s" $r.image.repository $r.image.tag | quote }}
+          command: ["/bin/sh", "-c"]
+          args:
+            - |
+              set -u
+              body=/tmp/reconcile.json
+              echo "waiting up to ${READINESS_TIMEOUT_SECONDS}s for ${ADMIN_URL}/health"
+              deadline=$(( $(date +%s) + READINESS_TIMEOUT_SECONDS ))
+              until curl -fsS -o /dev/null "${ADMIN_URL}/health"; do
+                if [ "$(date +%s)" -ge "$deadline" ]; then
+                  echo "ERROR: admin /health not ready within ${READINESS_TIMEOUT_SECONDS}s" >&2
+                  exit 1
+                fi
+                sleep 3
+              done
+              url="${ADMIN_URL}/agents/reconcile"
+              code=$(curl -sS -o "$body" -w '%{http_code}' -X POST \
+                -H "Authorization: Bearer ${ADMIN_API_KEY}" "$url") || {
+                echo "ERROR: POST /agents/reconcile did not complete" >&2
+                exit 1
+              }
+              echo "POST /agents/reconcile -> HTTP ${code}"
+              cat "$body"; echo
+              case "$code" in
+                401|403)
+                  echo "ERROR: admin rejected the API key (HTTP ${code}); check the admin API key Secret and that the key has scope '*'" >&2
+                  exit 1 ;;
+                2??) ;;
+                *)
+                  echo "ERROR: reconcile returned HTTP ${code}" >&2
+                  exit 1 ;;
+              esac
+              compact=$(tr -d ' \n\r\t' < "$body")
+              case "$compact" in
+                *'"failed":[]'*) echo "reconcile OK: no failed agents" ;;
+                *'"failed":['*)
+                  echo "ERROR: reconcile reported failed agents (see failed[] above)" >&2
+                  exit 1 ;;
+                *)
+                  echo "ERROR: reconcile response has no failed[] field; refusing to treat as success" >&2
+                  exit 1 ;;
+              esac
+          env:
+            - name: ADMIN_URL
+              value: {{ $adminUrl | quote }}
+            - name: READINESS_TIMEOUT_SECONDS
+              value: {{ $r.readinessTimeoutSeconds | quote }}
+            - name: ADMIN_API_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $r.adminApiKey.existingSecret }}
+                  key: {{ $r.adminApiKey.key }}
+{{- end }}
