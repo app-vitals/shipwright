@@ -127,9 +127,16 @@ describe("research-docs.md — readiness badge step (RDY-16.2)", () => {
 
   it("stages and discards the README and image paths", () => {
     const s = section();
-    expect(s).toContain("git add docs/ CLAUDE.md README.md docs/readiness-badges/");
-    expect(s).toContain(
-      "git checkout -- docs/ CLAUDE.md README.md docs/readiness-badges/",
+    expect(s).toContain("git add docs/ CLAUDE.md");
+    expect(s).toContain("git add README.md");
+    expect(s).toContain("only if step 2 rewrote it");
+    expect(s).toContain("git checkout -- docs/ CLAUDE.md");
+    expect(s).toContain("git checkout -- README.md` if it was rewritten");
+    // A pathspec that matches nothing aborts git add/checkout, so the badge
+    // directory must never be named explicitly (docs/ already covers it).
+    expect(s).not.toContain("git add docs/ CLAUDE.md README.md");
+    expect(s).not.toMatch(
+      /git (add|checkout --)[^\n`#]*docs\/readiness-badges\//,
     );
     expect(s).toContain("six images");
   });
