@@ -2425,6 +2425,75 @@ export const ReadinessSummaryResponseSchema = z
   })
   .openapi("ReadinessSummaryResponse");
 
+// ─── Readiness catalogue (RDY-13.2) ───────────────────────────────────────────
+
+export const ReadinessCatalogueResponseSchema = z
+  .object({
+    version: z.number().int().openapi({
+      example: 2,
+      description: "Readiness catalogue version.",
+    }),
+    levels: z
+      .array(
+        z.object({
+          level: z.number().int().openapi({ example: 1 }),
+          question: z
+            .string()
+            .openapi({ example: "Can an agent find its way around?" }),
+        }),
+      )
+      .openapi({
+        description: "The five levels, 1 to 5, with their question.",
+      }),
+    checks: z
+      .array(
+        z.object({
+          id: z.string().openapi({ example: "readme-present" }),
+          title: z.string().openapi({ example: "README present" }),
+          level: z.number().int().openapi({ example: 1 }),
+          owner: z.string().openapi({ example: "docs-freshness" }),
+        }),
+      )
+      .openapi({ description: "Every readiness check." }),
+    systemCrons: z
+      .array(
+        z.object({
+          id: z.string().openapi({ example: "docs-freshness" }),
+          summary: z.string(),
+          docsAnchor: z.string().openapi({ example: "docs-freshness" }),
+        }),
+      )
+      .openapi({
+        description:
+          "Summary and docs anchor for every seeded system cron (fragment on the system-crons docs page).",
+      }),
+    owners: z
+      .array(
+        z.object({
+          id: z.string().openapi({ example: "security-patrol" }),
+          joinsAt: z.number().int().openapi({ example: 2 }),
+          levels: z.array(
+            z.object({
+              level: z.number().int().openapi({ example: 1 }),
+              description: z.string(),
+              docsAnchor: z
+                .string()
+                .openapi({ example: "security-patrol-level-1" }),
+              notYet: z.boolean().openapi({
+                description:
+                  "True below the cron's joins-at level: it has no checks there yet.",
+              }),
+            }),
+          ),
+        }),
+      )
+      .openapi({
+        description:
+          "Every owning cron: joins-at level plus a description and docs anchor at each level 1-5.",
+      }),
+  })
+  .openapi("ReadinessCatalogueResponse");
+
 // ─── Repo Cron Run (PCR-1.1) ──────────────────────────────────────────────────
 
 const REPO_CRON_RUN_OUTCOME = z.enum(["ok", "no_op", "failed"]);
