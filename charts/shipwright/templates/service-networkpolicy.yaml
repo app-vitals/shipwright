@@ -1,0 +1,57 @@
+{{- /*
+Opt-in ingress-only NetworkPolicies for the platform services
+(networkPolicy.services.enabled, default off — nothing renders). One policy per
+enabled service; no egress rules. Enforced only where the cluster CNI supports
+NetworkPolicy.
+
+Caller matrix (pod/container port: admitted callers):
+  admin       3001  agent pods; ingress/gateway namespace when exposed   (library)
+  chat        3000  admin pods; agent pods                               (library)
+  whisper     9000  agent pods                                           (library)
+  task-store  3000  admin, agent, metrics and mcp-server pods; ingress/gateway
+                    namespace when taskStore.expose.enabled
+  metrics     3460  ingress/gateway namespace when exposed (/dashboard);
+                    deny-all when there are no peers (ClusterIP, no extraIngress)
+  mcp-server  3010  agent pods
+networkPolicy.services.extraIngress peers are appended to every policy.
+*/ -}}
+{{- if .Values.networkPolicy.services.enabled }}
+{{- $docs := list }}
+{{- $platform := include "agent-platform.servicesNetworkPolicies" . | trim }}
+{{- if $platform }}
+{{- $docs = append $docs $platform }}
+{{- end }}
+{{- /* In-namespace peers the library flags cannot express: metrics and mcp-server call the task-store. */}}
+{{- $peers := list }}
+{{- if .Values.metrics.enabled }}
+{{- $peers = append $peers (dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" .Release.Namespace)) "podSelector" (dict "matchLabels" (include "shipwright.metrics.selectorLabels" . | fromYaml))) }}
+{{- end }}
+{{- if .Values.mcpServer.enabled }}
+{{- $peers = append $peers (dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" .Release.Namespace)) "podSelector" (dict "matchLabels" (include "shipwright.mcpServer.selectorLabels" . | fromYaml))) }}
+{{- end }}
+{{- $vals := deepCopy .Values }}
+{{- $_ := set $vals.networkPolicy.services "extraIngress" (concat ($vals.networkPolicy.services.extraIngress | default list) $peers) }}
+{{- $tsCtx := dict "Values" $vals "Release" .Release "Chart" .Chart "Capabilities" .Capabilities "Template" .Template }}
+{{- if .Values.taskStore.enabled }}
+{{- $docs = append $docs (include "agent-platform.serviceNetworkPolicy" (dict "context" $tsCtx "component" "task-store" "ports" (list 3000) "fromAdmin" true "fromAgents" true "fromExposure" .Values.taskStore.expose.enabled) | trim) }}
+{{- end }}
+{{- if .Values.metrics.enabled }}
+{{- $mp := include "agent-platform.serviceNetworkPolicy" (dict "context" . "component" "metrics" "ports" (list 3460) "fromExposure" true) | fromYaml }}
+{{- /* Metrics' only peers are the exposure namespace and extraIngress. With neither
+(e.g. ClusterIP, no extraIngress) the library emits a null `from`, which Kubernetes
+reads as allow-all — render deny-all (no ingress rules) instead. */}}
+{{- if not (or (has .Values.networking.type (list "ingress" "gateway")) .Values.networkPolicy.services.extraIngress) }}
+{{- $_ := set $mp.spec "ingress" list }}
+{{- end }}
+{{- $docs = append $docs (toYaml $mp | trim) }}
+{{- end }}
+{{- if .Values.mcpServer.enabled }}
+{{- $docs = append $docs (include "agent-platform.serviceNetworkPolicy" (dict "context" . "component" "mcp-server" "ports" (list 3010) "fromAgents" true) | trim) }}
+{{- end }}
+{{- range $i, $d := $docs }}
+{{- if $i }}
+---
+{{- end }}
+{{ $d }}
+{{- end }}
+{{- end }}

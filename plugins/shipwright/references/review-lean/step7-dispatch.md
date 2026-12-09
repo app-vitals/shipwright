@@ -36,11 +36,17 @@ it (or returns a malformed one) contributes nothing; absence is never an error a
 empty, `RISK_ASSESSMENTS` is not valid JSON, or the script errors, leave `RISK_RATING` empty and omit the Risk line and Risk
 section — it never blocks Steps 8-11.
 
+## Reviewer model resolution
+
+Each reviewer's `model` is, in order: the entry's own `model` when it carries one; otherwise `TASK_MODEL`; otherwise
+`'sonnet'`. This holds for the single-reviewer path and for every reviewer in the multi-reviewer fan-out. A retry reuses
+the same subagent type and model. The finding verifier keeps its current model rule.
+
 ## Malformed or failed response (RVM-1.2)
 
 If the subagent returns malformed JSON, retry once with a reminder of the schema. Treat an outright failure of the Agent
 tool dispatch itself (it errors, or `REVIEW_SUBAGENT_TYPE` names an invalid/nonexistent `subagent_type` from a
-misconfigured override) identically. The retry re-dispatches the exact same `REVIEW_SUBAGENT_TYPE` that failed.
+misconfigured override) identically. The retry re-dispatches the exact same `REVIEW_SUBAGENT_TYPE` (same model) that failed.
 
 If the retry still fails, the review fails: any reviewer (configured or built-in) still failing after its one retry
 fails the whole review. There is no substitute reviewer and no main-thread fallback. Abort:
@@ -48,7 +54,7 @@ fails the whole review. There is no substitute reviewer and no main-thread fallb
 1. Print one line naming the reviewer.
 2. Release the claim: `curl -s -o /dev/null -X POST -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN"
    "$SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/release"`.
-3. Emit `[skip-reason:review:reviewer-failed:{subagent_type}:{pr}]` immediately before `[silent]` and stop: no review
+3. Emit `[skip-reason:review:reviewer-failed:{subagent_type}:{pr}]` (bare subagent type, no model suffix) immediately before `[silent]` and stop: no review
    file, no post, no PATCH of `reviewState` or `reviewedCommitSha`, no later steps.
 
 Repeats need no new mechanism: the loop records a tagged silent run as a skip, and the task store blocks a PR record

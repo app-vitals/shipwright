@@ -1,25 +1,13 @@
 name: Helm
 
-# Isolated from ci.yml (bun lint/typecheck/test). This workflow only gates the
-# Helm chart: fast no-cluster checks on every PR, plus a kind-based `ct install`
-# end-to-end job. Both jobs block merge on failure.
+# Reusable workflow called by ci.yml. This workflow only gates the Helm chart:
+# fast no-cluster checks, plus a kind-based `ct install` end-to-end job. They
+# block merge through the `CI` gate job in ci.yml.
 on:
-  pull_request:
-    types: [opened, edited, synchronize, reopened]
-    paths:
-      - "charts/**"
-      - "ct.yaml"
-      - "scripts/chart-render-parity*"
-      - ".github/workflows/helm.yml"
-      - ".github/actions/helm-repos/**"
-  push:
-    branches: [main]
-    paths:
-      - "charts/**"
-      - "ct.yaml"
-      - "scripts/chart-render-parity*"
-      - ".github/workflows/helm.yml"
-      - ".github/actions/helm-repos/**"
+  # Called from ci.yml (the `helm` job), which path-filters it; it has no
+  # pull_request/push triggers of its own so it never runs twice.
+  workflow_call:
+  workflow_dispatch:
 
 permissions:
   contents: read

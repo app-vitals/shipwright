@@ -126,7 +126,8 @@ jobs:
     name: bump @app-vitals/agent-* and open PR
     needs: defer
     if: needs.defer.outputs.deferred != 'true'
-    timeout-minutes: 30
+    # Covers waiting for CI (incl. the Helm kind install) plus up to 3 reruns.
+    timeout-minutes: 120
     runs-on: ubuntu-latest
     permissions:
       contents: write # push the bump branch

@@ -12,7 +12,7 @@ name: Library Chart Release Bump
 # vendored charts/shipwright/charts/
 # agent-platform-*.tgz (same layout CHM-3.1 committed), and opens the bump PR,
 # or updates the open one, on the fixed branch chore/library-chart-release. The
-# PR's helm.yml checks include the render-parity check. It then reuses the
+# PR's Helm checks (helm.yml, called from ci.yml) include the render-parity check. It then reuses the
 # platform release merge gate (scripts/platform-bump-gate.sh: waits for CI,
 # reruns failed checks, admin-merges the bot PR). The merge touches
 # charts/shipwright/**, so chart-release.yml derives and publishes the next
@@ -53,7 +53,8 @@ concurrency:
 jobs:
   bump:
     name: bump agent-platform pin and open PR
-    timeout-minutes: 30
+    # Covers waiting for CI (incl. the Helm kind install) plus up to 3 reruns.
+    timeout-minutes: 120
     runs-on: ubuntu-latest
     permissions:
       contents: write # push the bump branch

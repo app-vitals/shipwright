@@ -212,6 +212,29 @@ describe("validateReviewVerdict", () => {
   });
 });
 
+describe("validateReviewVerdict — single verdict label", () => {
+  it("returns valid:false when the body contains more than one verdict label", () => {
+    const result = validateReviewVerdict({
+      selfReview: false,
+      unaddressedFindings: false,
+      currentPassHasBlockingFindings: false,
+      body: "Verdict: COMMENT — see below.\n\nLater: verdict: approve",
+    });
+    expect(result.valid).toBe(false);
+    expect(result.error).toContain("More than one verdict label");
+  });
+
+  it("returns valid:true for one label followed by a Reviewers roster line", () => {
+    const result = validateReviewVerdict({
+      selfReview: false,
+      unaddressedFindings: false,
+      currentPassHasBlockingFindings: false,
+      body: "Verdict: APPROVE — clean.\n\nReviewers: correctness, security",
+    });
+    expect(result).toEqual({ valid: true });
+  });
+});
+
 describe("VERDICT_APPROVE_LABEL / VERDICT_COMMENT_LABEL regex parity with check-helpers.ts", () => {
   // This file's label regexes are duplicated (not imported) from
   // agent/src/coding/check-helpers.ts's VERDICT_APPROVE_LABEL, per the module

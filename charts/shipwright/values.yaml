@@ -532,15 +532,15 @@ agent:
     # -- Whether the admin service provisions agent workloads at runtime. OFF by
     # default: the chart renders NO provisioning RBAC/ServiceAccount and injects
     # NO provisioning env, so admin stays in Noop mode (no cluster access). Set
-    # true to render the Role/ClusterRole + RoleBinding/ClusterRoleBinding + agent SA
+    # true to render the Role + RoleBinding + agent SA
     # and inject the provisioner env contract (matching admin/src/main.ts buildProvisioner)
-    # into the admin Deployment. RBAC scope depends on provisioning.namespace: empty =
-    # namespace-scoped Role; non-empty = cluster-scoped ClusterRole.
+    # into the admin Deployment. The Role and RoleBinding are always namespace-scoped:
+    # they live in provisioning.namespace when set, else the release namespace.
     enabled: false
     # -- Override namespace for provisioned agent resources. Empty (default) uses
     # the pod's own release namespace (injected via the downward API). Set to
-    # provision agents into a different namespace — uses ClusterRole RBAC when set,
-    # Role when empty.
+    # provision agents into a different namespace — the Role and RoleBinding
+    # are rendered in that namespace, bound to the admin SA in the release namespace.
     namespace: ""
     # -- Image the admin provisioner stamps onto agent Deployments.
     image:
@@ -748,6 +748,17 @@ agent:
     groq:
       # -- Groq API key. Empty with provider=groq means STT is unconfigured.
       apiKey: ""
+
+# -- Opt-in ingress-only NetworkPolicies for the platform services (admin, chat,
+# whisper, task-store, metrics, mcp-server), one per enabled service. No egress
+# rules. Enforced only where the cluster CNI supports NetworkPolicy.
+networkPolicy:
+  services:
+    # -- Render the per-service ingress NetworkPolicies. Default off: nothing renders.
+    enabled: false
+    # -- Extra `from` peers (standard NetworkPolicyPeer objects) appended to every
+    # service policy, e.g. a managed gateway's source CIDR or an extension caller.
+    extraIngress: []
 
 # -- Self-serve setting (SSP-1.3). OFF by default. It controls only open signup
 # (unknown verified users get their own account) and the tenant pod
