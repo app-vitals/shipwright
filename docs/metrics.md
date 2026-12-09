@@ -138,6 +138,7 @@ Authenticated only — there is deliberately no `/public/metrics/readiness` (it 
 ```jsonc
 {
   "data": {
+    "changeWindowDays": 30,        // echoed from ?changeWindowDays= (default 30); the window every levelChange uses
     "percentAtOrAboveFloor": 50,   // % of non-stale repos at Level 3+; null when none
     "repoCount": 2,                // non-stale repos behind the percentage
     "staleCount": 1,               // repos whose latest snapshot is over 7 days old or was recorded under an older catalogue version
@@ -146,10 +147,15 @@ Authenticated only — there is deliberately no `/public/metrics/readiness` (it 
       {
         "repo": "org/repo",
         "level": 2,
+        "levelChange": 1,          // level now minus the level at the window start; null when unknown or stale
+        "anyOwnerRunning": false,  // true when at least one owning system cron is enabled and covers the repo
         "failingChecks": [
-          { "id": "preview-environment", "level": 3, "owner": "environments", "ownerRunning": false }
+          { "id": "preview-environment", "title": "Preview environment", "reason": "no preview workflow", "level": 3, "owner": "environments", "ownerRunning": false }
         ],
         "cronLevels": { "environments": 2, "docs-freshness": 4 },   // level per system cron id; null when stale
+        "crons": [
+          { "cron": "environments", "level": 2, "levelChange": 1, "cronOff": null, "failingAtNextLevel": true, "openTasks": 1, "waitingTasks": 0, "session": "environments-repo" }
+        ],                         // one entry per owning cron; empty when stale. cronOff: "disabled" | "out_of_scope" | null
         "scoredAt": "2026-06-18T12:00:00.000Z",
         "stale": false
       }
