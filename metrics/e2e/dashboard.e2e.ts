@@ -1414,7 +1414,13 @@ const READINESS_REPOS = [
 
 async function openReadiness(
   page: Page,
-  opts: { claims?: Record<string, unknown>; adminBase?: string } = {},
+  opts: {
+    claims?: Record<string, unknown>;
+    adminBase?: string;
+    // Forces the viewer role the page script sees; the e2e user resolves to an
+    // owner, so a member view needs the served flag rewritten.
+    isAdmin?: boolean;
+  } = {},
 ): Promise<string[]> {
   await mockMetricsAPIs(page);
   const requested: string[] = [];
@@ -1446,14 +1452,22 @@ async function openReadiness(
       }),
     });
   });
-  if (opts.adminBase !== undefined) {
-    const base = opts.adminBase;
+  if (opts.adminBase !== undefined || opts.isAdmin !== undefined) {
     await page.route("**/dashboard", async (route) => {
       const res = await route.fetch();
-      const html = (await res.text()).replace(
-        'window.__ADMIN_BASE__ = ""',
-        `window.__ADMIN_BASE__ = ${JSON.stringify(base)}`,
-      );
+      let html = await res.text();
+      if (opts.adminBase !== undefined) {
+        html = html.replace(
+          'window.__ADMIN_BASE__ = ""',
+          `window.__ADMIN_BASE__ = ${JSON.stringify(opts.adminBase)}`,
+        );
+      }
+      if (opts.isAdmin !== undefined) {
+        html = html.replace(
+          /window\.__IS_ADMIN__ = (true|false)/,
+          `window.__IS_ADMIN__ = ${opts.isAdmin}`,
+        );
+      }
       await route.fulfill({ response: res, body: html });
     });
   }
@@ -1572,7 +1586,10 @@ test.describe("Dashboard — Readiness by repo section", () => {
   test("a member viewer sees text, not a link, for a cron that is off", async ({
     page,
   }) => {
-    await openReadiness(page, { adminBase: READINESS_ADMIN_BASE });
+    await openReadiness(page, {
+      adminBase: READINESS_ADMIN_BASE,
+      isAdmin: false,
+    });
     const low = page.locator('[data-repo="org/low"]');
     await low.locator(".readiness-repo-toggle").click();
     const off = low.locator('[data-cron="entropy-patrol"] [data-status]');
