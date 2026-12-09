@@ -9,6 +9,7 @@
 import { z } from "@hono/zod-openapi";
 
 import { ORIGIN_KINDS } from "./origin-kinds.ts";
+import { PRIORITIES } from "./priority.ts";
 import { MAX_CENSUS_ENTRIES } from "./pull-request-service.ts";
 import { TASK_COLUMNS } from "./statuses.ts";
 import {
@@ -143,7 +144,7 @@ export const TaskSchema = z
     priority: z.string().nullable().optional().openapi({
       example: "high",
       description:
-        "Free-form column; `GET /tasks?ready=true` returns it normalized to `low | medium | high` (unknown or null becomes `medium`).",
+        "Stored as a string; writes are limited to `low | medium | high` (400 otherwise). Legacy values are normalized on `GET /tasks?ready=true`.",
     }),
     cancelledAt: z.string().nullable().optional().openapi({ example: null }),
     completedAt: z
@@ -1211,7 +1212,11 @@ export const CreateTaskBodySchema = z
       .openapi({ description: DEPENDENCIES_DESCRIPTION, example: [] }),
     acceptanceCriteria: z.array(z.string()).optional().openapi({ example: [] }),
     assignee: z.string().optional().openapi({ example: "user@example.com" }),
-    priority: z.string().optional().openapi({ example: "high" }),
+    priority: z.enum(PRIORITIES).nullable().optional().openapi({
+      example: "high",
+      description:
+        "`low | medium | high`; other values are rejected with 400. Null/absent defaults to `medium` on create.",
+    }),
     type: z.string().optional().openapi({ example: "feature" }),
     source: z.string().optional().openapi({ example: "manual" }),
     owner: z.unknown().optional().openapi({
@@ -1252,6 +1257,10 @@ export const CreateTaskBodySchema = z
 export const UpdateTaskBodySchema = z
   .object({
     pr: PrInputSchema,
+    priority: z.enum(PRIORITIES).nullable().optional().openapi({
+      example: "high",
+      description: "`low | medium | high`; other values are rejected with 400.",
+    }),
     kind: z
       .enum(["dev", "prd", "initiative", "idea", "command"])
       .optional()

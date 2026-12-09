@@ -608,7 +608,7 @@ export class SystemCronService implements SystemCronServiceLike {
         title: renderRepoTemplate(def.titleTemplate, repo),
         description: renderRepoTemplate(def.descriptionTemplate, repo),
         status: "pending",
-        kind: "dev",
+        kind: "command",
         hitl: false,
         assignee: null,
         repo,

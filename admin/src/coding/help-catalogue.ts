@@ -142,7 +142,7 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
   },
   "queue-upcoming": {
     summary:
-      "The ranked list of work the agent will pick up next, highest priority first.",
+      "The ranked list of work the agent will pick up next, highest priority first, then oldest first. A low-priority item older than 7 days ranks as medium (SHIPWRIGHT_PRIORITY_LOW_AGING_DAYS).",
     anchor: "queue-upcoming",
   },
   "queue-past": {
@@ -611,7 +611,7 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
   },
   "phase-methodology-subagent-type": {
     summary:
-      "The kind of helper agent that handles the phase; Default means the built-in choice. Only the review phase accepts a comma-separated list of up to five.",
+      "The kind of helper agent that handles the phase; Default means the built-in choice. Use subagent_type, or subagent_type@model (haiku, sonnet or opus) on review, which also accepts up to five.",
     anchor: "phase-methodology-subagent-type",
   },
 };

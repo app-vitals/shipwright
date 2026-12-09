@@ -143,7 +143,10 @@ describe("codingAdminExtension", () => {
     } as unknown as AdminExtensionContext);
     expect(resolved.adminUiRoutes.map((route) => route.path)).toEqual(["/"]);
     expect(resolved.uiDeps).toEqual({
-      agentDetailErrorMessages: { invalid_phase: "Invalid pipeline phase." },
+      agentDetailErrorMessages: {
+        invalid_phase: "Invalid pipeline phase.",
+        phase_save_failed: "Could not save the phase methodology.",
+      },
       queueActivityLinks: true,
       pwaAssetsDir: CODING_PWA_ASSETS_DIR,
       headerLogoUrl: CODING_HEADER_LOGO_URL,

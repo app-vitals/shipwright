@@ -5557,7 +5557,7 @@
               "null"
             ],
             "example": "high",
-            "description": "Free-form column; `GET /tasks?ready=true` returns it normalized to `low | medium | high` (unknown or null becomes `medium`)."
+            "description": "Stored as a string; writes are limited to `low | medium | high` (400 otherwise). Legacy values are normalized on `GET /tasks?ready=true`."
           },
           "cancelledAt": {
             "type": [
@@ -6022,8 +6022,18 @@
             "example": "user@example.com"
           },
           "priority": {
-            "type": "string",
-            "example": "high"
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              null
+            ],
+            "example": "high",
+            "description": "`low | medium | high`; other values are rejected with 400. Null/absent defaults to `medium` on create."
           },
           "type": {
             "type": "string",
@@ -6280,6 +6290,20 @@
           "pr": {
             "example": 42,
             "description": "PR number. Accepts a positive integer, an integer string (`\"42\"`), or a github.com pull-request URL (`https://github.com/<owner>/<repo>/pull/<n>`); stored as the integer. Any other value is rejected with 400 by the handler (not the schema, so the error message names the accepted forms)."
+          },
+          "priority": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "low",
+              "medium",
+              "high",
+              null
+            ],
+            "example": "high",
+            "description": "`low | medium | high`; other values are rejected with 400."
           },
           "kind": {
             "type": "string",

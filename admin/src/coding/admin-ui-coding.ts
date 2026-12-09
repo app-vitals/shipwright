@@ -42,6 +42,7 @@ import {
   type TaskStoreViewScope,
   taskStoreViewScope,
 } from "@app-vitals/agent-admin/caller-scope";
+import { BadRequestError } from "@app-vitals/agent-admin/errors";
 import { AGENT_PHASES } from "@app-vitals/agent-admin/openapi-schemas";
 import { type Context, Hono } from "hono";
 import {
@@ -340,6 +341,7 @@ export interface CodingAdminUIDeps extends CodingTaskStoreFetchers {
  */
 export const CODING_AGENT_DETAIL_ERROR_MESSAGES: Record<string, string> = {
   invalid_phase: "Invalid pipeline phase.",
+  phase_save_failed: "Could not save the phase methodology.",
 };
 
 // ─── Back-link validation ───────────────────────────────────────────────────
@@ -690,8 +692,16 @@ export function createCodingAdminUIApp(
       }
       try {
         await agentPhaseMethodologyService.upsert(agentId, phase, subagentType);
-      } catch {
-        // ignore errors — redirect back regardless
+      } catch (err) {
+        // The Configuration section (home of the card) shows an unrecognised ?error= value verbatim, so a
+        // validation rejection's message reaches the user; the stored value
+        // is untouched because upsert threw before writing.
+        const error =
+          err instanceof BadRequestError ? err.message : "phase_save_failed";
+        return c.redirect(
+          `/admin/agents/${agentId}/configuration?error=${encodeURIComponent(error)}`,
+          302,
+        );
       }
       return c.redirect(`/admin/agents/${agentId}`, 302);
     },
