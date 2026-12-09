@@ -52,6 +52,11 @@ export const LOOP_CRON_DOCS: Readonly<Record<string, LoopCronDoc>> = {
       "Turns the spec task the loop selects into a plan and a queue of tasks with no one in the loop: sensible defaults are logged, real contradictions stop for a person. Off by default, and it also needs an agent environment setting.",
     docsAnchor: "shipwright-plan",
   },
+  "shipwright-command": {
+    summary:
+      "Runs the command task the loop selects: executes the command the task describes and reports the result back on the task. Off by default; turn it on to let the agent work through queued command tasks.",
+    docsAnchor: "shipwright-command",
+  },
   "learn-dream": {
     summary:
       "Once a week, reads the agent's recent session transcripts for patterns that recurred across sessions and queues each durable learning as a task, so nothing changes in a repo without a pull request. Runs on its own schedule, not through the loop.",

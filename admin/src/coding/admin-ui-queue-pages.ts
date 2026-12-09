@@ -168,7 +168,7 @@ export function partitionCronsForActivityDisplay(crons: CronGroupingInput[]): {
 }
 
 // Inline CSS for the work-queue "Phase" column badge, keyed by the raw
-// phase value (dev-task/plan/review/patch/merge) — a single neutral palette
+// phase value (dev-task/plan/command/review/patch/merge) — a single neutral palette
 // distinct from the outcome-style badges elsewhere on the queue & activity
 // page, since phase here is informational, not a pass/fail signal.
 const WORK_QUEUE_PHASE_BADGE_STYLE: Record<string, string> = {
@@ -223,7 +223,7 @@ export interface WorkQueueItem {
   type: "task" | "pr";
   id: string;
   title?: string;
-  phase: "dev-task" | "plan" | "review" | "patch" | "merge";
+  phase: "dev-task" | "plan" | "command" | "review" | "patch" | "merge";
   age: string;
 }
 

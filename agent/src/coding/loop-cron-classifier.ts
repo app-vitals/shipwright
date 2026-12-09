@@ -20,7 +20,8 @@
  *   job is included with dispatch: "generic" UNLESS shipwright-loop is
  *   present and enabled AND the job's name is one of the pipeline
  *   phase jobs (shipwright-dev-task, shipwright-review, shipwright-patch,
- *   shipwright-review-patch, shipwright-plan, shipwright-merge) — those
+ *   shipwright-review-patch, shipwright-plan, shipwright-merge,
+ *   shipwright-command) — those
  *   are excluded
  *   entirely (loop-config-only: readable by the loop handler, not
  *   independently scheduled). This name-based fallback stays load-bearing
@@ -102,6 +103,12 @@ interface LoopPhaseToggles {
    * like the other phases; ships disabled.
    */
   merge: boolean;
+  /**
+   * Command phase (`kind: "command"` tasks → /shipwright:dev-command). Read
+   * from the `shipwright-command` child row; ships disabled. Gated by this
+   * toggle alone — there is no code-level env kill switch.
+   */
+  command: boolean;
 }
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -115,6 +122,7 @@ const PIPELINE_PHASE_JOB_NAMES = new Set<string>([
   "shipwright-review-patch",
   "shipwright-plan",
   "shipwright-merge",
+  "shipwright-command",
 ]);
 
 /**
@@ -134,7 +142,8 @@ const PIPELINE_PHASE_JOB_NAMES = new Set<string>([
  * reconcileSystemCrons()" warn on every fully-reconciled, all-phases-disabled
  * tick. The plan phase's own absence is not a reconciliation gap — it's the
  * expected state for any agent that hasn't opted in. MPD-1.4's
- * "shipwright-merge" is omitted for the same reason.
+ * "shipwright-merge" and "shipwright-command" are omitted for the same
+ * reason.
  */
 export const LOOP_PHASE_JOB_NAMES = [
   "shipwright-dev-task",
@@ -199,6 +208,7 @@ export function resolveLoopPhaseToggles<T extends CronJobLike>(
     patch: enabledByName("shipwright-patch"),
     plan: enabledByName("shipwright-plan"),
     merge: enabledByName("shipwright-merge"),
+    command: enabledByName("shipwright-command"),
   };
 }
 

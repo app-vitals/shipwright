@@ -83,3 +83,28 @@ tests:
           content:
             name: WHISPER_SERVICE_URL
             value: http://r-shipwright-whisper:9000
+
+  # ── (d) whisper pod securityContext (rendered by the library chart, values match helm template) ──
+  - it: runs the whisper pod non-root (uid 1000) with RuntimeDefault seccomp and a locked-down container
+    template: templates/whisper-deployment.yaml
+    set:
+      agent.voice.enabled: true
+      agent.voice.provider: whisper
+      agent.voice.elevenlabs.apiKey: el-secret
+      agent.voice.elevenlabs.voiceId: vox-1
+    asserts:
+      - equal:
+          path: spec.template.spec.securityContext.runAsNonRoot
+          value: true
+      - equal:
+          path: spec.template.spec.securityContext.runAsUser
+          value: 1000
+      - equal:
+          path: spec.template.spec.securityContext.seccompProfile.type
+          value: RuntimeDefault
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.allowPrivilegeEscalation
+          value: false
+      - equal:
+          path: spec.template.spec.containers[0].securityContext.capabilities.drop
+          value: ["ALL"]

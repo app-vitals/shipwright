@@ -482,3 +482,20 @@ tests:
     asserts:
       - failedTemplate:
           errorPattern: "allowInsecure"
+
+  - it: accepts networkPolicy.services.enabled and extraIngress
+    set:
+      networkPolicy.services.enabled: true
+      networkPolicy.services.extraIngress:
+        - ipBlock:
+            cidr: 10.0.0.0/8
+    template: templates/NOTES.txt
+    asserts:
+      - notFailedTemplate: {}
+
+  - it: rejects an unknown networkPolicy.services key
+    set:
+      networkPolicy.services.bogus: true
+    template: templates/NOTES.txt
+    asserts:
+      - failedTemplate: {}
