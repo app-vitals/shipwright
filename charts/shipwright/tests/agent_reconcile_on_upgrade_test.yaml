@@ -154,6 +154,19 @@ tests:
           path: spec.template.spec.containers[0].args[0]
           pattern: 'failurePolicy=ignore, not failing the upgrade'
 
+  - it: bounds the health poll and the reconcile POST with curl max-time
+    set:
+      agent.provisioning.enabled: true
+      agent.provisioning.reconcileOnUpgrade.enabled: true
+      agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret: admin-key
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'curl -fsS -m 5 -o /dev/null'
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'curl -sS -m 120 -o'
+
   - it: rejects an unknown failurePolicy value
     set:
       agent.provisioning.enabled: true

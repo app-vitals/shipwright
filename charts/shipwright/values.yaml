@@ -693,6 +693,8 @@ agent:
       # -- How the hook Job reacts to a failed reconcile. `fail` (default) exits
       # non-zero, which fails the Helm/Argo hook. `ignore` still logs the ERROR
       # and the response loudly but exits 0, so the upgrade is not blocked.
+      # `ignore` only covers failures detected inside the script; a missing
+      # admin key Secret, image pull error, or DeadlineExceeded still fails the hook.
       failurePolicy: fail
       # -- activeDeadlineSeconds for the Job (hard cap on the whole run).
       activeDeadlineSeconds: 600

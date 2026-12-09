@@ -37,6 +37,9 @@ spec:
               # failurePolicy=fail (default): exit 1 on any failure.
               # failurePolicy=ignore: still log the ERROR line and the response,
               # but exit 0 so the upgrade is not failed by the reconcile hook.
+              # Only covers failures detected here; Secret/image-pull errors and
+              # DeadlineExceeded fail the Job before or outside this script.
+              # Both curls use -m so a hung admin cannot run into the deadline.
               fail() {
                 echo "ERROR: $1" >&2
                 if [ "${FAILURE_POLICY:-fail}" = ignore ]; then
@@ -47,14 +50,14 @@ spec:
               }
               echo "waiting up to ${READINESS_TIMEOUT_SECONDS}s for ${ADMIN_URL}/health"
               deadline=$(( $(date +%s) + READINESS_TIMEOUT_SECONDS ))
-              until curl -fsS -o /dev/null "${ADMIN_URL}/health"; do
+              until curl -fsS -m 5 -o /dev/null "${ADMIN_URL}/health"; do
                 if [ "$(date +%s)" -ge "$deadline" ]; then
                   fail "admin /health not ready within ${READINESS_TIMEOUT_SECONDS}s"
                 fi
                 sleep 3
               done
               url="${ADMIN_URL}/agents/reconcile"
-              code=$(curl -sS -o "$body" -w '%{http_code}' -X POST \
+              code=$(curl -sS -m 120 -o "$body" -w '%{http_code}' -X POST \
                 -H "Authorization: Bearer ${ADMIN_API_KEY}" "$url") || {
                 fail "POST /agents/reconcile did not complete"
               }
