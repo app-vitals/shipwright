@@ -41,6 +41,7 @@ describeOrSkip("ownerId/ownerType write paths (integration)", () => {
     const svc = new TaskService(prisma);
     await svc.create({
       id: "t-own",
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "owned",
       status: "pending",
       repo: "a/b",
@@ -97,7 +98,9 @@ describeOrSkip("ownerId/ownerType write paths (integration)", () => {
   });
 
   it("SessionService.update sets ownerId/ownerType and returns them", async () => {
-    await prisma.session.create({ data: { slug: "s3" } });
+    await prisma.session.create({
+      data: { accountId: DEFAULT_ACCOUNT_ID, slug: "s3" },
+    });
     const svc = new SessionService(prisma);
     const updated = await svc.update(
       "s3",
@@ -193,7 +196,12 @@ describeOrSkip("ownerId/ownerType write paths (integration)", () => {
 
     it("PATCH path: a resolvable email sets the principal; an unmatched one changes nothing", async () => {
       await prisma.session.create({
-        data: { slug: "p1", ownerId: "mem_dev", ownerType: "user" },
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          slug: "p1",
+          ownerId: "mem_dev",
+          ownerType: "user",
+        },
       });
       const svc = new SessionService(prisma, undefined, undefined, lookup);
       let r = await svc.update(
@@ -215,7 +223,12 @@ describeOrSkip("ownerId/ownerType write paths (integration)", () => {
 
     it("PATCH path: explicit ownerId wins, owner null clears the principal, outage and no lookup change nothing", async () => {
       await prisma.session.create({
-        data: { slug: "p3", ownerId: "mem_dev", ownerType: "user" },
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          slug: "p3",
+          ownerId: "mem_dev",
+          ownerType: "user",
+        },
       });
       const svc = new SessionService(prisma, undefined, undefined, lookup);
       let r = await svc.update(

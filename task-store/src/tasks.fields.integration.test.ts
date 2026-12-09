@@ -8,6 +8,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { parseFields } from "./lib/fields-projection.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { TASK_FIELDS_SPEC } from "./routes/tasks.ts";
@@ -39,6 +40,7 @@ describeOrSkip("TaskService.list fields projection (integration)", () => {
     for (const [id, createdAt] of ROWS) {
       await prisma.task.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           id,
           title: id,
           status: "pending",

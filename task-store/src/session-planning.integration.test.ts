@@ -111,6 +111,7 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
       ADMIN,
     );
     await tasks.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "t",
       status: "pending",
       session: "s1",
@@ -140,6 +141,7 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
 
   it("repos derive from tasks only (document repos are reported on documents), and repo/org filters apply to them", async () => {
     await tasks.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "t",
       status: "pending",
       session: "s1",
@@ -162,7 +164,12 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
   it("owner (email) filter resolves to the principal and returns only that owner's sessions", async () => {
     await registerSpec("mine", "org/home", [], OWNER);
     await registerSpec("theirs", "org/home", [], "b@example.com");
-    await tasks.create({ title: "t", status: "pending", session: "nobody" });
+    await tasks.create({
+      accountId: DEFAULT_ACCOUNT_ID,
+      title: "t",
+      status: "pending",
+      session: "nobody",
+    });
 
     const res = await sessions.list({ owner: OWNER, state: "all" });
     expect(res.sessions.map((s) => s.slug)).toEqual(["mine"]);
@@ -201,6 +208,7 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
 
   it("update persists owner and homeRepo and can clear owner/homeRepo", async () => {
     await tasks.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "t",
       status: "pending",
       session: "s1",
@@ -229,6 +237,7 @@ describeOrSkip("session planning fields and visibility (integration)", () => {
 
   it("sessions with no documents keep their previous shape (empty documents)", async () => {
     await tasks.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "t",
       status: "pending",
       session: "s1",

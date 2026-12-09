@@ -63,6 +63,7 @@ describeOrSkip(
 
     it("create() with session: 'x' creates a Session row with slug 'x'", async () => {
       const task = await service.create({
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "task with session",
         status: "pending",
         session: "x",
@@ -82,10 +83,15 @@ describeOrSkip(
       // Seed a Session with a title directly — create() has no way to set a
       // title itself, so this simulates a row that was titled some other way.
       const seeded = await prisma.session.create({
-        data: { slug: "x", title: "My Session Title" },
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          slug: "x",
+          title: "My Session Title",
+        },
       });
 
       await service.create({
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "first task",
         status: "pending",
         session: "x",
@@ -99,6 +105,7 @@ describeOrSkip(
       // A second write to the same session must not change createdAt or wipe
       // the title.
       await service.create({
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "second task",
         status: "pending",
         session: "x",
@@ -118,6 +125,7 @@ describeOrSkip(
       const archivedAt = new Date("2026-01-01T00:00:00.000Z");
       await prisma.session.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           slug: "archived-session",
           archivedAt,
           archivedBy: "someone",
@@ -125,6 +133,7 @@ describeOrSkip(
       });
 
       await service.create({
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "revives the session",
         status: "pending",
         session: "archived-session",
@@ -147,9 +156,24 @@ describeOrSkip(
 
     it("bulk() with session: 'x' on one or more tasks upserts the Session row", async () => {
       const result = await service.bulk([
-        { title: "bulk task 1", status: "pending", session: "bulk-x" },
-        { title: "bulk task 2", status: "pending", session: "bulk-x" },
-        { title: "bulk task 3", status: "pending", session: "bulk-y" },
+        {
+          accountId: DEFAULT_ACCOUNT_ID,
+          title: "bulk task 1",
+          status: "pending",
+          session: "bulk-x",
+        },
+        {
+          accountId: DEFAULT_ACCOUNT_ID,
+          title: "bulk task 2",
+          status: "pending",
+          session: "bulk-x",
+        },
+        {
+          accountId: DEFAULT_ACCOUNT_ID,
+          title: "bulk task 3",
+          status: "pending",
+          session: "bulk-y",
+        },
       ]);
       expect(result.inserted).toBe(3);
       expect(result.skipped).toEqual([]);
@@ -176,11 +200,20 @@ describeOrSkip(
 
     it("bulk() writing into an archived session clears archivedAt", async () => {
       await prisma.session.create({
-        data: { slug: "bulk-archived", archivedAt: new Date() },
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          slug: "bulk-archived",
+          archivedAt: new Date(),
+        },
       });
 
       const result = await service.bulk([
-        { title: "bulk revive", status: "pending", session: "bulk-archived" },
+        {
+          accountId: DEFAULT_ACCOUNT_ID,
+          title: "bulk revive",
+          status: "pending",
+          session: "bulk-archived",
+        },
       ]);
       expect(result.inserted).toBe(1);
 
@@ -197,6 +230,7 @@ describeOrSkip(
 
     it("bulk()'s P2002 collision rolls back the entire batch, including already-processed session upserts", async () => {
       const existing = await service.create({
+        accountId: DEFAULT_ACCOUNT_ID,
         id: "dup-id",
         title: "existing task",
         status: "pending",
@@ -205,8 +239,14 @@ describeOrSkip(
 
       await expect(
         service.bulk([
-          { title: "fine task", status: "pending", session: "bulk-ok" },
           {
+            accountId: DEFAULT_ACCOUNT_ID,
+            title: "fine task",
+            status: "pending",
+            session: "bulk-ok",
+          },
+          {
+            accountId: DEFAULT_ACCOUNT_ID,
             id: "dup-id",
             title: "colliding task",
             status: "pending",
@@ -250,9 +290,21 @@ describeOrSkip(
       const dispatchingService = new TaskService(prisma, undefined, dispatcher);
 
       const result = await dispatchingService.bulk([
-        { title: "batch task 1", status: "pending" },
-        { title: "batch task 2", status: "pending" },
-        { title: "batch task 3", status: "pending" },
+        {
+          accountId: DEFAULT_ACCOUNT_ID,
+          title: "batch task 1",
+          status: "pending",
+        },
+        {
+          accountId: DEFAULT_ACCOUNT_ID,
+          title: "batch task 2",
+          status: "pending",
+        },
+        {
+          accountId: DEFAULT_ACCOUNT_ID,
+          title: "batch task 3",
+          status: "pending",
+        },
       ]);
 
       expect(result.inserted).toBe(3);
@@ -271,6 +323,7 @@ describeOrSkip(
 
     it("bulk(): a mid-batch P2002 collision rolls back every row in the batch (proven via direct Postgres query, not just the rejected promise)", async () => {
       await service.create({
+        accountId: DEFAULT_ACCOUNT_ID,
         id: "mid-batch-dup",
         title: "seeded",
         status: "pending",
@@ -278,13 +331,22 @@ describeOrSkip(
 
       await expect(
         service.bulk([
-          { title: "before-collision", status: "pending" },
           {
+            accountId: DEFAULT_ACCOUNT_ID,
+            title: "before-collision",
+            status: "pending",
+          },
+          {
+            accountId: DEFAULT_ACCOUNT_ID,
             id: "mid-batch-dup",
             title: "colliding",
             status: "pending",
           },
-          { title: "after-collision", status: "pending" },
+          {
+            accountId: DEFAULT_ACCOUNT_ID,
+            title: "after-collision",
+            status: "pending",
+          },
         ]),
       ).rejects.toBeInstanceOf(ConflictError);
 
@@ -311,9 +373,21 @@ describeOrSkip(
 
       await expect(
         failingService.bulk([
-          { title: "webhook-fail-1", status: "pending" },
-          { title: "webhook-fail-2", status: "pending" },
-          { title: "webhook-fail-3", status: "pending" },
+          {
+            accountId: DEFAULT_ACCOUNT_ID,
+            title: "webhook-fail-1",
+            status: "pending",
+          },
+          {
+            accountId: DEFAULT_ACCOUNT_ID,
+            title: "webhook-fail-2",
+            status: "pending",
+          },
+          {
+            accountId: DEFAULT_ACCOUNT_ID,
+            title: "webhook-fail-3",
+            status: "pending",
+          },
         ]),
       ).rejects.toBeInstanceOf(WebhookDeliveryError);
 
@@ -340,11 +414,13 @@ describeOrSkip(
       // session.upsert(), which has no such race window.
       const results = await Promise.allSettled([
         service.create({
+          accountId: DEFAULT_ACCOUNT_ID,
           title: "racer a",
           status: "pending",
           session: "fresh-race-slug",
         }),
         service.create({
+          accountId: DEFAULT_ACCOUNT_ID,
           title: "racer b",
           status: "pending",
           session: "fresh-race-slug",
@@ -369,6 +445,7 @@ describeOrSkip(
 
     it("create() with session: null creates no Session row", async () => {
       const task = await service.create({
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "no session",
         status: "pending",
         session: null,
@@ -380,6 +457,7 @@ describeOrSkip(
 
     it("create() with session: '' creates no Session row", async () => {
       const task = await service.create({
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "empty session",
         status: "pending",
         session: "",
@@ -391,6 +469,7 @@ describeOrSkip(
 
     it("create() with session: '   ' (whitespace-only) creates no Session row", async () => {
       const task = await service.create({
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "whitespace session",
         status: "pending",
         session: "   ",
@@ -402,9 +481,24 @@ describeOrSkip(
 
     it("bulk() with session: null/''/'   ' creates no Session rows and tasks still insert", async () => {
       const result = await service.bulk([
-        { title: "bulk null", status: "pending", session: null },
-        { title: "bulk empty", status: "pending", session: "" },
-        { title: "bulk whitespace", status: "pending", session: "   " },
+        {
+          accountId: DEFAULT_ACCOUNT_ID,
+          title: "bulk null",
+          status: "pending",
+          session: null,
+        },
+        {
+          accountId: DEFAULT_ACCOUNT_ID,
+          title: "bulk empty",
+          status: "pending",
+          session: "",
+        },
+        {
+          accountId: DEFAULT_ACCOUNT_ID,
+          title: "bulk whitespace",
+          status: "pending",
+          session: "   ",
+        },
       ]);
       expect(result.inserted).toBe(3);
       expect(result.skipped).toEqual([]);
@@ -442,13 +536,21 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
 
   it("list({ repoScope }) returns a session only when every task repo is in the set (ACM-7.6)", async () => {
     const mk = (id: string, session: string, repo: string) =>
-      taskService.create({ id, title: id, status: "pending", session, repo });
+      taskService.create({
+        accountId: DEFAULT_ACCOUNT_ID,
+        id,
+        title: id,
+        status: "pending",
+        session,
+        repo,
+      });
     await mk("rs-a1", "rs-inside", "org/a");
     await mk("rs-a2", "rs-inside", "org/b");
     await mk("rs-b1", "rs-mixed", "org/a");
     await mk("rs-b2", "rs-mixed", "org/z");
     await mk("rs-c1", "rs-outside", "org/z");
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       id: "rs-d1",
       title: "no repo",
       status: "pending",
@@ -477,16 +579,19 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
 
   it("list() with no filters excludes closed and archived sessions by default", async () => {
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "active task",
       status: "pending",
       session: "active-session",
     });
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "closed task",
       status: "done",
       session: "closed-session",
     });
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "archived task",
       status: "pending",
       session: "archived-session",
@@ -510,11 +615,13 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
 
   it("list({state:'archived'}) returns only archived sessions", async () => {
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "active task",
       status: "pending",
       session: "active-session",
     });
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "archived task",
       status: "pending",
       session: "archived-session",
@@ -536,6 +643,7 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
 
   it("list({state:'closed'}) returns closed sessions even when archived", async () => {
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "closed archived task",
       status: "done",
       session: "closed-archived-session",
@@ -557,6 +665,7 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
 
   it("list({sort:'waitingSince'}) places the oldest waiting session first, non-waiting after", async () => {
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "older blocked task",
       status: "blocked",
       session: "wait-older",
@@ -564,17 +673,20 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
     // Real wall-clock gap so `updatedAt` (and thus waitingSince) differs.
     await new Promise((resolve) => setTimeout(resolve, 20));
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "newer blocked task",
       status: "blocked",
       session: "wait-newer",
     });
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "active task",
       status: "pending",
       session: "not-waiting-older",
     });
     await new Promise((resolve) => setTimeout(resolve, 20));
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "more recently active task",
       status: "pending",
       session: "not-waiting-newer",
@@ -601,6 +713,7 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
   it("list({sort:'createdAt'}) orders sessions by Session.createdAt desc, independent of activity", async () => {
     for (const session of ["ca-oldest", "ca-newest", "ca-middle"]) {
       await taskService.create({
+        accountId: DEFAULT_ACCOUNT_ID,
         title: session,
         status: "pending",
         session,
@@ -634,12 +747,14 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
 
   it("list({repo}) only returns sessions whose rollup.repos includes any of the given repo(s)", async () => {
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "in target repo",
       status: "pending",
       session: "repo-match",
       repo: "org/target-repo",
     });
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "in other repo",
       status: "pending",
       session: "repo-no-match",
@@ -657,12 +772,14 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
 
   it("list({org}) only returns sessions whose rollup.repos org-prefix matches the given org", async () => {
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "in target org",
       status: "pending",
       session: "org-match",
       repo: "target-org/some-repo",
     });
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "in other org",
       status: "pending",
       session: "org-no-match",
@@ -680,18 +797,21 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
 
   it("list({org: [...]}) matches sessions in any of the given orgs (OR semantics)", async () => {
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "in org a",
       status: "pending",
       session: "org-a-match",
       repo: "org-a/repo-1",
     });
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "in org b",
       status: "pending",
       session: "org-b-match",
       repo: "org-b/repo-1",
     });
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "in org c",
       status: "pending",
       session: "org-c-no-match",
@@ -710,6 +830,7 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
 
   it("list({org}) with no matching org returns no sessions for that filter", async () => {
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "in some org",
       status: "pending",
       session: "some-org-session",
@@ -730,12 +851,14 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
     // can, which is the point: this proves org narrows a same-state result
     // set rather than merely reflecting the state filter's own work.
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "waiting task in target org",
       status: "blocked",
       session: "org-and-state-match",
       repo: "target-org/repo-1",
     });
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "waiting task in other org",
       status: "blocked",
       session: "org-mismatch-state-match",
@@ -753,18 +876,21 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
 
   it("list({agentScope}) only returns sessions with a task assigned to the agent or in its repo scope", async () => {
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "assigned to agent",
       status: "pending",
       session: "scoped-by-assignee",
       assignee: "agent-1",
     });
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "in scoped repo",
       status: "pending",
       session: "scoped-by-repo",
       repo: "org/scoped-repo",
     });
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "unrelated",
       status: "pending",
       session: "scoped-hidden",
@@ -792,6 +918,7 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
 
   it("get() returns null when agentScope has no qualifying task in an existing session", async () => {
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "unrelated",
       status: "pending",
       session: "not-mine",
@@ -811,6 +938,7 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
 
   it("(SSP-6.7 regression) list()/get() without an account resolve default-account sessions exactly as before", async () => {
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "default task",
       status: "pending",
       session: "legacy-session",
@@ -839,6 +967,7 @@ describeOrSkip("SessionService.list() / get() (integration)", () => {
 
   it("get() returns the flattened session+rollup shape for a visible session", async () => {
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "a task",
       status: "pending",
       session: "flat-session",
@@ -887,6 +1016,7 @@ describeOrSkip("SessionService.update() (integration)", () => {
 
   it("update(slug, {archived: true}, actor) sets archivedAt + archivedBy", async () => {
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "a task",
       status: "pending",
       session: "to-archive",
@@ -914,6 +1044,7 @@ describeOrSkip("SessionService.update() (integration)", () => {
 
   it("update(slug, {archived: false}, actor) on an archived session clears both", async () => {
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "a task",
       status: "pending",
       session: "to-unarchive",
@@ -947,6 +1078,7 @@ describeOrSkip("SessionService.update() (integration)", () => {
 
   it("update(slug, {title: 'New Title'}, actor) updates title", async () => {
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "a task",
       status: "pending",
       session: "to-rename",
@@ -971,6 +1103,7 @@ describeOrSkip("SessionService.update() (integration)", () => {
 
   it("update(slug, {title: null}, actor) clears an existing title", async () => {
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "a task",
       status: "pending",
       session: "to-clear-title",
@@ -1007,6 +1140,7 @@ describeOrSkip("SessionService.update() (integration)", () => {
 
   it("update() omitting archived/title leaves those fields untouched", async () => {
     await taskService.create({
+      accountId: DEFAULT_ACCOUNT_ID,
       title: "a task",
       status: "pending",
       session: "untouched-fields",
@@ -1096,12 +1230,14 @@ describeOrSkip(
 
     async function seed(depStatus: "done" | "pending"): Promise<void> {
       await taskService.create({
+        accountId: DEFAULT_ACCOUNT_ID,
         id: "rcd-dep",
         title: "dep in session A",
         status: depStatus,
         session: "rcd-a",
       });
       await taskService.create({
+        accountId: DEFAULT_ACCOUNT_ID,
         id: "rcd-gated",
         title: "hitl task in session B",
         status: "pending",
@@ -1155,6 +1291,7 @@ describeOrSkip(
 
     it("a dependency id that does not exist stays unmet", async () => {
       await taskService.create({
+        accountId: DEFAULT_ACCOUNT_ID,
         id: "rcd-orphan",
         title: "gated on a missing task",
         status: "pending",
@@ -1201,6 +1338,7 @@ describeOrSkip(
     it("list() fetches out-of-session dependencies with one batched query", async () => {
       // The dep belongs to no session, so it is not among the loaded tasks.
       await taskService.create({
+        accountId: DEFAULT_ACCOUNT_ID,
         id: "rcd-loose-dep",
         title: "dep with no session",
         status: "done",
@@ -1210,6 +1348,7 @@ describeOrSkip(
         ["rcd-gated-2", "rcd-c"],
       ] as const) {
         await taskService.create({
+          accountId: DEFAULT_ACCOUNT_ID,
           id,
           title: `hitl task in ${session}`,
           status: "pending",
@@ -1231,6 +1370,7 @@ describeOrSkip(
 
     it("skips the external query when there are no cross-session dependencies", async () => {
       await taskService.create({
+        accountId: DEFAULT_ACCOUNT_ID,
         id: "rcd-solo",
         title: "no deps",
         status: "pending",

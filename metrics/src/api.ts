@@ -27,9 +27,10 @@ import {
   type PrincipalRecord,
 } from "./lib/accounts-client.ts";
 import {
+  ACCOUNT_COOKIE,
   AccountSelectionError,
   type AllowedAccounts,
-  resolveAccountSelection,
+  resolveAccountSelectionWithCookie,
   resolveAllowedAccounts,
 } from "./lib/allowed-accounts.ts";
 import {
@@ -1581,7 +1582,7 @@ export function createMetricsApp(
         ),
   );
 
-  // Resolve the caller's allowed accounts and validate `?accountId=` (400
+  // Resolve the caller's allowed accounts and validate `?accountId=` / `?account=` (400
   // unknown, 403 outside the set). Runs after auth, so the METRICS_REQUIRE_OWNER_ROLE
   // gate still applies first. Bearer / dev-auth callers have no sessionUser
   // and keep all accounts.
@@ -1596,8 +1597,16 @@ export function createMetricsApp(
       c.set("allowedAccounts", allowed);
       c.set(
         "accountId",
-        await resolveAccountSelection(allowed, c.req.query("accountId"), () =>
-          accountsClient.listAccounts(),
+        await resolveAccountSelectionWithCookie(
+          allowed,
+          {
+            accountId: c.req.query("accountId"),
+            account: c.req.query("account"),
+          },
+          // The selector cookie is a browser-session affordance for platform
+          // admins; bearer callers never inherit it.
+          session ? getCookie(c, ACCOUNT_COOKIE) : undefined,
+          () => accountsClient.listAccounts(),
         ),
       );
     } catch (err) {
@@ -2033,6 +2042,19 @@ export function createMetricsApp(
         accounts = undefined;
       }
     }
+    // The account the page renders: an explicit `?account=` / `?accountId=`
+    // (kept verbatim so the API answers an unknown one with 400), else the
+    // navbar selector's cookie when it names a known account. "all" = null.
+    let resolvedAccount: string | null | undefined;
+    if (accounts) {
+      const explicit = c.req.query("accountId") ?? c.req.query("account");
+      const cookie = getCookie(c, ACCOUNT_COOKIE);
+      const requested =
+        explicit ??
+        (cookie && accounts.some((a) => a.id === cookie) ? cookie : undefined);
+      resolvedAccount =
+        !requested || requested.toLowerCase() === "all" ? null : requested;
+    }
 
     const body = renderDashboardPage({
       userName,
@@ -2041,6 +2063,7 @@ export function createMetricsApp(
       adminBaseUrl,
       audience: isAdminViewer ? "admin" : "member",
       accounts,
+      resolvedAccount,
     });
     return new Response(body, {
       headers: { "Content-Type": "text/html; charset=utf-8" },

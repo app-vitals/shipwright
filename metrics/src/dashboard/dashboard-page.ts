@@ -9,6 +9,10 @@ import {
   renderShipwrightToolbar,
   type ToolbarAudience,
 } from "@app-vitals/agent-lib/web/toolbar.ts";
+import {
+  renderAccountSelector,
+  renderResolvedAccountMarker,
+} from "../../../admin/src/coding/account-selector-ui.ts";
 
 export interface DashboardPageOptions {
   userName: string;
@@ -36,10 +40,15 @@ export interface DashboardPageOptions {
   audience?: ToolbarAudience;
   /**
    * Accounts a platform admin may pick between. Supplying a list renders the
-   * "All accounts" + per-account picker; omit it (pinned owners, members,
-   * public) and no picker is rendered. Ignored when `readOnly`.
+   * shared navbar account selector (a toolbar slot); omit it (pinned owners,
+   * members, public) and no selector is rendered. Ignored when `readOnly`.
    */
   accounts?: ReadonlyArray<{ id: string; name: string }>;
+  /**
+   * The account the server resolved for this page view (explicit param, else
+   * the selector cookie); null = all accounts. Only meaningful with `accounts`.
+   */
+  resolvedAccount?: string | null;
 }
 
 function escapeHtml(value: string): string {
@@ -49,25 +58,6 @@ function escapeHtml(value: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
-}
-
-/** Account picker for platform admins; the selection lives in `?accountId=`. */
-function accountPicker(
-  accounts: DashboardPageOptions["accounts"],
-  readOnly: boolean,
-): string {
-  if (readOnly || !accounts) return "";
-  const options = accounts
-    .map(
-      (a) =>
-        `<option value="${escapeHtml(a.id)}">${escapeHtml(a.name)}</option>`,
-    )
-    .join("");
-  return `<div class="account-picker">
-        <label for="account-select">Account</label>
-        <select id="account-select" aria-label="Account"><option value="all">All accounts</option>${options}</select>
-      </div>
-      `;
 }
 
 /**
@@ -108,6 +98,13 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
   const readOnly = opts.readOnly ?? false;
   const audience: ToolbarAudience =
     opts.audience ?? (readOnly ? "public" : "member");
+  // Navbar account selector (trusted slot HTML) for platform admins only. The
+  // hidden `#dashboard-account` span tells app.js which account the server
+  // resolved ("all" = every account); the shared marker lets the selector show it.
+  const accountSlot =
+    !readOnly && opts.accounts
+      ? `${renderAccountSelector({ accounts: [...opts.accounts] })}${renderResolvedAccountMarker(opts.resolvedAccount ?? null)}<span hidden id="dashboard-account" data-account="${escapeHtml(opts.resolvedAccount ?? "all")}"></span>`
+      : undefined;
 
   // Token usage is owner-only telemetry — omitted entirely in the read-only
   // public variant. Pipeline panels above/below are unaffected.
@@ -211,24 +208,10 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
         </div>
         ${stagedStatus("readiness")}
         <div id="readiness-content">
-          <p class="readiness-headline"><span id="readiness-headline" class="stat-value">--</span> <span id="readiness-count" class="readiness-count"></span></p>
-          <div class="chart-container">
-            <canvas id="readiness-trend-chart" aria-label="Share of repos at Level 3 or above, weekly over the last 12 weeks"></canvas>
-          </div>
-          <div class="readiness-table-wrapper">
-            <table class="token-table" id="readiness-repo-table">
-              <thead>
-                <tr>
-                  <th>Repo</th>
-                  <th>Level${infoIcon("Highest agent-readiness level the repo passes; rows not scored in the last 7 days are marked stale")}</th>
-                  <th>Failing checks${infoIcon("Lowest level first, each with the system cron that owns the fix")}</th>
-                </tr>
-              </thead>
-              <tbody id="readiness-tbody"></tbody>
-            </table>
-          </div>
+          <p class="readiness-legend">Level on a 0 to 5 scale, highest first. The arrow shows the change over the selected date range.${infoIcon("Expand a repo to see each owning system cron with its level and status")}</p>
+          <div id="readiness-list" class="readiness-list"></div>
         </div>
-        <p id="readiness-empty" class="empty-state" style="display:none">No readiness snapshots yet. A repo starts reporting once the agent-readiness cron has scored it; it then appears here with its level and failing checks.</p>
+        <p id="readiness-empty" class="empty-state" style="display:none">No readiness snapshots yet. A repo starts reporting once the agent-readiness cron has scored it; it then appears here with its level.</p>
       </section>`;
 
   // System-cron work reads the authenticated-only /metrics/system-crons
@@ -314,12 +297,12 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
   <link rel="stylesheet" href="${base}/dashboard/styles.css" />
 </head>
 <body>
-  ${renderShipwrightToolbar({ userName: opts.userName, activePath: `${base}/dashboard`, logoutAction: "/admin/logout", metricsUrl: `${base}/dashboard`, adminBaseUrl: opts.adminBaseUrl, audience, tasksUrl: `${base}/tasks` })}
+  ${renderShipwrightToolbar({ userName: opts.userName, activePath: `${base}/dashboard`, slotHtml: accountSlot, logoutAction: "/admin/logout", metricsUrl: `${base}/dashboard`, adminBaseUrl: opts.adminBaseUrl, audience, tasksUrl: `${base}/tasks` })}
   <div class="app">
 
     <!-- Page Controls -->
     <div class="page-controls">
-      ${accountPicker(opts.accounts, readOnly)}<div class="date-range-picker" role="group" aria-label="Date range">
+      <div class="date-range-picker" role="group" aria-label="Date range">
         <button class="date-btn active" data-range="today" type="button">1D</button>
         <button class="date-btn" data-range="7d" type="button">7D</button>
         <button class="date-btn" data-range="30d" type="button">30D</button>

@@ -310,6 +310,26 @@ describe("renderAccountSelector script (behavior)", () => {
     for (const k of ["cursor", "prev", "more_todo"])
       expect(next.searchParams.has(k)).toBe(false);
   });
+
+  it("prefers legacy ?accountId= over ?account= (server precedence)", () => {
+    expect(
+      runSelectorScript({ href: `${base}?account=a-id&accountId=b-id` }).sel
+        .value,
+    ).toBe("b-id");
+    expect(
+      runSelectorScript({ href: `${base}?accountId=a-id` }).sel.value,
+    ).toBe("a-id");
+  });
+
+  it("on change drops a legacy accountId so the new selection wins", () => {
+    const r = runSelectorScript({ href: `${base}?accountId=b-id&q=keep` });
+    expect(r.sel.value).toBe("b-id");
+    r.change("a-id");
+    const next = new URL(r.location.href);
+    expect(next.searchParams.has("accountId")).toBe(false);
+    expect(next.searchParams.get("account")).toBe("a-id");
+    expect(next.searchParams.get("q")).toBe("keep");
+  });
 });
 
 describe("renderResolvedAccountMarker", () => {
