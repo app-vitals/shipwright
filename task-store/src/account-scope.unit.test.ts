@@ -85,9 +85,9 @@ describe("resolveWriteAccountId", () => {
       resolveWriteAccountId(ctx("acct-x", { accountId: "other" }), "body"),
     ).toBe("acct-x");
   });
-  it("passes the no-access sentinel through for the caller to refuse", () => {
-    expect(resolveWriteAccountId(ctx(NO_ACCESS_ACCOUNT_ID))).toBe(
-      NO_ACCESS_ACCOUNT_ID,
+  it("refuses the no-access sentinel with a 403", () => {
+    expect(() => resolveWriteAccountId(ctx(NO_ACCESS_ACCOUNT_ID))).toThrow(
+      "account scope unavailable",
     );
   });
   it("uses an admin's body accountId before ?accountId=", () => {

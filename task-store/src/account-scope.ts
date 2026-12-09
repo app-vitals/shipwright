@@ -17,8 +17,12 @@
 
 import type { Context } from "hono";
 import { type AccountLookup, chooseAccountForRepos } from "./account-lookup.ts";
-import type { TaskStoreAuthEnv } from "./auth.ts";
-import { AccountChoiceRequiredError, NotFoundError } from "./errors.ts";
+import { NO_ACCESS_ACCOUNT_ID, type TaskStoreAuthEnv } from "./auth.ts";
+import {
+  AccountChoiceRequiredError,
+  ForbiddenError,
+  NotFoundError,
+} from "./errors.ts";
 
 /**
  * True when an account scope must be applied as a filter: any string,
@@ -55,8 +59,7 @@ export function accountRequiredError(): AccountChoiceRequiredError {
 
 /**
  * The account a write should stamp on rows it creates (SSP-6.3): the agent
- * token's resolved account (NO_ACCESS_ACCOUNT_ID passes through for the
- * caller to refuse), or for an admin token the `accountId` its body carries
+ * token's resolved account (NO_ACCESS_ACCOUNT_ID is a 403), or for an admin token the `accountId` its body carries
  * (routes that accept one pass it as `bodyAccountId`), else its
  * `?accountId=`. An admin token with neither is a 422 (accountRequiredError)
  * — never the default account.
@@ -66,6 +69,9 @@ export function resolveWriteAccountId(
   bodyAccountId?: unknown,
 ): string {
   const callerAccountId = c.get("accountId");
+  if (callerAccountId === NO_ACCESS_ACCOUNT_ID) {
+    throw new ForbiddenError("account scope unavailable");
+  }
   if (callerAccountId !== null) return callerAccountId;
   if (typeof bodyAccountId === "string" && bodyAccountId) return bodyAccountId;
   const requested = c.req.query("accountId");
