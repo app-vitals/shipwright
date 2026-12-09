@@ -86,6 +86,7 @@ describe("agent provisioning canary", () => {
         name: uniqueName("canary-agent"),
         specialty: "coding",
         runtime: "in-cluster",
+        accountId: t.accountId,
       }),
     });
     expect(res.status).toBe(200);
