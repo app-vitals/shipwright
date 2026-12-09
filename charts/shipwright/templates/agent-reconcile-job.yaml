@@ -56,11 +56,11 @@ spec:
                 fi
                 exit 1
               }
-              echo "waiting up to ${READINESS_TIMEOUT_SECONDS}s for ${ADMIN_URL}/health"
+              echo "waiting up to ${READINESS_TIMEOUT_SECONDS}s for ${ADMIN_URL}/health/ready"
               deadline=$(( $(date +%s) + READINESS_TIMEOUT_SECONDS ))
-              until curl -fsS -m 5 -o /dev/null "${ADMIN_URL}/health"; do
+              until curl -fsS -m 5 -o /dev/null "${ADMIN_URL}/health/ready"; do
                 if [ "$(date +%s)" -ge "$deadline" ]; then
-                  fail "admin /health not ready within ${READINESS_TIMEOUT_SECONDS}s"
+                  fail "admin /health/ready not ready within ${READINESS_TIMEOUT_SECONDS}s"
                 fi
                 sleep 3
               done

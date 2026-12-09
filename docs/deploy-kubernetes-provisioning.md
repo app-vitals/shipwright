@@ -432,7 +432,7 @@ agent:
 
 It is off by default. When on, the chart renders one Job as a Helm
 `post-install,post-upgrade` hook and an Argo CD `PostSync` hook. The Job waits
-up to `readinessTimeoutSeconds` (300) for admin `/health`, then calls
+up to `readinessTimeoutSeconds` (300) for admin `/health/ready`, then calls
 `POST /agents/reconcile` with the bearer key. It exits non-zero on 401/403, any
 other non-2xx, or a non-empty `failed[]`, and prints the response so the Job log
 shows `recreated`, `updated`, `migrated`, `noOwner`, `orphans` and `failed`.
@@ -453,6 +453,10 @@ detected inside the script: a missing admin key Secret, an image pull error, or
 the Job hitting `activeDeadlineSeconds` (`DeadlineExceeded`) still fails the hook.
 The health poll and the reconcile POST use curl timeouts (5s and 120s) so a hung
 admin is reported by the script rather than running into the deadline.
+
+Helm installs need `helm upgrade --install --wait` so the post-install/post-upgrade
+hook only runs after the rollout completes. Without `--wait` the hook can reach the
+old admin pod (a race gap). Argo CD `PostSync` needs nothing extra.
 
 ```yaml
 agent:
