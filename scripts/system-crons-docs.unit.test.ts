@@ -15,7 +15,7 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { SYSTEM_CRON_DOCS } from "../admin/src/coding/system-cron-docs";
+import { SYSTEM_CRON_DOCS } from "../plugins/shipwright/scripts/system-cron-text";
 import { DEFAULT_SYSTEM_CRONS } from "../task-store/src/system-cron-service";
 import {
   checkSectionDrift,

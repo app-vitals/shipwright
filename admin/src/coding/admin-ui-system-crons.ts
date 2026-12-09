@@ -33,6 +33,10 @@ import {
 import { escapeHtml } from "@app-vitals/agent-admin/admin-ui-styles";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import {
+  SYSTEM_CRONS_DOCS_URL,
+  systemCronDocs,
+} from "../../../plugins/shipwright/scripts/system-cron-text.ts";
+import {
   ACCOUNT_PARAM,
   AccountSelectionError,
   renderResolvedAccountMarker,
@@ -40,9 +44,7 @@ import {
   type SelectableAccount,
 } from "./account-selector.ts";
 import { renderHelpTip } from "./help-catalogue.ts";
-import { SYSTEM_CRONS_DOCS_URL, systemCronDocs } from "./system-cron-docs.ts";
 import { validateScopeForm } from "./system-cron-form.ts";
-import { nextSlot } from "./system-cron-schedule.ts";
 import {
   formatMetrics,
   formatScheduledFor,
@@ -57,6 +59,7 @@ import {
   shortSha,
   summarizeRepoHistory,
 } from "./system-cron-runs.ts";
+import { nextSlot } from "./system-cron-schedule.ts";
 
 export const SYSTEM_CRONS_SETTINGS_PATH = "/admin/settings/system-crons";
 export const GITHUB_ENTERPRISE_SETTINGS_PATH =

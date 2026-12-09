@@ -7,6 +7,7 @@
 
 import { describe, expect, it } from "bun:test";
 import { makeSessionCookie } from "@app-vitals/agent-admin/admin-ui.fixtures";
+import { SYSTEM_CRON_DOCS } from "../../../plugins/shipwright/scripts/system-cron-text.ts";
 import {
   createCodingTestApp,
   makeCodingMockDeps as makeBaseCodingMockDeps,
@@ -17,7 +18,6 @@ import type {
 } from "./admin-ui-system-crons.ts";
 import { CODING_SETTINGS_NAV_ITEMS } from "./coding-settings-nav.ts";
 import { HELP_GLOSSARY_URL, lookupHelp } from "./help-catalogue.ts";
-import { SYSTEM_CRON_DOCS } from "./system-cron-docs.ts";
 
 /** Base deps plus what the platform merges in from the extension at composition time. */
 const makeCodingMockDeps = () => ({
