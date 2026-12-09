@@ -4,9 +4,14 @@ Mechanics for `commands/dev-task.md`.
 
 ## Push and PR
 Pre-push: `GET /verification-checks?taskId={id}&limit=1`; empty → record outcomes now (never blocks).
-Existing open PR for the branch (bundled task) → push adds commits; set `pr`/`prCreatedAt` on the task; skip creation.
+Existing open PR for the branch (bundled task) → push adds commits; skip creation.
 Otherwise write the body to `/tmp/shipwright-pr-body-{task-id}.txt` (task id
 in the path; `/tmp` is shared across worktrees), run `gh pr create --title ... --body-file ...`, then remove the file.
+Immediately after the PR is created or reused (before the CI gate), record it on the task. In one Bash call, set
+`PR_CREATED_AT=$(date -u +"%Y-%m-%dT%H:%M:%SZ")` and then PATCH `{"pr":N,"prCreatedAt":"$PR_CREATED_AT"}` with no `status` field
+(the task stays `in_progress`); shell variables do not carry between Bash calls, so the assignment must be in the same call as
+the PATCH. This way a block or crash before Step 10 never leaves an open PR with `pr: null`. A non-2xx here is logged and does
+not stop the run; Step 10 PATCHes `pr` again.
 Do not create or pass any label: the agent PR reconciler applies the `shipwright` label from the task record and is the only cron (`cron:<id>`) labeler. No heredocs in
 the command string (they defeat permission glob matching).
 
@@ -35,4 +40,4 @@ print a cleanup summary, PATCH `{"status":"blocked","blockedReason":"pr_creation
 4. Fix loop: max 6 attempts; each a fresh `general-purpose` subagent (`run_in_background: false`) given the logs, the PR diff,
    and numbered prior attempts ("try a different approach"); it fixes, validates, commits `fix: ...`, pushes. Re-check merge
    state and CI after each.
-5. Exhausted → print `CI GATE FAILED`, run PR failure cleanup, PATCH `{"status":"blocked","blockedReason":"ci_max_retries_exhausted"}`.
+5. Exhausted → print `CI GATE FAILED`, run PR failure cleanup, PATCH `{"status":"blocked","blockedReason":"ci_max_retries_exhausted","pr":N}`.
