@@ -122,3 +122,84 @@ tests:
     asserts:
       - hasDocuments:
           count: 1
+
+  - it: defaults failurePolicy to fail (FAILURE_POLICY=fail)
+    set:
+      agent.provisioning.enabled: true
+      agent.provisioning.reconcileOnUpgrade.enabled: true
+      agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret: admin-key
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: FAILURE_POLICY
+            value: "fail"
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'FAILURE_POLICY:-fail'
+
+  - it: renders FAILURE_POLICY=ignore when failurePolicy is ignore
+    set:
+      agent.provisioning.enabled: true
+      agent.provisioning.reconcileOnUpgrade.enabled: true
+      agent.provisioning.reconcileOnUpgrade.failurePolicy: ignore
+      agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret: admin-key
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: FAILURE_POLICY
+            value: "ignore"
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'failurePolicy=ignore, not failing the upgrade'
+
+  - it: bounds the health poll and the reconcile POST with curl max-time
+    set:
+      agent.provisioning.enabled: true
+      agent.provisioning.reconcileOnUpgrade.enabled: true
+      agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret: admin-key
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'curl -fsS -m 5 -o /dev/null'
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'curl -sS -m 120 -o'
+
+  - it: default failurePolicy=fail keeps the hook-succeeded delete policies
+    set:
+      agent.provisioning.enabled: true
+      agent.provisioning.reconcileOnUpgrade.enabled: true
+      agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret: admin-key
+    asserts:
+      - equal:
+          path: metadata.annotations["helm.sh/hook-delete-policy"]
+          value: before-hook-creation,hook-succeeded
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/hook-delete-policy"]
+          value: BeforeHookCreation,HookSucceeded
+
+  - it: failurePolicy=ignore keeps the Job (only before-hook-creation) so logs survive
+    set:
+      agent.provisioning.enabled: true
+      agent.provisioning.reconcileOnUpgrade.enabled: true
+      agent.provisioning.reconcileOnUpgrade.failurePolicy: ignore
+      agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret: admin-key
+    asserts:
+      - equal:
+          path: metadata.annotations["helm.sh/hook-delete-policy"]
+          value: before-hook-creation
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/hook-delete-policy"]
+          value: BeforeHookCreation
+
+  - it: rejects an unknown failurePolicy value
+    set:
+      agent.provisioning.enabled: true
+      agent.provisioning.reconcileOnUpgrade.enabled: true
+      agent.provisioning.reconcileOnUpgrade.failurePolicy: bogus
+      agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret: admin-key
+    asserts:
+      - failedTemplate:
+          errorPattern: "agent/provisioning/reconcileOnUpgrade/failurePolicy"
