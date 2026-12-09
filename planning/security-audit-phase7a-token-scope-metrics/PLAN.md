@@ -125,3 +125,35 @@ Breaking change safety: 3.1 widens acceptance only (additive); 3.2/3.3 bump vers
 HITL scan: no task requires human steps.
 
 Not carried: per-service key issuance (later phase), as in pass 1.
+
+## Pass 3 — 2026-12-09 — preview canary blocks the 3.2 bump (no new spec)
+
+### Why this pass exists
+
+Task 3.2 blocked with `ci_failure`: its bump PR moves the platform packages from 1.196.3 to 1.207.0, and the Preview Test canary (`preview/canary/agent-provisioning.canary.test.ts`) gets a 400 from `POST /agents`. The workflow runs the Canary and Browser e2e steps from the `trusted/` checkout of the base SHA, so edits to the canary on the PR branch never take effect. The task tried three canary commits, saw no change, and reverted them.
+
+### Investigation findings
+
+- Main's canary posts `{name, specialty, runtime}` with no `accountId`. The `1.204.0` bump made the account required at runtime; the PR already fixed `admin/e2e/agents-page.e2e.ts` and the integration tests for it.
+- `CreateAgentBody` on main (1.196.3) already accepts an optional `accountId` and sets no `additionalProperties`, so sending `accountId: t.accountId` is compatible with both versions. `t.accountId` exists on main (from #6087).
+- The 400 response body was never observed (the logging commits were not run from `trusted/`), so the cause is inferred, not confirmed. 4.1 adds body logging so a future failure names itself.
+
+### Design
+
+- 4.1 (shipwright, own branch off main): add `accountId: t.accountId` to the provisioning agent create, and throw with the response body on a non-200.
+- 3.2 gains a plain dependency on 4.1 (`merged` suffices: the preview runs the base SHA's canary).
+
+### Tasks
+
+| Task | Repo | Title | Depends on |
+|---|---|---|---|
+| 4.1 | shipwright | test: pass accountId and log the response body in the agent-provisioning canary | none |
+| 3.2 | shipwright | (existing, blocked) | 3.1@released, 4.1 |
+
+Breaking change safety: test-only change, additive. Safe to deploy standalone: yes.
+
+HITL scan: no task requires human steps.
+
+Decision Log:
+- Edge type for 3.2 on 4.1: plain, not `@released` — the canary runs from the base SHA, so merge is enough.
+- Process note (canary-before-bump ordering in docs or dev-task): not added; raised and left out by the planner's call at approval time.
