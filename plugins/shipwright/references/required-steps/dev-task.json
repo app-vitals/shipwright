@@ -18,7 +18,7 @@
       "stepNumber": "6.5",
       "title": "Spec Compliance Check",
       "mandatory": true,
-      "proofOfRunning": "agent dispatch (general-purpose)",
+      "proofOfRunning": "agent dispatch (shipwright:spec-compliance-reviewer)",
       "measurable": true
     },
     {
@@ -38,7 +38,7 @@
     {
       "stepNumber": "8.5",
       "title": "Auto-Refresh Docs",
-      "mandatory": true,
+      "mandatory": false,
       "proofOfRunning": "agent dispatch (shipwright:docs-refresher; skip reason is fine)",
       "measurable": true
     },

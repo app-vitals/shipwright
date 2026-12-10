@@ -70,6 +70,15 @@ describe("dev-task adherence", () => {
     expect(r.missingSteps).toEqual([]);
   });
 
+  it("counts a spec-compliance-reviewer dispatch as Step 6.5", () => {
+    const r = buildRunAdherence(REQUIRED_STEPS, run("scr"), [
+      agent("general-purpose", 1),
+      agent("shipwright:spec-compliance-reviewer"),
+      agent("shipwright:docs-refresher"),
+    ]);
+    expect(r.missingSteps).toEqual([]);
+  });
+
   it("does not count Step 5's dispatch toward Step 6.5", () => {
     const r = buildRunAdherence(REQUIRED_STEPS, run("one"), [
       agent("general-purpose", 1),
