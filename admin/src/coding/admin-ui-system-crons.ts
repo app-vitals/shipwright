@@ -54,6 +54,13 @@ import {
 } from "./help-catalogue.ts";
 import { validateCronForm, validateScopeForm } from "./system-cron-form.ts";
 import {
+  DEFAULT_ACCOUNT_ID,
+  detectStranded,
+  type MoveResult,
+  moveStranded,
+  type StrandedDetection,
+} from "./system-cron-stranded.ts";
+import {
   formatMetrics,
   formatScheduledFor,
   formatTriggerRow,
@@ -71,6 +78,7 @@ import { nextSlot } from "./system-cron-schedule.ts";
 import type { RoleViewScope } from "./view-scope.ts";
 
 export const SYSTEM_CRONS_SETTINGS_PATH = "/admin/settings/system-crons";
+export const MOVE_STRANDED_PATH = `${SYSTEM_CRONS_SETTINGS_PATH}/move-stranded`;
 export const GITHUB_ENTERPRISE_SETTINGS_PATH =
   "/admin/settings/github-enterprise";
 
@@ -272,6 +280,8 @@ interface PageOpts {
   notice?: string;
   error?: string;
   warnings?: string[];
+  /** Platform admins only: crons enabled in default while one named account exists. */
+  stranded?: StrandedDetection | null;
   /** Submitted-but-invalid values, keyed by cron id, to re-fill the form. */
   draft?: {
     /** Cron id, or NEW_CRON_FORM for the create form. */
@@ -705,6 +715,19 @@ function renderCronCard(c: SystemCronItem, opts: PageOpts): string {
   </details>`;
 }
 
+function renderStrandedBanner(s: StrandedDetection): string {
+  const names = s.crons
+    .map(
+      (c) =>
+        `<li data-stranded-cron="${escapeHtml(c.id)}">${escapeHtml(c.name)}</li>`,
+    )
+    .join("");
+  return `<div class="alert alert-warning" data-banner="stranded-crons"><strong>Crons enabled where no agent can see them ${renderHelpTip("cron-stranded", "Crons enabled in the default account")}</strong>
+    <p style="margin:4px 0">These crons are enabled in the default account, but this deployment's only account is <strong data-stranded-target>${escapeHtml(s.target.name)}</strong>:</p>
+    <ul style="margin:4px 0;padding-left:20px">${names}</ul>
+    <form method="POST" action="${MOVE_STRANDED_PATH}?${ACCOUNT_PARAM}=${encodeURIComponent(s.target.id)}" style="margin:8px 0 0"><button type="submit" class="btn btn-primary" data-stranded-confirm>Move to ${escapeHtml(s.target.name)}</button></form></div>`;
+}
+
 export function renderSystemCronsPage(opts: PageOpts): string {
   const banner = opts.lookupConfigured
     ? ""
@@ -738,7 +761,7 @@ export function renderSystemCronsPage(opts: PageOpts): string {
       active: SYSTEM_CRONS_SETTINGS_PATH,
       isAdmin: opts.viewer !== "owner",
       isOwner: opts.viewer === "owner",
-      body: `${renderPageHelp()}${renderResolvedAccountMarker(opts.account?.id ?? null)}${banner}${degraded}${notice}${error}${warnings}
+      body: `${renderPageHelp()}${renderResolvedAccountMarker(opts.account?.id ?? null)}${opts.viewer !== "owner" && opts.stranded ? renderStrandedBanner(opts.stranded) : ""}${banner}${degraded}${notice}${error}${warnings}
     ${opts.crons.length > 0 ? renderFieldGuide() : ""}${createCard}${cards}${opts.crons.length > 0 || createCard ? SCOPE_SCRIPT : ""}`,
     }),
   });
@@ -917,6 +940,22 @@ export function registerSystemCronsRoutes(
         }),
       );
     }
+    let stranded: StrandedDetection | null = null;
+    if (
+      viewerOf(c).kind === "admin" &&
+      deps.fetchSystemCrons &&
+      resolved.accounts.length === 1 &&
+      resolved.accounts[0]?.id !== DEFAULT_ACCOUNT_ID
+    ) {
+      try {
+        stranded = detectStranded(
+          resolved.accounts,
+          (await deps.fetchSystemCrons(DEFAULT_ACCOUNT_ID)).systemCrons,
+        );
+      } catch {
+        stranded = null;
+      }
+    }
     const noticeKey = c.req.query("notice");
     const errorKey = c.req.query("error");
     return deps.html(
@@ -927,6 +966,7 @@ export function registerSystemCronsRoutes(
         recentRuns,
         repoHistory,
         repoListing,
+        stranded,
         account,
         viewer: viewerOf(c).kind,
         timezone: c.var.timezone ?? deps.timezone,
@@ -1054,6 +1094,53 @@ export function registerSystemCronsRoutes(
       return renderPage(c, resolved);
     },
   );
+
+  app.post(MOVE_STRANDED_PATH, deps.requireAuth, requireViewer, async (c) => {
+    if (viewerOf(c).kind !== "admin")
+      return new Response("Not Found", { status: 404 });
+    const resolved = await resolveAccount(c);
+    if (resolved instanceof Response) return resolved;
+    const { fetchSystemCrons, patchSystemCron, setSystemCronEnabled } = deps;
+    const createSystemCron = deps.createSystemCron;
+    if (
+      !fetchSystemCrons ||
+      !patchSystemCron ||
+      !setSystemCronEnabled ||
+      !createSystemCron
+    )
+      return fail(resolved.account?.id, "task_store_unavailable");
+    // Re-detect server-side: the request never names what to move.
+    const [target] = resolved.accounts;
+    if (
+      resolved.accounts.length !== 1 ||
+      !target ||
+      target.id === DEFAULT_ACCOUNT_ID
+    )
+      return new Response("Nothing to move", { status: 409 });
+    let result: MoveResult;
+    try {
+      result = await moveStranded(target.id, {
+        fetchSystemCrons,
+        patchSystemCron,
+        setSystemCronEnabled,
+        createSystemCron,
+      });
+    } catch {
+      return fail(target.id, "update_failed");
+    }
+    const parts = [
+      `Moved ${result.moved.length}${result.moved.length ? `: ${result.moved.join(", ")}` : ""}.`,
+      result.skipped.length
+        ? `Skipped ${result.skipped.length} already present: ${result.skipped.join(", ")}.`
+        : "",
+    ].filter(Boolean);
+    return renderPage(c, resolved, {
+      ...(result.failed.length
+        ? { error: `Could not move: ${result.failed.join(", ")}.` }
+        : {}),
+      notice: parts.join(" "),
+    });
+  });
 
   /** Re-render the page with a rejected form's error and values (HTTP 400). */
   async function rejectForm(

@@ -1310,6 +1310,170 @@ describe("role access to the system crons page (system-crons-per-account 3.1)", 
   });
 });
 
+describe("stranded-cron banner and move (system-crons-per-account 3.4)", () => {
+  const ADMIN = "admin@example.com";
+  const OWNER = "owner-a@example.com";
+  const ONE = [{ id: "acct-a", name: "Acme A" }];
+
+  function build(
+    accounts: { id: string; name: string }[],
+    seed: SystemCronItem[],
+  ) {
+    const crons = seed.map((c) => ({ ...c }));
+    const writes: string[] = [];
+    const app = createCodingTestApp({
+      ...makeCodingMockDeps(),
+      listAccounts: async () => accounts,
+      accountServices: {
+        accounts: {
+          getByMemberEmail: async (e: string) => (e === OWNER ? ONE[0] : null),
+          listWithCounts: async () => [],
+          getWithCounts: async () => null,
+        },
+        members: {
+          getByEmail: async (e: string) =>
+            e === OWNER ? { role: "owner" } : null,
+          listByAccount: async () => [],
+        },
+      } as never,
+      callerScopeResolver: async (_e: string, isAdmin: boolean) =>
+        isAdmin
+          ? { kind: "all" as const }
+          : {
+              kind: "scoped" as const,
+              accountId: "acct-a",
+              agentIds: [],
+              role: "owner" as const,
+            },
+      fetchSystemCrons: async (a: string) => ({
+        systemCrons: crons.filter((c) => c.accountId === a),
+      }),
+      patchSystemCron: async (id: string, p: unknown, a: string) => {
+        writes.push(`patch ${id} ${a} ${JSON.stringify(p)}`);
+        return {};
+      },
+      setSystemCronEnabled: async (id: string, on: boolean, a: string) => {
+        writes.push(`${on ? "enable" : "disable"} ${id} ${a}`);
+        const c = crons.find((x) => x.id === id && x.accountId === a);
+        if (c) c.enabled = on;
+        else
+          crons.push(
+            makeCron({ id, accountId: a, enabled: on, builtIn: true }),
+          );
+        return {};
+      },
+      createSystemCron: async (b: Record<string, unknown>, a: string) => {
+        writes.push(`create ${b.id} ${a}`);
+        crons.push(makeCron({ id: b.id as string, accountId: a }));
+        return {};
+      },
+    });
+    const as = async (email: string) =>
+      `admin_session=${await makeSessionCookie(undefined, "u", email, email === ADMIN)}`;
+    return { app, writes, as };
+  }
+  const stranded = [
+    makeCron({
+      id: "dep-audit",
+      name: "Dependency audit",
+      accountId: "default",
+    }),
+    makeCron({
+      id: "patrol",
+      name: "Patrol",
+      accountId: "default",
+      builtIn: true,
+      repoScope: "selected",
+      repos: ["o/r"],
+    }),
+  ];
+
+  it("renders for an admin with one named account and an enabled default cron", async () => {
+    const { app, as } = build(ONE, stranded);
+    const html = await (
+      await app.request(PATH, { headers: { Cookie: await as(ADMIN) } })
+    ).text();
+    expect(html).toContain('data-banner="stranded-crons"');
+    expect(html).toContain('data-stranded-cron="dep-audit"');
+    expect(html).toContain("Acme A");
+    expect(html).toContain('id="help-cron-stranded"');
+  });
+
+  it("does not render with two accounts, only the default account, or for an owner", async () => {
+    const two = build([...ONE, { id: "acct-b", name: "B" }], stranded);
+    expect(
+      await (
+        await two.app.request(`${PATH}?account=acct-a`, {
+          headers: { Cookie: await two.as(ADMIN) },
+        })
+      ).text(),
+    ).not.toContain("stranded-crons");
+    const dflt = build([{ id: "default", name: "Default" }], stranded);
+    expect(
+      await (
+        await dflt.app.request(PATH, {
+          headers: { Cookie: await dflt.as(ADMIN) },
+        })
+      ).text(),
+    ).not.toContain("stranded-crons");
+    const owner = build(ONE, stranded);
+    expect(
+      await (
+        await owner.app.request(PATH, {
+          headers: { Cookie: await owner.as(OWNER) },
+        })
+      ).text(),
+    ).not.toContain("stranded-crons");
+    const post = await owner.app.request(
+      `${PATH}/move-stranded?account=acct-a`,
+      {
+        ...form({}),
+        headers: { ...form({}).headers, Cookie: await owner.as(OWNER) },
+      },
+    );
+    expect(post.status).toBe(404);
+    expect(owner.writes).toEqual([]);
+  });
+
+  it("confirm moves each cron then a second confirm makes no writes", async () => {
+    const { app, writes, as } = build(ONE, stranded);
+    const confirm = async () =>
+      app.request(`${PATH}/move-stranded?account=acct-a`, {
+        ...form({}),
+        headers: { ...form({}).headers, Cookie: await as(ADMIN) },
+      });
+    const first = await confirm();
+    expect(first.status).toBe(200);
+    expect(await first.text()).toContain("Moved 2");
+    expect(writes).toEqual([
+      "create dep-audit acct-a",
+      "disable dep-audit default",
+      'patch patrol acct-a {"repoScope":"selected","repos":["o/r"]}',
+      "enable patrol acct-a",
+      "disable patrol default",
+    ]);
+    writes.length = 0;
+    const second = await confirm();
+    expect(second.status).toBe(200);
+    expect(writes).toEqual([]);
+  });
+
+  it("reports an already-enabled cron as skipped and leaves it unchanged", async () => {
+    const { app, writes, as } = build(ONE, [
+      ...stranded,
+      makeCron({ id: "patrol", accountId: "acct-a", builtIn: true }),
+    ]);
+    const res = await app.request(`${PATH}/move-stranded?account=acct-a`, {
+      ...form({}),
+      headers: { ...form({}).headers, Cookie: await as(ADMIN) },
+    });
+    const html = await res.text();
+    expect(html).toContain("Skipped 1 already present: patrol");
+    expect(writes).not.toContain("enable patrol acct-a");
+    expect(writes).toContain("create dep-audit acct-a");
+  });
+});
+
 describe("create, edit and delete custom crons (system-crons-per-account 3.3)", () => {
   const BUILT_IN = "docs-sweep";
 

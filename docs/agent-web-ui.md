@@ -38,6 +38,8 @@ Mounted at `/admin/settings/system-crons` (plus `POST .../:id`, `.../:id/enable`
 
 Every account's page lists all built-in crons (resolved from the platform list, disabled until the account enables or scopes one) plus the account's custom crons, so the old "No system crons are defined for this account" state no longer occurs for a real account. Each card carries a **Built-in** or **Custom** marker with its own help tooltip (`cron-built-in`, `cron-custom` in `coding/help-catalogue.ts`, glossary entries in `admin-console-glossary.mdx`). Enable, disable and repository-scope saves apply to the page's account only.
 
+**Stranded crons banner.** When the deployment has exactly one account and it is not `default`, platform admins see a warning banner (`data-banner="stranded-crons"`, help entry `cron-stranded`) listing any crons enabled in the `default` account. No agent can see the tasks those crons file. The banner's **Move to {account}** button posts to `.../move-stranded?account=<id>`, which re-detects the set server-side (the request never names the crons) and moves each one into that account, enabling it there before disabling it in `default`. A second run finds nothing to do. Account owners do not see the banner, and the route returns 404 to anyone who is not a platform admin. See [agent-key-files.md](./agent-key-files.md) for `system-cron-stranded.ts`.
+
 ## Session visibility model (`session-scope.ts`)
 
 `admin/src/coding/session-scope.ts` is a pure, no-I/O module deciding which sessions a caller may see:
