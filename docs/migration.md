@@ -4,6 +4,31 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Breaking: system crons are per account; single-cron routes need an account _(SCPA-1.3)_
+
+**Version**: next (SCPA-1.3)
+
+**Who this affects**: anything that calls the task store's `/system-crons/:id/...` routes with an
+admin token and no `?accountId=`, and anything that expected the task store to seed system-cron
+rows at boot.
+
+- `PATCH /system-crons/:id`, `POST .../enable`, `.../disable`, `.../fire`, `GET .../last-trigger`
+  and `.../triggers` act on one `(accountId, id)`. An admin token must pass `?accountId=<id>`
+  (`422` naming `accountId` otherwise; nothing is written). Agent tokens use their own account.
+  The by-id lookup across every account is gone.
+- The eight built-in crons are resolved from code for every account; boot no longer seeds or
+  re-applies rows. Enabling, disabling or scoping a built-in creates the account's row. Existing
+  rows keep their `enabled`, `enabledAt` and scope, so crons that were firing keep firing; their
+  stored name, schedule and templates are ignored in favour of the code.
+- `GET /system-crons?accountId=` now includes every built-in (disabled until enabled), and each
+  cron carries `builtIn`; `createdAt`/`updatedAt` are `null` for a built-in the account never
+  stored. `POST /system-crons` with a built-in id is `409`; a custom id may repeat across accounts.
+
+No upgrade step is needed for the in-repo callers (the admin scheduler and system-crons page
+already send the account).
+
+---
+
 ## Breaking: no implicit `default` account for task-store writes _(account-consistency-7.1)_
 
 **Version**: next (account-consistency-7.1)
