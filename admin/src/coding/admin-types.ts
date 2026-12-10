@@ -112,7 +112,40 @@ export interface paths {
             };
         };
         post?: never;
-        delete?: never;
+        /**
+         * Remove a phase's subagent-type override
+         * @description Removes the agent's override for one pipeline phase. A template-sourced row is tombstoned (`enabled: false`, `rowSource: custom`) so a later template reconcile does not re-add it; a custom row is deleted. Returns 404 when the agent has no row for the phase.
+         */
+        delete: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: string;
+                    phase: "prd" | "plan-session" | "review" | "patch" | "deploy" | "dev-task";
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description Override removed or tombstoned */
+                204: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content?: never;
+                };
+                /** @description Agent or phase override not found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["Error"];
+                    };
+                };
+            };
+        };
         options?: never;
         head?: never;
         patch?: never;
@@ -373,6 +406,17 @@ export interface components {
             phase: "prd" | "plan-session" | "review" | "patch" | "deploy" | "dev-task";
             /** @example shipwright:code-reviewer */
             subagentType: string | null;
+            /**
+             * @description `template` rows follow the agent template; `custom` rows are the agent's own (and tombstones).
+             * @example custom
+             * @enum {string}
+             */
+            rowSource: "template" | "custom";
+            /**
+             * @description false marks a tombstone: a removed template row that reconciles must not re-add.
+             * @example true
+             */
+            enabled: boolean;
             /**
              * Format: date-time
              * @example 2026-01-01T00:00:00.000Z

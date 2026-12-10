@@ -20,6 +20,16 @@ export const AgentPhaseMethodologySchema = z
       .string()
       .nullable()
       .openapi({ example: "shipwright:code-reviewer" }),
+    rowSource: z.enum(["template", "custom"]).openapi({
+      example: "custom",
+      description:
+        "`template` rows follow the agent template; `custom` rows are the agent's own (and tombstones).",
+    }),
+    enabled: z.boolean().openapi({
+      example: true,
+      description:
+        "false marks a tombstone: a removed template row that reconciles must not re-add.",
+    }),
     updatedAt: z
       .string()
       .datetime()

@@ -37,6 +37,7 @@ describe("codingAdminExtension toolsTokenPolicy", () => {
     ).sort();
     expect(table).toEqual(
       [
+        "DELETE /agents/{id}/phase-methodology/{phase} deny",
         "PUT /agents/{id}/phase-methodology/{phase} deny",
         "POST /agents/{id}/work-queue deny",
         "GET /agents/{id}/phase-methodology allow",
