@@ -66,6 +66,8 @@
  *   POST   /tasks/:id/unblock   atomic unblock (409 unless status='blocked') —
  *                              clears blockedReason/blockedAt/claimedBy/claimedAt/
  *                              heartbeatAt and resets skipCount/lastSkippedAt
+ *   POST   /tasks/:id/gate      record a required-dispatch gate outcome {phase, outcome, missing[], mode, reason?}
+ *                              as a TaskEvent (field "gate"); report mode changes no other state
  *   GET    /tasks/:id/events    fetch a TaskEvent audit trail (?limit, ?cursor; returns nextCursor)
  */
 
@@ -89,6 +91,7 @@ import {
   ForbiddenError,
   NotFoundError,
 } from "../errors.ts";
+import { gateInputError } from "../gate.ts";
 import type { Prisma, TaskKind } from "../index.ts";
 import {
   assertProjectedLimit,
@@ -107,6 +110,7 @@ import {
   DistinctResponseSchema,
   ErrorSchema,
   FailBodySchema,
+  GateBodySchema,
   PatchTasksByPrBodySchema,
   PatchTasksByPrResponseSchema,
   SkipBodySchema,
@@ -255,6 +259,7 @@ export const TASK_PATCH_FIELDS: ReadonlySet<string> = new Set([
   "skipCount",
   "lastSkippedAt",
   "lastSkipReason",
+  "gateMissCount",
   "claimedBy",
   "agentHint",
   "claimedAt",
@@ -294,6 +299,7 @@ const TASK_INT_FIELDS = [
   "ciFixAttempts",
   "complexity",
   "skipCount",
+  "gateMissCount",
   "simplifyTotal",
   "simplifyDry",
   "simplifyDeadCode",
@@ -1098,6 +1104,46 @@ const unblockRoute = createRoute({
   },
 });
 
+const gateRoute = createRoute({
+  method: "post",
+  path: "/:id/gate",
+  tags: ["tasks"],
+  summary:
+    "Record a required-dispatch gate outcome for a dev-task run — report mode writes only a TaskEvent",
+  description:
+    'Records one gate outcome `{ phase, outcome, missing, mode, reason? }` for the task as a `TaskEvent` row with `field: "gate"`, `method: "recordGate"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` defaults to and only accepts `report`: the call changes no other state — `status`, `blockedReason` and `gateMissCount` are untouched. The actor is the agent token\'s agentId, or `system` for an admin token. Returns the task.',
+  request: {
+    params: TaskIdParamSchema,
+    body: {
+      content: { "application/json": { schema: GateBodySchema } },
+      required: true,
+    },
+  },
+  responses: {
+    200: {
+      description: "Task (unchanged in report mode)",
+      content: { "application/json": { schema: TaskSchema } },
+    },
+    400: {
+      description:
+        "Bad request — unknown phase/outcome/mode, or missing types inconsistent with the outcome",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    401: {
+      description: "Unauthorized",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    403: {
+      description: "Forbidden",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    404: {
+      description: "Not found",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+  },
+});
+
 const eventsRoute = createRoute({
   method: "get",
   path: "/:id/events",
@@ -1697,6 +1743,28 @@ export function createTasksRoutes(
       to = result.data.to;
     }
     const task = await taskService.unblock(owned.id, { to });
+    return c.json(task, 200);
+  });
+
+  // ─── Gate ──────────────────────────────────────────────────────────────────
+  // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
+  app.openapi(gateRoute, async (c): Promise<any> => {
+    const agentId = c.get("agentId");
+    const owned = await requireOwnership(
+      taskService,
+      c.req.param("id"),
+      agentId,
+      c.get("repos") ?? [],
+      resolveAccountScope(c),
+    );
+    const input = c.req.valid("json");
+    const error = gateInputError(input);
+    if (error) throw new BadRequestError(error);
+    const task = await taskService.recordGate(
+      owned.id,
+      input,
+      agentId ?? "system",
+    );
     return c.json(task, 200);
   });
 

@@ -119,6 +119,11 @@ export const EXCLUDED_TOOLS: readonly string[] = [
   // sessions: the plan write op (PWE-3.1, POST /sessions/{slug}/plan) — a
   // planning-pipeline write in the same category as documents_create.
   "sessions_plan",
+  // tasks/prs: required-dispatch gate outcome writes (review-dispatch-gate-3.3,
+  // POST /tasks/{id}/gate and /prs/{id}/gate) — recorded by the loop, not by
+  // ad hoc MCP callers.
+  "tasks_gate",
+  "prs_gate",
 ] as const;
 
 /**

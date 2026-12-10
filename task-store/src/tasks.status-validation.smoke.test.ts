@@ -171,6 +171,9 @@ function fakeTaskService(
     async distinct() {
       return { sessions: [], repos: [], orgs: [] };
     },
+    async recordGate() {
+      throw new Error("not implemented");
+    },
     async getEvents() {
       return { events: [], total: 0 };
     },
