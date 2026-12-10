@@ -11,6 +11,7 @@ import {
   type AgentSnapshotForMerge,
   annotateEligibility,
   buildEligibilityIndex,
+  listAccountCoveredRepos,
   lookupEligibleAgents,
   mergeWorkQueueSnapshots,
 } from "./agent-work-queue-merge.ts";
@@ -317,5 +318,31 @@ describe("mergeWorkQueueSnapshots + buildEligibilityIndex + annotateEligibility 
         eligibleAgentIds: ["agent-a", "agent-c"],
       },
     ]);
+  });
+});
+
+describe("listAccountCoveredRepos", () => {
+  it("returns repos of loop-enabled agents in the account only", async () => {
+    const agents = [
+      { id: "a", accountId: "x", repos: ["o/one", "o/two"] },
+      { id: "b", accountId: "x", repos: ["o/three"] }, // loop disabled
+      { id: "c", accountId: "y", repos: ["o/four"] }, // other account
+      { id: "d", accountId: "x", repos: null }, // no repos
+    ];
+    const asked: string[][] = [];
+    const repos = await listAccountCoveredRepos("x", {
+      agentService: { listAll: async () => agents },
+      shipwrightLoopJobService: {
+        listShipwrightLoopJobs: async (ids) => {
+          asked.push(ids);
+          return [
+            { agentId: "a", enabled: true },
+            { agentId: "b", enabled: false },
+          ];
+        },
+      },
+    });
+    expect(repos.sort()).toEqual(["o/one", "o/two"]);
+    expect(asked).toEqual([["a", "b", "d"]]);
   });
 });

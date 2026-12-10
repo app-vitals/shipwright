@@ -3016,11 +3016,10 @@ export const FireSystemCronBodySchema = z
     }),
     repos: z
       .array(z.string())
-      .min(1)
       .max(MAX_BULK_TASKS)
       .openapi({
         example: ["org/repo-a", "org/repo-b"],
-        description: `One task is created per distinct org/repo (max ${MAX_BULK_TASKS}).`,
+        description: `One task is created per distinct org/repo (max ${MAX_BULK_TASKS}). An empty list is allowed: it claims the slot with \`taskCount\` 0 and creates no task.`,
       }),
   })
   .openapi("FireSystemCronBody");

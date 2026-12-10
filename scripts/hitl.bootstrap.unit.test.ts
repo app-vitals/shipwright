@@ -243,14 +243,31 @@ describe("buildCloneSteps", () => {
 // ---------------------------------------------------------------------------
 
 describe("buildMigrationSteps", () => {
-  test("orders task-store generate → migrate → token seed → admin migrate", () => {
+  test("orders task-store generate → migrate → token seed → admin migrate → account seed", () => {
     const steps = buildMigrationSteps(cfg());
     expect(steps.map((s) => [s.cwd, s.argv?.slice(1, 4).join(" ")])).toEqual([
       ["/repo/task-store", "prisma generate --schema=prisma/schema.prisma"],
       ["/repo/task-store", "prisma migrate deploy"],
       [REPO_ROOT, "run /repo/scripts/seed-task-store-token.ts --db-url"],
       ["/repo/admin", "prisma migrate deploy"],
+      [REPO_ROOT, "run /repo/scripts/seed-dev-account.ts --db-url"],
     ]);
+  });
+
+  test("seeds the dev account into the admin DB after the admin migrate", () => {
+    const c = cfg({ USER: "alice" });
+    const steps = buildMigrationSteps(c);
+    const migrateIdx = steps.findIndex(
+      (s) => s.label === "admin migrate failed",
+    );
+    const seed = steps.at(-1);
+    expect(seed?.label).toBe("admin account seed failed");
+    expect(steps.indexOf(seed as (typeof steps)[number])).toBeGreaterThan(
+      migrateIdx,
+    );
+    expect(seed?.argv?.at(-1)).toBe(
+      "postgresql://alice@localhost:5432/shipwright_dev",
+    );
   });
 
   test("scopes each migrate step to its own service's DATABASE_URL", () => {
@@ -303,6 +320,7 @@ describe("buildMigrationSteps", () => {
       "running task-store prisma migrate...",
       "seeding task-store admin token...",
       "running admin prisma migrate...",
+      'seeding admin account "default"...',
     ]);
   });
 });
@@ -354,6 +372,7 @@ describe("buildPreflightSteps", () => {
       "exec",
       "exec",
       "exec",
+      "exec",
     ]);
   });
 
@@ -372,7 +391,14 @@ describe("buildPreflightSteps", () => {
     const kinds = buildPreflightSteps(cfg(), everythingExists).map(
       (s) => s.kind,
     );
-    expect(kinds).toEqual(["install-plugins", "exec", "exec", "exec", "exec"]);
+    expect(kinds).toEqual([
+      "install-plugins",
+      "exec",
+      "exec",
+      "exec",
+      "exec",
+      "exec",
+    ]);
   });
 });
 

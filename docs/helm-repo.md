@@ -91,7 +91,7 @@ message and the published package. For example `admin-v0.156.2` is stamped into
 `agent.provisioning.image.tag`.
 
 The `mcpServer` block has the same shape, but `service_for_tag` and
-`values_paths_for_service` (`lib/chart-tag-utils.sh`) have no `mcp-server-v*`
+`values_paths_for_service` (`.github/workflows/lib/chart-tag-utils.sh`) have no `mcp-server-v*`
 entry, so its tag is not stamped. This is not a live-cluster risk, since
 `mcpServer` is disabled by default (`mcpServer.enabled=false`).
 
@@ -120,7 +120,7 @@ On receipt, `library-chart-release.yml`:
 
 1. Validates the version is strict `X.Y.Z` format.
 2. Waits for the version to appear in the agent-platform's published Helm index.
-3. Runs `lib/library-pin.sh` to re-pin the dependency in `charts/shipwright/Chart.yaml` and `Chart.lock` (no chart version bump: that is derived at publish time).
+3. Runs `.github/workflows/lib/library-pin.sh` to re-pin the dependency in `charts/shipwright/Chart.yaml` and `Chart.lock` (no chart version bump: that is derived at publish time).
 4. Swaps the vendored agent-platform chart tarballs in `charts/shipwright/charts/`.
 5. Opens (or updates) a PR on the fixed branch `chore/library-chart-release`.
 

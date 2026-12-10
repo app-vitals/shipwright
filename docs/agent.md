@@ -12,7 +12,7 @@
 
 | Model | Owns | Notable fields |
 |---|---|---|
-| `AgentPhaseMethodology` | Per-phase subagent-type override | `agentId`, `phase` (one of `prd`, `plan-session`, `review`, `patch`, `merge`, `dev-task`), `subagentType` (nullable — when null, the phase uses its default methodology; when set, specifies a single subagent type or, for the `review` phase only, a comma-separated list of up to 5 subagent types), `updatedAt`; unique per `[agentId, phase]`. Managed by `AgentPhaseMethodologyService` (list, upsert). Enables per-agent customization of which subagent type handles each pipeline phase, overriding the global defaults. |
+| `AgentPhaseMethodology` | Per-phase subagent-type override | `agentId`, `phase` (one of `prd`, `plan-session`, `review`, `patch`, `deploy`, `dev-task`), `subagentType` (nullable — when null, the phase uses its default methodology; when set, specifies a single subagent type or, for the `review` phase only, a comma-separated list of up to 5 subagent types), `rowSource` (`template` or `custom`, default `custom`), `enabled` (default true; false marks a tombstone), `updatedAt`; unique per `[agentId, phase]`. Managed by `AgentPhaseMethodologyService` (list, listAll, upsert, remove, and the template apply/reset port); `GET /agents/:id/config` carries only enabled rows. Enables per-agent customization of which subagent type handles each pipeline phase, overriding the global defaults. |
 | `AgentWorkQueueSnapshot` | Latest ranked work-queue snapshot | `agentId` (unique — one row per agent), `computedAt`, `items` (JSON `RankedWorkItem[]`). Upserted by `POST /agents/:id/work-queue`; overwrites any prior snapshot — there is no history, only the latest state. |
 
 ## Key Files
