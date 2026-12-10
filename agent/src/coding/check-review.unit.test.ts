@@ -1233,6 +1233,42 @@ describe("getReviewCandidates", () => {
     expect(await getReviewCandidates(deps)).toHaveLength(1);
   });
 
+  test("reviewOnRequest on: a non-allowlisted author's PR the agent already reviewed (reviewedByMe) stays included", async () => {
+    const pr = makePr({
+      author: { login: "example-author" },
+      headRefOid: "new-commit-sha",
+      reviewRequests: [],
+    });
+    const deps = withFlag(
+      {
+        ...makeDeps(
+          [pr],
+          async () => null,
+          "bodhi-agent",
+          false,
+          undefined,
+          undefined,
+          undefined,
+          async () =>
+            makeReviewData({
+              headRefOid: "new-commit-sha",
+              reviews: {
+                nodes: [
+                  makeReviewNode({
+                    author: { login: "bodhi-agent" },
+                    commit: { oid: "old-commit-sha" },
+                  }),
+                ],
+              },
+            }),
+        ),
+        isAuthorAllowed: (login: string) => login === "someone-else",
+      },
+      true,
+    );
+    expect(await getReviewCandidates(deps)).toHaveLength(1);
+  });
+
   test("omitted isReviewOnRequestEnabled defaults to the bypass being enabled", async () => {
     const pr = makePr({
       author: { login: "bodhi-agent" },
