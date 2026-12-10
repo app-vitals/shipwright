@@ -328,7 +328,7 @@ by the workflow's pinned Grype).
 ### 3.7 dependency-scan artifact — lockfile CVEs (`osv-cve`)
 
 Repos scan their own lockfiles in `.github/workflows/dependency-scan.yml` (schedule +
-`pull_request` + `workflow_dispatch`; contract in `references/dependency-scan-workflow-template.md`),
+`workflow_dispatch`; contract in `references/dependency-scan-workflow-template.md`),
 which uploads the artifact `dependency-scan-report` holding one osv-scanner JSON report,
 `osv-report.json`. The workflow never fails on findings, so a green run says nothing about
 CVEs — this step reads the report. It is the **only** source of `osv-cve` findings: the skill
