@@ -3100,3 +3100,111 @@ describe("review.md — reviewer attribution in multi-reviewer reviews", () => {
     }
   });
 });
+
+describe("review.md — --reviewers flag (RRF-1.1)", () => {
+  const argsBlock = () =>
+    content.slice(
+      content.indexOf("## Arguments"),
+      content.indexOf("## Step 1: Load Policy"),
+    );
+  const flat = (s: string) => s.replace(/\s+/g, " ");
+
+  it("argument-hint advertises the optional flag", () => {
+    const fm = content.slice(0, content.indexOf("---", 3));
+    expect(fm).toContain('argument-hint: "org/repo#number [--reviewers ');
+  });
+
+  it("documents the grammar and normalization rules in Arguments", () => {
+    const a = flat(argsBlock());
+    expect(a).toContain("--reviewers <list>");
+    expect(a).toContain("subagent_type[@model]");
+    expect(a).toContain("haiku|sonnet|opus");
+    expect(a).toContain("at most 5 entries");
+    expect(a).toContain("trim whitespace");
+    expect(a).toContain("first occurrence wins");
+    expect(a).toContain("same type with different models");
+    expect(a).toContain("empty entry");
+    expect(a).toContain("unknown model");
+  });
+
+  it("accepts the flag before or after the PR target and strips it before target parsing", () => {
+    const a = flat(argsBlock());
+    expect(a).toContain("before or after the PR target");
+    expect(a).toContain("strip it before parsing");
+  });
+
+  it("stops before any GitHub/task-store query or claim on invalid input, not [silent]", () => {
+    const a = flat(argsBlock());
+    expect(a).toContain("one error line naming the bad entry and the rule it broke");
+    expect(a).toContain("before any GitHub or task store query or claim");
+    expect(a).toContain("not `[silent]`");
+  });
+
+  it("flag overrides phaseMethodology.review for reviewer selection only", () => {
+    const sec = flat(
+      content.slice(
+        content.indexOf("### Resolve the configured review-phase subagent"),
+        content.indexOf("## Step 5: Gather Context"),
+      ),
+    );
+    expect(sec).toContain("`--reviewers` flag was supplied");
+    expect(sec).toContain("set `REVIEW_SUBAGENT_TYPE` to the normalized flag list");
+    expect(sec).toContain("do not read `phaseMethodology.review`");
+    expect(sec).toContain("minConfidence");
+  });
+
+  it("no-flag path keeps the original config lookup unchanged", () => {
+    expect(content).toContain(
+      `jq -r '.phaseMethodology.review // "shipwright:code-reviewer"'`,
+    );
+    expect(content).toContain(
+      "REVIEW_SUBAGENT_TYPE=${REVIEW_SUBAGENT_TYPE:-shipwright:code-reviewer}",
+    );
+    expect(flat(content)).toContain("When the flag is absent, everything below is unchanged");
+  });
+
+  it("one entry takes the single path, several the multi-reviewer path", () => {
+    const sec = flat(
+      content.slice(
+        content.indexOf("### Resolve the configured review-phase subagent"),
+        content.indexOf("## Step 5: Gather Context"),
+      ),
+    );
+    expect(sec).toContain("one entry takes the single-reviewer path");
+    expect(sec).toContain("more than one takes the multi-reviewer fan-out");
+  });
+});
+
+describe("review.md — GitHub PR URL target (RRF-1.2)", () => {
+  const a = () =>
+    content
+      .slice(content.indexOf("## Arguments"), content.indexOf("## Step 1: Load Policy"))
+      .replace(/\s+/g, " ");
+
+  it("argument-hint advertises the URL form", () => {
+    const fm = content.slice(0, content.indexOf("---", 3));
+    expect(fm).toContain("https://github.com/org/repo/pull/number");
+  });
+
+  it("documents the URL form and its optional parts", () => {
+    expect(a()).toContain("https://github.com/{org}/{repo}/pull/{number}");
+    expect(a()).toContain("trailing path segment");
+    expect(a()).toContain("query string or fragment");
+    expect(a()).toContain("`www.`");
+  });
+
+  it("normalizes to org/repo#number before other parsing, in any order with marker and flag", () => {
+    expect(a()).toContain("normalize it to `org/repo#number`");
+    expect(a()).toContain("`--reviewers` flag (which may appear in any order around it)");
+  });
+
+  it("errors on non-pull GitHub URLs before any query or claim", () => {
+    expect(a()).toContain("not a pull URL");
+    expect(a()).toContain("before any GitHub or task store query or claim");
+    expect(a()).toContain("an error, not `[silent]`");
+  });
+
+  it("keeps existing target forms", () => {
+    expect(a()).toContain("`number` or `#number`");
+  });
+});
