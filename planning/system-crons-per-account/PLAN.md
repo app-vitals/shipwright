@@ -120,7 +120,8 @@ descriptions and acceptance criteria are on the tasks in the task store.
 [START]
   ├─ 1.1: send the account on every system-cron API call (no deps)
   └─ 1.2: key system crons and triggers by account plus id (no deps)
-        └─ 1.3: resolve built-ins per account, require an account (needs 1.1, 1.2)
+        └─ 1.3: resolve built-ins per account, require an account, refuse second-account
+              enable until 3.1 (needs 1.1, 1.2)
               ├─ 1.4: custom cron delete, refuse built-in ids on create
               │     └─ 3.3: custom crons on the settings page (needs 1.4, 3.1)
               ├─ 2.1: account in task ids outside the bootstrap account
@@ -128,7 +129,8 @@ descriptions and acceptance criteria are on the tasks in the task store.
               ├─ 2.2: fire only for covered repos
               │     ├─ 3.1
               │     └─ 3.2: coverage warnings (needs 2.2, 3.1)
-              ├─ 3.1: page for owners, every built-in listed (needs 1.3, 2.1, 2.2)
+              ├─ 3.1: page for owners, every built-in listed; lifts 1.3's second-account
+              │     enable refusal (needs 1.3, 2.1, 2.2)
               │     ├─ 3.2
               │     ├─ 3.3
               │     └─ 3.4: stranded-cron banner
@@ -159,11 +161,14 @@ Not carried:
 - "`task ci` and the repository's CI checks pass" — the repo's merge gate already enforces it.
 - "Features 1 to 3 must ship together or behind one release" — replaced by the approved
   design: task 1.1 makes every caller send the account before task 1.3 requires it, and
-  tasks 2.1 (account in task ids) and 2.2 (coverage narrowing) are prerequisites of 3.1, the
-  task that lets an account enable crons from the page. Dependency order therefore replaces
-  the gate: no second account can enable a cron before ids are account-scoped and coverage
-  is narrowed, so two accounts never fire the same `SC-...` id and uncovered repos get no
-  tasks. No single-release gate is needed.
+  task 1.3 refuses enabling a built-in cron for any account other than the bootstrap
+  account (`409`, per-account state is stored but cannot be turned on). Tasks 2.1 (account
+  in task ids) and 2.2 (coverage narrowing) need 1.3's per-account resolution, so they cannot
+  precede it; instead 3.1, which depends on both, lifts the refusal. This holds for every
+  caller, including platform admins using the existing page or the API directly: no second
+  account can enable a cron before ids are account-scoped and coverage is narrowed, so two
+  accounts never fire the same `SC-...` id and uncovered repos get no tasks. No
+  single-release gate is needed.
 
 ## Breaking Change Safety
 
@@ -175,11 +180,15 @@ Not carried:
 - **1.3** — changes behaviour: by-id calls without an account become `422`, and the boot
   reconcile is removed. Consumers are the scheduler's HTTP store, the admin fetchers and the
   metrics client; all are migrated in 1.1, which 1.3 depends on (add → migrate → remove).
-  The task carries a call-set enumeration as an acceptance criterion.
-- **1.4, 2.2, 3.x, 4.1** — additive. Safe to deploy standalone: yes.
+  The task carries a call-set enumeration as an acceptance criterion. It also keeps a `409`
+  refusal on enabling a built-in cron for any account other than the bootstrap account, so
+  the enable path cannot reach a second account before 2.1 and 2.2 land; 3.1 lifts it.
+- **1.4, 2.2, 3.x, 4.1** — additive (3.1 also lifts 1.3's second-account enable refusal,
+  only after 2.1 and 2.2 are in place). Safe to deploy standalone: yes.
 - **2.1** — changes the task id format for accounts other than the bootstrap account only.
-  No such tasks exist before 1.3 ships. Safe to deploy standalone: yes. It and 2.2 must
-  land before 3.1, which is the first task that lets a second account enable a cron.
+  No such tasks can exist while 1.3's refusal blocks enabling a second account's cron.
+  Safe to deploy standalone: yes. It and 2.2 must land before 3.1, which lifts that
+  refusal and is the first task that lets a second account enable a cron.
 - **4.2** — replaces a refusal with an update and adds a receipt entry kind; older receipts
   stay readable. Safe to deploy standalone: yes.
 
@@ -190,3 +199,7 @@ Not carried:
   per-account overrides, matching the behaviour that shipped after the spec's first draft.
 - Rollout: callers send the account first, then the store requires it — avoids a
   single-release gate.
+- Second-account enable gate: 2.1 and 2.2 depend on 1.3, so they cannot block it. 1.3
+  refuses a second account's enable (`409`) and 3.1 lifts the refusal once 2.1 and 2.2 have
+  landed. Chosen over making 2.1/2.2 blockers of 1.3 (a dependency cycle) and over folding
+  them into 1.3 (an oversized task).
