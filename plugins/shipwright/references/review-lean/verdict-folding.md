@@ -67,9 +67,10 @@ issues into one inline comment.
 Only when more than one reviewer was configured and more than one response merged (otherwise omit all of this; a
 single-reviewer review is unchanged). Each entry in `comments[]` ends with its own final line
 `Reported by: {types}` (the subagent types from that finding's `sources` entry, comma-separated in configured order); a
-finding moved into the body by diff-line mapping carries the same text. The body ends its findings with ONE roster line
-`Reviewers: type (model, N findings|no findings), ...` listing every configured reviewer in configured order (N = posted
-count), after the lead-in label line and the findings and before the risk details block when one is present. Rules and
+finding moved into the body by diff-line mapping carries the same text. The body ends its findings with a roster block: a `Reviewers:` line
+followed by one line per reviewer, `- type (model, N findings|no findings)`, never joined onto one line, listing every
+configured reviewer in configured order (N = posted count), after the lead-in label line and the findings and before the
+risk details block when one is present. Rules and
 counts: multi-reviewer.md.
 
 ## Diff-line mapping

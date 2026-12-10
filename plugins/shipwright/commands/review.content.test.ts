@@ -3074,11 +3074,13 @@ describe("review.md — reviewer attribution in multi-reviewer reviews", () => {
     expect(update).toContain("## Reviewers");
   });
 
-  it("Step 10 specifies the Reported by line, roster line, position and omission", () => {
+  it("Step 10 specifies the Reported by line, roster block, position and omission", () => {
     const s = between("## Step 10:", "### Step 10.5:");
     const f = s.replace(/\s+/g, " ");
     expect(f).toContain("`Reported by: {types}`");
-    expect(f).toContain("`Reviewers: type (model, N findings|no findings), ...`");
+    expect(f).toContain("a `Reviewers:` line followed by one line per reviewer");
+    expect(f).toContain("`- type (model, N findings|no findings)`");
+    expect(f).not.toContain("ONE roster line");
     expect(f).toContain("configured order");
     expect(f).toMatch(/after the lead-in label line and the findings, and before the risk details block/);
     expect(f).toMatch(/single-reviewer[^.]*(omit|unchanged)/i);

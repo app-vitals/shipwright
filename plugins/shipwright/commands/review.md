@@ -1002,7 +1002,7 @@ Apply policy thresholds to the subagent's `findings[]` (for a multi-reviewer run
   response merged, tally for each reviewer from the `sources` side map: returned (findings that
   reviewer reported before merging), posted (kept findings whose `sources` entry names it),
   withheld (removed by the confidence floor or the cap), and dropped by verifier. Step 9's
-  `## Reviewers` section and Step 10's roster line read these counts.
+  `## Reviewers` section and Step 10's roster block read these counts.
 
 **Keep it tight.** A good review has 2-5 actionable items. If the subagent returned
 more, the cap keeps the most severe, then most confident, few.
@@ -1506,10 +1506,17 @@ than one response merged (otherwise omit all of this; a single-reviewer review i
   listing the subagent types from that finding's `sources` entry, comma-separated in configured
   order. A finding moved into the body by diff-line mapping carries the same `Reported by:
   {types}` text.
-- The body ends its findings with ONE roster line `Reviewers: type (model, N findings|no
-  findings), ...` listing every configured reviewer in configured order, where N is that
-  reviewer's posted count from Step 8 (`no findings` when it is zero). It goes after the
-  lead-in label line and the findings, and before the risk details block when one is present.
+- The body ends its findings with a roster block: a `Reviewers:` line followed by one line per
+  reviewer, `- type (model, N findings|no findings)`, never joined onto one line. It lists every
+  configured reviewer in configured order, where N is that reviewer's posted count from Step 8
+  (`no findings` when it is zero). It goes after the lead-in label line and the findings, and
+  before the risk details block when one is present. Example:
+
+  ```
+  Reviewers:
+  - shipwright:code-reviewer (sonnet, no findings)
+  - security:reviewer (opus, 1 finding)
+  ```
 - Attribution text states only who reported what. It follows the Review Quality Rules attribution wording rule, never
   reports a reviewer's own recommendation, and never mentions config paths.
 - Staged reviews (`auto_post_reviews` false) carry the attribution through the same review

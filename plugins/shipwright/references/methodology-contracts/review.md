@@ -144,7 +144,7 @@ reviewers:
   against the diff. It is not configurable (no phase key) and its failure is non-fatal.
 
 - **Attribution** — the caller tracks which reviewers reported each finding and adds a roster
-  line (`Reviewers: ...`) and a source line (`Reported by: ...`) to the posted review and the
+  block (a `Reviewers:` line, then one line per reviewer) and a source line (`Reported by: ...`) to the posted review and the
   review file. These apply only to multi-reviewer reviews; a single-reviewer review is
   unchanged, and the output shape above is unchanged.
 

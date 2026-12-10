@@ -865,11 +865,13 @@ describe("review-lean — reviewer attribution in multi-reviewer reviews", () =>
     expect(s).toContain("dropped by verifier total of every reviewer in its `sources` entry");
   });
 
-  it("multi-reviewer.md specifies per-reviewer counts, Reported by line and roster line", () => {
+  it("multi-reviewer.md specifies per-reviewer counts, Reported by line and roster block", () => {
     const s = norm(refs["multi-reviewer.md"]);
     expect(s).toContain("returned");
     expect(s).toContain("`Reported by: {types}`");
-    expect(s).toContain("`Reviewers: type (model, N findings|no findings), ...`");
+    expect(s).toContain("a `Reviewers:` line followed by one line per reviewer");
+    expect(s).toContain("`- type (model, N findings|no findings)`");
+    expect(s).not.toContain("ONE roster line");
     expect(s).toContain("configured order");
     expect(s).toContain("before the risk details block");
     expect(s).toMatch(/single-reviewer review is unchanged/);
@@ -879,7 +881,9 @@ describe("review-lean — reviewer attribution in multi-reviewer reviews", () =>
   it("verdict-folding.md and the review file template carry the attribution", () => {
     const v = norm(refs["verdict-folding.md"]);
     expect(v).toContain("`Reported by: {types}`");
-    expect(v).toContain("`Reviewers: type (model, N findings|no findings), ...`");
+    expect(v).toContain("a `Reviewers:` line followed by one line per reviewer");
+    expect(v).toContain("`- type (model, N findings|no findings)`");
+    expect(v).not.toContain("ONE roster line");
     const t = refs["review-file-template.md"];
     expect(t).toContain("## Reviewers");
     expect(t).toContain("- **Reported by**:");
