@@ -17,14 +17,17 @@
  *          and the first fire is the first slot after enabling;
  *        - re-enabled after a disabled stretch → slots from while it was
  *          disabled aren't replayed;
- *        - otherwise the last claimed slot, so after the admin was down (or
- *          the lookup App unconfigured) only the latest missed slot is fired.
+ *        - otherwise the last claimed slot, so after the admin was down only the latest missed slot is fired.
  *      enabledAt is null only for rows predating it; updatedAt stands in.
  *   3. Due definitions are grouped by their accountId (CRS-2.2); each
- *      account's repos are listed ONCE per tick via the platform's lookup App
- *      (AdminPlatformServices.githubLookup.listRepositories(accountId)).
- *      `configured: false` → log and skip that account's definitions only,
- *      recording nothing. The listing is cache-backed and per-account
+ *      account's repos are resolved ONCE per tick by the shared resolver
+ *      (system-cron-repo-source.ts): the platform's lookup App listing
+ *      (AdminPlatformServices.githubLookup.listRepositories(accountId)) when
+ *      configured, otherwise the repos of the account's loop-enabled agents
+ *      (no lookup App needed; archived repos are not filtered in that mode,
+ *      'all' fires on every covered repo re-read each tick, 'selected' on the
+ *      saved list narrowed to covered repos). With the lookup App the listing
+ *      is cache-backed and per-account
  *      failures are tolerated: a never-synced lookup (syncing, no repos) or a
  *      rejected listing skips that account only (logged, nothing recorded);
  *      a stale snapshot is used with its age logged. A lookup problem never
@@ -51,6 +54,10 @@
  */
 
 import type { Clock } from "@app-vitals/agent-admin/services";
+import {
+  CoverageResolutionError,
+  resolveAccountRepos,
+} from "./system-cron-repo-source.ts";
 import { dueSlots, parseCronSchedule } from "./system-cron-schedule.ts";
 
 export const SYSTEM_CRON_SCHEDULER_INTERVAL_MS = 60_000;
@@ -118,7 +125,8 @@ export interface SystemCronTickResult {
 
 export interface SystemCronSchedulerDeps {
   store: SystemCronStore;
-  lookup: LookupRepositoryLister;
+  /** Optional: with no lookup App the account's agent-covered repos are used. */
+  lookup?: LookupRepositoryLister;
   /** Repos covered by a loop-enabled agent in the account (2.2). */
   coveredRepos: (accountId: string) => Promise<string[]>;
   clock?: Clock;
@@ -225,34 +233,42 @@ export class SystemCronScheduler {
     }
     if (due.length === 0) return { status: "idle", fired, errors };
 
-    // One listing per distinct account. A problem with one account's lookup
-    // is a skip for that account only; it never rejects the tick.
+    // One repo source per distinct account (system-cron-repo-source.ts): the
+    // lookup App's listing when configured, else the account's agent-covered
+    // repos. A problem with one account's lookup is a skip for that account
+    // only; it never rejects the tick.
     const listings = new Map<
       string,
-      { unconfigured: true } | { repos: string[] }
+      | { unconfigured: true }
+      | { coverageError: unknown }
+      | { repos: string[]; covered?: Set<string> }
     >();
     for (const { accountId } of due) {
       if (listings.has(accountId)) continue;
       const label = accountId;
-      let listing: Awaited<
-        ReturnType<LookupRepositoryLister["listRepositories"]>
-      >;
+      let source: Awaited<ReturnType<typeof resolveAccountRepos>>;
       try {
-        listing = await this.deps.lookup.listRepositories(accountId);
+        source = await resolveAccountRepos(accountId, this.deps);
       } catch (err) {
+        if (err instanceof CoverageResolutionError) {
+          listings.set(accountId, { coverageError: err.original });
+          continue;
+        }
         this.log(
           `${P} account ${label}: lookup listing failed (${message(err)}); skipping its definition(s) (nothing recorded)`,
         );
         listings.set(accountId, { unconfigured: true });
         continue;
       }
-      if (!listing.configured) {
-        this.log(
-          `${P} account ${label}: lookup App not configured; skipping its definition(s) (nothing recorded)`,
-        );
-        listings.set(accountId, { unconfigured: true });
+      if (source.source === "agents") {
+        // No lookup App: every covered repo is the account's repo list.
+        listings.set(accountId, {
+          repos: source.repos,
+          covered: new Set(source.repos),
+        });
         continue;
       }
+      const listing = source.listing;
       if (listing.syncState === "syncing" && listing.repos.length === 0) {
         this.log(
           `${P} account ${label}: lookup has not synced yet; skipping its definition(s) (nothing recorded)`,
@@ -271,7 +287,6 @@ export class SystemCronScheduler {
       listings.set(accountId, { repos });
     }
 
-    const coverage = new Map<string, Set<string>>();
     let skippedUnconfigured = 0;
     for (const { id, accountId, slots, scope } of due) {
       const listing = listings.get(accountId);
@@ -279,10 +294,14 @@ export class SystemCronScheduler {
         skippedUnconfigured++;
         continue;
       }
+      if ("coverageError" in listing) {
+        fail(id, `account ${accountId} coverage`, listing.coverageError);
+        continue;
+      }
       // Narrow to repos a loop-enabled agent in this account covers. An empty
       // result still claims the slot (taskCount 0), so agents added later
       // cause no backlog.
-      let covered = coverage.get(accountId);
+      let covered = listing.covered;
       if (!covered) {
         try {
           covered = new Set(await this.deps.coveredRepos(accountId));
@@ -290,7 +309,7 @@ export class SystemCronScheduler {
           fail(id, `account ${accountId} coverage`, err);
           continue;
         }
-        coverage.set(accountId, covered);
+        listing.covered = covered;
       }
       const visible = new Set(listing.repos.filter((r) => covered.has(r)));
       // 'selected' → intersect with the narrowed listing; 'all' (or an older

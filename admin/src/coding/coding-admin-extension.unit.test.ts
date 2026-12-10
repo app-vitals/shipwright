@@ -182,13 +182,13 @@ describe("codingAdminExtension", () => {
       push: { service: {}, maxDetail: "title" },
     } as unknown as AdminExtensionContext).backgroundPasses;
 
-    expect(passes).toEqual([]);
+    expect(passes.map((pass) => pass.name)).toEqual(["system-cron-scheduler"]);
     expect(passes.map((pass) => pass.name)).not.toContain(
       "session alert sweeper",
     );
   });
 
-  it("starts the system-cron scheduler (60s) only with the task-store AND the platform's lookup lister", async () => {
+  it("starts the system-cron scheduler (60s) with the task-store alone, lookup App optional", async () => {
     const env = {
       SHIPWRIGHT_TASK_STORE_URL: "http://task-store.svc:3002",
       SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN: "admin",
@@ -207,8 +207,10 @@ describe("codingAdminExtension", () => {
         ...extra,
       } as unknown as AdminExtensionContext).backgroundPasses;
 
-    expect(passes({ env, services: {} })).toEqual([]);
     expect(passes({ env: {}, services: { githubLookup } })).toEqual([]);
+    expect(passes({ env, services: {} })[0]?.name).toBe(
+      "system-cron-scheduler",
+    );
     const [pass] = passes({ env, services: { githubLookup } });
     expect(pass).toMatchObject({
       name: "system-cron-scheduler",

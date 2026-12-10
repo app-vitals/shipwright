@@ -658,11 +658,10 @@ The settings page where an admin or account owner turns per-repo system crons on
 **What it shows:** the page is under Settings at `/admin/settings/system-crons`, and shows one account at a time: platform admins pick it, and an account owner always sees their own. From the top:
 
 1. The **Account** selector, which picks the account whose crons are listed. Platform admins only; owners have no selector.
-2. A warning banner while the GitHub lookup App is not configured, with a link to the GitHub Enterprise settings page.
-3. The **Field guide** card, which holds the tooltips for the terms below.
-4. One card per system cron, closed until you open it. Every account lists all the built-in crons. The closed card shows the cron's name, an info tooltip for the default crons, a [Built-in](#cron-built-in) or [Custom](#cron-custom) marker, and an **Enabled** or **Disabled** badge.
-5. Inside an open card: the **Enable** or **Disable** button, a line giving the Account, Schedule and Scope, the **Title template** and **Description template** fields, the **Repositories** choice, and **Save**.
-6. Under the form: **Recent runs**, the last five times the cron fired with the number of tasks each one created, then **Run history by repository**, a table of the latest run on each repository in scope.
+2. The **Field guide** card, which holds the tooltips for the terms below.
+3. One card per system cron, closed until you open it. Every account lists all the built-in crons. The closed card shows the cron's name, an info tooltip for the default crons, a [Built-in](#cron-built-in) or [Custom](#cron-custom) marker, and an **Enabled** or **Disabled** badge.
+4. Inside an open card: the **Enable** or **Disable** button, a line giving the Account, Schedule and Scope, the **Title template** and **Description template** fields, the **Repositories** choice, and **Save**.
+5. Under the form: **Recent runs**, the last five times the cron fired with the number of tasks each one created, then **Run history by repository**, a table of the latest run on each repository in scope.
 
 **What you can do here:** the page and every action on it are for platform admins and account owners; account members who are not owners, and users with no account, get a not-found page.
 
@@ -683,7 +682,7 @@ A built-in cron's schedule is shown on its card but not edited. The next run tim
 - [Recent runs](#cron-recent-runs) answers "did it fire": one line per fire, with the number of tasks it created. That number is the repositories the fire actually covered, so it is lower than the Scope count when a ticked repository is archived or not in the current listing. A scheduled time is only recorded when it queues tasks, so "This cron has not fired yet" on an enabled cron means one of these:
   - No scheduled time has come due since it was enabled.
   - Its schedule is one the scheduler cannot parse, such as a value out of range. The task store only checks that a schedule has five fields.
-  - The scheduler could not list repositories for the account: the lookup App is not configured (the banner), the listing has not finished its first sync, or the listing request failed.
+  - The scheduler could not list repositories for the account: the lookup App is configured but its listing has not finished its first sync, or the listing request failed. With no lookup App the scheduler uses the account's agents' repositories instead.
   - The listing has no unarchived repositories.
   - The cron is set to **Only select repositories** and none of the ticked ones is still listed and unarchived.
   - The attempt to queue the tasks failed, which leaves nothing recorded.
@@ -692,7 +691,7 @@ A built-in cron's schedule is shown on its card but not edited. The next run tim
 **Where the data comes from:** everything is read when the page loads; reload to refresh it.
 
 - The cron definitions, their recent fires and the per-repository run records come from the task store. A run record is written by the cron's own task when it finishes on a repository, so a fire appears under Recent runs before its repositories appear in the run history.
-- The repository checklist comes from the platform's cached listing of what the GitHub lookup App can see. The page says so when that listing is still syncing, stale, or its last refresh failed.
+- The repository checklist comes from the platform's cached listing of what the GitHub lookup App can see. With no lookup App it is filled from the repositories of this account's loop-enabled agents, and the page says the list comes from this account's agents; with no qualifying agent it says so in plain words. A ticked repository that no agent covers stays listed with a flag. The page says so when a lookup listing is still syncing, stale, or its last refresh failed.
 - Fires are made by a background pass in the admin service that checks every 60 seconds for enabled crons with a scheduled time due. After the service was down, only the latest missed scheduled time fires; times that passed while a cron was disabled are not.
 
 **Extending it:**
@@ -719,7 +718,7 @@ A one-line summary of which repositories the job covers: all of them, or the num
 
 <h3 id="cron-repositories">Repositories</h3>
 
-Whether the job runs against every repository the GitHub lookup App can see, including ones added later, or only the repositories you tick. Archived repositories are skipped when all are covered.
+Whether the job runs against every repository this account has, including ones added later, or only the repositories you tick. Without the GitHub lookup App, the repositories come from this account's loop-enabled agents.
 
 <h3 id="cron-title-template">Title template</h3>
 

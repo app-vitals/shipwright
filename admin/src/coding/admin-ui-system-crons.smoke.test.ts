@@ -211,7 +211,7 @@ describe("GET /admin/settings/system-crons", () => {
     expect(unknown).not.toMatch(/data-system-cron="[^"]+" open/);
   });
 
-  it("shows the banner linking to GitHub enterprise settings when the lookup App is missing", async () => {
+  it("shows no lookup-app banner when the lookup App is missing", async () => {
     const app = createCodingTestApp({
       ...makeCodingMockDeps(),
       ...makeStore(),
@@ -220,10 +220,8 @@ describe("GET /admin/settings/system-crons", () => {
     const html = await (
       await app.request(PATH, { headers: { Cookie: await adminCookie() } })
     ).text();
-    expect(html).toContain("lookup-app-missing");
-    expect(html).toMatch(
-      /data-banner="lookup-app-missing">[^<]*<a href="\/admin\/settings\/github-enterprise">/,
-    );
+    expect(html).not.toContain("lookup-app-missing");
+    expect(html).not.toContain("until the GitHub lookup App");
   });
 
   it("renders inside the shared settings layout with System crons active (SGL-3.2)", async () => {
@@ -249,7 +247,7 @@ describe("GET /admin/settings/system-crons", () => {
     expect(html).not.toContain('class="page-header"');
   });
 
-  it("shows the banner when the GHE API is not wired", async () => {
+  it("shows no banner when the GHE API is not wired", async () => {
     const app = createCodingTestApp({
       ...makeCodingMockDeps(),
       ...makeStore(),
@@ -257,7 +255,7 @@ describe("GET /admin/settings/system-crons", () => {
     const html = await (
       await app.request(PATH, { headers: { Cookie: await adminCookie() } })
     ).text();
-    expect(html).toContain("lookup-app-missing");
+    expect(html).not.toContain("lookup-app-missing");
   });
 
   it("renders degraded (200) when the task store is unconfigured", async () => {
@@ -508,22 +506,63 @@ describe("Repo selection (CRS-1.3)", () => {
     expect(html).toContain('value="acme/web" checked');
   });
 
-  it("degrades gracefully when the lookup App is unconfigured", async () => {
-    const app = createCodingTestApp({
-      ...makeCodingMockDeps(),
-      ...makeStore([makeCron({ repoScope: "selected", repos: ["acme/web"] })]),
-      githubLookup: lookup([], false),
-      githubEnterpriseApi: gheApi(null),
+  describe("without the lookup App (agent-sourced list)", () => {
+    const render = async (
+      coveredRepos: (accountId: string) => Promise<string[]>,
+      selected: string[] = ["acme/web"],
+      configured = false,
+    ) => {
+      const app = createCodingTestApp({
+        ...makeCodingMockDeps(),
+        ...makeStore([makeCron({ repoScope: "selected", repos: selected })]),
+        githubLookup: lookup([], configured),
+        coveredRepos,
+        githubEnterpriseApi: gheApi(null),
+      });
+      const res = await app.request(PATH, {
+        headers: { Cookie: await adminCookie() },
+      });
+      expect(res.status).toBe(200);
+      return res.text();
+    };
+
+    it("lists agent repos with a quiet source line and no banner or unavailable note", async () => {
+      const html = await render(async () => ["acme/web", "acme/api"]);
+      expect(html).not.toContain("lookup-app-missing");
+      expect(html).not.toContain('data-repo-list="unavailable"');
+      expect(html).not.toContain("until the GitHub lookup App");
+      expect(html).toContain('data-repo-list="agents"');
+      expect(html).toContain("comes from this account's agents");
+      expect(html).toContain('value="acme/web" checked');
+      expect(html).toContain('value="acme/api"');
+      expect(html).not.toContain('data-repo-flag="missing"');
     });
-    const res = await app.request(PATH, {
-      headers: { Cookie: await adminCookie() },
+
+    it("says so in plain words when no agent qualifies", async () => {
+      const html = await render(async () => [], []);
+      expect(html).toContain('data-repo-list="no-agents"');
+      expect(html).toContain("No agent in this account");
+      expect(html).not.toContain(
+        'alert-warning" style="margin:4px 0">The last',
+      );
     });
-    expect(res.status).toBe(200);
-    const html = await res.text();
-    expect(html).toContain("lookup-app-missing");
-    expect(html).toContain('data-repo-list="unavailable"');
-    expect(html).toContain('value="acme/web" checked');
-    expect(html).not.toContain('data-repo-flag="missing"');
+
+    it("keeps a saved repo no agent covers visible and flagged", async () => {
+      const html = await render(async () => ["acme/api"], ["acme/gone"]);
+      expect(html).toContain('value="acme/gone" checked');
+      expect(html).toContain('data-repo-flag="missing"');
+      expect(html).toContain("no agent covers this repo");
+    });
+
+    it("passes the page's account id to the covered-repos resolver", async () => {
+      const seen: string[] = [];
+      await render(async (id) => {
+        seen.push(id);
+        return [];
+      });
+      expect(seen.length).toBeGreaterThan(0);
+      expect(seen.every((id) => id.length > 0)).toBe(true);
+    });
   });
 
   it("saves 'selected' with the checked repos and 'all' clearing them", async () => {
@@ -636,9 +675,9 @@ describe("Repo selection (CRS-1.3)", () => {
       }
     });
 
-    it("keeps the unconfigured state distinct", async () => {
+    it("keeps the unconfigured state distinct from a failed refresh", async () => {
       const html = await render({ configured: false, repos: [] });
-      expect(html).toContain('data-repo-list="unavailable"');
+      expect(html).not.toContain('data-repo-list="unavailable"');
       expect(html).not.toContain('data-repo-list="failed"');
     });
 

@@ -8,22 +8,18 @@
  * created (disabled, UTC), edited (every field but the id) and deleted (with
  * their trigger history; filed tasks stay) on the same page via POST, PATCH and
  * DELETE /system-crons; form errors render on the form and nothing is saved.
- * A banner links
- * to /admin/settings/github-enterprise while the GitHub lookup App is not
- * configured (system crons fan out over the repos that App can see).
+ * The repo checklist and the scheduler share one resolver
+ * (system-cron-repo-source.ts): the GitHub lookup App's listing when it is
+ * configured, else the repos of this account's loop-enabled agents, so the
+ * page needs no lookup App (no banner; the list says where it comes from).
  *
  * Each definition also lists its last 5 triggers (SCR-1.10) via the SCR-1.9
  * GET /system-crons/:id/triggers; a failed fetch renders an inline note for
- * that cron only. Skipped ticks are not shown: with the lookup App missing,
- * the banner above is the signal.
+ * that cron only. Skipped ticks are not shown.
  *
  * A thin UI over the SCR-1.1 task-store endpoints (GET /system-crons, PATCH
  * /system-crons/:id, POST /system-crons/:id/{enable,disable}) via the injected
  * fetchers. Without them the page renders in degraded mode.
- *
- * "Lookup App configured" = the platform's GET /github-enterprise/apps status
- * reports a non-null `lookup` entry (the same signal the platform uses for its
- * access preview). With the API un-wired or erroring, it counts as missing.
  */
 
 import type { AdminUIEnv } from "@app-vitals/agent-admin/ui";
@@ -53,13 +49,7 @@ import {
   renderHelpTip,
 } from "./help-catalogue.ts";
 import { validateCronForm, validateScopeForm } from "./system-cron-form.ts";
-import {
-  DEFAULT_ACCOUNT_ID,
-  detectStranded,
-  type MoveResult,
-  moveStranded,
-  type StrandedDetection,
-} from "./system-cron-stranded.ts";
+import { resolveAccountRepos } from "./system-cron-repo-source.ts";
 import {
   formatMetrics,
   formatScheduledFor,
@@ -75,6 +65,13 @@ import {
   summarizeRepoHistory,
 } from "./system-cron-runs.ts";
 import { nextSlot } from "./system-cron-schedule.ts";
+import {
+  DEFAULT_ACCOUNT_ID,
+  detectStranded,
+  type MoveResult,
+  moveStranded,
+  type StrandedDetection,
+} from "./system-cron-stranded.ts";
 import type { RoleViewScope } from "./view-scope.ts";
 
 export const SYSTEM_CRONS_SETTINGS_PATH = "/admin/settings/system-crons";
@@ -117,6 +114,11 @@ type RepoEntry = { fullName: string; archived: boolean };
 /** What the checklist knows about an account's repo listing. */
 export type RepoListing =
   | { state: "unconfigured" | "failed" }
+  | {
+      /** No lookup App: the repos of the account's loop-enabled agents. */
+      state: "agents";
+      repos: RepoEntry[];
+    }
   | {
       state: "ready" | "syncing" | "stale";
       repos: RepoEntry[];
@@ -212,13 +214,15 @@ export type RecentRuns = SystemCronTrigger[] | null;
 export interface SystemCronsDeps extends SystemCronsFetchers {
   requireAuth: MiddlewareHandler<AdminUIEnv>;
   html: (content: string, opts?: { status?: number }) => Response;
-  /** The platform's GHE API (`.request`); absent → lookup App counts as missing. */
+  /** No longer read: the page does not depend on the lookup App being configured. */
   githubEnterpriseApi?: (
     path: string,
     init?: RequestInit,
   ) => Response | Promise<Response>;
   /** Feeds the repo checklist (CRS-1.3); absent/unconfigured → degraded checklist. */
   githubLookup?: RepositoryLookup;
+  /** Repos covered by a loop-enabled agent in the account; the list when there is no lookup App. */
+  coveredRepos?: (accountId: string) => Promise<string[]>;
   /**
    * The caller's role view (resolveRoleViewScope): admin -> `all`, owner ->
    * `account`; anything else gets 404. Absent: admins only.
@@ -276,7 +280,6 @@ interface PageOpts {
   /** Clock for the next-run computation; defaults to the current time. */
   now?: Date;
   degraded: boolean;
-  lookupConfigured: boolean;
   notice?: string;
   error?: string;
   warnings?: string[];
@@ -298,8 +301,8 @@ interface PageOpts {
     error?: string;
   };
   /**
-   * Repos the lookup App can see for the page's account (CRS-2.2). Absent
-   * means no lookup is wired.
+   * The page's account's repos (CRS-2.2): the lookup App's listing, else its
+   * agents' repos. Absent means neither source is wired.
    */
   repoListing?: RepoListing;
 }
@@ -321,6 +324,8 @@ function repoListNote(listing: RepoListing | undefined): string {
     const prog = p ? ` (${p.reposSeen} of ${p.totalCount ?? "?"})` : "";
     return `<p data-repo-list="syncing" class="alert alert-info" style="margin:4px 0">Syncing repositories${prog}; the list below is partial.</p>`;
   }
+  if (listing.state === "agents")
+    return `<p data-repo-list="agents" style="${style}">This list comes from this account's agents.</p>`;
   if (listing.state === "stale")
     return `<p data-repo-list="stale" style="${style}">Stale, synced ${escapeHtml(ago(listing.fetchedAt, Date.now()))}.</p>`;
   return "";
@@ -344,7 +349,11 @@ function renderScopeControl(
       fullName: r,
       archived: false,
       flag:
-        list && listing?.state === "ready" ? "not in the current listing" : "",
+        listing?.state === "agents"
+          ? "no agent covers this repo"
+          : list && listing?.state === "ready"
+            ? "not in the current listing"
+            : "",
     })),
     ...(list ?? []).map((r) => ({ ...r, flag: "" })),
   ]
@@ -359,18 +368,18 @@ function renderScopeControl(
     })
     .join("");
   const note = repoListNote(listing);
-  const unusedNote =
-    list || listing?.state === "failed"
-      ? ""
-      : `<p data-repo-list="unavailable" style="font-size:12px;color:var(--vos-text-muted, #6b7280);margin:4px 0">The repository list is unavailable until the GitHub lookup App is configured; only the current selection is shown.</p>`;
+  const emptyRows =
+    listing?.state === "agents"
+      ? `<p data-repo-list="no-agents" class="empty-state" style="margin:4px 0">No agent in this account has the loop enabled with repositories yet, so there are no repositories to choose from. Add repositories to an agent and turn its loop on.</p>`
+      : `<p class="empty-state" style="margin:4px 0">No repositories to show.</p>`;
   return `<fieldset class="form-group" data-repo-scope="${cid}" style="border:0;padding:0;margin:0 0 12px">
     <legend class="form-label">Repositories</legend>
     <label style="display:block;font-size:13px"><input type="radio" name="repoScope" value="all"${scope === "all" ? " checked" : ""} /> All repositories <span style="color:var(--vos-text-muted, #6b7280)">(current and future)</span></label>
     <label style="display:block;font-size:13px"><input type="radio" name="repoScope" value="selected"${scope === "selected" ? " checked" : ""} /> Only select repositories</label>
     <div data-repo-checklist style="margin-top:8px">
       <input type="search" class="form-input" data-repo-search placeholder="Search repositories" aria-label="Search repositories" />
-      ${note}${unusedNote}
-      <div style="max-height:200px;overflow:auto;margin-top:6px">${rows || `<p class="empty-state" style="margin:4px 0">No repositories to show.</p>`}</div>
+      ${note}
+      <div style="max-height:200px;overflow:auto;margin-top:6px">${rows || emptyRows}</div>
     </div>
   </fieldset>`;
 }
@@ -465,12 +474,23 @@ function renderRecentRuns(runs: RecentRuns | undefined): string {
   return `<div data-recent-runs="list">${heading}<ul style="font-size:13px;margin:4px 0 0;padding-left:20px">${rows}</ul></div>`;
 }
 
-/** Repos a definition covers: its selection, or every non-archived repo the lookup App sees. */
+/**
+ * Repos a definition covers: its selection, or every non-archived repo in the
+ * listing. With an agent-sourced listing a selection is narrowed to the
+ * covered repos, as the scheduler does.
+ */
 export function inScopeRepos(
   c: SystemCronItem,
   listing: RepoListing | undefined,
 ): string[] {
-  if ((c.repoScope ?? "all") === "selected") return [...(c.repos ?? [])].sort();
+  if ((c.repoScope ?? "all") === "selected") {
+    const saved = [...(c.repos ?? [])];
+    if (listing?.state === "agents") {
+      const covered = new Set(listing.repos.map((r) => r.fullName));
+      return saved.filter((r) => covered.has(r)).sort();
+    }
+    return saved.sort();
+  }
   if (!listing || !("repos" in listing)) return [];
   return listing.repos
     .filter((r) => !r.archived)
@@ -729,9 +749,6 @@ function renderStrandedBanner(s: StrandedDetection): string {
 }
 
 export function renderSystemCronsPage(opts: PageOpts): string {
-  const banner = opts.lookupConfigured
-    ? ""
-    : `<div class="alert alert-warning" data-banner="lookup-app-missing">The GitHub lookup App is not configured, so system crons cannot resolve repositories. <a href="${GITHUB_ENTERPRISE_SETTINGS_PATH}">Configure it in GitHub Enterprise settings</a>.</div>`;
   const degraded = opts.degraded
     ? `<div class="alert alert-warning">The task store is not configured — system crons are unavailable.</div>`
     : "";
@@ -761,7 +778,7 @@ export function renderSystemCronsPage(opts: PageOpts): string {
       active: SYSTEM_CRONS_SETTINGS_PATH,
       isAdmin: opts.viewer !== "owner",
       isOwner: opts.viewer === "owner",
-      body: `${renderPageHelp()}${renderResolvedAccountMarker(opts.account?.id ?? null)}${opts.viewer !== "owner" && opts.stranded ? renderStrandedBanner(opts.stranded) : ""}${banner}${degraded}${notice}${error}${warnings}
+      body: `${renderPageHelp()}${renderResolvedAccountMarker(opts.account?.id ?? null)}${opts.viewer !== "owner" && opts.stranded ? renderStrandedBanner(opts.stranded) : ""}${degraded}${notice}${error}${warnings}
     ${opts.crons.length > 0 ? renderFieldGuide() : ""}${createCard}${cards}${opts.crons.length > 0 || createCard ? SCOPE_SCRIPT : ""}`,
     }),
   });
@@ -797,22 +814,6 @@ export function registerSystemCronsRoutes(
       ? v.accountId
       : (new URL(c.req.url).searchParams.get(ACCOUNT_PARAM) ?? undefined);
   };
-
-  async function lookupAppConfigured(c: Context<AdminUIEnv>): Promise<boolean> {
-    if (!deps.githubEnterpriseApi) return false;
-    try {
-      const cookie = c.req.header("cookie");
-      const res = await deps.githubEnterpriseApi("/github-enterprise/apps", {
-        method: "GET",
-        headers: cookie ? { cookie } : {},
-      });
-      if (!res.ok) return false;
-      const status = (await res.json()) as { lookup?: unknown };
-      return status.lookup != null;
-    } catch {
-      return false;
-    }
-  }
 
   /** Resolve the page's one account; a Response when the request must stop. */
   async function resolveAccount(
@@ -905,10 +906,22 @@ export function registerSystemCronsRoutes(
       }),
     );
     let repoListing: RepoListing | undefined;
-    const lookup = deps.githubLookup;
-    if (lookup && account) {
+    if ((deps.githubLookup || deps.coveredRepos) && account) {
       try {
-        repoListing = toRepoListing(await lookup.listRepositories(account.id));
+        const source = await resolveAccountRepos(account.id, {
+          lookup: deps.githubLookup,
+          coveredRepos: deps.coveredRepos ?? (async () => []),
+        });
+        repoListing =
+          source.source === "lookup"
+            ? toRepoListing(source.listing)
+            : {
+                state: "agents",
+                repos: source.repos.map((fullName) => ({
+                  fullName,
+                  archived: false,
+                })),
+              };
       } catch {
         repoListing = { state: "failed" };
       }
@@ -971,7 +984,6 @@ export function registerSystemCronsRoutes(
         viewer: viewerOf(c).kind,
         timezone: c.var.timezone ?? deps.timezone,
         degraded,
-        lookupConfigured: await lookupAppConfigured(c),
         openCron: c.req.query(CRON_PARAM),
         ...rest,
         notice: rest.notice ?? (noticeKey ? NOTICES[noticeKey] : undefined),

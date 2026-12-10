@@ -111,26 +111,31 @@ export { CODING_TOOLS_TOKEN_POLICY };
 
 /**
  * The system-cron scheduler (SCR-1.3): fires due system-cron slots every 60s.
- * Needs the task-store (definitions, triggers, /fire) and the platform's
- * lookup-App repo lister; without either there is nothing it could do, so no
- * pass is registered. An unconfigured lookup App is a per-tick skip instead —
- * it can be configured at runtime from the settings page.
+ * Needs the task-store (definitions, triggers, /fire); without it there is
+ * nothing it could do, so no pass is registered. The lookup App is optional:
+ * where it is absent or unconfigured the account's loop-enabled agents' repos
+ * are used (system-cron-repo-source.ts).
  */
+function accountCoveredRepos(
+  ctx: AdminExtensionContext,
+): (accountId: string) => Promise<string[]> {
+  return (accountId) =>
+    listAccountCoveredRepos(accountId, {
+      agentService: ctx.services.agentService,
+      shipwrightLoopJobService: new ShipwrightLoopJobService(ctx.prisma),
+    });
+}
+
 function systemCronSchedulerPass(
   ctx: AdminExtensionContext,
 ): AdminBackgroundPass | undefined {
   const url = ctx.env.SHIPWRIGHT_TASK_STORE_URL;
   const adminToken = ctx.env.SHIPWRIGHT_TASK_STORE_ADMIN_TOKEN;
-  const lookup = ctx.services.githubLookup;
-  if (!url || !adminToken || !lookup) return undefined;
+  if (!url || !adminToken) return undefined;
   const scheduler = new SystemCronScheduler({
     store: createHttpSystemCronStore({ url, adminToken }),
-    lookup,
-    coveredRepos: (accountId) =>
-      listAccountCoveredRepos(accountId, {
-        agentService: ctx.services.agentService,
-        shipwrightLoopJobService: new ShipwrightLoopJobService(ctx.prisma),
-      }),
+    ...(ctx.services.githubLookup ? { lookup: ctx.services.githubLookup } : {}),
+    coveredRepos: accountCoveredRepos(ctx),
   });
   return {
     name: "system-cron-scheduler",
@@ -290,6 +295,7 @@ export const codingAdminExtension: AdminExtension = {
         ...(ctx.services.githubLookup
           ? { githubLookup: ctx.services.githubLookup }
           : {}),
+        coveredRepos: accountCoveredRepos(ctx),
         githubEnterpriseApi: (path, init) =>
           fetch(
             `http://127.0.0.1:${Number(ctx.env.PORT ?? DEFAULT_PORT)}${path}`,
