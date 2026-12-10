@@ -55,6 +55,7 @@ import {
   resolveReviewAuthorAllowlist,
   reviewAuthorAllowlistRef,
 } from "./review-author-allowlist-ref.ts";
+import { reviewOnRequestRef } from "./review-on-request-ref.ts";
 import {
   HttpWorkQueueReporter,
   NoopWorkQueueReporter,
@@ -236,6 +237,9 @@ export function createCodingExtension(
 
       // Sync the agent's allow-self-review live ref (APM-1.4)
       allowSelfReviewRef.set(bundle.allowSelfReview);
+
+      // Sync the agent's review-on-request live ref (defaults true when omitted)
+      reviewOnRequestRef.set(bundle.reviewOnRequest);
 
       // Sync the agent's cleanup-merged-worktrees live ref (APM-1.6)
       cleanupMergedWorktreesRef.set(bundle.cleanupMergedWorktrees);
