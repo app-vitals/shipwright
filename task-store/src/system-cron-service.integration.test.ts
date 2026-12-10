@@ -1126,7 +1126,7 @@ describeOrSkip("SystemCronService agent repo scope (integration)", () => {
     });
     await prisma.systemCronTrigger.create({
       data: {
-        accountId: DEFAULT_ACCOUNT_ID,
+        accountId: base.accountId,
         cronId: "scope-out",
         slot: SLOT,
         scheduledFor: new Date("2026-11-14T09:00:00Z"),
