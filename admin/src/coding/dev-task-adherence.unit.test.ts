@@ -1,6 +1,12 @@
 import { describe, expect, it } from "bun:test";
 import {
   ADHERENCE_DISCLAIMER,
+  aggregateGate,
+  findingVerifierRan,
+  type GateOutcomeValue,
+  type GateRunInput,
+  latestGateOutcome,
+  reviewerDispatchCount,
   buildReport,
   buildRunAdherence,
   type CronRunRow,
@@ -1344,5 +1350,253 @@ describe("review guardrail metrics (DTA-10.3)", () => {
     const dev = buildReport(REQUIRED_STEPS, []);
     expect(dev.overall.reviewGuardrails).toBeUndefined();
     expect(dev.counts.mixedPrs).toBeUndefined();
+  });
+});
+
+describe("gate outcomes (review-dispatch-gate-3.5)", () => {
+  const g = (
+    outcome: GateOutcomeValue,
+    over: Partial<GateRunInput> = {},
+  ): GateRunInput => ({
+    agentId: "a1",
+    phase: "review",
+    outcome,
+    verifierRan: false,
+    reviewerDispatches: 1,
+    ...over,
+  });
+
+  describe("aggregateGate", () => {
+    it("counts outcomes and computes miss rate = miss/(pass+miss)", () => {
+      const r = aggregateGate([
+        g("pass"),
+        g("pass"),
+        g("pass"),
+        g("miss"),
+        g("exempt"),
+        g("unrecorded"),
+      ]);
+      expect(r.counts).toEqual({
+        pass: 3,
+        miss: 1,
+        exempt: 1,
+        unrecorded: 1,
+      });
+      expect(r.missRate).toBeCloseTo(0.25);
+    });
+
+    it("miss rate is null with no pass/miss denominator", () => {
+      const r = aggregateGate([g("exempt"), g("unrecorded")]);
+      expect(r.missRate).toBeNull();
+      expect(aggregateGate([]).missRate).toBeNull();
+    });
+
+    it("groups by phase and by agent", () => {
+      const r = aggregateGate([
+        g("miss", { agentId: "a1", phase: "review" }),
+        g("pass", { agentId: "a1", phase: "review" }),
+        g("pass", { agentId: "a2", phase: "dev-task" }),
+        g("unrecorded", { agentId: null, phase: "dev-task" }),
+      ]);
+      const phase = (p: string) => r.byPhase.find((x) => x.phase === p);
+      expect(phase("review")?.missRate).toBeCloseTo(0.5);
+      expect(phase("dev-task")?.counts.unrecorded).toBe(1);
+      const agent = (a: string | null) =>
+        r.byAgent.find((x) => x.agentId === a);
+      expect(agent("a1")?.counts).toEqual({
+        pass: 1,
+        miss: 1,
+        exempt: 0,
+        unrecorded: 0,
+      });
+      expect(agent("a2")?.missRate).toBe(0);
+      expect(agent(null)?.missRate).toBeNull();
+    });
+
+    it("reports verifier and multi-reviewer separately without changing pass/miss", () => {
+      const base = [g("pass"), g("miss"), g("pass")];
+      const withVerifier = [
+        g("pass", { verifierRan: true, reviewerDispatches: 3 }),
+        g("miss", { verifierRan: true, reviewerDispatches: 2 }),
+        g("pass"),
+      ];
+      const a = aggregateGate(base);
+      const b = aggregateGate(withVerifier);
+      expect(b.counts).toEqual(a.counts);
+      expect(b.missRate).toBe(a.missRate);
+      expect(b.verifier).toEqual({
+        ran: 2,
+        notRan: 1,
+        multiReviewerRuns: 2,
+      });
+      expect(a.verifier).toEqual({ ran: 0, notRan: 3, multiReviewerRuns: 0 });
+    });
+  });
+
+  describe("latestGateOutcome", () => {
+    const ev = (newValue: string | null, over = {}) => ({
+      field: "gate",
+      method: "recordGate",
+      newValue,
+      ...over,
+    });
+    it("is unrecorded when there is no gate event", () => {
+      expect(latestGateOutcome([])).toEqual({ outcome: "unrecorded" });
+      expect(
+        latestGateOutcome([
+          { field: "status", method: "claim", newValue: "x" },
+        ]),
+      ).toEqual({ outcome: "unrecorded" });
+      expect(latestGateOutcome(undefined)).toEqual({ outcome: "unrecorded" });
+    });
+    it("takes the latest gate event (events are oldest first)", () => {
+      const r = latestGateOutcome([
+        ev(
+          JSON.stringify({ phase: "review", outcome: "miss", missing: ["x"] }),
+        ),
+        ev(JSON.stringify({ phase: "review", outcome: "pass", missing: [] })),
+      ]);
+      expect(r).toEqual({ outcome: "pass", phase: "review" });
+    });
+    it("treats malformed or unknown payloads as unrecorded", () => {
+      expect(latestGateOutcome([ev("not json")])).toEqual({
+        outcome: "unrecorded",
+      });
+      expect(
+        latestGateOutcome([ev(JSON.stringify({ outcome: "weird" }))]),
+      ).toEqual({ outcome: "unrecorded" });
+    });
+  });
+
+  describe("verifier / reviewer helpers", () => {
+    it("verifier ran only with invocations > 0 on the agent row", () => {
+      expect(findingVerifierRan([agent("shipwright:finding-verifier")])).toBe(
+        true,
+      );
+      expect(
+        findingVerifierRan([agent("shipwright:finding-verifier", 0)]),
+      ).toBe(false);
+      expect(
+        findingVerifierRan([
+          {
+            kind: "skill",
+            name: "shipwright:finding-verifier",
+            invocations: 1,
+          },
+        ]),
+      ).toBe(false);
+    });
+    it("counts reviewer dispatches across agent rows", () => {
+      expect(
+        reviewerDispatchCount([
+          agent("shipwright:code-reviewer", 2),
+          agent("shipwright:finding-verifier"),
+          agent("shipwright:researcher"),
+        ]),
+      ).toBe(2);
+    });
+  });
+
+  describe("DevTaskAdherenceService gate section", () => {
+    const rows = ["T-1", "T-2", "T-3", "T-4"].map((itemId, i) => ({
+      id: `r${i}`,
+      itemId,
+      agentId: i < 2 ? "a1" : "a2",
+      contextFingerprint: null,
+      commandVariant: null,
+      skillUsage:
+        itemId === "T-1"
+          ? [
+              agent("shipwright:code-reviewer", 2),
+              agent("shipwright:finding-verifier"),
+            ]
+          : [],
+    }));
+    const prisma = { agentCronRun: { findMany: async () => rows } } as never;
+    const gateEv = (outcome: string, phase = "dev-task") => [
+      {
+        field: "gate",
+        method: "recordGate",
+        newValue: JSON.stringify({
+          phase,
+          outcome,
+          missing: outcome === "miss" ? ["x"] : [],
+          mode: "report",
+        }),
+      },
+    ];
+
+    it("aggregates recorded events; failures and absent events are unrecorded", async () => {
+      const calls: string[] = [];
+      const svc = new DevTaskAdherenceService(prisma, REQUIRED_STEPS, {
+        getTaskEvents: async (id: string) => {
+          calls.push(id);
+          if (id === "T-1") return gateEv("pass");
+          if (id === "T-2") return gateEv("miss");
+          if (id === "T-3") throw new Error("boom");
+          return [];
+        },
+      });
+      const report = await svc.report();
+      expect(report.gate?.counts).toEqual({
+        pass: 1,
+        miss: 1,
+        exempt: 0,
+        unrecorded: 2,
+      });
+      expect(report.gate?.missRate).toBeCloseTo(0.5);
+      expect(
+        report.gate?.byAgent.find((a) => a.agentId === "a2")?.counts,
+      ).toEqual({ pass: 0, miss: 0, exempt: 0, unrecorded: 2 });
+      expect(report.gate?.verifier.ran).toBe(1);
+      expect(report.gate?.verifier.multiReviewerRuns).toBe(1);
+      expect(calls.sort()).toEqual(["T-1", "T-2", "T-3", "T-4"]);
+    });
+
+    it("without gate fetchers every run is unrecorded, never pass", async () => {
+      const report = await new DevTaskAdherenceService(prisma).report();
+      expect(report.gate?.counts).toEqual({
+        pass: 0,
+        miss: 0,
+        exempt: 0,
+        unrecorded: 4,
+      });
+    });
+
+    it("patch reports carry no gate section", async () => {
+      const report = await new DevTaskAdherenceService(prisma).report(
+        undefined,
+        undefined,
+        undefined,
+        "patch",
+      );
+      expect(report.gate).toBeUndefined();
+    });
+
+    it("review resolves the PR record id and reads PR events", async () => {
+      const svc = new DevTaskAdherenceService(
+        {
+          agentCronRun: {
+            findMany: async () => [
+              { ...rows[0], itemId: "o/r#5", agentId: "a1" },
+            ],
+          },
+        } as never,
+        REQUIRED_STEPS,
+        {
+          getPrByNumber: async () => ({ id: "pr-id-5" }) as never,
+          getPrEvents: async (id: string) =>
+            id === "pr-id-5" ? gateEv("miss", "review") : [],
+        },
+      );
+      const report = await svc.report(
+        undefined,
+        undefined,
+        undefined,
+        "review",
+      );
+      expect(report.gate?.counts.miss).toBe(1);
+      expect(report.gate?.byPhase[0].phase).toBe("review");
+    });
   });
 });

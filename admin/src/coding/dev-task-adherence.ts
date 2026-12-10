@@ -144,6 +144,8 @@ export interface RunEnrichment {
   checks: { status: string }[];
   /** PR record outcome; null when the task has no PR / it wasn't found. */
   pr: {
+    /** PR record id; keys GET /prs/:id/events for gate outcomes. */
+    id?: string | null;
     commitsCiFix: number | null;
     /** Per-arm outcomes (DTA-8.2) and patch scoring (DTA-9.2). */
     patchCycles?: number | null;
@@ -174,6 +176,146 @@ export interface AdherenceFetchers {
   ) => Promise<(RunEnrichment["task"] & { repo?: string | null }) | null>;
   getPrByNumber?: (repo: string, pr: number) => Promise<RunEnrichment["pr"]>;
   getVerificationChecks?: (itemId: string) => Promise<{ status: string }[]>;
+  /** Task audit events, oldest first (GET /tasks/:id/events); gate outcomes. */
+  getTaskEvents?: (taskId: string) => Promise<GateEventRow[]>;
+  /** PR audit events, oldest first (GET /prs/:id/events); gate outcomes. */
+  getPrEvents?: (prId: string) => Promise<GateEventRow[]>;
+}
+
+/** The slice of a task/PR audit event the gate section reads. */
+export interface GateEventRow {
+  field: string;
+  method?: string | null;
+  newValue: string | null;
+}
+
+/** Recorded gate outcome, or `unrecorded` when no (valid) event exists. */
+export type GateOutcomeValue = "pass" | "miss" | "exempt" | "unrecorded";
+
+export interface GateCounts {
+  pass: number;
+  miss: number;
+  exempt: number;
+  unrecorded: number;
+}
+
+export interface GateRunInput {
+  agentId: string | null;
+  phase: string;
+  outcome: GateOutcomeValue;
+  /** finding-verifier ran (reported separately; never alters pass/miss). */
+  verifierRan: boolean;
+  /** Reviewer agent dispatches in the run. */
+  reviewerDispatches: number;
+}
+
+interface GateGroup {
+  counts: GateCounts;
+  /** miss / (pass + miss); null with no denominator. Exempt/unrecorded excluded. */
+  missRate: number | null;
+}
+
+interface GateReport extends GateGroup {
+  byPhase: (GateGroup & { phase: string })[];
+  byAgent: (GateGroup & { agentId: string | null })[];
+  /** Verifier / multi-reviewer reporting; independent of pass and miss. */
+  verifier: { ran: number; notRan: number; multiReviewerRuns: number };
+}
+
+const GATE_FIELD = "gate";
+const GATE_METHOD = "recordGate";
+const FINDING_VERIFIER = "shipwright:finding-verifier";
+const GATE_OUTCOME_VALUES = new Set(["pass", "miss", "exempt"]);
+
+/**
+ * Latest recorded gate outcome from a task/PR event list (oldest first).
+ * Absent, malformed or unknown payloads are `unrecorded`, never pass.
+ */
+export function latestGateOutcome(events?: GateEventRow[]): {
+  outcome: GateOutcomeValue;
+  phase?: string;
+} {
+  const last = [...(events ?? [])]
+    .reverse()
+    .find((e) => e.field === GATE_FIELD && e.method === GATE_METHOD);
+  if (!last?.newValue) return { outcome: "unrecorded" };
+  try {
+    const v = JSON.parse(last.newValue) as {
+      outcome?: unknown;
+      phase?: unknown;
+    };
+    if (typeof v.outcome !== "string" || !GATE_OUTCOME_VALUES.has(v.outcome)) {
+      return { outcome: "unrecorded" };
+    }
+    return {
+      outcome: v.outcome as GateOutcomeValue,
+      ...(typeof v.phase === "string" ? { phase: v.phase } : {}),
+    };
+  } catch {
+    return { outcome: "unrecorded" };
+  }
+}
+
+/** True when the finding-verifier agent was dispatched at least once. */
+export function findingVerifierRan(usage: SkillUsageRow[]): boolean {
+  return usage.some(
+    (r) =>
+      r.kind === "agent" && r.name === FINDING_VERIFIER && r.invocations > 0,
+  );
+}
+
+/** Reviewer agent dispatches (code-reviewer / reviewer*), verifier excluded. */
+export function reviewerDispatchCount(usage: SkillUsageRow[]): number {
+  return usage
+    .filter(
+      (r) =>
+        r.kind === "agent" &&
+        r.name !== FINDING_VERIFIER &&
+        /reviewer/i.test(r.name),
+    )
+    .reduce((n, r) => n + r.invocations, 0);
+}
+
+const emptyGateCounts = (): GateCounts => ({
+  pass: 0,
+  miss: 0,
+  exempt: 0,
+  unrecorded: 0,
+});
+
+function gateGroup(runs: GateRunInput[]): GateGroup {
+  const counts = emptyGateCounts();
+  for (const r of runs) counts[r.outcome]++;
+  const denom = counts.pass + counts.miss;
+  return { counts, missRate: denom === 0 ? null : counts.miss / denom };
+}
+
+/**
+ * Pure aggregation of recorded gate outcomes. It decides nothing about which
+ * dispatches are required (that lives in the gate and required-steps JSON).
+ */
+export function aggregateGate(runs: GateRunInput[]): GateReport {
+  const byPhase = new Map<string, GateRunInput[]>();
+  const byAgent = new Map<string | null, GateRunInput[]>();
+  for (const r of runs) {
+    byPhase.set(r.phase, [...(byPhase.get(r.phase) ?? []), r]);
+    byAgent.set(r.agentId, [...(byAgent.get(r.agentId) ?? []), r]);
+  }
+  const ran = runs.filter((r) => r.verifierRan).length;
+  return {
+    ...gateGroup(runs),
+    byPhase: [...byPhase]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([phase, rs]) => ({ phase, ...gateGroup(rs) })),
+    byAgent: [...byAgent]
+      .sort(([a], [b]) => (a ?? "\uffff").localeCompare(b ?? "\uffff"))
+      .map(([agentId, rs]) => ({ agentId, ...gateGroup(rs) })),
+    verifier: {
+      ran,
+      notRan: runs.length - ran,
+      multiReviewerRuns: runs.filter((r) => r.reviewerDispatches > 1).length,
+    },
+  };
 }
 
 type StepStatus = "ran" | "skipped" | "unmeasured";
@@ -202,6 +344,13 @@ interface RunAdherence {
   /** True when every mandatory, dispatch-measurable step ran. */
   adherent: boolean;
   missingSteps: string[];
+  /** Cron run's agent; null when unknown. */
+  agentId?: string | null;
+  /** Gate outcome (dev-task / review only); set by the service. */
+  gate?: GateOutcomeValue;
+  gatePhase?: string;
+  verifierRan?: boolean;
+  reviewerDispatches?: number;
 }
 
 interface StepAdherenceRate {
@@ -342,6 +491,8 @@ interface DevTaskAdherenceReport {
   abVerdict: AbVerdictReport;
   /** Set only for non-default commands (patch); absent for dev-task. */
   command?: AdherenceCommand;
+  /** Gate outcomes (dev-task and review only); see aggregateGate. */
+  gate?: GateReport;
 }
 
 export const ADHERENCE_DISCLAIMER =
@@ -579,6 +730,7 @@ function evaluateReviewRun(
 
 export interface CronRunRow {
   id: string;
+  agentId?: string | null;
   itemId: string | null;
   contextFingerprint: string | null;
   commandVariant?: string | null;
@@ -642,6 +794,7 @@ export function mergeRunRows(rows: CronRunRow[]): CronRunRow[] {
     }
     out[idx] = {
       id: row.id,
+      agentId: row.agentId ?? prev.agentId ?? null,
       itemId: row.itemId,
       contextFingerprint: row.contextFingerprint ?? prev.contextFingerprint,
       commandVariant: row.commandVariant ?? prev.commandVariant ?? null,
@@ -683,6 +836,7 @@ export function buildRunAdherence(
   steps: RequiredStep[],
   run: {
     id: string;
+    agentId?: string | null;
     itemId: string | null;
     contextFingerprint: string | null;
     commandVariant?: string | null;
@@ -710,6 +864,7 @@ export function buildRunAdherence(
     .map((r) => r.stepNumber);
   return {
     runId: run.id,
+    agentId: run.agentId ?? null,
     itemId: run.itemId,
     contextFingerprint: run.contextFingerprint,
     commandVariant: run.commandVariant ?? null,
@@ -1063,6 +1218,19 @@ export function buildReport(
         return { commandVariant, ...series };
       }),
     abVerdict: computeAbVerdict(armSample("default"), armSample("alternate")),
+    ...(command === "patch"
+      ? {}
+      : {
+          gate: aggregateGate(
+            taskBearing.map((r) => ({
+              agentId: r.agentId ?? null,
+              phase: r.gatePhase ?? command,
+              outcome: r.gate ?? "unrecorded",
+              verifierRan: r.verifierRan ?? false,
+              reviewerDispatches: r.reviewerDispatches ?? 0,
+            })),
+          ),
+        }),
   };
 }
 
@@ -1090,6 +1258,42 @@ export class DevTaskAdherenceService {
           ? this.fetchPatchEnrichment(itemId)
           : this.fetchEnrichment(itemId);
       cache.set(itemId, pending);
+    }
+    return pending;
+  }
+
+  /**
+   * Recorded gate outcome for one run; any failure or missing fetcher is
+   * `unrecorded`. Memoised per target like enrichment.
+   */
+  private gateOutcome(
+    command: AdherenceCommand,
+    itemId: string | null,
+    enrichment: RunEnrichment | undefined,
+    cache: Map<string, Promise<ReturnType<typeof latestGateOutcome>>>,
+  ): Promise<ReturnType<typeof latestGateOutcome>> {
+    const unrecorded = { outcome: "unrecorded" as const };
+    const { getTaskEvents, getPrEvents } = this.fetchers;
+    const target =
+      command === "review"
+        ? { kind: "pr", id: enrichment?.pr?.id, get: getPrEvents }
+        : { kind: "task", id: itemId, get: getTaskEvents };
+    if (command === "patch" || !target.id || !target.get) {
+      return Promise.resolve(unrecorded);
+    }
+    const key = `${target.kind}:${target.id}`;
+    let pending = cache.get(key);
+    if (!pending) {
+      const get = target.get;
+      const id = target.id;
+      pending = (async () => {
+        try {
+          return latestGateOutcome(await get(id));
+        } catch {
+          return unrecorded;
+        }
+      })();
+      cache.set(key, pending);
     }
     return pending;
   }
@@ -1170,6 +1374,7 @@ export class DevTaskAdherenceService {
       },
       select: {
         id: true,
+        agentId: true,
         itemId: true,
         contextFingerprint: true,
         commandVariant: true,
@@ -1194,6 +1399,10 @@ export class DevTaskAdherenceService {
 
     // Per-request memo: runs sharing an itemId share one set of lookups.
     const cache = new Map<string, Promise<RunEnrichment | undefined>>();
+    const gateCache = new Map<
+      string,
+      Promise<ReturnType<typeof latestGateOutcome>>
+    >();
     const enrichments = new Map<string, RunEnrichment | undefined>();
     const runs: RunAdherence[] = new Array(rows.length);
     let next = 0;
@@ -1210,6 +1419,18 @@ export class DevTaskAdherenceService {
           enrichment,
           command,
         );
+        if (command !== "patch" && row.itemId) {
+          const gate = await this.gateOutcome(
+            command,
+            row.itemId,
+            enrichment,
+            gateCache,
+          );
+          runs[i].gate = gate.outcome;
+          if (gate.phase) runs[i].gatePhase = gate.phase;
+          runs[i].verifierRan = findingVerifierRan(row.skillUsage);
+          runs[i].reviewerDispatches = reviewerDispatchCount(row.skillUsage);
+        }
       }
     };
     await Promise.all(

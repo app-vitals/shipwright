@@ -67,8 +67,19 @@ export interface TaskLifecycle {
   simplifyTotal?: number | null;
 }
 
+/** A task/PR audit event row (GET /tasks|prs/:id/events). */
+interface EventRow {
+  field: string;
+  method: string;
+  oldValue: string | null;
+  newValue: string | null;
+  at: string;
+}
+
 /** The CI/outcome fields of a PR record (GET /prs?repo=&prNumber=). */
 export interface PrOutcome {
+  /** PR record id; keys GET /prs/:id/events. */
+  id?: string;
   state: string;
   mergedAt: string | null;
   prCreatedAt: string | null;
@@ -177,6 +188,30 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(`task-store GET ${p} → ${res.status}`);
     return res.json() as Promise<T>;
+  }
+
+  const EVENT_PAGE_LIMIT = "200";
+  const EVENT_MAX_PAGES = 10;
+
+  /** Pages a `{events, nextCursor}` listing, bounded; oldest first. */
+  async function getAllEvents(
+    p: string,
+    accountId: string | undefined,
+  ): Promise<EventRow[]> {
+    const out: EventRow[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < EVENT_MAX_PAGES; page++) {
+      const params = new URLSearchParams({ limit: EVENT_PAGE_LIMIT });
+      if (cursor) params.set("cursor", cursor);
+      const body: {
+        events: EventRow[];
+        nextCursor?: string | null;
+      } = await getJson(p, params, accountId, `${p}`);
+      out.push(...body.events);
+      cursor = body.nextCursor ?? null;
+      if (!cursor) break;
+    }
+    return out;
   }
 
   return {
@@ -294,6 +329,14 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
       );
       return prs[0] ?? null;
     },
+
+    /** Every audit event of a task, oldest first (follows nextCursor). */
+    getTaskEvents: (itemId: string, accountId?: string) =>
+      getAllEvents(`/tasks/${encodeURIComponent(itemId)}/events`, accountId),
+
+    /** Every audit event of a PR record, oldest first (follows nextCursor). */
+    getPrEvents: (prId: string, accountId?: string) =>
+      getAllEvents(`/prs/${encodeURIComponent(prId)}/events`, accountId),
 
     /** Verification-check rows recorded against a task, oldest first. */
     getVerificationChecks: async <T = unknown>(
