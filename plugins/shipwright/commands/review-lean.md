@@ -1,14 +1,15 @@
 ---
 description: Lean review variant — review a specific open PR, deep single-pass review with inline comments, policy-controlled posting (spine plus references)
-argument-hint: "org/repo#number [--reviewers type[@model],...]"
+argument-hint: "org/repo#number [--reviewers type[@model],...] (or https://github.com/org/repo/pull/number)"
 ---
 # Review (lean)
 Review one named PR; no patching or merging. Same behavior contract as `commands/review.md`; mechanics live in `plugins/shipwright/references/review-lean/` and cuts are listed in [dropped-details.md](../references/review-lean/dropped-details.md). Each
 `plugins/shipwright/references/required-steps/review.json` step ends with a **Proof:** line. Guards stay here; when one fires, apply its stop rule. Execution order is the section order below (Step 14 runs first) — never reorder. **Runs autonomously.** PR state lives in the task store `/prs` API; the
 narrative goes to `$WORKSPACE_ROOT/state/reviews/PR_REVIEW_{pr}.md` and `pr_review_{pr}.json`. Task store env unset → invoke `/shipwright:task-store`. Every task-store call: `curl -sf` with `Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN` (+ `Content-Type: application/json` with a body).
 ## Arguments
-`$ARGUMENTS` (`org/repo#number`, or `number`/`#number` using `repos[0]`) is **required**. **No arguments**: respond `[silent]` and stop immediately — before any GitHub or task-store query; no PR discovery. A trailing `[preclaim:{recordId}:{commitSha}]` marker (loop orchestrator only, CBD-1.3):
+`$ARGUMENTS` (`org/repo#number`, `number`/`#number` using `repos[0]`, or a GitHub PR URL) is **required**. **No arguments**: respond `[silent]` and stop immediately — before any GitHub or task-store query; no PR discovery. A trailing `[preclaim:{recordId}:{commitSha}]` marker (loop orchestrator only, CBD-1.3):
 extract `PRECLAIM_RECORD_ID`/`PRECLAIM_COMMIT_SHA` and strip it before parsing. Never posts a staged review.
+A GitHub PR URL (RRF-1.2) `https://github.com/{org}/{repo}/pull/{number}` (scheme and `www.` optional; trailing path segment, query string or fragment allowed) is normalized to `org/repo#number` before any other parsing, after stripping the marker and `--reviewers` flag (any order); later steps are unchanged. A `github.com` URL that is not a pull URL (issue, repo root, non-numeric number) → print one error line saying the target must be a pull request URL and stop before any GitHub or task-store query or claim (error, not `[silent]`).
 Optional `--reviewers <list>` (RRF-1.1; human-only, the loop never passes it), before or after the PR target: strip it before parsing the target. Grammar: comma-separated `subagent_type[@model]`, model `haiku|sonnet|opus`; same rules as `phaseMethodology.review`: at most 5 entries, trim whitespace (including after a comma), identical duplicates collapse (first occurrence wins), the same type with different models, an empty entry or an unknown model is rejected. Normalize to comma-joined `type[@model]`, no spaces, as `REVIEWERS_FLAG`. Invalid → print one error line naming the bad entry and the rule it broke and stop before any GitHub or task-store query or claim (error, not `[silent]`).
 ## Step 1: Config, Identity
 `WORKSPACE_ROOT=$(pwd)`. One config fetch serves policy, subagent type and `repos[0]` (`select(. != null)`,

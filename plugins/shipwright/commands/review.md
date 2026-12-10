@@ -1,6 +1,6 @@
 ---
 description: Review a specific open PR -- deep single-pass review with inline comments, policy-controlled posting
-argument-hint: "org/repo#number [--reviewers type[@model],...]"
+argument-hint: "org/repo#number [--reviewers type[@model],...] (or https://github.com/org/repo/pull/number)"
 ---
 
 # Review
@@ -36,6 +36,13 @@ Parse `$ARGUMENTS`:
   review it fresh. This command never posts a staged review — use `/shipwright:review-staged`
   for that.
 - `number` or `#number`: same, using the repo from the task store API
+- **GitHub PR URL** (RRF-1.2): `https://github.com/{org}/{repo}/pull/{number}` — the scheme and
+  `www.` may be missing, and a trailing path segment (`/files`, `/commits`, ...), query string
+  or fragment is allowed. Before any other parsing, and after stripping the pre-claim marker and
+  `--reviewers` flag (which may appear in any order around it), normalize it to `org/repo#number`
+  so every later step is unchanged. A URL on `github.com` that is not a pull URL (an issue,
+  the repo root, a non-numeric number) prints one error line saying the target must be a pull
+  request URL and stops before any GitHub or task store query or claim — an error, not `[silent]`.
 - Optional trailing **pre-claim marker** — `[preclaim:{recordId}:{commitSha}]` — appended
   after `org/repo#number`/`number` by the loop orchestrator (`agent/src/loop-orchestrator.ts`'s
   `formatPreClaimMarker`, CBD-1.3) when it already claimed this PR in the task store before

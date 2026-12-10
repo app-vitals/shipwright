@@ -3174,3 +3174,37 @@ describe("review.md — --reviewers flag (RRF-1.1)", () => {
     expect(sec).toContain("more than one takes the multi-reviewer fan-out");
   });
 });
+
+describe("review.md — GitHub PR URL target (RRF-1.2)", () => {
+  const a = () =>
+    content
+      .slice(content.indexOf("## Arguments"), content.indexOf("## Step 1: Load Policy"))
+      .replace(/\s+/g, " ");
+
+  it("argument-hint advertises the URL form", () => {
+    const fm = content.slice(0, content.indexOf("---", 3));
+    expect(fm).toContain("https://github.com/org/repo/pull/number");
+  });
+
+  it("documents the URL form and its optional parts", () => {
+    expect(a()).toContain("https://github.com/{org}/{repo}/pull/{number}");
+    expect(a()).toContain("trailing path segment");
+    expect(a()).toContain("query string or fragment");
+    expect(a()).toContain("`www.`");
+  });
+
+  it("normalizes to org/repo#number before other parsing, in any order with marker and flag", () => {
+    expect(a()).toContain("normalize it to `org/repo#number`");
+    expect(a()).toContain("`--reviewers` flag (which may appear in any order around it)");
+  });
+
+  it("errors on non-pull GitHub URLs before any query or claim", () => {
+    expect(a()).toContain("not a pull URL");
+    expect(a()).toContain("before any GitHub or task store query or claim");
+    expect(a()).toContain("an error, not `[silent]`");
+  });
+
+  it("keeps existing target forms", () => {
+    expect(a()).toContain("`number` or `#number`");
+  });
+});
