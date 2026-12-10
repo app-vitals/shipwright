@@ -78,6 +78,30 @@ describe("ci.yml cve-gate job", () => {
     expect(job.if).toContain("needs.changes.outputs.deps == 'true'");
   });
 
+  it("installs locked dependencies before running any bun script", () => {
+    const runs = job.steps.map((s) => s.run ?? "");
+    const install = runs.findIndex((r) =>
+      r.includes("bun install --frozen-lockfile"),
+    );
+    const firstBunScript = runs.findIndex((r) =>
+      r.includes("bun plugins/shipwright/scripts/"),
+    );
+    expect(install).toBeGreaterThanOrEqual(0);
+    expect(firstBunScript).toBeGreaterThan(install);
+  });
+
+  it("scans only Dockerfiles that have a new base-image reference", () => {
+    const run =
+      job.steps.find((s) => (s.run ?? "").includes("cve-gate-dockerfile-refs"))
+        ?.run ?? "";
+    const extract = run.indexOf("cve-gate-dockerfile-refs.ts");
+    const filter = run.indexOf('select(.side == "new") | .file');
+    const pull = run.indexOf("jq -r '.[].image' \"$R/refs.json\"");
+    expect(extract).toBeGreaterThanOrEqual(0);
+    expect(filter).toBeGreaterThan(extract);
+    expect(pull).toBeGreaterThan(filter);
+  });
+
   it("is required by the CI gate", () => {
     expect([wf.jobs[gateId as string].needs ?? []].flat()).toContain(
       "cve-gate",

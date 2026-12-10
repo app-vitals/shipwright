@@ -565,6 +565,11 @@ jobs:
         with:
           bun-version: "1.x"
 
+      # cve-gate.ts imports suppressions.ts, which needs js-yaml from the
+      # lockfile (an unresolved import would exit 1 and read as a finding).
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
       - name: Check out merge base separately
         run: |
           set -euo pipefail
@@ -645,9 +650,14 @@ jobs:
           set -uo pipefail
           . "$RUNNER_TEMP/retry.sh"
           R="$RUNNER_TEMP/reports"
-          bun plugins/shipwright/scripts/cve-gate-dockerfile-refs.ts "$MERGE_BASE" "$PR_HEAD_SHA" > "$R/refs.json" \
+          bun plugins/shipwright/scripts/cve-gate-dockerfile-refs.ts "$MERGE_BASE" "$PR_HEAD_SHA" > "$R/all-refs.json" \
             || scanner_error "Dockerfile reference extraction failed"
-          cat "$R/refs.json"
+          cat "$R/all-refs.json"
+          # Keep only Dockerfiles with a new reference: old-only refs (removed
+          # stages, deleted files) are never compared, so they are not pulled.
+          jq '(map(select(.side == "new") | .file) | unique) as $nf
+            | map(select(.file as $f | $nf | index($f)))' "$R/all-refs.json" > "$R/refs.json" \
+            || scanner_error "Dockerfile reference filtering failed"
           if [ "$(jq 'length' "$R/refs.json")" = 0 ]; then
             echo "No changed Dockerfile base images to scan."
             exit 0
