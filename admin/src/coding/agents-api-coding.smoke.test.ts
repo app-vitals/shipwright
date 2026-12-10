@@ -8,9 +8,9 @@
  */
 
 import { beforeAll, describe, expect, it } from "bun:test";
-import type { AgentTokenService } from "@app-vitals/agent-admin/agent-tokens";
+import { createToolsTokenGuard } from "@app-vitals/agent-admin/auth";
 import type { Prisma } from "@app-vitals/agent-admin/prisma/client/client.ts";
-import { createToolsTokenGuard } from "@app-vitals/agent-admin/tools-token-policy";
+import type { AgentTokenService } from "@app-vitals/agent-admin/services";
 import { Hono } from "hono";
 import { sign } from "hono/jwt";
 import {

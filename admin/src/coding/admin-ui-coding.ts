@@ -24,25 +24,27 @@
  */
 
 import {
+  BadRequestError,
+  type CallerScopeResolver,
+  memberOnlyCallerScopeResolver,
+  publicNoAuthMiddleware,
+  scopeCanManageAgent,
+  type TaskStoreViewScope,
+} from "@app-vitals/agent-admin/auth";
+import { AGENT_PHASES } from "@app-vitals/agent-admin/openapi";
+import type {
+  AgentCronJobService,
+  AgentCronRunService,
+  AgentMemberService,
+  AgentService,
+} from "@app-vitals/agent-admin/services";
+import {
   type AdminUIEnv,
   createAgentAccessChecks,
   createHtmlResponder,
   createUIAuthMiddleware,
   resolveBackHref,
-} from "@app-vitals/agent-admin/admin-ui";
-import type { AgentCronJobService } from "@app-vitals/agent-admin/agent-cron-jobs";
-import type { AgentCronRunService } from "@app-vitals/agent-admin/agent-cron-runs";
-import type { AgentMemberService } from "@app-vitals/agent-admin/agent-members";
-import type { AgentService } from "@app-vitals/agent-admin/agents";
-import { publicNoAuthMiddleware } from "@app-vitals/agent-admin/api-auth";
-import {
-  type CallerScopeResolver,
-  memberOnlyCallerScopeResolver,
-  scopeCanManageAgent,
-  type TaskStoreViewScope,
-} from "@app-vitals/agent-admin/caller-scope";
-import { BadRequestError } from "@app-vitals/agent-admin/errors";
-import { AGENT_PHASES } from "@app-vitals/agent-admin/openapi-schemas";
+} from "@app-vitals/agent-admin/ui";
 import { type Context, Hono } from "hono";
 import {
   ACCOUNT_PARAM,

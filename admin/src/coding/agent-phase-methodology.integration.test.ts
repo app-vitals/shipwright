@@ -7,9 +7,9 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { BadRequestError, NotFoundError } from "@app-vitals/agent-admin/errors";
+import { BadRequestError, NotFoundError } from "@app-vitals/agent-admin/auth";
 import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.ts";
-import { createAdminPrismaClient } from "@app-vitals/agent-admin/prisma-client";
+import { createAdminPrismaClient } from "@app-vitals/agent-admin/services";
 import {
   AgentPhaseMethodologyService,
   normalizeSubagentList,

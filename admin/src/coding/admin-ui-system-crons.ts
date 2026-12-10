@@ -23,15 +23,15 @@
  * access preview). With the API un-wired or erroring, it counts as missing.
  */
 
-import type { AdminUIEnv } from "@app-vitals/agent-admin/admin-ui";
-import { renderInfoTip } from "@app-vitals/agent-admin/admin-ui-info-tip";
-import { renderAdminPage } from "@app-vitals/agent-admin/admin-ui-layout";
+import type { AdminUIEnv } from "@app-vitals/agent-admin/ui";
 import {
+  escapeHtml,
   getSettingsNav,
+  renderAdminPage,
+  renderInfoTip,
   renderSettingsLayout,
   type SettingsNav,
-} from "@app-vitals/agent-admin/admin-ui-settings-layout";
-import { escapeHtml } from "@app-vitals/agent-admin/admin-ui-styles";
+} from "@app-vitals/agent-admin/ui";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import {
   SYSTEM_CRONS_DOCS_URL,

@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, it, test } from "bun:test";
-import type { CallerScopeResolver } from "@app-vitals/agent-admin/caller-scope";
+import type { CallerScopeResolver } from "@app-vitals/agent-admin/auth";
 import {
   renderSessionsListPage,
   resolveVisibilityScope,

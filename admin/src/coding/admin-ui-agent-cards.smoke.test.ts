@@ -9,15 +9,15 @@
  */
 
 import { beforeAll, describe, expect, it } from "bun:test";
+import type { CallerScope } from "@app-vitals/agent-admin/auth";
+import { BadRequestError } from "@app-vitals/agent-admin/auth";
 import {
   AGENT_ID,
   CRON_ID,
   MOCK_CRON,
   makeSessionCookie,
   SESSION_SECRET,
-} from "@app-vitals/agent-admin/admin-ui.fixtures";
-import type { CallerScope } from "@app-vitals/agent-admin/caller-scope";
-import { BadRequestError } from "@app-vitals/agent-admin/errors";
+} from "@app-vitals/agent-admin/testing";
 import {
   createCodingTestApp,
   makeCodingMockDeps,

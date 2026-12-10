@@ -6,7 +6,7 @@
  * are derived from the document's own fields.
  */
 
-import { escapeHtml } from "@app-vitals/agent-admin/admin-ui-styles";
+import { escapeHtml } from "@app-vitals/agent-admin/ui";
 import { renderHelpTip } from "./help-catalogue.ts";
 import { UNKNOWN_OWNER } from "./owner-display.ts";
 import type { components } from "./task-store-types.ts";

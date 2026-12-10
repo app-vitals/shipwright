@@ -7,7 +7,7 @@
  * kebab-case anchors of the glossary sections. The site docs are never imported.
  */
 
-import { renderInfoTip } from "@app-vitals/agent-admin/admin-ui-info-tip";
+import { renderInfoTip } from "@app-vitals/agent-admin/ui";
 
 export interface HelpEntry {
   summary: string;

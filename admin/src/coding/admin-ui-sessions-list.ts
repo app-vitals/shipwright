@@ -12,18 +12,20 @@
  * Registered into admin-ui.ts's app via registerSessionsListRoutes().
  */
 
-import type { AdminUIEnv } from "@app-vitals/agent-admin/admin-ui";
-import { renderAdminPage } from "@app-vitals/agent-admin/admin-ui-layout";
-import {
-  escapeHtml,
-  renderAdminToolbar,
-} from "@app-vitals/agent-admin/admin-ui-styles";
-import type { AgentMemberService } from "@app-vitals/agent-admin/agent-members";
-import type { AgentService } from "@app-vitals/agent-admin/agents";
 import {
   type CallerScopeResolver,
   memberOnlyCallerScopeResolver,
-} from "@app-vitals/agent-admin/caller-scope";
+} from "@app-vitals/agent-admin/auth";
+import type {
+  AgentMemberService,
+  AgentService,
+} from "@app-vitals/agent-admin/services";
+import type { AdminUIEnv } from "@app-vitals/agent-admin/ui";
+import {
+  escapeHtml,
+  renderAdminPage,
+  renderAdminToolbar,
+} from "@app-vitals/agent-admin/ui";
 import type { Hono, MiddlewareHandler } from "hono";
 import {
   ACCOUNT_PARAM,
