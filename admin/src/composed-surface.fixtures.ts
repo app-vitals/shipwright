@@ -25,7 +25,7 @@ export function codingContribution() {
 }
 
 /** The composed admin OpenAPI document (what admin/openapi.json holds). */
-export function composedOpenApi() {
+export function composedOpenApi(): ReturnType<typeof buildPlatformAdminSpec> {
   return applyOpenApiContributions(
     buildPlatformAdminSpec(),
     codingContribution(),
