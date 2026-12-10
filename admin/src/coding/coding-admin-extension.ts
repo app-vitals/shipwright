@@ -50,7 +50,7 @@ import type {
 import { PrincipalLookupService } from "@app-vitals/agent-admin/principal-lookup";
 import type { OpenWorkPort } from "@app-vitals/agent-admin/reconcile-open-work";
 import type { ServiceIntegration } from "@app-vitals/agent-admin/service-integration";
-import { renderAccountSelector } from "./account-selector.ts";
+import { ACCOUNT_COOKIE, renderAccountSelector } from "./account-selector.ts";
 import { codingAgentDetailCards } from "./admin-ui-agent-cards.ts";
 import {
   CODING_AGENT_DETAIL_ERROR_MESSAGES,
@@ -221,6 +221,7 @@ export const codingAdminExtension: AdminExtension = {
       queueActivityLinks: true,
       pwaAssetsDir: CODING_PWA_ASSETS_DIR,
       headerLogoUrl: CODING_HEADER_LOGO_URL,
+      accountCookieName: ACCOUNT_COOKIE,
     },
     agentPhaseMethodologyService: phaseMethodologyService(ctx),
     ...openWorkService(ctx.env),
