@@ -6,6 +6,11 @@ subagent response is malformed or fails.
 
 ## Inputs (full wording)
 
+- **`diffPath`, `filesPath`, `claudeMdPath`** — absolute paths written by `scripts/build-review-inputs.ts` under
+  `$WORKSPACE_ROOT/state/reviews/` (`pr_{pr}.diff`, `pr_{pr}_files.txt`, `pr_{pr}_claude_md.md`). Passed to every reviewer
+  and to the finding verifier in place of the pasted diff, file list and CLAUDE.md contents. A reviewer that cannot read
+  the diff file stops with an error result, which the failure chain below treats as a failed dispatch.
+
 - **`testReadinessContext`** — contents of `docs/test-readiness/test-system.md` plus the Testing section of the repo's
   CLAUDE.md (gathered in Step 5.7); omit the field entirely when no test-readiness content was gathered. The subagent then
   falls back to the universal baseline in the testing-domain entries of the project's principles source: a project-level

@@ -20,9 +20,11 @@ wire shape, not review policy or grading logic.
 - **PR metadata** — `title`, `author`, `headRefName` (the PR's head branch), `baseRefName`
   (the PR's base branch), `headRefOid` (the head commit SHA). Also included alongside these:
   the PR `number`.
-- **`diff`** — the full diff against the base branch (e.g. `git diff "origin/$base"...HEAD`).
-- **Changed files** — the list of files touched by the diff.
-- **CLAUDE.md content** — the contents of the root CLAUDE.md plus any directory-scoped
+- **`diffPath`** — path to a file holding the full diff against the base branch (e.g. `git diff "origin/$base"...HEAD`),
+  written by `scripts/build-review-inputs.ts`. The caller passes the path, never the pasted diff; the subagent reads the
+  file first and stops with an error result if it is missing.
+- **`filesPath`** — path to a file listing the files touched by the diff, one per line.
+- **`claudeMdPath`** — path to a file with the CLAUDE.md content: the contents of the root CLAUDE.md plus any directory-scoped
   CLAUDE.md files that live in directories containing changed files. Each should be
   identifiable (e.g. labeled by its directory) so the subagent knows which directory each
   block governs.
