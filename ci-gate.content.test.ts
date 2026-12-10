@@ -53,3 +53,89 @@ describe("ci.yml CI gate job", () => {
     expect(run).not.toMatch(/"(failure|cancelled)"/);
   });
 });
+
+describe("ci.yml cve-gate job", () => {
+  const job = wf.jobs["cve-gate"] as Job & { steps: { run?: string }[] };
+  const changes = wf.jobs.changes as Job & {
+    outputs?: Record<string, string>;
+    steps: { run?: string }[];
+  };
+  const raw = readFileSync(join(ROOT, ".github/workflows/ci.yml"), "utf8");
+
+  it("changes job exposes a deps output that fails open to true", () => {
+    expect(changes.outputs?.deps).toBe("${{ steps.filter.outputs.deps }}");
+    const run = changes.steps.map((s) => s.run ?? "").join("\n");
+    expect(run).toMatch(/echo "deps=true"[\s\S]*exit 0/);
+    expect(run).toContain("DEPS_PATHS=");
+    expect(run).toContain('echo "deps=false"');
+  });
+
+  it("runs only on pull requests when deps changed, failing open", () => {
+    expect(job.needs).toBe("changes");
+    expect(job.if).toContain("always()");
+    expect(job.if).toContain("github.event_name == 'pull_request'");
+    expect(job.if).toContain("needs.changes.result != 'success'");
+    expect(job.if).toContain("needs.changes.outputs.deps == 'true'");
+  });
+
+  it("installs locked dependencies before running any bun script", () => {
+    const runs = job.steps.map((s) => s.run ?? "");
+    const install = runs.findIndex((r) =>
+      r.includes("bun install --frozen-lockfile"),
+    );
+    const firstBunScript = runs.findIndex((r) =>
+      r.includes("bun plugins/shipwright/scripts/"),
+    );
+    expect(install).toBeGreaterThanOrEqual(0);
+    expect(firstBunScript).toBeGreaterThan(install);
+  });
+
+  it("scans only Dockerfiles that have a new base-image reference", () => {
+    const run =
+      job.steps.find((s) => (s.run ?? "").includes("cve-gate-dockerfile-refs"))
+        ?.run ?? "";
+    const extract = run.indexOf("cve-gate-dockerfile-refs.ts");
+    const filter = run.indexOf('select(.side == "new") | .file');
+    const pull = run.indexOf("jq -r '.[].image' \"$R/refs.json\"");
+    expect(extract).toBeGreaterThanOrEqual(0);
+    expect(filter).toBeGreaterThan(extract);
+    expect(pull).toBeGreaterThan(filter);
+  });
+
+  it("is required by the CI gate", () => {
+    expect([wf.jobs[gateId as string].needs ?? []].flat()).toContain(
+      "cve-gate",
+    );
+  });
+
+  it("pins scanners like the scheduled scans and retries failures", () => {
+    const dep = readFileSync(
+      join(ROOT, ".github/workflows/dependency-scan.yml"),
+      "utf8",
+    );
+    const img = readFileSync(
+      join(ROOT, ".github/workflows/image-scan.yml"),
+      "utf8",
+    );
+    for (const [src, key] of [
+      [dep, "OSV_SCANNER_VERSION"],
+      [dep, "OSV_SCANNER_SHA256"],
+      [img, "GRYPE_VERSION"],
+      [img, "GRYPE_SHA256"],
+    ] as const) {
+      const re = new RegExp(`${key}: "([^"]+)"`);
+      expect(raw.match(re)?.[1]).toBe(src.match(re)?.[1]);
+    }
+    expect(raw).toContain("for attempt in 1 2 3");
+    expect(raw).toContain("not a vulnerability finding");
+  });
+
+  it("uses no secrets and pins actions by commit SHA", () => {
+    const body = JSON.stringify(job);
+    expect(body).not.toContain("secrets.");
+    expect(body).not.toContain("vars.");
+    for (const m of raw.matchAll(/uses:\s*(\S+@\S+)/g)) {
+      expect(m[1]).toMatch(/@[0-9a-f]{40}$/);
+    }
+  });
+});
