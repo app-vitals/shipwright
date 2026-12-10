@@ -29,10 +29,12 @@ import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
 import {
+  computeGateTransition,
   GATE_EVENT_FIELD,
   GATE_EVENT_METHOD,
   type GateOutcomeInput,
   gateEventValue,
+  gateFieldChanges,
 } from "./gate.ts";
 import {
   type PrFinding,
@@ -82,6 +84,16 @@ type PrismaTxClient = Pick<
   "pullRequest" | "pullRequestEvent"
 >;
 type PullRequestTxClient = PrismaTxClient;
+
+/** PR columns an enforce-mode gate call can change; each gets an event row. */
+const GATE_PR_FIELDS = [
+  "reviewState",
+  "gateHold",
+  "gateMissCount",
+  "blocked",
+  "blockedReason",
+  "blockedAt",
+] as const;
 
 /**
  * Parses an `updatedSince` filter value into a Date, matching the
@@ -455,7 +467,8 @@ export interface PullRequestServiceLike {
   /**
    * Record one required-dispatch gate outcome (review-dispatch-gate-3.3):
    * appends a PullRequestEvent with field "gate" and returns the PR. Report
-   * mode changes no other state. 404 (NotFoundError) when the PR is missing.
+   * mode changes no other state; enforce mode also applies the gate
+   * transition (see gate.ts). 404 (NotFoundError) when the PR is missing.
    */
   recordGate(
     id: string,
@@ -1549,11 +1562,13 @@ export class PullRequestService implements PullRequestServiceLike {
 
   /**
    * Record a required-dispatch gate outcome as one PullRequestEvent row
-   * (`field: "gate"`, `newValue` = gateEventValue(input)). Report mode is the
-   * only mode, so the PR row itself is never written — gateHold, blocked,
-   * reviewState and every other column stay as they were. The read and the
-   * insert share a transaction so a missing PR is a clean 404 rather than a
-   * P2003 FK violation.
+   * (`field: "gate"`, `newValue` = gateEventValue(input)). In `report` mode
+   * that is the only write. In `enforce` mode (review-dispatch-gate-4.1) the
+   * PR row is also updated per computeGateTransition() and each changed
+   * field gets its own event row (method "recordGate"), all in the same
+   * transaction so history shows why a review was withdrawn or a PR held /
+   * blocked. The read and the writes share a transaction so a missing PR is a
+   * clean 404 rather than a P2003 FK violation.
    */
   async recordGate(
     id: string,
@@ -1565,6 +1580,7 @@ export class PullRequestService implements PullRequestServiceLike {
       if (!pr) {
         throw new NotFoundError("pr not found");
       }
+      const at = this.clock.now().toISOString();
       await tx.pullRequestEvent.create({
         data: {
           prRecordId: id,
@@ -1573,10 +1589,57 @@ export class PullRequestService implements PullRequestServiceLike {
           newValue: gateEventValue(input),
           actor,
           method: GATE_EVENT_METHOD,
-          at: this.clock.now().toISOString(),
+          at,
         },
       });
-      return pr;
+      if (input.mode !== "enforce") return pr;
+
+      const t = computeGateTransition({
+        phase: input.phase,
+        outcome: input.outcome,
+        missing: input.missing,
+        gateMissCount: pr.gateMissCount,
+      });
+      const data: Prisma.PullRequestUpdateManyMutationInput = {};
+      if (t.action === "clear") {
+        data.gateHold = null;
+        data.gateMissCount = 0;
+      } else if (t.action === "withdraw-review") {
+        data.reviewState = "pending";
+        data.gateMissCount = t.missCount;
+      } else if (t.action === "hold") {
+        data.gateHold = t.reason;
+        data.gateMissCount = t.missCount;
+      } else if (t.action === "block") {
+        data.blocked = true;
+        data.blockedReason = t.reason;
+        data.blockedAt = at;
+        data.gateMissCount = t.missCount;
+      }
+      if (Object.keys(data).length === 0) return pr;
+
+      // Optimistic guard on the count we decided from: a concurrent gate call
+      // that moved it makes this a 409 rather than a lost miss.
+      const { count } = await tx.pullRequest.updateMany({
+        where: { id, gateMissCount: pr.gateMissCount },
+        data,
+      });
+      if (count === 0) {
+        throw new ConflictError("pr gate state changed concurrently; retry");
+      }
+      const after = await tx.pullRequest.findUniqueOrThrow({ where: { id } });
+      for (const change of gateFieldChanges(pr, after, GATE_PR_FIELDS)) {
+        await tx.pullRequestEvent.create({
+          data: {
+            prRecordId: id,
+            ...change,
+            actor,
+            method: GATE_EVENT_METHOD,
+            at,
+          },
+        });
+      }
+      return after;
     });
   }
 

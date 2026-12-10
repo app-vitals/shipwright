@@ -228,3 +228,217 @@ describeOrSkip("required-dispatch gate routes (integration)", () => {
     expect((await post("/tasks/missing-task/gate", MISS)).status).toBe(404);
   });
 });
+
+describeOrSkip("required-dispatch gate enforce mode (integration)", () => {
+  let prisma: PrismaClient;
+  let app: ReturnType<typeof createTaskStoreApp>;
+  let adminToken: string;
+
+  beforeEach(async () => {
+    prisma = createPrismaClient(TEST_DB as string);
+    await prisma.taskToken.deleteMany();
+    await resetTables(prisma);
+    const clock = FixedClock(new Date(NOW));
+    const tokenService = new TaskTokenService(prisma);
+    adminToken = (await tokenService.create("admin")).rawToken;
+    app = createTaskStoreApp({
+      taskService: new TaskService(prisma, clock),
+      tokenService,
+      pullRequestService: new PullRequestService(prisma, clock),
+      sessionService: new SessionService(prisma, clock),
+      scopeResolver: async () => ({ repos: [REPO], accountId: ACCOUNT_A }),
+    });
+  });
+
+  afterEach(async () => {
+    await resetTables(prisma);
+    await prisma.$disconnect();
+  });
+
+  function post(path: string, body: unknown) {
+    return app.request(path, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+  }
+
+  const reviewMiss = {
+    phase: "review",
+    outcome: "miss",
+    missing: ["shipwright:code-reviewer"],
+    mode: "enforce",
+  };
+  const devMiss = {
+    phase: "dev-task",
+    outcome: "miss",
+    missing: ["shipwright:spec-compliance"],
+    mode: "enforce",
+  };
+
+  async function makePr(prNumber: number, reviewState: "posted" | "pending") {
+    return prisma.pullRequest.create({
+      data: { accountId: ACCOUNT_A, repo: REPO, prNumber, reviewState },
+    });
+  }
+
+  it("review first miss sets reviewState pending, bumps the count and writes gate + field events", async () => {
+    const pr = await makePr(201, "posted");
+    const res = await post(`/prs/${pr.id}/gate`, reviewMiss);
+    expect(res.status).toBe(200);
+
+    const after = await prisma.pullRequest.findUniqueOrThrow({
+      where: { id: pr.id },
+    });
+    expect(after.reviewState).toBe("pending");
+    expect(after.gateMissCount).toBe(1);
+    expect(after.blocked).toBe(false);
+    expect(after.gateHold).toBeNull();
+
+    const events = await prisma.pullRequestEvent.findMany({
+      where: { prRecordId: pr.id },
+      orderBy: { createdAt: "asc" },
+    });
+    const gate = events.find((e) => e.field === "gate");
+    expect(JSON.parse(gate?.newValue ?? "null")).toEqual(reviewMiss);
+    const rs = events.find((e) => e.field === "reviewState");
+    expect(rs?.oldValue).toBe("posted");
+    expect(rs?.newValue).toBe("pending");
+    expect(rs?.method).toBe("recordGate");
+    expect(events.find((e) => e.field === "gateMissCount")?.newValue).toBe("1");
+  });
+
+  it("review second consecutive miss blocks with a reason naming phase and type", async () => {
+    const pr = await makePr(202, "posted");
+    await post(`/prs/${pr.id}/gate`, reviewMiss);
+    const res = await post(`/prs/${pr.id}/gate`, reviewMiss);
+    expect(res.status).toBe(200);
+
+    const after = await prisma.pullRequest.findUniqueOrThrow({
+      where: { id: pr.id },
+    });
+    expect(after.blocked).toBe(true);
+    expect(after.blockedReason).toContain("review");
+    expect(after.blockedReason).toContain("shipwright:code-reviewer");
+    expect(after.gateMissCount).toBe(2);
+    const reasonEvent = await prisma.pullRequestEvent.findFirst({
+      where: { prRecordId: pr.id, field: "blockedReason" },
+    });
+    expect(reasonEvent?.newValue).toBe(after.blockedReason);
+  });
+
+  it("a pass after one miss resets the count and clears the hold", async () => {
+    const pr = await makePr(203, "posted");
+    await post(`/prs/${pr.id}/gate`, devMiss);
+    const held = await prisma.pullRequest.findUniqueOrThrow({
+      where: { id: pr.id },
+    });
+    expect(held.gateHold).toContain("dev-task");
+    expect(held.blocked).toBe(false);
+    expect(held.gateMissCount).toBe(1);
+
+    await post(`/prs/${pr.id}/gate`, {
+      phase: "dev-task",
+      outcome: "pass",
+      mode: "enforce",
+    });
+    const cleared = await prisma.pullRequest.findUniqueOrThrow({
+      where: { id: pr.id },
+    });
+    expect(cleared.gateHold).toBeNull();
+    expect(cleared.gateMissCount).toBe(0);
+
+    // The next miss is a first miss again, not a second.
+    await post(`/prs/${pr.id}/gate`, reviewMiss);
+    const again = await prisma.pullRequest.findUniqueOrThrow({
+      where: { id: pr.id },
+    });
+    expect(again.blocked).toBe(false);
+    expect(again.gateMissCount).toBe(1);
+  });
+
+  it("task: first dev-task miss holds the PR; second blocks the task; pass resets", async () => {
+    const pr = await makePr(204, "posted");
+    const task = await prisma.task.create({
+      data: {
+        id: "gate-enf-task",
+        accountId: ACCOUNT_A,
+        title: "t",
+        status: "pr_open",
+        repo: REPO,
+        pr: 204,
+      },
+    });
+
+    expect((await post(`/tasks/${task.id}/gate`, devMiss)).status).toBe(200);
+    let t = await prisma.task.findUniqueOrThrow({ where: { id: task.id } });
+    let p = await prisma.pullRequest.findUniqueOrThrow({
+      where: { id: pr.id },
+    });
+    expect(t.gateMissCount).toBe(1);
+    expect(t.status).toBe("pr_open");
+    expect(p.gateHold).toContain("shipwright:spec-compliance");
+    expect(p.blocked).toBe(false);
+    expect(p.state).toBe("open");
+    expect(
+      await prisma.pullRequestEvent.count({
+        where: { prRecordId: pr.id, field: "gateHold" },
+      }),
+    ).toBe(1);
+
+    await post(`/tasks/${task.id}/gate`, devMiss);
+    t = await prisma.task.findUniqueOrThrow({ where: { id: task.id } });
+    expect(t.status).toBe("blocked");
+    expect(t.blockedReason).toContain("dev-task");
+    expect(t.blockedReason).toContain("shipwright:spec-compliance");
+    expect(t.gateMissCount).toBe(2);
+
+    await post(`/tasks/${task.id}/gate`, {
+      phase: "dev-task",
+      outcome: "pass",
+      mode: "enforce",
+    });
+    t = await prisma.task.findUniqueOrThrow({ where: { id: task.id } });
+    p = await prisma.pullRequest.findUniqueOrThrow({ where: { id: pr.id } });
+    expect(t.gateMissCount).toBe(0);
+    expect(p.gateHold).toBeNull();
+  });
+
+  it("task without a PR still counts and writes events on a first miss", async () => {
+    const task = await prisma.task.create({
+      data: {
+        id: "gate-enf-nopr",
+        accountId: ACCOUNT_A,
+        title: "t",
+        status: "in_progress",
+        repo: REPO,
+      },
+    });
+    expect((await post(`/tasks/${task.id}/gate`, devMiss)).status).toBe(200);
+    const t = await prisma.task.findUniqueOrThrow({ where: { id: task.id } });
+    expect(t.gateMissCount).toBe(1);
+    expect(t.status).toBe("in_progress");
+    expect(await prisma.taskEvent.count({ where: { taskId: task.id } })).toBe(
+      2,
+    );
+  });
+
+  it("exempt in enforce mode changes no state", async () => {
+    const pr = await makePr(205, "posted");
+    await post(`/prs/${pr.id}/gate`, reviewMiss);
+    await post(`/prs/${pr.id}/gate`, {
+      phase: "review",
+      outcome: "exempt",
+      mode: "enforce",
+      reason: "silent",
+    });
+    const after = await prisma.pullRequest.findUniqueOrThrow({
+      where: { id: pr.id },
+    });
+    expect(after.gateMissCount).toBe(1);
+    expect(after.blocked).toBe(false);
+  });
+});

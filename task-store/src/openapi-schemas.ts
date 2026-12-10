@@ -1529,7 +1529,7 @@ export const GateBodySchema = z
     mode: z.enum(GATE_MODES).default("report").openapi({
       example: "report",
       description:
-        "Gate mode. Only `report` is accepted: the call appends a gate event and changes no other state.",
+        "Gate mode. `report` (default) appends a gate event and changes no other state. `enforce` also applies the gate transitions (hold, withdraw review, block, clear) in the same transaction.",
     }),
     reason: z.string().min(1).max(500).optional().openapi({
       example: "silent",

@@ -525,9 +525,9 @@ const gateRoute = createRoute({
   path: "/:id/gate",
   tags: ["PRs"],
   summary:
-    "Record a required-dispatch gate outcome for a review run — report mode writes only a PullRequestEvent",
+    "Record a required-dispatch gate outcome for a review run — report mode writes only an event; enforce mode also applies hold/withdraw/block transitions",
   description:
-    'Records one gate outcome `{ phase, outcome, missing, mode, reason? }` for the PR as a `PullRequestEvent` row with `field: "gate"`, `method: "recordGate"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` defaults to and only accepts `report`: the call changes no other state — `gateHold`, `gateMissCount`, `blocked` and `reviewState` are untouched. The actor is the agent token\'s agentId, or `system` for an admin token. Returns the PR record.',
+    'Records one gate outcome `{ phase, outcome, missing, mode, reason? }` for the PR as a `PullRequestEvent` row with `field: "gate"`, `method: "recordGate"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates the PR in the same transaction, writing one extra event row per changed field: a `pass` clears `gateHold` and resets `gateMissCount` to 0; an `exempt` changes nothing; the first `miss` (count 0) sets `reviewState` to `pending` for a `review` phase, or `gateHold` to a reason for a `dev-task` phase (the PR stays open and unblocked), and bumps the count; a second consecutive `miss` sets `blocked=true` with a `blockedReason` naming the phase and missing types (no third automatic attempt). A concurrent gate call on the same PR is a 409. The actor is the agent token\'s agentId, or `system` for an admin token. Returns the PR record.',
   request: {
     params: PrIdParamSchema,
     body: {
@@ -538,7 +538,8 @@ const gateRoute = createRoute({
   responses: {
     200: {
       content: { "application/json": { schema: PullRequestSchema } },
-      description: "PR record (unchanged in report mode)",
+      description:
+        "PR record (unchanged in report mode; updated in enforce mode)",
     },
     400: {
       content: { "application/json": { schema: ErrorSchema } },
