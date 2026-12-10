@@ -206,7 +206,7 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
       const body: {
         events: EventRow[];
         nextCursor?: string | null;
-      } = await getJson(p, params, accountId, `${p}`);
+      } = await getJson(p, params, accountId, p);
       out.push(...body.events);
       cursor = body.nextCursor ?? null;
       if (!cursor) break;
