@@ -34,6 +34,7 @@ jobs:
     outputs:
       app: ${{ steps.filter.outputs.app }}
       helm: ${{ steps.filter.outputs.helm }}
+      deps: ${{ steps.filter.outputs.deps }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -60,6 +61,7 @@ jobs:
             echo "Could not resolve base ref '${BASE}' — running full suite to be safe."
             echo "app=true" >> "$GITHUB_OUTPUT"
             echo "helm=true" >> "$GITHUB_OUTPUT"
+            echo "deps=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
 
@@ -75,6 +77,17 @@ jobs:
           else
             echo "helm=false" >> "$GITHUB_OUTPUT"
             echo "No Helm-relevant paths changed — skipping the Helm jobs."
+          fi
+
+          # Paths the PR CVE gate (cve-gate job) scans: lockfiles, package
+          # manifests and Dockerfiles. An empty diff cannot be decided, so the
+          # gate runs (fail open).
+          DEPS_PATHS='(^|/)(bun\.lockb?|package\.json|package-lock\.json|npm-shrinkwrap\.json|yarn\.lock|pnpm-lock\.yaml|Pipfile\.lock|poetry\.lock|uv\.lock|requirements[^/]*\.txt|go\.mod|go\.sum|Cargo\.lock|Gemfile\.lock|composer\.lock|Dockerfile(\.[^/]+)?|[^/]+\.Dockerfile)$'
+          if [ -z "$CHANGED" ] || echo "$CHANGED" | grep -qE "$DEPS_PATHS"; then
+            echo "deps=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "deps=false" >> "$GITHUB_OUTPUT"
+            echo "No lockfile, manifest or Dockerfile changed — skipping the CVE gate."
           fi
 
           # Exact allowlist of bot-committed files that may skip the app jobs.
@@ -519,6 +532,187 @@ jobs:
         env:
           E2E_REAL_SELF_SERVE: enabled
 
+  # PR-time CVE gate: fails only on fixable High/Critical vulnerabilities the PR
+  # newly introduces (lockfiles/manifests via osv-scanner on the merge base vs
+  # the PR head; changed Dockerfile base-image references via Grype, old vs
+  # new). Pre-existing findings stay with the scheduled scans. Pull requests
+  # only; skipped (counts as passing in the CI gate) unless `deps` changed, and
+  # fails open like the other path-gated jobs. Scanner versions and checksums
+  # MUST be kept in sync with dependency-scan.yml (osv-scanner) and
+  # image-scan.yml (Grype). Uses only the default read-only token.
+  cve-gate:
+    name: CVE gate
+    timeout-minutes: 20
+    runs-on: ubuntu-latest
+    needs: changes
+    if: always() && github.event_name == 'pull_request' && (needs.changes.result != 'success' || needs.changes.outputs.deps == 'true')
+    env:
+      OSV_SCANNER_VERSION: "2.0.2"
+      OSV_SCANNER_SHA256: "3abcfd7126c453a00421487e721b296e0cb68085bd431d6cef60872774170fc8"
+      GRYPE_VERSION: "0.116.0"
+      GRYPE_SHA256: "40aff724297312f91ea390d003bed8d8651c74cc7f5b26732db80b3a408d2fc5"
+      PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+    steps:
+      - name: Check out PR head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.x"
+
+      - name: Check out merge base separately
+        run: |
+          set -euo pipefail
+          MERGE_BASE=$(git merge-base "$PR_BASE_SHA" "$PR_HEAD_SHA")
+          echo "MERGE_BASE=$MERGE_BASE" >> "$GITHUB_ENV"
+          git worktree add --detach "$RUNNER_TEMP/base" "$MERGE_BASE"
+
+      - name: Define retry helper
+        run: |
+          cat > "$RUNNER_TEMP/retry.sh" <<'EOF'
+          # retry <label> <cmd...>: up to 3 attempts with backoff; returns the
+          # last exit code when all fail.
+          retry() {
+            local label="$1"; shift
+            local attempt code=0
+            for attempt in 1 2 3; do
+              "$@" && return 0
+              code=$?
+              echo "::warning::${label} failed (attempt ${attempt}/3, exit ${code})"
+              [ "$attempt" -lt 3 ] && sleep $((attempt * 10))
+            done
+            return "$code"
+          }
+          # scanner_error <message>: scanner/registry failures are not findings.
+          scanner_error() {
+            echo "::error::CVE gate scanner error (not a vulnerability finding): $1"
+            {
+              echo "## CVE gate"
+              echo
+              echo "**Scanner error, not a finding:** $1. Failing closed; re-run the job."
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          }
+          EOF
+
+      - name: Install osv-scanner and Grype (pinned, sha256-verified)
+        run: |
+          set -euo pipefail
+          . "$RUNNER_TEMP/retry.sh"
+          download() {
+            curl -sSfL "$1" -o "$2" && echo "$3  $2" | sha256sum -c
+          }
+          retry "osv-scanner download" download \
+            "https://github.com/google/osv-scanner/releases/download/v${OSV_SCANNER_VERSION}/osv-scanner_linux_amd64" \
+            "$RUNNER_TEMP/osv-scanner" "$OSV_SCANNER_SHA256" \
+            || scanner_error "could not download osv-scanner"
+          chmod +x "$RUNNER_TEMP/osv-scanner"
+          retry "grype download" download \
+            "https://github.com/anchore/grype/releases/download/v${GRYPE_VERSION}/grype_${GRYPE_VERSION}_linux_amd64.tar.gz" \
+            "$RUNNER_TEMP/grype.tar.gz" "$GRYPE_SHA256" \
+            || scanner_error "could not download Grype"
+          tar -xz -f "$RUNNER_TEMP/grype.tar.gz" -C "$RUNNER_TEMP" grype
+
+      - name: Scan lockfiles on merge base and PR head
+        run: |
+          set -uo pipefail
+          . "$RUNNER_TEMP/retry.sh"
+          mkdir -p "$RUNNER_TEMP/reports"
+          scan_lockfiles() {
+            local dir="$1" out="$2" code
+            # osv-scanner exits 1 when vulnerabilities are found and 128 when
+            # there are no lockfiles; neither is a scanner error.
+            "$RUNNER_TEMP/osv-scanner" scan --recursive --format json --output "$out" "$dir"
+            code=$?
+            case "$code" in
+              0|1) return 0 ;;
+              128) echo '{"results":[]}' > "$out"; return 0 ;;
+              *) return "$code" ;;
+            esac
+          }
+          retry "osv-scanner (merge base)" scan_lockfiles "$RUNNER_TEMP/base" "$RUNNER_TEMP/reports/base-osv.json" \
+            || scanner_error "osv-scanner failed on the merge base"
+          retry "osv-scanner (PR head)" scan_lockfiles "$GITHUB_WORKSPACE" "$RUNNER_TEMP/reports/head-osv.json" \
+            || scanner_error "osv-scanner failed on the PR head"
+
+      - name: Scan changed Dockerfile base images
+        run: |
+          set -uo pipefail
+          . "$RUNNER_TEMP/retry.sh"
+          R="$RUNNER_TEMP/reports"
+          bun plugins/shipwright/scripts/cve-gate-dockerfile-refs.ts "$MERGE_BASE" "$PR_HEAD_SHA" > "$R/refs.json" \
+            || scanner_error "Dockerfile reference extraction failed"
+          cat "$R/refs.json"
+          if [ "$(jq 'length' "$R/refs.json")" = 0 ]; then
+            echo "No changed Dockerfile base images to scan."
+            exit 0
+          fi
+          retry "grype db update" "$RUNNER_TEMP/grype" db update \
+            || scanner_error "Grype vulnerability database update failed"
+          export GRYPE_DB_AUTO_UPDATE=false
+
+          # One report per unique reference (old and new sides alike).
+          scan_ref() {
+            "$RUNNER_TEMP/grype" "$1" -o json --file "$2"
+          }
+          report_for() { echo "$R/grype-$(printf '%s' "$1" | sha256sum | cut -c1-16).json"; }
+          while read -r ref; do
+            retry "grype scan ${ref}" scan_ref "$ref" "$(report_for "$ref")" \
+              || scanner_error "Grype could not scan ${ref} (registry pull or scan failure)"
+          done < <(jq -r '.[].image' "$R/refs.json" | sort -u)
+
+          # Per Dockerfile: each new reference is compared with the merged
+          # findings of the references it replaced (none when newly added), both
+          # sides keyed by the new reference.
+          : > "$R/image-args"
+          while read -r file; do
+            old_files=()
+            while read -r ref; do old_files+=("$(report_for "$ref")"); done \
+              < <(jq -r --arg f "$file" '.[] | select(.file == $f and .side == "old") | .image' "$R/refs.json")
+            if [ "${#old_files[@]}" -gt 0 ]; then
+              jq -s '{matches: [.[].matches[]?]}' "${old_files[@]}" > "$R/old-$(printf '%s' "$file" | sha256sum | cut -c1-16).json"
+            else
+              echo '{"matches":[]}' > "$R/old-$(printf '%s' "$file" | sha256sum | cut -c1-16).json"
+            fi
+            while read -r ref; do
+              printf -- '--image\n%s\n%s\n%s\n' "$ref" \
+                "$R/old-$(printf '%s' "$file" | sha256sum | cut -c1-16).json" "$(report_for "$ref")" >> "$R/image-args"
+            done < <(jq -r --arg f "$file" '.[] | select(.file == $f and .side == "new") | .image' "$R/refs.json")
+          done < <(jq -r '[.[].file] | unique[]' "$R/refs.json")
+
+      - name: Compare findings
+        run: |
+          set -uo pipefail
+          R="$RUNNER_TEMP/reports"
+          ARGS=(--base-osv "$R/base-osv.json" --head-osv "$R/head-osv.json")
+          if [ -s "$R/image-args" ]; then
+            mapfile -t IMG < "$R/image-args"
+            ARGS+=("${IMG[@]}")
+          fi
+          [ -f .shipwright/suppressions.yml ] && ARGS+=(--suppressions .shipwright/suppressions.yml)
+          set +e
+          bun plugins/shipwright/scripts/cve-gate.ts "${ARGS[@]}" > "$R/summary.md"
+          code=$?
+          set -e
+          cat "$R/summary.md"
+          case "$code" in
+            0) cat "$R/summary.md" >> "$GITHUB_STEP_SUMMARY" ;;
+            1)
+              cat "$R/summary.md" >> "$GITHUB_STEP_SUMMARY"
+              echo "::error::CVE gate: this PR introduces new fixable High/Critical vulnerabilities. Upgrade the package or add a justified entry to .shipwright/suppressions.yml (see summary)."
+              exit 1
+              ;;
+            *)
+              . "$RUNNER_TEMP/retry.sh"
+              scanner_error "scanner output was missing or malformed (comparison exit ${code})"
+              ;;
+          esac
+
   # Single required check for branch protection. Needs every other job in this
   # file (keep in sync: ci.yml content test enforces it); passes only when each
   # result is success or skipped (path-gated jobs skip). always() so a failed
@@ -538,6 +732,7 @@ jobs:
       - metrics-docker-build
       - e2e
       - admin-e2e
+      - cve-gate
     if: always()
     steps:
       - name: Require every job to be success or skipped
