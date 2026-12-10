@@ -141,6 +141,25 @@ describe("getReviewCandidates", () => {
     });
   });
 
+  test("excludes a PR whose record has gateHold set and returns it once cleared", async () => {
+    const held = await getReviewCandidates(
+      makeDeps([makePr()], async () => ({
+        commitSha: null,
+        reviewState: "pending",
+        gateHold: "required dispatch missed",
+      })),
+    );
+    expect(held).toEqual([]);
+    const cleared = await getReviewCandidates(
+      makeDeps([makePr()], async () => ({
+        commitSha: null,
+        reviewState: "pending",
+        gateHold: null,
+      })),
+    );
+    expect(cleared).toHaveLength(1);
+  });
+
   // POF-1.2: forwards authorIsBot/hasAutomatedLabel/hasShipwrightLabel from
   // the fetched PrInfo (pr.author.is_bot, pr.labels) into the returned
   // WorkPrCandidate — mirrors task-store's POF-1.1 deriveOrigin() inputs so
