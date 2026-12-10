@@ -21,7 +21,7 @@
  *      from downstream skills (security-fix, error-fix, ...) share originRef
  *      but have a different source and do not count.
  *   1. INSERT the SystemCronTrigger row with ON CONFLICT DO NOTHING
- *      (createMany + skipDuplicates) on the [cronId, scheduledFor] unique key.
+ *      (createMany + skipDuplicates) on the [accountId, cronId, scheduledFor] unique key.
  *      Under Postgres's default READ COMMITTED, a concurrent fire for the same
  *      slot blocks on the in-flight unique-index entry until the first
  *      transaction commits, then inserts nothing (count 0) — so exactly one
@@ -440,6 +440,16 @@ export class SystemCronService implements SystemCronServiceLike {
     }
     const enabled = data.enabled ?? true;
     const scope = resolveRepoScope(data);
+    // The PK is (accountId, id), but lookups, trigger history, the advisory
+    // lock and task ids still assume an id is globally unique. Until the
+    // per-account follow-up lands, reject an id that exists in any account.
+    const existingAnywhere = await this.prisma.systemCronDefinition.findFirst({
+      where: { id: data.id },
+      select: { id: true },
+    });
+    if (existingAnywhere) {
+      throw new ConflictError(`system cron '${data.id}' already exists`);
+    }
     try {
       return await this.prisma.systemCronDefinition.create({
         data: {
@@ -499,7 +509,10 @@ export class SystemCronService implements SystemCronServiceLike {
         "descriptionTemplate",
         patch.descriptionTemplate,
       );
-    return this.prisma.systemCronDefinition.update({ where: { id }, data });
+    return this.prisma.systemCronDefinition.update({
+      where: { accountId_id: { accountId: existing.accountId, id } },
+      data,
+    });
   }
 
   async setEnabled(
@@ -512,7 +525,7 @@ export class SystemCronService implements SystemCronServiceLike {
     // definition must not push the scheduler's catch-up baseline forward.
     if (def.enabled === enabled) return def;
     return this.prisma.systemCronDefinition.update({
-      where: { id },
+      where: { accountId_id: { accountId: def.accountId, id } },
       data: { enabled, enabledAt: enabled ? this.clock.now() : null },
     });
   }
@@ -532,8 +545,19 @@ export class SystemCronService implements SystemCronServiceLike {
    * run writes nothing (updatedAt stays put).
    */
   async reconcileDefaults(accountId: string): Promise<void> {
+    // The key is (accountId, id) but this task keeps today's behaviour: an id
+    // already present in any account counts as seeded, so only ids absent
+    // everywhere are inserted (per-account seeding arrives in a later task).
+    const present = new Set(
+      (
+        await this.prisma.systemCronDefinition.findMany({
+          where: { id: { in: DEFAULT_SYSTEM_CRONS.map((d) => d.id) } },
+          select: { id: true },
+        })
+      ).map((r) => r.id),
+    );
     await this.prisma.systemCronDefinition.createMany({
-      data: DEFAULT_SYSTEM_CRONS.map((d) => ({
+      data: DEFAULT_SYSTEM_CRONS.filter((d) => !present.has(d.id)).map((d) => ({
         id: d.id,
         accountId,
         name: d.name,
@@ -751,7 +775,7 @@ export class SystemCronService implements SystemCronServiceLike {
     accountId: string | null,
     agentRepos?: readonly string[] | null,
   ): Promise<SystemCronDefinition> {
-    const found = await this.prisma.systemCronDefinition.findUnique({
+    const found = await this.prisma.systemCronDefinition.findFirst({
       where: { id },
     });
     const def = found && narrowToRepoScope(found, agentRepos);

@@ -224,7 +224,7 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
 
   it("a 'selected' definition fires only for its selected, visible, unarchived repos", async () => {
     await prisma.systemCronDefinition.update({
-      where: { id: CRON_ID },
+      where: { accountId_id: { accountId: DEFAULT_ACCOUNT_ID, id: CRON_ID } },
       data: {
         repoScope: "selected",
         repos: ["acme/widgets", "acme/retired", "acme/gone"],
@@ -241,7 +241,7 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
 
   it("a 'selected' definition with an empty intersection records nothing", async () => {
     await prisma.systemCronDefinition.update({
-      where: { id: CRON_ID },
+      where: { accountId_id: { accountId: DEFAULT_ACCOUNT_ID, id: CRON_ID } },
       data: { repoScope: "selected", repos: ["acme/retired"] },
     });
     await schedulers[0].tick();
