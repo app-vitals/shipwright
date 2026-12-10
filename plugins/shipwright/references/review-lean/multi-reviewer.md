@@ -83,13 +83,20 @@ and omits all of this.
 
 - **Per-reviewer counts (Step 8).** Tally for each reviewer from the `sources` side map: returned (findings that reviewer
   reported before merging), posted (kept findings whose `sources` entry names it), withheld (removed by the confidence floor
-  or the cap), and dropped by verifier. The review file's `## Reviewers` section and the roster line read these counts.
+  or the cap), and dropped by verifier. The review file's `## Reviewers` section and the roster block read these counts.
 - **Reported by line.** Each entry in `comments[]` ends with its own final line `Reported by: {types}`, listing the
   subagent types from that finding's `sources` entry, comma-separated in configured order. A finding moved into the body by
   diff-line mapping carries the same `Reported by: {types}` text.
-- **Roster line.** The body ends its findings with ONE roster line `Reviewers: type (model, N findings|no findings), ...`
-  listing every configured reviewer in configured order, where N is that reviewer's posted count (`no findings` when it is
-  zero). It goes after the lead-in label line and the findings, and before the risk details block when one is present.
+- **Roster block.** The body ends its findings with a roster block: a `Reviewers:` line followed by one line per reviewer,
+  `- type (model, N findings|no findings)`, never joined onto one line. It lists every configured reviewer in configured
+  order, where N is that reviewer's posted count (`no findings` when it is zero). It goes after the lead-in label line and
+  the findings, and before the risk details block when one is present. Example:
+
+  ```
+  Reviewers:
+  - shipwright:code-reviewer (sonnet, no findings)
+  - security:reviewer (opus, 1 finding)
+  ```
 - **Wording.** Attribution text states only who reported what. It must not contain the word `verdict`, never reports a
   reviewer's own recommendation, and never mentions config paths. Staged reviews (`auto_post_reviews` false) carry the
   attribution through the same review JSON, so nothing extra is stored.
