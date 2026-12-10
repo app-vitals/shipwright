@@ -112,7 +112,7 @@ querying Sentry for unresolved errors), with no dependency on
 
 ### Agent loop crons
 
-These are the crons each agent runs for the pipeline and its own maintenance. The per-repo system crons (docs freshness, the patrols, readiness) are a separate set, documented on [System Crons](/docs/system-crons).
+These are the crons each agent runs for the pipeline and its own maintenance. The per-repo system crons (docs freshness, the patrols, readiness) are a separate set, documented on [System Crons](/docs/system-crons). Those are switched on and off per account, with their own repo selection, rather than seeded for every agent; see [Per-account settings](/docs/system-crons#per-account-settings).
 
 | Cron | Schedule | Command | Skill | Default | What it does |
 |---|---|---|---|---|---|

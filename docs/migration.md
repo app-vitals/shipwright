@@ -4,6 +4,25 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Upgrade: per-account system crons _(system-crons-per-account)_
+
+**Version**: next
+
+**Who this affects**: every deployment that runs system crons, and anything that calls the
+`/system-crons` routes with an admin token.
+
+- **No boot-time insert; every account lists the built-ins disabled.** The built-in crons are no
+  longer inserted at boot. Each account lists all of them, disabled until someone enables one.
+- **Enabled crons keep running where they were.** A cron already enabled keeps running in the account
+  that held it. If that was `default` and your agents live in another account, the system-crons page
+  shows a banner (platform admins, one non-default account) that moves them on confirmation.
+- **Send `accountId` on every by-id call.** Every `/system-crons/:id` call from an admin token must
+  send `accountId`; without it the call is a `422`.
+- **Task ids outside the bootstrap account include the account id.** They become
+  `SC-{cron}-{slot}-{accountId}-{owner}-{repo}`; the bootstrap account keeps the old shape.
+
+---
+
 ## Breaking: system crons are per account; single-cron routes need an account _(SCPA-1.3)_
 
 **Version**: next (SCPA-1.3)
