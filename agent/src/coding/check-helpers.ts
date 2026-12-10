@@ -29,6 +29,10 @@ import {
   allowSelfReviewRef,
 } from "./allow-self-review-ref.ts";
 import type { PrReviewData } from "./check-patch.ts";
+import {
+  type ReviewOnRequestRef,
+  reviewOnRequestRef,
+} from "./review-on-request-ref.ts";
 import { highestPriority } from "./work-selector.ts";
 
 // ─── Task types ───────────────────────────────────────────────────────────────
@@ -278,6 +282,17 @@ export async function readAllowSelfReview(
   configRef: AllowSelfReviewRef = allowSelfReviewRef,
 ): Promise<boolean> {
   return configRef.hasSynced() ? configRef.get() : false;
+}
+
+/**
+ * Read the `reviewOnRequest` policy field: whether being listed as a
+ * requested reviewer lets a PR bypass the self-review and author-allowlist
+ * exclusions. Defaults to `true` until the ref has synced.
+ */
+export async function readReviewOnRequest(
+  configRef: ReviewOnRequestRef = reviewOnRequestRef,
+): Promise<boolean> {
+  return configRef.hasSynced() ? configRef.get() : true;
 }
 
 // ─── Repos resolution ────────────────────────────────────────────────────────
