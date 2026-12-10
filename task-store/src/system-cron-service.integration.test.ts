@@ -864,6 +864,12 @@ describeOrSkip(
     const resolved = async (accountId: string, id: string) =>
       (await service.list({ accountId })).find((d) => d.id === id);
 
+    it("listing built-ins writes no rows (nothing is seeded at boot or on read)", async () => {
+      await service.list({ accountId: A });
+      await service.list({ accountId: null });
+      expect(await prisma.systemCronDefinition.count()).toBe(0);
+    });
+
     it("an account with no stored rows sees every built-in disabled, scope all, from code", async () => {
       const defs = await service.list({ accountId: A });
       expect(defs.map((d) => d.id)).toEqual(BUILT_IN_IDS);
