@@ -2603,6 +2603,22 @@ describe("traceReviewCandidacyDecision", () => {
     expect(trace).toEqual({ check: "pr-record-blocked" });
   });
 
+  test("gate-hold: a record with gateHold set excludes until cleared", () => {
+    const held: PrRecord = {
+      commitSha: null,
+      reviewState: "pending",
+      gateHold: "required dispatch missed",
+    };
+    expect(traceReviewCandidacyDecision(baseArgs({ record: held }))).toEqual({
+      check: "gate-hold",
+      gateHold: "required dispatch missed",
+    });
+    const cleared: PrRecord = { ...held, gateHold: null };
+    expect(
+      traceReviewCandidacyDecision(baseArgs({ record: cleared })).check,
+    ).toBe("eligible");
+  });
+
   test("already-reviewed-terminal: matching reviewedCommitSha and non-pending reviewState excludes", () => {
     const pr = makePr({ headRefOid: "sha111" });
     const record: PrRecord = {

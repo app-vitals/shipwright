@@ -52,6 +52,7 @@ import {
   ghGraphql as ghGraphqlDefault,
   hasAnyReviewAtHead,
   isPrRecordBlockedForDispatch,
+  isPrRecordGateHeld,
   isTaskBlockedForDispatch,
   mapReposTolerant,
   ownerOfRepo,
@@ -121,6 +122,8 @@ export interface PrRecord {
   readyForReviewAt?: string | null;
   claimedBy?: string | null;
   blocked?: boolean | null;
+  /** Required-dispatch gate hold reason; null/absent when not held. */
+  gateHold?: string | null;
   /** Skip auto-block state (PSL-3.1), consulted by clearStaleSkipBlock (PSL-3.2). */
   blockedReason?: string | null;
   blockedHeadSha?: string | null;
@@ -245,6 +248,7 @@ export type ReviewCandidacyTrace =
   | { check: "bundle-incomplete"; branch: string }
   | { check: "claimed"; claimedBy: string }
   | { check: "pr-record-blocked" }
+  | { check: "gate-hold"; gateHold: string }
   | {
       check: "already-reviewed-terminal";
       reviewedCommitSha?: string | null;
@@ -378,6 +382,11 @@ export function traceReviewCandidacyDecision(args: {
   // Human-escalated PR record (PRB-2.3, PRB-3.1).
   if (isPrRecordBlockedForDispatch(record)) {
     return { check: "pr-record-blocked" };
+  }
+
+  // Required-dispatch gate hold: out of review until a passing run clears it.
+  if (isPrRecordGateHeld(record)) {
+    return { check: "gate-hold", gateHold: record.gateHold as string };
   }
 
   // Terminal-skip (RCO-1.2): reviewedCommitSha matches head and reviewState
