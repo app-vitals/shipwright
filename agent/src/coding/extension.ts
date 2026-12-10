@@ -61,6 +61,11 @@ import {
   NoopWorkQueueReporter,
 } from "./work-queue-reporter.ts";
 import {
+  buildReviewFileRetentionDeps,
+  sweepReviewFiles,
+} from "./review-file-retention-sweep.ts";
+import { reviewRetentionDaysRef } from "./review-retention-days-ref.ts";
+import {
   buildWorktreeFinishedPrCleanupDeps,
   cleanupFinishedPrWorktrees,
 } from "./worktree-finished-pr-cleanup.ts";
@@ -97,6 +102,10 @@ export function createCodingExtension(
   let prCronLabelsDeps: ReturnType<typeof buildPrCronLabelsDeps> | undefined;
   let worktreeCleanupDeps:
     | ReturnType<typeof buildWorktreeFinishedPrCleanupDeps>
+    | undefined;
+
+  let reviewRetentionDeps:
+    | ReturnType<typeof buildReviewFileRetentionDeps>
     | undefined;
 
   const periodicPasses: PeriodicPass[] = [
@@ -164,6 +173,14 @@ export function createCodingExtension(
           getScopedRepos: agentReposRef.get,
         });
         await cleanupFinishedPrWorktrees(worktreeCleanupDeps);
+      },
+    },
+    {
+      name: "review-file-retention",
+      logPrefix: "[review-file-retention]",
+      run: async () => {
+        reviewRetentionDeps ??= buildReviewFileRetentionDeps();
+        await sweepReviewFiles(reviewRetentionDeps);
       },
     },
   ];
@@ -243,6 +260,9 @@ export function createCodingExtension(
 
       // Sync the agent's cleanup-merged-worktrees live ref (APM-1.6)
       cleanupMergedWorktreesRef.set(bundle.cleanupMergedWorktrees);
+
+      // Sync the review-file retention period (0 disables the sweep)
+      reviewRetentionDaysRef.set(bundle.reviewRetentionDays);
     },
     periodicPasses,
     onCronJobs(jobs) {
