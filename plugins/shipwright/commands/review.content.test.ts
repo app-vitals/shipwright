@@ -3195,7 +3195,7 @@ describe("review.md — GitHub PR URL target (RRF-1.2)", () => {
 
   it("normalizes to org/repo#number before other parsing, in any order with marker and flag", () => {
     expect(a()).toContain("normalize it to `org/repo#number`");
-    expect(a()).toContain("(which may appear in any order around it)");
+    expect(a()).toContain("`--reviewers` flag (which may appear in any order around it)");
   });
 
   it("errors on non-pull GitHub URLs before any query or claim", () => {
