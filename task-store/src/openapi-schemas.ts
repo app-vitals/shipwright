@@ -2891,14 +2891,21 @@ export const SystemCronDefinitionSchema = z
       description:
         "org/repo list used when repoScope is 'selected'; always [] when 'all'.",
     }),
-    createdAt: z
-      .string()
-      .datetime()
-      .openapi({ example: "2026-11-14T00:00:00.000Z" }),
-    updatedAt: z
-      .string()
-      .datetime()
-      .openapi({ example: "2026-11-14T00:00:00.000Z" }),
+    createdAt: z.string().datetime().nullable().openapi({
+      example: "2026-11-14T00:00:00.000Z",
+      description:
+        "When the account's stored row was created; null for a built-in the account has never enabled, disabled or scoped.",
+    }),
+    updatedAt: z.string().datetime().nullable().openapi({
+      example: "2026-11-14T00:00:00.000Z",
+      description:
+        "When the account's stored row last changed; null for a built-in with no stored row.",
+    }),
+    builtIn: z.boolean().openapi({
+      example: false,
+      description:
+        "True for a built-in cron: name, schedule, timezone and both templates always come from code; the account stores only enabled, enabledAt, repoScope and repos.",
+    }),
   })
   .openapi("SystemCronDefinition");
 
@@ -2919,18 +2926,18 @@ export const SystemCronListQuerySchema = z
     accountId: z.string().optional().openapi({
       example: "acct_123",
       description:
-        "Restrict to one account's definitions. Omitted: every account's definitions.",
+        "One account: every built-in resolved for it plus its custom crons. Omitted (admin token): every account that has at least one stored row. Ignored for agent tokens (always their own account).",
     }),
   })
   .openapi("SystemCronListQuery");
 
-/** Query for the single-definition routes (PATCH, enable, disable, fire). */
+/** Query for the single-cron routes (POST, PATCH, enable, disable, fire, last-trigger). */
 export const SystemCronAccountQuerySchema = z
   .object({
     accountId: z.string().optional().openapi({
       example: "acct_123",
       description:
-        "Optional: require the definition to belong to this account (404 otherwise).",
+        "The account the route acts on. Required for an admin token (422 without it, never the default account); ignored for agent tokens (always their own account).",
     }),
   })
   .openapi("SystemCronAccountQuery");
@@ -3061,7 +3068,7 @@ export const SystemCronTriggersQuerySchema = z
     accountId: z.string().optional().openapi({
       example: "acct_123",
       description:
-        "Optional: require the definition to belong to this account (404 otherwise).",
+        "The account the route acts on. Required for an admin token (422 without it, never the default account); ignored for agent tokens (always their own account).",
     }),
     limit: z.coerce.number().int().min(1).max(50).default(5).openapi({
       example: 5,

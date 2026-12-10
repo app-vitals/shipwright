@@ -10,16 +10,18 @@
  * guarantees each (cronId, scheduledFor) slot is claimed exactly once.
  *
  * fire() runs ONE interactive transaction:
- *   0. Take pg_try_advisory_xact_lock(hashtext(cronId)). A fire that cannot
- *      get it (another fire for the same cron is in flight) returns
- *      { claimed: false } having written nothing, so the slot stays
- *      unclaimed and the scheduler retries it next tick. The lock serializes
- *      fires per cron so the open-task check below cannot race.
- *   0b. Drop repos that already have an open scan task: a task with source
- *      'system-cron', this cron's originRef and status pending, in_progress
- *      or blocked. At most one open scan task exists per (cron, repo); tasks
- *      from downstream skills (security-fix, error-fix, ...) share originRef
- *      but have a different source and do not count.
+ *   0. Take pg_try_advisory_xact_lock(hashtext(accountId || ':' || cronId)).
+ *      A fire that cannot get it (another fire for the same account and cron
+ *      is in flight) returns { claimed: false } having written nothing, so
+ *      the slot stays unclaimed and the scheduler retries it next tick. The
+ *      lock serializes fires per (account, cron) so the open-task check
+ *      below cannot race.
+ *   0b. Drop repos that already have an open scan task: a task in this
+ *      account with source 'system-cron', this cron's originRef and status
+ *      pending, in_progress or blocked. At most one open scan task exists
+ *      per (account, cron, repo); tasks from downstream skills
+ *      (security-fix, error-fix, ...) share originRef but have a different
+ *      source and do not count.
  *   1. INSERT the SystemCronTrigger row with ON CONFLICT DO NOTHING
  *      (createMany + skipDuplicates) on the [accountId, cronId, scheduledFor] unique key.
  *      Under Postgres's default READ COMMITTED, a concurrent fire for the same
@@ -41,9 +43,11 @@
  * 400); any other P2002 escaping the transaction is reported as a lost race,
  * i.e. claimed:false.
  *
- * Account scope: generated tasks and the trigger row inherit the definition's
- * accountId. Methods taking `accountId` treat null as unrestricted (admin
- * without ?accountId=) and otherwise 404 a definition in another account.
+ * Account scope (SCPA-1.3): crons are per account. list() takes an account
+ * (its built-ins plus its custom crons) or null (every account holding at
+ * least one stored row). Every single-cron method acts on exactly one
+ * (accountId, id); there is no any-account lookup by id. Generated tasks and
+ * the trigger row carry that account.
  */
 
 import { type Clock, SystemClock } from "./clock.ts";
@@ -80,23 +84,36 @@ export const MAX_FIRE_REPOS = MAX_BULK_TASKS;
 export const SYSTEM_CRON_TASK_SOURCE = "system-cron";
 
 /**
- * Definitions reconciled at boot (SCR-1.3). reconcileDefaults() inserts missing
- * ids disabled, and re-applies the system-owned fields (name, schedule,
- * titleTemplate, descriptionTemplate, timezone) from this list whenever a row
- * has drifted. Operator-owned fields (enabled, enabledAt, repoScope, repos,
- * accountId) are never changed. The PATCH API enforces the same split: for an
- * id in this list only repoScope/repos are accepted (422 otherwise). To
- * customize a definition, create your own via POST /system-crons; ids outside
- * this list are never touched.
+ * The code-owned fields of a built-in system cron. They are always read from
+ * DEFAULT_SYSTEM_CRONS, never from a stored row.
+ */
+export interface BuiltInSystemCron {
+  id: string;
+  name: string;
+  schedule: string;
+  timezone: string;
+  titleTemplate: string;
+  descriptionTemplate: string;
+}
+
+/**
+ * The built-in system crons (SCR-1.3, per account since SCPA-1.3). Every
+ * account has each of them: name, schedule, timezone and both templates come
+ * from this list on every read (a stored row's copies of those columns are
+ * never read), while an account stores only enabled, enabledAt, repoScope and
+ * repos for a built-in. An account with no stored row for a built-in has it
+ * disabled with scope all; enabling, disabling or scoping it creates the row.
+ * Nothing is seeded at boot. The PATCH API accepts only repoScope/repos for
+ * these ids (422 otherwise); to customize one, create your own definition via
+ * POST /system-crons.
  * Schedules match the agent-level crons they replace.
  */
-export const DEFAULT_SYSTEM_CRONS: readonly CreateSystemCronInput[] = [
+export const DEFAULT_SYSTEM_CRONS: readonly BuiltInSystemCron[] = [
   {
     id: "docs-freshness",
     name: "Docs freshness",
     schedule: "0 7 * * *",
     timezone: "UTC",
-    enabled: false,
     titleTemplate: "Docs freshness: {repo}",
     descriptionTemplate: "/shipwright:research-docs --auto --repo {repo}",
   },
@@ -105,7 +122,6 @@ export const DEFAULT_SYSTEM_CRONS: readonly CreateSystemCronInput[] = [
     name: "Test readiness",
     schedule: "0 6 * * *",
     timezone: "UTC",
-    enabled: false,
     titleTemplate: "Test readiness: {repo}",
     descriptionTemplate:
       "/shipwright:test-readiness --repo {repo} --full --publish",
@@ -115,7 +131,6 @@ export const DEFAULT_SYSTEM_CRONS: readonly CreateSystemCronInput[] = [
     name: "Entropy patrol",
     schedule: "0 4 * * 1",
     timezone: "UTC",
-    enabled: false,
     titleTemplate: "Entropy patrol: {repo}",
     descriptionTemplate:
       "/shipwright:entropy-scan --repo {repo}\n/shipwright:entropy-fix --repo {repo}",
@@ -125,7 +140,6 @@ export const DEFAULT_SYSTEM_CRONS: readonly CreateSystemCronInput[] = [
     name: "Environments patrol",
     schedule: "0 3 * * 1",
     timezone: "UTC",
-    enabled: false,
     titleTemplate: "Environments patrol: {repo}",
     descriptionTemplate:
       "/shipwright:environments-scan --repo {repo}\n/shipwright:environments-fix --repo {repo}",
@@ -135,7 +149,6 @@ export const DEFAULT_SYSTEM_CRONS: readonly CreateSystemCronInput[] = [
     name: "Agent readiness",
     schedule: "0 8 * * *",
     timezone: "UTC",
-    enabled: false,
     titleTemplate: "Agent readiness: {repo}",
     descriptionTemplate: "/shipwright:agent-readiness --repo {repo}",
   },
@@ -144,7 +157,6 @@ export const DEFAULT_SYSTEM_CRONS: readonly CreateSystemCronInput[] = [
     name: "Security patrol",
     schedule: "0 6 * * *",
     timezone: "UTC",
-    enabled: false,
     titleTemplate: "Security patrol: {repo}",
     descriptionTemplate:
       "/shipwright:security-scan --repo {repo}\n/shipwright:security-fix --repo {repo}",
@@ -154,7 +166,6 @@ export const DEFAULT_SYSTEM_CRONS: readonly CreateSystemCronInput[] = [
     name: "Duplication patrol",
     schedule: "0 5 * * 1",
     timezone: "UTC",
-    enabled: false,
     titleTemplate: "Duplication patrol: {repo}",
     descriptionTemplate:
       "/shipwright:duplication-scan --repo {repo}\n/shipwright:duplication-fix --repo {repo}",
@@ -164,7 +175,6 @@ export const DEFAULT_SYSTEM_CRONS: readonly CreateSystemCronInput[] = [
     name: "Error patrol",
     schedule: "0 4 * * *",
     timezone: "UTC",
-    enabled: false,
     titleTemplate: "Error patrol: {repo}",
     descriptionTemplate:
       "/shipwright:error-scan --repo {repo}\n/shipwright:error-fix --repo {repo}\n/shipwright:error-resolve --repo {repo}\nThese three commands are not independent suggestions -- invoke each one immediately after the previous one finishes, in this same session, using the Skill tool. Do not stop after a command's own output tells you to 'run /X next' (e.g. error-scan's summary) -- that phrasing is written for a standalone manual invocation, not this chained session. Continue automatically through all three commands before doing anything else.",
@@ -208,44 +218,125 @@ export interface FireSystemCronResult {
   taskIds: string[];
 }
 
+/**
+ * A system cron as one account sees it (SCPA-1.3). For a built-in the
+ * code-owned fields come from DEFAULT_SYSTEM_CRONS and only enabled,
+ * enabledAt, repoScope and repos from the account's stored row; createdAt and
+ * updatedAt are null while the account has no stored row for it.
+ */
+export type ResolvedSystemCron = Omit<
+  SystemCronDefinition,
+  "createdAt" | "updatedAt"
+> & {
+  createdAt: Date | null;
+  updatedAt: Date | null;
+  /** True for an id in DEFAULT_SYSTEM_CRONS. */
+  builtIn: boolean;
+};
+
 /** The subset of SystemCronService the routes depend on. */
 export interface SystemCronServiceLike {
   list(filters: {
     accountId: string | null;
     enabled?: boolean;
     agentRepos?: readonly string[] | null;
-  }): Promise<SystemCronDefinition[]>;
+  }): Promise<ResolvedSystemCron[]>;
   create(
     data: CreateSystemCronInput,
     accountId: string,
-  ): Promise<SystemCronDefinition>;
+  ): Promise<ResolvedSystemCron>;
   update(
     id: string,
     patch: UpdateSystemCronInput,
-    accountId: string | null,
-  ): Promise<SystemCronDefinition>;
+    accountId: string,
+  ): Promise<ResolvedSystemCron>;
   setEnabled(
     id: string,
     enabled: boolean,
-    accountId: string | null,
-  ): Promise<SystemCronDefinition>;
+    accountId: string,
+  ): Promise<ResolvedSystemCron>;
   fire(
     id: string,
     input: FireSystemCronInput,
-    accountId?: string | null,
+    accountId: string,
   ): Promise<FireSystemCronResult>;
   lastTrigger(
     id: string,
-    accountId: string | null,
+    accountId: string,
     agentRepos?: readonly string[] | null,
   ): Promise<{ scheduledFor: string | null }>;
   recentTriggers(
     id: string,
     limit: number,
-    accountId: string | null,
+    accountId: string,
     cursor?: string,
     agentRepos?: readonly string[] | null,
   ): Promise<{ triggers: RecentTrigger[]; nextCursor?: string | null }>;
+}
+
+/** The built-in definition for `id`, or undefined for a custom id. */
+export function builtInSystemCron(id: string): BuiltInSystemCron | undefined {
+  return DEFAULT_SYSTEM_CRONS.find((d) => d.id === id);
+}
+
+/**
+ * Combines a built-in (or undefined for a custom id) with one account's
+ * stored row (or null) into the cron that account sees. Pure.
+ *   - built-in: name, schedule, timezone and templates from `builtIn`
+ *     always; enabled, enabledAt, repoScope and repos from `row`, or
+ *     disabled / scope all when the account has no row.
+ *   - custom: the stored row unchanged; null when there is no row.
+ */
+export function resolveSystemCron(
+  accountId: string,
+  builtIn: BuiltInSystemCron | undefined,
+  row: SystemCronDefinition | null,
+): ResolvedSystemCron | null {
+  if (!builtIn) return row ? { ...row, builtIn: false } : null;
+  return {
+    id: builtIn.id,
+    accountId,
+    name: builtIn.name,
+    schedule: builtIn.schedule,
+    timezone: builtIn.timezone,
+    titleTemplate: builtIn.titleTemplate,
+    descriptionTemplate: builtIn.descriptionTemplate,
+    enabled: row?.enabled ?? false,
+    enabledAt: row?.enabledAt ?? null,
+    repoScope: row?.repoScope ?? "all",
+    repos: row?.repos ?? [],
+    createdAt: row?.createdAt ?? null,
+    updatedAt: row?.updatedAt ?? null,
+    builtIn: true,
+  };
+}
+
+/**
+ * Every built-in plus the account's custom crons, resolved for `accountId`
+ * and ordered by id. Rows of other accounts are ignored. Pure.
+ */
+export function resolveAccountSystemCrons(
+  accountId: string,
+  rows: readonly SystemCronDefinition[],
+): ResolvedSystemCron[] {
+  const own = new Map(
+    rows.filter((r) => r.accountId === accountId).map((r) => [r.id, r]),
+  );
+  const resolved: ResolvedSystemCron[] = [];
+  for (const builtIn of DEFAULT_SYSTEM_CRONS) {
+    const cron = resolveSystemCron(
+      accountId,
+      builtIn,
+      own.get(builtIn.id) ?? null,
+    );
+    if (cron) resolved.push(cron);
+  }
+  for (const row of own.values()) {
+    if (builtInSystemCron(row.id)) continue;
+    const cron = resolveSystemCron(accountId, undefined, row);
+    if (cron) resolved.push(cron);
+  }
+  return resolved.sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
 /** One claimed slot as returned by recentTriggers. */
@@ -262,10 +353,9 @@ export interface RecentTrigger {
  * the in-scope repos and is hidden (null) when none remain; an `all`
  * definition stays visible unchanged.
  */
-export function narrowToRepoScope(
-  def: SystemCronDefinition,
-  agentRepos: readonly string[] | null | undefined,
-): SystemCronDefinition | null {
+export function narrowToRepoScope<
+  T extends { repoScope: string; repos: string[] },
+>(def: T, agentRepos: readonly string[] | null | undefined): T | null {
   if (agentRepos == null || def.repoScope === "all") return def;
   const inScope = new Set(agentRepos);
   const repos = def.repos.filter((r) => inScope.has(r));
@@ -319,7 +409,7 @@ export function assertPatchAllowed(
   id: string,
   patch: Record<string, unknown>,
 ): void {
-  if (!DEFAULT_SYSTEM_CRONS.some((d) => d.id === id)) return;
+  if (!builtInSystemCron(id)) return;
   for (const field of SYSTEM_OWNED_FIELDS) {
     if (patch[field] !== undefined) {
       throw new UnprocessableEntityError(
@@ -411,47 +501,69 @@ export class SystemCronService implements SystemCronServiceLike {
     private webhookDispatcher: WebhookDispatcher = async () => {},
   ) {}
 
+  /**
+   * With an account: every built-in plus the account's custom crons. With
+   * null (admin, no ?accountId=): the same for every account that holds at
+   * least one stored row, ordered by id then account. The NO_ACCESS
+   * sentinel ("") is not an account and sees nothing. `enabled` filters the
+   * resolved state; `agentRepos` narrows to an agent token's repo scope.
+   */
   async list(filters: {
     accountId: string | null;
     enabled?: boolean;
     agentRepos?: readonly string[] | null;
-  }): Promise<SystemCronDefinition[]> {
-    const where: Prisma.SystemCronDefinitionWhereInput = {};
-    if (filters.accountId !== null) where.accountId = filters.accountId;
-    if (filters.enabled !== undefined) where.enabled = filters.enabled;
-    const defs = await this.prisma.systemCronDefinition.findMany({
-      where,
-      orderBy: { id: "asc" },
+  }): Promise<ResolvedSystemCron[]> {
+    if (filters.accountId === "") return [];
+    const rows = await this.prisma.systemCronDefinition.findMany({
+      where: filters.accountId !== null ? { accountId: filters.accountId } : {},
+      orderBy: [{ id: "asc" }, { accountId: "asc" }],
     });
-    return defs.flatMap((d) => {
+    const accounts =
+      filters.accountId !== null
+        ? [filters.accountId]
+        : [...new Set(rows.map((r) => r.accountId))].sort();
+    const resolved = accounts
+      .flatMap((accountId) => resolveAccountSystemCrons(accountId, rows))
+      .sort((a, b) =>
+        a.id === b.id
+          ? a.accountId < b.accountId
+            ? -1
+            : 1
+          : a.id < b.id
+            ? -1
+            : 1,
+      );
+    return resolved.flatMap((d) => {
+      if (filters.enabled !== undefined && d.enabled !== filters.enabled)
+        return [];
       const narrowed = narrowToRepoScope(d, filters.agentRepos);
       return narrowed ? [narrowed] : [];
     });
   }
 
+  /**
+   * Creates a custom cron in `accountId`. An id already stored in that
+   * account, or a built-in id (every account already has each built-in), is
+   * a 409; the same custom id may exist in other accounts.
+   */
   async create(
     data: CreateSystemCronInput,
     accountId: string,
-  ): Promise<SystemCronDefinition> {
+  ): Promise<ResolvedSystemCron> {
     if (typeof data.id !== "string" || !isValidCronId(data.id)) {
       throw new BadRequestError(
         "id must be a lowercase slug ([a-z0-9][a-z0-9-]*, max 63 chars)",
       );
     }
+    if (builtInSystemCron(data.id)) {
+      throw new ConflictError(
+        `system cron '${data.id}' is built in; enable or scope it instead of creating it`,
+      );
+    }
     const enabled = data.enabled ?? true;
     const scope = resolveRepoScope(data);
-    // The PK is (accountId, id), but lookups, trigger history, the advisory
-    // lock and task ids still assume an id is globally unique. Until the
-    // per-account follow-up lands, reject an id that exists in any account.
-    const existingAnywhere = await this.prisma.systemCronDefinition.findFirst({
-      where: { id: data.id },
-      select: { id: true },
-    });
-    if (existingAnywhere) {
-      throw new ConflictError(`system cron '${data.id}' already exists`);
-    }
     try {
-      return await this.prisma.systemCronDefinition.create({
+      const row = await this.prisma.systemCronDefinition.create({
         data: {
           id: data.id,
           accountId,
@@ -472,6 +584,7 @@ export class SystemCronService implements SystemCronServiceLike {
           repos: scope.repos,
         },
       });
+      return { ...row, builtIn: false };
     } catch (err: unknown) {
       if (isUniqueViolation(err)) {
         throw new ConflictError(`system cron '${data.id}' already exists`);
@@ -483,8 +596,8 @@ export class SystemCronService implements SystemCronServiceLike {
   async update(
     id: string,
     patch: UpdateSystemCronInput,
-    accountId: string | null,
-  ): Promise<SystemCronDefinition> {
+    accountId: string,
+  ): Promise<ResolvedSystemCron> {
     assertPatchAllowed(id, patch);
     const existing = await this.findScoped(id, accountId);
     const data: Prisma.SystemCronDefinitionUpdateInput = {};
@@ -509,95 +622,41 @@ export class SystemCronService implements SystemCronServiceLike {
         "descriptionTemplate",
         patch.descriptionTemplate,
       );
-    return this.prisma.systemCronDefinition.update({
-      where: { accountId_id: { accountId: existing.accountId, id } },
+    if (Object.keys(data).length === 0) return existing;
+    if (existing.builtIn) await this.ensureBuiltInRow(accountId, id);
+    const row = await this.prisma.systemCronDefinition.update({
+      where: { accountId_id: { accountId, id } },
       data,
     });
+    return this.resolveRow(accountId, row);
   }
 
   async setEnabled(
     id: string,
     enabled: boolean,
-    accountId: string | null,
-  ): Promise<SystemCronDefinition> {
-    const def = await this.findScoped(id, accountId);
+    accountId: string,
+  ): Promise<ResolvedSystemCron> {
+    let def = await this.findScoped(id, accountId);
+    // A built-in with no stored row gets one (disabled, scope all) so the
+    // account's choice is recorded either way.
+    if (def.builtIn && def.createdAt === null) {
+      await this.ensureBuiltInRow(accountId, id);
+      def = await this.findScoped(id, accountId);
+    }
     // Only a disabled→enabled flip moves enabledAt: re-enabling an enabled
     // definition must not push the scheduler's catch-up baseline forward.
     if (def.enabled === enabled) return def;
-    return this.prisma.systemCronDefinition.update({
-      where: { accountId_id: { accountId: def.accountId, id } },
+    const row = await this.prisma.systemCronDefinition.update({
+      where: { accountId_id: { accountId, id } },
       data: { enabled, enabledAt: enabled ? this.clock.now() : null },
     });
-  }
-
-  /**
-   * Reconciles DEFAULT_SYSTEM_CRONS, inserting missing ids into `accountId`
-   * (account-consistency-7.1: an explicit account from the caller, never an
-   * implicit default).
-   *  - Missing ids are inserted disabled (enabledAt null, scope all).
-   *  - Existing rows get the system-owned fields (name, schedule, timezone,
-   *    titleTemplate, descriptionTemplate) re-applied only when they differ,
-   *    matched by id alone. enabled, enabledAt, repoScope, repos and accountId
-   *    are never written.
-   *  - Ids outside DEFAULT_SYSTEM_CRONS are never touched.
-   * Idempotent and race-safe across replicas: the insert is ON CONFLICT DO
-   * NOTHING and each update is conditional on the row differing, so a second
-   * run writes nothing (updatedAt stays put).
-   */
-  async reconcileDefaults(accountId: string): Promise<void> {
-    // The key is (accountId, id) but this task keeps today's behaviour: an id
-    // already present in any account counts as seeded, so only ids absent
-    // everywhere are inserted (per-account seeding arrives in a later task).
-    const present = new Set(
-      (
-        await this.prisma.systemCronDefinition.findMany({
-          where: { id: { in: DEFAULT_SYSTEM_CRONS.map((d) => d.id) } },
-          select: { id: true },
-        })
-      ).map((r) => r.id),
-    );
-    await this.prisma.systemCronDefinition.createMany({
-      data: DEFAULT_SYSTEM_CRONS.filter((d) => !present.has(d.id)).map((d) => ({
-        id: d.id,
-        accountId,
-        name: d.name,
-        schedule: d.schedule,
-        timezone: d.timezone ?? "UTC",
-        enabled: false,
-        enabledAt: null,
-        titleTemplate: d.titleTemplate,
-        descriptionTemplate: d.descriptionTemplate,
-      })),
-      skipDuplicates: true,
-    });
-    for (const d of DEFAULT_SYSTEM_CRONS) {
-      const owned = {
-        name: d.name,
-        schedule: d.schedule,
-        timezone: d.timezone ?? "UTC",
-        titleTemplate: d.titleTemplate,
-        descriptionTemplate: d.descriptionTemplate,
-      };
-      await this.prisma.systemCronDefinition.updateMany({
-        where: {
-          id: d.id,
-          OR: [
-            { name: { not: owned.name } },
-            { schedule: { not: owned.schedule } },
-            { timezone: { not: owned.timezone } },
-            { titleTemplate: { not: owned.titleTemplate } },
-            { descriptionTemplate: { not: owned.descriptionTemplate } },
-          ],
-        },
-        data: owned,
-      });
-    }
+    return this.resolveRow(accountId, row);
   }
 
   async fire(
     id: string,
     input: FireSystemCronInput,
-    accountId: string | null = null,
+    accountId: string,
   ): Promise<FireSystemCronResult> {
     const scheduledFor = parseScheduledFor(input.scheduledFor);
     if (scheduledFor === null) {
@@ -650,11 +709,12 @@ export class SystemCronService implements SystemCronServiceLike {
         async (tx) => {
           const [{ locked }] = await tx.$queryRaw<
             { locked: boolean }[]
-          >`SELECT pg_try_advisory_xact_lock(hashtext(${def.id}::text)) AS locked`;
+          >`SELECT pg_try_advisory_xact_lock(hashtext(${def.accountId}::text || ':' || ${def.id}::text)) AS locked`;
           if (!locked) return notClaimed;
 
           const open = await tx.task.findMany({
             where: {
+              accountId: def.accountId,
               source: SYSTEM_CRON_TASK_SOURCE,
               originRef: def.id,
               status: { in: ["pending", "in_progress", "blocked"] },
@@ -713,12 +773,12 @@ export class SystemCronService implements SystemCronServiceLike {
   /** Most recent claimed slot for the definition, or null if it never fired. */
   async lastTrigger(
     id: string,
-    accountId: string | null,
+    accountId: string,
     agentRepos?: readonly string[] | null,
   ): Promise<{ scheduledFor: string | null }> {
     await this.findScoped(id, accountId, agentRepos);
     const latest = await this.prisma.systemCronTrigger.aggregate({
-      where: { cronId: id },
+      where: { accountId, cronId: id },
       _max: { scheduledFor: true },
     });
     return { scheduledFor: latest._max.scheduledFor?.toISOString() ?? null };
@@ -731,23 +791,24 @@ export class SystemCronService implements SystemCronServiceLike {
   async recentTriggers(
     id: string,
     limit: number,
-    accountId: string | null,
+    accountId: string,
     cursor?: string,
     agentRepos?: readonly string[] | null,
   ): Promise<{ triggers: RecentTrigger[]; nextCursor?: string | null }> {
     await this.findScoped(id, accountId, agentRepos);
-    // (cronId, scheduledFor) is unique, so (scheduledFor, id) is a total order
-    // consistent with the newest-first listing. The cursor encodes
-    // scheduledFor in the createdAt slot of the shared codec.
+    // (accountId, cronId, scheduledFor) is unique, so (scheduledFor, id) is a
+    // total order consistent with the newest-first listing. The cursor
+    // encodes scheduledFor in the createdAt slot of the shared codec.
+    const own = { accountId, cronId: id };
     const where =
       cursor !== undefined
         ? {
             AND: [
-              { cronId: id },
+              own,
               cursorWhere(decodeCursor(cursor), "desc", "scheduledFor"),
             ],
           }
-        : { cronId: id };
+        : own;
     // Fetch limit+1 rows to learn whether another page exists.
     const fetched = await this.prisma.systemCronTrigger.findMany({
       where,
@@ -770,18 +831,69 @@ export class SystemCronService implements SystemCronServiceLike {
     };
   }
 
+  /** Resolves a stored row for its account. */
+  private resolveRow(
+    accountId: string,
+    row: SystemCronDefinition,
+  ): ResolvedSystemCron {
+    return resolveSystemCron(
+      accountId,
+      builtInSystemCron(row.id),
+      row,
+    ) as ResolvedSystemCron;
+  }
+
+  /**
+   * Inserts the account's stored row for a built-in (disabled, scope all)
+   * unless it already exists. The code-owned columns get the current code
+   * values only because they are required; they are never read back.
+   * Race-safe: ON CONFLICT DO NOTHING.
+   */
+  private async ensureBuiltInRow(accountId: string, id: string): Promise<void> {
+    const builtIn = builtInSystemCron(id);
+    if (!builtIn) return;
+    await this.prisma.systemCronDefinition.createMany({
+      data: [
+        {
+          id,
+          accountId,
+          name: builtIn.name,
+          schedule: builtIn.schedule,
+          timezone: builtIn.timezone,
+          titleTemplate: builtIn.titleTemplate,
+          descriptionTemplate: builtIn.descriptionTemplate,
+          enabled: false,
+          enabledAt: null,
+          repoScope: "all",
+          repos: [],
+        },
+      ],
+      skipDuplicates: true,
+    });
+  }
+
+  /**
+   * The cron `id` as account `accountId` sees it (404 when it is neither a
+   * built-in nor one of the account's custom crons, or when `agentRepos`
+   * leaves it no in-scope repo). Never looks at another account.
+   */
   private async findScoped(
     id: string,
-    accountId: string | null,
+    accountId: string,
     agentRepos?: readonly string[] | null,
-  ): Promise<SystemCronDefinition> {
-    const found = await this.prisma.systemCronDefinition.findFirst({
-      where: { id },
-    });
-    const def = found && narrowToRepoScope(found, agentRepos);
-    if (!def || (accountId !== null && def.accountId !== accountId)) {
-      throw new NotFoundError(`system cron '${id}' not found`);
-    }
+  ): Promise<ResolvedSystemCron> {
+    const row =
+      accountId === ""
+        ? null
+        : await this.prisma.systemCronDefinition.findUnique({
+            where: { accountId_id: { accountId, id } },
+          });
+    const resolved =
+      accountId === ""
+        ? null
+        : resolveSystemCron(accountId, builtInSystemCron(id), row);
+    const def = resolved && narrowToRepoScope(resolved, agentRepos);
+    if (!def) throw new NotFoundError(`system cron '${id}' not found`);
     return def;
   }
 }

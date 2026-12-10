@@ -24,8 +24,9 @@
  *     check counts as failing after 7 days or with no last result (the shared
  *     rule in plugins/shipwright/scripts/readiness-unknown.ts, also used by the scorer).
  *   - ownerRunning (per failing check) = the owner is "operator", or the owner
- *     id is an enabled system cron in the snapshot's account whose repo scope
- *     is "all" or includes the repo.
+ *     id is enabled in the snapshot's account (the resolved cron: a built-in
+ *     with no stored row there is disabled) and its repo scope is "all" or
+ *     includes the repo.
  *   - levelChange (RDY-15.1) = current level minus the `level` metric (or
  *     `level_<cron>` per cron) on the newest ok `agent-readiness` run record
  *     finished at or before now minus `changeWindowDays` (1, 7, 30 default, 90);
@@ -48,13 +49,16 @@ import {
 import { effectiveResult } from "../../plugins/shipwright/scripts/readiness-unknown.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import { deriveCronSession } from "./cron-session.ts";
-import type { PrismaClient, SystemCronDefinition } from "./index.ts";
+import type { PrismaClient } from "./index.ts";
 import {
   type ReadinessSnapshotScope,
   ReadinessSnapshotService,
 } from "./readiness-snapshot-service.ts";
 import { OPEN_STATUSES } from "./statuses.ts";
-import type { SystemCronServiceLike } from "./system-cron-service.ts";
+import type {
+  ResolvedSystemCron,
+  SystemCronServiceLike,
+} from "./system-cron-service.ts";
 
 /** Level at/above which a repo counts as "agent-ready". */
 export const READINESS_FLOOR_LEVEL = 3;
@@ -200,7 +204,7 @@ export class ReadinessSummaryService implements ReadinessSummaryServiceLike {
           }),
         ]);
 
-    const cronsByKey = new Map<string, SystemCronDefinition>();
+    const cronsByKey = new Map<string, ResolvedSystemCron>();
     for (const cron of crons)
       cronsByKey.set(`${cron.accountId}|${cron.id}`, cron);
 

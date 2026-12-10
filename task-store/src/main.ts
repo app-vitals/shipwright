@@ -20,7 +20,6 @@ import { createTaskStoreApp } from "./app.ts";
 import { createScopeResolver } from "./auth.ts";
 import { checkClaimTtlBuffer } from "./claim-ttl-buffer-check.ts";
 import { CoverageSnapshotService } from "./coverage-snapshot-service.ts";
-import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { DocumentService } from "./document-service.ts";
 import { createPrincipalLookup } from "./owner-sync.ts";
 import { PatrolFindingService } from "./patrol-finding-service.ts";
@@ -278,16 +277,8 @@ async function startServer(): Promise<void> {
     );
   }
 
-  // SCR-1.3: the default system-cron definitions: insert missing (disabled),
-  // re-apply system-owned fields on drift, never touch operator-owned fields.
-  // account-consistency-7.1: the seed names its account explicitly — the
-  // standalone account when configured, else the bootstrap account
-  // (`default`, created at bootstrap on local/self-host installs and the
-  // platform's backfill target). Only missing ids are inserted; existing rows
-  // keep their account.
-  const systemCronSeedAccountId = accountConfig.accountId ?? DEFAULT_ACCOUNT_ID;
-  await systemCronService.reconcileDefaults(systemCronSeedAccountId);
-  console.log("[task-store] default system-cron definitions reconciled");
+  // SCPA-1.3: built-in system crons are resolved from code per account on
+  // every read; nothing is seeded at boot.
 
   const seedToken = process.env.TASK_STORE_SEED_ADMIN_TOKEN;
   if (seedToken) {

@@ -112,22 +112,21 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
       },
     });
 
-  const mkCron = (
+  // SCPA-1.3: the owning crons are built-ins, so they are enabled and scoped
+  // per account rather than created.
+  const mkCron = async (
     id: string,
-    over: { enabled?: boolean; repos?: string[] } = {},
-  ) =>
-    crons.create(
-      {
+    over: { enabled?: boolean; repos?: string[]; accountId?: string } = {},
+  ) => {
+    const accountId = over.accountId ?? DEFAULT_ACCOUNT_ID;
+    await crons.setEnabled(id, over.enabled ?? true, accountId);
+    if (over.repos)
+      await crons.update(
         id,
-        name: id,
-        schedule: "0 4 * * 1",
-        titleTemplate: "t {repo}",
-        descriptionTemplate: "d {repo}",
-        enabled: over.enabled ?? true,
-        ...(over.repos ? { repoScope: "selected", repos: over.repos } : {}),
-      },
-      DEFAULT_ACCOUNT_ID,
-    );
+        { repoScope: "selected", repos: over.repos },
+        accountId,
+      );
+  };
 
   it("trend has 12 weekly points built from each week's latest snapshot per repo", async () => {
     // Final week (0-7d ago): a goes 1 -> 4 (latest 4), b stays 2 => 1 of 2.
@@ -168,54 +167,10 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
   });
 
   it("ownerRunning is false for a disabled cron or one not scoped to the repo", async () => {
-    await crons.create(
-      {
-        id: "entropy-patrol",
-        name: "e",
-        schedule: "0 4 * * 1",
-        titleTemplate: "t {repo}",
-        descriptionTemplate: "d {repo}",
-        enabled: true,
-      },
-      DEFAULT_ACCOUNT_ID,
-    );
-    await crons.create(
-      {
-        id: "docs-freshness",
-        name: "d",
-        schedule: "0 7 * * *",
-        titleTemplate: "t {repo}",
-        descriptionTemplate: "d {repo}",
-        enabled: false,
-      },
-      DEFAULT_ACCOUNT_ID,
-    );
-    await crons.create(
-      {
-        id: "environments",
-        name: "v",
-        schedule: "0 3 * * 1",
-        titleTemplate: "t {repo}",
-        descriptionTemplate: "d {repo}",
-        enabled: true,
-        repoScope: "selected",
-        repos: ["org/other"],
-      },
-      DEFAULT_ACCOUNT_ID,
-    );
-    await crons.create(
-      {
-        id: "security-patrol",
-        name: "s",
-        schedule: "0 2 * * 1",
-        titleTemplate: "t {repo}",
-        descriptionTemplate: "d {repo}",
-        enabled: true,
-        repoScope: "selected",
-        repos: ["org/a"],
-      },
-      DEFAULT_ACCOUNT_ID,
-    );
+    await mkCron("entropy-patrol");
+    await mkCron("docs-freshness", { enabled: false });
+    await mkCron("environments", { repos: ["org/other"] });
+    await mkCron("security-patrol", { repos: ["org/a"] });
     const fail = (id: string, owner: string) => ({
       id,
       level: 1,
@@ -251,17 +206,7 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
       "security-patrol",
       "duplication-patrol",
     ]) {
-      await crons.create(
-        {
-          id,
-          name: id,
-          schedule: "0 4 * * 1",
-          titleTemplate: "t {repo}",
-          descriptionTemplate: "d {repo}",
-          enabled: true,
-        },
-        DEFAULT_ACCOUNT_ID,
-      );
+      await mkCron(id);
     }
     // Owners mirror what the catalogue emits for these checks.
     const failing = [
@@ -280,17 +225,7 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
   });
 
   it("a cron in another account does not count as running", async () => {
-    await crons.create(
-      {
-        id: "entropy-patrol",
-        name: "e",
-        schedule: "0 4 * * 1",
-        titleTemplate: "t {repo}",
-        descriptionTemplate: "d {repo}",
-        enabled: true,
-      },
-      "acct-b",
-    );
+    await mkCron("entropy-patrol", { accountId: "acct-b" });
     await record("org/a", 0, DAY, {
       checks: [{ id: "c1", level: 1, result: "fail", owner: "entropy-patrol" }],
     });
@@ -410,7 +345,7 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
         openTasks: 1,
         waitingTasks: 0,
       });
-      // A cron with no definition counts as disabled.
+      // A built-in the account never stored a row for resolves disabled.
       expect(by["error-patrol"]?.cronOff).toBe("disabled");
       expect(a?.anyOwnerRunning).toBe(true);
       expect(a?.failingChecks[0]).toMatchObject({

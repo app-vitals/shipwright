@@ -13,11 +13,15 @@
  * and /fire creates unassigned tasks in arbitrary repos, so agent tokens get
  * 403 on those (mirrors PATCH /sessions/:slug).
  *
- * Account scope: admin tokens are unrestricted unless they pass ?accountId=,
- * which narrows list results and makes the single-definition routes 404 a
- * definition in another account. POST /system-crons stamps ?accountId= on the
- * new definition (422 without it, never the default account); generated
- * tasks inherit the definition's account.
+ * Account scope (SCPA-1.3): crons are per account. GET /system-crons with
+ * ?accountId= (or an agent token, pinned to its own account) returns every
+ * built-in resolved for that account plus its custom crons; an admin token
+ * without ?accountId= gets the resolved crons of every account holding at
+ * least one stored row. Every single-cron route (PATCH, enable, disable,
+ * fire, last-trigger, triggers) and POST /system-crons act on exactly one
+ * account: the agent token's, else the admin's ?accountId=, else 422 naming
+ * accountId (resolveWriteAccountId; never the default account). Generated
+ * tasks carry that account.
  *
  * Routes:
  *   GET   /system-crons              list (?enabled, ?accountId) → { systemCrons }
@@ -84,7 +88,7 @@ const forbidden = {
 const notFound = {
   content: { "application/json": { schema: ErrorSchema } },
   description:
-    "Not found — no such definition, or it is outside the ?accountId= scope",
+    "Not found — the id is neither a built-in nor one of the account's custom crons (or, for an agent token, the cron has no repo in its scope)",
 };
 const badRequest = {
   content: { "application/json": { schema: ErrorSchema } },
@@ -93,7 +97,12 @@ const badRequest = {
 const unprocessable = {
   content: { "application/json": { schema: ErrorSchema } },
   description:
-    "Unprocessable — a platform-managed field was sent for a default definition (names the field), or timezone was not the literal UTC",
+    "Unprocessable — no account (an admin token without ?accountId=, names `accountId`), a platform-managed field was sent for a built-in (names the field), or timezone was not the literal UTC",
+};
+const accountRequired = {
+  content: { "application/json": { schema: ErrorSchema } },
+  description:
+    "Unprocessable — an admin token without ?accountId= (names `accountId`; never the default account)",
 };
 const definitionResponse = {
   content: { "application/json": { schema: SystemCronDefinitionSchema } },
@@ -108,7 +117,7 @@ const listRoute = createRoute({
   tags: TAGS,
   summary: "List system-cron definitions",
   description:
-    "Returns `{ systemCrons }`, ordered by id. `?enabled=true|false` filters by enabled state; `?accountId=` narrows to one account (omitted: every account).",
+    "Returns `{ systemCrons }`, ordered by id (then account). With `?accountId=` (an agent token is always pinned to its own account): every built-in cron resolved for that account (`builtIn: true`; name, schedule, timezone and templates from code; disabled with scope `all` until the account enables or scopes it) plus the account's custom crons. An admin token without `?accountId=` gets the same for every account that has at least one stored row. `?enabled=true|false` filters by the resolved enabled state.",
   request: { query: SystemCronListQuerySchema },
   responses: {
     200: {
@@ -126,7 +135,7 @@ const createDefRoute = createRoute({
   tags: TAGS,
   summary: "Create a system-cron definition — admin-only",
   description:
-    "Creates a definition in `?accountId=` (required for admin tokens: `422` without it, never the default account). `id` must be a lowercase slug; it is embedded in every generated task id. `schedule` must be a 5-field cron expression. `timezone` is optional and accepted only as the literal `UTC` (anything else is `422`); it is always stored as UTC. `repoScope` (default `all`) is `all` or `selected`; `selected` requires a non-empty, de-duplicated `repos` list of org/repo (max 500); `all` ignores `repos`. A duplicate id is `409`.",
+    "Creates a definition in `?accountId=` (required for admin tokens: `422` without it, never the default account). `id` must be a lowercase slug; it is embedded in every generated task id. `schedule` must be a 5-field cron expression. `timezone` is optional and accepted only as the literal `UTC` (anything else is `422`); it is always stored as UTC. `repoScope` (default `all`) is `all` or `selected`; `selected` requires a non-empty, de-duplicated `repos` list of org/repo (max 500); `all` ignores `repos`. An id already in that account, or a built-in id (every account already has each built-in; enable or scope it instead), is `409`; the same custom id may exist in other accounts.",
   request: {
     query: SystemCronAccountQuerySchema,
     body: {
@@ -152,7 +161,7 @@ const patchRoute = createRoute({
   tags: TAGS,
   summary: "Update a system-cron definition — admin-only",
   description:
-    "Updates `repoScope` and `repos` on any definition (`repoScope` is `all` or `selected`; `selected` needs a non-empty `repos` of org/repo, de-duplicated and capped; `all` clears `repos`). Definitions whose id is a platform default are owned by the platform: `name`, `schedule`, `timezone`, `titleTemplate` and `descriptionTemplate` are rejected with `422` naming the field. Definitions created via POST may also update `name`, `schedule`, `titleTemplate` and `descriptionTemplate`; `timezone` is accepted only as `UTC` (else `422`). Omitted fields are untouched. Use /enable and /disable to toggle `enabled`.",
+    "Updates `repoScope` and `repos` on any definition (`repoScope` is `all` or `selected`; `selected` needs a non-empty `repos` of org/repo, de-duplicated and capped; `all` clears `repos`). Acts on the cron in one account (the agent token's, else `?accountId=`, else `422`); scoping a built-in the account has never touched creates its stored row. Built-in ids are owned by the platform: `name`, `schedule`, `timezone`, `titleTemplate` and `descriptionTemplate` are rejected with `422` naming the field. Definitions created via POST may also update `name`, `schedule`, `titleTemplate` and `descriptionTemplate`; `timezone` is accepted only as `UTC` (else `422`). Omitted fields are untouched. Use /enable and /disable to toggle `enabled`.",
   request: {
     params: SystemCronIdParamSchema,
     query: SystemCronAccountQuerySchema,
@@ -176,12 +185,17 @@ const enableRoute = createRoute({
   tags: TAGS,
   summary: "Enable a system-cron definition — admin-only",
   description:
-    "Sets `enabled: true` so /fire accepts the definition again. Idempotent.",
+    "Sets `enabled: true` for the cron in the account (the agent token's, else `?accountId=`, else `422`) and stamps `enabledAt` on a disabled→enabled flip, so /fire accepts it. Enabling a built-in the account has never touched creates its stored row. Idempotent.",
   request: {
     params: SystemCronIdParamSchema,
     query: SystemCronAccountQuerySchema,
   },
-  responses: { 200: definitionResponse, 403: forbidden, 404: notFound },
+  responses: {
+    200: definitionResponse,
+    403: forbidden,
+    404: notFound,
+    422: accountRequired,
+  },
 });
 
 const disableRoute = createRoute({
@@ -190,12 +204,17 @@ const disableRoute = createRoute({
   tags: TAGS,
   summary: "Disable a system-cron definition — admin-only",
   description:
-    "Sets `enabled: false`; a disabled definition's /fire is `409`. Idempotent.",
+    "Sets `enabled: false` for the cron in the account (the agent token's, else `?accountId=`, else `422`); a disabled cron's /fire is `409`. Disabling a built-in with no stored row creates the row. Idempotent.",
   request: {
     params: SystemCronIdParamSchema,
     query: SystemCronAccountQuerySchema,
   },
-  responses: { 200: definitionResponse, 403: forbidden, 404: notFound },
+  responses: {
+    200: definitionResponse,
+    403: forbidden,
+    404: notFound,
+    422: accountRequired,
+  },
 });
 
 const fireRoute = createRoute({
@@ -204,7 +223,7 @@ const fireRoute = createRoute({
   tags: TAGS,
   summary: "Fire one slot of a system cron, exactly once — admin-only",
   description:
-    "Claims the `(id, scheduledFor)` slot and, in the same transaction, creates one task per distinct repo that has no open scan task (a task with `source: 'system-cron'`, this cron as `originRef` and status `pending`, `in_progress` or `blocked`; tasks from other sources do not count): kind `dev`, status `pending`, `hitl: false`, no assignee, `source: 'system-cron'`, id `SC-{id}-{slot}-{owner}-{repo}` where slot is the compact UTC form of scheduledFor (`YYYYMMDDTHHMMSSZ`), and title/description rendered from the definition's templates by plain `{repo}` substitution (nothing else is evaluated). `scheduledFor` must carry an explicit timezone and is truncated to whole seconds. `201 { claimed: true, taskIds }` when this call claimed the slot; `200 { claimed: false, taskIds: [] }` when it was already claimed or a concurrent call won the race, or another fire for the same cron holds the per-cron advisory lock (the slot stays unclaimed and is retried next tick) — nothing is created. When every repo already has an open scan task the slot is still claimed (`201`, `taskIds: []`, trigger `taskCount` 0, no webhook). A failed fire rolls back the claim with the tasks, so retrying is always safe. Disabled definition: `409`.",
+    "Acts on the cron in one account (the agent token's, else `?accountId=`, else `422`). Claims the `(accountId, id, scheduledFor)` slot and, in the same transaction, creates one task per distinct repo that has no open scan task in that account (a task with `source: 'system-cron'`, this cron as `originRef` and status `pending`, `in_progress` or `blocked`; tasks from other sources do not count): kind `dev`, status `pending`, `hitl: false`, no assignee, `source: 'system-cron'`, id `SC-{id}-{slot}-{owner}-{repo}` where slot is the compact UTC form of scheduledFor (`YYYYMMDDTHHMMSSZ`), and title/description rendered from the cron's templates (for a built-in, always the templates in code) by plain `{repo}` substitution (nothing else is evaluated). `scheduledFor` must carry an explicit timezone and is truncated to whole seconds. `201 { claimed: true, taskIds }` when this call claimed the slot; `200 { claimed: false, taskIds: [] }` when it was already claimed or a concurrent call won the race, or another fire for the same account and cron holds the per-(account, cron) advisory lock (the slot stays unclaimed and is retried next tick) — nothing is created. When every repo already has an open scan task the slot is still claimed (`201`, `taskIds: []`, trigger `taskCount` 0, no webhook). A failed fire rolls back the claim with the tasks, so retrying is always safe. Disabled definition: `409`.",
   request: {
     params: SystemCronIdParamSchema,
     query: SystemCronAccountQuerySchema,
@@ -233,6 +252,7 @@ const fireRoute = createRoute({
       content: { "application/json": { schema: ErrorSchema } },
       description: "Conflict — the definition is disabled",
     },
+    422: accountRequired,
   },
 });
 
@@ -242,7 +262,7 @@ const lastTriggerRoute = createRoute({
   tags: TAGS,
   summary: "Most recent claimed slot of a system cron",
   description:
-    "Returns `{ scheduledFor }`: the max claimed `scheduledFor` (whole-second UTC ISO) across the definition's triggers, or `null` when it has never fired. Read-only; used by the scheduler's catch-up.",
+    "Returns `{ scheduledFor }` for the cron in one account (`?accountId=` for an admin token, else `422`): the max claimed `scheduledFor` (whole-second UTC ISO) across that account's triggers for it, or `null` when it has never fired. Read-only; used by the scheduler's catch-up.",
   request: {
     params: SystemCronIdParamSchema,
     query: SystemCronAccountQuerySchema,
@@ -255,6 +275,7 @@ const lastTriggerRoute = createRoute({
       description: "Last claimed slot (or null)",
     },
     404: notFound,
+    422: accountRequired,
   },
 });
 
@@ -264,7 +285,7 @@ const triggersRoute = createRoute({
   tags: TAGS,
   summary: "Recent claimed slots of a system cron",
   description:
-    "Returns `{ triggers, nextCursor }`: the definition's claimed slots newest first (by `scheduledFor`, `createdAt` desc tie-break), each `{ scheduledFor, claimedAt, taskCount }`. `claimedAt` is when the slot was claimed. `?limit=` is 1-50 (default 5); out-of-range or non-integer values are `400`. Read-only; skipped ticks are not recorded. `nextCursor` is an opaque cursor — pass it back as `?cursor=` for the next page; `null` on the last page; a malformed cursor is a `400`.",
+    "Returns `{ triggers, nextCursor }` for the cron in one account (`?accountId=` for an admin token, else `422`): its claimed slots newest first (by `scheduledFor`, `createdAt` desc tie-break), each `{ scheduledFor, claimedAt, taskCount }`. `claimedAt` is when the slot was claimed. `?limit=` is 1-50 (default 5); out-of-range or non-integer values are `400`. Read-only; skipped ticks are not recorded. `nextCursor` is an opaque cursor — pass it back as `?cursor=` for the next page; `null` on the last page; a malformed cursor is a `400`.",
   request: {
     params: SystemCronIdParamSchema,
     query: SystemCronTriggersQuerySchema,
@@ -278,6 +299,7 @@ const triggersRoute = createRoute({
     },
     400: badRequest,
     404: notFound,
+    422: accountRequired,
   },
 });
 
@@ -370,6 +392,7 @@ export function createSystemCronsRoutes(
 
   // biome-ignore lint/suspicious/noExplicitAny: see above
   app.openapi(patchRoute, async (c): Promise<any> => {
+    const accountId = resolveWriteAccountId(c);
     const body = await readJson(c);
     assertPatchAllowed(c.req.param("id"), body);
     if (body.timezone !== undefined) validateTimezone(body.timezone);
@@ -379,7 +402,7 @@ export function createSystemCronsRoutes(
         ...(pickKeys(body, PATCHABLE) as UpdateSystemCronInput),
         ...pickScope(body),
       },
-      resolveAccountScope(c),
+      accountId,
     );
     return c.json(def, 200);
   });
@@ -389,7 +412,7 @@ export function createSystemCronsRoutes(
     const def = await service.setEnabled(
       c.req.param("id"),
       true,
-      resolveAccountScope(c),
+      resolveWriteAccountId(c),
     );
     return c.json(def, 200);
   });
@@ -399,18 +422,19 @@ export function createSystemCronsRoutes(
     const def = await service.setEnabled(
       c.req.param("id"),
       false,
-      resolveAccountScope(c),
+      resolveWriteAccountId(c),
     );
     return c.json(def, 200);
   });
 
   // biome-ignore lint/suspicious/noExplicitAny: see above
   app.openapi(fireRoute, async (c): Promise<any> => {
+    const accountId = resolveWriteAccountId(c);
     const body = await readJson(c);
     const result = await service.fire(
       c.req.param("id"),
       { scheduledFor: body.scheduledFor, repos: body.repos },
-      resolveAccountScope(c),
+      accountId,
     );
     return c.json(result, result.claimed ? 201 : 200);
   });
@@ -419,7 +443,7 @@ export function createSystemCronsRoutes(
   app.openapi(lastTriggerRoute, async (c): Promise<any> => {
     const result = await service.lastTrigger(
       c.req.param("id"),
-      resolveAccountScope(c),
+      resolveWriteAccountId(c),
       agentRepoScope(c),
     );
     return c.json(result, 200);
@@ -431,7 +455,7 @@ export function createSystemCronsRoutes(
     const result = await service.recentTriggers(
       c.req.param("id"),
       limit,
-      resolveAccountScope(c),
+      resolveWriteAccountId(c),
       cursor,
       agentRepoScope(c),
     );

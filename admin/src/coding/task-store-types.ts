@@ -4073,14 +4073,14 @@ export interface paths {
     };
     /**
      * List system-cron definitions
-     * @description Returns `{ systemCrons }`, ordered by id. `?enabled=true|false` filters by enabled state; `?accountId=` narrows to one account (omitted: every account).
+     * @description Returns `{ systemCrons }`, ordered by id (then account). With `?accountId=` (an agent token is always pinned to its own account): every built-in cron resolved for that account (`builtIn: true`; name, schedule, timezone and templates from code; disabled with scope `all` until the account enables or scopes it) plus the account's custom crons. An admin token without `?accountId=` gets the same for every account that has at least one stored row. `?enabled=true|false` filters by the resolved enabled state.
      */
     get: {
       parameters: {
         query?: {
           /** @description Only definitions with this enabled state. */
           enabled?: "true" | "false";
-          /** @description Restrict to one account's definitions. Omitted: every account's definitions. */
+          /** @description One account: every built-in resolved for it plus its custom crons. Omitted (admin token): every account that has at least one stored row. Ignored for agent tokens (always their own account). */
           accountId?: string;
         };
         header?: never;
@@ -4103,12 +4103,12 @@ export interface paths {
     put?: never;
     /**
      * Create a system-cron definition — admin-only
-     * @description Creates a definition in `?accountId=` (required for admin tokens: `422` without it, never the default account). `id` must be a lowercase slug; it is embedded in every generated task id. `schedule` must be a 5-field cron expression. `timezone` is optional and accepted only as the literal `UTC` (anything else is `422`); it is always stored as UTC. `repoScope` (default `all`) is `all` or `selected`; `selected` requires a non-empty, de-duplicated `repos` list of org/repo (max 500); `all` ignores `repos`. A duplicate id is `409`.
+     * @description Creates a definition in `?accountId=` (required for admin tokens: `422` without it, never the default account). `id` must be a lowercase slug; it is embedded in every generated task id. `schedule` must be a 5-field cron expression. `timezone` is optional and accepted only as the literal `UTC` (anything else is `422`); it is always stored as UTC. `repoScope` (default `all`) is `all` or `selected`; `selected` requires a non-empty, de-duplicated `repos` list of org/repo (max 500); `all` ignores `repos`. An id already in that account, or a built-in id (every account already has each built-in; enable or scope it instead), is `409`; the same custom id may exist in other accounts.
      */
     post: {
       parameters: {
         query?: {
-          /** @description Optional: require the definition to belong to this account (404 otherwise). */
+          /** @description The account the route acts on. Required for an admin token (422 without it, never the default account); ignored for agent tokens (always their own account). */
           accountId?: string;
         };
         header?: never;
@@ -4157,7 +4157,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Unprocessable — a platform-managed field was sent for a default definition (names the field), or timezone was not the literal UTC */
+        /** @description Unprocessable — no account (an admin token without ?accountId=, names `accountId`), a platform-managed field was sent for a built-in (names the field), or timezone was not the literal UTC */
         422: {
           headers: {
             [name: string]: unknown;
@@ -4189,12 +4189,12 @@ export interface paths {
     head?: never;
     /**
      * Update a system-cron definition — admin-only
-     * @description Updates `repoScope` and `repos` on any definition (`repoScope` is `all` or `selected`; `selected` needs a non-empty `repos` of org/repo, de-duplicated and capped; `all` clears `repos`). Definitions whose id is a platform default are owned by the platform: `name`, `schedule`, `timezone`, `titleTemplate` and `descriptionTemplate` are rejected with `422` naming the field. Definitions created via POST may also update `name`, `schedule`, `titleTemplate` and `descriptionTemplate`; `timezone` is accepted only as `UTC` (else `422`). Omitted fields are untouched. Use /enable and /disable to toggle `enabled`.
+     * @description Updates `repoScope` and `repos` on any definition (`repoScope` is `all` or `selected`; `selected` needs a non-empty `repos` of org/repo, de-duplicated and capped; `all` clears `repos`). Acts on the cron in one account (the agent token's, else `?accountId=`, else `422`); scoping a built-in the account has never touched creates its stored row. Built-in ids are owned by the platform: `name`, `schedule`, `timezone`, `titleTemplate` and `descriptionTemplate` are rejected with `422` naming the field. Definitions created via POST may also update `name`, `schedule`, `titleTemplate` and `descriptionTemplate`; `timezone` is accepted only as `UTC` (else `422`). Omitted fields are untouched. Use /enable and /disable to toggle `enabled`.
      */
     patch: {
       parameters: {
         query?: {
-          /** @description Optional: require the definition to belong to this account (404 otherwise). */
+          /** @description The account the route acts on. Required for an admin token (422 without it, never the default account); ignored for agent tokens (always their own account). */
           accountId?: string;
         };
         header?: never;
@@ -4236,7 +4236,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Not found — no such definition, or it is outside the ?accountId= scope */
+        /** @description Not found — the id is neither a built-in nor one of the account's custom crons (or, for an agent token, the cron has no repo in its scope) */
         404: {
           headers: {
             [name: string]: unknown;
@@ -4245,7 +4245,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Unprocessable — a platform-managed field was sent for a default definition (names the field), or timezone was not the literal UTC */
+        /** @description Unprocessable — no account (an admin token without ?accountId=, names `accountId`), a platform-managed field was sent for a built-in (names the field), or timezone was not the literal UTC */
         422: {
           headers: {
             [name: string]: unknown;
@@ -4269,12 +4269,12 @@ export interface paths {
     put?: never;
     /**
      * Enable a system-cron definition — admin-only
-     * @description Sets `enabled: true` so /fire accepts the definition again. Idempotent.
+     * @description Sets `enabled: true` for the cron in the account (the agent token's, else `?accountId=`, else `422`) and stamps `enabledAt` on a disabled→enabled flip, so /fire accepts it. Enabling a built-in the account has never touched creates its stored row. Idempotent.
      */
     post: {
       parameters: {
         query?: {
-          /** @description Optional: require the definition to belong to this account (404 otherwise). */
+          /** @description The account the route acts on. Required for an admin token (422 without it, never the default account); ignored for agent tokens (always their own account). */
           accountId?: string;
         };
         header?: never;
@@ -4303,8 +4303,17 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Not found — no such definition, or it is outside the ?accountId= scope */
+        /** @description Not found — the id is neither a built-in nor one of the account's custom crons (or, for an agent token, the cron has no repo in its scope) */
         404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Unprocessable — an admin token without ?accountId= (names `accountId`; never the default account) */
+        422: {
           headers: {
             [name: string]: unknown;
           };
@@ -4331,12 +4340,12 @@ export interface paths {
     put?: never;
     /**
      * Disable a system-cron definition — admin-only
-     * @description Sets `enabled: false`; a disabled definition's /fire is `409`. Idempotent.
+     * @description Sets `enabled: false` for the cron in the account (the agent token's, else `?accountId=`, else `422`); a disabled cron's /fire is `409`. Disabling a built-in with no stored row creates the row. Idempotent.
      */
     post: {
       parameters: {
         query?: {
-          /** @description Optional: require the definition to belong to this account (404 otherwise). */
+          /** @description The account the route acts on. Required for an admin token (422 without it, never the default account); ignored for agent tokens (always their own account). */
           accountId?: string;
         };
         header?: never;
@@ -4365,8 +4374,17 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Not found — no such definition, or it is outside the ?accountId= scope */
+        /** @description Not found — the id is neither a built-in nor one of the account's custom crons (or, for an agent token, the cron has no repo in its scope) */
         404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Unprocessable — an admin token without ?accountId= (names `accountId`; never the default account) */
+        422: {
           headers: {
             [name: string]: unknown;
           };
@@ -4393,12 +4411,12 @@ export interface paths {
     put?: never;
     /**
      * Fire one slot of a system cron, exactly once — admin-only
-     * @description Claims the `(id, scheduledFor)` slot and, in the same transaction, creates one task per distinct repo that has no open scan task (a task with `source: 'system-cron'`, this cron as `originRef` and status `pending`, `in_progress` or `blocked`; tasks from other sources do not count): kind `dev`, status `pending`, `hitl: false`, no assignee, `source: 'system-cron'`, id `SC-{id}-{slot}-{owner}-{repo}` where slot is the compact UTC form of scheduledFor (`YYYYMMDDTHHMMSSZ`), and title/description rendered from the definition's templates by plain `{repo}` substitution (nothing else is evaluated). `scheduledFor` must carry an explicit timezone and is truncated to whole seconds. `201 { claimed: true, taskIds }` when this call claimed the slot; `200 { claimed: false, taskIds: [] }` when it was already claimed or a concurrent call won the race, or another fire for the same cron holds the per-cron advisory lock (the slot stays unclaimed and is retried next tick) — nothing is created. When every repo already has an open scan task the slot is still claimed (`201`, `taskIds: []`, trigger `taskCount` 0, no webhook). A failed fire rolls back the claim with the tasks, so retrying is always safe. Disabled definition: `409`.
+     * @description Acts on the cron in one account (the agent token's, else `?accountId=`, else `422`). Claims the `(accountId, id, scheduledFor)` slot and, in the same transaction, creates one task per distinct repo that has no open scan task in that account (a task with `source: 'system-cron'`, this cron as `originRef` and status `pending`, `in_progress` or `blocked`; tasks from other sources do not count): kind `dev`, status `pending`, `hitl: false`, no assignee, `source: 'system-cron'`, id `SC-{id}-{slot}-{owner}-{repo}` where slot is the compact UTC form of scheduledFor (`YYYYMMDDTHHMMSSZ`), and title/description rendered from the cron's templates (for a built-in, always the templates in code) by plain `{repo}` substitution (nothing else is evaluated). `scheduledFor` must carry an explicit timezone and is truncated to whole seconds. `201 { claimed: true, taskIds }` when this call claimed the slot; `200 { claimed: false, taskIds: [] }` when it was already claimed or a concurrent call won the race, or another fire for the same account and cron holds the per-(account, cron) advisory lock (the slot stays unclaimed and is retried next tick) — nothing is created. When every repo already has an open scan task the slot is still claimed (`201`, `taskIds: []`, trigger `taskCount` 0, no webhook). A failed fire rolls back the claim with the tasks, so retrying is always safe. Disabled definition: `409`.
      */
     post: {
       parameters: {
         query?: {
-          /** @description Optional: require the definition to belong to this account (404 otherwise). */
+          /** @description The account the route acts on. Required for an admin token (422 without it, never the default account); ignored for agent tokens (always their own account). */
           accountId?: string;
         };
         header?: never;
@@ -4449,7 +4467,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Not found — no such definition, or it is outside the ?accountId= scope */
+        /** @description Not found — the id is neither a built-in nor one of the account's custom crons (or, for an agent token, the cron has no repo in its scope) */
         404: {
           headers: {
             [name: string]: unknown;
@@ -4460,6 +4478,15 @@ export interface paths {
         };
         /** @description Conflict — the definition is disabled */
         409: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Unprocessable — an admin token without ?accountId= (names `accountId`; never the default account) */
+        422: {
           headers: {
             [name: string]: unknown;
           };
@@ -4484,12 +4511,12 @@ export interface paths {
     };
     /**
      * Most recent claimed slot of a system cron
-     * @description Returns `{ scheduledFor }`: the max claimed `scheduledFor` (whole-second UTC ISO) across the definition's triggers, or `null` when it has never fired. Read-only; used by the scheduler's catch-up.
+     * @description Returns `{ scheduledFor }` for the cron in one account (`?accountId=` for an admin token, else `422`): the max claimed `scheduledFor` (whole-second UTC ISO) across that account's triggers for it, or `null` when it has never fired. Read-only; used by the scheduler's catch-up.
      */
     get: {
       parameters: {
         query?: {
-          /** @description Optional: require the definition to belong to this account (404 otherwise). */
+          /** @description The account the route acts on. Required for an admin token (422 without it, never the default account); ignored for agent tokens (always their own account). */
           accountId?: string;
         };
         header?: never;
@@ -4509,8 +4536,17 @@ export interface paths {
             "application/json": components["schemas"]["LastTriggerResponse"];
           };
         };
-        /** @description Not found — no such definition, or it is outside the ?accountId= scope */
+        /** @description Not found — the id is neither a built-in nor one of the account's custom crons (or, for an agent token, the cron has no repo in its scope) */
         404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Unprocessable — an admin token without ?accountId= (names `accountId`; never the default account) */
+        422: {
           headers: {
             [name: string]: unknown;
           };
@@ -4537,12 +4573,12 @@ export interface paths {
     };
     /**
      * Recent claimed slots of a system cron
-     * @description Returns `{ triggers, nextCursor }`: the definition's claimed slots newest first (by `scheduledFor`, `createdAt` desc tie-break), each `{ scheduledFor, claimedAt, taskCount }`. `claimedAt` is when the slot was claimed. `?limit=` is 1-50 (default 5); out-of-range or non-integer values are `400`. Read-only; skipped ticks are not recorded. `nextCursor` is an opaque cursor — pass it back as `?cursor=` for the next page; `null` on the last page; a malformed cursor is a `400`.
+     * @description Returns `{ triggers, nextCursor }` for the cron in one account (`?accountId=` for an admin token, else `422`): its claimed slots newest first (by `scheduledFor`, `createdAt` desc tie-break), each `{ scheduledFor, claimedAt, taskCount }`. `claimedAt` is when the slot was claimed. `?limit=` is 1-50 (default 5); out-of-range or non-integer values are `400`. Read-only; skipped ticks are not recorded. `nextCursor` is an opaque cursor — pass it back as `?cursor=` for the next page; `null` on the last page; a malformed cursor is a `400`.
      */
     get: {
       parameters: {
         query?: {
-          /** @description Optional: require the definition to belong to this account (404 otherwise). */
+          /** @description The account the route acts on. Required for an admin token (422 without it, never the default account); ignored for agent tokens (always their own account). */
           accountId?: string;
           /** @description Max triggers to return (1-50, default 5). */
           limit?: number;
@@ -4575,8 +4611,17 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Not found — no such definition, or it is outside the ?accountId= scope */
+        /** @description Not found — the id is neither a built-in nor one of the account's custom crons (or, for an agent token, the cron has no repo in its scope) */
         404: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Unprocessable — an admin token without ?accountId= (names `accountId`; never the default account) */
+        422: {
           headers: {
             [name: string]: unknown;
           };
@@ -6769,14 +6814,21 @@ export interface components {
       repos: string[];
       /**
        * Format: date-time
+       * @description When the account's stored row was created; null for a built-in the account has never enabled, disabled or scoped.
        * @example 2026-11-14T00:00:00.000Z
        */
-      createdAt: string;
+      createdAt: string | null;
       /**
        * Format: date-time
+       * @description When the account's stored row last changed; null for a built-in with no stored row.
        * @example 2026-11-14T00:00:00.000Z
        */
-      updatedAt: string;
+      updatedAt: string | null;
+      /**
+       * @description True for a built-in cron: name, schedule, timezone and both templates always come from code; the account stores only enabled, enabledAt, repoScope and repos.
+       * @example false
+       */
+      builtIn: boolean;
     };
     CreateSystemCronBody: {
       /** @example dep-audit */

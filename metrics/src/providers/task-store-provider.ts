@@ -45,6 +45,7 @@ import {
   prAnchor,
   type ReadinessCatalogueRecord,
   type ReadinessSummaryRecord,
+  type SystemCronRecord,
   type TaskRecord,
   type TaskStoreClient,
 } from "../lib/task-store-client.ts";
@@ -451,13 +452,17 @@ export class TaskStoreProvider implements MetricsProvider {
     const now = this.clock.now();
     const nowMs = now.getTime();
 
-    const [defs, prs] = await Promise.all([
+    const [listed, prs] = await Promise.all([
       this.cache.get(
         readKey({ kind: "systemCrons", scope: this.accountScope }),
         () => this.taskStore.listSystemCrons(this.scope()),
       ),
       this.prsUpdatedSince(win.from),
     ]);
+    // SCPA-1.3: crons are per account, so an all-accounts listing repeats an
+    // id once per account. The task reads below are per id across those
+    // accounts, so keep one row per id (enabled when any account enables it).
+    const defs = onePerCronId(listed);
     const prByKey = new Map<string, PrRecord>();
     for (const p of prs) prByKey.set(`${p.repo}#${p.prNumber}`, p);
     const prFor = (t: TaskRecord) =>
@@ -549,7 +554,7 @@ export class TaskStoreProvider implements MetricsProvider {
       };
     });
 
-    const accounts = new Set(defs.map((d) => d.accountId));
+    const accounts = new Set(listed.map((d) => d.accountId));
     return {
       from: win.from,
       to: win.to,
@@ -1815,4 +1820,19 @@ export class TaskStoreProvider implements MetricsProvider {
 
     return table(columns, rows);
   }
+}
+
+/**
+ * One definition per cron id, first seen wins, `enabled` when any account
+ * has it enabled. A single-account listing passes through unchanged.
+ */
+export function onePerCronId(defs: SystemCronRecord[]): SystemCronRecord[] {
+  const byId = new Map<string, SystemCronRecord>();
+  for (const d of defs) {
+    const seen = byId.get(d.id);
+    if (!seen) byId.set(d.id, d);
+    else if (d.enabled && !seen.enabled)
+      byId.set(d.id, { ...seen, enabled: true });
+  }
+  return [...byId.values()];
 }
