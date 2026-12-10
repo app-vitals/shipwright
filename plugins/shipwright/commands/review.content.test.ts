@@ -761,19 +761,42 @@ describe("review.md — external text is data", () => {
 });
 
 describe("review — per-reviewer model resolution", () => {
-  it("step7-dispatch.md states the order, retry reuse and unchanged verifier rule", () => {
+  it("step7-dispatch.md states the order, sonnet floor, explicit-entry exception, retry reuse and unchanged verifier rule", () => {
     const s = norm(refs["step7-dispatch.md"]);
     expect(s).toContain(
-      "the entry's own `model` when it carries one; otherwise `TASK_MODEL`; otherwise `'sonnet'`",
+      "the entry's own `model` when it carries one (an entry naming `haiku` explicitly is honored); otherwise `TASK_MODEL`, raised to `'sonnet'` when it is `haiku`; otherwise `'sonnet'`",
     );
+    expect(s).toContain("The floor is therefore `sonnet` for every reviewer except one whose entry names a model explicitly");
     expect(s).toContain("single-reviewer path and for every reviewer in the multi-reviewer fan-out");
     expect(s).toContain("A retry reuses the same subagent type and model");
     expect(s).toContain("The finding verifier keeps its current model rule");
   });
 
+  it("review.md Step 7 states the haiku floor and the explicit-entry exception", () => {
+    const block = norm(stepBlock("7"));
+    expect(block).toContain("a `TASK_MODEL` of `haiku` is raised to `sonnet`, while an explicit entry `haiku` is honored");
+  });
+
+  it("methodology-contracts/review.md documents the per-reviewer model rule", () => {
+    const s = norm(
+      readFileSync(join(import.meta.dir, "..", "references", "methodology-contracts", "review.md"), "utf-8"),
+    );
+    expect(s).toContain("references/review/step7-dispatch.md");
+    expect(s).toContain("an explicit `haiku` is honored");
+    expect(s).toContain("`TASK_MODEL` raised to `sonnet` when it is `haiku`");
+  });
+
+  it("docs/agent-api-resources.md documents the dispatch model floor and explicit-entry exception", () => {
+    const s = norm(
+      readFileSync(join(import.meta.dir, "..", "..", "..", "docs", "agent-api-resources.md"), "utf-8"),
+    );
+    expect(s).toContain("an explicit `haiku` is honored");
+    expect(s).toContain("raised to `sonnet` when it is `haiku`");
+  });
+
   it("multi-reviewer.md resolves each reviewer's model and keeps the verifier rule", () => {
     const s = norm(refs["multi-reviewer.md"]);
-    expect(s).toContain("that entry's resolved `model` (the entry's model, else `TASK_MODEL`, else `'sonnet'`)");
+    expect(s).toContain("that entry's resolved `model` (the entry's model, else `TASK_MODEL` raised to `'sonnet'` when it is `haiku`, else");
     expect(s).toContain("the same `subagent_type` and model");
     expect(s).toContain("`model: TASK_MODEL ?? 'sonnet'` (unchanged");
   });
