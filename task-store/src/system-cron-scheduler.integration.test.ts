@@ -504,7 +504,7 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
       where: { id: { startsWith: `SC-${CRON_ID_2}-` } },
     });
     expect(t2b.map((t) => [t.accountId, t.id])).toEqual([
-      [ACCOUNT_2, `SC-${CRON_ID_2}-20261115T070000Z-acme-widgets`],
+      [ACCOUNT_2, `SC-${CRON_ID_2}-20261115T070000Z-${ACCOUNT_2}-acme-widgets`],
     ]);
   });
 });

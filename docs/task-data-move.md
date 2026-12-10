@@ -25,7 +25,7 @@ listed repo the tool moves, from whatever account it is in now:
 | `VerificationCheck` | checks for the repo |
 | `CoverageSnapshot`, `ReadinessSnapshot` | snapshots for the repo |
 | `RepoCronRun`, `PatrolFinding` | cron runs and patrol findings for the repo |
-| `SystemCronDefinition`, `SystemCronTrigger` | checked only, never moved (they belong to an account, not a repo) |
+| `SystemCronDefinition`, `SystemCronTrigger` | never moved (they belong to an account, not a repo); only the `repos` list of a selected-scope definition is edited, see below |
 
 `TaskEvent`, `PrFinding` and `PullRequestEvent` have no `accountId`. They keep
 pointing at their parent row and move with it.
@@ -100,12 +100,25 @@ The tool refuses, before writing anything, when:
   readiness snapshot for the same commit, a patrol finding fingerprint, a
   document number, or a session slug (including tasks or documents in the
   target that already use the slug). Rename or remove one side first;
-- a system cron definition with `repoScope: "selected"` in another account lists
-  a moved repo. Remove the repo from it, or recreate the definition in the target
-  account, then rerun;
 - the database has an account-scoped table the tool does not handle.
 
 Reverse refuses on the same collisions in the account rows go back to.
+
+## System cron selections
+
+A system cron belongs to its account, so a moved repo named in a `selected`
+list must follow the repo. The tool changes only the `repos` list:
+
+- the repo is removed from the list of every cron in an account other than the
+  target;
+- if the target account has a stored row for the same cron id with
+  `repoScope: "selected"`, the repo is added to its list.
+
+It never creates, enables, disables or otherwise edits a cron; settings and
+trigger history stay with their account. Preview lists each change. A cron whose
+list becomes empty stays enabled and is reported with a warning. The receipt
+records both lists (`cronSelections`; older receipts without it still reverse),
+and reverse restores them exactly, skipping any list edited since the move.
 
 ## Order of operations
 
