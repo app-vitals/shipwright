@@ -50,6 +50,7 @@
  * the trigger row carry that account.
  */
 
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import {
   BadRequestError,
@@ -499,6 +500,9 @@ export class SystemCronService implements SystemCronServiceLike {
     private clock: Clock = SystemClock(),
     // Same outbound task.write dispatcher TaskService uses; no-op by default.
     private webhookDispatcher: WebhookDispatcher = async () => {},
+    // Tasks fired for this account keep the account-free id format; any other
+    // account's task ids carry the account id (see systemCronTaskId).
+    private bootstrapAccountId: string = DEFAULT_ACCOUNT_ID,
   ) {}
 
   /**
@@ -684,7 +688,12 @@ export class SystemCronService implements SystemCronServiceLike {
     };
 
     const allTasks: Prisma.TaskCreateManyInput[] = repos.map((repo) => {
-      const id = systemCronTaskId(def.id, slot, repo);
+      const id = systemCronTaskId(
+        def.id,
+        slot,
+        repo,
+        def.accountId === this.bootstrapAccountId ? undefined : def.accountId,
+      );
       return {
         id,
         branch: systemCronTaskBranch(id),

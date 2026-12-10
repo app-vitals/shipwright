@@ -294,7 +294,7 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
       where: { id: { startsWith: `SC-${CRON_ID_2}-` } },
     });
     expect(t2.map((t) => t.id)).toEqual([
-      `SC-${CRON_ID_2}-20261114T070000Z-two-only`,
+      `SC-${CRON_ID_2}-20261114T070000Z-${ACCOUNT_2}-two-only`,
     ]);
     expect(t2[0].accountId).toBe(ACCOUNT_2);
     // CRON_ID_2 extends CRON_ID, so its tasks share the prefix; exclude them.
