@@ -361,6 +361,8 @@ export interface StoreConn {
   fetchFn: typeof fetch;
   baseUrl: string;
   token: string;
+  /** Account for the /system-crons read; unset for agent tokens (server-pinned). */
+  accountId?: string;
 }
 
 /** Task-store reads the API detectors need (cron runs, findings, system crons). */
@@ -443,7 +445,9 @@ export function taskStoreClients(conn: StoreConn): {
     systemCrons: {
       async list() {
         const body = await ok<{ systemCrons: SystemCron[] }>(
-          await get("/system-crons"),
+          await get(
+            `/system-crons${conn.accountId ? `?accountId=${encodeURIComponent(conn.accountId)}` : ""}`,
+          ),
           "GET /system-crons",
         );
         return body.systemCrons;
@@ -508,6 +512,7 @@ export function buildDetectorDeps(
       fetchFn: recorder.fetchFn,
       baseUrl: recorder.baseUrl,
       token: recorder.token,
+      accountId: recorder.accountId,
     }),
   };
 }

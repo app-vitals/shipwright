@@ -71,9 +71,10 @@ export interface SystemCronDefinitionView {
 export interface SystemCronStore {
   listEnabled(): Promise<SystemCronDefinitionView[]>;
   /** Max claimed slot (ISO), or null when the definition never fired. */
-  lastTrigger(id: string): Promise<string | null>;
+  lastTrigger(id: string, accountId: string): Promise<string | null>;
   fire(
     id: string,
+    accountId: string,
     scheduledFor: string,
     repos: string[],
   ): Promise<{ claimed: boolean; taskIds: string[] }>;
@@ -184,14 +185,20 @@ export class SystemCronScheduler {
 
     const due: {
       id: string;
-      accountId: string | null;
+      accountId: string;
       slots: Date[];
       scope: Pick<SystemCronDefinitionView, "repoScope" | "repos">;
     }[] = [];
     for (const def of await this.deps.store.listEnabled()) {
+      if (!def.accountId) {
+        this.log(
+          `${P} ${def.id}: definition has no accountId; skipping (nothing called)`,
+        );
+        continue;
+      }
       try {
         const spec = parseCronSchedule(def.schedule);
-        const last = await this.deps.store.lastTrigger(def.id);
+        const last = await this.deps.store.lastTrigger(def.id, def.accountId);
         const slots = dueSlots(
           spec,
           def.timezone,
@@ -201,7 +208,7 @@ export class SystemCronScheduler {
         if (slots.length > 0) {
           due.push({
             id: def.id,
-            accountId: def.accountId ?? null,
+            accountId: def.accountId,
             slots,
             scope: { repoScope: def.repoScope, repos: def.repos },
           });
@@ -215,12 +222,12 @@ export class SystemCronScheduler {
     // One listing per distinct account. A problem with one account's lookup
     // is a skip for that account only; it never rejects the tick.
     const listings = new Map<
-      string | null,
+      string,
       { unconfigured: true } | { repos: string[] }
     >();
     for (const { accountId } of due) {
       if (listings.has(accountId)) continue;
-      const label = accountId ?? "deployment-wide";
+      const label = accountId;
       let listing: Awaited<
         ReturnType<LookupRepositoryLister["listRepositories"]>
       >;
@@ -292,7 +299,7 @@ export class SystemCronScheduler {
       }
       const scheduledFor = slots[slots.length - 1].toISOString();
       try {
-        const res = await this.deps.store.fire(id, scheduledFor, repos);
+        const res = await this.deps.store.fire(id, accountId, scheduledFor, repos);
         fired.push({
           cronId: id,
           scheduledFor,
@@ -337,9 +344,9 @@ export interface HttpSystemCronStoreConfig {
 }
 
 /**
- * The task-store system-cron routes over HTTP, with the admin token and no
- * ?accountId= (every account's definitions; each fire's tasks inherit their
- * definition's account). Any non-2xx throws — including /fire's 409 for a
+ * The task-store system-cron routes over HTTP, with the admin token.
+ * last-trigger and fire carry the definition's ?accountId=; the listing stays
+ * deployment-wide (every account's definitions). Any non-2xx throws — including /fire's 409 for a
  * definition disabled mid-tick. A client-side timeout on /fire is safe: if
  * the task-store committed anyway, the next tick's last-trigger read sees it.
  */
@@ -369,18 +376,18 @@ export function createHttpSystemCronStore(
       );
       return body.systemCrons ?? [];
     },
-    async lastTrigger(id) {
+    async lastTrigger(id, accountId) {
       const body = await call<{ scheduledFor: string | null }>(
         `GET /system-crons/${id}/last-trigger`,
-        `${base}/${encodeURIComponent(id)}/last-trigger`,
+        `${base}/${encodeURIComponent(id)}/last-trigger?accountId=${encodeURIComponent(accountId)}`,
         { headers, signal: AbortSignal.timeout(READ_TIMEOUT_MS) },
       );
       return body.scheduledFor;
     },
-    async fire(id, scheduledFor, repos) {
+    async fire(id, accountId, scheduledFor, repos) {
       const body = await call<{ claimed: boolean; taskIds: string[] }>(
         `POST /system-crons/${id}/fire`,
-        `${base}/${encodeURIComponent(id)}/fire`,
+        `${base}/${encodeURIComponent(id)}/fire?accountId=${encodeURIComponent(accountId)}`,
         {
           method: "POST",
           headers: { ...headers, "Content-Type": "application/json" },

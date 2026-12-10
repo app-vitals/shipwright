@@ -315,7 +315,9 @@ export function buildProductionDeps(opts: {
     getScopedRepos: opts.getScopedRepos,
     ghJson: opts.ghJson,
     listSystemCronIds: async () => {
-      const res = await doFetch(`${baseUrl}/system-crons`, { headers });
+      const account = (process.env.SHIPWRIGHT_ACCOUNT_ID ?? "").trim();
+      const qs = account ? `?accountId=${encodeURIComponent(account)}` : "";
+      const res = await doFetch(`${baseUrl}/system-crons${qs}`, { headers });
       if (!res.ok) {
         throw new Error(`task-store GET /system-crons → ${res.status}`);
       }
