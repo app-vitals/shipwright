@@ -59,6 +59,18 @@ The cron's `prompt` field is a **plain string** — it is not scoped to any part
 
 This is the mechanism for repo-specific scheduled/autonomous behavior — a nightly report, a weekly changelog sync, a custom compliance check — that doesn't belong in the shared `shipwright` plugin. See [agent-api-ops.md](./platform/agent-api-ops.md#cron-jobs) for the full field reference (schedule validation, delivery-target rules, `preCheck`, etc.).
 
+### Custom system crons (per-repo scans)
+
+Besides agent crons, each account can define its own **system crons**: scheduled jobs that file one task per covered repository, like the built-in patrol crons. Platform admins and account owners manage them on the system-crons settings page (`/admin/settings/system-crons`), in the account the page shows:
+
+- **Create:** the "Add a custom cron" card takes an id, a name, a 5-field cron schedule, a title template and a description template (`{repo}` is the only placeholder), and the repository scope. The cron is created **disabled**, its schedule is read in **UTC** (there is no timezone field), and it belongs to that account only, so another account can reuse the same id.
+- **Id rule:** lowercase letters, digits and hyphens, starting with a letter or digit, at most 63 characters, because the id is embedded in every task id the cron files. A built-in id, or an id already used in the account, is refused.
+- **Edit:** the same fields except the id. Built-in crons keep a read-only name, schedule and templates and only take the repository choice.
+- **Delete:** asks for confirmation, then removes the cron and its trigger history. Tasks it already filed stay. Built-in crons have no delete control (disable them instead).
+- A rejected form (invalid schedule, duplicate or built-in id, empty template) shows its errors and saves nothing.
+
+The page is a thin layer over `POST /system-crons`, `PATCH /system-crons/:id` and `DELETE /system-crons/:id` on the task store (each takes `?accountId=`), which you can call directly. See the [admin console glossary](https://shipwrightharness.com/docs/admin-console-glossary#system-crons).
+
 ## Lightweight customization without a companion plugin
 
 If all you need is to tweak config or data — not add a new command or skill — a full companion plugin is overkill. The `entropy-scan` skill, the `review` command, the `plan-session` command, and the `dev-task` command all support a local override file under `.claude/shipwright/` in the target repo, checked before falling back to the plugin's shipped default — the reference pattern for this kind of lightweight customization:
