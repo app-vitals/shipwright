@@ -954,3 +954,31 @@ describe("review-lean.md — --reviewers flag (RRF-1.1)", () => {
     expect(norm(spine)).toContain("Without the flag, behavior is unchanged");
   });
 });
+
+describe("review-lean.md — GitHub PR URL target (RRF-1.2)", () => {
+  const a = () =>
+    norm(spine.slice(spine.indexOf("## Arguments"), spine.indexOf("## Step 1: Config, Identity")));
+
+  it("argument-hint advertises the URL form", () => {
+    const fm = spine.slice(0, spine.indexOf("---", 3));
+    expect(fm).toContain("https://github.com/org/repo/pull/number");
+  });
+
+  it("documents the URL form, optional parts and normalization", () => {
+    expect(a()).toContain("https://github.com/{org}/{repo}/pull/{number}");
+    expect(a()).toContain("scheme and `www.` optional");
+    expect(a()).toContain("query string or fragment");
+    expect(a()).toContain("normalized to `org/repo#number` before any other parsing");
+    expect(a()).toContain("`--reviewers` flag (any order)");
+  });
+
+  it("errors on non-pull GitHub URLs before any query or claim", () => {
+    expect(a()).toContain("not a pull URL");
+    expect(a()).toContain("before any GitHub or task-store query or claim");
+    expect(a()).toContain("error, not `[silent]`");
+  });
+
+  it("keeps existing target forms", () => {
+    expect(a()).toContain("`number`/`#number`");
+  });
+});
