@@ -172,6 +172,12 @@ export interface SystemCronsFetchers {
     cronId: string,
     accountId: string,
   ) => Promise<{ runs: RepoRunSummary[] }>;
+  /**
+   * Repos covered by a loop-enabled agent in the account: the same helper the
+   * scheduler uses (listAccountCoveredRepos). Absent or failing → no coverage
+   * warnings are shown.
+   */
+  fetchCoveredRepos?: (accountId: string) => Promise<string[]>;
 }
 
 /** A cron's recent triggers, or `null` when the fetch failed (or isn't wired). */
@@ -226,6 +232,8 @@ interface PageOpts {
   recentRuns?: Record<string, RecentRuns>;
   /** Latest run per repo, keyed by cron id (PCR-5.1); a missing cron entry hides the table. */
   repoHistory?: Record<string, RepoRunHistory>;
+  /** Repos a loop-enabled agent covers; undefined when unknown (no warnings). */
+  coveredRepos?: string[];
   /** Id of the one cron card to render open (`?cron=`); unknown ids open nothing. */
   openCron?: string;
   /** Platform admins keep the account selector; owners are fixed to their account. */
@@ -428,6 +436,33 @@ export function inScopeRepos(
     .sort();
 }
 
+/** Repos in `scope` that no loop-enabled agent covers (exact match, as the scheduler does). */
+export function uncoveredRepos(
+  scope: readonly string[],
+  covered: readonly string[],
+): string[] {
+  const have = new Set(covered);
+  return scope.filter((r) => !have.has(r));
+}
+
+/** Warning for an enabled cron nobody will work, or "" when covered or unknown. */
+function renderCoverageWarning(c: SystemCronItem, opts: PageOpts): string {
+  if (!c.enabled || !opts.coveredRepos) return "";
+  const style = `style="font-size:13px;margin:0 0 12px"`;
+  if (opts.coveredRepos.length === 0) {
+    return `<div class="alert alert-warning" data-coverage-warning="no-agents" ${style}>This cron is enabled, but no agent in this account has the shipwright loop enabled, so nothing will do its work. Enable the shipwright loop on an agent that has repos configured, or disable this cron.</div>`;
+  }
+  const missing = uncoveredRepos(
+    inScopeRepos(c, opts.repoListing),
+    opts.coveredRepos,
+  );
+  if (missing.length === 0) return "";
+  const items = missing
+    .map((r) => `<li data-uncovered-repo>${escapeHtml(r)}</li>`)
+    .join("");
+  return `<div class="alert alert-warning" data-coverage-warning="uncovered-repos" ${style}>These repositories are in this cron's scope, but no loop-enabled agent in this account covers them, so the cron will not run for them. Add each repository to a loop-enabled agent, or remove it from this cron's scope.<ul style="margin:4px 0 0;padding-left:20px">${items}</ul></div>`;
+}
+
 const HISTORY_CONTROLS = `<div data-history-controls style="display:flex;flex-wrap:wrap;gap:8px;margin-top:8px;font-size:13px"><select class="form-input" data-history-outcome aria-label="Filter by outcome"><option value="has" selected>Has run</option><option value="failed">Failed</option><option value="no_op">No-op</option><option value="never">Never run</option><option value="all">All</option></select><input type="search" class="form-input" data-history-search placeholder="Search repositories" aria-label="Search run history by repository" /><select class="form-input" data-history-sort aria-label="Sort run history"><option value="newest" selected>Last run newest</option><option value="oldest">Last run oldest</option><option value="az">Repository A-Z</option><option value="failedfirst">Outcome failed-first</option></select></div>`;
 
 function renderRepoHistory(repos: string[], history: RepoRunHistory): string {
@@ -555,6 +590,7 @@ function renderCronCard(c: SystemCronItem, opts: PageOpts): string {
       <span>${escapeHtml(c.name)} ${renderCronInfo(c.id)} ${renderCronKind(c)}<span style="display:block;font-size:12px;font-weight:normal;color:var(--vos-text-muted, #6b7280)">Schedule <code data-summary-schedule>${escapeHtml(c.schedule)}</code> · Scope <span data-scope-summary>${escapeHtml(scopeSummary(c))}</span></span></span>
       <span class="badge">${c.enabled ? "Enabled" : "Disabled"}</span>
     </summary>
+    ${renderCoverageWarning(c, opts)}
     <form method="POST" action="${SYSTEM_CRONS_SETTINGS_PATH}/${id}/${c.enabled ? "disable" : "enable"}${q}" style="margin:0 0 12px">
       <button type="submit" class="btn btn-secondary" style="font-size:12px">${toggleLabel}</button>
     </form>
@@ -790,6 +826,14 @@ export function registerSystemCronsRoutes(
         }),
       );
     }
+    let coveredRepos: string[] | undefined;
+    if (deps.fetchCoveredRepos && account && crons.some((x) => x.enabled)) {
+      try {
+        coveredRepos = await deps.fetchCoveredRepos(account.id);
+      } catch {
+        coveredRepos = undefined;
+      }
+    }
     const noticeKey = c.req.query("notice");
     const errorKey = c.req.query("error");
     return deps.html(
@@ -800,6 +844,7 @@ export function registerSystemCronsRoutes(
         recentRuns,
         repoHistory,
         repoListing,
+        coveredRepos,
         account,
         viewer: viewerOf(c).kind,
         timezone: c.var.timezone ?? deps.timezone,
