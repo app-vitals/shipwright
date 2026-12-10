@@ -40,6 +40,8 @@ bun metrics/src/server.ts          # serves on :3460 (override with METRICS_API_
 
 In taskstore mode, `server.ts` wires a `TaskStoreProvider` over an `HttpTaskStoreClient` (tasks + PRs + coverage snapshots) and an `HttpAdminMetricsClient` (token-aggregation stats). Env can also be loaded from a dotenv file (`SHIPWRIGHT_ENV_FILE`, default `~/.shipwright/.env`) — set vars are never overwritten.
 
+**Service key scope.** `METRICS_INTERNAL_API_KEY` is sent to the admin service for exactly these routes (grepped from `metrics/src/lib/admin-metrics-client.ts` and the accounts client): `GET /accounts` (account list), `POST /principals/lookup` (viewer principal and role), `GET /agents` (agent name resolution), `GET /agents/{id}/crons`, `GET /agents/chat-tokens/daily/stats` and `GET /agents/all/cron-runs/stats` (token aggregates). A `platform.read` key is sufficient from platform release 1.207.0; no `*` key is needed. The `*` key still works, so this is not a breaking change. Platform handler gates: `GET /accounts`, `POST /principals/lookup` and the two stats routes call `requireAdminOrPlatformReader` (the stats routes since 1.207.0; the lookup and account routes since 1.195.5); `POST /principals/lookup` is on `PLATFORM_READ_POST_ROUTES`; `GET /agents` passes platform callers via `isAdminOrSessionMember`; `GET /agents/{id}/crons` has no handler gate and is a plain GET, which `platform.read` may call.
+
 ## API Endpoints
 
 All metric endpoints are `GET`, return JSON, and accept the same date-window query params: `preset` (`today` | `7d` | `30d` | `90d`) or an explicit `from`/`to` range. `/metrics/trends` additionally accepts an optional `groupBy` (`day` | `week` | `hour`, defaults to `day`). `/metrics/merged-prs` requires `groupBy` (`day` | `week`, no default) — a missing or invalid value returns `400`.
@@ -345,7 +347,7 @@ The `/public/*` endpoints require **no authentication**. Access is controlled by
 | `SHIPWRIGHT_SESSION_SECRET` | | — | HS256 secret for verifying the `admin_session` cookie. |
 | `METRICS_REQUIRE_OWNER_ROLE` | | `false` | When `true`, gate dashboard/API on the `owner` role, resolved via `POST /principals/lookup` on the accounts client. |
 | `METRICS_ADMIN_URL` | ✅ (taskstore mode) | `http://localhost:3000` | Shipwright admin service base URL (agent name lookups + token-aggregation stats). With `METRICS_TASK_STORE_URL` also set to http(s), selects taskstore mode. |
-| `METRICS_INTERNAL_API_KEY` | | — | Internal key for the accounts client. |
+| `METRICS_INTERNAL_API_KEY` | | — | Platform key for the accounts and admin-stats clients. `*` works; `platform.read` is sufficient from platform 1.207.0. See the service key scope note under taskstore mode. |
 | `METRICS_DASHBOARD_TOKEN` | | — | Optional dashboard access token. |
 | `METRICS_DASHBOARD_DEV_AUTH` | | `false` | Bypasses `/dashboard` and `/metrics/*` auth for local dev (no login flow in `task stack`). Must not be enabled in production. |
 | `SENTRY_DSN` | | — | Optional Sentry error reporting DSN. When set, the metrics service initializes Sentry and mounts error-capture middleware that reports 5xx and unhandled exceptions. When unset, Sentry is disabled (zero telemetry overhead). Env-var-only (secret). |
