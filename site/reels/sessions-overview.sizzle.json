@@ -120,12 +120,10 @@
         "  <tbody>",
         "    <tr><td><strong>Follow</strong></td><td>You are notified about this session. Nobody else is affected</td><td>Anyone who can see it</td></tr>",
         "    <tr><td><strong>Assign to me</strong></td><td>You become the owner, so it shows under Mine</td><td>Anyone who can see it</td></tr>",
-        "    <tr><td><strong>Archive, Unarchive</strong></td><td>Hides it from the main list, or brings it back. Nothing is deleted</td><td>Admins and account owners</td></tr>",
-        "    <tr><td><strong>Rename</strong></td><td>Sets the title. A blank title clears it</td><td>Admins and account owners</td></tr>",
         "  </tbody>",
         "</table>"
       ],
-      "narration": "The actions fall into two groups. Following and taking ownership are personal, and open to anyone who can see the session. Archiving and renaming change what everyone sees, so they are kept for platform admins and for an account's owners. None of them touches the tasks themselves, and there is no way to delete a session from here.",
+      "narration": "There are two actions. Following and taking ownership are personal, and open to anyone who can see the session. Neither touches the tasks themselves, and there is no way to archive, rename or delete a session from here. Finished sessions are archived automatically.",
       "detail": {
         "title": "What following sends you",
         "html": [
