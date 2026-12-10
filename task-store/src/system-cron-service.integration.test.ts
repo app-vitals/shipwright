@@ -81,7 +81,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
 
   beforeEach(async () => {
     prisma = createPrismaClient(TEST_DB as string);
-    service = new SystemCronService(prisma);
+    service = new SystemCronService(prisma, undefined, undefined, ACCOUNT);
     await cleanup(prisma);
     await prisma.systemCronDefinition.create({
       data: {
@@ -186,7 +186,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
     try {
       const results = await Promise.all(
         clients.map((client) =>
-          new SystemCronService(client).fire(
+          new SystemCronService(client, undefined, undefined, ACCOUNT).fire(
             CRON_ID,
             {
               scheduledFor: SCHEDULED_FOR,
@@ -216,7 +216,12 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
   });
 
   it("a fire that fails mid-transaction leaves nothing behind, and a retry is safe", async () => {
-    const flaky = new SystemCronService(failingPrisma(prisma, 1));
+    const flaky = new SystemCronService(
+      failingPrisma(prisma, 1),
+      undefined,
+      undefined,
+      ACCOUNT,
+    );
 
     await expect(
       flaky.fire(
@@ -282,6 +287,65 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
     expect(b.claimed).toBe(true);
     expect(a.taskIds).toEqual([`SC-${CRON_ID}-20261114T090000Z-acme-widgets`]);
     expect(b.taskIds).toEqual([`SC-${CRON_ID}-20261115T090000Z-acme-widgets`]);
+  });
+
+  it("two accounts firing the same cron, slot and repo get distinct ids and branches", async () => {
+    const OTHER = "acct-scr-other";
+    await prisma.systemCronDefinition.create({
+      data: {
+        id: CRON_ID,
+        accountId: OTHER,
+        name: "Dependency audit",
+        schedule: "0 9 * * *",
+        timezone: "UTC",
+        enabled: true,
+        titleTemplate: "Dependency audit: {repo}",
+        descriptionTemplate: "Audit {repo}.",
+      },
+    });
+    const input = { scheduledFor: SCHEDULED_FOR, repos: ["acme/widgets"] };
+    const a = await service.fire(CRON_ID, input, ACCOUNT);
+    const b = await service.fire(CRON_ID, input, OTHER);
+
+    expect(a.claimed).toBe(true);
+    expect(b.claimed).toBe(true);
+    // ACCOUNT is the bootstrap account here: the original id format.
+    expect(a.taskIds).toEqual([`SC-${CRON_ID}-${SLOT}-acme-widgets`]);
+    expect(b.taskIds).toEqual([`SC-${CRON_ID}-${SLOT}-${OTHER}-acme-widgets`]);
+
+    const tasks = await prisma.task.findMany({
+      where: { id: { startsWith: "SC-" } },
+      orderBy: { accountId: "asc" },
+    });
+    expect(tasks.map((t) => [t.accountId, t.originRef])).toEqual([
+      [ACCOUNT, CRON_ID],
+      [OTHER, CRON_ID],
+    ]);
+    expect(tasks.map((t) => t.branch)).toEqual([
+      `feat/sc-${CRON_ID}-${SLOT.toLowerCase()}-acme-widgets`,
+      `feat/sc-${CRON_ID}-${SLOT.toLowerCase()}-${OTHER}-acme-widgets`,
+    ]);
+  });
+
+  it("the default account keeps the original id format when it is the bootstrap account", async () => {
+    await prisma.systemCronDefinition.create({
+      data: {
+        id: CRON_ID,
+        accountId: DEFAULT_ACCOUNT_ID,
+        name: "Dependency audit",
+        schedule: "0 9 * * *",
+        timezone: "UTC",
+        enabled: true,
+        titleTemplate: "t {repo}",
+        descriptionTemplate: "d {repo}",
+      },
+    });
+    const r = await new SystemCronService(prisma).fire(
+      CRON_ID,
+      { scheduledFor: SCHEDULED_FOR, repos: ["acme/widgets"] },
+      DEFAULT_ACCOUNT_ID,
+    );
+    expect(r.taskIds).toEqual([`SC-${CRON_ID}-${SLOT}-acme-widgets`]);
   });
 
   it("sub-second variants of one instant map to the same slot", async () => {
@@ -435,9 +499,14 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
         await seedTask(`all${i}`, repo, "pending", "system-cron");
       }
       const events: unknown[] = [];
-      const svc = new SystemCronService(prisma, undefined, async (...args) => {
-        events.push(args);
-      });
+      const svc = new SystemCronService(
+        prisma,
+        undefined,
+        async (...args) => {
+          events.push(args);
+        },
+        ACCOUNT,
+      );
       const result = await svc.fire(
         CRON_ID,
         {
@@ -552,7 +621,7 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
 
   beforeEach(async () => {
     prisma = createPrismaClient(TEST_DB as string);
-    service = new SystemCronService(prisma);
+    service = new SystemCronService(prisma, undefined, undefined, ACCOUNT);
     await cleanup(prisma);
   });
 
@@ -794,7 +863,12 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
 
   it("stamps enabledAt on create and on a disabled→enabled flip only; disable clears it", async () => {
     let now = new Date("2026-11-14T08:00:00.000Z");
-    const clocked = new SystemCronService(prisma, { now: () => now });
+    const clocked = new SystemCronService(
+      prisma,
+      { now: () => now },
+      undefined,
+      ACCOUNT,
+    );
     const base = {
       name: "Audit",
       schedule: "0 9 * * *",
@@ -852,7 +926,12 @@ describeOrSkip(
     beforeEach(async () => {
       prisma = createPrismaClient(TEST_DB as string);
       now = new Date("2026-11-14T08:00:00.000Z");
-      service = new SystemCronService(prisma, { now: () => now });
+      service = new SystemCronService(
+        prisma,
+        { now: () => now },
+        undefined,
+        ACCOUNT,
+      );
       await cleanup(prisma);
     });
 
@@ -1209,7 +1288,7 @@ describeOrSkip(
 
     beforeEach(async () => {
       prisma = createPrismaClient(TEST_DB as string);
-      service = new SystemCronService(prisma);
+      service = new SystemCronService(prisma, undefined, undefined, ACCOUNT);
       await cleanup(prisma);
     });
 
@@ -1365,7 +1444,7 @@ describeOrSkip("SystemCronService agent repo scope (integration)", () => {
 
   beforeEach(async () => {
     prisma = createPrismaClient(TEST_DB as string);
-    service = new SystemCronService(prisma);
+    service = new SystemCronService(prisma, undefined, undefined, ACCOUNT);
     await cleanup(prisma);
     await prisma.systemCronDefinition.createMany({
       data: [
