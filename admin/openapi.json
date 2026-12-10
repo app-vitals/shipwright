@@ -211,10 +211,7 @@
             ]
           },
           "accountId": {
-            "type": [
-              "string",
-              "null"
-            ]
+            "type": "string"
           },
           "createdAt": {
             "type": "string",
@@ -288,6 +285,14 @@
             "type": "integer",
             "example": 14
           },
+          "reviewOnRequest": {
+            "type": "boolean",
+            "example": true
+          },
+          "reviewRetentionDays": {
+            "type": "integer",
+            "example": 30
+          },
           "ownerEmail": {
             "type": [
               "string",
@@ -337,6 +342,8 @@
           "maxFindings",
           "cleanupMergedWorktrees",
           "cleanupAfterDays",
+          "reviewOnRequest",
+          "reviewRetentionDays",
           "ownerEmail",
           "anthropicIdentityName",
           "anthropicServiceAccountId",
@@ -394,10 +401,7 @@
             "example": false
           },
           "accountId": {
-            "type": [
-              "string",
-              "null"
-            ],
+            "type": "string",
             "minLength": 1,
             "example": "acct_123"
           },
@@ -448,6 +452,16 @@
           "cleanupAfterDays": {
             "type": "integer",
             "example": 14
+          },
+          "reviewOnRequest": {
+            "type": "boolean",
+            "example": true
+          },
+          "reviewRetentionDays": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3650,
+            "example": 30
           }
         }
       },
@@ -636,6 +650,16 @@
           "templateDetached": {
             "type": "boolean",
             "example": false
+          },
+          "reviewOnRequest": {
+            "type": "boolean",
+            "example": true
+          },
+          "reviewRetentionDays": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 3650,
+            "example": 30
           }
         },
         "required": [
@@ -1015,6 +1039,35 @@
                   "adopted",
                   "deleted"
                 ]
+              },
+              "phaseMethodology": {
+                "type": "object",
+                "properties": {
+                  "created": {
+                    "type": "integer"
+                  },
+                  "updated": {
+                    "type": "integer"
+                  },
+                  "adopted": {
+                    "type": "integer"
+                  },
+                  "deleted": {
+                    "type": "integer"
+                  },
+                  "failed": {
+                    "type": "string"
+                  },
+                  "noop": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "created",
+                  "updated",
+                  "adopted",
+                  "deleted"
+                ]
               }
             },
             "required": [
@@ -1056,7 +1109,8 @@
                     "plugin",
                     "cron",
                     "marketplace",
-                    "setting"
+                    "setting",
+                    "phaseMethodology"
                   ]
                 },
                 "key": {
@@ -1068,7 +1122,8 @@
                     "cron_name_conflict",
                     "invalid_cron_schedule",
                     "denylisted_env_key",
-                    "marketplace_conflict"
+                    "marketplace_conflict",
+                    "phase_methodology_conflict"
                   ]
                 }
               },
@@ -1114,7 +1169,8 @@
               "plugin",
               "cron",
               "marketplace",
-              "setting"
+              "setting",
+              "phaseMethodology"
             ]
           },
           "key": {
@@ -2488,6 +2544,20 @@
             ],
             "example": "shipwright:code-reviewer"
           },
+          "rowSource": {
+            "type": "string",
+            "enum": [
+              "template",
+              "custom"
+            ],
+            "example": "custom",
+            "description": "`template` rows follow the agent template; `custom` rows are the agent's own (and tombstones)."
+          },
+          "enabled": {
+            "type": "boolean",
+            "example": true,
+            "description": "false marks a tombstone: a removed template row that reconciles must not re-add."
+          },
           "updatedAt": {
             "type": "string",
             "format": "date-time",
@@ -2499,6 +2569,8 @@
           "agentId",
           "phase",
           "subagentType",
+          "rowSource",
+          "enabled",
           "updatedAt"
         ]
       },
@@ -3414,6 +3486,25 @@
             "example": [
               "/v1/**"
             ]
+          },
+          "rules": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "method": {
+                  "type": "string"
+                },
+                "path": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "method",
+                "path"
+              ]
+            },
+            "description": "Additive method/path pairs allowed on top of `methods x paths`. When given, `methods` and `paths` may be empty."
           }
         },
         "required": [
@@ -3582,6 +3673,31 @@
         },
         "additionalProperties": {},
         "description": "Partial update. Unknown fields are rejected with 422."
+      },
+      "CredentialRouteGroupsWrapper": {
+        "type": "object",
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "groups"
+        ]
+      },
+      "SetCredentialRouteGroupBody": {
+        "type": "object",
+        "properties": {
+          "enabled": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "enabled"
+        ]
       },
       "McpOAuthProbeResult": {
         "type": "object",
@@ -5158,6 +5274,14 @@
             "type": "integer",
             "example": 14
           },
+          "reviewOnRequest": {
+            "type": "boolean",
+            "example": true
+          },
+          "reviewRetentionDays": {
+            "type": "integer",
+            "example": 30
+          },
           "restrictSlackToMembers": {
             "type": "boolean",
             "example": false
@@ -5384,7 +5508,7 @@
               "string",
               "null"
             ],
-            "description": "Null for the deployment-wide App."
+            "description": "The owning account. Apps are per account."
           },
           "role": {
             "type": "string",
@@ -5841,7 +5965,8 @@
           "plugin",
           "cron",
           "marketplace",
-          "setting"
+          "setting",
+          "phaseMethodology"
         ]
       },
       "PutTemplateBody": {
@@ -5852,7 +5977,7 @@
               "string",
               "null"
             ],
-            "description": "Owning account; null or omitted = deployment-wide (platform admins only). Account callers may omit it or send their own account."
+            "description": "Owning account. Templates are per account with no deployment-wide scope: platform admins must name one (422 when null or omitted). Account callers may omit it or send their own account."
           },
           "specialty": {
             "type": [
@@ -5886,7 +6011,7 @@
           "payload": {
             "type": "object",
             "additionalProperties": {},
-            "description": "Kind-specific fields. env: {value, secret?}; tool: {enabled?}; plugin: {version?, enabled?}; cron: {schedule, prompt, channel?, user?, silent?, enabled?, preCheck?}; marketplace: {source, ref?} (key = marketplace name); setting: {value: boolean} (key = an allowlisted agent field, currently restrictSlackToMembers; applied only when an agent is created, never to existing agents).",
+            "description": "Kind-specific fields. env: {value, secret?}; tool: {enabled?}; plugin: {version?, enabled?}; cron: {schedule, prompt, channel?, user?, silent?, enabled?, preCheck?}; marketplace: {source, ref?} (key = marketplace name); setting: {value: boolean} (key = an allowlisted agent field, currently restrictSlackToMembers; applied only when an agent is created, never to existing agents); phaseMethodology: {subagentType: string} (key = phase name; validated by the coding extension when installed, 422 for an unknown phase or invalid value).",
             "example": {
               "value": "lin_abc",
               "secret": true
@@ -6338,7 +6463,7 @@
     "/agents/{id}": {
       "get": {
         "summary": "Get an agent",
-        "description": "Admin-only. Returns the full agent record including `selfHosted`, `repos`, `reviewAuthorAllowlist`, `patchAuthorAllowlist`, `restrictSlackToMembers`, `specialty`, `accountId` (null for unassigned agents), and `missingRequiredEnv` — required env keys declared by the agent's type with no corresponding AgentEnv row yet (informational only).",
+        "description": "Admin or a `platform.read` / `platform.ops` key. Returns the full agent record including `selfHosted`, `repos`, `reviewAuthorAllowlist`, `patchAuthorAllowlist`, `restrictSlackToMembers`, `specialty`, `accountId`, and `missingRequiredEnv` — required env keys declared by the agent's type with no corresponding AgentEnv row yet (informational only).",
         "parameters": [
           {
             "schema": {
@@ -6385,7 +6510,7 @@
       },
       "patch": {
         "summary": "Update an agent",
-        "description": "Admin-only. Updates `selfHosted` (platform admin only to change — 403 otherwise; sending the current value is a no-op), `repos`, `reviewAuthorAllowlist`, `patchAuthorAllowlist`, `restrictSlackToMembers`, `slackId`, `trialExpiresAt`, `githubUsername` (platform admin only — 403 otherwise; `null` clears it; lower-cased on save; 422 for invalid GitHub login syntax; no GitHub call), `accountId` (platform admin only — 403 for session members; `null` clears it; reconciles the workload of in-cluster agents; does not move historical task-store rows), and/or `podServiceAccountName` (platform admin only — 403 otherwise; `null` clears it; 409 unless SHIPWRIGHT_K8S_AGENT_POD_SERVICE_ACCOUNT_ENABLED is on; 422 for agents with a per-agent federated identity; reconciles the workload so the pod is recreated under the new ServiceAccount). `specialty` (platform admin only — 403 otherwise; 422 when the type is unknown; a no-op when unchanged; otherwise persists the new type, reconciles the agent's system crons against it — system crons the new type does not declare are deleted, user crons survive — and reconciles the workload of in-cluster agents so the pod runs the image mapped to the new specialty). `trialExpiryWarnedAt` is not updatable via this route. `repos` here REPLACES the whole list; for incremental changes use `POST /agents/{id}/repos` (add) and `DELETE /agents/{id}/repos/{owner}/{name}` (remove). Returns the updated agent, including a `warning` field when `restrictSlackToMembers` is set true on an agent with zero members.",
+        "description": "Admin-only. Updates `selfHosted` (platform admin only to change — 403 otherwise; sending the current value is a no-op), `repos`, `reviewAuthorAllowlist`, `patchAuthorAllowlist`, `restrictSlackToMembers`, `slackId`, `trialExpiresAt`, `githubUsername` (platform admin only — 403 otherwise; `null` clears it; lower-cased on save; 422 for invalid GitHub login syntax; no GitHub call), `accountId` (platform admin only — 403 for session members; reassigns the agent, it cannot be cleared; reconciles the workload of in-cluster agents; does not move historical task-store rows), and/or `podServiceAccountName` (platform admin only — 403 otherwise; `null` clears it; 409 unless SHIPWRIGHT_K8S_AGENT_POD_SERVICE_ACCOUNT_ENABLED is on; 422 for agents with a per-agent federated identity; reconciles the workload so the pod is recreated under the new ServiceAccount). `specialty` (platform admin only — 403 otherwise; 422 when the type is unknown; a no-op when unchanged; otherwise persists the new type, reconciles the agent's system crons against it — system crons the new type does not declare are deleted, user crons survive — and reconciles the workload of in-cluster agents so the pod runs the image mapped to the new specialty). `trialExpiryWarnedAt` is not updatable via this route. `repos` here REPLACES the whole list; for incremental changes use `POST /agents/{id}/repos` (add) and `DELETE /agents/{id}/repos/{owner}/{name}` (remove). Returns the updated agent, including a `warning` field when `restrictSlackToMembers` is set true on an agent with zero members.",
         "parameters": [
           {
             "schema": {
@@ -6769,7 +6894,7 @@
     "/agents": {
       "get": {
         "summary": "List all agents",
-        "description": "Admin-only. Returns every agent's `id`, `name`, `selfHosted`, and `specialty` — used for metrics name resolution. Optional `accountId` restricts the list to that account's agents; a non-admin caller naming an account other than its own gets 403.",
+        "description": "Admin or a `platform.read` / `platform.ops` key. Returns every agent's `id`, `name`, `selfHosted`, and `specialty` — used for metrics name resolution. Optional `accountId` restricts the list to that account's agents; a non-admin caller naming an account other than its own gets 403.",
         "parameters": [
           {
             "schema": {
@@ -8603,6 +8728,53 @@
             }
           }
         }
+      },
+      "delete": {
+        "summary": "Remove a phase's subagent-type override",
+        "description": "Removes the agent's override for one pipeline phase. A template-sourced row is tombstoned (`enabled: false`, `rowSource: custom`) so a later template reconcile does not re-add it; a custom row is deleted. Returns 404 when the agent has no row for the phase.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "prd",
+                "plan-session",
+                "review",
+                "patch",
+                "deploy",
+                "dev-task"
+              ],
+              "example": "review"
+            },
+            "required": true,
+            "name": "phase",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Override removed or tombstoned"
+          },
+          "404": {
+            "description": "Agent or phase override not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/agents/{id}/marketplaces": {
@@ -9325,7 +9497,7 @@
     "/agents/{id}/credential-routes": {
       "get": {
         "summary": "List credential routes",
-        "description": "Returns the agent's credential routes by name. A literal credential is shown as `***`; its value is never returned.",
+        "description": "Returns the agent's credential routes by name. A literal credential is shown as `***`; its value is never returned. While a platform route group is switched on for the agent, the group's routes (`api`: `task-store`, `admin`, `chat`; `git`: `git`, scoped to the agent's repos) are generated from code and listed with the id `platform:<name>`; they have no stored row (update and delete answer 404), and a stored route of the same name is left out until the group is switched off.",
         "parameters": [
           {
             "schema": {
@@ -9450,7 +9622,7 @@
     "/agents/{id}/credential-routes/resolved": {
       "get": {
         "summary": "Resolve credential routes (runtime only)",
-        "description": "Returns the agent's enabled credential routes with decrypted credentials. Accepted only for the agent's own runtime-kind token: tools-kind tokens, other agents' tokens, admin keys and sessions get 403.",
+        "description": "Returns the agent's enabled credential routes with decrypted credentials, including the generated platform routes of its switched-on groups (same collision rule as the list). Accepted only for the agent's own runtime-kind token: tools-kind tokens, other agents' tokens, admin keys and sessions get 403.",
         "parameters": [
           {
             "schema": {
@@ -9641,6 +9813,103 @@
           },
           "404": {
             "description": "Credential route not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Credential routes not configured",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/{id}/credential-route-groups/{group}": {
+      "put": {
+        "summary": "Switch a platform credential route group on or off",
+        "description": "Temporary migration tooling (removed with the credential-hiding rollout). Switches one platform route group (`api` or `git`) on or off for the agent and returns the groups now on; the agent's generated routes follow on its next sync, and switching off restores direct access. Idempotent. Only an admin or a `platform.ops` key may call this: agent tokens (runtime and tools), `platform.read` keys and non-admin session members get 403. 422 on an unknown group or agent.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "api"
+            },
+            "required": true,
+            "name": "group",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetCredentialRouteGroupBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Platform groups now switched on for the agent",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialRouteGroupsWrapper"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Admin or platform.ops key required",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Agent not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unknown group or agent",
             "content": {
               "application/json": {
                 "schema": {
@@ -10098,7 +10367,7 @@
     "/agents/all/cron-runs/stats": {
       "get": {
         "summary": "Get aggregated cron-run token stats",
-        "description": "Admin-only. Returns token usage and cost aggregated across all agents' cron runs, broken down by agent, cron, model, day, and pipeline phase. Optional `from`/`to` ISO datetime query params bound the range; optional `accountId` restricts the stats to that account's agents.",
+        "description": "Admin or a `platform.read` / `platform.ops` key. Returns token usage and cost aggregated across all agents' cron runs, broken down by agent, cron, model, day, and pipeline phase. Optional `from`/`to` ISO datetime query params bound the range; optional `accountId` restricts the stats to that account's agents.",
         "parameters": [
           {
             "schema": {
@@ -10168,7 +10437,7 @@
     "/agents/all/cron-runs/outcomes": {
       "get": {
         "summary": "Get cron-run outcomes per phase and context fingerprint",
-        "description": "Admin-only. Returns, per (phase, contextFingerprint): run, completed, failed, and skipped counts, a skipReasons histogram, avg and p50 duration, avg turns, avg tool calls, and avg first-turn context tokens. Optional `from`/`to` ISO datetime query params bound the range on startedAt.",
+        "description": "Admin or a `platform.read` / `platform.ops` key. Returns, per (phase, contextFingerprint): run, completed, failed, and skipped counts, a skipReasons histogram, avg and p50 duration, avg turns, avg tool calls, and avg first-turn context tokens. Optional `from`/`to` ISO datetime query params bound the range on startedAt.",
         "parameters": [
           {
             "schema": {
@@ -10364,7 +10633,7 @@
     "/agents/all/cron-runs/dev-task-adherence": {
       "get": {
         "summary": "Get dev-task adherence report",
-        "description": "Admin-only. Per dev-task run, compares skill-usage subagent dispatches against the required-steps table and reports per-step ran/skipped, with per-step adherence rates overall, per variant (contextFingerprint) and per commandVariant (default vs alternate). Rates cover task-bearing runs only (dispatched against a work item); `counts` separates them from silent no-ready-task ticks. A dispatch proves a step started, not that it was done well. Each series also carries `outcomes` (DTA-8.2): PRs, mean patch/review cycles, share of tasks with 0 and 2+ patch cycles, CI first-pass rate and mean ciFixAttempts, computed over tasks whose runs all used one arm; tasks that ran in more than one commandVariant are excluded and reported as `counts.mixedTasks`. Each series also carries `cost` (DTA-9.3): mean cost per run and token totals summed from the run's model breakdown (arm series exclude mixed-arm tasks; overall keeps every run). Each series also carries `effort`: mean turns, mean duration (completedAt - startedAt, ms) and mean first-turn context tokens (baselineContextTokens), each as `{n, missing, mean}` where runs lacking a value (unrecorded turns, unfinished run, resumed run with no baseline) are excluded from the mean and counted in `missing`; merged stalled/resumed runs sum turns and duration, and arm series use the same single-arm filter as `cost`. The response also carries `abVerdict`, next to `byCommandVariant`: a default-vs-alternate verdict per metric (adherence rate, patch cycles, mean turns, mean first-turn context tokens, cost per run) over single-arm tasks. Each metric is `insufficient-data` unless both arms have at least 20 runs (and 20 contributing values for that metric) and, for the relative metrics, the default mean is nonzero (a zero baseline makes the relative change undefined); otherwise it is `regression` (significant and past the bar: adherence down 10 points, or patch cycles/turns/context/cost up 20% relative to default), `improvement` (significant, better direction) or `no-regression-detected-within-MDE`. Every metric reports the minimum detectable effect at 80% power (two-sided alpha 0.05, normal approximation; two-proportion z-test for adherence, Welch z-test on means otherwise) so a small trial cannot read as no difference; the wording never states that quality is unchanged. No LLM judge, no new data sources. With `command=patch`, each series also carries `patchGuardrails` — repeat-patch rate (patched again after a push), CI-green-after-patch rate (a proxy: patched PRs with no CI failure recorded) and mean patch cycles over single-arm PRs — and `counts.mixedPrs` reports PRs that ran in both arms. With `command=review`, each series also carries `reviewGuardrails` over single-arm PRs reviewed at least once — repeat-review rate (reviewCycles > 1), clean-first-pass-approve rate (reviewCycles == 1 and reviewState approved; a proxy, since the PR record keeps no per-review history) and mean review cycles — and `counts.mixedPrs` reports PRs that ran in both arms. Note: repeat-review rate may be confounded by the known false-positive in the unaddressed-findings gate (tracked in DTA-11.1) until that ships — a PR can show as needing re-review because of that gate, not because the review itself was wrong. Optional `from`/`to` ISO datetime params bound startedAt. Optional `command` (`dev-task` default, `patch` or `review`) selects which phase to score: review runs are scored against the review required-steps table (Step 7 reviewer dispatch and Step 11b PR-record completion measured, other steps unmeasured); patch runs are scored against the patch required-steps table (lane-agnostic first cut; fix dispatch and PR-record push proof measured, other steps unmeasured) and grouped by commandVariant, with `command` echoed in the response.",
+        "description": "Admin-only. Per dev-task run, compares skill-usage subagent dispatches against the required-steps table and reports per-step ran/skipped, with per-step adherence rates overall, per variant (contextFingerprint) and per commandVariant (default vs alternate). Rates cover task-bearing runs only (dispatched against a work item); `counts` separates them from silent no-ready-task ticks. A dispatch proves a step started, not that it was done well. Each series also carries `outcomes` (DTA-8.2): PRs, mean patch/review cycles, share of tasks with 0 and 2+ patch cycles, CI first-pass rate and mean ciFixAttempts, computed over tasks whose runs all used one arm; tasks that ran in more than one commandVariant are excluded and reported as `counts.mixedTasks`. Each series also carries `cost` (DTA-9.3): mean cost per run and token totals summed from the run's model breakdown (arm series exclude mixed-arm tasks; overall keeps every run). Each series also carries `effort`: mean turns, mean duration (completedAt - startedAt, ms) and mean first-turn context tokens (baselineContextTokens), each as `{n, missing, mean}` where runs lacking a value (unrecorded turns, unfinished run, resumed run with no baseline) are excluded from the mean and counted in `missing`; merged stalled/resumed runs sum turns and duration, and arm series use the same single-arm filter as `cost`. The response also carries `abVerdict`, next to `byCommandVariant`: a default-vs-alternate verdict per metric (adherence rate, patch cycles, mean turns, mean first-turn context tokens, cost per run) over single-arm tasks. Each metric is `insufficient-data` unless both arms have at least 20 runs (and 20 contributing values for that metric) and, for the relative metrics, the default mean is nonzero (a zero baseline makes the relative change undefined); otherwise it is `regression` (significant and past the bar: adherence down 10 points, or patch cycles/turns/context/cost up 20% relative to default), `improvement` (significant, better direction) or `no-regression-detected-within-MDE`. Every metric reports the minimum detectable effect at 80% power (two-sided alpha 0.05, normal approximation; two-proportion z-test for adherence, Welch z-test on means otherwise) so a small trial cannot read as no difference; the wording never states that quality is unchanged. No LLM judge, no new data sources. With `command=patch`, each series also carries `patchGuardrails` — repeat-patch rate (patched again after a push), CI-green-after-patch rate (a proxy: patched PRs with no CI failure recorded) and mean patch cycles over single-arm PRs — and `counts.mixedPrs` reports PRs that ran in both arms. With `command=review`, each series also carries `reviewGuardrails` over single-arm PRs reviewed at least once — repeat-review rate (reviewCycles > 1), clean-first-pass-approve rate (reviewCycles == 1 and reviewState approved; a proxy, since the PR record keeps no per-review history) and mean review cycles — and `counts.mixedPrs` reports PRs that ran in both arms. Note: repeat-review rate may be confounded by the known false-positive in the unaddressed-findings gate (tracked in DTA-11.1) until that ships — a PR can show as needing re-review because of that gate, not because the review itself was wrong. For `command=dev-task` (default) and `command=review`, the report also carries `gate`: the recorded required-dispatch gate outcomes, read from the task-store gate events (task events for dev-task, PR events for review; the latest event wins) over task-bearing runs only. `gate.counts` is `{pass, miss, exempt, unrecorded}`; a run with no gate event, or whose events could not be fetched, is `unrecorded` and is never counted as pass. `gate.missRate` is miss / (pass + miss), null when that denominator is 0 (exempt and unrecorded are excluded). `gate.byPhase[]` and `gate.byAgent[]` (keyed by the cron run's agentId) carry the same `counts` and `missRate`. `gate.verifier` reports separately `ran` (the run dispatched shipwright:finding-verifier at least once), `notRan` and `multiReviewerRuns` (runs with more than one reviewer dispatch); it never changes pass or miss. The report only aggregates what the gate recorded; the required dispatch types are defined by the required-steps JSON, not here. `command=patch` carries no `gate`. Optional `from`/`to` ISO datetime params bound startedAt. Optional `command` (`dev-task` default, `patch` or `review`) selects which phase to score: review runs are scored against the review required-steps table (Step 7 reviewer dispatch and Step 11b PR-record completion measured, other steps unmeasured); patch runs are scored against the patch required-steps table (lane-agnostic first cut; fix dispatch and PR-record push proof measured, other steps unmeasured) and grouped by commandVariant, with `command` echoed in the response.",
         "parameters": [
           {
             "schema": {
@@ -10547,7 +10816,7 @@
     "/agents/chat-tokens/daily/stats": {
       "get": {
         "summary": "Get aggregated chat token daily stats",
-        "description": "Admin-only. Returns Slack chat token usage aggregated across all agents, broken down by agent, model, and day. Optional `from`/`to` YYYY-MM-DD query params bound the range; optional `accountId` restricts the stats to that account's agents.",
+        "description": "Admin or a `platform.read` / `platform.ops` key. Returns Slack chat token usage aggregated across all agents, broken down by agent, model, and day. Optional `from`/`to` YYYY-MM-DD query params bound the range; optional `accountId` restricts the stats to that account's agents.",
         "parameters": [
           {
             "schema": {
@@ -11368,10 +11637,10 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "description": "Account whose App pair to read/write. Omit for the deployment-wide pair."
+              "description": "Account whose App pair to read/write. Apps are per account with no deployment-wide pair: without it reads find nothing and writes are refused (422)."
             },
             "required": false,
-            "description": "Account whose App pair to read/write. Omit for the deployment-wide pair.",
+            "description": "Account whose App pair to read/write. Apps are per account with no deployment-wide pair: without it reads find nothing and writes are refused (422).",
             "name": "accountId",
             "in": "query"
           }
@@ -11435,10 +11704,10 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "description": "Account whose App pair to read/write. Omit for the deployment-wide pair."
+              "description": "Account whose App pair to read/write. Apps are per account with no deployment-wide pair: without it reads find nothing and writes are refused (422)."
             },
             "required": false,
-            "description": "Account whose App pair to read/write. Omit for the deployment-wide pair.",
+            "description": "Account whose App pair to read/write. Apps are per account with no deployment-wide pair: without it reads find nothing and writes are refused (422).",
             "name": "accountId",
             "in": "query"
           }
@@ -11529,10 +11798,10 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "description": "Account whose App pair to read/write. Omit for the deployment-wide pair."
+              "description": "Account whose App pair to read/write. Apps are per account with no deployment-wide pair: without it reads find nothing and writes are refused (422)."
             },
             "required": false,
-            "description": "Account whose App pair to read/write. Omit for the deployment-wide pair.",
+            "description": "Account whose App pair to read/write. Apps are per account with no deployment-wide pair: without it reads find nothing and writes are refused (422).",
             "name": "accountId",
             "in": "query"
           }
@@ -11659,10 +11928,10 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "description": "Account whose App pair to read/write. Omit for the deployment-wide pair."
+              "description": "Account whose App pair to read/write. Apps are per account with no deployment-wide pair: without it reads find nothing and writes are refused (422)."
             },
             "required": false,
-            "description": "Account whose App pair to read/write. Omit for the deployment-wide pair.",
+            "description": "Account whose App pair to read/write. Apps are per account with no deployment-wide pair: without it reads find nothing and writes are refused (422).",
             "name": "accountId",
             "in": "query"
           }
@@ -11723,10 +11992,10 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "description": "Account whose App pair to read/write. Omit for the deployment-wide pair."
+              "description": "Account whose App pair to read/write. Apps are per account with no deployment-wide pair: without it reads find nothing and writes are refused (422)."
             },
             "required": false,
-            "description": "Account whose App pair to read/write. Omit for the deployment-wide pair.",
+            "description": "Account whose App pair to read/write. Apps are per account with no deployment-wide pair: without it reads find nothing and writes are refused (422).",
             "name": "accountId",
             "in": "query"
           },
@@ -11868,10 +12137,10 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "description": "Account whose App pair to read/write. Omit for the deployment-wide pair."
+              "description": "Account whose App pair to read/write. Apps are per account with no deployment-wide pair: without it reads find nothing and writes are refused (422)."
             },
             "required": false,
-            "description": "Account whose App pair to read/write. Omit for the deployment-wide pair.",
+            "description": "Account whose App pair to read/write. Apps are per account with no deployment-wide pair: without it reads find nothing and writes are refused (422).",
             "name": "accountId",
             "in": "query"
           }
@@ -12019,10 +12288,10 @@
             "schema": {
               "type": "string",
               "minLength": 1,
-              "description": "Account whose App pair to read/write. Omit for the deployment-wide pair."
+              "description": "Account whose App pair to read/write. Apps are per account with no deployment-wide pair: without it reads find nothing and writes are refused (422)."
             },
             "required": false,
-            "description": "Account whose App pair to read/write. Omit for the deployment-wide pair.",
+            "description": "Account whose App pair to read/write. Apps are per account with no deployment-wide pair: without it reads find nothing and writes are refused (422).",
             "name": "accountId",
             "in": "query"
           },
@@ -12250,7 +12519,7 @@
             }
           },
           "403": {
-            "description": "Forbidden (caller is not an account owner, or names another account / the deployment scope)",
+            "description": "Forbidden (caller is not an account owner, or names another account)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12276,7 +12545,7 @@
           "templates"
         ],
         "summary": "Create or replace an agent template",
-        "description": "Creates the template for the (accountId, specialty) scope, or replaces the items of the existing one (201 / 200). Account callers may only write their own account (403 otherwise); only platform admins write deployment-wide templates. 422 for an unknown specialty, a denylisted env key (per-agent credentials: Slack tokens, GH_TOKEN, Anthropic credentials, task-store URL/token), an invalid item payload, a cron item without a name key, a marketplace item with an invalid name, source or ref (same messages as POST /agents/:id/marketplaces), or a duplicate (kind, key). Env values are encrypted at rest; a secret env item sent as `\"***\"` keeps its stored value.",
+        "description": "Creates the template for the (accountId, specialty) scope, or replaces the items of the existing one (201 / 200). Account callers may only write their own account (403 otherwise); platform admins must name an account (templates are per account, there is no deployment-wide template). 422 for a missing or unknown account, an unknown specialty, a denylisted env key (per-agent credentials: Slack tokens, GH_TOKEN, Anthropic credentials, task-store URL/token), an invalid item payload, a cron item without a name key, a marketplace item with an invalid name, source or ref (same messages as POST /agents/:id/marketplaces), or a duplicate (kind, key). Env values are encrypted at rest; a secret env item sent as `\"***\"` keeps its stored value.",
         "requestBody": {
           "content": {
             "application/json": {
@@ -12328,7 +12597,7 @@
             }
           },
           "403": {
-            "description": "Forbidden (caller is not an account owner, or names another account / the deployment scope)",
+            "description": "Forbidden (caller is not an account owner, or names another account)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12399,7 +12668,7 @@
             }
           },
           "403": {
-            "description": "Forbidden (caller is not an account owner, or names another account / the deployment scope)",
+            "description": "Forbidden (caller is not an account owner, or names another account)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12451,7 +12720,7 @@
             }
           },
           "403": {
-            "description": "Forbidden (caller is not an account owner, or names another account / the deployment scope)",
+            "description": "Forbidden (caller is not an account owner, or names another account)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12531,7 +12800,7 @@
             }
           },
           "403": {
-            "description": "Forbidden (caller is not an account owner, or names another account / the deployment scope)",
+            "description": "Forbidden (caller is not an account owner, or names another account)",
             "content": {
               "application/json": {
                 "schema": {
@@ -12610,7 +12879,7 @@
             }
           },
           "403": {
-            "description": "Forbidden (caller is not an account owner, or names another account / the deployment scope)",
+            "description": "Forbidden (caller is not an account owner, or names another account)",
             "content": {
               "application/json": {
                 "schema": {

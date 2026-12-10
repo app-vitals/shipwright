@@ -21,8 +21,8 @@
  *                         (coding/system-cron-scheduler.ts)
  *   specialtyDefaults   — the coding specialty's default crons, tools and
  *                         plugin (coding/coding-specialty-defaults.ts)
- *   settingsNavItems    — System crons (Platform, admin only) and Notifications
- *                         (Personal) in the settings sidebar
+ *   settingsNavItems    — System crons (Platform, admins and owners)
+ *                         in the settings sidebar
  *                         (coding/coding-settings-nav.ts)
  *   toolbarSlot         — the navbar account selector (platform admins;
  *                         coding/account-selector.ts)
@@ -37,20 +37,17 @@
  */
 
 import { fileURLToPath } from "node:url";
-import {
-  DEFAULT_PORT,
-  resolvePublicRepo,
-} from "@app-vitals/agent-admin/admin-boot-config";
+import { PrincipalLookupService } from "@app-vitals/agent-admin/auth";
 import type {
   AdminBackgroundPass,
   AdminExtension,
   AdminExtensionContext,
+  OpenWorkPort,
+  ServiceIntegration,
   ToolbarSlotResolver,
-} from "@app-vitals/agent-admin/admin-extension";
-import { PrincipalLookupService } from "@app-vitals/agent-admin/principal-lookup";
-import type { OpenWorkPort } from "@app-vitals/agent-admin/reconcile-open-work";
-import type { ServiceIntegration } from "@app-vitals/agent-admin/service-integration";
-import { renderAccountSelector } from "./account-selector.ts";
+} from "@app-vitals/agent-admin/boot";
+import { DEFAULT_PORT, resolvePublicRepo } from "@app-vitals/agent-admin/boot";
+import { ACCOUNT_COOKIE, renderAccountSelector } from "./account-selector.ts";
 import { codingAgentDetailCards } from "./admin-ui-agent-cards.ts";
 import {
   CODING_AGENT_DETAIL_ERROR_MESSAGES,
@@ -58,6 +55,7 @@ import {
 } from "./admin-ui-coding.ts";
 import { AgentPhaseMethodologyService } from "./agent-phase-methodology.ts";
 import { AgentWorkQueueService } from "./agent-work-queue.ts";
+import { listAccountCoveredRepos } from "./agent-work-queue-merge.ts";
 import {
   CODING_TOOLS_TOKEN_POLICY,
   codingAdminOpenApi,
@@ -128,6 +126,11 @@ function systemCronSchedulerPass(
   const scheduler = new SystemCronScheduler({
     store: createHttpSystemCronStore({ url, adminToken }),
     lookup,
+    coveredRepos: (accountId) =>
+      listAccountCoveredRepos(accountId, {
+        agentService: ctx.services.agentService,
+        shipwrightLoopJobService: new ShipwrightLoopJobService(ctx.prisma),
+      }),
   });
   return {
     name: "system-cron-scheduler",
@@ -221,6 +224,7 @@ export const codingAdminExtension: AdminExtension = {
       queueActivityLinks: true,
       pwaAssetsDir: CODING_PWA_ASSETS_DIR,
       headerLogoUrl: CODING_HEADER_LOGO_URL,
+      accountCookieName: ACCOUNT_COOKIE,
     },
     agentPhaseMethodologyService: phaseMethodologyService(ctx),
     ...openWorkService(ctx.env),

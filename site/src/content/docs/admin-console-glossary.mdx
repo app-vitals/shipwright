@@ -651,27 +651,29 @@ The same status counts split by repository, shown when recent activity spans mor
 
 <h3 id="system-crons">System crons</h3>
 
-The settings page where an admin turns per-repo system crons on or off, picks the repositories each one covers, and checks what its recent runs did. The default crons start disabled, and each time one fires it queues one task per covered repository.
+The settings page where an admin or account owner turns per-repo system crons on or off, adds custom ones, picks the repositories each covers, and checks what its recent runs did. The default crons start disabled, and each time one fires it queues one task per covered repository.
 
 <Reel name="system-crons" title="The System Crons settings page" length="3 to 4 min" />
 
-**What it shows:** the page is under Settings at `/admin/settings/system-crons`, and shows one account at a time. From the top:
+**What it shows:** the page is under Settings at `/admin/settings/system-crons`, and shows one account at a time: platform admins pick it, and an account owner always sees their own. From the top:
 
-1. The **Account** selector, which picks the account whose crons are listed.
+1. The **Account** selector, which picks the account whose crons are listed. Platform admins only; owners have no selector.
 2. A warning banner while the GitHub lookup App is not configured, with a link to the GitHub Enterprise settings page.
 3. The **Field guide** card, which holds the tooltips for the terms below.
-4. One card per system cron, closed until you open it. The closed card shows the cron's name, an info tooltip for the default crons, and an **Enabled** or **Disabled** badge.
+4. One card per system cron, closed until you open it. Every account lists all the built-in crons. The closed card shows the cron's name, an info tooltip for the default crons, a [Built-in](#cron-built-in) or [Custom](#cron-custom) marker, and an **Enabled** or **Disabled** badge.
 5. Inside an open card: the **Enable** or **Disable** button, a line giving the Account, Schedule and Scope, the **Title template** and **Description template** fields, the **Repositories** choice, and **Save**.
 6. Under the form: **Recent runs**, the last five times the cron fired with the number of tasks each one created, then **Run history by repository**, a table of the latest run on each repository in scope.
 
-**What you can do here:** the page and every action on it are for admins; anyone else is refused.
+**What you can do here:** the page and every action on it are for platform admins and account owners; account members who are not owners, and users with no account, get a not-found page.
 
 - **Enable** or **Disable** a cron. An enabled cron fires at its next scheduled time, never for times that passed before you enabled it. Disabling stops new fires; tasks it already queued stay in the queue.
-- Edit the two templates and **Save**. Both must be non-empty, the title at most 200 characters and the description at most 10,000.
+- **Add a custom cron** from the card at the top: an [Id](#cron-id), a [Name](#cron-name), a schedule, the two templates and the repositories. The cron is created disabled in the account the page shows, its schedule is read in UTC, and there is no timezone field. The id must be lowercase letters, digits and hyphens (at most 63 characters), must not match a built-in cron, and must not already be used in the account; another account can use the same id. A rejected form shows its errors and saves nothing.
+- Edit a custom cron's name, schedule and templates, then **Save**. All must be non-empty and the schedule a valid five-field cron expression; the id cannot change. Built-in crons show these as read-only text and only take the repository choice.
+- **Delete** a custom cron after the browser asks you to confirm ([Delete cron](#cron-delete)). Its record of past fires goes with it; the tasks it already filed stay. Built-in crons have no delete control.
 - Choose **All repositories** or **Only select repositories** and tick the ones you want, at least one and at most 500. The checklist has a search box.
 - Filter, search and sort the run history table. It opens on **Has run**, newest first; **Never run** and **All** bring back the repositories it hides.
 
-The schedule and timezone are shown on each card but are not edited on this page.
+A built-in cron's schedule is shown on its card but not edited. The next run time is shown in your timezone.
 
 **How to read it:** each term has its own entry below.
 
@@ -699,8 +701,9 @@ The schedule and timezone are shown on each card but are not edited on this page
 |---|---|
 | A different title or body on the queued tasks | The **Title template** and **Description template** on the card. `{repo}` is the only placeholder. |
 | A cron to cover only some repositories | **Repositories** set to **Only select repositories** on the card |
-| A different schedule or timezone | `PATCH /system-crons/:id` on the task store with an admin token: `schedule` is a five-field cron expression, `timezone` an IANA zone |
-| A system cron of your own | `POST /system-crons?accountId=` on the task store with an admin token. The cron belongs to that account, or to the default account when `accountId` is left out, and gets a card on this page, like the defaults, while that account is the one selected. It is created enabled unless you send `enabled: false`. |
+| A different schedule | The **Schedule** field on a custom cron's card. Built-in schedules come from the platform. |
+| A system cron of your own | **Add a custom cron** on this page, or `POST /system-crons?accountId=` on the task store with an admin token. The cron belongs to that account and gets a card on this page, like the defaults, while that account is the one selected. The page creates it disabled; the API creates it enabled unless you send `enabled: false`. |
+| To remove a custom cron | **Delete cron** on its card, or `DELETE /system-crons/:id?accountId=` on the task store |
 | More than five fires of history | `GET /system-crons/:id/triggers?limit=` on the task store, up to 50 per call |
 | Every run record for a repository, not only the latest | `GET /cron-runs?cronId=&repo=` on the task store |
 
@@ -725,6 +728,36 @@ The title given to each task the job creates. The repo placeholder is replaced w
 <h3 id="cron-description-template">Description template</h3>
 
 The body given to each task the job creates. The repo placeholder is replaced with the organisation and repository name; nothing else in the template is evaluated.
+
+<h3 id="cron-built-in">Built-in cron</h3>
+
+A cron the platform ships and keeps current for every account. Its name, schedule and templates come from the platform and cannot be edited; the account only chooses whether it is enabled and which repositories it covers.
+
+<h3 id="cron-custom">Custom cron</h3>
+
+A cron created for this account alone, rather than shipped by the platform. It starts disabled, and you can edit its name, schedule and templates, or delete it.
+
+<h3 id="cron-add">Add custom cron</h3>
+
+Creates a custom cron for this account. It starts disabled, so nothing fires until you enable it, and its schedule is read in UTC.
+
+<h3 id="cron-id">Cron id</h3>
+
+The permanent identifier of a custom cron: lowercase letters, digits and hyphens, unique in the account. It becomes part of the ID of every task the cron files, so it cannot be changed later.
+
+<h3 id="cron-name">Cron name</h3>
+
+The name shown on the cron's card. You can change it on a custom cron; built-in names come from the platform.
+
+<h3 id="cron-delete">Delete cron</h3>
+
+Removes a custom cron and its record of past fires after you confirm. Tasks it already filed stay in the queue; built-in crons cannot be deleted, only disabled.
+
+<h3 id="cron-stranded">Crons enabled in the default account</h3>
+
+These crons are switched on in the default account, which no agent can see, so the tasks they file go unseen. Moving them switches each one on in your account and off in the default account.
+
+Only platform admins see this banner, and only when the deployment has exactly one account and it is not the default account. Nothing changes until you confirm. A built-in keeps its repository selection; a custom cron is recreated in your account with the same fields. A cron your account already has enabled is skipped and listed; a disabled copy it already holds is switched on instead of being recreated. Run history and tasks already filed stay where they are.
 
 <h3 id="cron-repo-archived">Archived repository badge</h3>
 
@@ -899,6 +932,7 @@ Settings groups your own preferences, your account's members and invites, and pl
 | Account | Account | Your own account: its agent count against its limit, **Members** with a role each, and **Pending invites**. |
 | Account | Accounts | Every account in the deployment: Name, Owner, Members, Agents, Status, Trial expires and Created, with **Manage** opening one account. |
 | Platform | GitHub Enterprise | The optional **Installer app** and **Lookup app**, and the **Organizations** they cover. |
+| Platform | Audit events | A filterable list of recorded admin actions: Time, Actor, Action, Target, Outcome, IP and Request ID. Platform admins only. |
 | Platform | Slack config token | The token used to create and update agent Slack apps: its **Status**, and a form to add or replace it. |
 | Platform | Templates | **Agent templates**: the default environment variables, tools, plugins, crons, marketplaces and agent settings for new agents in a scope. |
 | Platform | System crons | The per-repository scheduled jobs, each with a switch, a schedule and its recent runs. |
@@ -910,10 +944,10 @@ A page is listed only when the deployment has its feature wired in, so a small i
 | Role | Pages | Actions |
 |---|---|---|
 | Member | Preferences | Save a timezone or go back to the browser's. |
-| Account owner | The above, plus Account, Slack config token and Templates | Rename the account, invite a person by email, revoke an invite, make a member an owner or an owner a member, and remove a member. Save, rotate or clear the account's own Slack config token. Edit the account's own templates. |
+| Account owner | The above, plus Account, Slack config token, Templates and System crons | Rename the account, invite a person by email, revoke an invite, make a member an owner or an owner a member, and remove a member. Save, rotate or clear the account's own Slack config token. Edit the account's own templates. |
 | Platform admin | Every page, except Account for an admin who belongs to no account | On **Accounts**: change an account's name, agent limit, plan and trial date, add members, assign or unassign an agent, and suspend or reactivate the account. Configure the GitHub Enterprise Apps, edit the system crons, and edit the deployment-wide token and templates. Once more than one account exists, nobody can create or change a deployment-wide App, token or template: the admin chooses an account, and an existing deployment-wide one can still be removed. |
 
-The last owner of an account cannot be removed or made a member. Removing a member also removes their agent access. A platform admin who belongs to an account without owning it sees its Account page read-only. A sign-in with no member profile, such as a platform admin who belongs to no account, gets no timezone form on Preferences and cannot save one.
+The last owner of an account cannot be removed or made a member. Removing a member also removes their agent access, push subscriptions and saved preferences. A platform admin who belongs to an account without owning it sees its Account page read-only. A sign-in with no member profile, such as a platform admin who belongs to no account, gets no timezone form on Preferences and cannot save one.
 
 **How to read it:**
 

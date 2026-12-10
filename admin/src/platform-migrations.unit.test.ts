@@ -157,6 +157,24 @@ function hashOf(name: string): string {
  * SessionAlertState, backfills it from AccountMember (UPDATE ... FROM, only
  * rows where accountId IS NULL) and logs the remaining NULL count. Removes
  * nothing; old shipwright code reads only the existing key.
+ * 20261210000000 (SFR-2.1, app-vitals/agent#681) drops session follow: the
+ * SessionFollow and SessionAlertState tables and the UserPrefs
+ * autoFollowSessions (default true), reminderHourLocal and autoFollowSince
+ * columns. The data loss is intentional: session follow was removed, and
+ * shipwright stopped reading those tables in an earlier deployed release
+ * (SFR-1.x).
+ * 20261208000000 (app-vitals/agent#618) makes Agent.accountId NOT NULL. It
+ * first aborts with an exception if any Agent row has a NULL accountId, so it
+ * changes or removes no data; shipwright creates every agent under an account.
+ * 20261208000100, 20261208000200 and 20261208000300 (account-consistency-6.3,
+ * app-vitals/agent#617) do the same for AgentTemplate, SlackConfigToken and
+ * GitHubEnterpriseApp: each aborts on any NULL accountId row, drops the
+ * deployment-wide partial unique indexes (shipwright has no deployment-wide
+ * template, Slack token or GitHub App), then sets accountId NOT NULL.
+ * 20261210000000 (SFR-2.1, app-vitals/agent#681) drops the SessionFollow and
+ * SessionAlertState tables. Safe: session follow and session alerts moved out
+ * of the platform and no shipwright code reads or writes either table. The
+ * retired UserPrefs follow columns are kept by the platform for one release.
  */
 const REVIEWED_REMOVALS = new Set([
   "20261030000000_drop_agent_type_name",
@@ -166,6 +184,11 @@ const REVIEWED_REMOVALS = new Set([
   "20261130000000_drop_email_key_columns",
   "20261201000000_rename_user_notification_prefs_to_user_prefs",
   "20261203000000_add_account_id_to_session_follow_and_alert_state",
+  "20261208000000_agent_account_required",
+  "20261208000100_require_agent_template_account",
+  "20261208000200_require_slack_config_token_account",
+  "20261208000300_require_github_enterprise_app_account",
+  "20261210000000_drop_session_follow",
 ]);
 
 const shipped = readdirSync(MIGRATIONS_DIR)

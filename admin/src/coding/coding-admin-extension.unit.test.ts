@@ -1,11 +1,11 @@
 import { describe, expect, it } from "bun:test";
+import { toolsTokenDecision } from "@app-vitals/agent-admin/auth";
 import {
   type AdminExtensionContext,
   collectOpenApiContributions,
   collectServiceIntegrations,
   resolveAdminExtensions,
-} from "@app-vitals/agent-admin/admin-extension";
-import { toolsTokenDecision } from "@app-vitals/agent-admin/tools-token-policy";
+} from "@app-vitals/agent-admin/boot";
 import {
   CODING_HEADER_LOGO_URL,
   CODING_PWA_ASSETS_DIR,
@@ -37,6 +37,7 @@ describe("codingAdminExtension toolsTokenPolicy", () => {
     ).sort();
     expect(table).toEqual(
       [
+        "DELETE /agents/{id}/phase-methodology/{phase} deny",
         "PUT /agents/{id}/phase-methodology/{phase} deny",
         "POST /agents/{id}/work-queue deny",
         "GET /agents/{id}/phase-methodology allow",
@@ -150,6 +151,7 @@ describe("codingAdminExtension", () => {
       queueActivityLinks: true,
       pwaAssetsDir: CODING_PWA_ASSETS_DIR,
       headerLogoUrl: CODING_HEADER_LOGO_URL,
+      accountCookieName: "shipwright_account",
     });
   });
 

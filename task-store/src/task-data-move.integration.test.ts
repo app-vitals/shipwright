@@ -22,6 +22,7 @@ import {
   type MoveReceipt,
   MoveRefusedError,
   parseMapping,
+  parseReceipt,
   planMove,
   planReverse,
 } from "./task-data-move.ts";
@@ -275,6 +276,109 @@ describeOrSkip("task data move (integration)", () => {
     expect(await snapshot(db)).toEqual(after);
   });
 
+  describe("system cron selections", () => {
+    const insertCron = (
+      accountId: string,
+      id: string,
+      repos: string[],
+      enabled: boolean,
+      scope = "selected",
+    ) =>
+      db.$executeRawUnsafe(
+        `INSERT INTO "SystemCronDefinition" ("id","accountId","name","schedule","titleTemplate","descriptionTemplate","repoScope","repos","enabled","updatedAt")
+         VALUES ($1,$2,'Example','0 * * * *','t {repo}','d {repo}',$3,$4::TEXT[],$5,now());`,
+        id,
+        accountId,
+        scope,
+        repos,
+        enabled,
+      );
+    const crons = () =>
+      db.$queryRawUnsafe<
+        Array<{
+          id: string;
+          accountId: string;
+          repos: string[];
+          enabled: boolean;
+        }>
+      >(
+        `SELECT "id","accountId","repos","enabled" FROM "SystemCronDefinition" ORDER BY "accountId","id";`,
+      );
+
+    it("moves the repo between selected lists without touching anything else", async () => {
+      await insertCron(SOURCE, "example-cron", [MOVED, STAYS], true);
+      await insertCron(TARGET, "example-cron", ["example-org/other"], false);
+      await insertCron(TARGET, "all-cron", [], true, "all");
+      const before = await crons();
+
+      const preview = await planMove(db, MAPPING);
+      expect(preview.cronSelections.map((c) => c.accountId).sort()).toEqual(
+        [TARGET, SOURCE].sort(),
+      );
+      expect(await crons()).toEqual(before);
+
+      const receipt = await applyMove(db, MAPPING);
+      const after = await crons();
+      const pick = (acct: string, id: string) =>
+        after.find((c) => c.accountId === acct && c.id === id);
+      expect(pick(SOURCE, "example-cron")?.repos).toEqual([STAYS]);
+      expect(pick(TARGET, "example-cron")?.repos).toEqual([
+        "example-org/other",
+        MOVED,
+      ]);
+      expect(pick(TARGET, "all-cron")?.repos).toEqual([]);
+      expect(after.map((c) => [c.accountId, c.id, c.enabled])).toEqual(
+        before.map((c) => [c.accountId, c.id, c.enabled]),
+      );
+
+      await applyReverse(db, receipt);
+      expect(await crons()).toEqual(before);
+    });
+
+    it("never creates a cron in the target and keeps an emptied one enabled", async () => {
+      await insertCron(SOURCE, "example-cron", [MOVED], true);
+      const receipt = await applyMove(db, MAPPING);
+      const after = await crons();
+      expect(after).toEqual([
+        { id: "example-cron", accountId: SOURCE, repos: [], enabled: true },
+      ]);
+      await applyReverse(db, receipt);
+      expect((await crons())[0]?.repos).toEqual([MOVED]);
+    });
+
+    it("swaps repos moving in opposite directions within the same cron id", async () => {
+      const INBOUND = "example-org/app-two";
+      await insertCron(SOURCE, "example-cron", [MOVED, STAYS], true);
+      await insertCron(TARGET, "example-cron", [INBOUND, "example-org/other"], true);
+      const before = await crons();
+      const swap: MappingEntry[] = [
+        { repo: MOVED, toAccountId: TARGET },
+        { repo: INBOUND, toAccountId: SOURCE },
+      ];
+
+      const preview = await planMove(db, swap);
+      expect(preview.cronSelections).toHaveLength(2);
+      expect(await crons()).toEqual(before);
+
+      const receipt = await applyMove(db, swap);
+      const after = await crons();
+      const pick = (acct: string) =>
+        after.find((c) => c.accountId === acct && c.id === "example-cron");
+      expect(pick(SOURCE)?.repos).toEqual([STAYS, INBOUND]);
+      expect(pick(TARGET)?.repos).toEqual(["example-org/other", MOVED]);
+
+      await applyReverse(db, receipt);
+      expect(await crons()).toEqual(before);
+    });
+
+    it("reverses a receipt written before cron selections existed", async () => {
+      const receipt = await applyMove(db, MAPPING);
+      const { cronSelections: _omit, ...legacy } = receipt;
+      await applyReverse(db, parseReceipt(JSON.parse(JSON.stringify(legacy))));
+      expect(await accountOf(db, "Task", "id", "T-ONE-1")).toBe(SOURCE);
+    });
+  });
+
   it("reverse puts back exactly what was moved, and only that", async () => {
     const before = await snapshot(db);
     const receipt = await applyMove(db, MAPPING);
@@ -402,21 +506,6 @@ describeOrSkip("task data move (integration)", () => {
       await expectRefusal(
         () => applyMove(db, MAPPING),
         /verification check vc-split/,
-      );
-      expect(await snapshot(db)).toEqual(before);
-    });
-
-    it("refuses a system cron that targets a moved repo", async () => {
-      await db.$executeRawUnsafe(
-        `INSERT INTO "SystemCronDefinition" ("id","accountId","name","schedule","titleTemplate","descriptionTemplate","repoScope","repos","updatedAt")
-         VALUES ('example-cron',$1,'Example','0 * * * *','t {repo}','d {repo}','selected',ARRAY[$2]::TEXT[],now());`,
-        SOURCE,
-        MOVED,
-      );
-      const before = await snapshot(db);
-      await expectRefusal(
-        () => applyMove(db, MAPPING),
-        /system cron "example-cron"/,
       );
       expect(await snapshot(db)).toEqual(before);
     });

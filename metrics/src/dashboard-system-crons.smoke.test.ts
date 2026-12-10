@@ -12,11 +12,35 @@ import { launchBrowser } from "@app-vitals/agent-runtime/browser";
 import { createMetricsApp } from "./api.ts";
 import { createFixtureTaskStoreProvider } from "./fixtures/task-store-fixtures.ts";
 import { makeAccountsClientMock } from "./lib/test-helpers.ts";
+import type { MetricsProvider } from "./metrics-provider.ts";
 
 type Browser = Awaited<ReturnType<typeof launchBrowser>>;
 
 let browser: Browser | null = null;
 let server: ReturnType<typeof Bun.serve> | null = null;
+// Fixture provider with system-cron rows overridden: one id in two accounts,
+// or in one (SCPA-4.1).
+let twoAccountServer: ReturnType<typeof Bun.serve> | null = null;
+let oneAccountServer: ReturnType<typeof Bun.serve> | null = null;
+
+function serveWithCrons(accountIds: string[]) {
+  const base = createFixtureTaskStoreProvider();
+  const provider = Object.create(base) as MetricsProvider;
+  provider.systemCrons = async (range, account) => {
+    const r = await base.systemCrons?.(range, account);
+    if (!r) throw new Error("fixture provider lacks systemCrons");
+    return {
+      ...r,
+      crons: accountIds.map((accountId) => ({ ...r.crons[0], accountId })),
+    };
+  };
+  const app = createMetricsApp(
+    new Map(),
+    makeAccountsClientMock(async () => []),
+    { provider, sessionSecret: "", dashboardDevAuth: true },
+  );
+  return Bun.serve({ port: 0, fetch: app.fetch });
+}
 
 beforeAll(async () => {
   try {
@@ -36,6 +60,8 @@ beforeAll(async () => {
     },
   );
   server = Bun.serve({ port: 0, fetch: app.fetch });
+  twoAccountServer = serveWithCrons(["acc-a", "acc-b"]);
+  oneAccountServer = serveWithCrons(["acc-a", "acc-a"]);
   // Chromium cold-start under full-suite CI load can exceed bun's 5s default
   // hook timeout; match Playwright's own 30s launch budget.
 }, 30_000);
@@ -43,6 +69,8 @@ beforeAll(async () => {
 afterAll(async () => {
   await browser?.close();
   server?.stop(true);
+  twoAccountServer?.stop(true);
+  oneAccountServer?.stop(true);
 });
 
 // Fixture tasks are created ~2h before "now"; the default "today" range can
@@ -135,6 +163,46 @@ describe("dashboard system crons tile", () => {
         ]);
         expect(req.url()).toContain(`preset=${preset}`);
       }
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  test("shows the account on each row when rows span two accounts", async () => {
+    if (!browser || !twoAccountServer) return;
+    const page = await browser.newPage();
+    try {
+      await page.goto(`http://localhost:${twoAccountServer.port}/dashboard`, {
+        waitUntil: "networkidle",
+      });
+      await selectWideRange(page);
+      await page.waitForSelector('tr[data-cron="test-readiness"]');
+      const rows = page.locator("#system-crons-tbody tr");
+      expect(await rows.count()).toBe(2);
+      const accounts = page.locator(
+        '#system-crons-tbody [data-field="account"]',
+      );
+      expect(await accounts.allInnerTexts()).toEqual([" (acc-a)", " (acc-b)"]);
+    } finally {
+      await page.close();
+    }
+  }, 30_000);
+
+  test("omits the account when all rows are one account", async () => {
+    if (!browser || !oneAccountServer) return;
+    const page = await browser.newPage();
+    try {
+      await page.goto(`http://localhost:${oneAccountServer.port}/dashboard`, {
+        waitUntil: "networkidle",
+      });
+      await selectWideRange(page);
+      await page.waitForSelector('tr[data-cron="test-readiness"]');
+      expect(await page.locator("#system-crons-tbody tr").count()).toBe(2);
+      expect(
+        await page
+          .locator('#system-crons-tbody [data-field="account"]')
+          .count(),
+      ).toBe(0);
     } finally {
       await page.close();
     }

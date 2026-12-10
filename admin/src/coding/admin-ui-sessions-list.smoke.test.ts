@@ -11,8 +11,8 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import type { AdminUIEnv } from "@app-vitals/agent-admin/admin-ui";
-import type { CallerScopeResolver } from "@app-vitals/agent-admin/caller-scope";
+import type { CallerScopeResolver } from "@app-vitals/agent-admin/auth";
+import type { AdminUIEnv } from "@app-vitals/agent-admin/ui";
 import type { MiddlewareHandler } from "hono";
 import { Hono } from "hono";
 import { agentMemberRow } from "../platform-row-mocks.fixtures.ts";

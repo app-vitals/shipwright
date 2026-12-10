@@ -8,9 +8,9 @@
  */
 
 import { beforeAll, describe, expect, it } from "bun:test";
-import type { AgentTokenService } from "@app-vitals/agent-admin/agent-tokens";
+import { createToolsTokenGuard } from "@app-vitals/agent-admin/auth";
 import type { Prisma } from "@app-vitals/agent-admin/prisma/client/client.ts";
-import { createToolsTokenGuard } from "@app-vitals/agent-admin/tools-token-policy";
+import type { AgentTokenService } from "@app-vitals/agent-admin/services";
 import { Hono } from "hono";
 import { sign } from "hono/jwt";
 import {
@@ -82,12 +82,15 @@ function makeMockDeps(): CodingAdminApiDeps {
       exists: async (id: string) => id === AGENT_ID,
     },
     agentPhaseMethodologyService: {
-      list: async () => [
+      remove: async () => {},
+      listAll: async () => [
         {
           id: PHASE_METHODOLOGY_ID,
           agentId: AGENT_ID,
           phase: "review",
           subagentType: "shipwright:code-reviewer",
+          rowSource: "custom",
+          enabled: true,
           updatedAt: new Date("2024-01-01"),
         },
       ],
@@ -96,6 +99,8 @@ function makeMockDeps(): CodingAdminApiDeps {
         agentId,
         phase,
         subagentType,
+        rowSource: "custom",
+        enabled: true,
         updatedAt: new Date("2024-01-01"),
       }),
     },

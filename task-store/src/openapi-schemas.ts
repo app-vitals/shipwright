@@ -8,6 +8,7 @@
 
 import { z } from "@hono/zod-openapi";
 
+import { GATE_MODES, GATE_OUTCOMES, GATE_PHASES } from "./gate.ts";
 import { ORIGIN_KINDS } from "./origin-kinds.ts";
 import { PRIORITIES } from "./priority.ts";
 import { MAX_CENSUS_ENTRIES } from "./pull-request-service.ts";
@@ -236,6 +237,11 @@ export const TaskSchema = z
       example: "dev-task:deferred:unmet-hidden-requirement",
       description:
         'The skip reason associated with the current skipCount streak. POST /tasks/:id/skip\'s optional `reason` field (default `"unspecified"`) is compared against this value: a match increments skipCount, a difference (including from null) resets skipCount to 1 and stores the new reason here.',
+    }),
+    gateMissCount: z.number().int().default(0).openapi({
+      example: 0,
+      description:
+        "Consecutive required-dispatch gate misses on this task's dev-task runs. Defaults to 0. POST /tasks/:id/gate in report mode never changes it.",
     }),
     claimedBy: z
       .string()
@@ -582,6 +588,16 @@ export const PullRequestSchema = z
     lastAutoBlockedAt: z.string().nullable().optional().openapi({
       description:
         "ISO timestamp of the most recent skip auto-block; preserved across POST /prs/:id/skip/reset (PSL-3.1).",
+    }),
+    gateHold: z.string().nullable().optional().openapi({
+      example: null,
+      description:
+        "Reason the PR is held out of review and merge after a required-dispatch gate miss; null when not held. Distinct from `blocked`. POST /prs/:id/gate in report mode never changes it.",
+    }),
+    gateMissCount: z.number().int().default(0).openapi({
+      example: 0,
+      description:
+        "Consecutive required-dispatch gate misses on this PR. Defaults to 0. POST /prs/:id/gate in report mode never changes it.",
     }),
     createdAt: z
       .string()
@@ -932,19 +948,9 @@ export const SessionListResponseSchema = z
   })
   .openapi("SessionListResponse");
 
-/** Request body for PATCH /sessions/:slug — admin-only rename/archive. */
+/** Request body for PATCH /sessions/:slug — owner and home repo (title/archived are rejected with 400). */
 export const SessionPatchBodySchema = z
   .object({
-    title: z.string().nullable().optional().openapi({
-      example: "May launch prep",
-      description:
-        "Omitted: title untouched. A string: set. null: clears the title.",
-    }),
-    archived: z.boolean().optional().openapi({
-      example: true,
-      description:
-        "Omitted: archive fields untouched. true: stamps archivedAt/archivedBy. false: clears both.",
-    }),
     owner: z.string().nullable().optional().openapi({
       example: "dev@example.com",
       description:
@@ -1493,6 +1499,44 @@ export const UnblockBodySchema = z
     }),
   })
   .openapi("UnblockBody");
+
+/**
+ * Request body for POST /prs/:id/gate and POST /tasks/:id/gate
+ * (review-dispatch-gate-3.3): one required-dispatch gate outcome. The
+ * cross-field rule (a miss names its missing types, pass/exempt name none)
+ * is checked by gateInputError() in the handler.
+ */
+export const GateBodySchema = z
+  .object({
+    phase: z.enum(GATE_PHASES).openapi({
+      example: "review",
+      description: "The gated phase whose run this outcome is for.",
+    }),
+    outcome: z.enum(GATE_OUTCOMES).openapi({
+      example: "miss",
+      description:
+        "`pass` (every required dispatch ran), `miss` (one or more did not) or `exempt` (the run ended in an early exit before producing a review or PR).",
+    }),
+    missing: z
+      .array(z.string().min(1).max(200))
+      .max(20)
+      .default([])
+      .openapi({
+        example: ["shipwright:code-reviewer"],
+        description:
+          "Required dispatch types the run did not make. Non-empty on a `miss`, empty otherwise.",
+      }),
+    mode: z.enum(GATE_MODES).default("report").openapi({
+      example: "report",
+      description:
+        "Gate mode. `report` (default) appends a gate event and changes no other state. `enforce` also applies the gate transitions (hold, withdraw review, block, clear) in the same transaction.",
+    }),
+    reason: z.string().min(1).max(500).optional().openapi({
+      example: "silent",
+      description: "Why the run was exempt (e.g. `silent`, a skip reason).",
+    }),
+  })
+  .openapi("GateBody");
 
 // ─── PR Route Schemas ─────────────────────────────────────────────────────────
 
@@ -2901,14 +2945,21 @@ export const SystemCronDefinitionSchema = z
       description:
         "org/repo list used when repoScope is 'selected'; always [] when 'all'.",
     }),
-    createdAt: z
-      .string()
-      .datetime()
-      .openapi({ example: "2026-11-14T00:00:00.000Z" }),
-    updatedAt: z
-      .string()
-      .datetime()
-      .openapi({ example: "2026-11-14T00:00:00.000Z" }),
+    createdAt: z.string().datetime().nullable().openapi({
+      example: "2026-11-14T00:00:00.000Z",
+      description:
+        "When the account's stored row was created; null for a built-in the account has never enabled, disabled or scoped.",
+    }),
+    updatedAt: z.string().datetime().nullable().openapi({
+      example: "2026-11-14T00:00:00.000Z",
+      description:
+        "When the account's stored row last changed; null for a built-in with no stored row.",
+    }),
+    builtIn: z.boolean().openapi({
+      example: false,
+      description:
+        "True for a built-in cron: name, schedule, timezone and both templates always come from code; the account stores only enabled, enabledAt, repoScope and repos.",
+    }),
   })
   .openapi("SystemCronDefinition");
 
@@ -2929,18 +2980,18 @@ export const SystemCronListQuerySchema = z
     accountId: z.string().optional().openapi({
       example: "acct_123",
       description:
-        "Restrict to one account's definitions. Omitted: every account's definitions.",
+        "One account: every built-in resolved for it plus its custom crons. Omitted (admin token): every account that has at least one stored row. Ignored for agent tokens (always their own account).",
     }),
   })
   .openapi("SystemCronListQuery");
 
-/** Query for the single-definition routes (PATCH, enable, disable, fire). */
+/** Query for the single-cron routes (POST, PATCH, enable, disable, fire, last-trigger). */
 export const SystemCronAccountQuerySchema = z
   .object({
     accountId: z.string().optional().openapi({
       example: "acct_123",
       description:
-        "Optional: require the definition to belong to this account (404 otherwise).",
+        "The account the route acts on. Required for an admin token (422 without it, never the default account); ignored for agent tokens (always their own account).",
     }),
   })
   .openapi("SystemCronAccountQuery");
@@ -3019,11 +3070,10 @@ export const FireSystemCronBodySchema = z
     }),
     repos: z
       .array(z.string())
-      .min(1)
       .max(MAX_BULK_TASKS)
       .openapi({
         example: ["org/repo-a", "org/repo-b"],
-        description: `One task is created per distinct org/repo (max ${MAX_BULK_TASKS}).`,
+        description: `One task is created per distinct org/repo (max ${MAX_BULK_TASKS}). An empty list is allowed: it claims the slot with \`taskCount\` 0 and creates no task.`,
       }),
   })
   .openapi("FireSystemCronBody");
@@ -3071,7 +3121,7 @@ export const SystemCronTriggersQuerySchema = z
     accountId: z.string().optional().openapi({
       example: "acct_123",
       description:
-        "Optional: require the definition to belong to this account (404 otherwise).",
+        "The account the route acts on. Required for an admin token (422 without it, never the default account); ignored for agent tokens (always their own account).",
     }),
     limit: z.coerce.number().int().min(1).max(50).default(5).openapi({
       example: 5,

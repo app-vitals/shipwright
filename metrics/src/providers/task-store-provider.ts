@@ -35,6 +35,7 @@ import {
   CRON_BUCKETS,
   type CronBucket,
   classifyCronTask,
+  cronBucketKey,
   isShipped,
   slotOf,
 } from "../lib/system-cron-buckets.ts";
@@ -45,6 +46,7 @@ import {
   prAnchor,
   type ReadinessCatalogueRecord,
   type ReadinessSummaryRecord,
+  type SystemCronRecord,
   type TaskRecord,
   type TaskStoreClient,
 } from "../lib/task-store-client.ts";
@@ -451,49 +453,64 @@ export class TaskStoreProvider implements MetricsProvider {
     const now = this.clock.now();
     const nowMs = now.getTime();
 
-    const [defs, prs] = await Promise.all([
+    const [listed, prs] = await Promise.all([
       this.cache.get(
         readKey({ kind: "systemCrons", scope: this.accountScope }),
         () => this.taskStore.listSystemCrons(this.scope()),
       ),
       this.prsUpdatedSince(win.from),
     ]);
+    // SCPA-4.1: crons are per account, so an all-accounts listing repeats an
+    // id once per account. Each (accountId, id) is its own row, and its tasks
+    // are read and matched by (accountId, originRef), never by id alone.
+    const defs = perAccountCronDefs(listed);
     const prByKey = new Map<string, PrRecord>();
     for (const p of prs) prByKey.set(`${p.repo}#${p.prNumber}`, p);
     const prFor = (t: TaskRecord) =>
       t.repo && t.pr != null ? prByKey.get(`${t.repo}#${t.pr}`) : undefined;
 
-    // One cache entry for the whole fan-out (one listCronTasks per cron), so
-    // a fleet with many crons doesn't crowd the window reads out of the
-    // bounded cache.
-    const originRefs = defs.map((d) => d.id);
+    // One cache entry for the whole fan-out (one listCronTasks per account +
+    // cron), so a fleet with many crons doesn't crowd the window reads out of
+    // the bounded cache.
+    const cronKeys = defs.map((d) => cronBucketKey(d.accountId, d.id));
     const cronTasks = await this.cache.get(
       readKey({
         kind: "cronTasks",
-        originRefs,
+        cronKeys,
         createdFrom: win.from,
         createdTo: win.to,
         scope: this.accountScope,
       }),
       () =>
         Promise.all(
-          originRefs.map((originRef) =>
+          defs.map((def) =>
             this.taskStore.listCronTasks({
-              originRef,
+              accountId: def.accountId,
+              originRef: def.id,
               createdFrom: win.from,
               createdTo: win.to,
-              ...this.scope(),
             }),
           ),
         ),
     );
-    const perCron = defs.map((def, i) => ({ def, tasks: cronTasks[i] }));
+    // Defensive: a task carrying another account's id never counts here, even
+    // if the store returned it for this (account, originRef) read.
+    const perCron = defs.map((def, i) => ({
+      def,
+      tasks: cronTasks[i].filter((t) => {
+        // Unprojected cron reads carry accountId even though TaskRecord's
+        // projected field list omits it.
+        const owner = (t as { accountId?: string }).accountId;
+        return !owner || owner === def.accountId;
+      }),
+    }));
 
     const repos = new Set<string>();
     const crons: SystemCronMetricsRow[] = perCron.map(({ def, tasks }) => {
       const base: DrillDownFilter = {
         originKind: "cron",
         originRef: def.id,
+        accountId: def.accountId,
         createdFrom: win.from,
         createdTo: win.to,
       };
@@ -526,6 +543,7 @@ export class TaskStoreProvider implements MetricsProvider {
 
       return {
         id: def.id,
+        accountId: def.accountId,
         name: def.name,
         enabled: def.enabled,
         schedule: def.schedule,
@@ -549,7 +567,7 @@ export class TaskStoreProvider implements MetricsProvider {
       };
     });
 
-    const accounts = new Set(defs.map((d) => d.accountId));
+    const accounts = new Set(listed.map((d) => d.accountId));
     return {
       from: win.from,
       to: win.to,
@@ -1815,4 +1833,23 @@ export class TaskStoreProvider implements MetricsProvider {
 
     return table(columns, rows);
   }
+}
+
+/**
+ * One definition per (accountId, cron id), first seen wins, `enabled` when any
+ * duplicate listing enables it. Crons are per account, so the same id in two
+ * accounts stays two definitions.
+ */
+export function perAccountCronDefs(
+  defs: SystemCronRecord[],
+): SystemCronRecord[] {
+  const byKey = new Map<string, SystemCronRecord>();
+  for (const d of defs) {
+    const key = cronBucketKey(d.accountId, d.id);
+    const seen = byKey.get(key);
+    if (!seen) byKey.set(key, d);
+    else if (d.enabled && !seen.enabled)
+      byKey.set(key, { ...seen, enabled: true });
+  }
+  return [...byKey.values()];
 }

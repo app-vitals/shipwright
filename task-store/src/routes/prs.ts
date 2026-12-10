@@ -31,6 +31,8 @@
  *   POST   /prs/:id/findings  append a PrFinding row {ref, disposition, source, evidence, at?}
  *                              — source:"patch" may only submit disposition:"rejected" (400
  *                              otherwise); source:"review" may submit any disposition
+ *   POST   /prs/:id/gate      record a required-dispatch gate outcome {phase, outcome, missing[], mode, reason?}
+ *                              as a PullRequestEvent (field "gate"); report mode changes no other state
  *   GET    /prs/:id/events    fetch a PR's PullRequestEvent audit trail (?limit, ?cursor; returns nextCursor),
  *                              ordered by `at` ascending (oldest first)
  */
@@ -48,6 +50,7 @@ import {
   type TaskStoreAuthEnv,
 } from "../auth.ts";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../errors.ts";
+import { gateInputError } from "../gate.ts";
 import type {
   PrFindingDisposition,
   PrFindingSource,
@@ -72,6 +75,7 @@ import {
   ClaimPrBodySchema,
   CreateFindingBodySchema,
   ErrorSchema,
+  GateBodySchema,
   PatchPrBodySchema,
   PrEventsQuerySchema,
   PrEventsResponseSchema,
@@ -507,6 +511,40 @@ const findingsRoute = createRoute({
       content: { "application/json": { schema: ErrorSchema } },
       description:
         "Bad request — including the authority violation of source:'patch' submitting a disposition other than 'rejected'",
+    },
+    404: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description:
+        "Not found — the PR does not exist, or its repo is outside the token's scope (indistinguishable by design)",
+    },
+  },
+});
+
+const gateRoute = createRoute({
+  method: "post",
+  path: "/:id/gate",
+  tags: ["PRs"],
+  summary:
+    "Record a required-dispatch gate outcome for a review run — report mode writes only an event; enforce mode also applies hold/withdraw/block transitions",
+  description:
+    'Records one gate outcome `{ phase, outcome, missing, mode, reason? }` for the PR as a `PullRequestEvent` row with `field: "gate"`, `method: "recordGate"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates the PR in the same transaction, writing one extra event row per changed field: a `pass` clears `gateHold` and resets `gateMissCount` to 0; an `exempt` changes nothing; the first `miss` (count 0) sets `reviewState` to `pending` for a `review` phase, or `gateHold` to a reason for a `dev-task` phase (the PR stays open and unblocked), and bumps the count; a second consecutive `miss` sets `blocked=true` with a `blockedReason` naming the phase and missing types (no third automatic attempt). A concurrent gate call on the same PR is a 409. The actor is the agent token\'s agentId, or `system` for an admin token. Returns the PR record.',
+  request: {
+    params: PrIdParamSchema,
+    body: {
+      content: { "application/json": { schema: GateBodySchema } },
+      required: true,
+    },
+  },
+  responses: {
+    200: {
+      content: { "application/json": { schema: PullRequestSchema } },
+      description:
+        "PR record (unchanged in report mode; updated in enforce mode)",
+    },
+    400: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description:
+        "Bad request — unknown phase/outcome/mode, or missing types inconsistent with the outcome",
     },
     404: {
       content: { "application/json": { schema: ErrorSchema } },
@@ -1110,6 +1148,21 @@ export function createPrsRoutes(
       agentId: resolvedAgentId,
     });
     return c.json(finding, 201);
+  });
+
+  // ─── Gate ──────────────────────────────────────────────────────────────────
+  // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
+  app.openapi(gateRoute, async (c): Promise<any> => {
+    await loadScopedPr(c);
+    const input = c.req.valid("json");
+    const error = gateInputError(input);
+    if (error) throw new BadRequestError(error);
+    const pr = await prService.recordGate(
+      c.req.param("id"),
+      input,
+      c.get("agentId") ?? "system",
+    );
+    return c.json(pr, 200);
   });
 
   // ─── Events ────────────────────────────────────────────────────────────────

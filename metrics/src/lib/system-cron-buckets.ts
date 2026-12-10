@@ -84,6 +84,14 @@ export function classifyCronTask(
   return "pending";
 }
 
+/**
+ * Bucket key of a system cron: account plus cron id. Crons are per account, so
+ * an id alone is ambiguous; cron tasks are matched by (accountId, originRef).
+ */
+export function cronBucketKey(accountId: string, cronId: string): string {
+  return JSON.stringify([accountId, cronId]);
+}
+
 const SLOT_RE = /^\d{8}T\d{6}Z$/;
 
 /**

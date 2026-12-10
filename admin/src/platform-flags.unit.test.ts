@@ -10,15 +10,15 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import { parseAgentAskConfig } from "@app-vitals/agent-admin/agent-ask-config";
-import { parseChatCredentialConfig } from "@app-vitals/agent-admin/chat-credential-config";
-import { parseCronRunNowConfig } from "@app-vitals/agent-admin/cron-run-now-config";
 import {
   DOC_ENABLED_ENV,
   isPlatformDocEnabled,
-} from "@app-vitals/agent-admin/platform-doc-route";
-import { parsePodServiceAccountConfig } from "@app-vitals/agent-admin/pod-service-account-config";
-import { parseRepoAccessConfig } from "@app-vitals/agent-admin/repo-access-config";
+  parseAgentAskConfig,
+  parseChatCredentialConfig,
+  parseCronRunNowConfig,
+  parsePodServiceAccountConfig,
+  parseRepoAccessConfig,
+} from "@app-vitals/agent-admin/boot";
 
 const FLAGS: ReadonlyArray<{
   feature: string;

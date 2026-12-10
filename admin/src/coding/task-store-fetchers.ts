@@ -67,8 +67,19 @@ export interface TaskLifecycle {
   simplifyTotal?: number | null;
 }
 
+/** A task/PR audit event row (GET /tasks|prs/:id/events). */
+interface EventRow {
+  field: string;
+  method: string;
+  oldValue: string | null;
+  newValue: string | null;
+  at: string;
+}
+
 /** The CI/outcome fields of a PR record (GET /prs?repo=&prNumber=). */
 export interface PrOutcome {
+  /** PR record id; keys GET /prs/:id/events. */
+  id?: string;
   state: string;
   mergedAt: string | null;
   prCreatedAt: string | null;
@@ -123,6 +134,31 @@ async function accountChoiceError(
   );
 }
 
+/** A system-cron write the task store refused: carries its status and message. */
+export class SystemCronRejectedError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "SystemCronRejectedError";
+  }
+}
+
+async function systemCronRejection(
+  res: Response,
+  what: string,
+): Promise<SystemCronRejectedError> {
+  const body = (await res.json().catch(() => null)) as {
+    error?: unknown;
+  } | null;
+  const detail = typeof body?.error === "string" ? `: ${body.error}` : "";
+  return new SystemCronRejectedError(
+    res.status,
+    `task-store ${what} → ${res.status}${detail}`,
+  );
+}
+
 export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
   const doFetch = config.fetch ?? ((input, init) => fetch(input, init));
   const auth = { Authorization: `Bearer ${config.adminToken}` };
@@ -152,6 +188,30 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
     if (res.status === 404) return null;
     if (!res.ok) throw new Error(`task-store GET ${p} → ${res.status}`);
     return res.json() as Promise<T>;
+  }
+
+  const EVENT_PAGE_LIMIT = "200";
+  const EVENT_MAX_PAGES = 10;
+
+  /** Pages a `{events, nextCursor}` listing, bounded; oldest first. */
+  async function getAllEvents(
+    p: string,
+    accountId: string | undefined,
+  ): Promise<EventRow[]> {
+    const out: EventRow[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < EVENT_MAX_PAGES; page++) {
+      const params = new URLSearchParams({ limit: EVENT_PAGE_LIMIT });
+      if (cursor) params.set("cursor", cursor);
+      const body: {
+        events: EventRow[];
+        nextCursor?: string | null;
+      } = await getJson(p, params, accountId, p);
+      out.push(...body.events);
+      cursor = body.nextCursor ?? null;
+      if (!cursor) break;
+    }
+    return out;
   }
 
   return {
@@ -270,6 +330,14 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
       return prs[0] ?? null;
     },
 
+    /** Every audit event of a task, oldest first (follows nextCursor). */
+    getTaskEvents: (itemId: string, accountId?: string) =>
+      getAllEvents(`/tasks/${encodeURIComponent(itemId)}/events`, accountId),
+
+    /** Every audit event of a PR record, oldest first (follows nextCursor). */
+    getPrEvents: (prId: string, accountId?: string) =>
+      getAllEvents(`/prs/${encodeURIComponent(prId)}/events`, accountId),
+
     /** Verification-check rows recorded against a task, oldest first. */
     getVerificationChecks: async <T = unknown>(
       itemId: string,
@@ -368,8 +436,47 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
       );
       if (res.status === 404) return null;
       if (!res.ok)
-        throw new Error(`task-store PATCH /system-crons/${id} → ${res.status}`);
+        throw await systemCronRejection(res, `PATCH /system-crons/${id}`);
       return res.json();
+    },
+
+    /**
+     * POST /system-crons — resolves the created definition; throws a
+     * SystemCronRejectedError (status + the store's message) on any non-2xx.
+     */
+    createSystemCron: async (
+      body: Record<string, unknown>,
+      accountId?: string,
+    ): Promise<unknown> => {
+      const res = await doFetch(
+        path("/system-crons", new URLSearchParams(), accountId),
+        {
+          method: "POST",
+          headers: { ...auth, "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        },
+      );
+      if (!res.ok) throw await systemCronRejection(res, "POST /system-crons");
+      return res.json();
+    },
+
+    /** DELETE /system-crons/:id — true on success, null on 404; throws on other non-2xx. */
+    deleteSystemCron: async (
+      id: string,
+      accountId?: string,
+    ): Promise<true | null> => {
+      const res = await doFetch(
+        path(
+          `/system-crons/${encodeURIComponent(id)}`,
+          new URLSearchParams(),
+          accountId,
+        ),
+        { method: "DELETE", headers: auth },
+      );
+      if (res.status === 404) return null;
+      if (!res.ok)
+        throw await systemCronRejection(res, `DELETE /system-crons/${id}`);
+      return true;
     },
 
     /** POST /system-crons/:id/{enable,disable} — null on 404. */

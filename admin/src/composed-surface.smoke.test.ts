@@ -12,10 +12,12 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import { buildPlatformAdminSpec } from "@app-vitals/agent-admin/admin-spec";
-import { makeSessionCookie } from "@app-vitals/agent-admin/admin-ui.fixtures";
-import { parseAdminApiKeys } from "@app-vitals/agent-admin/api-auth";
-import { createGithubEnterpriseApp } from "@app-vitals/agent-admin/github-enterprise-api";
+import { createGithubEnterpriseApp } from "@app-vitals/agent-admin/boot";
+import {
+  buildPlatformAdminSpec,
+  parseAdminApiKeys,
+} from "@app-vitals/agent-admin/openapi";
+import { makeSessionCookie } from "@app-vitals/agent-admin/testing";
 import {
   createCodingTestApp,
   makeCodingMockDeps,

@@ -140,6 +140,12 @@ model Task {
   // resetSkip()/unblock() alongside skipCount/lastSkippedAt.
   lastSkipReason String?
 
+  // ─── Required-dispatch gate (review-dispatch-gate-3.3) ───
+  // Consecutive gate misses on this task's dev-task runs. Defaulted so
+  // existing rows read 0; POST /tasks/:id/gate in report mode never changes
+  // it (it only appends a TaskEvent with field "gate"). Enforce mode drives it.
+  gateMissCount Int @default(0)
+
   // ─── Claim / liveness (multi-agent execution) ───
   claimedBy   String? // agent ID that claimed this task
   agentHint   String? // hint for which agent should pick up this task
@@ -363,6 +369,16 @@ model PullRequest {
   blockedAt           String?
   lastAutoBlockReason String?
   lastAutoBlockedAt   String?
+
+  // ─── Required-dispatch gate (review-dispatch-gate-3.3) ───
+  // gateHold: nullable reason that holds the PR out of review and merge after
+  // a gate miss — distinct from `blocked`, which stays reserved for a repeat
+  // miss and other human-needed blocks. gateMissCount: consecutive gate
+  // misses (defaulted 0). POST /prs/:id/gate in report mode changes neither
+  // (it only appends a PullRequestEvent with field "gate"); enforce mode
+  // drives both.
+  gateHold      String?
+  gateMissCount Int     @default(0)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -826,7 +842,7 @@ model PlanDocument {
 // else in a template is ever evaluated.
 
 model SystemCronDefinition {
-  id                  String    @id
+  id                  String
   accountId           String // SSP-6.1: tenant scope; required, no default (account-consistency-7.3); generated tasks inherit it
   name                String
   schedule            String // 5-field cron expression, interpreted by the external scheduler
@@ -848,6 +864,8 @@ model SystemCronDefinition {
 
   triggers SystemCronTrigger[]
 
+  // SCPA-1.2: the same cron id may exist in several accounts.
+  @@id([accountId, id])
   @@index([accountId])
 }
 
@@ -869,14 +887,14 @@ model SystemCronTrigger {
   id           String               @id @default(cuid())
   accountId    String // SSP-6.1: tenant scope; required, no default (account-consistency-7.3)
   cronId       String
-  definition   SystemCronDefinition @relation(fields: [cronId], references: [id])
+  definition   SystemCronDefinition @relation(fields: [accountId, cronId], references: [accountId, id])
   scheduledFor DateTime
   slot         String
   taskCount    Int
 
   createdAt DateTime @default(now())
 
-  @@unique([cronId, scheduledFor])
+  @@unique([accountId, cronId, scheduledFor])
   @@index([accountId])
 }
 

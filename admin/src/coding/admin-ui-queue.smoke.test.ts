@@ -14,7 +14,7 @@ import {
   MOCK_CRON,
   makeSessionCookie,
   SESSION_SECRET,
-} from "@app-vitals/agent-admin/admin-ui.fixtures";
+} from "@app-vitals/agent-admin/testing";
 import { agentMemberRow } from "../platform-row-mocks.fixtures.ts";
 import {
   createCodingTestApp,

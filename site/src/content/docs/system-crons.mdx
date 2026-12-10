@@ -16,6 +16,36 @@ the ones you want from the admin console; each fire queues one task per selected
 the reference for each default system cron. The agent's own loop crons are a different set, covered
 in [Cron Jobs](/docs/cron-jobs#agent-loop-crons).
 
+## Per-account settings
+
+System crons are set up per account. Every account lists all the built-in crons below, each disabled
+until someone turns it on; nothing is created for an account until then. Turning a cron on or off,
+and choosing which repos it covers, applies to that account only. Two accounts can run the same cron
+over different repos without affecting each other.
+
+- **Who can manage them.** Platform admins pick the account with the navbar account selector.
+  Account owners see the same page fixed to their own account, with no selector. Members who are not
+  owners, and users with no account, do not see the page.
+- **Coverage warnings.** A cron only queues tasks for repos that at least one agent in the account
+  can work, with its loop running. An enabled cron's card warns when the account has no
+  loop-enabled agent, or lists the selected repos no loop-enabled agent covers. Disabled crons show
+  no warning. A slot with nothing to queue is still used up, so adding an agent later does not
+  release a backlog.
+- **Custom crons.** Platform admins and account owners can create, edit and delete custom crons
+  from the same page. A custom cron has an id, name, schedule, title and description templates and
+  a repo scope. It is created disabled and always runs in UTC, and its id cannot be the id of a
+  built-in. Deleting one also removes its trigger history; tasks it already filed stay. Built-in
+  cards keep their name, schedule and templates read-only and cannot be deleted.
+- **Task ids.** Tasks queued for the store's bootstrap account keep the id
+  `SC-{cron}-{slot}-{owner}-{repo}`. In any other account the account id is added after the slot.
+- **The stranded-cron banner.** Older installs may have crons enabled in the `default` account
+  while their agents live in a different account. When the deployment has exactly one account, it is
+  not `default`, and a cron is enabled in `default`, platform admins see a banner naming those
+  crons and the target account. Nothing changes until you confirm. On confirm, each enabled cron is
+  enabled in the target account with the same repo selection (custom crons are copied and enabled
+  there) and then disabled in `default`. A cron the target already has enabled is skipped and
+  listed, so confirming twice changes nothing. Trigger history and filed tasks are not moved.
+
 Every cron below reports one of three outcomes: **ran** (it did work), **no-op** (nothing needed
 doing), or **failed** (it errored and is recorded as such).
 

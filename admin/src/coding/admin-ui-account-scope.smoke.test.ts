@@ -15,12 +15,12 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import type { CallerScopeResolver } from "@app-vitals/agent-admin/auth";
+import type { GoogleAuthClient } from "@app-vitals/agent-admin/boot";
 import type {
   AdminUIGithubAppClient,
   AdminUISlackClient,
-} from "@app-vitals/agent-admin/admin-ui";
-import type { CallerScopeResolver } from "@app-vitals/agent-admin/caller-scope";
-import type { GoogleAuthClient } from "@app-vitals/agent-admin/google-auth-client";
+} from "@app-vitals/agent-admin/ui";
 import { sign } from "hono/jwt";
 import {
   agentMemberRow,
@@ -231,7 +231,7 @@ function makeMockDeps(overrides?: Partial<CodingMockDeps>): CodingMockDeps {
         agentPluginRow({ id: "plugin1", agentId, name }),
     },
     agentPhaseMethodologyService: {
-      list: async () => [],
+      listAll: async () => [],
       upsert: async (
         agentId: string,
         phase: string,
@@ -241,6 +241,8 @@ function makeMockDeps(overrides?: Partial<CodingMockDeps>): CodingMockDeps {
         agentId,
         phase,
         subagentType,
+        rowSource: "custom",
+        enabled: true,
         updatedAt: new Date(),
       }),
     },

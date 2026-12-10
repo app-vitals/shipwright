@@ -7,7 +7,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.ts";
-import { createAdminPrismaClient } from "@app-vitals/agent-admin/prisma-client";
+import { createAdminPrismaClient } from "@app-vitals/agent-admin/services";
 import { AgentWorkQueueService } from "./agent-work-queue.ts";
 
 const TEST_DB = process.env.DATABASE_URL_ADMIN_TEST;
@@ -23,7 +23,9 @@ async function createAgent(
   prisma: PrismaClient,
   name = "Test Agent",
 ): Promise<string> {
-  const agent = await prisma.agent.create({ data: { name } });
+  const agent = await prisma.agent.create({
+    data: { name, account: { create: { name: "Test Account" } } },
+  });
   return agent.id;
 }
 

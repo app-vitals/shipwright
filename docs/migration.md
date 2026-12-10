@@ -4,6 +4,50 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Upgrade: per-account system crons _(system-crons-per-account)_
+
+**Version**: next
+
+**Who this affects**: every deployment that runs system crons, and anything that calls the
+`/system-crons` routes with an admin token.
+
+- **No boot-time insert; every account lists the built-ins disabled.** The built-in crons are no
+  longer inserted at boot. Each account lists all of them, disabled until someone enables one.
+- **Enabled crons keep running where they were.** A cron already enabled keeps running in the account
+  that held it. If that was `default` and your agents live in another account, the system-crons page
+  shows a banner (platform admins, one non-default account) that moves them on confirmation.
+- **Send `accountId` on every by-id call.** Every `/system-crons/:id` call from an admin token must
+  send `accountId`; without it the call is a `422`.
+- **Task ids outside the bootstrap account include the account id.** They become
+  `SC-{cron}-{slot}-{accountId}-{owner}-{repo}`; the bootstrap account keeps the old shape.
+
+---
+
+## Breaking: system crons are per account; single-cron routes need an account _(SCPA-1.3)_
+
+**Version**: next (SCPA-1.3)
+
+**Who this affects**: anything that calls the task store's `/system-crons/:id/...` routes with an
+admin token and no `?accountId=`, and anything that expected the task store to seed system-cron
+rows at boot.
+
+- `PATCH /system-crons/:id`, `POST .../enable`, `.../disable`, `.../fire`, `GET .../last-trigger`
+  and `.../triggers` act on one `(accountId, id)`. An admin token must pass `?accountId=<id>`
+  (`422` naming `accountId` otherwise; nothing is written). Agent tokens use their own account.
+  The by-id lookup across every account is gone.
+- The eight built-in crons are resolved from code for every account; boot no longer seeds or
+  re-applies rows. Enabling, disabling or scoping a built-in creates the account's row. Existing
+  rows keep their `enabled`, `enabledAt` and scope, so crons that were firing keep firing; their
+  stored name, schedule and templates are ignored in favour of the code.
+- `GET /system-crons?accountId=` now includes every built-in (disabled until enabled), and each
+  cron carries `builtIn`; `createdAt`/`updatedAt` are `null` for a built-in the account never
+  stored. `POST /system-crons` with a built-in id is `409`; a custom id may repeat across accounts.
+
+No upgrade step is needed for the in-repo callers (the admin scheduler and system-crons page
+already send the account).
+
+---
+
 ## Breaking: no implicit `default` account for task-store writes _(account-consistency-7.1)_
 
 **Version**: next (account-consistency-7.1)
@@ -20,8 +64,8 @@ account, and agent tokens whose agent has no account.
   `accountId: null`) and, on a store with no scope resolver, every agent token unless
   `SHIPWRIGHT_TASK_STORE_ACCOUNT_ID` names the store's account.
 - **Standalone stores**: set `SHIPWRIGHT_TASK_STORE_ACCOUNT_ID` (the local image and
-  `task store:local` already set it to `default`). The default system crons are seeded into that
-  account, else into the bootstrap `default` account; existing rows keep their account.
+  `task store:local` already set it to `default`). The built-in system crons need no seeding: they
+  resolve for that account from code; existing rows keep their account.
 
 ### Upgrade steps and what else changed (account-consistency-7.2, 7.3)
 
@@ -68,8 +112,8 @@ anyone invoking its commands by name.
   (`20261202000000_retire_consolidation_patrol`) deletes the old cron definition and every row keyed
   on the old id: claimed trigger slots, recorded runs and tracked findings. Pattern tracking
   restarts from zero; the Rule of Three re-accumulates occurrences on the next runs.
-- **Enable and scope the new cron.** The task store seeds `duplication-patrol` **disabled** at boot,
-  like every new system cron, even if the old one was enabled. Enable it and set its repo scope on
+- **Enable and scope the new cron.** `duplication-patrol` is **disabled** by default in every account,
+  like every built-in system cron, even if the old one was enabled. Enable it and set its repo scope on
   the admin system-crons settings page.
 - The legacy one-time import shape (`--legacy-shape consolidation-ledger`, reading
   `state/consolidation-ledger.json`) keeps its name.
@@ -171,8 +215,9 @@ Deployments upgrade by rolling out the new admin image as usual.
   `@app-vitals/agent-lib`. `admin/` keeps only `src/main.ts` (the composition root), `src/coding/`
   (the coding extension), the composed `openapi.json` and `prisma.config.ts`.
 - `@shipwright/admin` now exports only `./main`, `./coding/*`, `./openapi.json`, `./prisma.config`
-  and `./package.json`. Import every other admin module from `@app-vitals/agent-admin/<module>`
-  (for example `@app-vitals/agent-admin/prisma-client`, `@app-vitals/agent-admin/admin-extension`).
+  and `./package.json`. Import the platform admin from its curated entrypoints
+  (`@app-vitals/agent-admin/boot`, `/ui`, `/auth`, `/services`, `/openapi`, `/testing`); reach for a
+  deeper `@app-vitals/agent-admin/<module>` path only for a module those entrypoints do not export.
   `admin/openapi.platform.json` is gone; the package ships its own copy.
 - Admin Prisma commands run from `admin/` with no `--schema` flag: `admin/prisma.config.ts` points at
   the schema and migrations inside the installed package. `task db:provision` is unchanged;
@@ -421,7 +466,7 @@ currently needed by any live deployment).
 chart database, nothing changes.
 
 Prisma 7 removed the bundled Rust query engine. The admin service now connects through a
-`PrismaPg` driver adapter over a `pg.Pool` (`@app-vitals/agent-admin/prisma-client`), so
+`PrismaPg` driver adapter over a `pg.Pool` (`createAdminPrismaClient` from `@app-vitals/agent-admin/services`), so
 `DATABASE_URL_SHIPWRIGHT_ADMIN` is parsed at runtime by
 [`pg-connection-string`](https://github.com/brianc/node-postgres/tree/master/packages/pg-connection-string)
 instead of by Prisma's engine. Two connection-string behaviors change as a result.

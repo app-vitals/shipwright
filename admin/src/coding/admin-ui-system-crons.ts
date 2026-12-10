@@ -1,10 +1,14 @@
 /**
  * admin/src/coding/admin-ui-system-crons.ts
- * GET/POST /admin/settings/system-crons — admin-only settings page for the
+ * GET/POST /admin/settings/system-crons — settings page (platform admins and
+ * account owners; members and users with no account get 404) for the
  * task-store's system-cron definitions (SCR-1.4): an enable toggle, repo scope,
- * and the platform-owned title/description templates shown read-only per
- * definition (name, schedule, timezone and templates are managed by the
- * platform; the task store rejects edits with 422), plus a banner linking
+ * and the platform-owned name/schedule/templates shown read-only on built-in
+ * definitions (the task store rejects edits with 422). Custom crons can be
+ * created (disabled, UTC), edited (every field but the id) and deleted (with
+ * their trigger history; filed tasks stay) on the same page via POST, PATCH and
+ * DELETE /system-crons; form errors render on the form and nothing is saved.
+ * A banner links
  * to /admin/settings/github-enterprise while the GitHub lookup App is not
  * configured (system crons fan out over the repos that App can see).
  *
@@ -22,15 +26,15 @@
  * access preview). With the API un-wired or erroring, it counts as missing.
  */
 
-import type { AdminUIEnv } from "@app-vitals/agent-admin/admin-ui";
-import { renderInfoTip } from "@app-vitals/agent-admin/admin-ui-info-tip";
-import { renderAdminPage } from "@app-vitals/agent-admin/admin-ui-layout";
+import type { AdminUIEnv } from "@app-vitals/agent-admin/ui";
 import {
+  escapeHtml,
   getSettingsNav,
+  renderAdminPage,
+  renderInfoTip,
   renderSettingsLayout,
   type SettingsNav,
-} from "@app-vitals/agent-admin/admin-ui-settings-layout";
-import { escapeHtml } from "@app-vitals/agent-admin/admin-ui-styles";
+} from "@app-vitals/agent-admin/ui";
 import type { Context, Hono, MiddlewareHandler } from "hono";
 import {
   SYSTEM_CRONS_DOCS_URL,
@@ -43,8 +47,19 @@ import {
   resolveRequestAccount,
   type SelectableAccount,
 } from "./account-selector.ts";
-import { renderHelpTip } from "./help-catalogue.ts";
-import { validateScopeForm } from "./system-cron-form.ts";
+import {
+  HELP_GLOSSARY_URL,
+  lookupHelp,
+  renderHelpTip,
+} from "./help-catalogue.ts";
+import { validateCronForm, validateScopeForm } from "./system-cron-form.ts";
+import {
+  DEFAULT_ACCOUNT_ID,
+  detectStranded,
+  type MoveResult,
+  moveStranded,
+  type StrandedDetection,
+} from "./system-cron-stranded.ts";
 import {
   formatMetrics,
   formatScheduledFor,
@@ -60,8 +75,10 @@ import {
   summarizeRepoHistory,
 } from "./system-cron-runs.ts";
 import { nextSlot } from "./system-cron-schedule.ts";
+import type { RoleViewScope } from "./view-scope.ts";
 
 export const SYSTEM_CRONS_SETTINGS_PATH = "/admin/settings/system-crons";
+export const MOVE_STRANDED_PATH = `${SYSTEM_CRONS_SETTINGS_PATH}/move-stranded`;
 export const GITHUB_ENTERPRISE_SETTINGS_PATH =
   "/admin/settings/github-enterprise";
 
@@ -76,6 +93,8 @@ export interface SystemCronItem {
   descriptionTemplate: string;
   /** CRS-2.2 — owning account; selects which account's repo listing feeds the checklist. */
   accountId?: string | null;
+  /** True for a platform-shipped cron; absent or false means a custom cron. */
+  builtIn?: boolean;
   /** CRS-1.1; absent on older stores, which means 'all'. */
   repoScope?: "all" | "selected";
   repos?: string[];
@@ -144,11 +163,32 @@ export interface SystemCronsFetchers {
   patchSystemCron?: (
     id: string,
     patch: {
+      name?: string;
+      schedule?: string;
+      titleTemplate?: string;
+      descriptionTemplate?: string;
       repoScope?: "all" | "selected";
       repos?: string[];
     },
     accountId: string,
   ) => Promise<unknown>;
+  /** POST /system-crons; rejects with a `.status` + message when the store refuses. */
+  createSystemCron?: (
+    body: {
+      id: string;
+      name: string;
+      schedule: string;
+      timezone?: string;
+      enabled?: boolean;
+      titleTemplate: string;
+      descriptionTemplate: string;
+      repoScope?: "all" | "selected";
+      repos?: string[];
+    },
+    accountId: string,
+  ) => Promise<unknown>;
+  /** DELETE /system-crons/:id; resolves null when the cron is not found. */
+  deleteSystemCron?: (id: string, accountId: string) => Promise<unknown>;
   setSystemCronEnabled?: (
     id: string,
     enabled: boolean,
@@ -179,6 +219,14 @@ export interface SystemCronsDeps extends SystemCronsFetchers {
   ) => Response | Promise<Response>;
   /** Feeds the repo checklist (CRS-1.3); absent/unconfigured → degraded checklist. */
   githubLookup?: RepositoryLookup;
+  /**
+   * The caller's role view (resolveRoleViewScope): admin -> `all`, owner ->
+   * `account`; anything else gets 404. Absent: admins only.
+   */
+  resolveViewScope?: (
+    isAdmin: boolean,
+    userEmail: string,
+  ) => Promise<RoleViewScope>;
   /** The accounts the platform admin may pick from; absent → none. */
   listAccounts?: () => Promise<SelectableAccount[]>;
   /** Deployment-default display timezone, used when the request has none. */
@@ -191,6 +239,9 @@ const NOTICES: Record<string, string> = {
   enabled: "System cron enabled.",
   disabled: "System cron disabled.",
   saved: "Scope saved.",
+  updated: "System cron saved.",
+  created: "Custom cron created. It is disabled until you enable it.",
+  deleted: "Custom cron deleted.",
 };
 
 const ERRORS: Record<string, string> = {
@@ -198,6 +249,10 @@ const ERRORS: Record<string, string> = {
   not_found: "That system cron no longer exists in this account.",
   update_failed: "The task store rejected the update.",
   accounts_unavailable: "Accounts could not be loaded.",
+  built_in_undeletable:
+    "Built-in crons cannot be deleted; disable the cron instead.",
+  delete_failed: "The task store could not delete that cron.",
+  create_failed: "The task store rejected the new cron.",
 };
 
 // ─── Rendering ────────────────────────────────────────────────────────────────
@@ -212,6 +267,8 @@ interface PageOpts {
   repoHistory?: Record<string, RepoRunHistory>;
   /** Id of the one cron card to render open (`?cron=`); unknown ids open nothing. */
   openCron?: string;
+  /** Platform admins keep the account selector; owners are fixed to their account. */
+  viewer?: "admin" | "owner";
   /** The one account this page renders; null when there is none to show. */
   account: SelectableAccount | null;
   /** IANA timezone the next run is rendered in (the viewer's, else the deployment default). */
@@ -223,11 +280,22 @@ interface PageOpts {
   notice?: string;
   error?: string;
   warnings?: string[];
+  /** Platform admins only: crons enabled in default while one named account exists. */
+  stranded?: StrandedDetection | null;
   /** Submitted-but-invalid values, keyed by cron id, to re-fill the form. */
   draft?: {
+    /** Cron id, or NEW_CRON_FORM for the create form. */
     id: string;
+    /** The id typed into the create form. */
+    cronId?: string;
     repoScope?: string;
     repos?: string[];
+    name?: string;
+    schedule?: string;
+    titleTemplate?: string;
+    descriptionTemplate?: string;
+    /** Validation errors, shown on the form they belong to. */
+    error?: string;
   };
   /**
    * Repos the lookup App can see for the page's account (CRS-2.2). Absent
@@ -455,11 +523,17 @@ function renderCronInfo(cronId: string): string {
 
 /** Field-help tooltips, each rendered once per page (popover ids must be unique). */
 const FIELD_HELP: ReadonlyArray<readonly [id: string, label: string]> = [
+  ["cron-built-in", "Built-in"],
+  ["cron-custom", "Custom"],
+  ["cron-add", "Add custom cron"],
+  ["cron-id", "Id"],
+  ["cron-name", "Name"],
   ["cron-schedule", "Schedule"],
   ["cron-scope", "Scope"],
   ["cron-repositories", "Repositories"],
   ["cron-title-template", "Title template"],
   ["cron-description-template", "Description template"],
+  ["cron-delete", "Delete"],
   ["cron-repo-archived", "Archived badge"],
   ["cron-repo-not-listed", "Not in the current listing badge"],
   ["cron-recent-runs", "Recent runs"],
@@ -506,8 +580,85 @@ const CRON_GROUP = "system-cron";
 /** Query parameter naming the cron card to open. */
 const CRON_PARAM = "cron";
 
+/** Built-in or custom marker with its own tooltip (popover ids are per card). */
+function renderCronKind(c: SystemCronItem): string {
+  const kind = c.builtIn === true ? "cron-built-in" : "cron-custom";
+  const entry = lookupHelp(kind);
+  const label = c.builtIn === true ? "Built-in" : "Custom";
+  const tip = entry
+    ? renderInfoTip({
+        id: `cron-kind-${c.id}`,
+        label: `${label} cron`,
+        summary: entry.summary,
+        docsHref: `${HELP_GLOSSARY_URL}#${entry.anchor}`,
+      })
+    : "";
+  return `<span class="badge badge-gray" data-cron-kind="${c.builtIn === true ? "built-in" : "custom"}">${label}</span> ${tip}`;
+}
+
+/** Form route segment for creating a cron; not a valid cron id, so it never collides with one. */
+export const NEW_CRON_FORM = "_new";
+
+const FIELD_STYLE = "width:100%";
+
+function renderFormError(error: string | undefined): string {
+  return error
+    ? `<div class="alert alert-error" data-form-error>${escapeHtml(error)}</div>`
+    : "";
+}
+
+/** The create/edit inputs; `id` is create-only (a cron's id is permanent). */
+function renderCronInputs(
+  v: {
+    id?: string;
+    name?: string;
+    schedule?: string;
+    titleTemplate?: string;
+    descriptionTemplate?: string;
+  },
+  mode: "create" | "edit",
+): string {
+  const val = (x: string | undefined) => escapeHtml(x ?? "");
+  const idField =
+    mode === "create"
+      ? `<div class="form-group"><label class="form-label">Id <input class="form-input" style="${FIELD_STYLE}" type="text" name="id" value="${val(v.id)}" required maxlength="63" pattern="[a-z0-9][a-z0-9-]*" placeholder="weekly-audit" /></label></div>`
+      : "";
+  return `${idField}
+      <div class="form-group"><label class="form-label">Name <input class="form-input" style="${FIELD_STYLE}" type="text" name="name" value="${val(v.name)}" required /></label></div>
+      <div class="form-group"><label class="form-label">Schedule (UTC) <input class="form-input" style="${FIELD_STYLE}" type="text" name="schedule" value="${val(v.schedule)}" required placeholder="0 9 * * 1" /></label></div>
+      <div class="form-group"><label class="form-label">Title template <input class="form-input" style="${FIELD_STYLE}" type="text" name="titleTemplate" value="${val(v.titleTemplate)}" required placeholder="Audit: {repo}" /></label></div>
+      <div class="form-group"><label class="form-label">Description template <textarea class="form-input" style="${FIELD_STYLE}" name="descriptionTemplate" rows="4" required>${val(v.descriptionTemplate)}</textarea></label></div>`;
+}
+
+/** The "add a custom cron" card: always timezone-less (UTC), created disabled. */
+function renderCreateCard(opts: PageOpts): string {
+  if (!opts.account || opts.degraded) return "";
+  const draft = opts.draft?.id === NEW_CRON_FORM ? opts.draft : undefined;
+  const q = `?${ACCOUNT_PARAM}=${encodeURIComponent(opts.account.id)}`;
+  const stub: SystemCronItem = {
+    id: NEW_CRON_FORM,
+    name: "",
+    schedule: "",
+    timezone: "UTC",
+    enabled: false,
+    titleTemplate: "",
+    descriptionTemplate: "",
+  };
+  return `<details class="card" name="${CRON_GROUP}" data-create-cron${draft ? " open" : ""}>
+    <summary class="card-title" style="cursor:pointer">Add a custom cron</summary>
+    <p style="font-size:12px;color:var(--vos-text-muted, #6b7280);margin:0 0 12px">Created disabled in <span data-cron-account>${escapeHtml(opts.account.name)}</span>; schedules are read in UTC. <code>{repo}</code> is replaced with the org/repo in both templates.</p>
+    <form method="POST" action="${SYSTEM_CRONS_SETTINGS_PATH}/${NEW_CRON_FORM}${q}">
+      ${renderFormError(draft?.error)}
+      ${renderCronInputs({ ...draft, id: draft?.cronId }, "create")}
+      ${renderScopeControl(stub, draft, opts.repoListing)}
+      <button type="submit" class="btn btn-primary">Create cron</button>
+    </form>
+  </details>`;
+}
+
 function renderCronCard(c: SystemCronItem, opts: PageOpts): string {
   const id = encodeURIComponent(c.id);
+  const custom = c.builtIn !== true;
   const draft = opts.draft?.id === c.id ? opts.draft : undefined;
   const toggleLabel = c.enabled ? "Disable" : "Enable";
   const q = opts.account
@@ -516,31 +667,65 @@ function renderCronCard(c: SystemCronItem, opts: PageOpts): string {
   const open = draft ? true : opts.openCron === c.id;
   return `<details class="card" name="${CRON_GROUP}" data-system-cron="${escapeHtml(c.id)}"${open ? " open" : ""}>
     <summary class="card-title" style="display:flex;justify-content:space-between;align-items:center;gap:12px;cursor:pointer">
-      <span>${escapeHtml(c.name)} ${renderCronInfo(c.id)}<span style="display:block;font-size:12px;font-weight:normal;color:var(--vos-text-muted, #6b7280)">Schedule <code data-summary-schedule>${escapeHtml(c.schedule)}</code> · Scope <span data-scope-summary>${escapeHtml(scopeSummary(c))}</span></span></span>
+      <span>${escapeHtml(c.name)} ${renderCronInfo(c.id)} ${renderCronKind(c)}<span style="display:block;font-size:12px;font-weight:normal;color:var(--vos-text-muted, #6b7280)">Schedule <code data-summary-schedule>${escapeHtml(c.schedule)}</code> · Scope <span data-scope-summary>${escapeHtml(scopeSummary(c))}</span></span></span>
       <span class="badge">${c.enabled ? "Enabled" : "Disabled"}</span>
     </summary>
     <form method="POST" action="${SYSTEM_CRONS_SETTINGS_PATH}/${id}/${c.enabled ? "disable" : "enable"}${q}" style="margin:0 0 12px">
       <button type="submit" class="btn btn-secondary" style="font-size:12px">${toggleLabel}</button>
     </form>
     <p style="font-size:12px;color:var(--vos-text-muted, #6b7280);margin:0 0 12px">Account <span data-cron-account>${escapeHtml(opts.account?.name ?? "")}</span></p>
-    <dl data-system-fields style="font-size:13px;margin:0 0 12px">
+    <dl data-system-fields style="font-size:13px;margin:0 0 12px">${
+      custom
+        ? ""
+        : `
       <dt class="form-label">Schedule (UTC)</dt>
-      <dd style="margin:0 0 8px"><code data-cron-schedule>${escapeHtml(c.schedule)}</code></dd>
+      <dd style="margin:0 0 8px"><code data-cron-schedule>${escapeHtml(c.schedule)}</code></dd>`
+    }
       <dt class="form-label">Next run</dt>
-      <dd style="margin:0 0 8px" data-next-run>${renderNextRun(c, opts)}</dd>
+      <dd style="margin:0 0 8px" data-next-run>${renderNextRun(c, opts)}</dd>${
+        custom
+          ? ""
+          : `
       <dt class="form-label">Title template</dt>
       <dd style="margin:0 0 8px" data-title-template>${escapeHtml(c.titleTemplate)}</dd>
       <dt class="form-label">Description template</dt>
-      <dd style="margin:0 0 8px;white-space:pre-wrap" data-description-template>${escapeHtml(c.descriptionTemplate)}</dd>
+      <dd style="margin:0 0 8px;white-space:pre-wrap" data-description-template>${escapeHtml(c.descriptionTemplate)}</dd>`
+      }
     </dl>
-    <p style="font-size:12px;color:var(--vos-text-muted, #6b7280);margin:0 0 12px">Managed by the platform (read-only). <code>{repo}</code> is replaced with the org/repo; nothing else is evaluated.</p>
+    ${
+      custom
+        ? `<p style="font-size:12px;color:var(--vos-text-muted, #6b7280);margin:0 0 12px">Schedules are read in UTC. <code>{repo}</code> is replaced with the org/repo; nothing else is evaluated.</p>`
+        : `<p style="font-size:12px;color:var(--vos-text-muted, #6b7280);margin:0 0 12px">Managed by the platform (read-only). <code>{repo}</code> is replaced with the org/repo; nothing else is evaluated.</p>`
+    }
     <form method="POST" action="${SYSTEM_CRONS_SETTINGS_PATH}/${id}${q}">
+      ${renderFormError(draft?.error)}
+      ${custom ? renderCronInputs({ name: c.name, schedule: c.schedule, titleTemplate: c.titleTemplate, descriptionTemplate: c.descriptionTemplate, ...draft }, "edit") : ""}
       ${renderScopeControl(c, draft, opts.repoListing)}
       <button type="submit" class="btn btn-primary">Save</button>
     </form>
+    ${
+      custom
+        ? `<form method="POST" action="${SYSTEM_CRONS_SETTINGS_PATH}/${id}/delete${q}" style="margin:12px 0 0" data-delete-cron onsubmit="return confirm('Delete this cron and its trigger history? Tasks it already filed stay.')">
+      <button type="submit" class="btn btn-danger" style="font-size:12px">Delete cron</button>
+    </form>`
+        : ""
+    }
     ${renderRecentRuns(opts.recentRuns?.[c.id])}
     ${opts.repoHistory?.[c.id] ? renderRepoHistory(inScopeRepos(c, opts.repoListing), opts.repoHistory[c.id] as RepoRunHistory) : ""}
   </details>`;
+}
+
+function renderStrandedBanner(s: StrandedDetection): string {
+  const names = s.crons
+    .map(
+      (c) =>
+        `<li data-stranded-cron="${escapeHtml(c.id)}">${escapeHtml(c.name)}</li>`,
+    )
+    .join("");
+  return `<div class="alert alert-warning" data-banner="stranded-crons"><strong>Crons enabled where no agent can see them ${renderHelpTip("cron-stranded", "Crons enabled in the default account")}</strong>
+    <p style="margin:4px 0">These crons are enabled in the default account, but this deployment's only account is <strong data-stranded-target>${escapeHtml(s.target.name)}</strong>:</p>
+    <ul style="margin:4px 0;padding-left:20px">${names}</ul>
+    <form method="POST" action="${MOVE_STRANDED_PATH}?${ACCOUNT_PARAM}=${encodeURIComponent(s.target.id)}" style="margin:8px 0 0"><button type="submit" class="btn btn-primary" data-stranded-confirm>Move to ${escapeHtml(s.target.name)}</button></form></div>`;
 }
 
 export function renderSystemCronsPage(opts: PageOpts): string {
@@ -566,6 +751,7 @@ export function renderSystemCronsPage(opts: PageOpts): string {
         : `<div class="card"><p class="empty-state">${opts.account ? "No system crons are defined for this account." : "No account is available to show."}</p></div>`
       : opts.crons.map((c) => renderCronCard(c, opts)).join("\n");
 
+  const createCard = renderCreateCard(opts);
   return renderAdminPage({
     title: "System Crons — Shipwright Admin",
     body: renderSettingsLayout({
@@ -573,9 +759,10 @@ export function renderSystemCronsPage(opts: PageOpts): string {
       title: "System crons",
       nav: opts.nav,
       active: SYSTEM_CRONS_SETTINGS_PATH,
-      isAdmin: true,
-      body: `${renderPageHelp()}${renderResolvedAccountMarker(opts.account?.id ?? null)}${banner}${degraded}${notice}${error}${warnings}
-    ${opts.crons.length > 0 ? renderFieldGuide() : ""}${cards}${opts.crons.length > 0 ? SCOPE_SCRIPT : ""}`,
+      isAdmin: opts.viewer !== "owner",
+      isOwner: opts.viewer === "owner",
+      body: `${renderPageHelp()}${renderResolvedAccountMarker(opts.account?.id ?? null)}${opts.viewer !== "owner" && opts.stranded ? renderStrandedBanner(opts.stranded) : ""}${banner}${degraded}${notice}${error}${warnings}
+    ${opts.crons.length > 0 ? renderFieldGuide() : ""}${createCard}${cards}${opts.crons.length > 0 || createCard ? SCOPE_SCRIPT : ""}`,
     }),
   });
 }
@@ -586,10 +773,30 @@ export function registerSystemCronsRoutes(
   app: Hono<AdminUIEnv>,
   deps: SystemCronsDeps,
 ): void {
-  const requireAdmin: MiddlewareHandler<AdminUIEnv> = async (c, next) =>
-    c.var.isAdmin === true
-      ? next()
-      : new Response("Forbidden", { status: 403 });
+  type Viewer = { kind: "admin" } | { kind: "owner"; accountId: string };
+  const viewers = new WeakMap<Request, Viewer>();
+
+  /** Admins and account owners may use the page; everyone else gets 404. */
+  const requireViewer: MiddlewareHandler<AdminUIEnv> = async (c, next) => {
+    const view = deps.resolveViewScope
+      ? await deps.resolveViewScope(c.var.isAdmin === true, c.var.userEmail)
+      : ({ kind: c.var.isAdmin === true ? "all" : "none" } as RoleViewScope);
+    if (view.kind === "all") viewers.set(c.req.raw, { kind: "admin" });
+    else if (view.kind === "account")
+      viewers.set(c.req.raw, { kind: "owner", accountId: view.accountId });
+    else return new Response("Not Found", { status: 404 });
+    return next();
+  };
+  const viewerOf = (c: Context<AdminUIEnv>): Viewer =>
+    viewers.get(c.req.raw) ?? { kind: "admin" };
+
+  /** The account named on the request; an owner's is always their own. */
+  const requestedAccount = (c: Context<AdminUIEnv>): string | undefined => {
+    const v = viewerOf(c);
+    return v.kind === "owner"
+      ? v.accountId
+      : (new URL(c.req.url).searchParams.get(ACCOUNT_PARAM) ?? undefined);
+  };
 
   async function lookupAppConfigured(c: Context<AdminUIEnv>): Promise<boolean> {
     if (!deps.githubEnterpriseApi) return false;
@@ -622,11 +829,22 @@ export function registerSystemCronsRoutes(
           name: a.name,
         }));
       } catch {
-        return new Response("Account lookup unavailable", { status: 503 });
+        if (viewerOf(c).kind === "admin")
+          return new Response("Account lookup unavailable", { status: 503 });
       }
     }
+    const viewer = viewerOf(c);
+    if (viewer.kind === "owner") {
+      // Fixed to the owner's own account; a requested account is ignored.
+      return {
+        account: accounts.find((a) => a.id === viewer.accountId) ?? {
+          id: viewer.accountId,
+          name: viewer.accountId,
+        },
+        accounts: [],
+      };
+    }
     try {
-      // requireAdmin guards every route, so the viewer is a platform admin.
       const { accountId } = resolveRequestAccount(
         c,
         { kind: "all" },
@@ -722,6 +940,22 @@ export function registerSystemCronsRoutes(
         }),
       );
     }
+    let stranded: StrandedDetection | null = null;
+    if (
+      viewerOf(c).kind === "admin" &&
+      deps.fetchSystemCrons &&
+      resolved.accounts.length === 1 &&
+      resolved.accounts[0]?.id !== DEFAULT_ACCOUNT_ID
+    ) {
+      try {
+        stranded = detectStranded(
+          resolved.accounts,
+          (await deps.fetchSystemCrons(DEFAULT_ACCOUNT_ID)).systemCrons,
+        );
+      } catch {
+        stranded = null;
+      }
+    }
     const noticeKey = c.req.query("notice");
     const errorKey = c.req.query("error");
     return deps.html(
@@ -732,7 +966,9 @@ export function registerSystemCronsRoutes(
         recentRuns,
         repoHistory,
         repoListing,
+        stranded,
         account,
+        viewer: viewerOf(c).kind,
         timezone: c.var.timezone ?? deps.timezone,
         degraded,
         lookupConfigured: await lookupAppConfigured(c),
@@ -770,40 +1006,241 @@ export function registerSystemCronsRoutes(
   ) => back(accountId, "notice", notice, cronId);
 
   /**
-   * A write's account: the request must name one (the card forms always do)
-   * and the cron id must belong to it, else it is "not found" — never
-   * applied to another account's cron.
+   * A write's account: the request must name one (the card forms always do),
+   * else a Response. Admins must name it explicitly; owners are pinned to theirs.
+   */
+  async function resolveWriteAccount(
+    c: Context<AdminUIEnv>,
+  ): Promise<{ accountId: string } | Response> {
+    const resolved = await resolveAccount(c);
+    if (resolved instanceof Response) return resolved;
+    if (
+      viewerOf(c).kind === "admin" &&
+      !new URL(c.req.url).searchParams.get(ACCOUNT_PARAM)
+    )
+      return new Response("Account required", { status: 400 });
+    const accountId = resolved.account?.id;
+    if (!accountId) return new Response("Unknown account", { status: 400 });
+    return { accountId };
+  }
+
+  /**
+   * A write against one cron: the cron id must belong to the account, else
+   * "not found" -- never applied to another account's cron.
    */
   async function resolveWrite(
     c: Context<AdminUIEnv>,
     id: string,
-  ): Promise<{ accountId: string } | Response> {
-    const resolved = await resolveAccount(c);
-    if (resolved instanceof Response) return resolved;
-    if (!new URL(c.req.url).searchParams.get(ACCOUNT_PARAM))
-      return new Response("Account required", { status: 400 });
-    const accountId = resolved.account?.id;
-    if (!accountId) return new Response("Unknown account", { status: 400 });
+  ): Promise<{ accountId: string; cron: SystemCronItem } | Response> {
+    const w = await resolveWriteAccount(c);
+    if (w instanceof Response) return w;
+    const { accountId } = w;
     if (!deps.fetchSystemCrons)
       return fail(accountId, "task_store_unavailable");
     try {
       const { systemCrons } = await deps.fetchSystemCrons(accountId);
-      if (!systemCrons.some((x) => x.id === id))
-        return fail(accountId, "not_found");
+      const cron = systemCrons.find((x) => x.id === id);
+      if (!cron) return fail(accountId, "not_found");
+      return { accountId, cron };
     } catch {
       return fail(accountId, "update_failed");
     }
-    return { accountId };
+  }
+
+  async function readForm(c: Context<AdminUIEnv>): Promise<FormData> {
+    try {
+      return await c.req.formData();
+    } catch {
+      return new FormData();
+    }
+  }
+
+  const str = (form: FormData, key: string): string | undefined =>
+    form.get(key)?.toString();
+
+  /** Submitted text fields as a draft that re-fills the form (no undefined keys). */
+  function draftFrom(
+    id: string,
+    form: FormData,
+    error: string,
+  ): NonNullable<PageOpts["draft"]> {
+    const draft: NonNullable<PageOpts["draft"]> = {
+      id,
+      repos: form.getAll("repos").map((r) => r.toString()),
+      error,
+    };
+    for (const k of [
+      "name",
+      "schedule",
+      "titleTemplate",
+      "descriptionTemplate",
+      "repoScope",
+    ] as const) {
+      const v = str(form, k);
+      if (v !== undefined) draft[k] = v;
+    }
+    const typedId = str(form, "id");
+    if (typedId !== undefined) draft.cronId = typedId;
+    return draft;
   }
 
   app.get(
     SYSTEM_CRONS_SETTINGS_PATH,
     deps.requireAuth,
-    requireAdmin,
+    requireViewer,
     async (c) => {
       const resolved = await resolveAccount(c);
       if (resolved instanceof Response) return resolved;
       return renderPage(c, resolved);
+    },
+  );
+
+  app.post(MOVE_STRANDED_PATH, deps.requireAuth, requireViewer, async (c) => {
+    if (viewerOf(c).kind !== "admin")
+      return new Response("Not Found", { status: 404 });
+    const resolved = await resolveAccount(c);
+    if (resolved instanceof Response) return resolved;
+    const { fetchSystemCrons, patchSystemCron, setSystemCronEnabled } = deps;
+    const createSystemCron = deps.createSystemCron;
+    if (
+      !fetchSystemCrons ||
+      !patchSystemCron ||
+      !setSystemCronEnabled ||
+      !createSystemCron
+    )
+      return fail(resolved.account?.id, "task_store_unavailable");
+    // Re-detect server-side: the request never names what to move.
+    const [target] = resolved.accounts;
+    if (
+      resolved.accounts.length !== 1 ||
+      !target ||
+      target.id === DEFAULT_ACCOUNT_ID
+    )
+      return new Response("Nothing to move", { status: 409 });
+    let result: MoveResult;
+    try {
+      result = await moveStranded(target.id, {
+        fetchSystemCrons,
+        patchSystemCron,
+        setSystemCronEnabled,
+        createSystemCron,
+      });
+    } catch {
+      return fail(target.id, "update_failed");
+    }
+    const parts = [
+      `Moved ${result.moved.length}${result.moved.length ? `: ${result.moved.join(", ")}` : ""}.`,
+      result.skipped.length
+        ? `Skipped ${result.skipped.length} already present: ${result.skipped.join(", ")}.`
+        : "",
+    ].filter(Boolean);
+    return renderPage(c, resolved, {
+      ...(result.failed.length
+        ? { error: `Could not move: ${result.failed.join(", ")}.` }
+        : {}),
+      notice: parts.join(" "),
+    });
+  });
+
+  /** Re-render the page with a rejected form's error and values (HTTP 400). */
+  async function rejectForm(
+    c: Context<AdminUIEnv>,
+    id: string,
+    form: FormData,
+    error: string,
+  ): Promise<Response> {
+    const resolved = await resolveAccount(c);
+    if (resolved instanceof Response) return resolved;
+    return renderPage(c, resolved, {
+      draft: draftFrom(id, form, error),
+      status: 400,
+    });
+  }
+
+  // Registered before /:id so "_new" (not a valid cron id) is never a cron id.
+  app.post(
+    `${SYSTEM_CRONS_SETTINGS_PATH}/${NEW_CRON_FORM}`,
+    deps.requireAuth,
+    requireViewer,
+    async (c) => {
+      const acct = requestedAccount(c);
+      if (!deps.createSystemCron || !deps.fetchSystemCrons)
+        return fail(acct, "task_store_unavailable");
+      const w = await resolveWriteAccount(c);
+      if (w instanceof Response) return w;
+      let existing: SystemCronItem[];
+      try {
+        existing = (await deps.fetchSystemCrons(w.accountId)).systemCrons;
+      } catch {
+        return fail(w.accountId, "create_failed");
+      }
+      const form = await readForm(c);
+      const result = validateCronForm(
+        {
+          id: str(form, "id"),
+          name: str(form, "name"),
+          schedule: str(form, "schedule"),
+          titleTemplate: str(form, "titleTemplate"),
+          descriptionTemplate: str(form, "descriptionTemplate"),
+          repoScope: str(form, "repoScope"),
+          repos: form.getAll("repos").map((r) => r.toString()),
+        },
+        {
+          mode: "create",
+          builtInIds: new Set(
+            existing.filter((x) => x.builtIn === true).map((x) => x.id),
+          ),
+          takenIds: new Set(existing.map((x) => x.id)),
+        },
+      );
+      if (!result.ok)
+        return rejectForm(c, NEW_CRON_FORM, form, result.errors.join(" "));
+      const { id, ...fields } = result.value;
+      try {
+        await deps.createSystemCron(
+          { id: id as string, ...fields, enabled: false },
+          w.accountId,
+        );
+      } catch (err) {
+        const status = (err as { status?: number }).status;
+        if (status === 409)
+          return rejectForm(
+            c,
+            NEW_CRON_FORM,
+            form,
+            "That id is already used in this account or belongs to a built-in cron.",
+          );
+        if (status === 400 || status === 422)
+          return rejectForm(
+            c,
+            NEW_CRON_FORM,
+            form,
+            "The task store rejected the cron; check the id, schedule and templates.",
+          );
+        return fail(w.accountId, "create_failed");
+      }
+      return ok(w.accountId, "created", id as string);
+    },
+  );
+
+  app.post(
+    `${SYSTEM_CRONS_SETTINGS_PATH}/:id/delete`,
+    deps.requireAuth,
+    requireViewer,
+    async (c) => {
+      const acct = requestedAccount(c);
+      if (!deps.deleteSystemCron) return fail(acct, "task_store_unavailable");
+      const w = await resolveWrite(c, c.req.param("id"));
+      if (w instanceof Response) return w;
+      if (w.cron.builtIn === true)
+        return fail(w.accountId, "built_in_undeletable");
+      try {
+        const result = await deps.deleteSystemCron(w.cron.id, w.accountId);
+        if (result === null) return fail(w.accountId, "not_found");
+      } catch {
+        return fail(w.accountId, "delete_failed");
+      }
+      return back(w.accountId, "notice", "deleted");
     },
   );
 
@@ -812,10 +1249,9 @@ export function registerSystemCronsRoutes(
     app.post(
       `${SYSTEM_CRONS_SETTINGS_PATH}/:id/${verb}`,
       deps.requireAuth,
-      requireAdmin,
+      requireViewer,
       async (c) => {
-        const acct =
-          new URL(c.req.url).searchParams.get(ACCOUNT_PARAM) ?? undefined;
+        const acct = requestedAccount(c);
         if (!deps.setSystemCronEnabled)
           return fail(acct, "task_store_unavailable");
         const id = c.req.param("id");
@@ -839,49 +1275,59 @@ export function registerSystemCronsRoutes(
   app.post(
     `${SYSTEM_CRONS_SETTINGS_PATH}/:id`,
     deps.requireAuth,
-    requireAdmin,
+    requireViewer,
     async (c) => {
-      const acct =
-        new URL(c.req.url).searchParams.get(ACCOUNT_PARAM) ?? undefined;
+      const acct = requestedAccount(c);
       if (!deps.patchSystemCron) return fail(acct, "task_store_unavailable");
       const id = c.req.param("id");
       const w = await resolveWrite(c, id);
       if (w instanceof Response) return w;
-      let form: FormData;
-      try {
-        form = await c.req.formData();
-      } catch {
-        form = new FormData();
-      }
+      const form = await readForm(c);
       const rawScope = {
-        repoScope: form.get("repoScope")?.toString(),
+        repoScope: str(form, "repoScope"),
         repos: form.getAll("repos").map((r) => r.toString()),
       };
-      const scope = validateScopeForm(rawScope);
-      if (!scope.ok) {
-        const resolved = await resolveAccount(c);
-        if (resolved instanceof Response) return resolved;
-        return renderPage(c, resolved, {
-          error: scope.errors.join(" "),
-          draft: {
-            id,
-            repoScope: rawScope.repoScope,
-            repos: rawScope.repos,
+      // Built-ins take scope only; a custom cron's form also carries its fields
+      // (a post without them is a scope-only save).
+      const editFields = [
+        "name",
+        "schedule",
+        "titleTemplate",
+        "descriptionTemplate",
+      ] as const;
+      const fullEdit =
+        w.cron.builtIn !== true && editFields.some((k) => form.has(k));
+      let patch: Parameters<NonNullable<typeof deps.patchSystemCron>>[1];
+      if (fullEdit) {
+        const r = validateCronForm(
+          {
+            ...Object.fromEntries(editFields.map((k) => [k, str(form, k)])),
+            ...rawScope,
           },
-          status: 400,
-        });
+          { mode: "edit" },
+        );
+        if (!r.ok) return rejectForm(c, id, form, r.errors.join(" "));
+        patch = r.value;
+      } else {
+        const scope = validateScopeForm(rawScope);
+        if (!scope.ok) return rejectForm(c, id, form, scope.errors.join(" "));
+        patch = { ...scope.value };
       }
       try {
-        const updated = await deps.patchSystemCron(
-          id,
-          { ...scope.value },
-          w.accountId,
-        );
+        const updated = await deps.patchSystemCron(id, patch, w.accountId);
         if (updated === null) return fail(w.accountId, "not_found");
-      } catch {
+      } catch (err) {
+        const status = (err as { status?: number }).status;
+        if (status === 400 || status === 422)
+          return rejectForm(
+            c,
+            id,
+            form,
+            "The task store rejected the changes; check the schedule and templates.",
+          );
         return fail(w.accountId, "update_failed");
       }
-      return ok(w.accountId, "saved", id);
+      return ok(w.accountId, fullEdit ? "updated" : "saved", id);
     },
   );
 }

@@ -7,7 +7,7 @@ import { describe, expect, it } from "bun:test";
 import {
   type AdminExtensionContext,
   resolveAdminExtensions,
-} from "@app-vitals/agent-admin/admin-extension";
+} from "@app-vitals/agent-admin/boot";
 import { codingAdminExtension } from "./coding-admin-extension.ts";
 import { CODING_SETTINGS_NAV_ITEMS } from "./coding-settings-nav.ts";
 
@@ -18,13 +18,13 @@ const ctx = {
 } as unknown as AdminExtensionContext;
 
 describe("codingAdminExtension.settingsNavItems", () => {
-  it("contributes only System crons (Platform, adminOnly)", () => {
+  it("contributes only System crons (Platform, ownerOnly)", () => {
     expect(CODING_SETTINGS_NAV_ITEMS).toEqual([
       {
         section: "Platform",
         label: "System crons",
         path: "/admin/settings/system-crons",
-        adminOnly: true,
+        ownerOnly: true,
       },
     ]);
   });

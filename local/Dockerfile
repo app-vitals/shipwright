@@ -53,7 +53,7 @@ RUN bun agent/scripts/check-lib-resolution.ts --require @app-vitals/agent-lib ad
     && bun agent/scripts/check-lib-resolution.ts --require @app-vitals/agent-lib task-store/src \
     && bun agent/scripts/check-lib-resolution.ts --require @app-vitals/agent-lib metrics/src \
     && cd admin \
-    && bun -e 'import.meta.resolve("@app-vitals/agent-admin/admin-boot")' \
+    && bun -e 'import.meta.resolve("@app-vitals/agent-admin/boot")' \
     && bun -e 'import.meta.resolve("@app-vitals/agent-admin/prisma/client/client.ts")' \
     && ADMIN_PKG_DIR="$(bun -e 'const { dirname } = require("node:path"); const { realpathSync } = require("node:fs"); console.log(dirname(realpathSync(require.resolve("@app-vitals/agent-admin/package.json"))))')" \
     && cp ../version.txt "$ADMIN_PKG_DIR/../version.txt"

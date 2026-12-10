@@ -19,7 +19,9 @@
  * same instant maps to the same slot and the same trigger row.
  *
  * Task id: `SC-{cronId}-{slot}-{owner}-{repo}`, where owner/repo are the two
- * halves of the `org/repo` string, as supplied.
+ * halves of the `org/repo` string, as supplied. Outside the bootstrap account
+ * the account id is added after the slot: `SC-{cronId}-{slot}-{accountId}-{owner}-{repo}`,
+ * so two accounts firing the same cron and slot for one repo never collide.
  */
 
 /** The only placeholder `renderRepoTemplate` recognizes. */
@@ -50,14 +52,20 @@ export function formatSlot(scheduledFor: Date): string {
   return `${scheduledFor.toISOString().slice(0, 19).replace(/[-:]/g, "")}Z`;
 }
 
-/** Deterministic task id for one repo of one fired slot. */
+/**
+ * Deterministic task id for one repo of one fired slot. Pass `accountId` only
+ * for an account other than the bootstrap account; omit it for the bootstrap
+ * account to keep the original id format.
+ */
 export function systemCronTaskId(
   cronId: string,
   slot: string,
   repo: string,
+  accountId?: string,
 ): string {
   const [owner, name] = repo.split("/");
-  return `SC-${cronId}-${slot}-${owner}-${name}`;
+  const account = accountId ? `${accountId}-` : "";
+  return `SC-${cronId}-${slot}-${account}${owner}-${name}`;
 }
 
 /**

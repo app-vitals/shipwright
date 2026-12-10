@@ -64,7 +64,7 @@ review `git diff main...HEAD`, fix DRY/dead code/naming/complexity/consistency, 
 
 ## Step 6.5: Spec Compliance Check
 
-Dispatch a `general-purpose` subagent (`model: 'haiku'`, `run_in_background: false`) given only the
+Dispatch the `shipwright:spec-compliance-reviewer` subagent (`model: 'haiku'`, `run_in_background: false`) given only the
 acceptance criteria and `git diff main...HEAD`; it returns MET/PARTIAL/NOT MET per criterion. Fix any
 non-MET and re-dispatch until all MET.
 

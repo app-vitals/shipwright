@@ -7,14 +7,8 @@
  * (AEP-3.2).
  */
 
-import {
-  type AdminUIDeps,
-  createAdminUIApp,
-} from "@app-vitals/agent-admin/admin-ui";
-import {
-  MOCK_CRON,
-  makeMockDeps,
-} from "@app-vitals/agent-admin/admin-ui.fixtures";
+import { MOCK_CRON, makeMockDeps } from "@app-vitals/agent-admin/testing";
+import { type AdminUIDeps, createAdminUIApp } from "@app-vitals/agent-admin/ui";
 import { Hono } from "hono";
 import {
   type CodingAgentDetailCardDeps,
@@ -70,7 +64,7 @@ function codingDefaults(): Omit<
       getMany: async () => [],
     },
     agentPhaseMethodologyService: {
-      list: async () => [],
+      listAll: async () => [],
       upsert: async (
         agentId: string,
         phase: string,
@@ -80,6 +74,8 @@ function codingDefaults(): Omit<
         agentId,
         phase,
         subagentType,
+        rowSource: "custom",
+        enabled: true,
         updatedAt: new Date("2024-01-01"),
       }),
     },

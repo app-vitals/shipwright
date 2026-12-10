@@ -1014,131 +1014,7 @@ describeOrSkip("SessionService.update() (integration)", () => {
     await prisma.$disconnect();
   });
 
-  it("update(slug, {archived: true}, actor) sets archivedAt + archivedBy", async () => {
-    await taskService.create({
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "a task",
-      status: "pending",
-      session: "to-archive",
-    });
-
-    const result = await sessionService.update(
-      "to-archive",
-      { archived: true },
-      "dan",
-      DEFAULT_ACCOUNT_ID,
-    );
-
-    expect(result.archived).toBe(true);
-    expect(result.archivedBy).toBe("dan");
-    expect(result.archivedAt).not.toBeNull();
-
-    const row = await prisma.session.findUnique({
-      where: {
-        accountId_slug: { accountId: DEFAULT_ACCOUNT_ID, slug: "to-archive" },
-      },
-    });
-    expect(row?.archivedAt).not.toBeNull();
-    expect(row?.archivedBy).toBe("dan");
-  });
-
-  it("update(slug, {archived: false}, actor) on an archived session clears both", async () => {
-    await taskService.create({
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "a task",
-      status: "pending",
-      session: "to-unarchive",
-    });
-    await prisma.session.update({
-      where: {
-        accountId_slug: { accountId: DEFAULT_ACCOUNT_ID, slug: "to-unarchive" },
-      },
-      data: { archivedAt: new Date(), archivedBy: "someone" },
-    });
-
-    const result = await sessionService.update(
-      "to-unarchive",
-      { archived: false },
-      "dan",
-      DEFAULT_ACCOUNT_ID,
-    );
-
-    expect(result.archived).toBe(false);
-    expect(result.archivedBy).toBeNull();
-    expect(result.archivedAt).toBeNull();
-
-    const row = await prisma.session.findUnique({
-      where: {
-        accountId_slug: { accountId: DEFAULT_ACCOUNT_ID, slug: "to-unarchive" },
-      },
-    });
-    expect(row?.archivedAt).toBeNull();
-    expect(row?.archivedBy).toBeNull();
-  });
-
-  it("update(slug, {title: 'New Title'}, actor) updates title", async () => {
-    await taskService.create({
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "a task",
-      status: "pending",
-      session: "to-rename",
-    });
-
-    const result = await sessionService.update(
-      "to-rename",
-      { title: "New Title" },
-      "dan",
-      DEFAULT_ACCOUNT_ID,
-    );
-
-    expect(result.title).toBe("New Title");
-
-    const row = await prisma.session.findUnique({
-      where: {
-        accountId_slug: { accountId: DEFAULT_ACCOUNT_ID, slug: "to-rename" },
-      },
-    });
-    expect(row?.title).toBe("New Title");
-  });
-
-  it("update(slug, {title: null}, actor) clears an existing title", async () => {
-    await taskService.create({
-      accountId: DEFAULT_ACCOUNT_ID,
-      title: "a task",
-      status: "pending",
-      session: "to-clear-title",
-    });
-    await prisma.session.update({
-      where: {
-        accountId_slug: {
-          accountId: DEFAULT_ACCOUNT_ID,
-          slug: "to-clear-title",
-        },
-      },
-      data: { title: "Old Title" },
-    });
-
-    const result = await sessionService.update(
-      "to-clear-title",
-      { title: null },
-      "dan",
-      DEFAULT_ACCOUNT_ID,
-    );
-
-    expect(result.title).toBeNull();
-
-    const row = await prisma.session.findUnique({
-      where: {
-        accountId_slug: {
-          accountId: DEFAULT_ACCOUNT_ID,
-          slug: "to-clear-title",
-        },
-      },
-    });
-    expect(row?.title).toBeNull();
-  });
-
-  it("update() omitting archived/title leaves those fields untouched", async () => {
+  it("update() omitting every field leaves title and archive fields untouched", async () => {
     await taskService.create({
       accountId: DEFAULT_ACCOUNT_ID,
       title: "a task",
@@ -1170,7 +1046,7 @@ describeOrSkip("SessionService.update() (integration)", () => {
     await expect(
       sessionService.update(
         "does-not-exist",
-        { title: "x" },
+        { homeRepo: "org/x" },
         "dan",
         DEFAULT_ACCOUNT_ID,
       ),

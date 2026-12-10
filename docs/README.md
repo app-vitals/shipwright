@@ -27,6 +27,7 @@ As you read on, you'll run into two categorically different systems. The **deliv
 - **[Leak patrol](./leak-patrol.md)** — what the per-agent transcript scan detects, the `rotate-leaked-key` flow, MCP/proxy-first guidance for keeping keys away from the agent, and the future auto-rotation seam.
 - **[CI escalations](../plugins/shipwright/references/ci-escalations-schema.md)** — `.shipwright/ci-escalations.json`: repo-declared CI failures patch blocks on for a human instead of dispatching a CI-fix subagent.
 - **[Finding suppressions](./suppressions.md)** — `.shipwright/suppressions.yml`: match keys, `false_positive` vs `accepted_risk` expiry, which scan/fix skills honor it, and the hitl proposal flow.
+- **[PR CVE gate](./pr-cve-gate.md)** — the `cve-gate` CI job: when it runs, what blocks (new fixable High/Critical), what it skips, scanner-error policy, and how to respond.
 - **[Preview environment](./preview-environment.md)** — the automatic stack test and the label-triggered, password-gated public preview: one-time GitHub setup, requesting and ending a preview, how the password is protected, limits and troubleshooting.
 - **[Configuration](./configuration.md)** — all configuration options: plugin env vars, agent env vars, and policy fields.
 

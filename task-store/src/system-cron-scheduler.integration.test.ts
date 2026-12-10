@@ -39,6 +39,8 @@ const describeOrSkip = TEST_DB ? describe : describe.skip;
 const CRON_ID = "scr-sched-it";
 const CRON_ID_2 = "scr-sched-it-acct2";
 const ACCOUNT_2 = "scr-sched-it-account-2";
+// A built-in id (SCPA-1.3): resolved from code per account.
+const BUILT_IN_ID = "test-readiness";
 
 const lookup: LookupRepositoryLister = {
   listRepositories: async () => ({
@@ -51,8 +53,16 @@ const lookup: LookupRepositoryLister = {
   }),
 };
 
+/** Every repo any listing below returns counts as covered. */
+const COVER_ALL = async () => [
+  "acme/widgets",
+  "acme/gadgets",
+  "acme/retired",
+  "two/only",
+];
+
 async function cleanup(prisma: PrismaClient): Promise<void> {
-  const ids = [CRON_ID, CRON_ID_2];
+  const ids = [CRON_ID, CRON_ID_2, BUILT_IN_ID];
   await prisma.systemCronTrigger.deleteMany({ where: { cronId: { in: ids } } });
   await prisma.task.deleteMany({
     where: { OR: ids.map((id) => ({ id: { startsWith: `SC-${id}-` } })) },
@@ -110,6 +120,7 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
       new SystemCronScheduler({
         store,
         lookup,
+        coveredRepos: COVER_ALL,
         clock: { now: () => now },
         log: () => {},
         error: () => {},
@@ -213,6 +224,7 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
       lookup: {
         listRepositories: async () => ({ configured: false, repos: [] }),
       },
+      coveredRepos: COVER_ALL,
       clock: { now: () => now },
       log: () => {},
     });
@@ -224,7 +236,7 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
 
   it("a 'selected' definition fires only for its selected, visible, unarchived repos", async () => {
     await prisma.systemCronDefinition.update({
-      where: { id: CRON_ID },
+      where: { accountId_id: { accountId: DEFAULT_ACCOUNT_ID, id: CRON_ID } },
       data: {
         repoScope: "selected",
         repos: ["acme/widgets", "acme/retired", "acme/gone"],
@@ -239,14 +251,20 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
     expect(tasks.every((t) => t.id.endsWith("-acme-widgets"))).toBe(true);
   });
 
-  it("a 'selected' definition with an empty intersection records nothing", async () => {
+  it("a 'selected' definition with an empty intersection claims the slot with no tasks", async () => {
     await prisma.systemCronDefinition.update({
-      where: { id: CRON_ID },
+      where: { accountId_id: { accountId: DEFAULT_ACCOUNT_ID, id: CRON_ID } },
       data: { repoScope: "selected", repos: ["acme/retired"] },
     });
     await schedulers[0].tick();
+    const triggers = await prisma.systemCronTrigger.findMany({
+      where: { cronId: CRON_ID },
+    });
+    expect(triggers.map((t) => t.taskCount)).toEqual([0]);
     expect(
-      await prisma.systemCronTrigger.count({ where: { cronId: CRON_ID } }),
+      await prisma.task.count({
+        where: { id: { startsWith: `SC-${CRON_ID}-` } },
+      }),
     ).toBe(0);
   });
 
@@ -281,6 +299,7 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
               };
         },
       },
+      coveredRepos: COVER_ALL,
       clock: { now: () => now },
       log: () => {},
       error: () => {},
@@ -292,7 +311,7 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
       where: { id: { startsWith: `SC-${CRON_ID_2}-` } },
     });
     expect(t2.map((t) => t.id)).toEqual([
-      `SC-${CRON_ID_2}-20261114T070000Z-two-only`,
+      `SC-${CRON_ID_2}-20261114T070000Z-${ACCOUNT_2}-two-only`,
     ]);
     expect(t2[0].accountId).toBe(ACCOUNT_2);
     // CRON_ID_2 extends CRON_ID, so its tasks share the prefix; exclude them.
@@ -333,6 +352,7 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
                 repos: [{ fullName: "acme/widgets", archived: false }],
               },
       },
+      coveredRepos: COVER_ALL,
       clock: { now: () => now },
       log: () => {},
       error: () => {},
@@ -344,5 +364,147 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
     expect(
       await prisma.systemCronTrigger.count({ where: { cronId: CRON_ID } }),
     ).toBe(1);
+  });
+
+  it("fires a built-in enabled in two accounts from each account's stored row, with the templates from code", async () => {
+    // Rows as an account holds them for a built-in: only enabled, enabledAt
+    // and scope are read; the stale code-owned columns are ignored.
+    for (const accountId of [DEFAULT_ACCOUNT_ID, ACCOUNT_2]) {
+      await prisma.systemCronDefinition.create({
+        data: {
+          id: BUILT_IN_ID,
+          accountId,
+          name: "stale",
+          schedule: "0 1 * * 2",
+          timezone: "UTC",
+          enabled: true,
+          enabledAt: new Date("2026-11-13T08:00:00Z"),
+          titleTemplate: "stale {repo}",
+          descriptionTemplate: "stale {repo}",
+        },
+      });
+    }
+    const multi = new SystemCronScheduler({
+      store,
+      lookup: {
+        listRepositories: async (accountId) => ({
+          configured: true,
+          repos: [
+            {
+              fullName: accountId === ACCOUNT_2 ? "two/only" : "acme/widgets",
+              archived: false,
+            },
+          ],
+        }),
+      },
+      coveredRepos: COVER_ALL,
+      clock: { now: () => now },
+      log: () => {},
+      error: () => {},
+    });
+    const r = await multi.tick();
+    expect(r.errors).toEqual([]);
+    // Code schedule "0 6 * * *": the 06:00 slot on the 14th is the latest due.
+    const triggers = await prisma.systemCronTrigger.findMany({
+      where: { cronId: BUILT_IN_ID },
+      orderBy: { accountId: "asc" },
+    });
+    expect(
+      triggers.map((t) => [t.accountId, t.scheduledFor.toISOString()]),
+    ).toEqual(
+      [
+        [DEFAULT_ACCOUNT_ID, "2026-11-14T06:00:00.000Z"],
+        [ACCOUNT_2, "2026-11-14T06:00:00.000Z"],
+      ].sort((a, b) => (a[0] < b[0] ? -1 : 1)),
+    );
+    const tasks = await prisma.task.findMany({
+      where: { id: { startsWith: `SC-${BUILT_IN_ID}-` } },
+      orderBy: { accountId: "asc" },
+    });
+    expect(
+      tasks.map((t) => [t.accountId, t.repo, t.description]).sort(),
+    ).toEqual(
+      [
+        [
+          DEFAULT_ACCOUNT_ID,
+          "acme/widgets",
+          "/shipwright:test-readiness --repo acme/widgets --full --publish",
+        ],
+        [
+          ACCOUNT_2,
+          "two/only",
+          "/shipwright:test-readiness --repo two/only --full --publish",
+        ],
+      ].sort(),
+    );
+  });
+
+  it("narrows each account to its loop-enabled agents' repos; an uncovered account claims its slot with no tasks", async () => {
+    await prisma.systemCronDefinition.create({
+      data: {
+        id: CRON_ID_2,
+        accountId: ACCOUNT_2,
+        name: "Scheduler IT 2",
+        schedule: "0 7 * * *",
+        timezone: "UTC",
+        enabled: true,
+        enabledAt: new Date("2026-11-13T08:00:00Z"),
+        titleTemplate: "IT2: {repo}",
+        descriptionTemplate: "/x --repo {repo}",
+      },
+    });
+    const coverage: Record<string, string[]> = {
+      [DEFAULT_ACCOUNT_ID]: ["acme/widgets"], // gadgets: loop-disabled agent only
+      [ACCOUNT_2]: [],
+    };
+    const narrowed = new SystemCronScheduler({
+      store,
+      lookup: {
+        listRepositories: async () => ({
+          configured: true,
+          repos: [
+            { fullName: "acme/widgets", archived: false },
+            { fullName: "acme/gadgets", archived: false },
+          ],
+        }),
+      },
+      coveredRepos: async (accountId) => coverage[accountId] ?? [],
+      clock: { now: () => now },
+      log: () => {},
+      error: () => {},
+    });
+    expect((await narrowed.tick()).errors).toEqual([]);
+    const t1 = await prisma.task.findMany({
+      where: {
+        id: {
+          startsWith: `SC-${CRON_ID}-`,
+          not: { startsWith: `SC-${CRON_ID_2}-` },
+        },
+      },
+    });
+    expect(t1.map((t) => [t.accountId, t.repo])).toEqual([
+      [DEFAULT_ACCOUNT_ID, "acme/widgets"],
+    ]);
+    expect(
+      await prisma.task.count({
+        where: { id: { startsWith: `SC-${CRON_ID_2}-` } },
+      }),
+    ).toBe(0);
+    const t2 = await prisma.systemCronTrigger.findMany({
+      where: { cronId: CRON_ID_2, accountId: ACCOUNT_2 },
+    });
+    expect(t2.map((t) => t.taskCount)).toEqual([0]);
+
+    // An agent appears later: only slots after the claimed one fire.
+    coverage[ACCOUNT_2] = ["acme/widgets"];
+    expect((await narrowed.tick()).fired).toEqual([]);
+    now = new Date("2026-11-15T07:00:30Z");
+    await narrowed.tick();
+    const t2b = await prisma.task.findMany({
+      where: { id: { startsWith: `SC-${CRON_ID_2}-` } },
+    });
+    expect(t2b.map((t) => [t.accountId, t.id])).toEqual([
+      [ACCOUNT_2, `SC-${CRON_ID_2}-20261115T070000Z-${ACCOUNT_2}-acme-widgets`],
+    ]);
   });
 });
