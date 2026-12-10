@@ -932,19 +932,9 @@ export const SessionListResponseSchema = z
   })
   .openapi("SessionListResponse");
 
-/** Request body for PATCH /sessions/:slug — admin-only rename/archive. */
+/** Request body for PATCH /sessions/:slug — owner and home repo (title/archived are rejected with 400). */
 export const SessionPatchBodySchema = z
   .object({
-    title: z.string().nullable().optional().openapi({
-      example: "May launch prep",
-      description:
-        "Omitted: title untouched. A string: set. null: clears the title.",
-    }),
-    archived: z.boolean().optional().openapi({
-      example: true,
-      description:
-        "Omitted: archive fields untouched. true: stamps archivedAt/archivedBy. false: clears both.",
-    }),
     owner: z.string().nullable().optional().openapi({
       example: "dev@example.com",
       description:
