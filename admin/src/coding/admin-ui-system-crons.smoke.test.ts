@@ -48,7 +48,7 @@ function makeCron(overrides: Partial<SystemCronItem> = {}): SystemCronItem {
   };
 }
 
-function makeStore(seed: SystemCronItem[] = [makeCron()]) {
+function makeStore(seed: SystemCronItem[] = [makeCron({ builtIn: true })]) {
   const crons = [...seed];
   const calls: string[] = [];
   return {
@@ -119,9 +119,14 @@ describe("GET /admin/settings/system-crons read-only fields", () => {
     expect(html).toContain("data-title-template>Audit: {repo}<");
     expect(html).toContain("data-description-template>Audit {repo} deps.<");
     expect(html).toContain("<code data-cron-schedule>0 9 * * 1</code>");
-    expect(html).not.toContain('name="titleTemplate"');
-    expect(html).not.toContain('name="descriptionTemplate"');
-    expect(html).toContain('name="repoScope"');
+    // The built-in's card has no inputs for these (the create card does).
+    const card = html.split('data-system-cron="dep-audit"')[1] ?? "";
+    expect(card).not.toContain('name="titleTemplate"');
+    expect(card).not.toContain('name="descriptionTemplate"');
+    expect(card).not.toContain('name="name"');
+    expect(card).not.toContain('name="schedule"');
+    expect(card).not.toContain("data-delete-cron");
+    expect(card).toContain('name="repoScope"');
   });
 
   it("renders the next run in the deployment timezone", async () => {
@@ -194,9 +199,10 @@ describe("GET /admin/settings/system-crons", () => {
         })
       ).text();
     const none = await get("");
+    // Two crons plus the "Add a custom cron" card, all in the one group.
     expect(
       none.match(/<details class="card" name="system-cron"/g),
-    ).toHaveLength(2);
+    ).toHaveLength(3);
     expect(none).not.toMatch(/data-system-cron="[^"]+" open/);
     const linked = await get("?account=acct-a&cron=docs-sweep");
     expect(linked).toMatch(/data-system-cron="docs-sweep" open>/);
@@ -565,7 +571,7 @@ describe("Repo selection (CRS-1.3)", () => {
 
   it("leaves scope untouched when the form carries no scope field", async () => {
     const store = makeStore([
-      makeCron({ repoScope: "selected", repos: ["acme/web"] }),
+      makeCron({ builtIn: true, repoScope: "selected", repos: ["acme/web"] }),
     ]);
     const app = createCodingTestApp({ ...makeCodingMockDeps(), ...store });
     expect((await post(app, new URLSearchParams(base))).status).toBe(302);
@@ -1362,5 +1368,330 @@ describe("coverage warnings (system-crons 3.2)", () => {
     });
     expect(html).toContain("Dependency audit");
     expect(html).not.toContain("data-coverage-warning");
+  });
+});
+
+describe("create, edit and delete custom crons (system-crons-per-account 3.3)", () => {
+  const BUILT_IN = "docs-sweep";
+
+  /** In-memory per-account store with the task-store's conflict rules. */
+  function build() {
+    const crons: SystemCronItem[] = [
+      makeCron({ id: BUILT_IN, name: "Docs", builtIn: true }),
+      makeCron({
+        id: BUILT_IN,
+        name: "Docs",
+        builtIn: true,
+        accountId: "acct-b",
+      }),
+    ];
+    const calls: string[] = [];
+    const rejected = (status: number) =>
+      Object.assign(new Error(`rejected ${status}`), { status });
+    const store = {
+      calls,
+      crons,
+      fetchSystemCrons: async (accountId: string) => ({
+        systemCrons: crons.filter((c) => c.accountId === accountId),
+      }),
+      createSystemCron: async (
+        body: Record<string, unknown>,
+        accountId: string,
+      ) => {
+        calls.push(`create ${JSON.stringify(body)} ${accountId}`);
+        if (crons.some((c) => c.id === body.id && c.accountId === accountId))
+          throw rejected(409);
+        const cron = { ...body, timezone: "UTC", accountId } as SystemCronItem;
+        crons.push(cron);
+        return cron;
+      },
+      patchSystemCron: async (
+        id: string,
+        patch: Record<string, unknown>,
+        accountId: string,
+      ) => {
+        calls.push(`patch ${id} ${JSON.stringify(patch)} ${accountId}`);
+        const c = crons.find((x) => x.id === id && x.accountId === accountId);
+        if (!c) return null;
+        Object.assign(c, patch);
+        return c;
+      },
+      deleteSystemCron: async (id: string, accountId: string) => {
+        calls.push(`delete ${id} ${accountId}`);
+        const i = crons.findIndex(
+          (x) => x.id === id && x.accountId === accountId,
+        );
+        if (i < 0) return null;
+        crons.splice(i, 1);
+        return true;
+      },
+    };
+    const app = createCodingTestApp({ ...makeCodingMockDeps(), ...store });
+    const post = async (path: string, fields: Record<string, string> = {}) =>
+      app.request(path, {
+        ...form(fields),
+        headers: {
+          Cookie: await adminCookie(),
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+      });
+    const page = async (acct = "acct-a") =>
+      (
+        await app.request(`${PATH}?account=${acct}`, {
+          headers: { Cookie: await adminCookie() },
+        })
+      ).text();
+    return { store, post, page };
+  }
+
+  const valid = {
+    id: "weekly-audit",
+    name: "Weekly audit",
+    schedule: "0 9 * * 1",
+    titleTemplate: "Audit: {repo}",
+    descriptionTemplate: "Audit {repo}.",
+    repoScope: "all",
+  };
+
+  it("renders the create form without a timezone field", async () => {
+    const { page } = build();
+    const html = await page();
+    expect(html).toContain("data-create-cron");
+    expect(html).toContain(`action="${PATH}/_new?account=acct-a"`);
+    for (const f of [
+      "id",
+      "name",
+      "schedule",
+      "titleTemplate",
+      "descriptionTemplate",
+    ])
+      expect(html).toContain(`name="${f}"`);
+    expect(html).not.toContain('name="timezone"');
+  });
+
+  it("creates a disabled custom cron in the page's account only; the same id works in a second account", async () => {
+    const { store, post, page } = build();
+    const res = await post(`${PATH}/_new?account=acct-a`, valid);
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(
+      `${PATH}?account=acct-a&cron=weekly-audit&notice=created`,
+    );
+    const created = store.crons.find(
+      (c) => c.id === "weekly-audit" && c.accountId === "acct-a",
+    );
+    expect(created?.enabled).toBe(false);
+    expect(store.calls[0]).not.toContain("timezone");
+    expect(await page("acct-a")).toContain('data-system-cron="weekly-audit"');
+    expect(await page("acct-b")).not.toContain(
+      'data-system-cron="weekly-audit"',
+    );
+    const second = await post(`${PATH}/_new?account=acct-b`, valid);
+    expect(second.status).toBe(302);
+    expect(await page("acct-b")).toContain('data-system-cron="weekly-audit"');
+    expect(store.crons.filter((c) => c.id === "weekly-audit")).toHaveLength(2);
+  });
+
+  const rejects: [string, Record<string, string>, string][] = [
+    ["a built-in id", { ...valid, id: BUILT_IN }, "built-in"],
+    ["an id already used", { ...valid, id: "dep-audit" }, "already used"],
+    [
+      "an invalid cron expression",
+      { ...valid, schedule: "99 * * * *" },
+      "Invalid schedule",
+    ],
+    [
+      "an empty title template",
+      { ...valid, titleTemplate: " " },
+      "Title template is required",
+    ],
+    [
+      "an empty description template",
+      { ...valid, descriptionTemplate: "" },
+      "Description template is required",
+    ],
+    ["an invalid id", { ...valid, id: "Bad Id" }, "Id must be"],
+  ];
+  for (const [label, fields, message] of rejects) {
+    it(`shows an error on the form and creates nothing for ${label}`, async () => {
+      const { store, post } = build();
+      store.crons.push(makeCron({ id: "dep-audit" }));
+      const before = store.crons.length;
+      const res = await post(`${PATH}/_new?account=acct-a`, fields);
+      expect(res.status).toBe(400);
+      const html = await res.text();
+      expect(html).toMatch(/data-form-error>[^<]*/);
+      expect(html).toContain(message);
+      expect(html).toMatch(/data-create-cron open>/);
+      expect(store.crons).toHaveLength(before);
+      expect(store.calls.some((c) => c.startsWith("create"))).toBe(false);
+    });
+  }
+
+  it("keeps what was typed when the form is rejected, and shows a store conflict on the form", async () => {
+    const { store, post } = build();
+    store.fetchSystemCrons = async () => ({ systemCrons: [] });
+    store.crons.push(makeCron({ id: "weekly-audit" }));
+    const res = await post(`${PATH}/_new?account=acct-a`, valid);
+    expect(res.status).toBe(400);
+    const html = await res.text();
+    expect(html).toContain("already used in this account");
+    expect(html).toContain('value="weekly-audit"');
+    expect(html).toContain('value="Weekly audit"');
+  });
+
+  it("edits a custom cron's schedule and shows it on the card", async () => {
+    const { store, post, page } = build();
+    await post(`${PATH}/_new?account=acct-a`, valid);
+    const res = await post(`${PATH}/weekly-audit?account=acct-a`, {
+      ...valid,
+      schedule: "30 6 * * *",
+    });
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toContain("notice=updated");
+    expect(store.crons.find((c) => c.id === "weekly-audit")?.schedule).toBe(
+      "30 6 * * *",
+    );
+    expect(await page()).toContain(
+      "<code data-summary-schedule>30 6 * * *</code>",
+    );
+  });
+
+  it("rejects an invalid edit with an error on the card and saves nothing", async () => {
+    const { store, post } = build();
+    await post(`${PATH}/_new?account=acct-a`, valid);
+    const res = await post(`${PATH}/weekly-audit?account=acct-a`, {
+      ...valid,
+      schedule: "nope",
+      titleTemplate: "",
+    });
+    expect(res.status).toBe(400);
+    expect(await res.text()).toContain("Invalid schedule");
+    expect(store.crons.find((c) => c.id === "weekly-audit")?.schedule).toBe(
+      "0 9 * * 1",
+    );
+    expect(store.calls.some((c) => c.startsWith("patch"))).toBe(false);
+  });
+
+  it("never lets a built-in's name, schedule or templates be edited", async () => {
+    const { store, post } = build();
+    const res = await post(`${PATH}/${BUILT_IN}?account=acct-a`, {
+      ...valid,
+      repoScope: "all",
+    });
+    expect(res.status).toBe(302);
+    expect(store.calls[0]).toBe(
+      `patch ${BUILT_IN} {"repoScope":"all","repos":[]} acct-a`,
+    );
+  });
+
+  it("deletes a custom cron after a confirm prompt, removing its card", async () => {
+    const { store, post, page } = build();
+    await post(`${PATH}/_new?account=acct-a`, valid);
+    const html = await page();
+    expect(html).toContain(
+      `action="${PATH}/weekly-audit/delete?account=acct-a"`,
+    );
+    expect(html).toContain("return confirm(");
+    const res = await post(`${PATH}/weekly-audit/delete?account=acct-a`);
+    expect(res.status).toBe(302);
+    expect(res.headers.get("location")).toBe(
+      `${PATH}?account=acct-a&notice=deleted`,
+    );
+    expect(store.calls).toContain("delete weekly-audit acct-a");
+    expect(await page()).not.toContain('data-system-cron="weekly-audit"');
+  });
+
+  it("gives built-in cards no delete control and refuses a forced delete", async () => {
+    const { store, post, page } = build();
+    expect(await page()).not.toContain(`/${BUILT_IN}/delete`);
+    const res = await post(`${PATH}/${BUILT_IN}/delete?account=acct-a`);
+    expect(res.headers.get("location")).toBe(
+      `${PATH}?account=acct-a&error=built_in_undeletable`,
+    );
+    expect(store.calls.some((c) => c.startsWith("delete"))).toBe(false);
+  });
+
+  it("will not delete another account's cron", async () => {
+    const { store, post } = build();
+    await post(`${PATH}/_new?account=acct-b`, valid);
+    const res = await post(`${PATH}/weekly-audit/delete?account=acct-a`);
+    expect(res.headers.get("location")).toContain("error=not_found");
+    expect(
+      store.crons.some(
+        (c) => c.id === "weekly-audit" && c.accountId === "acct-b",
+      ),
+    ).toBe(true);
+  });
+
+  it("renders a tooltip for each new control exactly once", async () => {
+    const { page } = build();
+    const html = await page();
+    for (const id of ["cron-add", "cron-id", "cron-name", "cron-delete"]) {
+      expect(lookupHelp(id)).toBeDefined();
+      expect(html.split(`id="help-${id}"`).length - 1).toBe(1);
+    }
+  });
+
+  it("lets an account owner create, edit and delete in their own account only", async () => {
+    const OWNER = "owner-a@example.com";
+    const store = build().store;
+    const app = createCodingTestApp({
+      ...makeCodingMockDeps(),
+      ...store,
+      callerScopeResolver: async (email: string) => ({
+        kind: "scoped" as const,
+        accountId: email === OWNER ? "acct-a" : null,
+        agentIds: [],
+        role: "owner" as const,
+      }),
+    });
+    const as = async () =>
+      `admin_session=${await makeSessionCookie(undefined, "u", OWNER, false)}`;
+    const send = async (path: string, fields: Record<string, string>) =>
+      app.request(path, {
+        ...form(fields),
+        headers: {
+          Cookie: await as(),
+          "Content-Type": "application/x-www-form-urlencoded",
+        },
+      });
+    const inAcct = (acct: string) =>
+      store.crons.find((c) => c.id === "weekly-audit" && c.accountId === acct);
+
+    // Create: a requested other account is ignored; the row lands in acct-a.
+    const created = await send(`${PATH}/_new?account=acct-b`, valid);
+    expect(created.status).toBe(302);
+    expect(created.headers.get("location")).toBe(
+      `${PATH}?account=acct-a&cron=weekly-audit&notice=created`,
+    );
+    expect(inAcct("acct-a")?.enabled).toBe(false);
+    expect(inAcct("acct-b")).toBeUndefined();
+
+    // Edit, again naming another account: only acct-a's row changes.
+    const edited = await send(`${PATH}/weekly-audit?account=acct-b`, {
+      ...valid,
+      schedule: "30 6 * * *",
+    });
+    expect(edited.status).toBe(302);
+    expect(edited.headers.get("location")).toContain("notice=updated");
+    expect(inAcct("acct-a")?.schedule).toBe("30 6 * * *");
+
+    // Delete: removes acct-a's row only.
+    const deleted = await send(
+      `${PATH}/weekly-audit/delete?account=acct-b`,
+      {},
+    );
+    expect(deleted.status).toBe(302);
+    expect(deleted.headers.get("location")).toBe(
+      `${PATH}?account=acct-a&notice=deleted`,
+    );
+    expect(inAcct("acct-a")).toBeUndefined();
+
+    // Every store write targeted the owner's account, never acct-b.
+    expect(store.calls.length).toBe(3);
+    for (const call of store.calls) expect(call.endsWith(" acct-a")).toBe(true);
+    expect(
+      store.crons.filter((c) => c.accountId === "acct-b").map((c) => c.id),
+    ).toEqual([BUILT_IN]);
   });
 });
