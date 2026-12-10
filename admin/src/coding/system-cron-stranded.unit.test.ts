@@ -96,7 +96,7 @@ describe("moveStranded", () => {
     expect(w.writes).toEqual([]);
   });
 
-  it("skips crons the target already has enabled or a custom id it holds, writing nothing", async () => {
+  it("skips crons the target already has enabled or a custom id it holds, only disabling default", async () => {
     const w = world(
       [cron({ id: "b", builtIn: true }), cron({ id: "x" })],
       [cron({ id: "b", builtIn: true }), cron({ id: "x", enabled: false })],
@@ -106,7 +106,31 @@ describe("moveStranded", () => {
       skipped: ["b", "x"],
       failed: [],
     });
-    expect(w.writes).toEqual([]);
+    expect(w.writes).toEqual(["disable b default", "disable x default"]);
+  });
+
+  it("retry after a failed default-disable clears default for a cron the target already holds", async () => {
+    const w = world([cron({ id: "x" })], []);
+    const disable = w.f.setSystemCronEnabled;
+    w.f.setSystemCronEnabled = async (id, on, a) => {
+      if (!on && a === "default") throw new Error("boom");
+      return disable(id, on, a);
+    };
+    expect((await moveStranded("acct-a", w.f)).failed).toEqual(["x"]);
+    w.f.setSystemCronEnabled = disable;
+    w.writes.length = 0;
+    expect(await moveStranded("acct-a", w.f)).toEqual({
+      moved: [],
+      skipped: ["x"],
+      failed: [],
+    });
+    expect(w.writes).toEqual(["disable x default"]);
+    w.writes.length = 0;
+    expect(await moveStranded("acct-a", w.f)).toEqual({
+      moved: [],
+      skipped: [],
+      failed: [],
+    });
   });
 
   it("reports a failure and leaves default enabled for that cron", async () => {

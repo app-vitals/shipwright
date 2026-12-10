@@ -82,7 +82,14 @@ export async function moveStranded(
     const existing = held.get(cron.id);
     const builtIn = cron.builtIn === true;
     if (builtIn ? existing?.enabled === true : existing !== undefined) {
-      result.skipped.push(cron.id);
+      // Target already satisfies it (e.g. a prior run died before disabling
+      // default): still disable in default so the banner clears on retry.
+      try {
+        await f.setSystemCronEnabled(cron.id, false, DEFAULT_ACCOUNT_ID);
+        result.skipped.push(cron.id);
+      } catch {
+        result.failed.push(cron.id);
+      }
       continue;
     }
     try {
