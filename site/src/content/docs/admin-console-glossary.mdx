@@ -734,6 +734,12 @@ A cron the platform ships and keeps current for every account. Its name, schedul
 
 A cron created for this account alone, rather than shipped by the platform. It is listed and switched on or off the same way as a built-in cron.
 
+<h3 id="cron-stranded">Crons enabled in the default account</h3>
+
+These crons are switched on in the default account, which no agent can see, so the tasks they file go unseen. Moving them switches each one on in your account and off in the default account.
+
+Only platform admins see this banner, and only when the deployment has exactly one account and it is not the default account. Nothing changes until you confirm. A built-in keeps its repository selection; a custom cron is recreated in your account with the same fields. A cron your account already has enabled, or a custom id it already holds, is skipped and listed. Run history and tasks already filed stay where they are.
+
 <h3 id="cron-repo-archived">Archived repository badge</h3>
 
 The repository is archived on GitHub, so it is read-only. Archived repositories are left out when a job covers all repositories.

@@ -372,6 +372,24 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
       return res.json();
     },
 
+    /** POST /system-crons?accountId= — creates a custom cron in that account. */
+    createSystemCron: async (
+      body: Record<string, unknown>,
+      accountId?: string,
+    ): Promise<unknown> => {
+      const res = await doFetch(
+        path("/system-crons", new URLSearchParams(), accountId),
+        {
+          method: "POST",
+          headers: { ...auth, "Content-Type": "application/json" },
+          body: JSON.stringify(body),
+        },
+      );
+      if (!res.ok)
+        throw new Error(`task-store POST /system-crons → ${res.status}`);
+      return res.json();
+    },
+
     /** POST /system-crons/:id/{enable,disable} — null on 404. */
     setSystemCronEnabled: async (
       id: string,

@@ -468,6 +468,7 @@ export function createCodingAdminUIApp(
     fetchLatestCronRunsByRepo,
     patchSystemCron,
     setSystemCronEnabled,
+    createSystemCron,
     githubEnterpriseApi,
     githubLookup,
   } = deps;
@@ -1683,6 +1684,7 @@ export function createCodingAdminUIApp(
     fetchLatestCronRunsByRepo,
     patchSystemCron,
     setSystemCronEnabled,
+    createSystemCron,
     githubEnterpriseApi,
     githubLookup,
     timezone,
