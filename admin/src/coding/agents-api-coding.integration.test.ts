@@ -8,11 +8,13 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { AgentMemberService } from "@app-vitals/agent-admin/agent-members";
-import { AgentTokenService } from "@app-vitals/agent-admin/agent-tokens";
-import { AgentService } from "@app-vitals/agent-admin/agents";
 import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.ts";
-import { createAdminPrismaClient } from "@app-vitals/agent-admin/prisma-client";
+import {
+  AgentMemberService,
+  AgentService,
+  AgentTokenService,
+  createAdminPrismaClient,
+} from "@app-vitals/agent-admin/services";
 import { sign } from "hono/jwt";
 import { AgentPhaseMethodologyService } from "./agent-phase-methodology.ts";
 import { AgentWorkQueueService } from "./agent-work-queue.ts";

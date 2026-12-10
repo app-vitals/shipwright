@@ -50,7 +50,7 @@
  * can drive it against the real task-store app in-process.
  */
 
-import type { Clock } from "@app-vitals/agent-admin/clock";
+import type { Clock } from "@app-vitals/agent-admin/services";
 import { dueSlots, parseCronSchedule } from "./system-cron-schedule.ts";
 
 export const SYSTEM_CRON_SCHEDULER_INTERVAL_MS = 60_000;

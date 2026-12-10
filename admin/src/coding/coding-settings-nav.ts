@@ -6,7 +6,7 @@
  * into its own sidebar; the coding pages render the platform-resolved nav.
  */
 
-import type { SettingsNavContribution } from "@app-vitals/agent-admin/admin-extension";
+import type { SettingsNavContribution } from "@app-vitals/agent-admin/boot";
 
 export const SYSTEM_CRONS_NAV_PATH = "/admin/settings/system-crons";
 

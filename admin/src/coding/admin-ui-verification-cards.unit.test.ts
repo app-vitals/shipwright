@@ -9,7 +9,7 @@ import { describe, expect, test } from "bun:test";
 import {
   type AgentDetail,
   renderAgentDetailPage,
-} from "@app-vitals/agent-admin/admin-ui-pages";
+} from "@app-vitals/agent-admin/ui";
 import {
   renderVerificationActivityCard,
   renderVerificationChecksCard,

@@ -6,7 +6,7 @@
  */
 
 import { beforeAll, describe, expect, it } from "bun:test";
-import { makeSessionCookie } from "@app-vitals/agent-admin/admin-ui.fixtures";
+import { makeSessionCookie } from "@app-vitals/agent-admin/testing";
 import { ACCOUNT_COOKIE } from "./account-selector.ts";
 import {
   createCodingTestApp,

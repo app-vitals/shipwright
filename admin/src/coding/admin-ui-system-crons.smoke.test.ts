@@ -6,7 +6,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import { makeSessionCookie } from "@app-vitals/agent-admin/admin-ui.fixtures";
+import { makeSessionCookie } from "@app-vitals/agent-admin/testing";
 import { SYSTEM_CRON_DOCS } from "../../../plugins/shipwright/scripts/system-cron-text.ts";
 import {
   createCodingTestApp,

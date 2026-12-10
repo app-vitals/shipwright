@@ -37,19 +37,16 @@
  */
 
 import { fileURLToPath } from "node:url";
-import {
-  DEFAULT_PORT,
-  resolvePublicRepo,
-} from "@app-vitals/agent-admin/admin-boot-config";
+import { PrincipalLookupService } from "@app-vitals/agent-admin/auth";
 import type {
   AdminBackgroundPass,
   AdminExtension,
   AdminExtensionContext,
+  OpenWorkPort,
+  ServiceIntegration,
   ToolbarSlotResolver,
-} from "@app-vitals/agent-admin/admin-extension";
-import { PrincipalLookupService } from "@app-vitals/agent-admin/principal-lookup";
-import type { OpenWorkPort } from "@app-vitals/agent-admin/reconcile-open-work";
-import type { ServiceIntegration } from "@app-vitals/agent-admin/service-integration";
+} from "@app-vitals/agent-admin/boot";
+import { DEFAULT_PORT, resolvePublicRepo } from "@app-vitals/agent-admin/boot";
 import { ACCOUNT_COOKIE, renderAccountSelector } from "./account-selector.ts";
 import { codingAgentDetailCards } from "./admin-ui-agent-cards.ts";
 import {
