@@ -202,13 +202,25 @@ for (const target of TARGETS) {
       expect([...prCalls, ...taskCalls]).toHaveLength(0);
     });
 
-    it("400s on a mode other than report", async () => {
+    it("400s on an unknown mode", async () => {
       const { app } = makeApp();
+      const res = await post(app, `${target.base}/${target.ownId}/gate`, {
+        ...MISS,
+        mode: "audit",
+      });
+      expect(res.status).toBe(400);
+    });
+
+    it("accepts enforce mode and passes it to the service", async () => {
+      const { app, prCalls, taskCalls } = makeApp();
       const res = await post(app, `${target.base}/${target.ownId}/gate`, {
         ...MISS,
         mode: "enforce",
       });
-      expect(res.status).toBe(400);
+      expect(res.status).toBe(200);
+      const calls = [...prCalls, ...taskCalls];
+      expect(calls).toHaveLength(1);
+      expect(calls[0]?.input.mode).toBe("enforce");
     });
 
     it("400s on a miss with no missing types", async () => {

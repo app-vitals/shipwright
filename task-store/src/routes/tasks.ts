@@ -1109,9 +1109,9 @@ const gateRoute = createRoute({
   path: "/:id/gate",
   tags: ["tasks"],
   summary:
-    "Record a required-dispatch gate outcome for a dev-task run — report mode writes only a TaskEvent",
+    "Record a required-dispatch gate outcome for a dev-task run — report mode writes only an event; enforce mode also applies hold/block transitions",
   description:
-    'Records one gate outcome `{ phase, outcome, missing, mode, reason? }` for the task as a `TaskEvent` row with `field: "gate"`, `method: "recordGate"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` defaults to and only accepts `report`: the call changes no other state — `status`, `blockedReason` and `gateMissCount` are untouched. The actor is the agent token\'s agentId, or `system` for an admin token. Returns the task.',
+    'Records one gate outcome `{ phase, outcome, missing, mode, reason? }` for the task as a `TaskEvent` row with `field: "gate"`, `method: "recordGate"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates state in the same transaction, with one extra event row per changed field: a `pass` resets `gateMissCount` on the task to 0 and clears `gateHold` on the PR of the task; an `exempt` changes nothing; the first `miss` bumps `gateMissCount` and, for a `dev-task` phase, sets `gateHold` to a reason on the task PullRequest (matched by `repo` + `pr`; the PR stays open and unblocked; a task with no PR yet only gets the count and events); a second consecutive `miss` sets the task to `status: blocked` with a `blockedReason` naming the phase and missing types (a closed task keeps its status). A concurrent gate call on the same task is a 409. The actor is the agent token\'s agentId, or `system` for an admin token. Returns the task.',
   request: {
     params: TaskIdParamSchema,
     body: {
@@ -1121,7 +1121,7 @@ const gateRoute = createRoute({
   },
   responses: {
     200: {
-      description: "Task (unchanged in report mode)",
+      description: "Task (unchanged in report mode; updated in enforce mode)",
       content: { "application/json": { schema: TaskSchema } },
     },
     400: {

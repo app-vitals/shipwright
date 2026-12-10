@@ -199,14 +199,22 @@ PR origin metrics, verification checks, skip tracking (reason-aware auto-block),
 
 After a gated `review` or `dev-task` run, the loop records whether the run made every required subagent dispatch. `POST /prs/:id/gate` records it on the PR record (review runs) and `POST /tasks/:id/gate` on the task (dev-task runs).
 
-Request body: `{ "phase": "review" | "dev-task", "outcome": "pass" | "miss" | "exempt", "missing"?: ["<agent type>"], "mode"?: "report", "reason"?: "<text>" }`.
+Request body: `{ "phase": "review" | "dev-task", "outcome": "pass" | "miss" | "exempt", "missing"?: ["<agent type>"], "mode"?: "report" | "enforce", "reason"?: "<text>" }`.
 
 - A `miss` must name at least one `missing` type; `pass` and `exempt` must name none. `missing` defaults to `[]`. `reason` says why an `exempt` run was exempt (for example `silent`).
 - An unknown `phase`, `outcome` or `mode`, or `missing` types that don't fit the outcome, is a `400`. An unknown id is a `404`, as is a record in another account or outside an agent token's repo scope.
 - Each call appends one event row (`PullRequestEvent` or `TaskEvent`) with `field: "gate"`, `method: "recordGate"`, the caller as `actor` (the agent id, or `system` for an admin token) and the outcome as JSON in `newValue`, e.g. `{"phase":"review","outcome":"miss","missing":["shipwright:code-reviewer"],"mode":"report"}`. Read them back with `GET /prs/:id/events` or `GET /tasks/:id/events`.
-- `mode` only accepts `report` (the default). In report mode the event is the only write: `gateHold`, `gateMissCount`, `blocked`, `reviewState` and the task's `status` are never changed. The response is the record as it stands.
+- `mode` is `report` (the default) or `enforce`. In report mode the event is the only write: `gateHold`, `gateMissCount`, `blocked`, `reviewState` and the task's `status` are never changed. The response is the record as it stands.
+- In `enforce` mode the call also updates state, in the same transaction as the event writes. The miss count is the number of consecutive misses on the record the route is for (`PullRequest.gateMissCount` for `/prs/:id/gate`, `Task.gateMissCount` for `/tasks/:id/gate`):
+  - `pass`: clears `gateHold` and resets the count to `0`. `exempt`: nothing changes.
+  - First `miss` (count `0`, becomes `1`): a `review` miss on a PR sets `reviewState` to `pending`, withdrawing the review so it is re-run. A `dev-task` miss sets `gateHold` to a reason (`gate: dev-task missing <types>`) and leaves the PR open and unblocked (`blocked` stays `false`). On `/tasks/:id/gate` the hold is written to the task's PullRequest (matched by account, `repo` and `pr`); the task itself keeps its status. A task with no PR yet has nowhere to hold, so only the count and events change. A `review` miss on `/tasks/:id/gate` has no task-level state, so only the count moves; use the PR route for review gates.
+  - Second consecutive `miss` (count `1`, becomes `2`; later misses keep counting and stay blocked): the record is blocked with a reason naming the phase and missing types (`gate: <phase> missing <types> (<n> consecutive misses; no further automatic attempt)`). A PR gets `blocked=true`, `blockedReason` and `blockedAt`. A task gets `status: blocked`, `blockedReason` and `blockedAt` (a task already in a closed status keeps its status and only the count moves). A blocked record is not re-dispatched, so there is no third automatic attempt; a human clears it with `unblock`.
+  - A pass on `/tasks/:id/gate` also clears `gateHold` on the task's PR. A dev-task pass on `/prs/:id/gate` clears `gateHold` on that PR.
+  - History: besides the `gate` event (its JSON `mode` is `enforce`), each changed column gets its own event row with `method: "recordGate"` and the old and new value, for example `reviewState` `posted` to `pending`, `gateHold`, `gateMissCount`, `blocked`, `blockedReason`, `blockedAt` (and `status` for a task). `GET /prs/:id/events` therefore shows why a review was withdrawn.
+  - Two concurrent enforce calls on one record cannot both act on the same count: the loser gets `409` and retries.
+  - Enforce mode needs no migration; it only drives columns that already exist.
 
-Gate columns, all safe for existing rows: `PullRequest.gateHold` (nullable reason string that holds a PR out of review and merge after a miss; separate from `blocked`), `PullRequest.gateMissCount` and `Task.gateMissCount` (integers, default `0`). Report mode leaves all three alone; enforcement, which will set and clear them, is not built yet.
+Gate columns, all safe for existing rows: `PullRequest.gateHold` (nullable reason string that holds a PR out of review and merge after a miss; separate from `blocked`), `PullRequest.gateMissCount` and `Task.gateMissCount` (integers, default `0`). Report mode leaves all three alone; enforce mode sets and clears them as above.
 
 ### Marking merged tasks deployed or released by PR
 
