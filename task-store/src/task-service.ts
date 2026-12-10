@@ -23,6 +23,12 @@ import {
   NotFoundError,
   WebhookDeliveryError,
 } from "./errors.ts";
+import {
+  GATE_EVENT_FIELD,
+  GATE_EVENT_METHOD,
+  type GateOutcomeInput,
+  gateEventValue,
+} from "./gate.ts";
 import type {
   Prisma,
   PrismaClient,
@@ -651,6 +657,12 @@ export interface TaskServiceLike {
   recordSkip(id: string, reason?: string): Promise<Task>;
   resetSkip(id: string): Promise<Task>;
   unblock(id: string, opts?: { to?: UnblockTarget }): Promise<Task>;
+  /**
+   * Record one required-dispatch gate outcome (review-dispatch-gate-3.3):
+   * appends a TaskEvent with field "gate" and returns the task. Report mode
+   * changes no other state. 404 (NotFoundError) when the task is missing.
+   */
+  recordGate(id: string, input: GateOutcomeInput, actor: string): Promise<Task>;
   getEvents(
     id: string,
     opts?: { limit?: number; cursor?: string },
@@ -1304,6 +1316,36 @@ export class TaskService implements TaskServiceLike {
 
   async unblock(id: string, opts: { to?: UnblockTarget } = {}): Promise<Task> {
     return withSessionOwner(this.prisma, await this.unblockRow(id, opts));
+  }
+
+  /**
+   * Record a required-dispatch gate outcome as one TaskEvent row
+   * (`field: "gate"`, `newValue` = gateEventValue(input)). Report mode is the
+   * only mode, so the Task row itself is never written. Mirrors
+   * PullRequestService.recordGate().
+   */
+  async recordGate(
+    id: string,
+    input: GateOutcomeInput,
+    actor: string,
+  ): Promise<Task> {
+    const task = await this.prisma.$transaction(async (tx) => {
+      const found = await tx.task.findUnique({ where: { id } });
+      if (!found) throw new NotFoundError("task not found");
+      await tx.taskEvent.create({
+        data: {
+          taskId: id,
+          field: GATE_EVENT_FIELD,
+          oldValue: null,
+          newValue: gateEventValue(input),
+          actor,
+          method: GATE_EVENT_METHOD,
+          at: this.clock.now().toISOString(),
+        },
+      });
+      return found;
+    });
+    return withSessionOwner(this.prisma, task);
   }
 
   // ─── Writes ────────────────────────────────────────────────────────────────

@@ -140,6 +140,12 @@ model Task {
   // resetSkip()/unblock() alongside skipCount/lastSkippedAt.
   lastSkipReason String?
 
+  // ─── Required-dispatch gate (review-dispatch-gate-3.3) ───
+  // Consecutive gate misses on this task's dev-task runs. Defaulted so
+  // existing rows read 0; POST /tasks/:id/gate in report mode never changes
+  // it (it only appends a TaskEvent with field "gate"). Enforce mode drives it.
+  gateMissCount Int @default(0)
+
   // ─── Claim / liveness (multi-agent execution) ───
   claimedBy   String? // agent ID that claimed this task
   agentHint   String? // hint for which agent should pick up this task
@@ -363,6 +369,16 @@ model PullRequest {
   blockedAt           String?
   lastAutoBlockReason String?
   lastAutoBlockedAt   String?
+
+  // ─── Required-dispatch gate (review-dispatch-gate-3.3) ───
+  // gateHold: nullable reason that holds the PR out of review and merge after
+  // a gate miss — distinct from `blocked`, which stays reserved for a repeat
+  // miss and other human-needed blocks. gateMissCount: consecutive gate
+  // misses (defaulted 0). POST /prs/:id/gate in report mode changes neither
+  // (it only appends a PullRequestEvent with field "gate"); enforce mode
+  // drives both.
+  gateHold      String?
+  gateMissCount Int     @default(0)
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

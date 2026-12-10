@@ -195,6 +195,19 @@ An edge can require a specific deployment stage instead of the default rules abo
 
 PR origin metrics, verification checks, skip tracking (reason-aware auto-block), the same-branch exclusivity guard, and the session archive sweep are documented in [`task-store-pr-tracking.md`](./task-store-pr-tracking.md).
 
+### Required-dispatch gate outcomes
+
+After a gated `review` or `dev-task` run, the loop records whether the run made every required subagent dispatch. `POST /prs/:id/gate` records it on the PR record (review runs) and `POST /tasks/:id/gate` on the task (dev-task runs).
+
+Request body: `{ "phase": "review" | "dev-task", "outcome": "pass" | "miss" | "exempt", "missing"?: ["<agent type>"], "mode"?: "report", "reason"?: "<text>" }`.
+
+- A `miss` must name at least one `missing` type; `pass` and `exempt` must name none. `missing` defaults to `[]`. `reason` says why an `exempt` run was exempt (for example `silent`).
+- An unknown `phase`, `outcome` or `mode`, or `missing` types that don't fit the outcome, is a `400`. An unknown id is a `404`, as is a record in another account or outside an agent token's repo scope.
+- Each call appends one event row (`PullRequestEvent` or `TaskEvent`) with `field: "gate"`, `method: "recordGate"`, the caller as `actor` (the agent id, or `system` for an admin token) and the outcome as JSON in `newValue`, e.g. `{"phase":"review","outcome":"miss","missing":["shipwright:code-reviewer"],"mode":"report"}`. Read them back with `GET /prs/:id/events` or `GET /tasks/:id/events`.
+- `mode` only accepts `report` (the default). In report mode the event is the only write: `gateHold`, `gateMissCount`, `blocked`, `reviewState` and the task's `status` are never changed. The response is the record as it stands.
+
+Gate columns, all safe for existing rows: `PullRequest.gateHold` (nullable reason string that holds a PR out of review and merge after a miss; separate from `blocked`), `PullRequest.gateMissCount` and `Task.gateMissCount` (integers, default `0`). Report mode leaves all three alone; enforcement, which will set and clear them, is not built yet.
+
 ### Marking merged tasks deployed or released by PR
 
 `PATCH /tasks/by-pr` is for external deployment/release automation that knows PR numbers, not task ids.

@@ -29,6 +29,12 @@ import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
 import {
+  GATE_EVENT_FIELD,
+  GATE_EVENT_METHOD,
+  type GateOutcomeInput,
+  gateEventValue,
+} from "./gate.ts";
+import {
   type PrFinding,
   type PrFindingDisposition,
   type PrFindingSource,
@@ -446,6 +452,16 @@ export interface PullRequestServiceLike {
   recordSkip(id: string): Promise<PullRequest>;
   resetSkip(id: string): Promise<PullRequest>;
   unblock(id: string): Promise<PullRequest>;
+  /**
+   * Record one required-dispatch gate outcome (review-dispatch-gate-3.3):
+   * appends a PullRequestEvent with field "gate" and returns the PR. Report
+   * mode changes no other state. 404 (NotFoundError) when the PR is missing.
+   */
+  recordGate(
+    id: string,
+    input: GateOutcomeInput,
+    actor: string,
+  ): Promise<PullRequest>;
   claimNext(
     agentId: string,
     maxConcurrent: number,
@@ -1528,6 +1544,39 @@ export class PullRequestService implements PullRequestServiceLike {
         before.claimedBy ?? "system",
       );
       return after;
+    });
+  }
+
+  /**
+   * Record a required-dispatch gate outcome as one PullRequestEvent row
+   * (`field: "gate"`, `newValue` = gateEventValue(input)). Report mode is the
+   * only mode, so the PR row itself is never written — gateHold, blocked,
+   * reviewState and every other column stay as they were. The read and the
+   * insert share a transaction so a missing PR is a clean 404 rather than a
+   * P2003 FK violation.
+   */
+  async recordGate(
+    id: string,
+    input: GateOutcomeInput,
+    actor: string,
+  ): Promise<PullRequest> {
+    return await this.prisma.$transaction(async (tx) => {
+      const pr = await tx.pullRequest.findUnique({ where: { id } });
+      if (!pr) {
+        throw new NotFoundError("pr not found");
+      }
+      await tx.pullRequestEvent.create({
+        data: {
+          prRecordId: id,
+          field: GATE_EVENT_FIELD,
+          oldValue: null,
+          newValue: gateEventValue(input),
+          actor,
+          method: GATE_EVENT_METHOD,
+          at: this.clock.now().toISOString(),
+        },
+      });
+      return pr;
     });
   }
 
