@@ -124,13 +124,13 @@ Evidence, 2026-12-10:
 
 **Requirements**:
 - The gate lives in the loop code in this repo and reads the per-run telemetry the loop already receives (subagent rows by `subagent_type`). No model-run step is involved.
-- **Review requires** one dispatch of each configured reviewer type: the agent's `phaseMethodology.review` list, or `shipwright:code-reviewer` when unset.
+- **Review requires** one dispatch of each configured reviewer type: the agent's `phaseMethodology.review` setting, or `shipwright:code-reviewer` when unset. `agent/src` has no reader for `phaseMethodology` today; it reaches the runtime in the config bundle from `GET /agents/:id/config`. The loop must obtain the configured types from that bundle (or from a new env var the harness sets from it). Which of the two works, and whether the bundle can carry more than one type per phase, is settled in plan-session.
 - **Dev-task requires** the implementation subagent (the configured `dev-task` type, default `general-purpose`) and the spec compliance check.
 - The spec compliance check is dispatched as a dedicated named agent so telemetry can tell it from the implementation subagent.
 - The docs refresh may be absent when the run printed a skip reason.
 - No size exemption. A run is exempt only when it ended in one of the command's existing early exits before producing a review or a PR (`[silent]`, a `[skip-reason:...]` marker, a staged or already-reviewed stop, a blocked or failed task).
 - The mode is set per agent by one environment variable with values `off`, `report` and `enforce`; the default is `report`.
-- Every gated run records an outcome (`pass`, `miss` with the missing types, or `exempt` with the reason) on its cron-run record.
+- Every gated run records an outcome (`pass`, `miss` with the missing types, or `exempt` with the reason). Within this repo the outcome is stored as a gate event on the PR record (review) or the task (dev-task) in the task store, which the adherence report reads. Putting it on the cron-run record needs a new field in the `@app-vitals/agent-runtime` cron-run payload; that is a separate platform item, planned in `app-vitals/agent`, and is not required for this feature.
 - The adherence report shows gate outcomes per phase and per agent, with a miss rate.
 - The finding verifier is reported (ran or not, for runs with more than one reviewer) but is not part of pass or miss.
 
@@ -142,7 +142,7 @@ Evidence, 2026-12-10:
 - [ ] In `report` mode a `miss` changes no PR record, task or GitHub state (integration test with injected clients).
 - [ ] The adherence report returns gate outcome counts and a miss rate per phase (integration test).
 
-**Technical Considerations**: `runResult.telemetry` is already passed to the cron-run reporter in `loop-orchestrator.ts`. `admin/src/coding/dev-task-adherence.ts` already reads subagent rows and the required-steps tables; keep one source of truth for which dispatches are required, in `references/required-steps/*.json`. The existing note there that two `general-purpose` dispatches cannot be told apart is why the spec compliance check gets its own agent name. The mode variable follows the existing `SHIPWRIGHT_LOOP_*` naming and is documented in `docs/configuration-agent.md`. Runtime and admin package code outside this repo is not changed.
+**Technical Considerations**: `runResult.telemetry` is already passed to the cron-run reporter in `loop-orchestrator.ts`. `admin/src/coding/dev-task-adherence.ts` already reads subagent rows and the required-steps tables; keep one source of truth for which dispatches are required, in `references/required-steps/*.json`. The existing note there that two `general-purpose` dispatches cannot be told apart is why the spec compliance check gets its own agent name. The mode variable follows the existing `SHIPWRIGHT_LOOP_*` naming and is documented in `docs/configuration-agent.md`. No runtime package code is changed by this feature. The two optional platform items (a multi-type `phaseMethodology` in the config bundle, and a gate outcome field on the cron-run payload) are planned separately in `app-vitals/agent` and the feature works without them.
 
 **Source Map**:
 - `app-vitals/shipwright`: `agent/src/coding/loop-orchestrator.ts` — post-run evaluation and recording
@@ -167,7 +167,7 @@ Evidence, 2026-12-10:
 
 **Requirements**:
 - **Review, first miss.** If the posted review is an approval, the loop dismisses it with a message naming the missing reviewers. Otherwise it posts one follow-up comment saying the review ran without its required reviewers and a re-review is queued. The PR record returns to pending review so the next cycle reviews it again.
-- **Dev-task, first miss.** The code and PR stay. The PR is held out of review and merge, and the next cycle runs the missing step (the spec compliance check, and the docs refresh if it was missing without a reason) against the existing branch. A missing implementation dispatch is treated the same way: the independent spec compliance check must pass before the hold lifts.
+- **Dev-task, first miss.** The code and PR stay. The PR is held out of review and merge by a new `gateHold` field on the PR record (a nullable reason string, distinct from `blocked`, which stays reserved for the second miss), and the next cycle runs the missing step (the spec compliance check, and the docs refresh if it was missing without a reason) against the existing branch. A missing implementation dispatch is treated the same way: the independent spec compliance check must pass before the hold lifts.
 - **Second miss on the same PR or task.** The PR record is set `blocked` with a reason naming the phase and missing types, so it appears in `/shipwright:unblock`. No third automatic attempt.
 - The retry prompt tells the agent which dispatch was missing.
 - Gate actions are recorded as PR events so the history shows why a review was withdrawn.
@@ -177,16 +177,18 @@ Evidence, 2026-12-10:
 - [ ] In `enforce` mode, a `miss` on a review run whose review is an approval dismisses that review and sets the record to pending (integration test with an injected GitHub client).
 - [ ] The same case with a comment-type review posts exactly one follow-up comment and dismisses nothing (integration test).
 - [ ] A dev-task `miss` leaves the PR open and the review candidate provider does not return it until a passing run is recorded (unit test on the provider).
+- [ ] The merge candidate provider (`check-merge.ts`) does not return a PR whose `gateHold` is set, and returns it again once the hold is cleared (unit test).
+- [ ] A passing run clears `gateHold` (unit test).
 - [ ] A second consecutive `miss` sets `blocked=true` with a reason containing the phase and the missing type, and no further dispatch happens for that item (integration test).
 - [ ] A `pass` after one `miss` clears the miss count (unit test).
 
-**Technical Considerations**: GitHub dismisses approvals and change requests only; comment-type reviews cannot be dismissed, hence the follow-up comment. PR records already carry `blocked` and `blockedReason`, auto-block patterns exist for skips and CI spin, and `/prs/:id/release` returns a record to pending. Review candidacy is decided in `agent/src/coding/check-review.ts`.
+**Technical Considerations**: GitHub dismisses approvals and change requests only; comment-type reviews cannot be dismissed, hence the follow-up comment. No existing PR record field can hold a PR out of review and merge without being `blocked` (the record has `blocked`, `blockedReason`, `blockedHeadSha`, `blockedReviewId`, `staged` and `reviewState` only), so `gateHold` is a new column in `task-store/prisma/schema.prisma` with a migration. PR records already carry `blocked` and `blockedReason`, auto-block patterns exist for skips and CI spin, and `/prs/:id/release` returns a record to pending. Review candidacy is decided in `agent/src/coding/check-review.ts`.
 
 **Source Map**:
 - `app-vitals/shipwright`: `agent/src/coding/loop-orchestrator.ts` — enforcement actions
-- `app-vitals/shipwright`: `agent/src/coding/check-review.ts`, `check-helpers.ts` — hold a gated dev-task PR out of review
-- `app-vitals/shipwright`: `task-store/src/routes/prs.ts` — block reason and events for gate actions
-- `app-vitals/shipwright`: `plugins/shipwright/skills/unblock/` — show the gate reason
+- `app-vitals/shipwright`: `agent/src/coding/check-review.ts`, `check-helpers.ts`, `check-merge.ts` — hold a gated dev-task PR out of review and merge
+- `app-vitals/shipwright`: `task-store/src/routes/prs.ts`, `task-store/prisma/schema.prisma` — `gateHold` field, block reason and events for gate actions
+- `app-vitals/shipwright`: `plugins/shipwright/commands/unblock.md` and its content test — show the gate reason
 - `app-vitals/shipwright`: `docs/task-store.md`, `docs/agent-ops.md` — operator notes
 
 **Testing Strategy**: Layer: integration — the actions call GitHub and the task store through injected clients; pure decision logic stays in unit tests.
