@@ -4,6 +4,31 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Breaking: system crons are per account; single-cron routes need an account _(SCPA-1.3)_
+
+**Version**: next (SCPA-1.3)
+
+**Who this affects**: anything that calls the task store's `/system-crons/:id/...` routes with an
+admin token and no `?accountId=`, and anything that expected the task store to seed system-cron
+rows at boot.
+
+- `PATCH /system-crons/:id`, `POST .../enable`, `.../disable`, `.../fire`, `GET .../last-trigger`
+  and `.../triggers` act on one `(accountId, id)`. An admin token must pass `?accountId=<id>`
+  (`422` naming `accountId` otherwise; nothing is written). Agent tokens use their own account.
+  The by-id lookup across every account is gone.
+- The eight built-in crons are resolved from code for every account; boot no longer seeds or
+  re-applies rows. Enabling, disabling or scoping a built-in creates the account's row. Existing
+  rows keep their `enabled`, `enabledAt` and scope, so crons that were firing keep firing; their
+  stored name, schedule and templates are ignored in favour of the code.
+- `GET /system-crons?accountId=` now includes every built-in (disabled until enabled), and each
+  cron carries `builtIn`; `createdAt`/`updatedAt` are `null` for a built-in the account never
+  stored. `POST /system-crons` with a built-in id is `409`; a custom id may repeat across accounts.
+
+No upgrade step is needed for the in-repo callers (the admin scheduler and system-crons page
+already send the account).
+
+---
+
 ## Breaking: no implicit `default` account for task-store writes _(account-consistency-7.1)_
 
 **Version**: next (account-consistency-7.1)
@@ -20,8 +45,8 @@ account, and agent tokens whose agent has no account.
   `accountId: null`) and, on a store with no scope resolver, every agent token unless
   `SHIPWRIGHT_TASK_STORE_ACCOUNT_ID` names the store's account.
 - **Standalone stores**: set `SHIPWRIGHT_TASK_STORE_ACCOUNT_ID` (the local image and
-  `task store:local` already set it to `default`). The default system crons are seeded into that
-  account, else into the bootstrap `default` account; existing rows keep their account.
+  `task store:local` already set it to `default`). The built-in system crons need no seeding: they
+  resolve for that account from code; existing rows keep their account.
 
 ### Upgrade steps and what else changed (account-consistency-7.2, 7.3)
 
@@ -68,8 +93,8 @@ anyone invoking its commands by name.
   (`20261202000000_retire_consolidation_patrol`) deletes the old cron definition and every row keyed
   on the old id: claimed trigger slots, recorded runs and tracked findings. Pattern tracking
   restarts from zero; the Rule of Three re-accumulates occurrences on the next runs.
-- **Enable and scope the new cron.** The task store seeds `duplication-patrol` **disabled** at boot,
-  like every new system cron, even if the old one was enabled. Enable it and set its repo scope on
+- **Enable and scope the new cron.** `duplication-patrol` is **disabled** by default in every account,
+  like every built-in system cron, even if the old one was enabled. Enable it and set its repo scope on
   the admin system-crons settings page.
 - The legacy one-time import shape (`--legacy-shape consolidation-ledger`, reading
   `state/consolidation-ledger.json`) keeps its name.

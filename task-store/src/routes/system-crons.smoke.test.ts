@@ -16,8 +16,12 @@ import { ConflictError, NotFoundError } from "../errors.ts";
 import type { SystemCronDefinition } from "../index.ts";
 import type { SessionServiceLike } from "../session-service.ts";
 import {
+  builtInSystemCron,
   type FireSystemCronResult,
   narrowToRepoScope,
+  type ResolvedSystemCron,
+  resolveAccountSystemCrons,
+  resolveSystemCron,
   type SystemCronServiceLike,
 } from "../system-cron-service.ts";
 import type { TaskServiceLike } from "../task-service.ts";
@@ -26,7 +30,7 @@ import type { TokenServiceLike } from "../token-service.ts";
 const ADMIN_TOKEN = "admin-token";
 const AGENT_TOKEN = "agent-token";
 
-const DEF: SystemCronDefinition = {
+const DEF: ResolvedSystemCron = {
   id: "dep-audit",
   accountId: "default",
   name: "Dependency audit",
@@ -40,6 +44,7 @@ const DEF: SystemCronDefinition = {
   repos: [],
   createdAt: new Date("2026-11-14T00:00:00.000Z"),
   updatedAt: new Date("2026-11-14T00:00:00.000Z"),
+  builtIn: false,
 };
 
 function tokenService(): TokenServiceLike {
@@ -70,7 +75,7 @@ function fakeService(
   opts: {
     fireResult?: FireSystemCronResult;
     fireError?: Error;
-    defs?: SystemCronDefinition[];
+    defs?: ResolvedSystemCron[];
   } = {},
 ): SystemCronServiceLike & { calls: Call[] } {
   const calls: Call[] = [];
@@ -85,13 +90,13 @@ function fakeService(
     },
     async create(data, accountId) {
       calls.push({ method: "create", args: [data, accountId] });
-      return { ...DEF, ...data, accountId } as SystemCronDefinition;
+      return { ...DEF, ...data, accountId } as ResolvedSystemCron;
     },
     async update(id, patch, accountId) {
       calls.push({ method: "update", args: [id, patch, accountId] });
       if (id !== DEF.id && id !== "docs-freshness")
         throw new NotFoundError("system cron not found");
-      return { ...DEF, ...patch } as SystemCronDefinition;
+      return { ...DEF, ...patch } as ResolvedSystemCron;
     },
     async setEnabled(id, enabled, accountId) {
       calls.push({ method: "setEnabled", args: [id, enabled, accountId] });
@@ -357,7 +362,7 @@ describe("repoScope / repos passthrough (CRS-1.1)", () => {
     const service = fakeService();
     const app = makeApp(service);
     const res = await app.request(
-      req("/system-crons/dep-audit", {
+      req("/system-crons/dep-audit?accountId=acct-1", {
         method: "PATCH",
         body: { repoScope: "selected", repos: ["acme/widgets"] },
       }),
@@ -380,7 +385,7 @@ describe("PATCH /system-crons/:id", () => {
   it("200s with the updated definition", async () => {
     const service = fakeService();
     const res = await makeApp(service).request(
-      req("/system-crons/dep-audit", {
+      req("/system-crons/dep-audit?accountId=acct-1", {
         method: "PATCH",
         body: { schedule: "0 10 * * *" },
       }),
@@ -392,7 +397,7 @@ describe("PATCH /system-crons/:id", () => {
     expect(service.calls[0].args).toEqual([
       "dep-audit",
       { schedule: "0 10 * * *" },
-      null,
+      "acct-1",
     ]);
   });
 
@@ -408,7 +413,7 @@ describe("PATCH /system-crons/:id", () => {
     it(`422s ${field} on a default definition, naming the field`, async () => {
       const service = fakeService();
       const res = await makeApp(service).request(
-        req("/system-crons/docs-freshness", {
+        req("/system-crons/docs-freshness?accountId=acct-1", {
           method: "PATCH",
           body: { [field]: value },
         }),
@@ -426,7 +431,7 @@ describe("PATCH /system-crons/:id", () => {
   it("still updates repoScope/repos on a default definition", async () => {
     const service = fakeService();
     const res = await makeApp(service).request(
-      req("/system-crons/docs-freshness", {
+      req("/system-crons/docs-freshness?accountId=acct-1", {
         method: "PATCH",
         body: { repoScope: "selected", repos: ["acme/widgets"] },
       }),
@@ -436,7 +441,7 @@ describe("PATCH /system-crons/:id", () => {
 
   it("422s a non-UTC timezone on a custom definition", async () => {
     const res = await makeApp(fakeService()).request(
-      req("/system-crons/dep-audit", {
+      req("/system-crons/dep-audit?accountId=acct-1", {
         method: "PATCH",
         body: { timezone: "America/New_York" },
       }),
@@ -446,7 +451,7 @@ describe("PATCH /system-crons/:id", () => {
 
   it("accepts timezone UTC on a custom definition", async () => {
     const res = await makeApp(fakeService()).request(
-      req("/system-crons/dep-audit", {
+      req("/system-crons/dep-audit?accountId=acct-1", {
         method: "PATCH",
         body: { timezone: "UTC", name: "n" },
       }),
@@ -456,7 +461,10 @@ describe("PATCH /system-crons/:id", () => {
 
   it("404s an unknown id", async () => {
     const res = await makeApp(fakeService()).request(
-      req("/system-crons/nope", { method: "PATCH", body: { name: "x" } }),
+      req("/system-crons/nope?accountId=acct-1", {
+        method: "PATCH",
+        body: { name: "x" },
+      }),
     );
     expect(res.status).toBe(404);
   });
@@ -467,10 +475,14 @@ describe("POST /system-crons/:id/enable|disable", () => {
     const service = fakeService();
     const app = makeApp(service);
     const on = await app.request(
-      req("/system-crons/dep-audit/enable", { method: "POST" }),
+      req("/system-crons/dep-audit/enable?accountId=acct-1", {
+        method: "POST",
+      }),
     );
     const off = await app.request(
-      req("/system-crons/dep-audit/disable", { method: "POST" }),
+      req("/system-crons/dep-audit/disable?accountId=acct-1", {
+        method: "POST",
+      }),
     );
     expect(on.status).toBe(200);
     expect(off.status).toBe(200);
@@ -483,20 +495,20 @@ describe("GET /system-crons/:id/last-trigger", () => {
   it("200s with the service's scheduledFor, passing the account scope", async () => {
     const service = fakeService();
     const res = await makeApp(service).request(
-      req("/system-crons/dep-audit/last-trigger"),
+      req("/system-crons/dep-audit/last-trigger?accountId=acct-1"),
     );
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
       scheduledFor: "2026-11-14T09:00:00.000Z",
     });
     expect(service.calls).toEqual([
-      { method: "lastTrigger", args: ["dep-audit", null] },
+      { method: "lastTrigger", args: ["dep-audit", "acct-1"] },
     ]);
   });
 
   it("404s an unknown id", async () => {
     const res = await makeApp(fakeService()).request(
-      req("/system-crons/nope/last-trigger"),
+      req("/system-crons/nope/last-trigger?accountId=acct-1"),
     );
     expect(res.status).toBe(404);
   });
@@ -506,7 +518,7 @@ describe("GET /system-crons/:id/triggers", () => {
   it("200s with the service's triggers, defaulting limit to 5", async () => {
     const service = fakeService();
     const res = await makeApp(service).request(
-      req("/system-crons/dep-audit/triggers"),
+      req("/system-crons/dep-audit/triggers?accountId=acct-1"),
     );
     expect(res.status).toBe(200);
     expect(await res.json()).toEqual({
@@ -520,7 +532,10 @@ describe("GET /system-crons/:id/triggers", () => {
       nextCursor: null,
     });
     expect(service.calls).toEqual([
-      { method: "recentTriggers", args: ["dep-audit", 5, null, undefined] },
+      {
+        method: "recentTriggers",
+        args: ["dep-audit", 5, "acct-1", undefined],
+      },
     ]);
   });
 
@@ -541,7 +556,7 @@ describe("GET /system-crons/:id/triggers", () => {
   it.each(["0", "51", "abc", "1.5"])("400s invalid limit %s", async (limit) => {
     const service = fakeService();
     const res = await makeApp(service).request(
-      req(`/system-crons/dep-audit/triggers?limit=${limit}`),
+      req(`/system-crons/dep-audit/triggers?accountId=acct-1&limit=${limit}`),
     );
     expect(res.status).toBe(400);
     expect(service.calls).toEqual([]);
@@ -549,7 +564,7 @@ describe("GET /system-crons/:id/triggers", () => {
 
   it("404s an unknown id", async () => {
     const res = await makeApp(fakeService()).request(
-      req("/system-crons/nope/triggers"),
+      req("/system-crons/nope/triggers?accountId=acct-1"),
     );
     expect(res.status).toBe(404);
   });
@@ -583,7 +598,10 @@ describe("POST /system-crons/:id/fire", () => {
         },
       }),
     ).request(
-      req("/system-crons/dep-audit/fire", { method: "POST", body: FIRE_BODY }),
+      req("/system-crons/dep-audit/fire?accountId=acct-1", {
+        method: "POST",
+        body: FIRE_BODY,
+      }),
     );
     expect(res.status).toBe(200);
     const body = (await res.json()) as FireSystemCronResult;
@@ -595,14 +613,17 @@ describe("POST /system-crons/:id/fire", () => {
     const res = await makeApp(
       fakeService({ fireError: new ConflictError("disabled") }),
     ).request(
-      req("/system-crons/dep-audit/fire", { method: "POST", body: FIRE_BODY }),
+      req("/system-crons/dep-audit/fire?accountId=acct-1", {
+        method: "POST",
+        body: FIRE_BODY,
+      }),
     );
     expect(res.status).toBe(409);
   });
 
   it("400s a body missing repos", async () => {
     const res = await makeApp(fakeService()).request(
-      req("/system-crons/dep-audit/fire", {
+      req("/system-crons/dep-audit/fire?accountId=acct-1", {
         method: "POST",
         body: { scheduledFor: "2026-11-14T09:00:00Z" },
       }),
@@ -613,17 +634,17 @@ describe("POST /system-crons/:id/fire", () => {
 
 describe("agent-token repo scope on system-cron reads", () => {
   const BASE = { ...DEF, repoScope: "selected" };
-  const MIXED: SystemCronDefinition = {
+  const MIXED: ResolvedSystemCron = {
     ...BASE,
     id: "mixed",
     repos: ["acme/in-scope", "acme/secret", "other/secret"],
   };
-  const OUTSIDE: SystemCronDefinition = {
+  const OUTSIDE: ResolvedSystemCron = {
     ...BASE,
     id: "outside",
     repos: ["acme/secret"],
   };
-  const ALL: SystemCronDefinition = { ...DEF, id: "everything" };
+  const ALL: ResolvedSystemCron = { ...DEF, id: "everything" };
   const defs = [MIXED, OUTSIDE, ALL];
   const resolver: ScopeResolver = async () => ({
     repos: ["acme/in-scope"],
@@ -674,7 +695,173 @@ describe("agent-token repo scope on system-cron reads", () => {
       "everything",
     ]);
     expect(list.systemCrons[0].repos).toHaveLength(3);
-    const res = await app.request(req("/system-crons/outside/last-trigger"));
+    const res = await app.request(
+      req("/system-crons/outside/last-trigger?accountId=default"),
+    );
     expect(res.status).toBe(200);
+  });
+});
+
+/**
+ * SCPA-1.3 route contract against a stateful fake that stores rows per
+ * (accountId, id) and resolves them with the real pure resolver — the HTTP
+ * plumbing is what is under test; the DB behaviour is covered in
+ * system-cron-service.integration.test.ts.
+ */
+function perAccountService(): SystemCronServiceLike & {
+  calls: Call[];
+  rows: Map<string, SystemCronDefinition>;
+} {
+  const calls: Call[] = [];
+  const rows = new Map<string, SystemCronDefinition>();
+  const key = (accountId: string, id: string) => `${accountId}|${id}`;
+  const find = (id: string, accountId: string) => {
+    const cron = resolveSystemCron(
+      accountId,
+      builtInSystemCron(id),
+      rows.get(key(accountId, id)) ?? null,
+    );
+    if (!cron) throw new NotFoundError(`system cron '${id}' not found`);
+    return cron;
+  };
+  const unexpected = async (): Promise<never> => {
+    throw new Error("not used by these tests");
+  };
+  return {
+    calls,
+    rows,
+    async list(filters) {
+      calls.push({ method: "list", args: [filters] });
+      const all = [...rows.values()];
+      const accounts =
+        filters.accountId !== null
+          ? [filters.accountId]
+          : [...new Set(all.map((r) => r.accountId))];
+      return accounts.flatMap((a) =>
+        resolveAccountSystemCrons(a, all).filter(
+          (d) => filters.enabled === undefined || d.enabled === filters.enabled,
+        ),
+      );
+    },
+    create: unexpected,
+    update: unexpected,
+    async setEnabled(id, enabled, accountId) {
+      calls.push({ method: "setEnabled", args: [id, enabled, accountId] });
+      const cron = find(id, accountId);
+      const now = new Date("2026-11-14T08:00:00.000Z");
+      rows.set(key(accountId, id), {
+        ...cron,
+        enabled,
+        enabledAt: enabled ? now : null,
+        createdAt: cron.createdAt ?? now,
+        updatedAt: now,
+      });
+      return find(id, accountId);
+    },
+    fire: unexpected,
+    lastTrigger: unexpected,
+    recentTriggers: unexpected,
+  };
+}
+
+describe("per-account system crons (SCPA-1.3)", () => {
+  it("enable?accountId=A enables for A while GET ?accountId=B shows it disabled", async () => {
+    const service = perAccountService();
+    const app = makeApp(service);
+    const res = await app.request(
+      req("/system-crons/docs-freshness/enable?accountId=acct-a", {
+        method: "POST",
+      }),
+    );
+    expect(res.status).toBe(200);
+    const enabled = (await res.json()) as {
+      accountId: string;
+      enabled: boolean;
+      builtIn: boolean;
+    };
+    expect(enabled).toMatchObject({
+      accountId: "acct-a",
+      enabled: true,
+      builtIn: true,
+    });
+
+    const get = async (accountId: string) =>
+      (
+        (await (
+          await app.request(req(`/system-crons?accountId=${accountId}`))
+        ).json()) as {
+          systemCrons: { id: string; enabled: boolean; builtIn: boolean }[];
+        }
+      ).systemCrons.find((d) => d.id === "docs-freshness");
+    expect(await get("acct-a")).toMatchObject({ enabled: true });
+    expect(await get("acct-b")).toMatchObject({
+      enabled: false,
+      builtIn: true,
+    });
+  });
+
+  it("an admin listing without ?accountId= returns every account with a stored row", async () => {
+    const service = perAccountService();
+    const app = makeApp(service);
+    await app.request(
+      req("/system-crons/docs-freshness/enable?accountId=acct-a", {
+        method: "POST",
+      }),
+    );
+    const { systemCrons } = (await (
+      await app.request(req("/system-crons"))
+    ).json()) as { systemCrons: { accountId: string; createdAt: unknown }[] };
+    expect(new Set(systemCrons.map((d) => d.accountId))).toEqual(
+      new Set(["acct-a"]),
+    );
+    // A built-in with no stored row serialises null timestamps.
+    expect(systemCrons.some((d) => d.createdAt === null)).toBe(true);
+  });
+
+  const noAccount: Array<[string, string, unknown]> = [
+    ["PATCH", "/system-crons/docs-freshness", { repoScope: "all" }],
+    ["PATCH", "/system-crons/docs-freshness", { name: "x" }],
+    ["POST", "/system-crons/docs-freshness/enable", undefined],
+    ["POST", "/system-crons/docs-freshness/disable", undefined],
+    ["POST", "/system-crons/docs-freshness/fire", FIRE_BODY],
+    ["GET", "/system-crons/docs-freshness/last-trigger", undefined],
+    ["GET", "/system-crons/docs-freshness/triggers", undefined],
+  ];
+  for (const [method, path, body] of noAccount) {
+    it(`admin ${method} ${path} without ?accountId= is 422 naming accountId and writes nothing`, async () => {
+      const service = fakeService();
+      const res = await makeApp(service).request(req(path, { method, body }));
+      expect(res.status).toBe(422);
+      expect(((await res.json()) as { error: string }).error).toContain(
+        "accountId",
+      );
+      expect(service.calls).toEqual([]);
+    });
+  }
+
+  it("an agent token lists only its own account", async () => {
+    const service = perAccountService();
+    const app = makeApp(service);
+    for (const accountId of ["default", "acct-other"]) {
+      await app.request(
+        req(`/system-crons/docs-freshness/enable?accountId=${accountId}`, {
+          method: "POST",
+        }),
+      );
+    }
+    for (const path of [
+      "/system-crons",
+      "/system-crons?accountId=acct-other",
+    ]) {
+      const res = await app.request(req(path, { token: AGENT_TOKEN }));
+      expect(res.status).toBe(200);
+      const { systemCrons } = (await res.json()) as {
+        systemCrons: { accountId: string }[];
+      };
+      expect(systemCrons.length).toBeGreaterThan(0);
+      expect(new Set(systemCrons.map((d) => d.accountId))).toEqual(
+        new Set(["default"]),
+      );
+    }
   });
 });

@@ -39,6 +39,8 @@ const describeOrSkip = TEST_DB ? describe : describe.skip;
 const CRON_ID = "scr-sched-it";
 const CRON_ID_2 = "scr-sched-it-acct2";
 const ACCOUNT_2 = "scr-sched-it-account-2";
+// A built-in id (SCPA-1.3): resolved from code per account.
+const BUILT_IN_ID = "test-readiness";
 
 const lookup: LookupRepositoryLister = {
   listRepositories: async () => ({
@@ -52,7 +54,7 @@ const lookup: LookupRepositoryLister = {
 };
 
 async function cleanup(prisma: PrismaClient): Promise<void> {
-  const ids = [CRON_ID, CRON_ID_2];
+  const ids = [CRON_ID, CRON_ID_2, BUILT_IN_ID];
   await prisma.systemCronTrigger.deleteMany({ where: { cronId: { in: ids } } });
   await prisma.task.deleteMany({
     where: { OR: ids.map((id) => ({ id: { startsWith: `SC-${id}-` } })) },
@@ -344,5 +346,77 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
     expect(
       await prisma.systemCronTrigger.count({ where: { cronId: CRON_ID } }),
     ).toBe(1);
+  });
+
+  it("fires a built-in enabled in two accounts from each account's stored row, with the templates from code", async () => {
+    // Rows as an account holds them for a built-in: only enabled, enabledAt
+    // and scope are read; the stale code-owned columns are ignored.
+    for (const accountId of [DEFAULT_ACCOUNT_ID, ACCOUNT_2]) {
+      await prisma.systemCronDefinition.create({
+        data: {
+          id: BUILT_IN_ID,
+          accountId,
+          name: "stale",
+          schedule: "0 1 * * 2",
+          timezone: "UTC",
+          enabled: true,
+          enabledAt: new Date("2026-11-13T08:00:00Z"),
+          titleTemplate: "stale {repo}",
+          descriptionTemplate: "stale {repo}",
+        },
+      });
+    }
+    const multi = new SystemCronScheduler({
+      store,
+      lookup: {
+        listRepositories: async (accountId) => ({
+          configured: true,
+          repos: [
+            {
+              fullName: accountId === ACCOUNT_2 ? "two/only" : "acme/widgets",
+              archived: false,
+            },
+          ],
+        }),
+      },
+      clock: { now: () => now },
+      log: () => {},
+      error: () => {},
+    });
+    const r = await multi.tick();
+    expect(r.errors).toEqual([]);
+    // Code schedule "0 6 * * *": the 06:00 slot on the 14th is the latest due.
+    const triggers = await prisma.systemCronTrigger.findMany({
+      where: { cronId: BUILT_IN_ID },
+      orderBy: { accountId: "asc" },
+    });
+    expect(
+      triggers.map((t) => [t.accountId, t.scheduledFor.toISOString()]),
+    ).toEqual(
+      [
+        [DEFAULT_ACCOUNT_ID, "2026-11-14T06:00:00.000Z"],
+        [ACCOUNT_2, "2026-11-14T06:00:00.000Z"],
+      ].sort((a, b) => (a[0] < b[0] ? -1 : 1)),
+    );
+    const tasks = await prisma.task.findMany({
+      where: { id: { startsWith: `SC-${BUILT_IN_ID}-` } },
+      orderBy: { accountId: "asc" },
+    });
+    expect(
+      tasks.map((t) => [t.accountId, t.repo, t.description]).sort(),
+    ).toEqual(
+      [
+        [
+          DEFAULT_ACCOUNT_ID,
+          "acme/widgets",
+          "/shipwright:test-readiness --repo acme/widgets --full --publish",
+        ],
+        [
+          ACCOUNT_2,
+          "two/only",
+          "/shipwright:test-readiness --repo two/only --full --publish",
+        ],
+      ].sort(),
+    );
   });
 });
