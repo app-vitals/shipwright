@@ -103,7 +103,7 @@ at unit. Time is injected through a `Clock`; no `mock.module()` and no global ov
 | system-crons-per-account-1.4 | feat: add custom system-cron delete and refuse built-in ids on create | API | 3 | 3 | sonnet | 1.3 |
 | system-crons-per-account-2.1 | feat: include the account in system-cron task ids outside the bootstrap account | API | 3 | 3 | sonnet | 1.3 |
 | system-crons-per-account-2.2 | feat: fire system crons only for repos a loop-enabled agent covers | Background | 6 | 4 | sonnet | 1.3 |
-| system-crons-per-account-3.1 | feat: open the system-crons page to account owners and list every built-in | Frontend | 5 | 4 | sonnet | 1.3 |
+| system-crons-per-account-3.1 | feat: open the system-crons page to account owners and list every built-in | Frontend | 5 | 4 | sonnet | 1.3, 2.1, 2.2 |
 | system-crons-per-account-3.2 | feat: warn on enabled system crons with uncovered repos | Frontend | 3 | 3 | sonnet | 2.2, 3.1 |
 | system-crons-per-account-3.3 | feat: create, edit and delete custom system crons on the settings page | Frontend | 6 | 4 | sonnet | 1.4, 3.1 |
 | system-crons-per-account-3.4 | feat: add the stranded system-cron banner and one-click move | Frontend | 5 | 4 | sonnet | 3.1 |
@@ -124,9 +124,11 @@ descriptions and acceptance criteria are on the tasks in the task store.
               ├─ 1.4: custom cron delete, refuse built-in ids on create
               │     └─ 3.3: custom crons on the settings page (needs 1.4, 3.1)
               ├─ 2.1: account in task ids outside the bootstrap account
+              │     └─ 3.1 (needs 1.3, 2.1, 2.2)
               ├─ 2.2: fire only for covered repos
+              │     ├─ 3.1
               │     └─ 3.2: coverage warnings (needs 2.2, 3.1)
-              ├─ 3.1: page for owners, every built-in listed
+              ├─ 3.1: page for owners, every built-in listed (needs 1.3, 2.1, 2.2)
               │     ├─ 3.2
               │     ├─ 3.3
               │     └─ 3.4: stranded-cron banner
@@ -139,11 +141,11 @@ descriptions and acceptance criteria are on the tasks in the task store.
 |------|------------|--------|------|
 | 1.1 | — | 1.3 | |
 | 1.2 | — | 1.3 | |
-| 1.3 | 1.1, 1.2 | 1.4, 2.1, 2.2, 3.1, 4.1, 4.2 | |
+| 1.3 | 1.1, 1.2 | 1.4, 2.1, 2.2, 4.1, 4.2 | |
 | 1.4 | 1.3 | 3.3, 5.1 | |
-| 2.1 | 1.3 | — | |
-| 2.2 | 1.3 | 3.2, 5.1 | |
-| 3.1 | 1.3 | 3.2, 3.3, 3.4 | |
+| 2.1 | 1.3 | 3.1 | |
+| 2.2 | 1.3 | 3.1, 3.2, 5.1 | |
+| 3.1 | 1.3, 2.1, 2.2 | 3.2, 3.3, 3.4 | |
 | 3.2 | 2.2, 3.1 | — | |
 | 3.3 | 1.4, 3.1 | 5.1 | |
 | 3.4 | 3.1 | — | |
@@ -156,8 +158,12 @@ HITL scan: no tasks require human steps.
 Not carried:
 - "`task ci` and the repository's CI checks pass" — the repo's merge gate already enforces it.
 - "Features 1 to 3 must ship together or behind one release" — replaced by the approved
-  design: task 1.1 makes every caller send the account before task 1.3 requires it, so each
-  task is safe to deploy in dependency order and no single-release gate is needed.
+  design: task 1.1 makes every caller send the account before task 1.3 requires it, and
+  tasks 2.1 (account in task ids) and 2.2 (coverage narrowing) are prerequisites of 3.1, the
+  task that lets an account enable crons from the page. Dependency order therefore replaces
+  the gate: no second account can enable a cron before ids are account-scoped and coverage
+  is narrowed, so two accounts never fire the same `SC-...` id and uncovered repos get no
+  tasks. No single-release gate is needed.
 
 ## Breaking Change Safety
 
@@ -172,7 +178,8 @@ Not carried:
   The task carries a call-set enumeration as an acceptance criterion.
 - **1.4, 2.2, 3.x, 4.1** — additive. Safe to deploy standalone: yes.
 - **2.1** — changes the task id format for accounts other than the bootstrap account only.
-  No such tasks exist before 1.3 ships. Safe to deploy standalone: yes.
+  No such tasks exist before 1.3 ships. Safe to deploy standalone: yes. It and 2.2 must
+  land before 3.1, which is the first task that lets a second account enable a cron.
 - **4.2** — replaces a refusal with an update and adds a receipt entry kind; older receipts
   stay readable. Safe to deploy standalone: yes.
 
