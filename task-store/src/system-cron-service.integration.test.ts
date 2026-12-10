@@ -1450,3 +1450,93 @@ describeOrSkip("SystemCronService agent repo scope (integration)", () => {
     expect(last.scheduledFor).toBe("2026-11-14T09:00:00.000Z");
   });
 });
+
+describeOrSkip("SystemCronService.delete (integration)", () => {
+  let prisma: PrismaClient;
+  let service: SystemCronService;
+  const A = "acct-del-a";
+  const B = "acct-del-b";
+  const ID = "del-audit";
+  const input = {
+    id: ID,
+    name: "Delete audit",
+    schedule: "0 9 * * *",
+    titleTemplate: "Audit {repo}",
+    descriptionTemplate: "Audit {repo}",
+  };
+
+  beforeEach(async () => {
+    prisma = createPrismaClient(TEST_DB as string);
+    service = new SystemCronService(prisma);
+    await cleanup(prisma);
+  });
+
+  afterEach(async () => {
+    await cleanup(prisma);
+    await prisma.$disconnect();
+  });
+
+  it("removes the cron and its triggers, keeps filed tasks and the other account's copy", async () => {
+    await service.create(input, A);
+    await service.create(input, B);
+    await service.setEnabled(ID, true, A);
+    await service.setEnabled(ID, true, B);
+    const fired = await service.fire(
+      ID,
+      { scheduledFor: "2026-11-14T09:00:00Z", repos: ["acme/widgets"] },
+      A,
+    );
+    await service.fire(
+      ID,
+      { scheduledFor: "2026-11-14T09:00:00Z", repos: ["acme/gadgets"] },
+      B,
+    );
+    expect(fired.taskIds).toHaveLength(1);
+
+    await service.delete(ID, A);
+
+    expect(
+      await prisma.systemCronDefinition.count({
+        where: { accountId: A, id: ID },
+      }),
+    ).toBe(0);
+    expect(
+      await prisma.systemCronTrigger.count({
+        where: { accountId: A, cronId: ID },
+      }),
+    ).toBe(0);
+    // Tasks it filed survive.
+    expect(
+      await prisma.task.findUnique({ where: { id: fired.taskIds[0] } }),
+    ).not.toBeNull();
+    // The other account's copy and trigger are intact.
+    expect(
+      await prisma.systemCronDefinition.count({
+        where: { accountId: B, id: ID },
+      }),
+    ).toBe(1);
+    expect(
+      await prisma.systemCronTrigger.count({
+        where: { accountId: B, cronId: ID },
+      }),
+    ).toBe(1);
+    await expect(service.delete(ID, A)).rejects.toMatchObject({
+      statusCode: 404,
+    });
+  });
+
+  it("409s a built-in id and changes nothing; create of a built-in id is 409", async () => {
+    await service.setEnabled("docs-freshness", true, A);
+    await expect(service.delete("docs-freshness", A)).rejects.toMatchObject({
+      statusCode: 409,
+    });
+    expect(
+      await prisma.systemCronDefinition.count({
+        where: { accountId: A, id: "docs-freshness" },
+      }),
+    ).toBe(1);
+    await expect(
+      service.create({ ...input, id: "docs-freshness" }, A),
+    ).rejects.toMatchObject({ statusCode: 409 });
+  });
+});

@@ -102,6 +102,12 @@ function fakeService(
       calls.push({ method: "setEnabled", args: [id, enabled, accountId] });
       return { ...DEF, enabled };
     },
+    async delete(id, accountId) {
+      calls.push({ method: "delete", args: [id, accountId] });
+      if (builtInSystemCron(id))
+        throw new ConflictError("built-in cannot be deleted");
+      if (id !== DEF.id) throw new NotFoundError("system cron not found");
+    },
     async fire(id, input, accountId) {
       calls.push({ method: "fire", args: [id, input, accountId] });
       if (opts.fireError) throw opts.fireError;
@@ -294,6 +300,78 @@ describe("POST /system-crons", () => {
       "accountId",
     );
     expect(service.calls).toEqual([]);
+  });
+});
+
+describe("DELETE /system-crons/:id", () => {
+  it("204s for a custom cron and passes the ?accountId= account", async () => {
+    const service = fakeService();
+    const res = await makeApp(service).request(
+      req(`/system-crons/${DEF.id}?accountId=acct-1`, { method: "DELETE" }),
+    );
+    expect(res.status).toBe(204);
+    expect(service.calls).toEqual([
+      { method: "delete", args: [DEF.id, "acct-1"] },
+    ]);
+  });
+
+  it("409s for a built-in id", async () => {
+    const res = await makeApp(fakeService()).request(
+      req("/system-crons/docs-freshness?accountId=acct-1", {
+        method: "DELETE",
+      }),
+    );
+    expect(res.status).toBe(409);
+  });
+
+  it("404s for an unknown id", async () => {
+    const res = await makeApp(fakeService()).request(
+      req("/system-crons/nope?accountId=acct-1", { method: "DELETE" }),
+    );
+    expect(res.status).toBe(404);
+  });
+
+  it("422s naming accountId without ?accountId=", async () => {
+    const service = fakeService();
+    const res = await makeApp(service).request(
+      req(`/system-crons/${DEF.id}`, { method: "DELETE" }),
+    );
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: string }).error).toContain(
+      "accountId",
+    );
+    expect(service.calls).toEqual([]);
+  });
+
+  it("403s an agent token", async () => {
+    const service = fakeService();
+    const res = await makeApp(service).request(
+      req(`/system-crons/${DEF.id}`, { method: "DELETE", token: AGENT_TOKEN }),
+    );
+    expect(res.status).toBe(403);
+    expect(service.calls).toEqual([]);
+  });
+});
+
+describe("POST /system-crons built-in id", () => {
+  it("409s when the id is a built-in (real service conflict surfaced)", async () => {
+    const service = fakeService();
+    service.create = async () => {
+      throw new ConflictError("built-in id");
+    };
+    const res = await makeApp(service).request(
+      req("/system-crons?accountId=acct-1", {
+        method: "POST",
+        body: {
+          id: "docs-freshness",
+          name: "x",
+          schedule: "0 9 * * 1",
+          titleTemplate: "t {repo}",
+          descriptionTemplate: "d {repo}",
+        },
+      }),
+    );
+    expect(res.status).toBe(409);
   });
 });
 
@@ -758,6 +836,7 @@ function perAccountService(): SystemCronServiceLike & {
       });
       return find(id, accountId);
     },
+    delete: unexpected,
     fire: unexpected,
     lastTrigger: unexpected,
     recentTriggers: unexpected,
