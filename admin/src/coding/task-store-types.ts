@@ -2549,8 +2549,8 @@ export interface paths {
     options?: never;
     head?: never;
     /**
-     * Update a session (title, archive, owner, homeRepo)
-     * @description Follows task-store scope. Admin tokens are unrestricted. An agent token may write only when EVERY repo in the session — the union of its task repos and document repos (home and target) — is in the token's repo scope. A session the agent cannot see (same visibility rule as `GET /sessions/:slug`, or another account's session) is `404`, indistinguishable from a missing one; a visible session only partly in scope is `403`; a session with no repos at all is admin-only (`403` for agents). `archivedBy` records the caller (the agent id, or `admin`). Body: `{ title?: string | null, archived?: boolean, owner?: string | null, homeRepo?: string | null }`, all optional (an empty body is a no-op). `owner`/`homeRepo` accept `null` to clear. A `repos` key is not part of the body and is ignored (a session's repos derive from its tasks and documents). `title: null` clears the title; `archived: true` sets `archivedAt`/`archivedBy`, `archived: false` clears both. Returns `404` if the session doesn't exist (or is not visible to the agent). Only the `[accountId, slug]` row is touched — `?accountId=`, else the one account holding the slug (`422` when several do or no slug lookup is configured; never the default account) — so another account's same-slug session is never renamed or archived.
+     * Update a session (owner, homeRepo)
+     * @description Follows task-store scope. Admin tokens are unrestricted. An agent token may write only when EVERY repo in the session — the union of its task repos and document repos (home and target) — is in the token's repo scope. A session the agent cannot see (same visibility rule as `GET /sessions/:slug`, or another account's session) is `404`, indistinguishable from a missing one; a visible session only partly in scope is `403`; a session with no repos at all is admin-only (`403` for agents). Body: `{ owner?: string | null, homeRepo?: string | null }`, all optional (an empty body is a no-op). `owner`/`homeRepo` accept `null` to clear. `title` and `archived` are no longer supported and return `400`. A `repos` key is not part of the body and is ignored (a session's repos derive from its tasks and documents). Returns `404` if the session doesn't exist (or is not visible to the agent). Only the `[accountId, slug]` row is touched — `?accountId=`, else the one account holding the slug (`422` when several do or no slug lookup is configured; never the default account) — so another account's same-slug session is never modified.
      */
     patch: {
       parameters: {
@@ -3624,7 +3624,7 @@ export interface paths {
     };
     /**
      * Fleet agent-readiness summary
-     * @description Rolls up each repo's latest readiness snapshot: `percentAtOrAboveFloor` (Level 3+) and `repoCount`, `levelDistribution` (count per level 0-5), `repos` (latest level, failing checks with `owner` and server-computed `ownerRunning`, `scoredAt`, `stale`) and a 12-point weekly `trend`, and per repo `levelChange` (vs. the newest agent-readiness run at or before the `changeWindowDays` window start: 1, 7, 30 (default) or 90, else 400), `anyOwnerRunning` and one `crons` entry per owning cron (level, `levelChange`, `cronOff`, `failingAtNextLevel`, `openTasks`, `waitingTasks`, `session`); failing checks also carry `title` and `reason`. Task counts follow the caller's account and repo scope. The response echoes `changeWindowDays` (oldest first; each week uses every repo's latest snapshot in that week). Repos whose latest snapshot is more than 7 days old are listed with `stale: true` and excluded from the percentage, `repoCount` and `levelDistribution`. `ownerRunning` is false when the owner system cron is disabled, missing, or not scoped to the repo; the `operator` owner is always true. Agent tokens see only repos in their scope and their own account; admin tokens see everything and may narrow with `?accountId=`.
+     * @description Rolls up each repo's latest readiness snapshot: `percentAtOrAboveFloor` (Level 3+) and `repoCount`, `levelDistribution` (count per level 0-5), `repos` (latest level, failing checks with `owner` and server-computed `ownerRunning`, `scoredAt`, `stale`) and a 12-point weekly `trend` (oldest first; each week uses every repo's latest snapshot in that week), and per repo `levelChange` (vs. the newest agent-readiness run at or before the `changeWindowDays` window start: 1, 7, 30 (default) or 90, else 400), `anyOwnerRunning` and one `crons` entry per owning cron (level, `levelChange`, `cronOff`, `failingAtNextLevel`, `openTasks`, `waitingTasks`, `session`); failing checks also carry `title` and `reason`. Task counts follow the caller's account and repo scope. The response echoes `changeWindowDays`. Repos whose latest snapshot is more than 7 days old are listed with `stale: true` and excluded from the percentage, `repoCount` and `levelDistribution`. `ownerRunning` is false when the owner system cron is disabled, missing, or not scoped to the repo; the `operator` owner is always true. Agent tokens see only repos in their scope and their own account; admin tokens see everything and may narrow with `?accountId=`.
      */
     get: {
       parameters: {
@@ -5666,7 +5666,7 @@ export interface components {
     PlanDocument: {
       /** @example clxdoc1234567890 */
       id: string;
-      /** @example default */
+      /** @example acct_123 */
       accountId: string;
       /** @example shipwright-may-launch */
       session: string;
@@ -5717,16 +5717,6 @@ export interface components {
       updatedAt: string;
     };
     SessionPatchBody: {
-      /**
-       * @description Omitted: title untouched. A string: set. null: clears the title.
-       * @example May launch prep
-       */
-      title?: string | null;
-      /**
-       * @description Omitted: archive fields untouched. true: stamps archivedAt/archivedBy. false: clears both.
-       * @example true
-       */
-      archived?: boolean;
       /**
        * @description Owner email, resolved to ownerId/ownerType and not stored. Omitted: untouched. A string: sets the principal when it resolves (an unmatched email changes nothing). null: clears.
        * @example dev@example.com
@@ -6060,7 +6050,7 @@ export interface components {
     CoverageSnapshot: {
       /** @example clxcov1234567890 */
       id: string;
-      /** @example default */
+      /** @example acct_123 */
       accountId: string;
       /** @example org/repo */
       repo: string;
@@ -6179,7 +6169,7 @@ export interface components {
     ReadinessSnapshot: {
       /** @example clxrdy1234567890 */
       id: string;
-      /** @example default */
+      /** @example acct_123 */
       accountId: string;
       /** @example org/repo */
       repo: string;
@@ -6491,7 +6481,7 @@ export interface components {
     RepoCronRun: {
       /** @example clxrcr1234567890 */
       id: string;
-      /** @example default */
+      /** @example acct_123 */
       accountId: string;
       /** @example error-patrol */
       cronId: string;
@@ -6613,7 +6603,7 @@ export interface components {
     PatrolFinding: {
       /** @example clxpf1234567890 */
       id: string;
-      /** @example default */
+      /** @example acct_123 */
       accountId: string;
       /** @example duplication-patrol */
       cronId: string;
