@@ -45,8 +45,8 @@ account, and agent tokens whose agent has no account.
   `accountId: null`) and, on a store with no scope resolver, every agent token unless
   `SHIPWRIGHT_TASK_STORE_ACCOUNT_ID` names the store's account.
 - **Standalone stores**: set `SHIPWRIGHT_TASK_STORE_ACCOUNT_ID` (the local image and
-  `task store:local` already set it to `default`). The default system crons are seeded into that
-  account, else into the bootstrap `default` account; existing rows keep their account.
+  `task store:local` already set it to `default`). The built-in system crons need no seeding: they
+  resolve for that account from code; existing rows keep their account.
 
 ### Upgrade steps and what else changed (account-consistency-7.2, 7.3)
 
@@ -93,8 +93,8 @@ anyone invoking its commands by name.
   (`20261202000000_retire_consolidation_patrol`) deletes the old cron definition and every row keyed
   on the old id: claimed trigger slots, recorded runs and tracked findings. Pattern tracking
   restarts from zero; the Rule of Three re-accumulates occurrences on the next runs.
-- **Enable and scope the new cron.** The task store seeds `duplication-patrol` **disabled** at boot,
-  like every new system cron, even if the old one was enabled. Enable it and set its repo scope on
+- **Enable and scope the new cron.** `duplication-patrol` is **disabled** by default in every account,
+  like every built-in system cron, even if the old one was enabled. Enable it and set its repo scope on
   the admin system-crons settings page.
 - The legacy one-time import shape (`--legacy-shape consolidation-ledger`, reading
   `state/consolidation-ledger.json`) keeps its name.
