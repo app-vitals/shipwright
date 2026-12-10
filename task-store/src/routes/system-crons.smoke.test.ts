@@ -621,6 +621,28 @@ describe("POST /system-crons/:id/fire", () => {
     expect(res.status).toBe(409);
   });
 
+  it("accepts an empty repos list and passes it to the service", async () => {
+    const service = fakeService({
+      fireResult: {
+        claimed: true,
+        cronId: "dep-audit",
+        scheduledFor: "2026-11-14T09:00:00.000Z",
+        slot: "20261114T090000Z",
+        taskIds: [],
+      },
+    });
+    const body = { scheduledFor: "2026-11-14T09:00:00Z", repos: [] };
+    const res = await makeApp(service).request(
+      req("/system-crons/dep-audit/fire?accountId=acct-1", {
+        method: "POST",
+        body,
+      }),
+    );
+    expect(res.status).toBe(201);
+    expect(((await res.json()) as FireSystemCronResult).taskIds).toEqual([]);
+    expect(service.calls[0].args).toEqual(["dep-audit", body, "acct-1"]);
+  });
+
   it("400s a body missing repos", async () => {
     const res = await makeApp(fakeService()).request(
       req("/system-crons/dep-audit/fire?accountId=acct-1", {

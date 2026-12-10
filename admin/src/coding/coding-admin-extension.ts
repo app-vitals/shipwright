@@ -58,6 +58,7 @@ import {
 } from "./admin-ui-coding.ts";
 import { AgentPhaseMethodologyService } from "./agent-phase-methodology.ts";
 import { AgentWorkQueueService } from "./agent-work-queue.ts";
+import { listAccountCoveredRepos } from "./agent-work-queue-merge.ts";
 import {
   CODING_TOOLS_TOKEN_POLICY,
   codingAdminOpenApi,
@@ -128,6 +129,11 @@ function systemCronSchedulerPass(
   const scheduler = new SystemCronScheduler({
     store: createHttpSystemCronStore({ url, adminToken }),
     lookup,
+    coveredRepos: (accountId) =>
+      listAccountCoveredRepos(accountId, {
+        agentService: ctx.services.agentService,
+        shipwrightLoopJobService: new ShipwrightLoopJobService(ctx.prisma),
+      }),
   });
   return {
     name: "system-cron-scheduler",
