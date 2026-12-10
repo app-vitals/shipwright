@@ -15,17 +15,17 @@
  * AgentTool's `pattern` field is unconstrained at the service/DB layer.
  */
 
+import { BadRequestError, NotFoundError } from "@app-vitals/agent-admin/auth";
 import type {
   PhaseMethodologyApplyResult,
   PhaseMethodologyTemplateEntry,
-} from "@app-vitals/agent-admin/api";
-import { BadRequestError, NotFoundError } from "@app-vitals/agent-admin/errors";
-import { AGENT_PHASES } from "@app-vitals/agent-admin/openapi-schemas";
+} from "@app-vitals/agent-admin/boot";
+import { AGENT_PHASES } from "@app-vitals/agent-admin/openapi";
 import type {
   AgentPhaseMethodology,
   PrismaClient,
 } from "@app-vitals/agent-admin/prisma/client/client.ts";
-import type { PrismaTransactionClient } from "@app-vitals/agent-admin/prisma-tx";
+import type { PrismaTransactionClient } from "@app-vitals/agent-admin/services";
 
 export type { AgentPhaseMethodology };
 

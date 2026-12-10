@@ -9,7 +9,7 @@
  * unarchive and rename are no longer offered (SAR-1.1).
  */
 
-import type { AdminUIEnv } from "@app-vitals/agent-admin/admin-ui";
+import type { AdminUIEnv } from "@app-vitals/agent-admin/ui";
 import type { Hono, MiddlewareHandler } from "hono";
 
 /** The fields the form-post action may patch (owner is an email; ACM-8.1 derives the id). */

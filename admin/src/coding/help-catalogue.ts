@@ -7,7 +7,7 @@
  * kebab-case anchors of the glossary sections. The site docs are never imported.
  */
 
-import { renderInfoTip } from "@app-vitals/agent-admin/admin-ui-info-tip";
+import { renderInfoTip } from "@app-vitals/agent-admin/ui";
 
 export interface HelpEntry {
   summary: string;
@@ -491,7 +491,7 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
   },
   "system-crons": {
     summary:
-      "The settings page where an admin turns per-repo system crons on or off, picks the repositories each one covers, and checks what its recent runs did. The default crons start disabled, and each time one fires it queues one task per covered repository.",
+      "The settings page where an admin or account owner turns per-repo system crons on or off, adds custom ones, picks the repositories each covers, and checks what its recent runs did. The default crons start disabled, and each time one fires it queues one task per covered repository.",
     anchor: "system-crons",
   },
   notifications: {
@@ -551,8 +551,28 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
   },
   "cron-custom": {
     summary:
-      "A cron created for this account alone, rather than shipped by the platform. It is listed and switched on or off the same way as a built-in cron.",
+      "A cron created for this account alone, rather than shipped by the platform. It starts disabled, and you can edit its name, schedule and templates, or delete it.",
     anchor: "cron-custom",
+  },
+  "cron-add": {
+    summary:
+      "Creates a custom cron for this account. It starts disabled, so nothing fires until you enable it, and its schedule is read in UTC.",
+    anchor: "cron-add",
+  },
+  "cron-id": {
+    summary:
+      "The permanent identifier of a custom cron: lowercase letters, digits and hyphens, unique in the account. It becomes part of the ID of every task the cron files, so it cannot be changed later.",
+    anchor: "cron-id",
+  },
+  "cron-name": {
+    summary:
+      "The name shown on the cron's card. You can change it on a custom cron; built-in names come from the platform.",
+    anchor: "cron-name",
+  },
+  "cron-delete": {
+    summary:
+      "Removes a custom cron and its record of past fires after you confirm. Tasks it already filed stay in the queue; built-in crons cannot be deleted, only disabled.",
+    anchor: "cron-delete",
   },
   "cron-repo-archived": {
     summary:

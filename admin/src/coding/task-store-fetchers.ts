@@ -123,6 +123,31 @@ async function accountChoiceError(
   );
 }
 
+/** A system-cron write the task store refused: carries its status and message. */
+export class SystemCronRejectedError extends Error {
+  constructor(
+    readonly status: number,
+    message: string,
+  ) {
+    super(message);
+    this.name = "SystemCronRejectedError";
+  }
+}
+
+async function systemCronRejection(
+  res: Response,
+  what: string,
+): Promise<SystemCronRejectedError> {
+  const body = (await res.json().catch(() => null)) as {
+    error?: unknown;
+  } | null;
+  const detail = typeof body?.error === "string" ? `: ${body.error}` : "";
+  return new SystemCronRejectedError(
+    res.status,
+    `task-store ${what} → ${res.status}${detail}`,
+  );
+}
+
 export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
   const doFetch = config.fetch ?? ((input, init) => fetch(input, init));
   const auth = { Authorization: `Bearer ${config.adminToken}` };
@@ -368,11 +393,14 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
       );
       if (res.status === 404) return null;
       if (!res.ok)
-        throw new Error(`task-store PATCH /system-crons/${id} → ${res.status}`);
+        throw await systemCronRejection(res, `PATCH /system-crons/${id}`);
       return res.json();
     },
 
-    /** POST /system-crons?accountId= — creates a custom cron in that account. */
+    /**
+     * POST /system-crons — resolves the created definition; throws a
+     * SystemCronRejectedError (status + the store's message) on any non-2xx.
+     */
     createSystemCron: async (
       body: Record<string, unknown>,
       accountId?: string,
@@ -385,9 +413,27 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
           body: JSON.stringify(body),
         },
       );
-      if (!res.ok)
-        throw new Error(`task-store POST /system-crons → ${res.status}`);
+      if (!res.ok) throw await systemCronRejection(res, "POST /system-crons");
       return res.json();
+    },
+
+    /** DELETE /system-crons/:id — true on success, null on 404; throws on other non-2xx. */
+    deleteSystemCron: async (
+      id: string,
+      accountId?: string,
+    ): Promise<true | null> => {
+      const res = await doFetch(
+        path(
+          `/system-crons/${encodeURIComponent(id)}`,
+          new URLSearchParams(),
+          accountId,
+        ),
+        { method: "DELETE", headers: auth },
+      );
+      if (res.status === 404) return null;
+      if (!res.ok)
+        throw await systemCronRejection(res, `DELETE /system-crons/${id}`);
+      return true;
     },
 
     /** POST /system-crons/:id/{enable,disable} — null on 404. */

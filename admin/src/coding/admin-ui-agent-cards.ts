@@ -6,11 +6,13 @@
  * admin-ui-pages.ts / admin-ui.ts's agent detail route (AEP-3.2).
  */
 
-import type { AgentDetailCardSlot } from "@app-vitals/agent-admin/admin-extension";
-import { escapeHtml } from "@app-vitals/agent-admin/admin-ui-styles";
-import type { AgentCronRunService } from "@app-vitals/agent-admin/agent-cron-runs";
-import type { AgentGitHubInstallationsService } from "@app-vitals/agent-admin/agent-github-installations";
-import { AGENT_PHASES } from "@app-vitals/agent-admin/openapi-schemas";
+import type { AgentDetailCardSlot } from "@app-vitals/agent-admin/boot";
+import { AGENT_PHASES } from "@app-vitals/agent-admin/openapi";
+import type {
+  AgentCronRunService,
+  AgentGitHubInstallationsService,
+} from "@app-vitals/agent-admin/services";
+import { escapeHtml } from "@app-vitals/agent-admin/ui";
 import {
   renderVerificationActivityCard,
   type VerificationCheckItem,

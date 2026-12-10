@@ -7,9 +7,11 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { AgentCronJobService } from "@app-vitals/agent-admin/agent-cron-jobs";
 import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.ts";
-import { createAdminPrismaClient } from "@app-vitals/agent-admin/prisma-client";
+import {
+  AgentCronJobService,
+  createAdminPrismaClient,
+} from "@app-vitals/agent-admin/services";
 import { ShipwrightLoopJobService } from "./shipwright-loop-jobs.ts";
 
 const TEST_DB = process.env.DATABASE_URL_ADMIN_TEST;

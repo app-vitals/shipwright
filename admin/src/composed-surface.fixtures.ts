@@ -10,12 +10,9 @@
 import {
   applyOpenApiContributions,
   collectOpenApiContributions,
-} from "@app-vitals/agent-admin/admin-extension";
-import { buildPlatformAdminSpec } from "@app-vitals/agent-admin/admin-spec";
-import {
-  AGENT_ID,
-  makeSessionCookie,
-} from "@app-vitals/agent-admin/admin-ui.fixtures";
+} from "@app-vitals/agent-admin/boot";
+import { buildPlatformAdminSpec } from "@app-vitals/agent-admin/openapi";
+import { AGENT_ID, makeSessionCookie } from "@app-vitals/agent-admin/testing";
 import {
   createCodingTestApp,
   makeCodingMockDeps,

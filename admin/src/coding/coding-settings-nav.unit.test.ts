@@ -7,7 +7,7 @@ import { describe, expect, it } from "bun:test";
 import {
   type AdminExtensionContext,
   resolveAdminExtensions,
-} from "@app-vitals/agent-admin/admin-extension";
+} from "@app-vitals/agent-admin/boot";
 import { codingAdminExtension } from "./coding-admin-extension.ts";
 import { CODING_SETTINGS_NAV_ITEMS } from "./coding-settings-nav.ts";
 

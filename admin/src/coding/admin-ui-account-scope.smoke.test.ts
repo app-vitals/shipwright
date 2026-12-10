@@ -15,12 +15,12 @@
  */
 
 import { describe, expect, it } from "bun:test";
+import type { CallerScopeResolver } from "@app-vitals/agent-admin/auth";
+import type { GoogleAuthClient } from "@app-vitals/agent-admin/boot";
 import type {
   AdminUIGithubAppClient,
   AdminUISlackClient,
-} from "@app-vitals/agent-admin/admin-ui";
-import type { CallerScopeResolver } from "@app-vitals/agent-admin/caller-scope";
-import type { GoogleAuthClient } from "@app-vitals/agent-admin/google-auth-client";
+} from "@app-vitals/agent-admin/ui";
 import { sign } from "hono/jwt";
 import {
   agentMemberRow,

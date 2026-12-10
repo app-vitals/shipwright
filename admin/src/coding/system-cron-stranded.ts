@@ -51,7 +51,17 @@ export interface MoveFetchers {
     accountId: string,
   ) => Promise<unknown>;
   createSystemCron: (
-    body: Record<string, unknown>,
+    body: {
+      id: string;
+      name: string;
+      schedule: string;
+      timezone?: string;
+      enabled?: boolean;
+      titleTemplate: string;
+      descriptionTemplate: string;
+      repoScope?: "all" | "selected";
+      repos?: string[];
+    },
     accountId: string,
   ) => Promise<unknown>;
 }
