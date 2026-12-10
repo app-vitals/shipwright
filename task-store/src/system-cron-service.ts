@@ -440,6 +440,16 @@ export class SystemCronService implements SystemCronServiceLike {
     }
     const enabled = data.enabled ?? true;
     const scope = resolveRepoScope(data);
+    // The PK is (accountId, id), but lookups, trigger history, the advisory
+    // lock and task ids still assume an id is globally unique. Until the
+    // per-account follow-up lands, reject an id that exists in any account.
+    const existingAnywhere = await this.prisma.systemCronDefinition.findFirst({
+      where: { id: data.id },
+      select: { id: true },
+    });
+    if (existingAnywhere) {
+      throw new ConflictError(`system cron '${data.id}' already exists`);
+    }
     try {
       return await this.prisma.systemCronDefinition.create({
         data: {

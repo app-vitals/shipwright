@@ -606,6 +606,21 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
       ),
     ).rejects.toMatchObject({ statusCode: 409 });
 
+    // an id that exists in another account is also rejected until ids are
+    // per-account throughout the service
+    await expect(
+      service.create(
+        {
+          id: CRON_ID,
+          name: "other account dup",
+          schedule: "0 9 * * *",
+          titleTemplate: "t",
+          descriptionTemplate: "d",
+        },
+        "acct-other",
+      ),
+    ).rejects.toMatchObject({ statusCode: 409 });
+
     const patched = await service.update(
       CRON_ID,
       { schedule: "0 10 * * 1", timezone: "UTC" },
