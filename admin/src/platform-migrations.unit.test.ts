@@ -157,6 +157,12 @@ function hashOf(name: string): string {
  * SessionAlertState, backfills it from AccountMember (UPDATE ... FROM, only
  * rows where accountId IS NULL) and logs the remaining NULL count. Removes
  * nothing; old shipwright code reads only the existing key.
+ * 20261210000000 (SFR-2.1, app-vitals/agent#681) drops session follow: the
+ * SessionFollow and SessionAlertState tables and the UserPrefs
+ * autoFollowSessions (default true), reminderHourLocal and autoFollowSince
+ * columns. The data loss is intentional: session follow was removed, and
+ * shipwright stopped reading those tables in an earlier deployed release
+ * (SFR-1.x).
  * 20261208000000 (app-vitals/agent#618) makes Agent.accountId NOT NULL. It
  * first aborts with an exception if any Agent row has a NULL accountId, so it
  * changes or removes no data; shipwright creates every agent under an account.
