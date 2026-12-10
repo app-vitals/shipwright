@@ -141,6 +141,25 @@ describe("getReviewCandidates", () => {
     });
   });
 
+  test("excludes a PR whose record has gateHold set and returns it once cleared", async () => {
+    const held = await getReviewCandidates(
+      makeDeps([makePr()], async () => ({
+        commitSha: null,
+        reviewState: "pending",
+        gateHold: "required dispatch missed",
+      })),
+    );
+    expect(held).toEqual([]);
+    const cleared = await getReviewCandidates(
+      makeDeps([makePr()], async () => ({
+        commitSha: null,
+        reviewState: "pending",
+        gateHold: null,
+      })),
+    );
+    expect(cleared).toHaveLength(1);
+  });
+
   // POF-1.2: forwards authorIsBot/hasAutomatedLabel/hasShipwrightLabel from
   // the fetched PrInfo (pr.author.is_bot, pr.labels) into the returned
   // WorkPrCandidate — mirrors task-store's POF-1.1 deriveOrigin() inputs so
@@ -2601,6 +2620,22 @@ describe("traceReviewCandidacyDecision", () => {
     };
     const trace = traceReviewCandidacyDecision(baseArgs({ record }));
     expect(trace).toEqual({ check: "pr-record-blocked" });
+  });
+
+  test("gate-hold: a record with gateHold set excludes until cleared", () => {
+    const held: PrRecord = {
+      commitSha: null,
+      reviewState: "pending",
+      gateHold: "required dispatch missed",
+    };
+    expect(traceReviewCandidacyDecision(baseArgs({ record: held }))).toEqual({
+      check: "gate-hold",
+      gateHold: "required dispatch missed",
+    });
+    const cleared: PrRecord = { ...held, gateHold: null };
+    expect(
+      traceReviewCandidacyDecision(baseArgs({ record: cleared })).check,
+    ).toBe("eligible");
   });
 
   test("already-reviewed-terminal: matching reviewedCommitSha and non-pending reviewState excludes", () => {
