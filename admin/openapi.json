@@ -1009,6 +1009,35 @@
                   "adopted",
                   "deleted"
                 ]
+              },
+              "phaseMethodology": {
+                "type": "object",
+                "properties": {
+                  "created": {
+                    "type": "integer"
+                  },
+                  "updated": {
+                    "type": "integer"
+                  },
+                  "adopted": {
+                    "type": "integer"
+                  },
+                  "deleted": {
+                    "type": "integer"
+                  },
+                  "failed": {
+                    "type": "string"
+                  },
+                  "noop": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "created",
+                  "updated",
+                  "adopted",
+                  "deleted"
+                ]
               }
             },
             "required": [
@@ -1050,7 +1079,8 @@
                     "plugin",
                     "cron",
                     "marketplace",
-                    "setting"
+                    "setting",
+                    "phaseMethodology"
                   ]
                 },
                 "key": {
@@ -1062,7 +1092,8 @@
                     "cron_name_conflict",
                     "invalid_cron_schedule",
                     "denylisted_env_key",
-                    "marketplace_conflict"
+                    "marketplace_conflict",
+                    "phase_methodology_conflict"
                   ]
                 }
               },
@@ -1108,7 +1139,8 @@
               "plugin",
               "cron",
               "marketplace",
-              "setting"
+              "setting",
+              "phaseMethodology"
             ]
           },
           "key": {
@@ -5879,7 +5911,8 @@
           "plugin",
           "cron",
           "marketplace",
-          "setting"
+          "setting",
+          "phaseMethodology"
         ]
       },
       "PutTemplateBody": {
@@ -5924,7 +5957,7 @@
           "payload": {
             "type": "object",
             "additionalProperties": {},
-            "description": "Kind-specific fields. env: {value, secret?}; tool: {enabled?}; plugin: {version?, enabled?}; cron: {schedule, prompt, channel?, user?, silent?, enabled?, preCheck?}; marketplace: {source, ref?} (key = marketplace name); setting: {value: boolean} (key = an allowlisted agent field, currently restrictSlackToMembers; applied only when an agent is created, never to existing agents).",
+            "description": "Kind-specific fields. env: {value, secret?}; tool: {enabled?}; plugin: {version?, enabled?}; cron: {schedule, prompt, channel?, user?, silent?, enabled?, preCheck?}; marketplace: {source, ref?} (key = marketplace name); setting: {value: boolean} (key = an allowlisted agent field, currently restrictSlackToMembers; applied only when an agent is created, never to existing agents); phaseMethodology: {subagentType: string} (key = phase name; validated by the coding extension when installed, 422 for an unknown phase or invalid value).",
             "example": {
               "value": "lin_abc",
               "secret": true

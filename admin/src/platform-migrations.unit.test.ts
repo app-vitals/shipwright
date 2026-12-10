@@ -165,6 +165,10 @@ function hashOf(name: string): string {
  * GitHubEnterpriseApp: each aborts on any NULL accountId row, drops the
  * deployment-wide partial unique indexes (shipwright has no deployment-wide
  * template, Slack token or GitHub App), then sets accountId NOT NULL.
+ * 20261210000000 (SFR-2.1, app-vitals/agent#681) drops the SessionFollow and
+ * SessionAlertState tables. Safe: session follow and session alerts moved out
+ * of the platform and no shipwright code reads or writes either table. The
+ * retired UserPrefs follow columns are kept by the platform for one release.
  */
 const REVIEWED_REMOVALS = new Set([
   "20261030000000_drop_agent_type_name",
@@ -178,6 +182,7 @@ const REVIEWED_REMOVALS = new Set([
   "20261208000100_require_agent_template_account",
   "20261208000200_require_slack_config_token_account",
   "20261208000300_require_github_enterprise_app_account",
+  "20261210000000_drop_session_follow",
 ]);
 
 const shipped = readdirSync(MIGRATIONS_DIR)
