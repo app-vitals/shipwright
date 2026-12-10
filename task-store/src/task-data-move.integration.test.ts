@@ -346,6 +346,31 @@ describeOrSkip("task data move (integration)", () => {
       expect((await crons())[0]?.repos).toEqual([MOVED]);
     });
 
+    it("swaps repos moving in opposite directions within the same cron id", async () => {
+      const INBOUND = "example-org/app-two";
+      await insertCron(SOURCE, "example-cron", [MOVED, STAYS], true);
+      await insertCron(TARGET, "example-cron", [INBOUND, "example-org/other"], true);
+      const before = await crons();
+      const swap: MappingEntry[] = [
+        { repo: MOVED, toAccountId: TARGET },
+        { repo: INBOUND, toAccountId: SOURCE },
+      ];
+
+      const preview = await planMove(db, swap);
+      expect(preview.cronSelections).toHaveLength(2);
+      expect(await crons()).toEqual(before);
+
+      const receipt = await applyMove(db, swap);
+      const after = await crons();
+      const pick = (acct: string) =>
+        after.find((c) => c.accountId === acct && c.id === "example-cron");
+      expect(pick(SOURCE)?.repos).toEqual([STAYS, INBOUND]);
+      expect(pick(TARGET)?.repos).toEqual(["example-org/other", MOVED]);
+
+      await applyReverse(db, receipt);
+      expect(await crons()).toEqual(before);
+    });
+
     it("reverses a receipt written before cron selections existed", async () => {
       const receipt = await applyMove(db, MAPPING);
       const { cronSelections: _omit, ...legacy } = receipt;

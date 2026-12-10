@@ -217,4 +217,49 @@ describe("system cron selections", () => {
       },
     ]);
   });
+
+  it("accumulates opposite-direction moves of the same cron id", async () => {
+    const lists: Record<string, string[]> = {
+      a: ["example-org/one", "example-org/a-stays"],
+      b: ["example-org/two", "example-org/b-stays"],
+    };
+    const db = {
+      $queryRawUnsafe: async (sql: string, ...params: unknown[]) => {
+        if (sql.includes("information_schema")) {
+          return ACCOUNT_SCOPED_TABLES.map((t) => ({ table_name: t }));
+        }
+        if (sql.includes('FROM "SystemCronDefinition"')) {
+          if (sql.includes('"accountId" = $1')) {
+            const repos = lists[params[0] as string];
+            return repos === undefined ? [] : [{ repos }];
+          }
+          return Object.entries(lists).map(([accountId, repos]) => ({
+            id: "example-cron",
+            accountId,
+            repos,
+          }));
+        }
+        return [];
+      },
+      $executeRawUnsafe: async () => 0,
+    } as unknown as Db;
+    const plan = await planMove(db, [
+      { repo: "example-org/one", toAccountId: "b" },
+      { repo: "example-org/two", toAccountId: "a" },
+    ]);
+    expect(plan.cronSelections).toEqual([
+      {
+        cronId: "example-cron",
+        accountId: "a",
+        before: ["example-org/one", "example-org/a-stays"],
+        after: ["example-org/a-stays", "example-org/two"],
+      },
+      {
+        cronId: "example-cron",
+        accountId: "b",
+        before: ["example-org/two", "example-org/b-stays"],
+        after: ["example-org/b-stays", "example-org/one"],
+      },
+    ]);
+  });
 });

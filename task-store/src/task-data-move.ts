@@ -574,16 +574,21 @@ async function planCronSelections(
   const changes = new Map<string, CronSelectionChange>();
   const key = (accountId: string, id: string) => `${accountId}\u0000${id}`;
   for (const c of hits) {
-    const moved = c.repos.filter((r) => {
+    // Start from what earlier iterations already planned for this cron (a
+    // repo moving in from another account), so opposite-direction moves of
+    // the same cron id accumulate instead of overwriting each other.
+    const prior = changes.get(key(c.accountId, c.id));
+    const base = prior?.after ?? c.repos;
+    const moved = base.filter((r) => {
       const to = target.get(r.toLowerCase());
       return to !== undefined && to !== c.accountId;
     });
     if (moved.length === 0) continue;
-    const after = c.repos.filter((r) => !moved.includes(r));
+    const after = base.filter((r) => !moved.includes(r));
     changes.set(key(c.accountId, c.id), {
       cronId: c.id,
       accountId: c.accountId,
-      before: c.repos,
+      before: prior?.before ?? c.repos,
       after,
     });
     for (const r of moved) {
