@@ -602,7 +602,7 @@ describe("admin UI — phase methodology panel", () => {
     const app = createCodingTestApp(
       makeCodingMockDeps({
         agentPhaseMethodologyService: {
-          list: async () => [
+          listAll: async () => [
             {
               id: "pm1",
               agentId: AGENT_ID,
@@ -652,6 +652,49 @@ describe("admin UI — phase methodology panel", () => {
     expect(html).toContain(">default<");
   });
 
+  it("GET /admin/agents/:id shows template, custom and disabled states on the methodology card", async () => {
+    const row = (
+      phase: string,
+      subagentType: string | null,
+      rowSource: "template" | "custom",
+      enabled: boolean,
+    ) => ({
+      id: `pm-${phase}`,
+      agentId: AGENT_ID,
+      phase,
+      subagentType,
+      rowSource,
+      enabled,
+      updatedAt: new Date("2024-01-01"),
+    });
+    const app = createCodingTestApp(
+      makeCodingMockDeps({
+        agentPhaseMethodologyService: {
+          listAll: async () => [
+            row("review", "tmpl-reviewer", "template", true),
+            row("patch", "own-patcher", "custom", true),
+            row("deploy", "removed-deployer", "custom", false),
+          ],
+          upsert: async () => row("review", null, "custom", true),
+        },
+      }),
+    );
+    const res = await app.request(`/admin/agents/${AGENT_ID}/configuration`, {
+      headers: { Cookie: `admin_session=${cookie}` },
+    });
+    expect(res.status).toBe(200);
+    const html = await res.text();
+    const rowFor = (phase: string) =>
+      html.split("<tr>").find((r) => r.includes(`>${phase}<`)) ?? "";
+    expect(rowFor("review")).toContain("tmpl-reviewer");
+    expect(rowFor("review")).toContain(">template<");
+    expect(rowFor("patch")).toContain("own-patcher");
+    expect(rowFor("patch")).toContain(">custom<");
+    expect(rowFor("deploy")).toContain(">disabled<");
+    expect(rowFor("deploy")).not.toContain("removed-deployer");
+    expect(rowFor("prd")).not.toContain("badge");
+  });
+
   it("GET /admin/agents/:id Phase Methodology card help text mentions the comma-separated list for review", async () => {
     const app = createCodingTestApp(makeCodingMockDeps());
     const res = await app.request(`/admin/agents/${AGENT_ID}/configuration`, {
@@ -671,7 +714,7 @@ describe("admin UI — phase methodology panel", () => {
     const app = createCodingTestApp(
       makeCodingMockDeps({
         agentPhaseMethodologyService: {
-          list: async () => [],
+          listAll: async () => [],
           upsert: async (
             agentId: string,
             phase: string,
@@ -725,7 +768,7 @@ describe("admin UI — phase methodology panel", () => {
     const app = createCodingTestApp(
       makeCodingMockDeps({
         agentPhaseMethodologyService: {
-          list: async () => [
+          listAll: async () => [
             {
               id: "pm1",
               agentId: AGENT_ID,
@@ -783,7 +826,7 @@ describe("admin UI — phase methodology panel", () => {
     const app = createCodingTestApp(
       makeCodingMockDeps({
         agentPhaseMethodologyService: {
-          list: async () => [],
+          listAll: async () => [],
           upsert: async (
             agentId: string,
             phase: string,
@@ -827,7 +870,7 @@ describe("admin UI — phase methodology panel", () => {
     const app = createCodingTestApp(
       makeCodingMockDeps({
         agentPhaseMethodologyService: {
-          list: async () =>
+          listAll: async () =>
             [...stored].map(([phase, subagentType]) => ({
               id: "pm1",
               agentId: AGENT_ID,
@@ -895,7 +938,7 @@ describe("POST /admin/agents/:id/phase-methodology/:phase — access", () => {
           },
         },
         agentPhaseMethodologyService: {
-          list: async () => [],
+          listAll: async () => [],
           upsert: async (_agentId: string, phase: string) => {
             upserted.push(phase);
             return {

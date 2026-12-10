@@ -70,7 +70,7 @@ function codingDefaults(): Omit<
       getMany: async () => [],
     },
     agentPhaseMethodologyService: {
-      list: async () => [],
+      listAll: async () => [],
       upsert: async (
         agentId: string,
         phase: string,

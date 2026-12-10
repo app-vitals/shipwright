@@ -87,6 +87,10 @@ export function renderGitHubInstallationsCard(
 export interface PhaseMethodologyItem {
   phase: string;
   subagentType: string | null;
+  /** "template" rows come from the account template; "custom" are the agent's own. Defaults to custom. */
+  rowSource?: "template" | "custom";
+  /** false marks a tombstone: a template row the agent removed. Defaults to true. */
+  enabled?: boolean;
 }
 
 /**
@@ -100,13 +104,24 @@ export function renderPhaseMethodologyCard(
   phaseMethodology: readonly PhaseMethodologyItem[],
 ): string {
   const phaseMethodologyByPhase = new Map(
-    phaseMethodology.map((pm) => [pm.phase, pm.subagentType]),
+    phaseMethodology.map((pm) => [pm.phase, pm]),
   );
   const phaseMethodologyRows = AGENT_PHASES.map((phase) => {
-    const subagentType = phaseMethodologyByPhase.get(phase) ?? null;
+    const row = phaseMethodologyByPhase.get(phase);
+    const disabled = row?.enabled === false;
+    // A tombstone keeps its old value server-side, but the phase runs the
+    // default, so the card shows no value and the Save form starts empty.
+    const subagentType = disabled ? null : (row?.subagentType ?? null);
+    const badge = disabled
+      ? ' <span class="badge badge-red" title="Removed from this agent; the account template will not re-add it">disabled</span>'
+      : row?.rowSource === "template" && subagentType
+        ? ' <span class="badge badge-blue" title="Set by the account template">template</span>'
+        : row?.rowSource === "custom" && subagentType
+          ? ' <span class="badge badge-gray" title="Set on this agent">custom</span>'
+          : "";
     return `<tr>
       <td class="mono">${escapeHtml(phase)}</td>
-      <td>${subagentType ? escapeHtml(subagentType) : '<span style="color:var(--vos-text-faint, #9ca3af)">default</span>'}</td>
+      <td>${subagentType ? escapeHtml(subagentType) : '<span style="color:var(--vos-text-faint, #9ca3af)">default</span>'}${badge}</td>
       <td style="white-space:nowrap">
         <form method="POST" action="/admin/agents/${escapeHtml(agentId)}/phase-methodology/${escapeHtml(phase)}" style="display:flex;gap:4px">
           <input name="subagentType" type="text" class="form-input" style="font-size:11px;padding:3px 6px" placeholder="default" value="${subagentType ? escapeHtml(subagentType) : ""}" />
@@ -141,7 +156,7 @@ export function renderPhaseMethodologyCard(
 /** Deps for the coding extension's agent detail card slots. */
 export interface CodingAgentDetailCardDeps {
   agentCronRunService: Pick<AgentCronRunService, "listForAgent">;
-  agentPhaseMethodologyService: Pick<AgentPhaseMethodologyService, "list">;
+  agentPhaseMethodologyService: Pick<AgentPhaseMethodologyService, "listAll">;
   /** Absent → the GitHub installations card renders nothing. */
   agentGitHubInstallationsService?: Pick<
     AgentGitHubInstallationsService,
@@ -222,14 +237,15 @@ export function codingAgentDetailCards(
       name: "phase-methodology",
       placement: "configuration",
       render: async (ctx) => {
-        const phaseMethodology = await deps.agentPhaseMethodologyService.list(
-          ctx.agentId,
-        );
+        const phaseMethodology =
+          await deps.agentPhaseMethodologyService.listAll(ctx.agentId);
         return renderPhaseMethodologyCard(
           ctx.agentId,
           phaseMethodology.map((pm) => ({
             phase: pm.phase,
             subagentType: pm.subagentType,
+            rowSource: pm.rowSource === "template" ? "template" : "custom",
+            enabled: pm.enabled,
           })),
         );
       },
