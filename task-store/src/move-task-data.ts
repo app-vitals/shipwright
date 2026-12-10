@@ -23,6 +23,7 @@ import {
   applyReverse,
   countRows,
   formatCounts,
+  formatCronSelections,
   MoveInputError,
   type MovePlan,
   MoveRefusedError,
@@ -68,6 +69,12 @@ function readJson(path: string): unknown {
 function report(out: (s: string) => void, title: string, plan: MovePlan) {
   out(title);
   out(formatCounts(plan.counts));
+  for (const line of formatCronSelections(plan.cronSelections)) out(line);
+  if (plan.skippedCronSelections.length > 0) {
+    out(
+      `  skipped ${plan.skippedCronSelections.length} system cron selection(s) edited since the move`,
+    );
+  }
   if (plan.skipped.length > 0) {
     out(
       `  skipped ${plan.skipped.length} receipt row(s) no longer in the account they were moved to`,
@@ -148,6 +155,8 @@ export async function runMoveTaskDataCli(
         rows: receipt.rows,
         counts: countRows(receipt.rows),
         skipped: [],
+        cronSelections: receipt.cronSelections ?? [],
+        skippedCronSelections: [],
       });
       return 0;
     }
