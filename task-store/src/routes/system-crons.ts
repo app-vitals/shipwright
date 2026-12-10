@@ -31,6 +31,8 @@
  *                                    schedule, timezone and templates are 422.
  *                                    Custom ids also edit name/schedule/templates.
  *                                    timezone is never editable (UTC only).
+ *   DELETE /system-crons/:id         delete a custom cron and its trigger history
+ *                                    (tasks it filed stay) → 204; built-in → 409
  *   POST  /system-crons/:id/enable   set enabled=true
  *   POST  /system-crons/:id/disable  set enabled=false
  *   GET   /system-crons/:id/last-trigger → { scheduledFor: ISO | null }
@@ -176,6 +178,29 @@ const patchRoute = createRoute({
     403: forbidden,
     404: notFound,
     422: unprocessable,
+  },
+});
+
+const deleteRoute = createRoute({
+  method: "delete",
+  path: "/{id}",
+  tags: TAGS,
+  summary: "Delete a custom system-cron definition — admin-only",
+  description:
+    "Deletes the custom cron in one account (the agent token's, else `?accountId=`, else `422`) together with its trigger history, in one transaction. Tasks the cron already filed are untouched. Built-in ids are owned by the platform and return `409` without changing anything (disable one instead). An id that is not one of the account's custom crons is `404`. Other accounts' crons with the same id are unaffected.",
+  request: {
+    params: SystemCronIdParamSchema,
+    query: SystemCronAccountQuerySchema,
+  },
+  responses: {
+    204: { description: "Deleted" },
+    403: forbidden,
+    404: notFound,
+    409: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description: "Conflict — the id is a built-in and cannot be deleted",
+    },
+    422: accountRequired,
   },
 });
 
@@ -405,6 +430,12 @@ export function createSystemCronsRoutes(
       accountId,
     );
     return c.json(def, 200);
+  });
+
+  // biome-ignore lint/suspicious/noExplicitAny: see above
+  app.openapi(deleteRoute, async (c): Promise<any> => {
+    await service.delete(c.req.param("id"), resolveWriteAccountId(c));
+    return c.body(null, 204);
   });
 
   // biome-ignore lint/suspicious/noExplicitAny: see above

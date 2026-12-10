@@ -256,6 +256,7 @@ export interface SystemCronServiceLike {
     enabled: boolean,
     accountId: string,
   ): Promise<ResolvedSystemCron>;
+  delete(id: string, accountId: string): Promise<void>;
   fire(
     id: string,
     input: FireSystemCronInput,
@@ -655,6 +656,29 @@ export class SystemCronService implements SystemCronServiceLike {
       data: { enabled, enabledAt: enabled ? this.clock.now() : null },
     });
     return this.resolveRow(accountId, row);
+  }
+
+  /**
+   * Removes a custom cron and its trigger rows in one transaction. Tasks the
+   * cron filed are left untouched (they carry the id only as `originRef`, no
+   * foreign key). A built-in is platform-owned and cannot be deleted (409);
+   * an unknown id is 404.
+   */
+  async delete(id: string, accountId: string): Promise<void> {
+    if (builtInSystemCron(id)) {
+      throw new ConflictError(
+        `system cron '${id}' is a built-in and cannot be deleted; disable it instead`,
+      );
+    }
+    await this.findScoped(id, accountId);
+    await this.prisma.$transaction(async (tx) => {
+      await tx.systemCronTrigger.deleteMany({
+        where: { accountId, cronId: id },
+      });
+      await tx.systemCronDefinition.delete({
+        where: { accountId_id: { accountId, id } },
+      });
+    });
   }
 
   async fire(

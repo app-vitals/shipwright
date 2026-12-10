@@ -5098,6 +5098,80 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "System Crons"
+        ],
+        "summary": "Delete a custom system-cron definition — admin-only",
+        "description": "Deletes the custom cron in one account (the agent token's, else `?accountId=`, else `422`) together with its trigger history, in one transaction. Tasks the cron already filed are untouched. Built-in ids are owned by the platform and return `409` without changing anything (disable one instead). An id that is not one of the account's custom crons is `404`. Other accounts' crons with the same id are unaffected.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "dep-audit"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "acct_123",
+              "description": "The account the route acts on. Required for an admin token (422 without it, never the default account); ignored for agent tokens (always their own account)."
+            },
+            "required": false,
+            "description": "The account the route acts on. Required for an admin token (422 without it, never the default account); ignored for agent tokens (always their own account).",
+            "name": "accountId",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "403": {
+            "description": "Forbidden — system-cron write routes are admin-only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found — the id is neither a built-in nor one of the account's custom crons (or, for an agent token, the cron has no repo in its scope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict — the id is a built-in and cannot be deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable — an admin token without ?accountId= (names `accountId`; never the default account)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/system-crons/{id}/enable": {
