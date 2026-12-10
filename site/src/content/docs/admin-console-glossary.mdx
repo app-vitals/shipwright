@@ -655,16 +655,16 @@ The settings page where an admin turns per-repo system crons on or off, picks th
 
 <Reel name="system-crons" title="The System Crons settings page" length="3 to 4 min" />
 
-**What it shows:** the page is under Settings at `/admin/settings/system-crons`, and shows one account at a time. From the top:
+**What it shows:** the page is under Settings at `/admin/settings/system-crons`, and shows one account at a time: platform admins pick it, and an account owner always sees their own. From the top:
 
-1. The **Account** selector, which picks the account whose crons are listed.
+1. The **Account** selector, which picks the account whose crons are listed. Platform admins only; owners have no selector.
 2. A warning banner while the GitHub lookup App is not configured, with a link to the GitHub Enterprise settings page.
 3. The **Field guide** card, which holds the tooltips for the terms below.
-4. One card per system cron, closed until you open it. The closed card shows the cron's name, an info tooltip for the default crons, and an **Enabled** or **Disabled** badge.
+4. One card per system cron, closed until you open it. Every account lists all the built-in crons. The closed card shows the cron's name, an info tooltip for the default crons, a [Built-in](#cron-built-in) or [Custom](#cron-custom) marker, and an **Enabled** or **Disabled** badge.
 5. Inside an open card: the **Enable** or **Disable** button, a line giving the Account, Schedule and Scope, the **Title template** and **Description template** fields, the **Repositories** choice, and **Save**.
 6. Under the form: **Recent runs**, the last five times the cron fired with the number of tasks each one created, then **Run history by repository**, a table of the latest run on each repository in scope.
 
-**What you can do here:** the page and every action on it are for admins; anyone else is refused.
+**What you can do here:** the page and every action on it are for platform admins and account owners; account members who are not owners, and users with no account, get a not-found page.
 
 - **Enable** or **Disable** a cron. An enabled cron fires at its next scheduled time, never for times that passed before you enabled it. Disabling stops new fires; tasks it already queued stay in the queue.
 - Edit the two templates and **Save**. Both must be non-empty, the title at most 200 characters and the description at most 10,000.
@@ -725,6 +725,14 @@ The title given to each task the job creates. The repo placeholder is replaced w
 <h3 id="cron-description-template">Description template</h3>
 
 The body given to each task the job creates. The repo placeholder is replaced with the organisation and repository name; nothing else in the template is evaluated.
+
+<h3 id="cron-built-in">Built-in cron</h3>
+
+A cron the platform ships and keeps current for every account. Its name, schedule and templates come from the platform and cannot be edited; the account only chooses whether it is enabled and which repositories it covers.
+
+<h3 id="cron-custom">Custom cron</h3>
+
+A cron created for this account alone, rather than shipped by the platform. It is listed and switched on or off the same way as a built-in cron.
 
 <h3 id="cron-repo-archived">Archived repository badge</h3>
 

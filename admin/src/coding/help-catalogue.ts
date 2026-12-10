@@ -539,6 +539,16 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
       "The body given to each task the job creates. The repo placeholder is replaced with the organisation and repository name; nothing else in the template is evaluated.",
     anchor: "cron-description-template",
   },
+  "cron-built-in": {
+    summary:
+      "A cron the platform ships and keeps current for every account. Its name, schedule and templates come from the platform and cannot be edited; the account only chooses whether it is enabled and which repositories it covers.",
+    anchor: "cron-built-in",
+  },
+  "cron-custom": {
+    summary:
+      "A cron created for this account alone, rather than shipped by the platform. It is listed and switched on or off the same way as a built-in cron.",
+    anchor: "cron-custom",
+  },
   "cron-repo-archived": {
     summary:
       "The repository is archived on GitHub, so it is read-only. Archived repositories are left out when a job covers all repositories.",

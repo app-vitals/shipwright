@@ -1686,6 +1686,7 @@ export function createCodingAdminUIApp(
     githubEnterpriseApi,
     githubLookup,
     timezone,
+    resolveViewScope: resolveTaskReadView,
     listAccounts: async () =>
       (await listAccounts?.())?.map((a) => ({ id: a.id, name: a.name })) ?? [],
   });
