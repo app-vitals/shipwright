@@ -2483,12 +2483,24 @@
     const tbody = document.getElementById("system-crons-tbody");
     if (!tbody) return;
     tbody.innerHTML = "";
+    // Crons are per account; label each row with its account only when the
+    // rows span more than one (a single account would just be noise).
+    const multiAccount =
+      new Set(crons.map((c) => c.accountId).filter(Boolean)).size > 1;
     pageTableRows(tbody, crons, (c) => {
       const tr = document.createElement("tr");
       tr.dataset.cron = c.id;
+      if (c.accountId) tr.dataset.account = c.accountId;
       const nameTd = document.createElement("td");
       nameTd.textContent = c.name || c.id;
       if (!c.enabled) nameTd.title = "disabled";
+      if (multiAccount && c.accountId) {
+        const acct = document.createElement("span");
+        acct.className = "stat-label";
+        acct.dataset.field = "account";
+        acct.textContent = ` (${c.accountId})`;
+        nameTd.appendChild(acct);
+      }
       tr.appendChild(nameTd);
 
       const lead = document.createElement("td");

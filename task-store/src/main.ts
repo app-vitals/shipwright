@@ -35,6 +35,7 @@ import { SessionPlanService } from "./session-plan-service.ts";
 import { SessionRetentionReaper } from "./session-retention-reaper.ts";
 import { SessionService } from "./session-service.ts";
 import { StaleClaimReaper } from "./stale-claim-reaper.ts";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { SystemCronService } from "./system-cron-service.ts";
 import { TaskService, WEBHOOK_TX_TIMEOUT_MS } from "./task-service.ts";
 import { TaskTokenService } from "./token-service.ts";
@@ -253,17 +254,6 @@ async function startServer(): Promise<void> {
   const readinessSnapshotService = new ReadinessSnapshotService(prisma);
   const repoCronRunService = new RepoCronRunService(prisma);
   const patrolFindingService = new PatrolFindingService(prisma);
-  const systemCronService = new SystemCronService(
-    prisma,
-    undefined,
-    webhookDispatcher,
-  );
-
-  const readinessSummaryService = new ReadinessSummaryService(
-    prisma,
-    systemCronService,
-  );
-
   // multi-account-3.2: account lookup by repo for admin-created work (same
   // admin URL and key as the scope resolver). account-consistency-5.3/7.1:
   // without the admin URL/key, a standalone store uses
@@ -276,6 +266,18 @@ async function startServer(): Promise<void> {
       `[task-store] standalone account configured (${accountConfig.accountId})`,
     );
   }
+
+  const systemCronService = new SystemCronService(
+    prisma,
+    undefined,
+    webhookDispatcher,
+    accountConfig.accountId ?? DEFAULT_ACCOUNT_ID,
+  );
+
+  const readinessSummaryService = new ReadinessSummaryService(
+    prisma,
+    systemCronService,
+  );
 
   // SCPA-1.3: built-in system crons are resolved from code per account on
   // every read; nothing is seeded at boot.

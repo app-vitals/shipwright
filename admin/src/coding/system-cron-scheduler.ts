@@ -29,10 +29,14 @@
  *      rejected listing skips that account only (logged, nothing recorded);
  *      a stale snapshot is used with its age logged. A lookup problem never
  *      rejects the tick or blocks other accounts. Archived repos are
- *      dropped; an account with none left is skipped likewise.
- *      The tick status is 'fired' unless EVERY due definition was skipped by
- *      its account's listing (then skipped-unconfigured when all were
- *      unconfigured, else skipped-no-repos).
+ *      dropped. The listing is then narrowed to repos covered by a
+ *      loop-enabled agent in the same account (deps.coveredRepos, once per
+ *      account per tick); a coverage error is logged with the account id and
+ *      skips that account's definitions only. An empty narrowed set still
+ *      fires, claiming the slot with taskCount 0 so agents added later cause
+ *      no backlog.
+ *      The tick status is 'fired' unless EVERY due definition was skipped
+ *      (skipped-unconfigured).
  *   4. POST /system-crons/:id/fire {scheduledFor, repos} for that slot. The
  *      task-store claims each (id, scheduledFor) exactly once and rolls a
  *      failed fire back, so N admin replicas firing the same slot create one
@@ -106,7 +110,7 @@ export interface SystemCronTickResult {
     | "busy"
     | "idle"
     | "skipped-unconfigured"
-    | "skipped-no-repos"
+    | "skipped-no-repos" // retained for callers; no longer produced
     | "fired";
   fired: SystemCronFire[];
   errors: { cronId: string; error: string }[];
@@ -115,6 +119,8 @@ export interface SystemCronTickResult {
 export interface SystemCronSchedulerDeps {
   store: SystemCronStore;
   lookup: LookupRepositoryLister;
+  /** Repos covered by a loop-enabled agent in the account (2.2). */
+  coveredRepos: (accountId: string) => Promise<string[]>;
   clock?: Clock;
   log?: (message: string) => void;
   error?: (message: string, err?: unknown) => void;
@@ -262,44 +268,45 @@ export class SystemCronScheduler {
       const repos = listing.repos
         .filter((r) => !r.archived)
         .map((r) => r.fullName);
-      if (repos.length === 0) {
-        this.log(
-          `${P} account ${label}: lookup App lists no unarchived repos; skipping its definition(s)`,
-        );
-      }
       listings.set(accountId, { repos });
     }
 
+    const coverage = new Map<string, Set<string>>();
     let skippedUnconfigured = 0;
-    let skippedNoRepos = 0;
     for (const { id, accountId, slots, scope } of due) {
       const listing = listings.get(accountId);
       if (!listing || "unconfigured" in listing) {
         skippedUnconfigured++;
         continue;
       }
-      const allRepos = listing.repos;
-      if (allRepos.length === 0) {
-        skippedNoRepos++;
-        continue;
+      // Narrow to repos a loop-enabled agent in this account covers. An empty
+      // result still claims the slot (taskCount 0), so agents added later
+      // cause no backlog.
+      let covered = coverage.get(accountId);
+      if (!covered) {
+        try {
+          covered = new Set(await this.deps.coveredRepos(accountId));
+        } catch (err) {
+          fail(id, `account ${accountId} coverage`, err);
+          continue;
+        }
+        coverage.set(accountId, covered);
       }
-      const visible = new Set(allRepos);
-      // 'selected' → intersect with the listing so archived or
-      // no-longer-visible repos drop out; 'all' (or an older task-store
-      // response without repoScope) uses every unarchived repo.
+      const visible = new Set(listing.repos.filter((r) => covered.has(r)));
+      // 'selected' → intersect with the narrowed listing; 'all' (or an older
+      // task-store response without repoScope) uses every covered repo.
       const repos =
         scope.repoScope === "selected"
           ? (scope.repos ?? []).filter((r) => visible.has(r))
-          : allRepos;
-      if (repos.length === 0) {
-        this.log(
-          `${P} ${id}: none of its selected repos is visible and unarchived; skipping (nothing recorded)`,
-        );
-        continue;
-      }
+          : [...visible];
       const scheduledFor = slots[slots.length - 1].toISOString();
       try {
-        const res = await this.deps.store.fire(id, accountId, scheduledFor, repos);
+        const res = await this.deps.store.fire(
+          id,
+          accountId,
+          scheduledFor,
+          repos,
+        );
         fired.push({
           cronId: id,
           scheduledFor,
@@ -318,13 +325,8 @@ export class SystemCronScheduler {
         fail(id, `fire @ ${scheduledFor}`, err);
       }
     }
-    if (skippedUnconfigured + skippedNoRepos === due.length) {
-      return {
-        status:
-          skippedNoRepos === 0 ? "skipped-unconfigured" : "skipped-no-repos",
-        fired,
-        errors,
-      };
+    if (skippedUnconfigured === due.length) {
+      return { status: "skipped-unconfigured", fired, errors };
     }
     return { status: "fired", fired, errors };
   }

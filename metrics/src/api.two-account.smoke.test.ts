@@ -286,21 +286,73 @@ describe("scoping per caller", () => {
       expect(r.status).toBe(200);
       expect(r.body.meta.accountId).toBe(echoed);
       const created = Object.fromEntries(
-        r.body.crons.map((c: Body) => [c.id, c.tasksCreated.count]),
+        r.body.crons.map((c: Body) => [
+          `${c.accountId}/${c.id}`,
+          c.tasksCreated.count,
+        ]),
       );
+      const a = { [`${ACC_A}/cron-a`]: 1, [`${ACC_A}/cron-shared`]: 1 };
+      const b = { [`${ACC_B}/cron-b`]: 2, [`${ACC_B}/cron-shared`]: 2 };
       expect(created).toEqual(
-        {
-          [ACC_A]: { "cron-a": 1 },
-          [ACC_B]: { "cron-b": 2 },
-          all: { "cron-a": 1, "cron-b": 2 },
-        }[scope],
+        { [ACC_A]: a, [ACC_B]: b, all: { ...a, ...b } }[scope],
       );
+      // A shared id is one row per account; counts sum to the total.
+      const shared = r.body.crons.filter((c: Body) => c.id === "cron-shared");
+      expect(shared).toHaveLength(scope === "all" ? 2 : 1);
+      if (scope !== "all") expect(shared[0].accountId).toBe(scope);
       // One shared repo is one repo, not one per account.
       expect(r.body.meta.repoCount).toBe(
         { [ACC_A]: 1, [ACC_B]: 2, all: 2 }[scope],
       );
     });
   }
+});
+
+describe("system-crons: a cron id shared by two accounts (SCPA-4.1)", () => {
+  const sharedRows = async (query: string) => {
+    const r = await get(buildApp(recorded()), "system-crons", "bearer", query);
+    expect(r.status).toBe(200);
+    return r.body.crons.filter((c: Body) => c.id === "cron-shared");
+  };
+
+  test("no account selected: two rows, counts match each account's tasks and sum to the total", async () => {
+    const rows = await sharedRows("");
+    expect(rows).toHaveLength(2);
+    const byAccount = Object.fromEntries(
+      rows.map((c: Body) => [c.accountId, c.tasksCreated.count]),
+    );
+    const expected = (a: string) =>
+      DATA.cronTasks.filter(
+        (t) => t.accountId === a && t.originRef === "cron-shared",
+      ).length;
+    expect(byAccount).toEqual({
+      [ACC_A]: expected(ACC_A),
+      [ACC_B]: expected(ACC_B),
+    });
+    const total = DATA.cronTasks.filter(
+      (t) => t.originRef === "cron-shared",
+    ).length;
+    expect(
+      rows.reduce((n: number, c: Body) => n + c.tasksCreated.count, 0),
+    ).toBe(total);
+    // Drill-down is per account too.
+    for (const c of rows)
+      expect(c.tasksCreated.filter.accountId).toBe(c.accountId);
+  });
+
+  test("?accountId=A returns only account A's rows", async () => {
+    const r = await get(
+      buildApp(recorded()),
+      "system-crons",
+      "bearer",
+      `accountId=${ACC_A}`,
+    );
+    expect(r.body.crons.every((c: Body) => c.accountId === ACC_A)).toBe(true);
+    expect(r.body.crons.map((c: Body) => c.id).sort()).toEqual([
+      "cron-a",
+      "cron-shared",
+    ]);
+  });
 });
 
 describe("403 outside the allowed set", () => {

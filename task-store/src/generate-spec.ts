@@ -286,6 +286,7 @@ const stubSystemCronService: SystemCronServiceLike = {
   async setEnabled() {
     return {} as never;
   },
+  async delete() {},
   async fire() {
     return {} as never;
   },

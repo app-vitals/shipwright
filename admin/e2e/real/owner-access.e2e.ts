@@ -136,6 +136,7 @@ test("Settings shows the owner's items and refuses the platform-admin ones", asy
     "/admin/settings/templates",
     "/admin/settings/slack-config-token",
     "/admin/account",
+    "/admin/settings/system-crons",
   ]) {
     const res = await context.request.get(`${ADMIN_URL}${url}`, {
       maxRedirects: 0,
@@ -143,7 +144,6 @@ test("Settings shows the owner's items and refuses the platform-admin ones", asy
     expect(res.status(), url).toBe(200);
   }
   for (const url of [
-    "/admin/settings/system-crons",
     "/admin/settings/github-enterprise",
     "/admin/accounts",
   ]) {

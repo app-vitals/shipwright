@@ -64,6 +64,17 @@ class FakeStore implements SystemCronStore {
   }
 }
 
+const COVER_ALL = async () => [
+  "acme/widgets",
+  "acme/gadgets",
+  "acme/old",
+  "beta/app",
+  "one/x",
+  "two/y",
+  "two/z",
+  "two/old",
+];
+
 function lister(
   result:
     | { configured: boolean; repos: { fullName: string; archived: boolean }[] }
@@ -106,7 +117,11 @@ function def(
   };
 }
 
-function setup(now: string, lookup = lister(REPOS)) {
+function setup(
+  now: string,
+  lookup = lister(REPOS),
+  coveredRepos: (accountId: string) => Promise<string[]> = COVER_ALL,
+) {
   const store = new FakeStore();
   const clock = { current: new Date(now) };
   const logs: string[] = [];
@@ -114,6 +129,7 @@ function setup(now: string, lookup = lister(REPOS)) {
   const scheduler = new SystemCronScheduler({
     store,
     lookup,
+    coveredRepos,
     clock: { now: () => clock.current },
     log: (m) => logs.push(m),
     error: (m) => errors.push(String(m)),
@@ -199,6 +215,7 @@ describe("SystemCronScheduler — catch-up", () => {
     const other = new SystemCronScheduler({
       store: shared.store,
       lookup: lister(REPOS),
+      coveredRepos: COVER_ALL,
       clock: { now: () => shared.clock.current },
       log: () => {},
       error: () => {},
@@ -256,7 +273,7 @@ describe("SystemCronScheduler — lookup App and errors", () => {
     expect(logs.some((l) => l.includes("GitHub 502"))).toBe(true);
   });
 
-  it("skips (records nothing) when every visible repo is archived", async () => {
+  it("claims the slot with no repos when every visible repo is archived", async () => {
     const { store, scheduler } = setup(
       "2026-11-14T07:00:05Z",
       lister({
@@ -265,8 +282,8 @@ describe("SystemCronScheduler — lookup App and errors", () => {
       }),
     );
     store.defs = [def()];
-    expect((await scheduler.tick()).status).toBe("skipped-no-repos");
-    expect(store.fires).toEqual([]);
+    expect((await scheduler.tick()).status).toBe("fired");
+    expect(store.fires.map((f) => f.repos)).toEqual([[]]);
   });
 
   it("a failed fire records nothing, doesn't block other definitions, and retries next tick", async () => {
@@ -330,6 +347,7 @@ describe("SystemCronScheduler — lookup App and errors", () => {
     const scheduler = new SystemCronScheduler({
       store: slowStore,
       lookup: lister(REPOS),
+      coveredRepos: COVER_ALL,
       clock: { now: () => new Date("2026-11-14T07:00:05Z") },
       log: () => {},
       error: () => {},
@@ -367,7 +385,7 @@ describe("SystemCronScheduler — per-definition repo selection (CRS-1.2)", () =
     expect(store.fires.map((f) => f.repos)).toEqual([["acme/gadgets"]]);
   });
 
-  it("an empty intersection skips that definition only, logging and recording nothing", async () => {
+  it("an empty intersection still claims that definition's slot with no repos", async () => {
     const { store, scheduler, logs } = setup(NOW);
     store.defs = [
       def({ ...fresh, repoScope: "selected", repos: ["acme/old"] }),
@@ -376,10 +394,14 @@ describe("SystemCronScheduler — per-definition repo selection (CRS-1.2)", () =
     const result = await scheduler.tick();
     expect(result.status).toBe("fired");
     expect(result.errors).toEqual([]);
-    expect(store.fires.map((f) => f.id)).toEqual(["other"]);
-    expect(logs.some((l) => l.includes("docs-freshness: none of its"))).toBe(
-      true,
-    );
+    expect(store.fires.map((f) => [f.id, f.repos.length])).toEqual([
+      ["docs-freshness", 0],
+      ["other", 2],
+    ]);
+    expect(logs).toEqual([
+      expect.stringContaining("fired docs-freshness"),
+      expect.stringContaining("fired other"),
+    ]);
   });
 
   it("mixed definitions each get their own repo list", async () => {
@@ -395,7 +417,7 @@ describe("SystemCronScheduler — per-definition repo selection (CRS-1.2)", () =
     ]);
   });
 
-  it("skipped-no-repos still wins when the listing has no unarchived repos", async () => {
+  it("a selected cron over an archived-only listing claims with no repos", async () => {
     const { store, scheduler } = setup(
       NOW,
       lister({
@@ -406,7 +428,8 @@ describe("SystemCronScheduler — per-definition repo selection (CRS-1.2)", () =
     store.defs = [
       def({ ...fresh, repoScope: "selected", repos: ["acme/old"] }),
     ];
-    expect((await scheduler.tick()).status).toBe("skipped-no-repos");
+    expect((await scheduler.tick()).status).toBe("fired");
+    expect(store.fires.map((f) => f.repos)).toEqual([[]]);
   });
 });
 
@@ -451,8 +474,14 @@ describe("createHttpSystemCronStore", () => {
       ]),
     ).toEqual({ claimed: true, taskIds: ["a"] });
     expect(
-      (await store.fire("docs-freshness", "acct-1", "2026-11-14T07:00:00.000Z", ["a/b"]))
-        .claimed,
+      (
+        await store.fire(
+          "docs-freshness",
+          "acct-1",
+          "2026-11-14T07:00:00.000Z",
+          ["a/b"],
+        )
+      ).claimed,
     ).toBe(false);
 
     expect(rec.calls.map((c) => c.url)).toEqual([
@@ -509,6 +538,7 @@ describe("SystemCronScheduler — account on every call", () => {
     const scheduler = new SystemCronScheduler({
       store,
       lookup: lister(REPOS),
+      coveredRepos: COVER_ALL,
       clock: { now: () => new Date("2026-11-14T07:00:05Z") },
       log: (m) => logs.push(m),
     });
@@ -575,7 +605,7 @@ describe("SystemCronScheduler — per-account listing (CRS-2.2)", () => {
     expect(logs.some((l) => l.includes("account a2"))).toBe(true);
   });
 
-  it("an account with no unarchived repos skips only its own definitions", async () => {
+  it("an account with no unarchived repos claims its slot with no repos", async () => {
     const lookup = perAccount({
       a1: { configured: true, repos: [repo("one/x")] },
       a2: {
@@ -589,7 +619,10 @@ describe("SystemCronScheduler — per-account listing (CRS-2.2)", () => {
       def({ id: "c2", accountId: "a2", ...due }),
     ];
     expect((await scheduler.tick()).status).toBe("fired");
-    expect(store.fires.map((f) => f.id)).toEqual(["c1"]);
+    expect(store.fires.map((f) => [f.id, f.repos])).toEqual([
+      ["c1", ["one/x"]],
+      ["c2", []],
+    ]);
   });
 
   it("is skipped-* only when every due definition was skipped", async () => {
@@ -668,5 +701,131 @@ describe("SystemCronScheduler — tolerant per-account lookup (GLC-3.3)", () => 
     expect(store.fires.map((f) => f.id)).toEqual(["d2"]);
     expect(logs.some((l) => l.includes("boom"))).toBe(true);
     expect(errors).toEqual([]);
+  });
+});
+
+describe("SystemCronScheduler — loop-enabled agent coverage (SCPA-2.2)", () => {
+  const due = { enabledAt: "2026-11-10T12:00:00.000Z", schedule: "0 7 * * *" };
+  const NOW = "2026-11-14T07:00:05Z";
+
+  it("an account with no covered repos claims the slot with no tasks; a later agent fires only later slots", async () => {
+    let covered: string[] = [];
+    const { store, clock, scheduler } = setup(
+      NOW,
+      lister(REPOS),
+      async () => covered,
+    );
+    store.defs = [def(due)];
+    const first = await scheduler.tick();
+    expect(first.fired.map((f) => [f.claimed, f.taskCount])).toEqual([
+      [true, 0],
+    ]);
+    expect(store.fires.map((f) => f.repos)).toEqual([[]]);
+    covered = ["acme/widgets"];
+    expect((await scheduler.tick()).fired).toEqual([]); // same slot: nothing due
+    clock.current = new Date("2026-11-15T07:00:05Z");
+    await scheduler.tick();
+    expect(store.fires.map((f) => [f.scheduledFor, f.repos])).toEqual([
+      ["2026-11-14T07:00:00.000Z", []],
+      ["2026-11-15T07:00:00.000Z", ["acme/widgets"]],
+    ]);
+  });
+
+  it("only covered repos fire; uncovered (loop-disabled-only) repos get no task", async () => {
+    const { store, scheduler } = setup(NOW, lister(REPOS), async () => [
+      "acme/gadgets",
+    ]);
+    store.defs = [def(due)];
+    await scheduler.tick();
+    expect(store.fires.map((f) => f.repos)).toEqual([["acme/gadgets"]]);
+  });
+
+  it("a selected cron intersects its repos with coverage", async () => {
+    const { store, scheduler } = setup(NOW, lister(REPOS), async () => [
+      "acme/gadgets",
+    ]);
+    store.defs = [
+      def({
+        ...due,
+        repoScope: "selected",
+        repos: ["acme/widgets", "acme/gadgets"],
+      }),
+    ];
+    await scheduler.tick();
+    expect(store.fires.map((f) => f.repos)).toEqual([["acme/gadgets"]]);
+  });
+
+  it("coverage is resolved per account, once per tick", async () => {
+    const calls: string[] = [];
+    const lookup = {
+      async listRepositories(a?: string | null) {
+        return {
+          configured: true,
+          repos: [
+            { fullName: "shared/repo", archived: false },
+            { fullName: `${a}/own`, archived: false },
+          ],
+        };
+      },
+    };
+    const { store, scheduler } = setup(NOW, lookup as never, async (a) => {
+      calls.push(a);
+      return a === "a1" ? ["shared/repo", "a1/own"] : ["a2/own"];
+    });
+    store.defs = [
+      def({ id: "c1", accountId: "a1", ...due }),
+      def({ id: "c2", accountId: "a1", ...due }),
+      def({ id: "c3", accountId: "a2", ...due }),
+    ];
+    await scheduler.tick();
+    expect(calls).toEqual(["a1", "a2"]);
+    expect(store.fires.map((f) => [f.accountId, f.repos])).toEqual([
+      ["a1", ["shared/repo", "a1/own"]],
+      ["a1", ["shared/repo", "a1/own"]],
+      ["a2", ["a2/own"]],
+    ]);
+  });
+
+  it("a coverage error for one account is logged with its id and does not stop others", async () => {
+    const { store, scheduler, errors } = setup(
+      NOW,
+      lister(REPOS),
+      async (a) => {
+        if (a === "a1") throw new Error("db down");
+        return ["acme/widgets"];
+      },
+    );
+    store.defs = [
+      def({ id: "c1", accountId: "a1", ...due }),
+      def({ id: "c2", accountId: "a2", ...due }),
+    ];
+    const res = await scheduler.tick();
+    expect(res.errors).toEqual([{ cronId: "c1", error: "db down" }]);
+    expect(errors[0]).toContain("a1");
+    expect(store.fires.map((f) => f.accountId)).toEqual(["a2"]);
+  });
+
+  it("a listing or fire failure for one account does not stop another's due crons", async () => {
+    const lookup = {
+      async listRepositories(a?: string | null) {
+        if (a === "a1") throw new Error("listing 502");
+        return {
+          configured: true,
+          repos: [{ fullName: "b/r", archived: false }],
+        };
+      },
+    };
+    const { store, scheduler } = setup(NOW, lookup as never, async () => [
+      "b/r",
+    ]);
+    store.defs = [
+      def({ id: "c1", accountId: "a1", ...due }),
+      def({ id: "c2", accountId: "a2", ...due }),
+      def({ id: "c3", accountId: "a3", ...due }),
+    ];
+    store.failFire = (c) => c.accountId === "a2";
+    const res = await scheduler.tick();
+    expect(res.errors.map((e) => e.cronId)).toEqual(["c2"]);
+    expect(store.fires.map((f) => f.accountId)).toEqual(["a2", "a3"]);
   });
 });

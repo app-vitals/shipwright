@@ -5098,6 +5098,80 @@
             }
           }
         }
+      },
+      "delete": {
+        "tags": [
+          "System Crons"
+        ],
+        "summary": "Delete a custom system-cron definition — admin-only",
+        "description": "Deletes the custom cron in one account (the agent token's, else `?accountId=`, else `422`) together with its trigger history, in one transaction. Tasks the cron already filed are untouched. Built-in ids are owned by the platform and return `409` without changing anything (disable one instead). An id that is not one of the account's custom crons is `404`. Other accounts' crons with the same id are unaffected.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "dep-audit"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "acct_123",
+              "description": "The account the route acts on. Required for an admin token (422 without it, never the default account); ignored for agent tokens (always their own account)."
+            },
+            "required": false,
+            "description": "The account the route acts on. Required for an admin token (422 without it, never the default account); ignored for agent tokens (always their own account).",
+            "name": "accountId",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "403": {
+            "description": "Forbidden — system-cron write routes are admin-only",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found — the id is neither a built-in nor one of the account's custom crons (or, for an agent token, the cron has no repo in its scope)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Conflict — the id is a built-in and cannot be deleted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Unprocessable — an admin token without ?accountId= (names `accountId`; never the default account)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
       }
     },
     "/system-crons/{id}/enable": {
@@ -5252,7 +5326,7 @@
           "System Crons"
         ],
         "summary": "Fire one slot of a system cron, exactly once — admin-only",
-        "description": "Acts on the cron in one account (the agent token's, else `?accountId=`, else `422`). Claims the `(accountId, id, scheduledFor)` slot and, in the same transaction, creates one task per distinct repo that has no open scan task in that account (a task with `source: 'system-cron'`, this cron as `originRef` and status `pending`, `in_progress` or `blocked`; tasks from other sources do not count): kind `dev`, status `pending`, `hitl: false`, no assignee, `source: 'system-cron'`, id `SC-{id}-{slot}-{owner}-{repo}` where slot is the compact UTC form of scheduledFor (`YYYYMMDDTHHMMSSZ`), and title/description rendered from the cron's templates (for a built-in, always the templates in code) by plain `{repo}` substitution (nothing else is evaluated). `scheduledFor` must carry an explicit timezone and is truncated to whole seconds. `201 { claimed: true, taskIds }` when this call claimed the slot; `200 { claimed: false, taskIds: [] }` when it was already claimed or a concurrent call won the race, or another fire for the same account and cron holds the per-(account, cron) advisory lock (the slot stays unclaimed and is retried next tick) — nothing is created. When every repo already has an open scan task the slot is still claimed (`201`, `taskIds: []`, trigger `taskCount` 0, no webhook). A failed fire rolls back the claim with the tasks, so retrying is always safe. Disabled definition: `409`.",
+        "description": "Acts on the cron in one account (the agent token's, else `?accountId=`, else `422`). Claims the `(accountId, id, scheduledFor)` slot and, in the same transaction, creates one task per distinct repo that has no open scan task in that account (a task with `source: 'system-cron'`, this cron as `originRef` and status `pending`, `in_progress` or `blocked`; tasks from other sources do not count): kind `dev`, status `pending`, `hitl: false`, no assignee, `source: 'system-cron'`, id `SC-{id}-{slot}-{owner}-{repo}` where slot is the compact UTC form of scheduledFor (`YYYYMMDDTHHMMSSZ`), and title/description rendered from the cron's templates (for a built-in, always the templates in code) by plain `{repo}` substitution (nothing else is evaluated). `scheduledFor` must carry an explicit timezone and is truncated to whole seconds. `201 { claimed: true, taskIds }` when this call claimed the slot; `200 { claimed: false, taskIds: [] }` when it was already claimed or a concurrent call won the race, or another fire for the same account and cron holds the per-(account, cron) advisory lock (the slot stays unclaimed and is retried next tick) — nothing is created. An empty `repos` list is accepted: the slot is claimed with no tasks (`201`, `taskIds: []`). When every repo already has an open scan task the slot is still claimed (`201`, `taskIds: []`, trigger `taskCount` 0, no webhook). A failed fire rolls back the claim with the tasks, so retrying is always safe. Disabled definition: `409`.",
         "parameters": [
           {
             "schema": {
@@ -10278,13 +10352,12 @@
             "items": {
               "type": "string"
             },
-            "minItems": 1,
             "maxItems": 500,
             "example": [
               "org/repo-a",
               "org/repo-b"
             ],
-            "description": "One task is created per distinct org/repo (max 500)."
+            "description": "One task is created per distinct org/repo (max 500). An empty list is allowed: it claims the slot with `taskCount` 0 and creates no task."
           }
         },
         "required": [

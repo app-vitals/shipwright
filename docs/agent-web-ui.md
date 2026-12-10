@@ -28,6 +28,16 @@ Mounted at `/admin/sessions*`. **Requires authentication** — session cookie or
 
 - Task-store connection is inherited from the agent's main config (`SHIPWRIGHT_TASK_STORE_URL` and `SHIPWRIGHT_TASK_STORE_TOKEN`). No additional env vars required for this route.
 
+## System crons settings (`coding/admin-ui-system-crons.ts`)
+
+Mounted at `/admin/settings/system-crons` (plus `POST .../:id`, `.../:id/enable` and `.../:id/disable`). Access follows the Tasks, PRs and Sessions views: the page resolves the caller with `resolveRoleViewScope` (`coding/view-scope.ts`) and passes nothing else to the account resolver.
+
+- **Platform admins** keep the navbar account selector and view one account at a time (`?account=`, then the persisted cookie, then the first account by name). Write routes require `?account=`.
+- **Account owners** see the page with no selector, fixed to their own account. A requested `?account=` other than their own is ignored, on the page and on every action, and the writes are applied to their account. This holds whether or not self-serve accounts are enabled.
+- **Account members who are not owners, and users with no account**, get 404 for the page and every action route, and the Settings nav item (`ownerOnly` in `coding/coding-settings-nav.ts`) is not shown to them.
+
+Every account's page lists all built-in crons (resolved from the platform list, disabled until the account enables or scopes one) plus the account's custom crons, so the old "No system crons are defined for this account" state no longer occurs for a real account. Each card carries a **Built-in** or **Custom** marker with its own help tooltip (`cron-built-in`, `cron-custom` in `coding/help-catalogue.ts`, glossary entries in `admin-console-glossary.mdx`). Enable, disable and repository-scope saves apply to the page's account only.
+
 ## Session visibility model (`session-scope.ts`)
 
 `admin/src/coding/session-scope.ts` is a pure, no-I/O module deciding which sessions a caller may see:

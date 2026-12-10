@@ -89,6 +89,12 @@ export const CODING_TOOLS_TOKEN_POLICY: readonly ToolsTokenPolicyRule[] = [
     note: "a tools token could repoint its own phases to another subagent type",
   },
   {
+    method: "DELETE",
+    path: "/agents/{id}/phase-methodology/{phase}",
+    decision: "deny",
+    note: "a tools token could drop its own phase override",
+  },
+  {
     method: "POST",
     path: "/agents/{id}/work-queue",
     decision: "deny",
@@ -124,7 +130,7 @@ export interface CodingAdminApiDeps {
   agentService: Pick<AgentService, "exists">;
   agentPhaseMethodologyService: Pick<
     AgentPhaseMethodologyService,
-    "list" | "upsert"
+    "listAll" | "upsert" | "remove"
   >;
   agentWorkQueueService: Pick<AgentWorkQueueService, "push" | "get">;
   /** DTA-1.2 — optional; the adherence routes 404 when absent. */
@@ -208,6 +214,19 @@ const putPhaseMethodologyRoute = createRoute({
       ...jsonError,
     },
     404: { description: "Agent not found", ...jsonError },
+  },
+});
+
+const deletePhaseMethodologyRoute = createRoute({
+  method: "delete",
+  path: "/agents/{id}/phase-methodology/{phase}",
+  summary: "Remove a phase's subagent-type override",
+  description:
+    "Removes the agent's override for one pipeline phase. A template-sourced row is tombstoned (`enabled: false`, `rowSource: custom`) so a later template reconcile does not re-add it; a custom row is deleted. Returns 404 when the agent has no row for the phase.",
+  request: { params: PhaseParamSchema },
+  responses: {
+    204: { description: "Override removed or tombstoned" },
+    404: { description: "Agent or phase override not found", ...jsonError },
   },
 });
 
@@ -364,7 +383,7 @@ export function createCodingAdminApiApp(
     if (!(await agentService.exists(agentId))) {
       throw new NotFoundError(`agent ${agentId} not found`);
     }
-    const rows = await agentPhaseMethodologyService.list(agentId);
+    const rows = await agentPhaseMethodologyService.listAll(agentId);
     return c.json(
       { phaseMethodology: rows.map(serializePhaseMethodology) },
       200,
@@ -384,6 +403,16 @@ export function createCodingAdminApiApp(
       normalizeSubagentList(phase, body.subagentType),
     );
     return c.json({ phaseMethodology: serializePhaseMethodology(row) }, 200);
+  });
+
+  // DELETE /agents/:id/phase-methodology/:phase — remove a phase's override
+  app.openapi(deletePhaseMethodologyRoute, async (c) => {
+    const { id: agentId, phase } = c.req.valid("param");
+    if (!(await agentService.exists(agentId))) {
+      throw new NotFoundError(`agent ${agentId} not found`);
+    }
+    await agentPhaseMethodologyService.remove(agentId, phase);
+    return c.body(null, 204);
   });
 
   // ─── Dev-task adherence ────────────────────────────────────────────────────
@@ -497,8 +526,11 @@ export function codingAdminOpenApi(): AdminOpenApiContribution {
   const doc = createCodingAdminApiApp({
     agentService: { exists: async () => false },
     agentPhaseMethodologyService: {
-      list: async () => [],
+      listAll: async () => [],
       upsert: async () => {
+        throw new Error("spec generation only");
+      },
+      remove: async () => {
         throw new Error("spec generation only");
       },
     },
