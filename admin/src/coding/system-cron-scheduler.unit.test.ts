@@ -22,6 +22,7 @@ import {
 
 interface FireCall {
   id: string;
+  accountId: string;
   scheduledFor: string;
   repos: string[];
 }
@@ -33,19 +34,26 @@ class FakeStore implements SystemCronStore {
   fires: FireCall[] = [];
   failFire?: (call: FireCall) => boolean;
   failLastTrigger = new Set<string>();
+  lastTriggerAccounts: string[] = [];
 
   async listEnabled() {
     return this.defs.filter((d) => d.enabled);
   }
 
-  async lastTrigger(id: string) {
+  async lastTrigger(id: string, accountId: string) {
+    this.lastTriggerAccounts.push(accountId);
     if (this.failLastTrigger.has(id)) throw new Error("last-trigger 500");
     const slots = [...(this.claimed.get(id) ?? [])].sort();
     return slots.at(-1) ?? null;
   }
 
-  async fire(id: string, scheduledFor: string, repos: string[]) {
-    const call = { id, scheduledFor, repos };
+  async fire(
+    id: string,
+    accountId: string,
+    scheduledFor: string,
+    repos: string[],
+  ) {
+    const call = { id, accountId, scheduledFor, repos };
     this.fires.push(call);
     if (this.failFire?.(call)) throw new Error("fire 500");
     const set = this.claimed.get(id) ?? new Set<string>();
@@ -93,6 +101,7 @@ function def(
     enabled: true,
     enabledAt: "2026-11-10T12:00:00.000Z",
     updatedAt: "2026-11-10T12:00:00.000Z",
+    accountId: "acct-1",
     ...over,
   };
 }
@@ -315,8 +324,8 @@ describe("SystemCronScheduler — lookup App and errors", () => {
         await gate;
         return store.listEnabled();
       },
-      lastTrigger: (id) => store.lastTrigger(id),
-      fire: (id, s, r) => store.fire(id, s, r),
+      lastTrigger: (id, a) => store.lastTrigger(id, a),
+      fire: (id, a, s, r) => store.fire(id, a, s, r),
     };
     const scheduler = new SystemCronScheduler({
       store: slowStore,
@@ -433,24 +442,24 @@ describe("createHttpSystemCronStore", () => {
       fetch: rec.fetch,
     });
     expect(await store.listEnabled()).toEqual([def()]);
-    expect(await store.lastTrigger("docs-freshness")).toBe(
+    expect(await store.lastTrigger("docs-freshness", "acct-1")).toBe(
       "2026-11-13T07:00:00.000Z",
     );
     expect(
-      await store.fire("docs-freshness", "2026-11-14T07:00:00.000Z", [
+      await store.fire("docs-freshness", "acct-1", "2026-11-14T07:00:00.000Z", [
         "acme/widgets",
       ]),
     ).toEqual({ claimed: true, taskIds: ["a"] });
     expect(
-      (await store.fire("docs-freshness", "2026-11-14T07:00:00.000Z", ["a/b"]))
+      (await store.fire("docs-freshness", "acct-1", "2026-11-14T07:00:00.000Z", ["a/b"]))
         .claimed,
     ).toBe(false);
 
     expect(rec.calls.map((c) => c.url)).toEqual([
       "http://ts.test/system-crons?enabled=true",
-      "http://ts.test/system-crons/docs-freshness/last-trigger",
-      "http://ts.test/system-crons/docs-freshness/fire",
-      "http://ts.test/system-crons/docs-freshness/fire",
+      "http://ts.test/system-crons/docs-freshness/last-trigger?accountId=acct-1",
+      "http://ts.test/system-crons/docs-freshness/fire?accountId=acct-1",
+      "http://ts.test/system-crons/docs-freshness/fire?accountId=acct-1",
     ]);
     const fireInit = rec.calls[2].init;
     expect(fireInit?.method).toBe("POST");
@@ -477,10 +486,37 @@ describe("createHttpSystemCronStore", () => {
       fetch: rec.fetch,
     });
     await expect(store.listEnabled()).rejects.toThrow("500");
-    await expect(store.lastTrigger("x")).rejects.toThrow("404");
+    await expect(store.lastTrigger("x", "acct-1")).rejects.toThrow("404");
     await expect(
-      store.fire("x", "2026-11-14T07:00:00Z", ["a/b"]),
+      store.fire("x", "acct-1", "2026-11-14T07:00:00Z", ["a/b"]),
     ).rejects.toThrow("409");
+  });
+});
+
+describe("SystemCronScheduler — account on every call", () => {
+  it("passes the definition's accountId to lastTrigger and fire", async () => {
+    const { store, scheduler } = setup("2026-11-14T07:00:05Z");
+    store.defs = [def({ accountId: "acct-9" })];
+    await scheduler.tick();
+    expect(store.lastTriggerAccounts).toEqual(["acct-9"]);
+    expect(store.fires.map((f) => f.accountId)).toEqual(["acct-9"]);
+  });
+
+  it("skips and logs a definition with no accountId, calling nothing", async () => {
+    const logs: string[] = [];
+    const store = new FakeStore();
+    store.defs = [def({ accountId: null })];
+    const scheduler = new SystemCronScheduler({
+      store,
+      lookup: lister(REPOS),
+      clock: { now: () => new Date("2026-11-14T07:00:05Z") },
+      log: (m) => logs.push(m),
+    });
+    const result = await scheduler.tick();
+    expect(result.status).toBe("idle");
+    expect(store.lastTriggerAccounts).toEqual([]);
+    expect(store.fires).toEqual([]);
+    expect(logs.join("\n")).toMatch(/docs-freshness.*no accountId/);
   });
 });
 
@@ -567,12 +603,12 @@ describe("SystemCronScheduler — per-account listing (CRS-2.2)", () => {
     expect(store.fires).toEqual([]);
   });
 
-  it("passes a null account (deployment-wide) when the definition has none", async () => {
+  it("makes no lookup call for a definition with no account", async () => {
     const lookup = lister(REPOS);
     const { store, scheduler } = setup("2026-11-14T07:00:05Z", lookup);
-    store.defs = [def(due)];
+    store.defs = [def({ ...due, accountId: null })];
     await scheduler.tick();
-    expect(lookup.accounts).toEqual([null]);
+    expect(lookup.accounts).toEqual([]);
   });
 });
 
