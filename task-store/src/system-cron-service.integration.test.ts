@@ -287,7 +287,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
 
   it("rejects a disabled definition with 409 and creates nothing", async () => {
     await prisma.systemCronDefinition.update({
-      where: { id: CRON_ID },
+      where: { accountId_id: { accountId: "acct-scr", id: CRON_ID } },
       data: { enabled: false },
     });
     await expect(
@@ -811,7 +811,9 @@ describeOrSkip("SystemCronService.reconcileDefaults (integration)", () => {
   it("re-applies drifted system-owned fields from the defaults", async () => {
     await service.reconcileDefaults(SEED_ACCOUNT);
     await prisma.systemCronDefinition.update({
-      where: { id: "docs-freshness" },
+      where: {
+        accountId_id: { accountId: SEED_ACCOUNT, id: "docs-freshness" },
+      },
       data: {
         name: "Custom",
         schedule: "0 9 * * 2",
@@ -840,7 +842,9 @@ describeOrSkip("SystemCronService.reconcileDefaults (integration)", () => {
     // schedule drift is written directly: the API rejects schedule edits on a
     // platform default.
     await prisma.systemCronDefinition.update({
-      where: { id: "entropy-patrol" },
+      where: {
+        accountId_id: { accountId: SEED_ACCOUNT, id: "entropy-patrol" },
+      },
       data: { schedule: "0 9 * * 2" },
     });
     await service.update(
@@ -849,11 +853,15 @@ describeOrSkip("SystemCronService.reconcileDefaults (integration)", () => {
       null,
     );
     const before = await prisma.systemCronDefinition.findUniqueOrThrow({
-      where: { id: "entropy-patrol" },
+      where: {
+        accountId_id: { accountId: SEED_ACCOUNT, id: "entropy-patrol" },
+      },
     });
     await service.reconcileDefaults(SEED_ACCOUNT);
     const after = await prisma.systemCronDefinition.findUniqueOrThrow({
-      where: { id: "entropy-patrol" },
+      where: {
+        accountId_id: { accountId: SEED_ACCOUNT, id: "entropy-patrol" },
+      },
     });
     expect(after.schedule).toBe("0 4 * * 1");
     expect(after.enabled).toBe(true);
@@ -868,12 +876,16 @@ describeOrSkip("SystemCronService.reconcileDefaults (integration)", () => {
   it("does not change the account of a default id living elsewhere", async () => {
     await service.reconcileDefaults(SEED_ACCOUNT);
     await prisma.systemCronDefinition.update({
-      where: { id: "docs-freshness" },
+      where: {
+        accountId_id: { accountId: SEED_ACCOUNT, id: "docs-freshness" },
+      },
       data: { accountId: "other-acct", name: "Drifted" },
     });
     await service.reconcileDefaults(SEED_ACCOUNT);
     const row = await prisma.systemCronDefinition.findUniqueOrThrow({
-      where: { id: "docs-freshness" },
+      where: {
+        accountId_id: { accountId: "other-acct", id: "docs-freshness" },
+      },
     });
     expect(row.accountId).toBe("other-acct");
     expect(row.name).toBe("Docs freshness");
@@ -881,10 +893,12 @@ describeOrSkip("SystemCronService.reconcileDefaults (integration)", () => {
 
   it("inserts a missing default id disabled with scope all", async () => {
     await service.reconcileDefaults(SEED_ACCOUNT);
-    await prisma.systemCronDefinition.delete({ where: { id: "environments" } });
+    await prisma.systemCronDefinition.delete({
+      where: { accountId_id: { accountId: SEED_ACCOUNT, id: "environments" } },
+    });
     await service.reconcileDefaults(SEED_ACCOUNT);
     const row = await prisma.systemCronDefinition.findUniqueOrThrow({
-      where: { id: "environments" },
+      where: { accountId_id: { accountId: SEED_ACCOUNT, id: "environments" } },
     });
     expect(row.enabled).toBe(false);
     expect(row.enabledAt).toBeNull();
@@ -904,11 +918,11 @@ describeOrSkip("SystemCronService.reconcileDefaults (integration)", () => {
       "default",
     );
     const before = await prisma.systemCronDefinition.findUniqueOrThrow({
-      where: { id: "my-custom" },
+      where: { accountId_id: { accountId: "default", id: "my-custom" } },
     });
     await service.reconcileDefaults(SEED_ACCOUNT);
     const after = await prisma.systemCronDefinition.findUniqueOrThrow({
-      where: { id: "my-custom" },
+      where: { accountId_id: { accountId: "default", id: "my-custom" } },
     });
     expect(after).toEqual(before);
   });
@@ -918,7 +932,9 @@ describeOrSkip("SystemCronService.reconcileDefaults (integration)", () => {
     await service.setEnabled("docs-freshness", true, null);
     // Direct write: the API rejects name edits on a platform default.
     await prisma.systemCronDefinition.update({
-      where: { id: "docs-freshness" },
+      where: {
+        accountId_id: { accountId: SEED_ACCOUNT, id: "docs-freshness" },
+      },
       data: { name: "Drifted" },
     });
     await service.reconcileDefaults(SEED_ACCOUNT);

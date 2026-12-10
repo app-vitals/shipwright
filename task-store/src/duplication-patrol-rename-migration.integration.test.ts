@@ -164,7 +164,7 @@ describeOrSkip(
       });
 
       const created = await prisma.systemCronDefinition.findUniqueOrThrow({
-        where: { id: NEW_ID },
+        where: { accountId_id: { accountId: DEFAULT_ACCOUNT_ID, id: NEW_ID } },
       });
       expect(created.enabled).toBe(false);
       expect(created.enabledAt).toBeNull();
@@ -186,7 +186,9 @@ describeOrSkip(
         findings: 2,
       });
       const other = await prisma.systemCronDefinition.findUniqueOrThrow({
-        where: { id: OTHER_ID },
+        where: {
+          accountId_id: { accountId: DEFAULT_ACCOUNT_ID, id: OTHER_ID },
+        },
       });
       expect(other.enabled).toBe(true);
     });
