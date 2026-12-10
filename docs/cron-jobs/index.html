@@ -105,7 +105,7 @@ are <strong>standalone</strong>. Each is fully self-contained: its own <code>pre
 querying Sentry for unresolved errors), with no dependency on
 <code>shipwright-loop</code> at all.</p>
 <h3 id="agent-loop-crons">Agent loop crons</h3>
-<p>These are the crons each agent runs for the pipeline and its own maintenance. The per-repo system crons (docs freshness, the patrols, readiness) are a separate set, documented on <a href="/docs/system-crons">System Crons</a>.</p>
+<p>These are the crons each agent runs for the pipeline and its own maintenance. The per-repo system crons (docs freshness, the patrols, readiness) are a separate set, documented on <a href="/docs/system-crons">System Crons</a>. Those are switched on and off per account, with their own repo selection, rather than seeded for every agent; see <a href="/docs/system-crons#per-account-settings">Per-account settings</a>.</p>
 <table>
 <thead>
 <tr>
