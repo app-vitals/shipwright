@@ -861,6 +861,11 @@ decision.</p>
 </tr>
 <tr>
 <td>Platform</td>
+<td>Audit events</td>
+<td>A filterable list of recorded admin actions: Time, Actor, Action, Target, Outcome, IP and Request ID. Platform admins only.</td>
+</tr>
+<tr>
+<td>Platform</td>
 <td>Slack config token</td>
 <td>The token used to create and update agent Slack apps: its <strong>Status</strong>, and a form to add or replace it.</td>
 </tr>
@@ -894,7 +899,7 @@ decision.</p>
 </tr>
 <tr>
 <td>Account owner</td>
-<td>The above, plus Account, Slack config token and Templates</td>
+<td>The above, plus Account, Slack config token, Templates and System crons</td>
 <td>Rename the account, invite a person by email, revoke an invite, make a member an owner or an owner a member, and remove a member. Save, rotate or clear the account’s own Slack config token. Edit the account’s own templates.</td>
 </tr>
 <tr>
@@ -904,7 +909,7 @@ decision.</p>
 </tr>
 </tbody>
 </table>
-<p>The last owner of an account cannot be removed or made a member. Removing a member also removes their agent access. A platform admin who belongs to an account without owning it sees its Account page read-only. A sign-in with no member profile, such as a platform admin who belongs to no account, gets no timezone form on Preferences and cannot save one.</p>
+<p>The last owner of an account cannot be removed or made a member. Removing a member also removes their agent access, push subscriptions and saved preferences. A platform admin who belongs to an account without owning it sees its Account page read-only. A sign-in with no member profile, such as a platform admin who belongs to no account, gets no timezone form on Preferences and cannot save one.</p>
 <p><strong>How to read it:</strong></p>
 <ul>
 <li><strong>Agents: 2 / 3</strong> on an account is the number of agents it has against its limit. At the limit, creating another agent is refused with “This account has reached its agent limit. Delete an agent to free a slot.” An account whose limit is zero sees a disabled <strong>+ New agent</strong> button instead, and only a platform admin raising <strong>Max agents</strong> opens it.</li>
