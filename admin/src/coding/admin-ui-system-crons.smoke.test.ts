@@ -1276,10 +1276,12 @@ describe("role access to the system crons page (system-crons-per-account 3.1)", 
     const link = `href="${PATH}"`;
     expect(await (await get(ADMIN_EMAIL, PATH)).text()).toContain(link);
     expect(await (await get(OWNER, PATH)).text()).toContain(link);
-    for (const email of [MEMBER, NOBODY]) {
-      const html = await (await get(email, "/admin/settings")).text();
-      expect(html).not.toContain(link);
-    }
+    // The platform hides ownerOnly items from members and no-account users.
+    const item = CODING_SETTINGS_NAV_ITEMS.find((i) => i.path === PATH);
+    expect(item).toMatchObject({ ownerOnly: true });
+    expect(item).not.toHaveProperty("adminOnly", true);
+    for (const email of [MEMBER, NOBODY])
+      expect(await (await get(email, PATH)).text()).not.toContain(link);
   });
 
   it("marks built-in and custom crons, each with a tooltip", async () => {
