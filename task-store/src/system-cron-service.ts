@@ -436,8 +436,8 @@ export function validateTimezone(value: unknown): "UTC" {
 }
 
 /** Validates and de-duplicates the repos list, preserving first-seen order. */
-function validateRepos(value: unknown): string[] {
-  if (!Array.isArray(value) || value.length === 0) {
+function validateRepos(value: unknown, allowEmpty = false): string[] {
+  if (!Array.isArray(value) || (value.length === 0 && !allowEmpty)) {
     throw new BadRequestError("repos must be a non-empty array of org/repo");
   }
   const repos = [...new Set(value)];
@@ -692,7 +692,8 @@ export class SystemCronService implements SystemCronServiceLike {
         "scheduledFor must be an ISO-8601 timestamp with an explicit timezone (e.g. 2026-11-14T09:00:00Z)",
       );
     }
-    const repos = validateRepos(input.repos);
+    // Empty is allowed: it claims the slot with no tasks (SCPA-2.2).
+    const repos = validateRepos(input.repos, true);
 
     const def = await this.findScoped(id, accountId);
     if (!def.enabled) {
