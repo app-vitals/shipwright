@@ -10,6 +10,7 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { CoverageSnapshotService } from "./coverage-snapshot-service.ts";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { BadRequestError } from "./errors.ts";
 import { PatrolFindingService } from "./patrol-finding-service.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
@@ -92,7 +93,12 @@ describeOrSkip("cursor walks on list services (integration)", () => {
 
   it("GET /tasks/:id/events — string `at` key with heavy ties, ordered (at, id)", async () => {
     await prisma.task.create({
-      data: { id: "ev-task", title: "t", status: "pending" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        id: "ev-task",
+        title: "t",
+        status: "pending",
+      },
     });
     // 3 distinct `at` values; ids not in insertion order.
     const ids = Array.from({ length: N }, (_, i) => `te-${pad(i)}`);
@@ -127,7 +133,7 @@ describeOrSkip("cursor walks on list services (integration)", () => {
 
   it("GET /prs/:id/events — walks to null exactly once", async () => {
     const pr = await prisma.pullRequest.create({
-      data: { repo: REPO, prNumber: 1 },
+      data: { accountId: DEFAULT_ACCOUNT_ID, repo: REPO, prNumber: 1 },
     });
     for (let i = 0; i < N; i++) {
       await prisma.pullRequestEvent.create({
@@ -165,7 +171,12 @@ describeOrSkip("cursor walks on list services (integration)", () => {
     ];
     for (let i = 0; i < N; i++) {
       await prisma.pullRequest.create({
-        data: { repo: REPO, prNumber: i + 1, createdAt: T[i % 3] },
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          repo: REPO,
+          prNumber: i + 1,
+          createdAt: T[i % 3],
+        },
       });
     }
     const service = new PullRequestService(prisma);
@@ -195,7 +206,12 @@ describeOrSkip("cursor walks on list services (integration)", () => {
   it("GET /prs?blocked=true — offset-wrapped cursor walks the in-memory blocked set", async () => {
     for (let i = 0; i < N; i++) {
       await prisma.pullRequest.create({
-        data: { repo: REPO, prNumber: i + 1, blocked: true },
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          repo: REPO,
+          prNumber: i + 1,
+          blocked: true,
+        },
       });
     }
     const service = new PullRequestService(prisma);
@@ -209,11 +225,17 @@ describeOrSkip("cursor walks on list services (integration)", () => {
 
   it("GET /verification-checks — asc (task) and desc (repo+check) walks", async () => {
     const task = await prisma.task.create({
-      data: { title: "t", status: "pending", repo: REPO },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "t",
+        status: "pending",
+        repo: REPO,
+      },
     });
     for (let i = 0; i < N; i++) {
       await prisma.verificationCheck.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           id: `vc-${pad(i)}`,
           taskId: task.id,
           repo: REPO,
@@ -257,6 +279,7 @@ describeOrSkip("cursor walks on list services (integration)", () => {
     for (let i = 0; i < N; i++) {
       await prisma.repoCronRun.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           id: `cr-${pad(i)}`,
           cronId: "walk",
           repo: REPO,
@@ -288,6 +311,7 @@ describeOrSkip("cursor walks on list services (integration)", () => {
     for (let i = 0; i < N; i++) {
       await prisma.patrolFinding.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           id: `pf-${pad(i)}`,
           cronId: "walk",
           repo: REPO,
@@ -319,6 +343,7 @@ describeOrSkip("cursor walks on list services (integration)", () => {
     for (let i = 0; i < N; i++) {
       await prisma.coverageSnapshot.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           id: `cs-${pad(i)}`,
           repo: REPO,
           branch: "main",
@@ -351,6 +376,7 @@ describeOrSkip("cursor walks on list services (integration)", () => {
     for (let i = 0; i < N; i++) {
       await prisma.readinessSnapshot.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           id: `rs-${pad(i)}`,
           repo: REPO,
           commitSha: `sha-${pad(i)}`,
@@ -382,6 +408,7 @@ describeOrSkip("cursor walks on list services (integration)", () => {
   it("GET /system-crons/:id/triggers — newest scheduledFor first", async () => {
     await prisma.systemCronDefinition.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         id: "cur-cron",
         name: "c",
         schedule: "0 9 * * *",
@@ -392,6 +419,7 @@ describeOrSkip("cursor walks on list services (integration)", () => {
     for (let i = 0; i < N; i++) {
       await prisma.systemCronTrigger.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           cronId: "cur-cron",
           scheduledFor: new Date(Date.UTC(2026, 0, 1 + i)),
           slot: `slot-${i}`,
@@ -412,9 +440,16 @@ describeOrSkip("cursor walks on list services (integration)", () => {
   it("GET /sessions — offset-wrapped cursor walks the rollup order", async () => {
     for (let i = 0; i < N; i++) {
       const slug = `cursor-sess-${pad(i)}`;
-      await prisma.session.create({ data: { slug } });
+      await prisma.session.create({
+        data: { accountId: DEFAULT_ACCOUNT_ID, slug },
+      });
       await prisma.task.create({
-        data: { title: slug, status: "pending", session: slug },
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          title: slug,
+          status: "pending",
+          session: slug,
+        },
       });
     }
     const service = new SessionService(prisma);
@@ -428,13 +463,19 @@ describeOrSkip("cursor walks on list services (integration)", () => {
 
   it("malformed cursors are a 400 on every service", async () => {
     await prisma.task.create({
-      data: { id: "m-task", title: "t", status: "pending" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        id: "m-task",
+        title: "t",
+        status: "pending",
+      },
     });
     const pr = await prisma.pullRequest.create({
-      data: { repo: REPO, prNumber: 99 },
+      data: { accountId: DEFAULT_ACCOUNT_ID, repo: REPO, prNumber: 99 },
     });
     await prisma.systemCronDefinition.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         id: "m-cron",
         name: "c",
         schedule: "0 9 * * *",

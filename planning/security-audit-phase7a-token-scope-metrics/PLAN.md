@@ -79,3 +79,109 @@ Breaking change safety: all tasks are additive or internal. 1.1 widens acceptanc
 HITL scan: no task requires human steps. Issuing the narrower key to each service is a deployment change done in a later phase.
 
 Not carried: per-service key issuance (chart work, later phase); the metrics signing-key change (later phase); metrics session scope (existing account-consistency work).
+
+## Pass 2 — 2026-12-09 — gap found by 2.4 (no new spec)
+
+### Why this pass exists
+
+Task 2.4 (docs: run the task store and metrics on a `platform.read` key) blocked with `requirements_not_met`. Pass 1 asserted that a `platform.read` key was enough for both services. It is not: the metrics client calls two platform routes whose handlers check `isAdmin !== true`.
+
+### Investigation findings (verified against code)
+
+| Service call | Route | `platform.read` today |
+|---|---|---|
+| Metrics | `GET /agents/all/cron-runs/stats` | 403 (`agents-api.ts` handler checks `isAdmin`) |
+| Metrics | `GET /agents/chat-tokens/daily/stats` | 403 (same) |
+| Task store | `GET /agents/{id}` (`task-store/src/auth.ts`) | allowed (`isAdminOrSessionMember` includes `isPlatformCaller`; smoke test covers it) |
+| Platform | `GET /agents`, `GET /agents/{id}` | allowed, but the OpenAPI descriptions still say "Admin-only" and misled the 2.4 run |
+
+Pass 1's call table was written by hand and listed `GET /agents` and `/agents/{id}/crons` for metrics; the two stats routes the client really calls (`metrics/src/lib/admin-metrics-client.ts`) were never listed. No task verified that the full call set was reachable with a `platform.read` key.
+
+### Design
+
+- 3.1 (agent): the three fleet-wide read handlers (`/agents/all/cron-runs/stats`, `/agents/all/cron-runs/outcomes`, `/agents/chat-tokens/daily/stats`) accept admin or a platform reader (decided: include `outcomes` for symmetry). Read-only; the optional `accountId` filter is unchanged. Correct the stale "Admin-only" route descriptions for `GET /agents` and `GET /agents/{id}`; regenerate both OpenAPI documents; smoke test per route and caller kind (admin, `platform.read`, `platform.ops`, agent key, member session, no auth).
+- 3.2 / 3.3: the contract-pairing bump tasks for the two downstream consumers returned by the lookup (branches taken from the lookup response).
+- 3.4 (shipwright): the docs task, replacing 2.4. It requires every service call listed in the docs to be checked against the agent route list, not against route descriptions.
+- 2.4 is `blocked`, so it is not edited; it is cancelled with its `blockedReason` kept, and 3.4 supersedes it. The unpushed docs commit `fcd04a749` is reference only.
+
+### Tasks
+
+| Task | Repo | Title | Depends on |
+|---|---|---|---|
+| 3.1 | agent | feat: let platform.read read the fleet-wide stats routes | none |
+| 3.2 | shipwright | chore: adopt the platform.read fleet-stats widening | 3.1@released |
+| 3.3 | specialists | chore: adopt the platform.read fleet-stats widening | 3.1@released |
+| 3.4 | shipwright | docs: run the task store and metrics on a platform.read key | 3.2, 1.2, 2.3 |
+
+```
+[START]
+  └─ 3.1 (agent)
+        ├─ 3.2@released ── 3.4 (also needs 1.2, 2.3)
+        └─ 3.3@released
+```
+
+Breaking change safety: 3.1 widens acceptance only (additive); 3.2/3.3 bump versions; 3.4 is docs. Safe to deploy standalone: yes for each.
+
+HITL scan: no task requires human steps.
+
+Not carried: per-service key issuance (later phase), as in pass 1.
+
+## Pass 3 — 2026-12-09 — preview canary blocks the 3.2 bump (no new spec)
+
+### Why this pass exists
+
+Task 3.2 blocked with `ci_failure`: its bump PR moves the platform packages from 1.196.3 to 1.207.0, and the Preview Test canary (`preview/canary/agent-provisioning.canary.test.ts`) gets a 400 from `POST /agents`. The workflow runs the Canary and Browser e2e steps from the `trusted/` checkout of the base SHA, so edits to the canary on the PR branch never take effect. The task tried three canary commits, saw no change, and reverted them.
+
+### Investigation findings
+
+- Main's canary posts `{name, specialty, runtime}` with no `accountId`. The `1.204.0` bump made the account required at runtime; the PR already fixed `admin/e2e/agents-page.e2e.ts` and the integration tests for it.
+- `CreateAgentBody` on main (1.196.3) already accepts an optional `accountId` and sets no `additionalProperties`, so sending `accountId: t.accountId` is compatible with both versions. `t.accountId` exists on main (from #6087).
+- The 400 response body was never observed (the logging commits were not run from `trusted/`), so the cause is inferred, not confirmed. 4.1 adds body logging so a future failure names itself.
+
+### Design
+
+- 4.1 (shipwright, own branch off main): add `accountId: t.accountId` to the provisioning agent create, and throw with the response body on a non-200.
+- 3.2 gains a plain dependency on 4.1 (`merged` suffices: the preview runs the base SHA's canary).
+
+### Tasks
+
+| Task | Repo | Title | Depends on |
+|---|---|---|---|
+| 4.1 | shipwright | test: pass accountId and log the response body in the agent-provisioning canary | none |
+| 3.2 | shipwright | (existing, blocked) | 3.1@released, 4.1 |
+
+Breaking change safety: test-only change, additive. Safe to deploy standalone: yes.
+
+HITL scan: no task requires human steps.
+
+Decision Log:
+- Edge type for 3.2 on 4.1: plain, not `@released` — the canary runs from the base SHA, so merge is enough.
+- Process note (canary-before-bump ordering in docs or dev-task): not added; raised and left out by the planner's call at approval time.
+
+## Pass 4 — 2026-12-09 — dev-task records the PR when it opens it (no new spec)
+
+### Why this pass exists
+
+Task 3.2 blocked after its PR existed but with `pr: null`, so `/unblock` would infer `pending` instead of `pr_open`. `dev-task` writes `pr` only in Step 10, after the CI gate; a block or crash between PR creation (Step 9) and Step 10 leaves an open PR the task record does not know about.
+
+### Investigation findings
+
+- `references/dev-task/handoff.md` (Step 10) is the only place `pr` is set on a fresh PR; `push-and-ci.md` sets it only for the bundled "existing open PR" case, and the `ci_max_retries_exhausted` / `pr_creation_failed` block PATCHes carry no `pr`.
+- Step 4's reality check (`worktree-recovery.md`) already recovers a crashed run from GitHub state (branch, open PR), so retries as `pending`/`in_progress` are covered. The gap is the `blocked` path, where `/unblock` reads the task's `pr`, not GitHub.
+- `task-store/src/ready.ts` reads `dep.pr` only for `pr_open` dependencies, so setting `pr` earlier does not change dispatch.
+
+### Design
+
+- Step 9: right after the PR is created or reused, PATCH `{pr, prCreatedAt}` only; the status stays `in_progress` until Step 10 sets `pr_open` after the CI gate (the "never PATCH `pr_open` before the loop finishes" rule is unchanged).
+- Step 9b: the `ci_max_retries_exhausted` block PATCH includes `pr`.
+- Step 4's recovery PATCH keeps working unchanged.
+
+### Tasks
+
+| Task | Repo | Title | Depends on |
+|---|---|---|---|
+| 4.2 | shipwright | fix: record the PR on the task when dev-task opens it | none |
+
+Breaking change safety: additive earlier write of an existing field. Safe to deploy standalone: yes.
+
+HITL scan: no task requires human steps.

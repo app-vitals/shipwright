@@ -100,7 +100,8 @@ record `agent_error` and continue. Do not push from here.
 Confirm verification outcomes were recorded (record them if not; never block the push), push, then reuse
 the branch's open PR or create one via `gh pr create --body-file ...` (task id in the temp path; the `shipwright` label is applied by the agent PR reconciler from the task record). Failure
 cleanup: [push-and-ci.md](../references/dev-task/push-and-ci.md). The PR body is bottom-line-first with
-reviewer-relevant bullets and no narrative of your process (layout in push-and-ci.md).
+reviewer-relevant bullets and no narrative of your process (layout in push-and-ci.md). Right after the PR is created or
+reused, PATCH `pr` and `prCreatedAt` onto the task without changing `status` (it stays `in_progress` until Step 10).
 
 **Proof:** PR number and URL printed.
 
@@ -109,7 +110,7 @@ reviewer-relevant bullets and no narrative of your process (layout in push-and-c
 Poll the GitHub Actions API for the head SHA with an in-Bash loop (30 s interval, 10 min cap), judging
 only the latest run per workflow. DIRTY merge state or a failing check enters the fix loop (max 6
 attempts, each a fresh subagent given prior attempts). Exhausted → PATCH `status: blocked`,
-`blockedReason: ci_max_retries_exhausted`, clean up, stop. Mechanics:
+`blockedReason: ci_max_retries_exhausted` and `pr`, clean up, stop. Mechanics:
 [push-and-ci.md](../references/dev-task/push-and-ci.md).
 
 **Proof:** `✓ CI checks passed`, the no-CI notice, or `CI GATE FAILED`.

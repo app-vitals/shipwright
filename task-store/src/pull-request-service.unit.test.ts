@@ -2000,12 +2000,18 @@ describe("PullRequestService.stampOrigin() (POM-1.1)", () => {
     const prisma = makeOriginPrismaDouble();
     const svc = new PullRequestService(prisma as never, clock);
 
-    const record = await svc.stampOrigin("org/repo", 42, {
-      origin: "shipwright",
-      authorLogin: "octocat",
-      headRef: "feat/x",
-      title: "Add X",
-    });
+    const record = await svc.stampOrigin(
+      "org/repo",
+      42,
+      {
+        origin: "shipwright",
+        authorLogin: "octocat",
+        headRef: "feat/x",
+        title: "Add X",
+      },
+      undefined,
+      DEFAULT_ACCOUNT_ID,
+    );
 
     expect(record.origin).toBe("shipwright" as never);
     expect(prisma._createCalls).toHaveLength(1);
@@ -2030,9 +2036,15 @@ describe("PullRequestService.stampOrigin() (POM-1.1)", () => {
     ]);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const record = await svc.stampOrigin("org/repo", 42, {
-      origin: "shipwright",
-    });
+    const record = await svc.stampOrigin(
+      "org/repo",
+      42,
+      {
+        origin: "shipwright",
+      },
+      undefined,
+      DEFAULT_ACCOUNT_ID,
+    );
 
     // No other field was supplied, and origin is blocked by first-write-wins
     // — the update payload is empty, so no write happens at all (a pure
@@ -2050,9 +2062,15 @@ describe("PullRequestService.stampOrigin() (POM-1.1)", () => {
     ]);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const record = await svc.stampOrigin("org/repo", 42, {
-      origin: "ci",
-    });
+    const record = await svc.stampOrigin(
+      "org/repo",
+      42,
+      {
+        origin: "ci",
+      },
+      undefined,
+      DEFAULT_ACCOUNT_ID,
+    );
 
     expect(record.origin).toBe("ci" as never);
     expect(prisma._updateCalls[0].data.origin).toBe("ci");
@@ -2072,7 +2090,13 @@ describe("PullRequestService.stampOrigin() (POM-1.1)", () => {
     ]);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.stampOrigin("org/repo", 42, { authorLogin: "new-login" });
+    await svc.stampOrigin(
+      "org/repo",
+      42,
+      { authorLogin: "new-login" },
+      undefined,
+      DEFAULT_ACCOUNT_ID,
+    );
 
     const { data } = prisma._updateCalls[0];
     expect(data.authorLogin).toBe("new-login");
@@ -2095,7 +2119,13 @@ describe("PullRequestService.stampOrigin() (POM-1.1)", () => {
     ]);
     const svc = new PullRequestService(prisma as never, clock);
 
-    await svc.stampOrigin("org/repo", 42, { authorLogin: null });
+    await svc.stampOrigin(
+      "org/repo",
+      42,
+      { authorLogin: null },
+      undefined,
+      DEFAULT_ACCOUNT_ID,
+    );
 
     expect(prisma._rows.get("default|org/repo#42")?.authorLogin).toBeNull();
   });
@@ -2113,7 +2143,13 @@ describe("PullRequestService.stampOrigin() (POM-1.1)", () => {
       return originalTransaction(fn as never);
     };
 
-    await svc.stampOrigin("org/repo", 7, { origin: "unknown" }, txSpy as never);
+    await svc.stampOrigin(
+      "org/repo",
+      7,
+      { origin: "unknown" },
+      txSpy as never,
+      DEFAULT_ACCOUNT_ID,
+    );
 
     expect(transactionCalls).toBe(0);
     expect(prisma._rows.get("default|org/repo#7")?.origin).toBe(
@@ -2130,16 +2166,19 @@ describe("PullRequestService.census() (POM-1.1)", () => {
     const prisma = makeOriginPrismaDouble();
     const svc = new PullRequestService(prisma as never, clock);
 
-    const [record] = await svc.census([
-      {
-        repo: "org/repo",
-        prNumber: 100,
-        origin: "ci",
-        authorLogin: "renovate[bot]",
-        state: "merged",
-        mergedAt: "2026-01-05T00:00:00.000Z",
-      },
-    ]);
+    const [record] = await svc.census(
+      [
+        {
+          repo: "org/repo",
+          prNumber: 100,
+          origin: "ci",
+          authorLogin: "renovate[bot]",
+          state: "merged",
+          mergedAt: "2026-01-05T00:00:00.000Z",
+        },
+      ],
+      DEFAULT_ACCOUNT_ID,
+    );
 
     expect(record.origin).toBe("ci" as never);
     const created = prisma._createCalls[0];
@@ -2172,18 +2211,21 @@ describe("PullRequestService.census() (POM-1.1)", () => {
     ]);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const [record] = await svc.census([
-      {
-        repo: "org/repo",
-        prNumber: 42,
-        authorLogin: "new-login",
-        headRef: "feat/y",
-        title: "New title",
-        state: "merged",
-        mergedAt: "2026-02-01T00:00:00.000Z",
-        prCreatedAt: "2026-01-01T00:00:00.000Z",
-      },
-    ]);
+    const [record] = await svc.census(
+      [
+        {
+          repo: "org/repo",
+          prNumber: 42,
+          authorLogin: "new-login",
+          headRef: "feat/y",
+          title: "New title",
+          state: "merged",
+          mergedAt: "2026-02-01T00:00:00.000Z",
+          prCreatedAt: "2026-01-01T00:00:00.000Z",
+        },
+      ],
+      DEFAULT_ACCOUNT_ID,
+    );
 
     expect(record.authorLogin).toBe("new-login");
     expect(record.headRef).toBe("feat/y");
@@ -2214,7 +2256,9 @@ describe("PullRequestService.census() (POM-1.1)", () => {
       prNumber: i + 1,
     }));
 
-    await expect(svc.census(entries)).rejects.toThrow(BadRequestError);
+    await expect(svc.census(entries, DEFAULT_ACCOUNT_ID)).rejects.toThrow(
+      BadRequestError,
+    );
     expect(prisma._createCalls).toHaveLength(0);
   });
 
@@ -2222,10 +2266,13 @@ describe("PullRequestService.census() (POM-1.1)", () => {
     const prisma = makeOriginPrismaDouble();
     const svc = new PullRequestService(prisma as never, clock);
 
-    const records = await svc.census([
-      { repo: "org/repo", prNumber: 1, origin: "human" },
-      { repo: "org/repo", prNumber: 2, origin: "ci" },
-    ]);
+    const records = await svc.census(
+      [
+        { repo: "org/repo", prNumber: 1, origin: "human" },
+        { repo: "org/repo", prNumber: 2, origin: "ci" },
+      ],
+      DEFAULT_ACCOUNT_ID,
+    );
 
     expect(records).toHaveLength(2);
     expect(prisma._rows.get("default|org/repo#1")?.origin).toBe(
@@ -2243,17 +2290,20 @@ describe("PullRequestService.census() commit-count fields (CPP-1.1)", () => {
     const prisma = makeOriginPrismaDouble();
     const svc = new PullRequestService(prisma as never, clock);
 
-    const [record] = await svc.census([
-      {
-        repo: "org/repo",
-        prNumber: 100,
-        commitCount: 12,
-        commitsDocsRefresh: 1,
-        commitsReviewPatch: 3,
-        commitsCiFix: 2,
-        commitsImplementation: 6,
-      },
-    ]);
+    const [record] = await svc.census(
+      [
+        {
+          repo: "org/repo",
+          prNumber: 100,
+          commitCount: 12,
+          commitsDocsRefresh: 1,
+          commitsReviewPatch: 3,
+          commitsCiFix: 2,
+          commitsImplementation: 6,
+        },
+      ],
+      DEFAULT_ACCOUNT_ID,
+    );
 
     const created = prisma._createCalls[0];
     expect(created.commitCount).toBe(12);
@@ -2283,17 +2333,20 @@ describe("PullRequestService.census() commit-count fields (CPP-1.1)", () => {
     ]);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const [record] = await svc.census([
-      {
-        repo: "org/repo",
-        prNumber: 42,
-        commitCount: 20,
-        commitsDocsRefresh: 2,
-        commitsReviewPatch: 5,
-        commitsCiFix: 4,
-        commitsImplementation: 9,
-      },
-    ]);
+    const [record] = await svc.census(
+      [
+        {
+          repo: "org/repo",
+          prNumber: 42,
+          commitCount: 20,
+          commitsDocsRefresh: 2,
+          commitsReviewPatch: 5,
+          commitsCiFix: 4,
+          commitsImplementation: 9,
+        },
+      ],
+      DEFAULT_ACCOUNT_ID,
+    );
 
     expect(record.commitCount).toBe(20 as never);
     expect(record.commitsDocsRefresh).toBe(2 as never);
@@ -2320,13 +2373,16 @@ describe("PullRequestService.census() commit-count fields (CPP-1.1)", () => {
     ]);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const [record] = await svc.census([
-      {
-        repo: "org/repo",
-        prNumber: 42,
-        authorLogin: "new-login",
-      },
-    ]);
+    const [record] = await svc.census(
+      [
+        {
+          repo: "org/repo",
+          prNumber: 42,
+          authorLogin: "new-login",
+        },
+      ],
+      DEFAULT_ACCOUNT_ID,
+    );
 
     const { data } = prisma._updateCalls[0];
     expect(data.commitCount).toBeUndefined();
@@ -2365,7 +2421,7 @@ describe("PullRequestService.getCensusCursor() (POM-1.1)", () => {
     ]);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const cursor = await svc.getCensusCursor("org/repo");
+    const cursor = await svc.getCensusCursor("org/repo", DEFAULT_ACCOUNT_ID);
 
     expect(cursor).toBe("2026-03-01T00:00:00.000Z");
   });
@@ -2382,7 +2438,7 @@ describe("PullRequestService.getCensusCursor() (POM-1.1)", () => {
     ]);
     const svc = new PullRequestService(prisma as never, clock);
 
-    const cursor = await svc.getCensusCursor("org/repo");
+    const cursor = await svc.getCensusCursor("org/repo", DEFAULT_ACCOUNT_ID);
 
     expect(cursor).toBeNull();
   });
@@ -2691,6 +2747,10 @@ describe("PullRequestService.claim() origin stamping (POM-1.2)", () => {
       "octocat",
       "feat/x",
       "Add X",
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
     );
 
     expect(status).toBe(201);
@@ -2712,6 +2772,12 @@ describe("PullRequestService.claim() origin stamping (POM-1.2)", () => {
       "review",
       undefined,
       "github-actions[bot]",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
     );
 
     expect(record.origin).toBe("shipwright" as never);
@@ -2726,6 +2792,15 @@ describe("PullRequestService.claim() origin stamping (POM-1.2)", () => {
       7,
       "sha1",
       "agent-a",
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
     );
 
     expect(status).toBe(201);
@@ -2764,6 +2839,10 @@ describe("PullRequestService.claim() origin stamping (POM-1.2)", () => {
       "github-actions[bot]",
       "new-ref",
       "new title",
+      undefined,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
     );
 
     expect(status).toBe(200);
@@ -2793,6 +2872,9 @@ describe("PullRequestService.claim() origin stamping (POM-1.2)", () => {
       "renovate/some-branch",
       "Bump some dependency",
       true,
+      undefined,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
     );
 
     expect(record.origin).toBe("dependency_bot" as never);
@@ -2815,6 +2897,7 @@ describe("PullRequestService.claim() origin stamping (POM-1.2)", () => {
       undefined,
       undefined,
       true,
+      DEFAULT_ACCOUNT_ID,
     );
 
     expect(record.origin).toBe("shipwright" as never);
@@ -2836,6 +2919,8 @@ describe("PullRequestService.claim() origin stamping (POM-1.2)", () => {
       "Add X",
       undefined,
       true,
+      undefined,
+      DEFAULT_ACCOUNT_ID,
     );
 
     expect(record.origin).toBe("ci" as never);

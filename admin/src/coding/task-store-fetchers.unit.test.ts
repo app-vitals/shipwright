@@ -92,7 +92,7 @@ describe("createTaskStoreFetchers — accountId forwarding (SSP-6.8)", () => {
     await fetchers.fetchTaskStoreSession("my slug", "acct-a");
     await fetchers.patchTaskStoreSession(
       "my slug",
-      { archived: true },
+      { owner: "me@example.com" },
       "acct-a",
     );
     expect(calls.map((c) => `${c.method} ${c.url.pathname}`)).toEqual([
@@ -105,7 +105,7 @@ describe("createTaskStoreFetchers — accountId forwarding (SSP-6.8)", () => {
     for (const call of calls) {
       expect(call.url.searchParams.get("accountId")).toBe("acct-a");
     }
-    expect(calls[4]?.body).toBe(JSON.stringify({ archived: true }));
+    expect(calls[4]?.body).toBe(JSON.stringify({ owner: "me@example.com" }));
   });
 
   it("percent-encodes by-id path segments so #, ? and / cannot truncate the accountId query", async () => {
@@ -132,7 +132,7 @@ describe("createTaskStoreFetchers — accountId forwarding (SSP-6.8)", () => {
     expect(await fetchers.fetchTaskStorePrById("pr-x", "acct-a")).toBeNull();
     expect(await fetchers.fetchTaskStoreSession("s", "acct-a")).toBeNull();
     expect(
-      await fetchers.patchTaskStoreSession("s", { title: "t" }, "acct-a"),
+      await fetchers.patchTaskStoreSession("s", { owner: "t" }, "acct-a"),
     ).toBeNull();
   });
 

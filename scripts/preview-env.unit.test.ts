@@ -12,10 +12,13 @@ import { join } from "node:path";
 import type { Command } from "./command-runner.ts";
 import {
   buildPortForwardArgv,
+  buildSeedAccountSql,
   buildPreviewCommands,
   buildTargetsEnv,
   generatePreviewSecrets,
   PORT_FORWARDS,
+  PREVIEW_ACCOUNT_ID,
+  PREVIEW_ACCOUNT_MAX_AGENTS,
   PREVIEW_DEPLOYMENTS,
   type PreviewOpts,
   type PreviewSecrets,
@@ -184,9 +187,9 @@ describe("buildPreviewCommands", () => {
     });
   });
 
-  it("ends by waiting for every preview Deployment", () => {
+  it("waits for every preview Deployment right before the account seed", () => {
     const cmds = buildPreviewCommands(OPTS, secrets());
-    const tail = lines(cmds).slice(-PREVIEW_DEPLOYMENTS.length);
+    const tail = lines(cmds).slice(-PREVIEW_DEPLOYMENTS.length - 1, -1);
     expect(PREVIEW_DEPLOYMENTS).toContain("shipwright-mcp-server");
     PREVIEW_DEPLOYMENTS.forEach((name, i) => {
       expect(tail[i]).toContain(`rollout status deployment/${name}`);
@@ -220,6 +223,34 @@ describe("buildPreviewCommands", () => {
     expect(create).toHaveLength(4);
     for (const l of create) expect(l).toContain("--from-file=");
     expect(create.join("\n")).toContain("/run/preview/");
+  });
+});
+
+describe("seeding the preview account", () => {
+  it("upserts an active account with room for the canary and e2e agents", () => {
+    const sql = buildSeedAccountSql();
+    expect(sql).toContain(`'${PREVIEW_ACCOUNT_ID}'`);
+    expect(sql).toContain("'active'");
+    expect(sql).toContain(`${PREVIEW_ACCOUNT_MAX_AGENTS}`);
+    expect(PREVIEW_ACCOUNT_MAX_AGENTS).toBeGreaterThanOrEqual(5);
+  });
+
+  it("is idempotent: re-activates an existing row instead of failing", () => {
+    const sql = buildSeedAccountSql();
+    expect(sql).toContain('ON CONFLICT ("id") DO UPDATE');
+    expect(sql).toContain(`"status" = 'active'`);
+  });
+
+  it("runs psql in the bundled postgres after every rollout wait", () => {
+    const cmds = buildPreviewCommands(OPTS, secrets());
+    const seed = indexOf(cmds, /exec .*psql .*ON_ERROR_STOP=1/);
+    expect(seed).toBeGreaterThanOrEqual(0);
+    for (const d of PREVIEW_DEPLOYMENTS) {
+      expect(seed).toBeGreaterThan(
+        indexOf(cmds, new RegExp(`status deployment/${d}\\b`)),
+      );
+    }
+    expect(lines(cmds)[seed]).toContain(`--context ${CTX}`);
   });
 });
 

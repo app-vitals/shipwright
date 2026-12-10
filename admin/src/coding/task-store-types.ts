@@ -157,7 +157,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, or no repo in a multi-account deployment. The body lists the choices; nothing was written */
+        /** @description Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, no repo in a multi-account deployment, or no account lookup configured (`reason: account_required`). The body lists the choices; nothing was written */
         422: {
           headers: {
             [name: string]: unknown;
@@ -257,7 +257,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, or no repo in a multi-account deployment. The body lists the choices; nothing was written */
+        /** @description Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, no repo in a multi-account deployment, or no account lookup configured (`reason: account_required`). The body lists the choices; nothing was written */
         422: {
           headers: {
             [name: string]: unknown;
@@ -1609,6 +1609,15 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        /** @description Admin token without an account (`reason: account_required`): pass `?accountId=`; nothing was written (never the default account) */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AccountChoiceError"];
+          };
+        };
       };
     };
     delete?: never;
@@ -1729,6 +1738,15 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
+        /** @description Admin token without an account (`reason: account_required`): pass `?accountId=`; nothing was written (never the default account) */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AccountChoiceError"];
+          };
+        };
       };
     };
     delete?: never;
@@ -1785,6 +1803,15 @@ export interface paths {
           };
           content: {
             "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Admin token without an account (`reason: account_required`): pass `?accountId=`; nothing was written (never the default account) */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AccountChoiceError"];
           };
         };
       };
@@ -2505,7 +2532,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Admin token without `?accountId=` and several accounts hold this slug; `accountIds` lists them */
+        /** @description Admin token without `?accountId=` and several accounts hold this slug (`accountIds` lists them), or no slug lookup is configured (`reason: account_required`) */
         422: {
           headers: {
             [name: string]: unknown;
@@ -2523,7 +2550,7 @@ export interface paths {
     head?: never;
     /**
      * Update a session (title, archive, owner, homeRepo)
-     * @description Follows task-store scope. Admin tokens are unrestricted. An agent token may write only when EVERY repo in the session — the union of its task repos and document repos (home and target) — is in the token's repo scope. A session the agent cannot see (same visibility rule as `GET /sessions/:slug`, or another account's session) is `404`, indistinguishable from a missing one; a visible session only partly in scope is `403`; a session with no repos at all is admin-only (`403` for agents). `archivedBy` records the caller (the agent id, or `admin`). Body: `{ title?: string | null, archived?: boolean, owner?: string | null, homeRepo?: string | null }`, all optional (an empty body is a no-op). `owner`/`homeRepo` accept `null` to clear. A `repos` key is not part of the body and is ignored (a session's repos derive from its tasks and documents). `title: null` clears the title; `archived: true` sets `archivedAt`/`archivedBy`, `archived: false` clears both. Returns `404` if the session doesn't exist (or is not visible to the agent). Only the `[accountId, slug]` row is touched — `?accountId=` (default: `default`) — so another account's same-slug session is never renamed or archived.
+     * @description Follows task-store scope. Admin tokens are unrestricted. An agent token may write only when EVERY repo in the session — the union of its task repos and document repos (home and target) — is in the token's repo scope. A session the agent cannot see (same visibility rule as `GET /sessions/:slug`, or another account's session) is `404`, indistinguishable from a missing one; a visible session only partly in scope is `403`; a session with no repos at all is admin-only (`403` for agents). `archivedBy` records the caller (the agent id, or `admin`). Body: `{ title?: string | null, archived?: boolean, owner?: string | null, homeRepo?: string | null }`, all optional (an empty body is a no-op). `owner`/`homeRepo` accept `null` to clear. A `repos` key is not part of the body and is ignored (a session's repos derive from its tasks and documents). `title: null` clears the title; `archived: true` sets `archivedAt`/`archivedBy`, `archived: false` clears both. Returns `404` if the session doesn't exist (or is not visible to the agent). Only the `[accountId, slug]` row is touched — `?accountId=`, else the one account holding the slug (`422` when several do or no slug lookup is configured; never the default account) — so another account's same-slug session is never renamed or archived.
      */
     patch: {
       parameters: {
@@ -2579,7 +2606,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Admin token without `?accountId=` and several accounts hold this slug; `accountIds` lists them */
+        /** @description Admin token without `?accountId=` and several accounts hold this slug (`accountIds` lists them), or no slug lookup is configured (`reason: account_required`) */
         422: {
           headers: {
             [name: string]: unknown;
@@ -2719,7 +2746,7 @@ export interface paths {
             "application/json": components["schemas"]["SessionLockConflict"];
           };
         };
-        /** @description Admin token without `?accountId=` and several accounts hold this slug; `accountIds` lists them */
+        /** @description Admin token without `?accountId=` and several accounts hold this slug (`accountIds` lists them), or no slug lookup is configured (`reason: account_required`) */
         422: {
           headers: {
             [name: string]: unknown;
@@ -2788,7 +2815,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Admin token without `?accountId=` and several accounts hold this slug; `accountIds` lists them */
+        /** @description Admin token without `?accountId=` and several accounts hold this slug (`accountIds` lists them), or no slug lookup is configured (`reason: account_required`) */
         422: {
           headers: {
             [name: string]: unknown;
@@ -2880,7 +2907,7 @@ export interface paths {
             "application/json": components["schemas"]["SessionLockConflict"];
           };
         };
-        /** @description Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, or no repo in a multi-account deployment. The body lists the choices; nothing was written */
+        /** @description Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, no repo in a multi-account deployment, or no account lookup configured (`reason: account_required`). The body lists the choices; nothing was written */
         422: {
           headers: {
             [name: string]: unknown;
@@ -3028,7 +3055,7 @@ export interface paths {
             "application/json": components["schemas"]["Error"];
           };
         };
-        /** @description Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, or no repo in a multi-account deployment. The body lists the choices; nothing was written */
+        /** @description Admin token without `?accountId=` and the account is unclear: repos spanning accounts, a repo in several or no accounts, no repo in a multi-account deployment, or no account lookup configured (`reason: account_required`). The body lists the choices; nothing was written */
         422: {
           headers: {
             [name: string]: unknown;
@@ -3303,7 +3330,7 @@ export interface paths {
     put?: never;
     /**
      * Record (upsert) a coverage snapshot for a commit
-     * @description Records the measured coverage for one commit. The body carries covered/total counts; the server computes `linesPct` (and `branchesPct`/`functionsPct` when those pairs are supplied). The row is unique on (account, `repo`, `commitSha`): the first POST returns `201`, a repeat POST for the same commit replaces the measurements and returns `200`. `400` when `linesTotal` is not > 0, any covered exceeds its total, `commitSha` is empty, or `repo` is not `owner/repo`. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and may pass `accountId` (default `default`).
+     * @description Records the measured coverage for one commit. The body carries covered/total counts; the server computes `linesPct` (and `branchesPct`/`functionsPct` when those pairs are supplied). The row is unique on (account, `repo`, `commitSha`): the first POST returns `201`, a repeat POST for the same commit replaces the measurements and returns `200`. `400` when `linesTotal` is not > 0, any covered exceeds its total, `commitSha` is empty, or `repo` is not `owner/repo`. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and must pass `accountId` (body or `?accountId=`; `422` without one).
      */
     post: {
       parameters: {
@@ -3352,6 +3379,15 @@ export interface paths {
           };
           content: {
             "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Admin token without an account (`reason: account_required`): pass `?accountId=`; nothing was written (never the default account) */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AccountChoiceError"];
           };
         };
       };
@@ -3458,7 +3494,7 @@ export interface paths {
     put?: never;
     /**
      * Record (upsert) a readiness snapshot for a commit
-     * @description Records the agent-readiness score for one commit: `level` (integer 0-5), `passing`/`failing` counts, the per-check `checks` array (`{id, level 1-5, result pass|fail|n/a|unknown, owner, reason?, lastResult?, unknownSince?}`) and `catalogueVersion`. The row is unique on (account, `repo`, `commitSha`): the first POST returns `201`, a repeat POST for the same commit replaces the measurements and returns `200`. `400` when `level` is not an integer 0-5, a count is negative, a `checks` entry is malformed, `commitSha` is empty, or `repo` is not `owner/repo`. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and may pass `accountId` (default `default`).
+     * @description Records the agent-readiness score for one commit: `level` (integer 0-5), `passing`/`failing` counts, the per-check `checks` array (`{id, level 1-5, result pass|fail|n/a|unknown, owner, reason?, lastResult?, unknownSince?}`) and `catalogueVersion`. The row is unique on (account, `repo`, `commitSha`): the first POST returns `201`, a repeat POST for the same commit replaces the measurements and returns `200`. `400` when `level` is not an integer 0-5, a count is negative, a `checks` entry is malformed, `commitSha` is empty, or `repo` is not `owner/repo`. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and must pass `accountId` (body or `?accountId=`; `422` without one).
      */
     post: {
       parameters: {
@@ -3507,6 +3543,15 @@ export interface paths {
           };
           content: {
             "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Admin token without an account (`reason: account_required`): pass `?accountId=`; nothing was written (never the default account) */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AccountChoiceError"];
           };
         };
       };
@@ -3707,7 +3752,7 @@ export interface paths {
     put?: never;
     /**
      * Append a per-repo cron run record
-     * @description Appends one record of a system-cron run for a repo. Append-only: every POST creates a new row (`201`), even for the same `cronId` + `repo`. `400` when `repo` is not `owner/repo`, `outcome` is not `ok | no_op | failed`, a timestamp is not valid ISO, `cronId`/`commitSha` is empty, `metrics` is not an object of finite numbers, or the `auto`/`review`/`plan` routing counts in `metrics` are not non-negative integers. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and may pass `accountId` (default `default`).
+     * @description Appends one record of a system-cron run for a repo. Append-only: every POST creates a new row (`201`), even for the same `cronId` + `repo`. `400` when `repo` is not `owner/repo`, `outcome` is not `ok | no_op | failed`, a timestamp is not valid ISO, `cronId`/`commitSha` is empty, `metrics` is not an object of finite numbers, or the `auto`/`review`/`plan` routing counts in `metrics` are not non-negative integers. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and must pass `accountId` (body or `?accountId=`; `422` without one).
      */
     post: {
       parameters: {
@@ -3747,6 +3792,15 @@ export interface paths {
           };
           content: {
             "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Admin token without an account (`reason: account_required`): pass `?accountId=`; nothing was written (never the default account) */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AccountChoiceError"];
           };
         };
       };
@@ -3884,7 +3938,7 @@ export interface paths {
     put?: never;
     /**
      * Batch-upsert patrol findings for one cron + repo
-     * @description Upserts findings keyed by `(account, cronId, repo, fingerprint)`. New fingerprints are created (`occurrenceCount` 1, `firstSeen = lastSeen = observedAt`). Continued ones get `occurrenceCount + 1`, `lastSeen = observedAt`, the new `status`, and a new `history` entry appended — earlier history entries are never rewritten. A finding whose `lastSeen` is already >= `observedAt` is a replay and is returned unchanged, so retrying an identical request does not corrupt history. `detail` / `taskId`, when omitted, keep their existing values. `400` when `repo` is not `owner/repo`, `cronId`/`fingerprint` is empty, `status` is not one of `tracking | ready_to_propose | open | resolved | suppressed`, `observedAt` is not ISO, fingerprints repeat, or more than 500 findings are sent. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and may pass `accountId` (default `default`).
+     * @description Upserts findings keyed by `(account, cronId, repo, fingerprint)`. New fingerprints are created (`occurrenceCount` 1, `firstSeen = lastSeen = observedAt`). Continued ones get `occurrenceCount + 1`, `lastSeen = observedAt`, the new `status`, and a new `history` entry appended — earlier history entries are never rewritten. A finding whose `lastSeen` is already >= `observedAt` is a replay and is returned unchanged, so retrying an identical request does not corrupt history. `detail` / `taskId`, when omitted, keep their existing values. `400` when `repo` is not `owner/repo`, `cronId`/`fingerprint` is empty, `status` is not one of `tracking | ready_to_propose | open | resolved | suppressed`, `observedAt` is not ISO, fingerprints repeat, or more than 500 findings are sent. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and must pass `accountId` (body or `?accountId=`; `422` without one).
      */
     post: {
       parameters: {
@@ -3924,6 +3978,15 @@ export interface paths {
           };
           content: {
             "application/json": components["schemas"]["Error"];
+          };
+        };
+        /** @description Admin token without an account (`reason: account_required`): pass `?accountId=`; nothing was written (never the default account) */
+        422: {
+          headers: {
+            [name: string]: unknown;
+          };
+          content: {
+            "application/json": components["schemas"]["AccountChoiceError"];
           };
         };
       };
@@ -4040,7 +4103,7 @@ export interface paths {
     put?: never;
     /**
      * Create a system-cron definition — admin-only
-     * @description Creates a definition in `?accountId=` (default: 'default'). `id` must be a lowercase slug; it is embedded in every generated task id. `schedule` must be a 5-field cron expression. `timezone` is optional and accepted only as the literal `UTC` (anything else is `422`); it is always stored as UTC. `repoScope` (default `all`) is `all` or `selected`; `selected` requires a non-empty, de-duplicated `repos` list of org/repo (max 500); `all` ignores `repos`. A duplicate id is `409`.
+     * @description Creates a definition in `?accountId=` (required for admin tokens: `422` without it, never the default account). `id` must be a lowercase slug; it is embedded in every generated task id. `schedule` must be a 5-field cron expression. `timezone` is optional and accepted only as the literal `UTC` (anything else is `422`); it is always stored as UTC. `repoScope` (default `all`) is `all` or `selected`; `selected` requires a non-empty, de-duplicated `repos` list of org/repo (max 500); `all` ignores `repos`. A duplicate id is `409`.
      */
     post: {
       parameters: {
@@ -4771,7 +4834,8 @@ export interface components {
         | "no_account"
         | "no_repos"
         | "lookup_failed"
-        | "session_in_several_accounts";
+        | "session_in_several_accounts"
+        | "account_required";
       /**
        * @example [
        *       "acme-a",
@@ -5492,7 +5556,7 @@ export interface components {
       slug: string;
       /**
        * @description The account this session belongs to. Sessions are keyed by [accountId, slug]; two accounts may use the same slug independently.
-       * @example default
+       * @example acct_123
        */
       accountId: string;
       /** @example May launch prep */
@@ -6090,8 +6154,8 @@ export interface components {
        */
       measuredAt?: string;
       /**
-       * @description Admin tokens only: the account to stamp the snapshot with (defaults to `default`). Ignored for agent tokens, which always write to their own account.
-       * @example default
+       * @description Admin tokens only: the account to stamp the snapshot with (required: pass it here or as `?accountId=`, `422` without one; there is no default account). Ignored for agent tokens, which always write to their own account.
+       * @example acct_123
        */
       accountId?: string;
     };
@@ -6210,8 +6274,8 @@ export interface components {
        */
       measuredAt?: string;
       /**
-       * @description Admin tokens only: the account to stamp the snapshot with (defaults to `default`). Ignored for agent tokens, which always write to their own account.
-       * @example default
+       * @description Admin tokens only: the account to stamp the snapshot with (required: pass it here or as `?accountId=`, `422` without one; there is no default account). Ignored for agent tokens, which always write to their own account.
+       * @example acct_123
        */
       accountId?: string;
     };
@@ -6521,8 +6585,8 @@ export interface components {
         [key: string]: unknown;
       } | null;
       /**
-       * @description Admin tokens only: the account to stamp the run with (defaults to `default`). Ignored for agent tokens.
-       * @example default
+       * @description Admin tokens only: the account to stamp the run with (required: pass it here or as `?accountId=`, `422` without one; there is no default account). Ignored for agent tokens.
+       * @example acct_123
        */
       accountId?: string;
     };
@@ -6638,8 +6702,8 @@ export interface components {
         taskId?: string | null;
       }[];
       /**
-       * @description Admin tokens only: the account to stamp the rows with (defaults to `default`). Ignored for agent tokens.
-       * @example default
+       * @description Admin tokens only: the account to stamp the rows with (required: pass it here or as `?accountId=`, `422` without one; there is no default account). Ignored for agent tokens.
+       * @example acct_123
        */
       accountId?: string;
     };
@@ -6667,7 +6731,7 @@ export interface components {
       id: string;
       /**
        * @description The account this definition belongs to. Tasks it generates inherit it.
-       * @example default
+       * @example acct_123
        */
       accountId: string;
       /** @example Dependency audit */

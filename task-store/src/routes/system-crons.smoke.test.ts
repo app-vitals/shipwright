@@ -148,6 +148,9 @@ function makeApp(
     tokenService: tokenService(),
     sessionService: {} as SessionServiceLike,
     systemCronService: service,
+    // account-consistency-7.1: resolver-less agent tokens need a configured
+    // account (nothing defaults).
+    standaloneAccountId: "default",
   });
 }
 
@@ -249,7 +252,25 @@ describe("GET /system-crons", () => {
 });
 
 describe("POST /system-crons", () => {
-  it("201s and stamps the write account (default when omitted)", async () => {
+  it("201s and stamps the ?accountId= account", async () => {
+    const service = fakeService();
+    const res = await makeApp(service).request(
+      req("/system-crons?accountId=acct-1", {
+        method: "POST",
+        body: {
+          id: "dep-audit",
+          name: "Dependency audit",
+          schedule: "0 9 * * 1",
+          titleTemplate: "Audit {repo}",
+          descriptionTemplate: "Audit {repo}",
+        },
+      }),
+    );
+    expect(res.status).toBe(201);
+    expect(service.calls[0].args[1]).toBe("acct-1");
+  });
+
+  it("422s naming accountId without ?accountId= (never the default account)", async () => {
     const service = fakeService();
     const res = await makeApp(service).request(
       req("/system-crons", {
@@ -263,15 +284,18 @@ describe("POST /system-crons", () => {
         },
       }),
     );
-    expect(res.status).toBe(201);
-    expect(service.calls[0].args[1]).toBe("default");
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: string }).error).toContain(
+      "accountId",
+    );
+    expect(service.calls).toEqual([]);
   });
 });
 
 describe("POST /system-crons timezone", () => {
   it("422s a non-UTC timezone", async () => {
     const res = await makeApp(fakeService()).request(
-      req("/system-crons", {
+      req("/system-crons?accountId=default", {
         method: "POST",
         body: {
           id: "dep-audit",
@@ -288,7 +312,7 @@ describe("POST /system-crons timezone", () => {
 
   it("accepts UTC", async () => {
     const res = await makeApp(fakeService()).request(
-      req("/system-crons", {
+      req("/system-crons?accountId=default", {
         method: "POST",
         body: {
           id: "dep-audit",
@@ -308,7 +332,7 @@ describe("repoScope / repos passthrough (CRS-1.1)", () => {
   it("POST forwards repoScope and repos to the service", async () => {
     const service = fakeService();
     const res = await makeApp(service).request(
-      req("/system-crons", {
+      req("/system-crons?accountId=default", {
         method: "POST",
         body: {
           id: "dep-audit",
@@ -603,7 +627,7 @@ describe("agent-token repo scope on system-cron reads", () => {
   const defs = [MIXED, OUTSIDE, ALL];
   const resolver: ScopeResolver = async () => ({
     repos: ["acme/in-scope"],
-    accountId: null,
+    accountId: "default",
   });
 
   it("list narrows repos, omits empty intersections, keeps repoScope=all", async () => {

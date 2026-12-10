@@ -313,11 +313,6 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
       "Where the session stands: Waiting needs a person, Active has work moving, Closed has every task finished, and Empty has no tasks yet.",
     anchor: "session-state",
   },
-  "session-follow": {
-    summary:
-      "Follow a session to get notified when it starts waiting on you. Following does not change the session for anyone else.",
-    anchor: "session-follow",
-  },
   "session-needs-you": {
     summary:
       "The tasks in this session that are waiting on a person before the agents can continue.",
@@ -348,11 +343,6 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
       "Shows which tasks must finish before others can start, so you can see what is blocking what.",
     anchor: "session-dependency-graph",
   },
-  "session-archive": {
-    summary:
-      "Hides the session from the main sessions list. Nothing is deleted, and you can unarchive it later.",
-    anchor: "session-archive",
-  },
   "session-assign-to-me": {
     summary:
       "Makes you the owner of this session, so it appears under Mine in the sessions list.",
@@ -367,21 +357,6 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
     summary:
       "Whether the pull request that adds or changes the document is open, merged, or closed. Blank means no pull request is tracked.",
     anchor: "session-documents-pr-status",
-  },
-  "notification-push": {
-    summary:
-      "Browser notifications on this device, sent when a session you follow needs you. You must turn them on for each device or browser.",
-    anchor: "notification-push",
-  },
-  "notification-auto-follow": {
-    summary:
-      "Follows every new session in the agents and repos you can access, so you do not have to follow them one by one.",
-    anchor: "notification-auto-follow",
-  },
-  "notification-reminder-hour": {
-    summary:
-      "The hour of the day, in your time zone, after which a session that is still waiting on you sends a daily reminder.",
-    anchor: "notification-reminder-hour",
   },
   "prs-overview": {
     summary:

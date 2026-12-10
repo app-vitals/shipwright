@@ -288,9 +288,16 @@ export interface TaskStoreDeps {
    * multi-account-3.2: the admin account lookup by repo, used to choose the
    * account for admin-token creates of tasks, plans and planning documents
    * sent without `?accountId=` (see account-lookup.ts). Absent (no admin
-   * service configured) → those creates keep the default account.
+   * service and no standalone account) → those creates are a 422 asking for
+   * `?accountId=` (account-consistency-7.1; never the default account).
    */
   accountLookup?: AccountLookup;
+  /**
+   * account-consistency-7.1: the standalone account
+   * (SHIPWRIGHT_TASK_STORE_ACCOUNT_ID) agent tokens get when no scope
+   * resolver is configured. Absent → such agents have no access.
+   */
+  standaloneAccountId?: string;
   /**
    * Optional Sentry client for reporting unhandled errors. Undefined means
    * Sentry is not initialized (SENTRY_DSN unset) — onError simply skips the
@@ -409,6 +416,7 @@ export function createTaskStoreApp(
     createBearerAuthMiddleware({
       tokenService: deps.tokenService,
       scopeResolver: deps.scopeResolver,
+      standaloneAccountId: deps.standaloneAccountId,
     }),
   );
 

@@ -13,6 +13,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
@@ -60,6 +61,7 @@ describeOrSkip("system-cron origin backfill migration (integration)", () => {
     ]) {
       await prisma.systemCronDefinition.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           id,
           name,
           schedule: "0 7 * * *",
@@ -90,6 +92,7 @@ describeOrSkip("system-cron origin backfill migration (integration)", () => {
     for (const r of rows) {
       await prisma.task.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           id: r.id,
           title: "x",
           status: "pending",
@@ -101,6 +104,7 @@ describeOrSkip("system-cron origin backfill migration (integration)", () => {
     }
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         id: "human-1",
         title: "h",
         status: "pending",

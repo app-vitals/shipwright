@@ -96,13 +96,41 @@ describeOrSkip(
       expect(row?.claimedBy).toBe("agent-a");
     });
 
-    it("claim() without an accountId stamps DEFAULT_ACCOUNT_ID and re-claims the same row (regression)", async () => {
-      const first = await service.claim(REPO, 13, "sha-1", "agent-a");
+    it("claim() with DEFAULT_ACCOUNT_ID stamps it and re-claims the same row (regression)", async () => {
+      const first = await service.claim(
+        REPO,
+        13,
+        "sha-1",
+        "agent-a",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        DEFAULT_ACCOUNT_ID,
+      );
       expect(first.status).toBe(201);
       expect(first.record.accountId).toBe(DEFAULT_ACCOUNT_ID);
 
       await service.release(first.record.id);
-      const second = await service.claim(REPO, 13, "sha-2", "agent-b");
+      const second = await service.claim(
+        REPO,
+        13,
+        "sha-2",
+        "agent-b",
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        DEFAULT_ACCOUNT_ID,
+      );
       expect(second.status).toBe(200);
       expect(second.record.id).toBe(first.record.id);
       expect(await prisma.pullRequest.count()).toBe(1);
@@ -247,8 +275,14 @@ describeOrSkip(
       expect(again.title).toBe("t");
     });
 
-    it("stampOrigin() without an accountId stamps DEFAULT_ACCOUNT_ID (regression)", async () => {
-      const created = await service.stampOrigin(REPO, 18, { origin: "human" });
+    it("stampOrigin() with DEFAULT_ACCOUNT_ID stamps it on the created row (regression)", async () => {
+      const created = await service.stampOrigin(
+        REPO,
+        18,
+        { origin: "human" },
+        undefined,
+        DEFAULT_ACCOUNT_ID,
+      );
       expect(created.accountId).toBe(DEFAULT_ACCOUNT_ID);
     });
 
@@ -295,7 +329,9 @@ describeOrSkip(
       expect(await service.getCensusCursor(REPO, ACCOUNT_A)).toBe(
         "2026-09-10T00:00:00.000Z",
       );
-      expect(await service.getCensusCursor(REPO)).toBeNull();
+      expect(
+        await service.getCensusCursor(REPO, DEFAULT_ACCOUNT_ID),
+      ).toBeNull();
     });
 
     it("lookupBlockedPrNumbers() ignores a blocked PR in another account", async () => {
@@ -407,16 +443,20 @@ describeOrSkip("PR routes stamp the caller's account (integration)", () => {
     expect(body.accountId).toBe(ACCOUNT_B);
   });
 
-  it("POST /prs/claim with an admin token and no ?accountId= stamps 'default'", async () => {
+  it("POST /prs/claim with an admin token and no ?accountId= is a 422 and writes nothing", async () => {
     const res = await post("/prs/claim", adminToken, {
       repo: REPO,
       prNumber: 33,
       commitSha: "sha-1",
       claimedBy: "admin-agent",
     });
-    expect(res.status).toBe(201);
-    const body = (await res.json()) as { accountId: string };
-    expect(body.accountId).toBe(DEFAULT_ACCOUNT_ID);
+    expect(res.status).toBe(422);
+    expect(((await res.json()) as { error: string }).error).toContain(
+      "accountId",
+    );
+    expect(
+      await prisma.pullRequest.count({ where: { repo: REPO, prNumber: 33 } }),
+    ).toBe(0);
   });
 
   it("POST /prs/census with an agent token stamps the agent's resolved account", async () => {

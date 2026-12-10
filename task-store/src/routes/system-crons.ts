@@ -15,9 +15,9 @@
  *
  * Account scope: admin tokens are unrestricted unless they pass ?accountId=,
  * which narrows list results and makes the single-definition routes 404 a
- * definition in another account. POST /system-crons stamps ?accountId= (or
- * DEFAULT_ACCOUNT_ID) on the new definition; generated tasks inherit the
- * definition's account.
+ * definition in another account. POST /system-crons stamps ?accountId= on the
+ * new definition (422 without it, never the default account); generated
+ * tasks inherit the definition's account.
  *
  * Routes:
  *   GET   /system-crons              list (?enabled, ?accountId) → { systemCrons }
@@ -126,7 +126,7 @@ const createDefRoute = createRoute({
   tags: TAGS,
   summary: "Create a system-cron definition — admin-only",
   description:
-    "Creates a definition in `?accountId=` (default: 'default'). `id` must be a lowercase slug; it is embedded in every generated task id. `schedule` must be a 5-field cron expression. `timezone` is optional and accepted only as the literal `UTC` (anything else is `422`); it is always stored as UTC. `repoScope` (default `all`) is `all` or `selected`; `selected` requires a non-empty, de-duplicated `repos` list of org/repo (max 500); `all` ignores `repos`. A duplicate id is `409`.",
+    "Creates a definition in `?accountId=` (required for admin tokens: `422` without it, never the default account). `id` must be a lowercase slug; it is embedded in every generated task id. `schedule` must be a 5-field cron expression. `timezone` is optional and accepted only as the literal `UTC` (anything else is `422`); it is always stored as UTC. `repoScope` (default `all`) is `all` or `selected`; `selected` requires a non-empty, de-duplicated `repos` list of org/repo (max 500); `all` ignores `repos`. A duplicate id is `409`.",
   request: {
     query: SystemCronAccountQuerySchema,
     body: {

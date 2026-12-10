@@ -122,8 +122,7 @@ plus `approved`, `done`, `blocked`, `cancelled`.
 
 Tasks sharing a non-blank `session` field (set only by `/shipwright:plan-session`) roll up into a
 **Session** — browsable in the admin UI's Sessions tab (`/admin/sessions`), which shows per-session
-task status and follow/notification controls. A background alert sweeper pushes "waiting" / reminder /
-"completed" notifications to session followers; see [`docs/task-store.md`](./docs/task-store.md#sessions)
+task status. See [`docs/task-store.md`](./docs/task-store.md#sessions)
 and [`docs/agent-web-ui.md`](./docs/agent-web-ui.md) for the full model.
 
 ### Execution loop
@@ -208,8 +207,8 @@ To load additional context into a session, add `@docs/filename.md` entries here 
 - **docs/architecture.md** — the four-artifact A→B→C→D design (plugin / metrics / agent / task-store), supporting surfaces, and workspace layout
 - **docs/testing.md** — the five-layer test model (unit / integration / smoke / e2e / content), run commands, speed budgets, and the isolation contract
 - **docs/metrics.md** — metrics service (B): JSON endpoints, server-rendered dashboard, dual auth (Bearer / session), and environment
-- **docs/agent.md** — Shipwright agent (C): run modes, HTTP surfaces (runtime + admin CRUD APIs), the sixteen-model Prisma store, and encryption notes
-- **docs/agent-web-ui.md** — Shipwright agent (C) browser-facing surfaces: admin chat UI, sessions list UI, session alert sweeper, public read-only task board, dev auto-login, and PWA shell — split out of docs/agent.md to stay under the docs line-count threshold
+- **docs/agent.md** — Shipwright agent (C): run modes, HTTP surfaces (runtime + admin CRUD APIs), the fourteen-model Prisma store, and encryption notes
+- **docs/agent-web-ui.md** — Shipwright agent (C) browser-facing surfaces: admin chat UI, sessions list UI, public read-only task board, dev auto-login, and PWA shell — split out of docs/agent.md to stay under the docs line-count threshold
 - **docs/configuration-agent.md** — Shipwright agent (C) runtime env var reference (Claude/Anthropic, Slack, GitHub, Shipwright platform, server, database, provisioning, workspace/tooling, voice, dev-only) — split out of docs/configuration.md to stay under the docs line-count threshold
 - **docs/agent-ops.md** — Shipwright agent (C) operations: tool management/narrowing (floor vs. allowed tools), default system crons, environment variables, and baked marketplaces
 - **docs/local-platform-development.md** — working on app-vitals/agent and Shipwright together: `bun link` of `@app-vitals/agent-{runtime,admin,lib}`, which dev flows (`task dev`, `task hitl`, seed-dev-agent, `task stack`) pick the link up, running a local platform image, and how a platform release reaches Shipwright
@@ -226,7 +225,6 @@ To load additional context into a session, add `@docs/filename.md` entries here 
 - **docs/readiness.md** — the open agent-readiness model: five levels, the pass/fail check catalogue with one owning system cron per check, and how a repo's level is computed (mirrors `plugins/shipwright/scripts/readiness-catalogue.ts`)
 - **docs/mcp-tools.md** — generated MCP server tool reference (name, description, HTTP method/path, parameters, body) derived from task-store/openapi.json + the tool allowlist; regenerate with `bun run generate:mcp-docs`
 - **docs/chat.md** — pointer: the chat service now lives in the platform repo (`agent-chat` image); details in `docs/platform/chat-service.md`
-- **docs/session-notifications.md** — session-follow subsystem (C): the follow/mute + notification-prefs data model, the session-notification detail-level policy (operator ceiling × per-subscription opt-in × per-call ceiling), the `/admin/settings/notifications` page and follow/unfollow routes, and the `session-scope.ts` visibility model (not yet wired into most routes)
 - **docs/deploy-kubernetes.md** — Kubernetes deployment guide: auth modes, plus pointers to the networking model, cloud provider guides, agent provisioning model, and optional add-ons
 - **docs/deploy-kubernetes-networking.md** — Kubernetes networking model: `networking.type` modes, exposing the task-store externally, and the opt-in chat and MCP server services — split out of docs/deploy-kubernetes.md to stay under the docs line-count threshold
 - **docs/deploy-kubernetes-providers.md** — per-provider Kubernetes deployment walkthroughs: GKE (Gateway API + cert-manager), EKS (ALB), Traefik, and cloud-native (any cluster)

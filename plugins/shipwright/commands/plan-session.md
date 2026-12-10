@@ -290,6 +290,8 @@ This is likely **HITL** — see the conditional judgment step in Step 5.5.
 
 List every consumer found. A task that drops the old interface while leaving consumers on the old code creates a broken intermediate state that cannot be deployed safely.
 
+**Sufficiency and safe-removal claims need an enumerated, verified call set.** When a spec or task claims that a narrower credential, scope or permission is sufficient, or that a caller or route can be removed, enumerate the consumer's full call set before accepting the claim: grep its client code for every path it requests (cite `file:line` for each), then check each call against the real handler gate and any middleware allowlist — never against route descriptions or docs, which can lag the code. Write the enumeration table (path, `file:line`, handler gate, allowlist result) into the plan.
+
 Additions (new tables, nullable columns, new endpoints, new optional fields, new methods) are safe. Flag only renames, removals, and substitutions that change behavior — and constraint additions (`NOT NULL`, foreign key, unique) on a column with existing rows, which behave like a breaking change even though they read like an addition.
 
 ---
@@ -367,8 +369,8 @@ For each task:
 - **Repo**: one of the session's target repos (Step 0.2), full `org/repo`; `{home}` when the task has no other target
 - **Title**: a Conventional-Commit subject, `type: verb-first summary` (e.g., "feat: add billing schema migration"). dev-task uses the title verbatim as the PR title, which the repo's pr-title-lint checks. `type` must be one of `feat`, `fix`, `perf`, `revert`, `docs`, `refactor`, `test`, `build`, `ci`, `chore`, chosen by the nature of the work: docs-only → `docs`; tests only → `test`; CI/workflow → `ci`; build/dependency → `build`; behavior change → `feat` or `fix`; refactor → `refactor`; otherwise `chore`
 - **Description**: what to build, not how
-- **Acceptance Criteria**: 2-5 bullet points — specific, testable. Every task **must** include at least one test decision bullet that names: (a) which test layers are affected, (b) what tests are added (layer + scenario, e.g., "add integration test for X"), and (c) what existing tests are retired and why (be specific — "remove mocked unit test Y because real integration test now covers this path", not just "update tests"). If no test change is needed, state that explicitly and justify it.
-- **Dependencies**: which tasks must complete before this task is ready — task IDs from this session or from prior open sessions (listed in Step 1.4); empty if none
+- **Acceptance Criteria**: 2-5 bullet points — specific, testable. Every task **must** include at least one test decision bullet that names: (a) which test layers are affected, (b) what tests are added (layer + scenario, e.g., "add integration test for X"), and (c) what existing tests are retired and why (be specific — "remove mocked unit test Y because real integration test now covers this path", not just "update tests"). If no test change is needed, state that explicitly and justify it. A task whose output asserts sufficiency, equivalence or safe removal must also carry an acceptance criterion naming the verification (the Step 2 call-set enumeration or equivalent check) and the evidence to record in the PR.
+- **Dependencies**: which tasks must complete before this task is ready — task IDs from this session or from prior open sessions (listed in Step 1.4); empty if none. A docs task that makes a sufficiency, equivalence or safe-removal claim must depend on the task that widens or verifies it
 - **Branch**: `feat/{id-lowered-dashes}-{first-3-words-kebab}` — or a shared branch name for bundled tasks (see below)
 - **Layer**: API | Frontend | Database | Shared | Background | CLI
 - **Hours**: rough estimate (1-8h; break tasks larger than 8h)

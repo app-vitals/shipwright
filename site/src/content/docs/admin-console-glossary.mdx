@@ -393,13 +393,13 @@ Each session is one batch of work: a set of tasks tracked together until every t
 
 <Reel name="sessions-overview" title="The Sessions pages" length="3 to 4 min" />
 
-**What it shows:** Three pages. The Sessions list (`/admin/sessions`) has, from the top, the [Mine and All](#sessions-owner-view) switch, a filter form (Search, Agent, Org, Repo, Sort, and the [Archived](#sessions-archived) button), then three tables: [Waiting on you](#sessions-section-waiting), [Active](#sessions-section-active) and [Closed](#sessions-section-closed), each with its count, and the [pager](#sessions-pager). Every row shows Session, Owner, Agents, Repos, [Open/Total](#sessions-open-total), [Waiting since](#sessions-waiting-since), Last activity and a Follow button; platform admins also get an account selector and an Account column. Session detail (`/admin/sessions/:id`) has the [state](#session-state) badge and [Follow](#session-follow) button in the header, then the owner and repos, the actions, a Documents table when the session has planning documents, three stat cards (Total Tasks, [Est. Hours](#session-est-hours), [Layers](#session-layers)), the [Needs you](#session-needs-you) table while the session is waiting, the task table grouped into Ready, In Progress, Blocked and Closed, and the [dependency graph](#session-dependency-graph), which has one node for every task and appears whenever the session has at least one task. Notification settings (`/admin/settings/notifications`) has three cards: [Push notifications](#notification-push), Session follow preferences, and Followed sessions.
+**What it shows:** Two pages. The Sessions list (`/admin/sessions`) has, from the top, the [Mine and All](#sessions-owner-view) switch, a filter form (Search, Agent, Org, Repo, Sort, and the [Archived](#sessions-archived) button), then three tables: [Waiting on you](#sessions-section-waiting), [Active](#sessions-section-active) and [Closed](#sessions-section-closed), each with its count, and the [pager](#sessions-pager). Every row shows Session, Owner, Agents, Repos, [Open/Total](#sessions-open-total), [Waiting since](#sessions-waiting-since), Last activity; platform admins also get an account selector and an Account column. Session detail (`/admin/sessions/:id`) has the [state](#session-state) badge in the header, then the owner and repos, the actions, a Documents table when the session has planning documents, three stat cards (Total Tasks, [Est. Hours](#session-est-hours), [Layers](#session-layers)), the [Needs you](#session-needs-you) table while the session is waiting, the task table grouped into Ready, In Progress, Blocked and Closed, and the [dependency graph](#session-dependency-graph), which has one node for every task and appears whenever the session has at least one task.
 
-**What you can do here:** Anyone who can see a session can open it, Follow or unfollow it, copy the [command](#session-needs-you-command) for a waiting task, and use [Assign to me](#session-assign-to-me) (offered when you are not already the owner). [Archive](#session-archive), Unarchive and Rename are in the Admin actions card, shown to platform admins and to an account's owners for their own account's sessions; members do not get them. A blank Rename clears the title, and the list then shows the session's slug. There is no delete. On Notification settings each person sets their own push toggle, [Automatic follow](#notification-auto-follow) and [Reminder hour](#notification-reminder-hour), and can unfollow from the Followed sessions table. An admin sees every session; an account's owners see their account's sessions; a member sees the sessions whose repos are all among their agents' repos.
+**What you can do here:** Anyone who can see a session can open it, copy the [command](#session-needs-you-command) for a waiting task, and use [Assign to me](#session-assign-to-me) (offered when you are not already the owner). Sessions are archived automatically after a period of inactivity; there is no manual archive, rename or delete. An admin sees every session; an account's owners see their account's sessions; a member sees the sessions whose repos are all among their agents' repos.
 
 **How to read it:** A session's [state](#session-state) decides its table. It is Waiting when at least one open task needs a person; the [Kind](#session-needs-you-kind) column on the detail page says which of the three reasons applies. A task that is only waiting for another task to finish does not make a session Waiting. [Open/Total](#sessions-open-total) reaching zero open is what moves a session to Closed. [Waiting since](#sessions-waiting-since) is the earliest update time among the waiting tasks, and the list sorts by it unless you pick another order. The pager's total, and the count shown beside it, cover every session matching your filters. That includes archived and Empty sessions, which are in none of the three tables, so the total can be larger than the three tables added together across pages. An Empty session has no tasks and appears in none of the three tables. On the Documents table, read [Document kind](#session-documents-kind) and [Document PR status](#session-documents-pr-status).
 
-**Where the data comes from:** Sessions, their tasks and their planning documents are read from the task store each time a page loads; the state, counts and timestamps are computed from the session's tasks at that moment, so reload to refresh. If the task store cannot be reached the page still renders, with a "Task store unavailable" banner. Follows and notification preferences are stored by the admin service. Notifications are sent by a background sweep in the admin service that runs every 60 seconds by default, and only when Web Push and the task store connection are both configured: one push the first time a followed session is found waiting, at most one reminder on each later day once your reminder hour has passed, and one when the session closes, after which the follow is removed. The task store archives a session by itself once every task has finished and nothing in it has changed for 30 days, checking hourly, and a new task written to an archived session brings it back.
+**Where the data comes from:** Sessions, their tasks and their planning documents are read from the task store each time a page loads; the state, counts and timestamps are computed from the session's tasks at that moment, so reload to refresh. If the task store cannot be reached the page still renders, with a "Task store unavailable" banner. The task store archives a session by itself once every task has finished and nothing in it has changed for 30 days, checking hourly, and a new task written to an archived session brings it back.
 
 **Extending it:**
 
@@ -408,9 +408,6 @@ Each session is one batch of work: a set of tasks tracked together until every t
 | A narrower list | The filter form, or the same values in the URL: `q`, `agent`, `org`, `repo`, `sort` (`waitingSince`, `lastActivityAt` or `createdAt`), `owner` (`all` or an owner id) and `archived=true`. A filtered URL can be bookmarked. |
 | More rows per page | `limit` in the URL; the default is 50. The pager, the Mine and All switch, the Archived button and the filter form do not keep `limit`, so add it again after using them. |
 | Sessions archived sooner, later or never | `SHIPWRIGHT_TASK_STORE_SESSION_ARCHIVE_AFTER_DAYS` on the task store (default 30; 0 turns automatic archiving off). |
-| Notifications checked more or less often | `SHIPWRIGHT_ADMIN_SESSION_ALERT_INTERVAL_MS` on the admin service (default 60000). |
-| Fewer sessions followed for you | Turn off [Automatic follow](#notification-auto-follow), then follow sessions one by one. |
-| Reminders at a different time | [Reminder hour](#notification-reminder-hour), a whole hour from 0 to 23; the default is 9. |
 
 **Learn more:** [Session detail](/docs/admin-console#session-detail--get-adminsessionsid) in the admin console walkthrough.
 
@@ -455,10 +452,6 @@ Sessions you have archived are hidden from the main list. Use this view to find 
 
 Where the session stands: Waiting needs a person, Active has work moving, Closed has every task finished, and Empty has no tasks yet.
 
-<h3 id="session-follow">Follow</h3>
-
-Follow a session to get notified when it starts waiting on you. Following does not change the session for anyone else.
-
 <h3 id="session-needs-you">Needs you</h3>
 
 The tasks in this session that are waiting on a person before the agents can continue.
@@ -483,10 +476,6 @@ How many distinct parts of the system, such as Frontend or Backend, the session'
 
 Shows which tasks must finish before others can start, so you can see what is blocking what.
 
-<h3 id="session-archive">Archive</h3>
-
-Hides the session from the main sessions list. Nothing is deleted, and you can unarchive it later.
-
 <h3 id="session-assign-to-me">Assign to me</h3>
 
 Makes you the owner of this session, so it appears under Mine in the sessions list.
@@ -498,18 +487,6 @@ The type of planning document attached to the session, such as a product spec or
 <h3 id="session-documents-pr-status">Document PR status</h3>
 
 Whether the pull request that adds or changes the document is open, merged, or closed. Blank means no pull request is tracked.
-
-<h3 id="notification-push">Push notifications</h3>
-
-Browser notifications on this device, sent when a session you follow needs you. You must turn them on for each device or browser.
-
-<h3 id="notification-auto-follow">Automatic follow</h3>
-
-Follows every new session in the agents and repos you can access, so you do not have to follow them one by one.
-
-<h3 id="notification-reminder-hour">Reminder hour</h3>
-
-The hour of the day, in your time zone, after which a session that is still waiting on you sends a daily reminder.
 
 ## PRs
 
@@ -919,7 +896,6 @@ Settings groups your own preferences, your account's members and invites, and pl
 | Section | Page | What is on it |
 |---|---|---|
 | Personal | Preferences | The **Display timezone** card: the zone every date and time in the console is shown in. |
-| Personal | Notifications | **Push notifications** for this device, **Session follow preferences**, and the **Followed sessions** list. |
 | Account | Account | Your own account: its agent count against its limit, **Members** with a role each, and **Pending invites**. |
 | Account | Accounts | Every account in the deployment: Name, Owner, Members, Agents, Status, Trial expires and Created, with **Manage** opening one account. |
 | Platform | GitHub Enterprise | The optional **Installer app** and **Lookup app**, and the **Organizations** they cover. |
@@ -933,11 +909,11 @@ A page is listed only when the deployment has its feature wired in, so a small i
 
 | Role | Pages | Actions |
 |---|---|---|
-| Member | Preferences, Notifications | Save a timezone or go back to the browser's. Turn push notifications on for this device, follow new sessions automatically, set the reminder hour, and unfollow a session. |
+| Member | Preferences | Save a timezone or go back to the browser's. |
 | Account owner | The above, plus Account, Slack config token and Templates | Rename the account, invite a person by email, revoke an invite, make a member an owner or an owner a member, and remove a member. Save, rotate or clear the account's own Slack config token. Edit the account's own templates. |
 | Platform admin | Every page, except Account for an admin who belongs to no account | On **Accounts**: change an account's name, agent limit, plan and trial date, add members, assign or unassign an agent, and suspend or reactivate the account. Configure the GitHub Enterprise Apps, edit the system crons, and edit the deployment-wide token and templates. Once more than one account exists, nobody can create or change a deployment-wide App, token or template: the admin chooses an account, and an existing deployment-wide one can still be removed. |
 
-The last owner of an account cannot be removed or made a member. Removing a member also removes their agent access and notification settings. A platform admin who belongs to an account without owning it sees its Account page read-only. A sign-in with no member profile, such as a platform admin who belongs to no account, gets no timezone form on Preferences and cannot save one.
+The last owner of an account cannot be removed or made a member. Removing a member also removes their agent access. A platform admin who belongs to an account without owning it sees its Account page read-only. A sign-in with no member profile, such as a platform admin who belongs to no account, gets no timezone form on Preferences and cannot save one.
 
 **How to read it:**
 
@@ -947,7 +923,7 @@ The last owner of an account cannot be removed or made a member. Removing a memb
 - A **Deployment-wide fallback** badge, shown only on the GitHub Enterprise page, means the account has no App of its own and uses the shared one. On the Slack config token page an account's own token overrides the deployment-wide one.
 - **from Helm values** on a template item means the deployment sets it. An edit to such an item in the console is overwritten when the admin service next starts.
 - On Preferences, **Currently showing** is the timezone in effect: your saved one, otherwise your browser's, otherwise the deployment default.
-- The Notifications controls are defined under [Push notifications](#notification-push), [Automatic follow](#notification-auto-follow) and [Reminder hour](#notification-reminder-hour), and the System crons fields under [System crons](#system-crons).
+- The System crons fields are defined under [System crons](#system-crons).
 
 **Where the data comes from:** the admin service renders each page when you load it, and nothing refreshes on a timer, so reload to see a change someone else made. Accounts, members, invites, templates and preferences are records in the admin service's database; the System crons page reads its definitions from the task store. Your role is worked out on every request, first from the admin allowlist and then from your account membership. Secrets are write-only: a stored Slack config token is never shown, only when it was last rotated and its last error, and a secret environment variable is shown as `***`.
 
@@ -960,7 +936,7 @@ The last owner of an account cannot be removed or made a member. Removing a memb
 | Marketplaces and plugins that every agent starts with | `admin.templateSeed` in the Helm values. The items appear on Templates with the **from Helm values** badge. |
 | To be able to save a Slack config token | `SHIPWRIGHT_ENCRYPTION_KEY` on the admin service. Without it the page says so and the save button is disabled. |
 | To manage accounts or templates from a script | `POST /accounts` and `PATCH /accounts/:id` for an account's limit, plan, trial and status, and `PUT /templates` for template items, on the admin API. |
-| Your own page in the sidebar | The `settingsNavItems` hook of an admin extension. It names the section the page joins, and can mark it admin-only or owner-only. System crons and Notifications are added this way. This one is a code change: the extensions are listed in `admin/src/main.ts`, so you add yours there and build your own admin image. |
+| Your own page in the sidebar | The `settingsNavItems` hook of an admin extension. It names the section the page joins, and can mark it admin-only or owner-only. System crons is added this way. This one is a code change: the extensions are listed in `admin/src/main.ts`, so you add yours there and build your own admin image. |
 
 **Learn more:** [Admin Console](/docs/admin-console) for the console walkthrough, including the [Slack configuration token settings](/docs/admin-console#slack-configuration-token-settings), and [System Crons](/docs/system-crons) for what each scheduled job does.
 

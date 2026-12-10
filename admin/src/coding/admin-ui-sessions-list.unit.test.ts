@@ -99,7 +99,6 @@ describe("renderSessionsListPage — help tooltips (admin-ui-tooltips-6.1)", () 
       false,
       "u@example.com",
       {},
-      new Set(),
       undefined,
       undefined,
       undefined,

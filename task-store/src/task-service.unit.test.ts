@@ -1,6 +1,7 @@
 import { describe, expect, it, spyOn } from "bun:test";
 import { computeBlockedBy } from "./blocked-by.ts";
 import { FixedClock } from "./clock.ts";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
 import type { PrismaClient, Task } from "./index.ts";
 import type {
@@ -2679,7 +2680,12 @@ describe("TaskService task.write transaction timeout (TSW-1.2)", () => {
     {
       name: "create",
       seed: makeTask(),
-      run: (s) => s.create({ title: "t", status: "pending" }),
+      run: (s) =>
+        s.create({
+          accountId: DEFAULT_ACCOUNT_ID,
+          title: "t",
+          status: "pending",
+        }),
     },
     {
       name: "update",

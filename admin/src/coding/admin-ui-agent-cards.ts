@@ -17,7 +17,6 @@ import {
 } from "./admin-ui-verification-cards.ts";
 import type { PrListItem } from "./admin-ui-work-item-pages.ts";
 import type { AgentPhaseMethodologyService } from "./agent-phase-methodology.ts";
-import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { renderHelpTip } from "./help-catalogue.ts";
 import { buildVerificationActivityRollup } from "./verification-checks.ts";
 
@@ -182,14 +181,18 @@ export function codingAgentDetailCards(
           ctx.agentId,
           { limit: 20 },
         );
-        const accountId = ctx.accountId ?? DEFAULT_ACCOUNT_ID;
+        // An agent with no account has no account-scoped checks or PRs to
+        // read, so the rollup skips the fetchers rather than guessing one.
+        const accountId = ctx.accountId;
         const { fetchVerificationChecks, fetchTaskStorePrs } = deps;
         const verificationActivity = await buildVerificationActivityRollup(
           recentRuns.items,
-          fetchVerificationChecks &&
-            ((params) => fetchVerificationChecks(params, accountId)),
-          fetchTaskStorePrs &&
-            ((params) => fetchTaskStorePrs(params, accountId)),
+          accountId !== null && fetchVerificationChecks
+            ? (params) => fetchVerificationChecks(params, accountId)
+            : undefined,
+          accountId !== null && fetchTaskStorePrs
+            ? (params) => fetchTaskStorePrs(params, accountId)
+            : undefined,
         );
         return renderVerificationActivityCard(verificationActivity);
       },

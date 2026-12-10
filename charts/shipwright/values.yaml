@@ -270,12 +270,7 @@ admin:
   appBaseUrl: ""
   # -- Extra environment variables injected into the admin container.
   # List of Kubernetes envVar objects (name/value or name/valueFrom). Use for
-  # env vars not otherwise covered by chart values. Example (commented out —
-  # the sweeper's own default of 60000ms applies when unset; see
-  # docs/configuration.md for the session-alert sweeper):
-  #   extraEnv:
-  #     - name: SHIPWRIGHT_ADMIN_SESSION_ALERT_INTERVAL_MS
-  #       value: "60000"
+  # env vars not otherwise covered by chart values.
   extraEnv: []
   # -- Optional Sentry error reporting for the admin service. Leave
   # dsn.existingSecret empty to disable (no Sentry init, no middleware mounted).
@@ -670,6 +665,45 @@ agent:
         ruleId: ""
         # -- Anthropic service account ID the bootstrap rule is bound to (ANTHROPIC_SERVICE_ACCOUNT_ID in the admin pod).
         serviceAccountId: ""
+    # -- Opt-in post-install/post-upgrade hook that reconciles agent Deployments
+    # against the new admin config. OFF by default: no Job renders. When enabled
+    # the chart renders a Job (Helm post-install,post-upgrade hook and Argo CD
+    # PostSync hook) that waits for admin /health, then POSTs /agents/reconcile
+    # with a bearer key read from an existing Secret. The Job fails on 401/403,
+    # any other non-2xx, or a non-empty failed[] in the response. Requires
+    # agent.provisioning.enabled=true. Reconcile patches the pod template only
+    # and never sets replicas, so an agent scaled to zero stays at zero. See
+    # docs/deploy-kubernetes-provisioning.md.
+    reconcileOnUpgrade:
+      # -- Render the reconcile hook Job.
+      enabled: false
+      # -- Admin API key used as the bearer token. The key must have scope `*`
+      # (an entry in the admin's SHIPWRIGHT_ADMIN_API_KEYS registry).
+      adminApiKey:
+        # -- Name of an existing Secret in the release namespace holding the key. Required when enabled.
+        existingSecret: ""
+        # -- Key within that Secret holding the bare token (not the name:token:scope tuple).
+        key: api-key
+      # -- Image for the hook Job. Needs `sh` and `curl`.
+      image:
+        repository: curlimages/curl
+        tag: 8.11.1
+      # -- Seconds to wait for admin /health before failing the Job.
+      readinessTimeoutSeconds: 300
+      # -- How the hook Job reacts to a failed reconcile. `fail` (default) exits
+      # non-zero, which fails the Helm/Argo hook. `ignore` still logs the ERROR
+      # and the response loudly but exits 0, so the upgrade is not blocked.
+      # `ignore` only covers failures detected inside the script; a missing
+      # admin key Secret, image pull error, or DeadlineExceeded still fails the hook.
+      # With `ignore` the Job is kept after it succeeds (only before-hook-creation
+      # deletes it, on the next run) so the ERROR/WARNING logs stay available.
+      failurePolicy: fail
+      # -- activeDeadlineSeconds for the Job (hard cap on the whole run).
+      activeDeadlineSeconds: 600
+      # -- Acknowledge that a full reconcile in perAgent anthropicFederation
+      # identityMode moves every existing owned agent onto a per-agent identity.
+      # Required to render the Job in perAgent mode.
+      allowIdentityMoves: false
     # -- Provisioned workspace PVCs: created per-agent when the provisioner spins
     # up a new agent pod. These settings are surfaced for the agent manifest
     # builder's future use. NOTE: buildProvisioner does not read these as env

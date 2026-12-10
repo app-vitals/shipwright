@@ -83,6 +83,14 @@ Checks (each `fail`s independently — first failing check wins):
      otherwise fall back to the namespace "default" ServiceAccount). Also
      included from templates/admin-deployment.yaml so the check fires on
      every manifest render, not only from NOTES.txt.
+  9. `agent.provisioning.reconcileOnUpgrade.enabled=true` with
+     agent.provisioning.enabled=false (admin would have no provisioner to
+     reconcile), with an empty `adminApiKey.existingSecret` or `adminApiKey.key`
+     (the hook could not authenticate), or in perAgent anthropicFederation
+     identity mode without `allowIdentityMoves=true` (the full reconcile pass
+     would move every existing owned agent onto a per-agent identity). Also
+     included from templates/agent-reconcile-job.yaml so the check fires on
+     every manifest render, not only from NOTES.txt.
 */}}
 {{- define "shipwright.validate" -}}
 {{- $ingress := .Values.networking.ingress -}}
@@ -128,6 +136,7 @@ Checks (each `fail`s independently — first failing check wins):
 {{- end -}}
 {{- include "shipwright.validate.claudePolicy" . -}}
 {{- include "shipwright.validate.anthropicFederation" . -}}
+{{- include "shipwright.validate.reconcileOnUpgrade" . -}}
 {{- end -}}
 
 {{/*
@@ -180,6 +189,26 @@ admin's own bootstrap federation. */ -}}
 {{- if and (not .Values.agent.provisioning.serviceAccount.create) (not .Values.agent.provisioning.serviceAccount.name) -}}
 {{- fail "agent.provisioning.anthropicFederation.enabled=true requires an agent ServiceAccount: set agent.provisioning.serviceAccount.create=true or a non-empty agent.provisioning.serviceAccount.name (federated tokens must not be issued to the namespace default ServiceAccount)." -}}
 {{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+shipwright.validate.reconcileOnUpgrade — the agent.provisioning.reconcileOnUpgrade
+guards (check 9 above), split out so templates/agent-reconcile-job.yaml can run just
+these on every manifest render without re-running the ingress checks.
+*/}}
+{{- define "shipwright.validate.reconcileOnUpgrade" -}}
+{{- $r := .Values.agent.provisioning.reconcileOnUpgrade -}}
+{{- if $r.enabled -}}
+{{- if not .Values.agent.provisioning.enabled -}}
+{{- fail "agent.provisioning.reconcileOnUpgrade.enabled=true requires agent.provisioning.enabled=true — without provisioning there are no managed agents to reconcile." -}}
+{{- end -}}
+{{- if or (not $r.adminApiKey.existingSecret) (not $r.adminApiKey.key) -}}
+{{- fail "agent.provisioning.reconcileOnUpgrade.enabled=true requires agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret and .key (a Secret holding an admin API key with scope '*')." -}}
+{{- end -}}
+{{- if and .Values.agent.provisioning.anthropicFederation.enabled (eq (.Values.agent.provisioning.anthropicFederation.identityMode | default "shared") "perAgent") (not $r.allowIdentityMoves) -}}
+{{- fail "agent.provisioning.reconcileOnUpgrade.enabled=true with agent.provisioning.anthropicFederation.identityMode=perAgent runs a FULL reconcile that moves every existing owned agent onto a per-agent Anthropic identity. Review it first (POST /agents/reconcile?dryRun=true), then set agent.provisioning.reconcileOnUpgrade.allowIdentityMoves=true to acknowledge." -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

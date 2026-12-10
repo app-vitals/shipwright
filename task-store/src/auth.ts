@@ -22,14 +22,17 @@
  *   and always false for admin tokens.
  *
  * Account scope:
- *   The resolver also returns the agent's `accountId` (null = unassigned
- *   agent, mapped to DEFAULT_ACCOUNT_ID). It is stored as `accountId` on the
- *   context: admin tokens get null (unrestricted); agent tokens get the
- *   resolved account. FAIL CLOSED: when the resolver rejects (or returns a
- *   malformed shape, which the resolver itself turns into a rejection), the
- *   agent gets `repos: []`, `scopeDegraded: true`, and the NO_ACCESS_ACCOUNT_ID
- *   sentinel — never the default account. See account-scope.ts for the
- *   helper later tasks use to read it.
+ *   The resolver also returns the agent's `accountId`. It is stored as
+ *   `accountId` on the context: admin tokens get null (unrestricted); agent
+ *   tokens get the resolved account. An agent with no account has no access
+ *   (account-consistency-7.1): an unassigned agent (resolver accountId null)
+ *   gets the NO_ACCESS_ACCOUNT_ID sentinel, and with no resolver configured an
+ *   agent gets the standalone account (SHIPWRIGHT_TASK_STORE_ACCOUNT_ID) when
+ *   one is configured, else NO_ACCESS_ACCOUNT_ID — never the default account.
+ *   FAIL CLOSED: when the resolver rejects (or returns a malformed shape,
+ *   which the resolver itself turns into a rejection), the agent gets
+ *   `repos: []`, `scopeDegraded: true`, and the NO_ACCESS_ACCOUNT_ID
+ *   sentinel. See account-scope.ts for the helpers that read it.
  *
  * Read-only tokens:
  *   A token minted with `readOnly: true` may only use GET, HEAD and OPTIONS;
@@ -45,21 +48,21 @@
 
 import type { Caller } from "@app-vitals/agent-lib/request-context";
 import type { MiddlewareHandler } from "hono";
-import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import type { TokenServiceLike } from "./token-service.ts";
 
 /** What a scope resolver returns for an agent. */
 export interface ScopeResolution {
   repos: string[];
-  /** The agent's account; null for unassigned agents (treated as the default account). */
+  /** The agent's account; null for unassigned agents (no access). */
   accountId: string | null;
 }
 
 export type ScopeResolver = (agentId: string) => Promise<ScopeResolution>;
 
 /**
- * Sentinel accountId for an agent whose scope could not be resolved. No row
- * carries this accountId, so any accountId filter matches nothing.
+ * Sentinel accountId for an agent with no account or whose scope could not
+ * be resolved. No row carries this accountId, so any accountId filter matches
+ * nothing.
  */
 export const NO_ACCESS_ACCOUNT_ID = "";
 
@@ -88,8 +91,10 @@ export type TaskStoreAuthEnv = {
     /**
      * Account the caller is scoped to.
      * null  = admin token (unrestricted).
-     * string = agent token's account (DEFAULT_ACCOUNT_ID for unassigned agents).
-     * NO_ACCESS_ACCOUNT_ID = scope resolution failed (scopeDegraded) — matches no rows.
+     * string = agent token's account.
+     * NO_ACCESS_ACCOUNT_ID = the agent has no account (unassigned, or no
+     *   resolver and no standalone account) or scope resolution failed
+     *   (scopeDegraded) — matches no rows.
      */
     accountId: string | null;
     /** True for a read-only token; every non-GET/HEAD/OPTIONS request is rejected with 403. */
@@ -103,8 +108,14 @@ export function createBearerAuthMiddleware(deps: {
   tokenService: Pick<TokenServiceLike, "validate">;
   /** Optional resolver that returns the repos and account for a given agent ID. */
   scopeResolver?: ScopeResolver;
+  /**
+   * account-consistency-7.1: the account of a standalone task-store
+   * (SHIPWRIGHT_TASK_STORE_ACCOUNT_ID). Used for agent tokens only when no
+   * scope resolver is configured; without it those agents have no access.
+   */
+  standaloneAccountId?: string;
 }): MiddlewareHandler<TaskStoreAuthEnv> {
-  const { tokenService, scopeResolver } = deps;
+  const { tokenService, scopeResolver, standaloneAccountId } = deps;
 
   return async (c, next) => {
     const authHeader = c.req.header("Authorization");
@@ -167,7 +178,8 @@ export function createBearerAuthMiddleware(deps: {
           throw new Error("scope resolver returned a malformed resolution");
         }
         repos = resolution.repos;
-        accountId = resolution.accountId ?? DEFAULT_ACCOUNT_ID;
+        // An unassigned agent has no account: no access, not the default.
+        accountId = resolution.accountId ?? NO_ACCESS_ACCOUNT_ID;
       } catch {
         repos = [];
         accountId = NO_ACCESS_ACCOUNT_ID;
@@ -179,7 +191,8 @@ export function createBearerAuthMiddleware(deps: {
     } else {
       c.set("repos", []);
       c.set("scopeDegraded", false);
-      c.set("accountId", DEFAULT_ACCOUNT_ID);
+      // No resolver: the standalone account when configured, else no access.
+      c.set("accountId", standaloneAccountId || NO_ACCESS_ACCOUNT_ID);
     }
 
     return next();

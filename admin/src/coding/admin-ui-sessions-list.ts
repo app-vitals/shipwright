@@ -9,13 +9,7 @@
  * task assigned to one of their agents, or in one of those agents' repos.
  * A member with zero AgentMember rows sees an empty page, not an error.
  *
- * Distinct from admin-ui-sessions.ts (GET/POST /admin/settings/notifications
- * — per-user session follow/notification preferences, SESH-6.3) — that
- * module owns a different, unrelated route and is left untouched.
- *
- * Registered into admin-ui.ts's app via registerSessionsListRoutes(),
- * following the same "extracted route module" shape as
- * registerSessionSettingsRoutes()/admin-ui-sessions.ts.
+ * Registered into admin-ui.ts's app via registerSessionsListRoutes().
  */
 
 import type { AdminUIEnv } from "@app-vitals/agent-admin/admin-ui";
@@ -50,7 +44,6 @@ import {
   parseCursorState,
   renderCursorPager,
 } from "./cursor-paging.ts";
-import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { renderHelpTip } from "./help-catalogue.ts";
 import {
   normalizeOwnerParam,
@@ -61,7 +54,6 @@ import {
   UNKNOWN_OWNER,
 } from "./owner-display.ts";
 import { type OwnerView, resolveOwnerView } from "./session-documents.ts";
-import type { SessionFollowService } from "./session-follow-service.ts";
 import {
   accountIdFromCallerScope,
   agentIdScopeFromCallerScope,
@@ -125,14 +117,6 @@ export interface SessionsListDeps {
   /** Account-aware scope resolver (SSP-2.1); defaults to AgentMember-only. */
   callerScopeResolver?: CallerScopeResolver;
   agentService: SessionsListAgentService;
-  /**
-   * Resolves which sessions the current user already follows (SESH-6.1/
-   * SESH-6.2). Called once per request — via listByUser(userEmail) — and
-   * the resulting slugs are threaded down into each row's Follow button
-   * rather than resolved per-row, mirroring the single agentService.listByIds
-   * call already made for agentNames.
-   */
-  sessionFollowService: Pick<SessionFollowService, "listByUser">;
   /** ACM-3.3: batch principal lookup (see CodingAdminUIDeps.principalLookup). */
   principalLookup?: PrincipalLookup;
   /**
@@ -292,15 +276,9 @@ function badgeList(values: string[], badgeClass: string): string {
     .join("");
 }
 
-/** Key of a session in the followed set: account + slug, never slug alone. */
-function followKey(accountId: string | null | undefined, slug: string): string {
-  return `${accountId ?? ""}\u0000${slug}`;
-}
-
 function sessionRow(
   session: Session,
   agentNames: Record<string, string>,
-  followedSlugs: Set<string>,
   timezone?: string,
   showAccount = false,
   ownerEmails: Record<string, string> = {},
@@ -315,19 +293,11 @@ function sessionRow(
       ? `<div class="mono" style="font-size:11px;color:var(--vos-text-faint, #9ca3af)">${escapeHtml(session.slug)}</div>`
       : "";
   const agentLabels = session.agentIds.map((id) => agentNames[id] ?? id);
-  // SESH-6.2/FLW-1.1: live Follow/Following toggle, mirroring the session
-  // detail page's #session-follow-btn (admin-ui-pages.ts) but class-based
-  // since there's one per row — the page's single delegated <script>
-  // (renderSessionsListPage) handles clicks for every row via that class.
-  // A legacy follow row (no account yet) matches the slug in any account.
-  const isFollowing =
-    followedSlugs.has(followKey(session.accountId, session.slug)) ||
-    followedSlugs.has(followKey(null, session.slug));
   // SSP-6.8: an admin's link into a non-default account's session carries
   // that account, so the detail page (and its actions) address the right
   // [accountId, slug] row rather than the default account's.
   const accountQuery =
-    showAccount && session.accountId && session.accountId !== DEFAULT_ACCOUNT_ID
+    showAccount && session.accountId
       ? `?accountId=${encodeURIComponent(session.accountId)}`
       : "";
   const accountCell = showAccount
@@ -349,9 +319,6 @@ function sessionRow(
     <td style="font-size:12px">${session.counts.open}/${session.counts.total}</td>
     <td style="font-size:12px">${formatTimestamp(session.waitingSince, timezone)}</td>${statusCell}
     <td style="font-size:12px">${formatTimestamp(session.lastActivityAt, timezone)}</td>
-    <td style="text-align:right">
-      <button type="button" class="btn btn-secondary session-follow-btn" style="font-size:11px;padding:3px 10px" data-slug="${escapeHtml(session.slug)}"${session.accountId ? ` data-account-id="${escapeHtml(session.accountId)}"` : ""} data-following="${isFollowing ? "true" : "false"}">${isFollowing ? "Following" : "Follow"}</button>
-    </td>
   </tr>`;
 }
 
@@ -359,7 +326,6 @@ function renderSection(
   label: string,
   sessions: Session[],
   agentNames: Record<string, string>,
-  followedSlugs: Set<string>,
   timezone?: string,
   showAccount = false,
   ownerEmails: Record<string, string> = {},
@@ -385,7 +351,7 @@ function renderSection(
   const statusTip = columnTips
     ? ` ${renderHelpTip("sessions-waiting-status", "Status")}`
     : "";
-  const columnCount = 9 + (showAccount ? 1 : 0) + (showStatus ? 1 : 0);
+  const columnCount = 7 + (showAccount ? 1 : 0) + (showStatus ? 1 : 0);
   return `<div class="card" style="margin-bottom:16px">
     <div class="card-title" style="font-size:12px;font-weight:600;color:var(--vos-text-body, #374151);text-transform:uppercase;letter-spacing:.05em;margin-bottom:12px">${escapeHtml(label)} (${sessions.length})${headingTip}</div>
     <div class="data-table-wrapper">
@@ -399,7 +365,6 @@ function renderSection(
             <th>Open/Total${openTotalTip}</th>
             <th>Waiting since${waitingSinceTip}</th>${showStatus ? `\n            <th>Status${statusTip}</th>` : ""}
             <th>Last activity</th>
-            <th></th>
           </tr>
         </thead>
         <tbody>
@@ -411,7 +376,6 @@ function renderSection(
                     sessionRow(
                       s,
                       agentNames,
-                      followedSlugs,
                       timezone,
                       showAccount,
                       ownerEmails,
@@ -432,7 +396,6 @@ export function renderSessionsListPage(
   degraded: boolean,
   userName: string,
   agentNames: Record<string, string>,
-  followedSlugs: Set<string>,
   pagination: CursorPagination & {
     /**
      * True when `sessions` was narrowed client-side by the member-visibility
@@ -545,7 +508,6 @@ export function renderSessionsListPage(
       "Archived",
       sessions,
       agentNames,
-      followedSlugs,
       timezone,
       showAccount,
       ownerEmails,
@@ -569,7 +531,6 @@ export function renderSessionsListPage(
         label,
         bySection.get(key) ?? [],
         agentNames,
-        followedSlugs,
         timezone,
         showAccount,
         ownerEmails,
@@ -608,36 +569,7 @@ export function renderSessionsListPage(
     ${filterForm}
     ${sectionsHtml}
     ${paginationHtml}
-  </div>
-  <script>
-  (function() {
-    document.addEventListener('click', function(e) {
-      var target = e.target;
-      if (!target || !target.classList || !target.classList.contains('session-follow-btn')) return;
-      var btn = target;
-      var slug = btn.getAttribute('data-slug');
-      var following = btn.getAttribute('data-following') === 'true';
-      var action = following ? 'unfollow' : 'follow';
-      btn.disabled = true;
-      var accountId = btn.getAttribute('data-account-id');
-      var accountQuery = accountId ? '?accountId=' + encodeURIComponent(accountId) : '';
-      fetch('/admin/sessions/' + encodeURIComponent(slug) + '/' + action + accountQuery, {
-        method: 'POST',
-      }).then(function(r) {
-        if (!r.ok) throw new Error('request failed');
-        return r.json();
-      }).then(function(data) {
-        var nowFollowing = Boolean(data && data.following);
-        btn.setAttribute('data-following', nowFollowing ? 'true' : 'false');
-        btn.textContent = nowFollowing ? 'Following' : 'Follow';
-      }).catch(function() {
-        // Leave the button's prior state/label in place on failure.
-      }).finally(function() {
-        btn.disabled = false;
-      });
-    });
-  })();
-  </script>`,
+  </div>`,
   });
 }
 
@@ -775,12 +707,19 @@ export function registerSessionsListRoutes(
       scope.agentIds.length === 0
     ) {
       return deps.html(
-        renderSessionsListPage([], filters, false, userEmail, {}, new Set(), {
-          count: 0,
-          total: 0,
-          limit,
-          state: cursorState,
-        }),
+        renderSessionsListPage(
+          [],
+          filters,
+          false,
+          userEmail,
+          {},
+          {
+            count: 0,
+            total: 0,
+            limit,
+            state: cursorState,
+          },
+        ),
       );
     }
 
@@ -886,27 +825,6 @@ export function registerSessionsListRoutes(
       ownerView.mode === "owner" ? ownerView.owner : null,
     ]);
 
-    // Batch-resolve which of the fetched rows the current user already
-    // follows via a single listByUser() call — mirrors the agentNames
-    // resolution above (one call per page render, not one per row).
-    //
-    // Best-effort, exactly like the session detail page's equivalent lookup.
-    // Independent of the task-store `degraded` flag (it's a DB-backed lookup,
-    // not a task-store fetch) — fail open to "not following" on error since
-    // this is just button display state, not a security check (the follow
-    // route itself enforces visibility). A failure here must not 500 the whole
-    // list and take the Waiting/Active/Closed sections down with it.
-    let followedSlugs = new Set<string>();
-    try {
-      followedSlugs = new Set(
-        (await deps.sessionFollowService.listByUser(userEmail)).map((f) =>
-          followKey(f.accountId, f.sessionSlug),
-        ),
-      );
-    } catch {
-      followedSlugs = new Set();
-    }
-
     // Build autocomplete suggestions only when task-store integration is
     // active — skip the extra agentService.listOptions() call entirely when
     // fetchDistinctTaskValues is not configured (degraded mode).
@@ -933,7 +851,6 @@ export function registerSessionsListRoutes(
         degraded,
         userEmail,
         agentNames,
-        followedSlugs,
         {
           count: sessions.length,
           total,

@@ -13,11 +13,13 @@
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { OpenAPIHono } from "@hono/zod-openapi";
+import { createStandaloneAccountLookup } from "../account-lookup.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
 import type { Clock } from "../clock.ts";
+import { DEFAULT_ACCOUNT_ID } from "../default-account.ts";
 import { DocumentService } from "../document-service.ts";
-import type { PrincipalLookup } from "../owner-sync.ts";
 import { ApiError, ConflictError, WebhookDeliveryError } from "../errors.ts";
+import type { PrincipalLookup } from "../owner-sync.ts";
 import { createPrismaClient, type PrismaClient } from "../prisma-client.ts";
 import {
   type SessionPlanInput,
@@ -98,7 +100,10 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
     });
     parent.route(
       "/",
-      createSessionsRoutes(new SessionService(prisma, clock), planner),
+      // account-consistency-7.1: admin plans need an account.
+      createSessionsRoutes(new SessionService(prisma, clock), planner, {
+        accountLookup: createStandaloneAccountLookup("default"),
+      }),
     );
     return parent;
   }
@@ -237,7 +242,13 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
 
   it("a task id collision is 409 and rolls back the session, plan, tasks and specs", async () => {
     await prisma.task.create({
-      data: { id: "S-1.2", title: "taken", status: "pending", repo: "org/z" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        id: "S-1.2",
+        title: "taken",
+        status: "pending",
+        repo: "org/z",
+      },
     });
     // Spec lives in another session's slug so this session stays unwritten.
     const res = await post(admin(), "fresh", planBody({ specs: [] }));
@@ -249,7 +260,13 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
   it("a collision leaves an existing spec unreferenced", async () => {
     const spec = await seedSpec("s", 1);
     await prisma.task.create({
-      data: { id: "S-1.2", title: "taken", status: "pending", repo: "org/z" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        id: "S-1.2",
+        title: "taken",
+        status: "pending",
+        repo: "org/z",
+      },
     });
     expect((await post(admin(), "s", planBodyWithSpec())).status).toBe(409);
     expect(
@@ -265,7 +282,13 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
 
   it("an agent's collision gets the generic body", async () => {
     await prisma.task.create({
-      data: { id: "S-1.1", title: "taken", status: "pending", repo: "org/z" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        id: "S-1.1",
+        title: "taken",
+        status: "pending",
+        repo: "org/z",
+      },
     });
     const res = await post(
       agent(["org/home", "org/a", "org/b"]),
@@ -358,6 +381,7 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
     await prisma.session.create({ data: { slug: "s", accountId: "default" } });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         id: "OTHER-1",
         title: "t",
         status: "pending",
@@ -647,7 +671,13 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
         data: { accountId: "default", slug: "rollup" },
       });
       await prisma.task.create({
-        data: { id: "R-1.1", title: "t", status: "pending", session: "rollup" },
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          id: "R-1.1",
+          title: "t",
+          status: "pending",
+          session: "rollup",
+        },
       });
       await seedSpec("rollup", 1);
       const res = await getSession(admin(), "ROLLUP");
@@ -664,6 +694,7 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
       });
       await prisma.task.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           id: "F-1.1",
           title: "t",
           status: "pending",
@@ -697,7 +728,14 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
     repo: string | null = "org/home",
   ) =>
     prisma.task.create({
-      data: { id, title: id, status: status as never, kind, repo },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        id,
+        title: id,
+        status: status as never,
+        kind,
+        repo,
+      },
     });
 
   describe("owner (ACM-8.6)", () => {
@@ -764,7 +802,13 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
     it("keeps the lock when the write fails (409 id collision)", async () => {
       await lockSession("plan-pass-7", live);
       await prisma.task.create({
-        data: { id: "S-1.2", title: "taken", status: "pending", repo: "org/z" },
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          id: "S-1.2",
+          title: "taken",
+          status: "pending",
+          repo: "org/z",
+        },
       });
       const res = await post(
         admin(),
@@ -799,6 +843,7 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
     it("an already-closed task is only linked", async () => {
       await prisma.task.create({
         data: {
+          accountId: DEFAULT_ACCOUNT_ID,
           id: "INI-1",
           title: "t",
           status: "cancelled",
@@ -846,7 +891,13 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
     it("a failed write (409 collision) leaves the closed-to-be task untouched", async () => {
       await seedKindTask("INI-1", "initiative");
       await prisma.task.create({
-        data: { id: "S-1.2", title: "taken", status: "pending", repo: "org/z" },
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          id: "S-1.2",
+          title: "taken",
+          status: "pending",
+          repo: "org/z",
+        },
       });
       const res = await post(admin(), "s", closesBody("INI-1"));
       expect(res.status).toBe(409);

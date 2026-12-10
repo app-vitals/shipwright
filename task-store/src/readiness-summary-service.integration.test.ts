@@ -1,3 +1,4 @@
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 /**
  * task-store/src/readiness-summary-service.integration.test.ts
  *
@@ -115,15 +116,18 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
     id: string,
     over: { enabled?: boolean; repos?: string[] } = {},
   ) =>
-    crons.create({
-      id,
-      name: id,
-      schedule: "0 4 * * 1",
-      titleTemplate: "t {repo}",
-      descriptionTemplate: "d {repo}",
-      enabled: over.enabled ?? true,
-      ...(over.repos ? { repoScope: "selected", repos: over.repos } : {}),
-    });
+    crons.create(
+      {
+        id,
+        name: id,
+        schedule: "0 4 * * 1",
+        titleTemplate: "t {repo}",
+        descriptionTemplate: "d {repo}",
+        enabled: over.enabled ?? true,
+        ...(over.repos ? { repoScope: "selected", repos: over.repos } : {}),
+      },
+      DEFAULT_ACCOUNT_ID,
+    );
 
   it("trend has 12 weekly points built from each week's latest snapshot per repo", async () => {
     // Final week (0-7d ago): a goes 1 -> 4 (latest 4), b stays 2 => 1 of 2.
@@ -164,42 +168,54 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
   });
 
   it("ownerRunning is false for a disabled cron or one not scoped to the repo", async () => {
-    await crons.create({
-      id: "entropy-patrol",
-      name: "e",
-      schedule: "0 4 * * 1",
-      titleTemplate: "t {repo}",
-      descriptionTemplate: "d {repo}",
-      enabled: true,
-    });
-    await crons.create({
-      id: "docs-freshness",
-      name: "d",
-      schedule: "0 7 * * *",
-      titleTemplate: "t {repo}",
-      descriptionTemplate: "d {repo}",
-      enabled: false,
-    });
-    await crons.create({
-      id: "environments",
-      name: "v",
-      schedule: "0 3 * * 1",
-      titleTemplate: "t {repo}",
-      descriptionTemplate: "d {repo}",
-      enabled: true,
-      repoScope: "selected",
-      repos: ["org/other"],
-    });
-    await crons.create({
-      id: "security-patrol",
-      name: "s",
-      schedule: "0 2 * * 1",
-      titleTemplate: "t {repo}",
-      descriptionTemplate: "d {repo}",
-      enabled: true,
-      repoScope: "selected",
-      repos: ["org/a"],
-    });
+    await crons.create(
+      {
+        id: "entropy-patrol",
+        name: "e",
+        schedule: "0 4 * * 1",
+        titleTemplate: "t {repo}",
+        descriptionTemplate: "d {repo}",
+        enabled: true,
+      },
+      DEFAULT_ACCOUNT_ID,
+    );
+    await crons.create(
+      {
+        id: "docs-freshness",
+        name: "d",
+        schedule: "0 7 * * *",
+        titleTemplate: "t {repo}",
+        descriptionTemplate: "d {repo}",
+        enabled: false,
+      },
+      DEFAULT_ACCOUNT_ID,
+    );
+    await crons.create(
+      {
+        id: "environments",
+        name: "v",
+        schedule: "0 3 * * 1",
+        titleTemplate: "t {repo}",
+        descriptionTemplate: "d {repo}",
+        enabled: true,
+        repoScope: "selected",
+        repos: ["org/other"],
+      },
+      DEFAULT_ACCOUNT_ID,
+    );
+    await crons.create(
+      {
+        id: "security-patrol",
+        name: "s",
+        schedule: "0 2 * * 1",
+        titleTemplate: "t {repo}",
+        descriptionTemplate: "d {repo}",
+        enabled: true,
+        repoScope: "selected",
+        repos: ["org/a"],
+      },
+      DEFAULT_ACCOUNT_ID,
+    );
     const fail = (id: string, owner: string) => ({
       id,
       level: 1,
@@ -235,14 +251,17 @@ describeOrSkip("ReadinessSummaryService (integration)", () => {
       "security-patrol",
       "duplication-patrol",
     ]) {
-      await crons.create({
-        id,
-        name: id,
-        schedule: "0 4 * * 1",
-        titleTemplate: "t {repo}",
-        descriptionTemplate: "d {repo}",
-        enabled: true,
-      });
+      await crons.create(
+        {
+          id,
+          name: id,
+          schedule: "0 4 * * 1",
+          titleTemplate: "t {repo}",
+          descriptionTemplate: "d {repo}",
+          enabled: true,
+        },
+        DEFAULT_ACCOUNT_ID,
+      );
     }
     // Owners mirror what the catalogue emits for these checks.
     const failing = [

@@ -139,6 +139,14 @@ environment, set `postgresql.auth.existingSecret` to a pre-created Secret (or se
 | `agent.provisioning.persistence.size` | `2Gi` | Agent PVC size. |
 | `agent.provisioning.persistence.storageClass` | `""` | Agent PVC StorageClass (cluster default if empty). |
 | `agent.provisioning.homePath` | `/data/agent-home` | Mount path for the agent persistent home. |
+| `agent.provisioning.reconcileOnUpgrade.enabled` | `false` | Render a post-install/post-upgrade hook Job (Helm hook and Argo CD PostSync) that waits for admin `/health/ready` and calls `POST /agents/reconcile`. Fails on 401/403, any non-2xx, or a non-empty `failed[]`. Requires `agent.provisioning.enabled`. |
+| `agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret` | `""` | Existing Secret holding an admin API key (scope `*`). Required when enabled. |
+| `agent.provisioning.reconcileOnUpgrade.adminApiKey.key` | `api-key` | Key within the Secret holding the bare token. |
+| `agent.provisioning.reconcileOnUpgrade.image.repository` / `.tag` | `curlimages/curl` / `8.11.1` | Hook Job image (needs `sh` and `curl`). |
+| `agent.provisioning.reconcileOnUpgrade.readinessTimeoutSeconds` | `300` | Seconds to wait for admin `/health/ready`. |
+| `agent.provisioning.reconcileOnUpgrade.failurePolicy` | `fail` | `fail` exits non-zero on any failure (fails the hook). `ignore` still logs the `ERROR` line and the response but exits 0, so the upgrade is not blocked. `ignore` only covers failures detected inside the script; a missing admin key Secret, image pull error, or Job `DeadlineExceeded` still fails the hook. With `ignore` the Job is kept after success (deleted only by the next run) so its logs remain available. One of `fail`, `ignore`. |
+| `agent.provisioning.reconcileOnUpgrade.activeDeadlineSeconds` | `600` | Hard cap on the Job run. |
+| `agent.provisioning.reconcileOnUpgrade.allowIdentityMoves` | `false` | Must be `true` in `perAgent` identity mode: the full reconcile moves every existing owned agent onto a per-agent identity. |
 | `agent.provisioning.anthropicFederation.enabled` | `false` | Anthropic Workload Identity Federation for provisioned agent pods. Injects `SHIPWRIGHT_K8S_AGENT_SERVICE_ACCOUNT` (the agent ServiceAccount) and `SHIPWRIGHT_K8S_AGENT_ANTHROPIC_FEDERATION_*` into admin. Requires `agent.provisioning.enabled`, the three IDs below, and an agent ServiceAccount (`serviceAccount.create=true` or a non-empty `serviceAccount.name`). |
 | `agent.provisioning.anthropicFederation.federationRuleId` | `""` | Anthropic federation rule ID. Required when enabled. |
 | `agent.provisioning.anthropicFederation.organizationId` | `""` | Anthropic organization ID. Required when enabled. |
@@ -168,6 +176,11 @@ environment, set `postgresql.auth.existingSecret` to a pre-created Secret (or se
 | `auth.okta.clientId` | `""` | Okta OIDC client ID (used when `auth.mode=okta`; chart-only today, see warning below). |
 | `auth.okta.clientSecret` | `""` | Okta OIDC client secret (kept in the chart-managed admin Secret). |
 | `auth.okta.allowedEmails` | `""` | Comma-separated allow-list of emails permitted to sign in. |
+
+Helm installs of the reconcile hook need `helm upgrade --install --wait` so the
+post-install/post-upgrade hook only runs after the rollout completes. Without `--wait`
+the hook can reach the old admin pod (a race gap). Argo CD `PostSync` needs nothing
+extra.
 
 > ⚠️ **`auth.mode=okta` is chart-only today — do not deploy it expecting a working login.**
 > This chart wires `OKTA_ISSUER`/`OKTA_CLIENT_ID`/`OKTA_CLIENT_SECRET`/

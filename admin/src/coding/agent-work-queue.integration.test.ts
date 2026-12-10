@@ -23,7 +23,9 @@ async function createAgent(
   prisma: PrismaClient,
   name = "Test Agent",
 ): Promise<string> {
-  const agent = await prisma.agent.create({ data: { name } });
+  const agent = await prisma.agent.create({
+    data: { name, account: { create: { name: "Test Account" } } },
+  });
   return agent.id;
 }
 

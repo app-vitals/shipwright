@@ -2460,11 +2460,9 @@ export function renderSessionDetailPage(
   degraded = false,
   backHref = "/admin/tasks",
   prsByTaskId: Record<string, PrListItem> = {},
-  isAdmin = false,
   notice?: { kind: "success" | "error"; message: string },
-  isFollowing = false,
   /**
-   * Query string appended to the action forms' URLs (SSP-6.8) — e.g.
+   * Query string appended to the Assign-to-me form's URL (SSP-6.8) — e.g.
    * `?accountId=acct-b` when a platform admin is viewing another account's
    * session, so the action addresses that account's same-slug row.
    */
@@ -2480,34 +2478,6 @@ export function renderSessionDetailPage(
 
   const noticeHtml = notice
     ? `<div class="alert alert-${notice.kind === "success" ? "success" : "error"}">${escapeHtml(notice.message)}</div>`
-    : "";
-
-  // SESH-5.2: admin-only archive/unarchive/rename controls. Both archive and
-  // unarchive forms are always rendered together (rather than resolving the
-  // session's current archived state to show only the applicable one) —
-  // task-store's SessionService.update() treats either as a harmless,
-  // idempotent re-stamp when already in that state, and this route has no
-  // cheap access to the session's current archived flag without an extra
-  // fetch. Never rendered at all for a caller who can't manage the session
-  // (`isAdmin` is true for platform admins and, under SSP-6.8, for an
-  // account user viewing their own account's session).
-  const adminActionsHtml = isAdmin
-    ? `<div class="card" style="margin-bottom:16px">
-      <div style="font-size:12px;font-weight:600;color:var(--vos-text-body, #374151);margin-bottom:12px;text-transform:uppercase;letter-spacing:.05em">Admin actions</div>
-      <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
-        <form method="POST" action="/admin/sessions/${encodeURIComponent(sessionId)}/archive${escapeHtml(actionsQuery)}" style="margin:0">
-          <button type="submit" class="btn btn-secondary">Archive</button>
-          ${renderHelpTip("session-archive", "Archive")}
-        </form>
-        <form method="POST" action="/admin/sessions/${encodeURIComponent(sessionId)}/unarchive${escapeHtml(actionsQuery)}" style="margin:0">
-          <button type="submit" class="btn btn-secondary">Unarchive</button>
-        </form>
-        <form method="POST" action="/admin/sessions/${encodeURIComponent(sessionId)}/rename${escapeHtml(actionsQuery)}" style="margin:0;display:flex;gap:6px;align-items:center">
-          <input type="text" name="newTitle" placeholder="New title (blank clears it)" class="form-input" style="max-width:240px" />
-          <button type="submit" class="btn btn-secondary">Rename</button>
-        </form>
-      </div>
-    </div>`
     : "";
 
   const assignToMeHtml = canAssignToMe
@@ -2526,11 +2496,6 @@ export function renderSessionDetailPage(
     sessionState === "waiting" && waitingSince
       ? `<span style="font-size:12px;color:var(--vos-text-muted, #6b7280)">Waiting since ${escapeHtml(waitingSince)}</span>`
       : "";
-
-  // SESH-5.3: Follow/Unfollow button. Initial label/data-following reflect
-  // the server-resolved follow state; the inline script below toggles both
-  // client-side after a successful POST, with no full page reload.
-  const followButtonHtml = `<button type="button" id="session-follow-btn" class="btn btn-secondary" style="padding:5px 12px;font-size:13px" data-slug="${escapeHtml(sessionId)}" data-account-query="${escapeHtml(actionsQuery)}" data-following="${isFollowing ? "true" : "false"}">${isFollowing ? "Following" : "Follow"}</button>${renderHelpTip("session-follow", "Follow")}`;
 
   const needsYouSection =
     sessionState === "waiting"
@@ -2607,13 +2572,11 @@ export function renderSessionDetailPage(
       <h1 class="page-title" style="margin:0;flex:1">Session <span class="mono">${escapeHtml(sessionId)}</span></h1>
       ${stateBadgeHtml}
       ${waitingSinceHtml}
-      ${followButtonHtml}
     </div>
     ${degradedHtml}
     ${noticeHtml}
     ${renderOwnershipHeader(sessionInfo, sessionInfo?.repos)}
     ${assignToMeHtml}
-    ${adminActionsHtml}
     ${renderDocumentsBlock(sessionInfo?.documents)}
     <div style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px">
       ${statCard("Total Tasks", String(totalTasks))}
@@ -2676,31 +2639,6 @@ export function renderSessionDetailPage(
         copyBtn.textContent = 'Copied';
         setTimeout(function() { copyBtn.textContent = 'Copy'; }, 1500);
       }).catch(function() {});
-    });
-  })();
-  (function() {
-    var btn = document.getElementById('session-follow-btn');
-    if (!btn) return;
-    btn.addEventListener('click', function() {
-      var slug = btn.getAttribute('data-slug');
-      var following = btn.getAttribute('data-following') === 'true';
-      var action = following ? 'unfollow' : 'follow';
-      var accountQuery = btn.getAttribute('data-account-query') || '';
-      btn.disabled = true;
-      fetch('/admin/sessions/' + encodeURIComponent(slug) + '/' + action + accountQuery, {
-        method: 'POST',
-      }).then(function(r) {
-        if (!r.ok) throw new Error('request failed');
-        return r.json();
-      }).then(function(data) {
-        var nowFollowing = Boolean(data && data.following);
-        btn.setAttribute('data-following', nowFollowing ? 'true' : 'false');
-        btn.textContent = nowFollowing ? 'Following' : 'Follow';
-      }).catch(function() {
-        // Leave the button's prior state/label in place on failure.
-      }).finally(function() {
-        btn.disabled = false;
-      });
     });
   })();
   </script>`,

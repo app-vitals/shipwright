@@ -17,7 +17,9 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { createStandaloneAccountLookup } from "./account-lookup.ts";
 import { createTaskStoreApp } from "./app.ts";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { SessionService } from "./session-service.ts";
 import { TaskService } from "./task-service.ts";
@@ -48,7 +50,15 @@ describeOrSkip("task-store API (integration)", () => {
     const created = await tokenService.create("integration");
     rawToken = created.rawToken;
 
-    app = createTaskStoreApp({ taskService, tokenService, sessionService });
+    app = createTaskStoreApp({
+      taskService,
+      tokenService,
+      sessionService,
+      // account-consistency-7.1: a standalone store's account (nothing
+      // defaults): admin creates and resolver-less agent tokens use it.
+      accountLookup: createStandaloneAccountLookup("default"),
+      standaloneAccountId: "default",
+    });
   });
 
   afterEach(async () => {
@@ -260,9 +270,19 @@ describeOrSkip("task-store API (integration)", () => {
 
   it("GET /tasks?state=open returns only active statuses", async () => {
     await createPendingTask("open-task");
-    await prisma.task.create({ data: { title: "done-task", status: "done" } });
     await prisma.task.create({
-      data: { title: "cancelled-task", status: "cancelled" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "done-task",
+        status: "done",
+      },
+    });
+    await prisma.task.create({
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "cancelled-task",
+        status: "cancelled",
+      },
     });
 
     const res = await app.request("/tasks?state=open", { headers: auth() });
@@ -279,10 +299,18 @@ describeOrSkip("task-store API (integration)", () => {
   it("GET /tasks?state=closed returns only terminal statuses", async () => {
     await createPendingTask("open-task");
     await prisma.task.create({
-      data: { title: "merged-task", status: "merged" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "merged-task",
+        status: "merged",
+      },
     });
     await prisma.task.create({
-      data: { title: "deployed-task", status: "deployed" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "deployed-task",
+        status: "deployed",
+      },
     });
 
     const res = await app.request("/tasks?state=closed", { headers: auth() });
@@ -349,18 +377,28 @@ describeOrSkip("task-store API (integration)", () => {
   it("GET /tasks?ready=true returns only pending tasks with satisfied deps", async () => {
     // dep is merged → satisfied
     const dep = await prisma.task.create({
-      data: { title: "dep", status: "merged" },
+      data: { accountId: DEFAULT_ACCOUNT_ID, title: "dep", status: "merged" },
     });
     // ready: pending + dep satisfied
     const ready = await prisma.task.create({
-      data: { title: "ready", status: "pending", dependencies: [dep.id] },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "ready",
+        status: "pending",
+        dependencies: [dep.id],
+      },
     });
     // blocked: pending but dep is still pending (not satisfied)
     const blockingDep = await prisma.task.create({
-      data: { title: "blockingDep", status: "pending" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "blockingDep",
+        status: "pending",
+      },
     });
     await prisma.task.create({
       data: {
+        accountId: DEFAULT_ACCOUNT_ID,
         title: "blocked",
         status: "pending",
         dependencies: [blockingDep.id],
@@ -368,7 +406,11 @@ describeOrSkip("task-store API (integration)", () => {
     });
     // not pending → excluded
     await prisma.task.create({
-      data: { title: "inprog", status: "in_progress" },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        title: "inprog",
+        status: "in_progress",
+      },
     });
 
     const res = await app.request("/tasks?ready=true", { headers: auth() });

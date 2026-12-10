@@ -9,7 +9,9 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { createStandaloneAccountLookup } from "./account-lookup.ts";
 import { createTaskStoreApp } from "./app.ts";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { ConflictError } from "./errors.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import type { SessionServiceLike } from "./session-service.ts";
@@ -60,11 +62,21 @@ describeOrSkip("task id case-insensitivity (integration)", () => {
       taskService: service,
       tokenService,
       sessionService: {} as SessionServiceLike,
+      // account-consistency-7.1: a standalone store's account (nothing
+      // defaults): admin creates and resolver-less agent tokens use it.
+      accountLookup: createStandaloneAccountLookup("default"),
+      standaloneAccountId: "default",
     });
     await prisma.taskEvent.deleteMany();
     await prisma.task.deleteMany();
     await prisma.task.create({
-      data: { id: "SWI-10", title: "legacy", status: "pending", repo: null },
+      data: {
+        accountId: DEFAULT_ACCOUNT_ID,
+        id: "SWI-10",
+        title: "legacy",
+        status: "pending",
+        repo: null,
+      },
     });
   });
 
@@ -121,10 +133,22 @@ describeOrSkip("task id case-insensitivity (integration)", () => {
 
   it("service.bulk and service.create throw ConflictError naming the existing id", async () => {
     await expect(
-      service.bulk([{ id: "swi-10", title: "dup", status: "pending" }]),
+      service.bulk([
+        {
+          accountId: DEFAULT_ACCOUNT_ID,
+          id: "swi-10",
+          title: "dup",
+          status: "pending",
+        },
+      ]),
     ).rejects.toThrow(/SWI-10/);
     await expect(
-      service.create({ id: "Swi-10", title: "dup", status: "pending" }),
+      service.create({
+        accountId: DEFAULT_ACCOUNT_ID,
+        id: "Swi-10",
+        title: "dup",
+        status: "pending",
+      }),
     ).rejects.toBeInstanceOf(ConflictError);
   });
 

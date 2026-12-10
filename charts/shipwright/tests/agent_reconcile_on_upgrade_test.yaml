@@ -1,0 +1,215 @@
+suite: agent reconcile-on-upgrade hook Job
+# Opt-in post-install/post-upgrade Job (Helm hook + Argo CD PostSync) that calls
+# POST /agents/reconcile. Off by default; requires agent.provisioning.enabled and
+# an admin API key Secret; in perAgent identity mode also allowIdentityMoves.
+templates:
+  - templates/agent-reconcile-job.yaml
+release:
+  name: r
+  namespace: shipwright
+tests:
+  - it: renders nothing by default
+    asserts:
+      - hasDocuments:
+          count: 0
+
+  - it: renders exactly one hook Job with Helm and Argo annotations and the Secret ref
+    set:
+      agent.provisioning.enabled: true
+      agent.provisioning.reconcileOnUpgrade.enabled: true
+      agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret: admin-key
+    asserts:
+      - hasDocuments:
+          count: 1
+      - isKind:
+          of: Job
+      - equal:
+          path: metadata.annotations["helm.sh/hook"]
+          value: post-install,post-upgrade
+      - equal:
+          path: metadata.annotations["helm.sh/hook-delete-policy"]
+          value: before-hook-creation,hook-succeeded
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/hook"]
+          value: PostSync
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/hook-delete-policy"]
+          value: BeforeHookCreation,HookSucceeded
+      - equal:
+          path: spec.activeDeadlineSeconds
+          value: 600
+      - equal:
+          path: spec.template.spec.restartPolicy
+          value: Never
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: ADMIN_API_KEY
+            valueFrom:
+              secretKeyRef:
+                name: admin-key
+                key: api-key
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: ADMIN_URL
+            value: "http://r-shipwright-admin:3001"
+
+  - it: honours custom key, deadline and readiness timeout
+    set:
+      agent.provisioning.enabled: true
+      agent.provisioning.reconcileOnUpgrade.enabled: true
+      agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret: admin-key
+      agent.provisioning.reconcileOnUpgrade.adminApiKey.key: tok
+      agent.provisioning.reconcileOnUpgrade.activeDeadlineSeconds: 120
+      agent.provisioning.reconcileOnUpgrade.readinessTimeoutSeconds: 45
+    asserts:
+      - equal:
+          path: spec.activeDeadlineSeconds
+          value: 120
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: READINESS_TIMEOUT_SECONDS
+            value: "45"
+      - equal:
+          path: spec.template.spec.containers[0].env[2].valueFrom.secretKeyRef.key
+          value: tok
+
+  - it: fails when enabled without agent.provisioning.enabled
+    set:
+      agent.provisioning.reconcileOnUpgrade.enabled: true
+      agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret: admin-key
+    asserts:
+      - failedTemplate:
+          errorPattern: "reconcileOnUpgrade.enabled=true requires agent.provisioning.enabled=true"
+
+  - it: fails when enabled without an admin API key Secret
+    set:
+      agent.provisioning.enabled: true
+      agent.provisioning.reconcileOnUpgrade.enabled: true
+    asserts:
+      - failedTemplate:
+          errorPattern: "adminApiKey.existingSecret"
+
+  - it: fails in perAgent identity mode without allowIdentityMoves
+    set:
+      agent.provisioning.enabled: true
+      agent.provisioning.anthropicFederation.enabled: true
+      agent.provisioning.anthropicFederation.identityMode: perAgent
+      agent.provisioning.anthropicFederation.organizationId: org
+      agent.provisioning.anthropicFederation.issuerId: iss
+      agent.provisioning.anthropicFederation.adminFederation.ruleId: rule
+      agent.provisioning.anthropicFederation.adminFederation.serviceAccountId: sa
+      agent.provisioning.reconcileOnUpgrade.enabled: true
+      agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret: admin-key
+    asserts:
+      - failedTemplate:
+          errorPattern: "allowIdentityMoves=true"
+
+  - it: renders in perAgent identity mode with allowIdentityMoves
+    set:
+      agent.provisioning.enabled: true
+      agent.provisioning.anthropicFederation.enabled: true
+      agent.provisioning.anthropicFederation.identityMode: perAgent
+      agent.provisioning.anthropicFederation.organizationId: org
+      agent.provisioning.anthropicFederation.issuerId: iss
+      agent.provisioning.anthropicFederation.adminFederation.ruleId: rule
+      agent.provisioning.anthropicFederation.adminFederation.serviceAccountId: sa
+      agent.provisioning.reconcileOnUpgrade.enabled: true
+      agent.provisioning.reconcileOnUpgrade.allowIdentityMoves: true
+      agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret: admin-key
+    asserts:
+      - hasDocuments:
+          count: 1
+
+  - it: defaults failurePolicy to fail (FAILURE_POLICY=fail)
+    set:
+      agent.provisioning.enabled: true
+      agent.provisioning.reconcileOnUpgrade.enabled: true
+      agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret: admin-key
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: FAILURE_POLICY
+            value: "fail"
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'FAILURE_POLICY:-fail'
+
+  - it: renders FAILURE_POLICY=ignore when failurePolicy is ignore
+    set:
+      agent.provisioning.enabled: true
+      agent.provisioning.reconcileOnUpgrade.enabled: true
+      agent.provisioning.reconcileOnUpgrade.failurePolicy: ignore
+      agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret: admin-key
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: FAILURE_POLICY
+            value: "ignore"
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'failurePolicy=ignore, not failing the upgrade'
+
+  - it: bounds the health poll and the reconcile POST with curl max-time
+    set:
+      agent.provisioning.enabled: true
+      agent.provisioning.reconcileOnUpgrade.enabled: true
+      agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret: admin-key
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'curl -fsS -m 5 -o /dev/null'
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: 'curl -sS -m 120 -o'
+
+  - it: polls admin /health/ready for readiness
+    set:
+      agent.provisioning.enabled: true
+      agent.provisioning.reconcileOnUpgrade.enabled: true
+      agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret: admin-key
+    asserts:
+      - matchRegex:
+          path: spec.template.spec.containers[0].args[0]
+          pattern: '\$\{ADMIN_URL\}/health/ready'
+
+  - it: default failurePolicy=fail keeps the hook-succeeded delete policies
+    set:
+      agent.provisioning.enabled: true
+      agent.provisioning.reconcileOnUpgrade.enabled: true
+      agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret: admin-key
+    asserts:
+      - equal:
+          path: metadata.annotations["helm.sh/hook-delete-policy"]
+          value: before-hook-creation,hook-succeeded
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/hook-delete-policy"]
+          value: BeforeHookCreation,HookSucceeded
+
+  - it: failurePolicy=ignore keeps the Job (only before-hook-creation) so logs survive
+    set:
+      agent.provisioning.enabled: true
+      agent.provisioning.reconcileOnUpgrade.enabled: true
+      agent.provisioning.reconcileOnUpgrade.failurePolicy: ignore
+      agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret: admin-key
+    asserts:
+      - equal:
+          path: metadata.annotations["helm.sh/hook-delete-policy"]
+          value: before-hook-creation
+      - equal:
+          path: metadata.annotations["argocd.argoproj.io/hook-delete-policy"]
+          value: BeforeHookCreation
+
+  - it: rejects an unknown failurePolicy value
+    set:
+      agent.provisioning.enabled: true
+      agent.provisioning.reconcileOnUpgrade.enabled: true
+      agent.provisioning.reconcileOnUpgrade.failurePolicy: bogus
+      agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret: admin-key
+    asserts:
+      - failedTemplate:
+          errorPattern: "agent/provisioning/reconcileOnUpgrade/failurePolicy"

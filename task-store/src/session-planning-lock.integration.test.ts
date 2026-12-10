@@ -1,3 +1,4 @@
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 /**
  * task-store/src/session-planning-lock.integration.test.ts
  *
@@ -37,12 +38,16 @@ describeOrSkip("session planning lock (integration)", () => {
   });
 
   it("a second acquire on a held lock is refused with the holder and time taken", async () => {
-    const first = await sessions.acquirePlanningLock("s1", "pass-a");
+    const first = await sessions.acquirePlanningLock(
+      "s1",
+      "pass-a",
+      DEFAULT_ACCOUNT_ID,
+    );
     expect(first.acquiredAt.toISOString()).toBe("2026-11-17T10:00:00.000Z");
 
     nowMs += 60_000;
     const err = await sessions
-      .acquirePlanningLock("s1", "pass-b")
+      .acquirePlanningLock("s1", "pass-b", DEFAULT_ACCOUNT_ID)
       .catch((e: unknown) => e);
     expect(err).toBeInstanceOf(ConflictError);
     const details = (err as ConflictError).details;
@@ -52,49 +57,57 @@ describeOrSkip("session planning lock (integration)", () => {
   });
 
   it("an expired lock can be re-acquired", async () => {
-    await sessions.acquirePlanningLock("s1", "pass-a");
+    await sessions.acquirePlanningLock("s1", "pass-a", DEFAULT_ACCOUNT_ID);
     nowMs += PLANNING_LOCK_TTL_MS; // expiry is inclusive: now >= expiresAt
-    const second = await sessions.acquirePlanningLock("s1", "pass-b");
+    const second = await sessions.acquirePlanningLock(
+      "s1",
+      "pass-b",
+      DEFAULT_ACCOUNT_ID,
+    );
     expect(second.holder).toBe("pass-b");
     const row = await prisma.session.findFirst({ where: { slug: "s1" } });
     expect(row?.planningLockHolder).toBe("pass-b");
   });
 
   it("the holder re-acquiring extends its own lock", async () => {
-    await sessions.acquirePlanningLock("s1", "pass-a");
+    await sessions.acquirePlanningLock("s1", "pass-a", DEFAULT_ACCOUNT_ID);
     nowMs += 60_000;
-    const again = await sessions.acquirePlanningLock("s1", "pass-a");
+    const again = await sessions.acquirePlanningLock(
+      "s1",
+      "pass-a",
+      DEFAULT_ACCOUNT_ID,
+    );
     expect(again.expiresAt.getTime()).toBe(nowMs + PLANNING_LOCK_TTL_MS);
   });
 
   it("release by the holder clears the lock; by someone else is refused", async () => {
-    await sessions.acquirePlanningLock("s1", "pass-a");
+    await sessions.acquirePlanningLock("s1", "pass-a", DEFAULT_ACCOUNT_ID);
     await expect(
-      sessions.releasePlanningLock("s1", "pass-b"),
+      sessions.releasePlanningLock("s1", "pass-b", DEFAULT_ACCOUNT_ID),
     ).rejects.toBeInstanceOf(ForbiddenError);
     let row = await prisma.session.findFirst({ where: { slug: "s1" } });
     expect(row?.planningLockHolder).toBe("pass-a");
 
-    await sessions.releasePlanningLock("s1", "pass-a");
+    await sessions.releasePlanningLock("s1", "pass-a", DEFAULT_ACCOUNT_ID);
     row = await prisma.session.findFirst({ where: { slug: "s1" } });
     expect(row?.planningLockHolder).toBeNull();
     expect(row?.planningLockExpiresAt).toBeNull();
-    await sessions.acquirePlanningLock("s1", "pass-b");
+    await sessions.acquirePlanningLock("s1", "pass-b", DEFAULT_ACCOUNT_ID);
   });
 
   it("releasing a free or expired lock is a no-op", async () => {
-    await sessions.releasePlanningLock("s1", "anyone");
-    await sessions.acquirePlanningLock("s1", "pass-a");
+    await sessions.releasePlanningLock("s1", "anyone", DEFAULT_ACCOUNT_ID);
+    await sessions.acquirePlanningLock("s1", "pass-a", DEFAULT_ACCOUNT_ID);
     nowMs += PLANNING_LOCK_TTL_MS + 1;
-    await sessions.releasePlanningLock("s1", "pass-b");
+    await sessions.releasePlanningLock("s1", "pass-b", DEFAULT_ACCOUNT_ID);
   });
 
   it("an unknown session is NotFound; locks are account-scoped", async () => {
     await expect(
-      sessions.acquirePlanningLock("nope", "pass-a"),
+      sessions.acquirePlanningLock("nope", "pass-a", DEFAULT_ACCOUNT_ID),
     ).rejects.toBeInstanceOf(NotFoundError);
     await expect(
-      sessions.releasePlanningLock("nope", "pass-a"),
+      sessions.releasePlanningLock("nope", "pass-a", DEFAULT_ACCOUNT_ID),
     ).rejects.toBeInstanceOf(NotFoundError);
     await expect(
       sessions.acquirePlanningLock("s1", "pass-a", "other-account"),

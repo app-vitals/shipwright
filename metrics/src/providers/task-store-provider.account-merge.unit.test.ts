@@ -114,10 +114,25 @@ describe("readiness", () => {
     scoredAt,
     stale,
     cronLevels: null,
+    levelChange: 1,
+    anyOwnerRunning: true,
+    crons: [
+      {
+        cron: "docs-freshness",
+        level,
+        levelChange: 1,
+        cronOff: null,
+        failingAtNextLevel: false,
+        openTasks: 1,
+        waitingTasks: 0,
+        session: `docs-freshness-${name}`,
+      },
+    ],
   });
   const summary = (
     repos: ReturnType<typeof repo>[],
   ): ReadinessSummaryRecord => ({
+    changeWindowDays: 30,
     percentAtOrAboveFloor: 50,
     repoCount: repos.length,
     staleCount: 0,
@@ -139,6 +154,10 @@ describe("readiness", () => {
       ["org/a", 4],
       ["org/b", 2],
     ]);
+    // The newest row's per-repo status fields survive the merge.
+    expect(merged.repos[0]?.crons[0]?.session).toBe("docs-freshness-org/a");
+    expect(merged.repos[0]?.levelChange).toBe(1);
+    expect(merged.changeWindowDays).toBe(30);
     expect(merged.repoCount).toBe(2);
     expect(merged.percentAtOrAboveFloor).toBe(50);
     expect(merged.levelDistribution).toEqual({

@@ -17,17 +17,22 @@
  *
  * Account/scope rules mirror /coverage-snapshots: agent tokens write to and
  * read from their own account only, and may write only repos in their scope
- * (403 otherwise); admin tokens are unrestricted and may pass `accountId`.
+ * (403 otherwise); admin tokens are unrestricted and must name the account on
+ * writes (body `accountId` or `?accountId=`; 422 without one, never the
+ * default account).
  */
 
 import { readJson } from "@app-vitals/agent-lib/http";
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
-import { resolveAccountScope } from "../account-scope.ts";
+import {
+  resolveAccountScope,
+  resolveWriteAccountId,
+} from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
-import { DEFAULT_ACCOUNT_ID } from "../default-account.ts";
 import { BadRequestError, NotFoundError } from "../errors.ts";
 import {
+  ACCOUNT_REQUIRED_RESPONSE,
   CreateRepoCronRunBodySchema,
   ErrorSchema,
   RepoCronRunLatestByRepoQuerySchema,
@@ -51,7 +56,7 @@ const recordRoute = createRoute({
   tags: ["Cron Runs"],
   summary: "Append a per-repo cron run record",
   description:
-    "Appends one record of a system-cron run for a repo. Append-only: every POST creates a new row (`201`), even for the same `cronId` + `repo`. `400` when `repo` is not `owner/repo`, `outcome` is not `ok | no_op | failed`, a timestamp is not valid ISO, `cronId`/`commitSha` is empty, `metrics` is not an object of finite numbers, or the `auto`/`review`/`plan` routing counts in `metrics` are not non-negative integers. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and may pass `accountId` (default `default`).",
+    "Appends one record of a system-cron run for a repo. Append-only: every POST creates a new row (`201`), even for the same `cronId` + `repo`. `400` when `repo` is not `owner/repo`, `outcome` is not `ok | no_op | failed`, a timestamp is not valid ISO, `cronId`/`commitSha` is empty, `metrics` is not an object of finite numbers, or the `auto`/`review`/`plan` routing counts in `metrics` are not non-negative integers. Agent tokens may write only repos in their scope (`403` otherwise) and always write to their own account; admin tokens are unrestricted and must pass `accountId` (body or `?accountId=`; `422` without one).",
   request: {
     body: {
       content: {
@@ -61,6 +66,7 @@ const recordRoute = createRoute({
     },
   },
   responses: {
+    ...ACCOUNT_REQUIRED_RESPONSE,
     201: {
       content: { "application/json": { schema: RepoCronRunSchema } },
       description: "Created run record",
@@ -167,11 +173,9 @@ export function createCronRunsRoutes(
     const body = await readJson(c);
     const str = (v: unknown): string => (typeof v === "string" ? v : "");
 
-    const callerAccount = c.get("accountId");
-    const accountId =
-      callerAccount !== null
-        ? callerAccount
-        : str(body.accountId) || c.req.query("accountId") || DEFAULT_ACCOUNT_ID;
+    // Agent tokens are pinned to their account; admins pick one (body, then
+    // ?accountId=) — none is a 422, never the default account.
+    const accountId = resolveWriteAccountId(c, body.accountId);
 
     // metrics / machineState pass through untouched so the service's
     // validation, not a silent coercion, rejects bad shapes with a 400.

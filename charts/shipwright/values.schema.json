@@ -484,6 +484,33 @@
                 "apiUrl": { "type": "string" },
                 "adminDeploymentUid": { "type": "string" },
                 "pvcNameTemplate": { "type": "string" },
+                "reconcileOnUpgrade": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "properties": {
+                    "enabled": { "type": "boolean" },
+                    "adminApiKey": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "existingSecret": { "type": "string" },
+                        "key": { "type": "string" }
+                      }
+                    },
+                    "image": {
+                      "type": "object",
+                      "additionalProperties": false,
+                      "properties": {
+                        "repository": { "type": "string" },
+                        "tag": { "type": "string" }
+                      }
+                    },
+                    "readinessTimeoutSeconds": { "type": "integer", "minimum": 1 },
+                    "failurePolicy": { "type": "string", "enum": ["fail", "ignore"] },
+                    "activeDeadlineSeconds": { "type": "integer", "minimum": 1 },
+                    "allowIdentityMoves": { "type": "boolean" }
+                  }
+                },
                 "claudePolicy": {
                   "type": "object",
                   "additionalProperties": false,

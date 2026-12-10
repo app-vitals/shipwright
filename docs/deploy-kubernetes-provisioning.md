@@ -395,13 +395,16 @@ of agents that already have one.
 To move a cluster from `shared` to `perAgent`:
 
 1. Do the [bootstrap setup](#bootstrap-rule).
-2. Run `helm upgrade` with `identityMode: perAgent` and the values above.
-3. Make sure every agent has an owner (`ownerEmail`; `GET /agents/:id` shows
+2. Make sure every agent has an owner (`ownerEmail`; `GET /agents/:id` shows
    it). Agents without one are listed in `noOwner`.
-4. Run `POST /agents/reconcile?dryRun=true` and review the result.
-5. Run `POST /agents/reconcile`. Check `migrated` and `noOwner`. Set owners and
-   run reconcile again until `noOwner` is empty.
-6. Once every agent has moved, no agent uses the shared federation rule or the
+3. Run `POST /agents/reconcile?dryRun=true` (dry run is manual only) and
+   review the result.
+4. Run `helm upgrade` with `identityMode: perAgent`, the values above and the
+   [reconcile hook](#reconcile-on-upgrade-opt-in) with
+   `reconcileOnUpgrade.allowIdentityMoves: true`. The hook runs the full
+   reconcile after the upgrade. Check `migrated` and `noOwner` in the Job log.
+   Set owners and upgrade again until `noOwner` is empty.
+5. Once every agent has moved, no agent uses the shared federation rule or the
    shared service account. Archive them in Anthropic.
 
 Deleting an agent removes its Anthropic identity as part of
@@ -410,6 +413,76 @@ and the checklist names the identity pieces still live.
 
 To attribute Anthropic usage to agents and owners, see
 [Anthropic usage by agent](./platform/anthropic-usage-by-agent.md).
+
+### Reconcile on upgrade (opt-in)
+
+Admin's startup reconcile is policy-only. To also bring agent Deployments in
+line with a new admin image or config after each upgrade, enable the hook:
+
+```yaml
+agent:
+  provisioning:
+    enabled: true
+    reconcileOnUpgrade:
+      enabled: true
+      adminApiKey:
+        existingSecret: shipwright-reconcile-key
+        key: api-key
+```
+
+It is off by default. When on, the chart renders one Job as a Helm
+`post-install,post-upgrade` hook and an Argo CD `PostSync` hook. The Job waits
+up to `readinessTimeoutSeconds` (300) for admin `/health/ready`, then calls
+`POST /agents/reconcile` with the bearer key. It exits non-zero on 401/403, any
+other non-2xx, or a non-empty `failed[]`, and prints the response so the Job log
+shows `recreated`, `updated`, `migrated`, `noOwner`, `orphans` and `failed`.
+`activeDeadlineSeconds` (600) caps the run. Requires
+`agent.provisioning.enabled=true`.
+
+`reconcileOnUpgrade.failurePolicy` controls what a failed reconcile does to the
+release. The default `fail` exits non-zero, which fails the hook. Set `ignore`
+to let the upgrade proceed anyway: every failure path (health timeout, curl not
+completing, 401/403, other non-2xx, non-empty `failed[]`, missing `failed[]`)
+still logs the `ERROR` line and prints the response, then the Job exits 0 with
+a `WARNING` line. A failed reconcile is then only visible in the Job log, so
+use `ignore` only if you monitor that log. To keep that log available, `ignore`
+drops the `hook-succeeded` / `HookSucceeded` delete policy: the Job and pod are
+kept after they exit 0 and are only replaced by the next hook run
+(`before-hook-creation` / `BeforeHookCreation`). `ignore` only covers failures
+detected inside the script: a missing admin key Secret, an image pull error, or
+the Job hitting `activeDeadlineSeconds` (`DeadlineExceeded`) still fails the hook.
+The health poll and the reconcile POST use curl timeouts (5s and 120s) so a hung
+admin is reported by the script rather than running into the deadline.
+
+Helm installs need `helm upgrade --install --wait` so the post-install/post-upgrade
+hook only runs after the rollout completes. Without `--wait` the hook can reach the
+old admin pod (a race gap). Argo CD `PostSync` needs nothing extra.
+
+```yaml
+agent:
+  provisioning:
+    reconcileOnUpgrade:
+      failurePolicy: ignore   # default: fail
+```
+
+Create the admin API key first. Add an entry with scope `*` to the admin's
+`SHIPWRIGHT_ADMIN_API_KEYS` registry (`name:token:scope`), then store the bare
+token in a Secret in the release namespace:
+
+```bash
+kubectl -n shipwright create secret generic shipwright-reconcile-key \
+  --from-literal=api-key="$(openssl rand -hex 32)"
+# add "reconcile:<that token>:*" to SHIPWRIGHT_ADMIN_API_KEYS
+```
+
+In `perAgent` identity mode the full reconcile moves every existing owned
+agent onto a per-agent identity, so the chart refuses to render the Job unless
+`reconcileOnUpgrade.allowIdentityMoves: true` (see
+[Migrating existing agents](#migrating-existing-agents)).
+
+Reconcile patches each agent's pod template and never sets `replicas`, so an
+agent scaled down to zero stays at zero. Replicas are only applied when a
+Deployment is created or recreated.
 
 ### Chat service provisioning (opt-in)
 
