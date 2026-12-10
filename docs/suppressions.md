@@ -52,6 +52,7 @@ The parser does not fill in a missing `expires`; it rejects the entry and sugges
 | `entropy-scan` | 3.5 | Drops suppressed findings before `docs/patrols/entropy.md`, the handoff and the summary; they are excluded from the run record's `findings`, `high`, `medium` and `low` metrics. |
 | `security-fix` | 3.5 | Re-checks surviving findings before dedup, so a stale store finding recorded before a suppression landed cannot refile a task. Prints `Skipping {rule} — suppressed in .shipwright/suppressions.yml ({status}: {reason})`. |
 | `entropy-fix` | 3.5 | Same re-check for the scan handoff (`.entropy-patrol/findings.json`). |
+| PR CVE gate (`cve-gate` job in `.github/workflows/ci.yml`) | — | Passes `.shipwright/suppressions.yml` from the PR head checkout to `cve-gate.ts`, so suppressed `osv`/`grype` CVEs do not fail the pull request. Because it reads the PR head, an entry takes effect on the PR that adds it. |
 
 All four call the shared script from the repo being scanned or fixed:
 
