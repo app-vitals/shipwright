@@ -1594,14 +1594,43 @@ describe("create, edit and delete custom crons (system-crons-per-account 3.3)", 
           "Content-Type": "application/x-www-form-urlencoded",
         },
       });
-    // Owner scoping needs the platform's view resolver; without it the owner is
-    // a 404, which is itself the no-write guarantee.
-    const res = await send(`${PATH}/_new?account=acct-b`, valid);
-    expect([302, 404]).toContain(res.status);
+    const inAcct = (acct: string) =>
+      store.crons.find((c) => c.id === "weekly-audit" && c.accountId === acct);
+
+    // Create: a requested other account is ignored; the row lands in acct-a.
+    const created = await send(`${PATH}/_new?account=acct-b`, valid);
+    expect(created.status).toBe(302);
+    expect(created.headers.get("location")).toBe(
+      `${PATH}?account=acct-a&cron=weekly-audit&notice=created`,
+    );
+    expect(inAcct("acct-a")?.enabled).toBe(false);
+    expect(inAcct("acct-b")).toBeUndefined();
+
+    // Edit, again naming another account: only acct-a's row changes.
+    const edited = await send(`${PATH}/weekly-audit?account=acct-b`, {
+      ...valid,
+      schedule: "30 6 * * *",
+    });
+    expect(edited.status).toBe(302);
+    expect(edited.headers.get("location")).toContain("notice=updated");
+    expect(inAcct("acct-a")?.schedule).toBe("30 6 * * *");
+
+    // Delete: removes acct-a's row only.
+    const deleted = await send(
+      `${PATH}/weekly-audit/delete?account=acct-b`,
+      {},
+    );
+    expect(deleted.status).toBe(302);
+    expect(deleted.headers.get("location")).toBe(
+      `${PATH}?account=acct-a&notice=deleted`,
+    );
+    expect(inAcct("acct-a")).toBeUndefined();
+
+    // Every store write targeted the owner's account, never acct-b.
+    expect(store.calls.length).toBe(3);
+    for (const call of store.calls) expect(call.endsWith(" acct-a")).toBe(true);
     expect(
-      store.crons.some(
-        (c) => c.id === "weekly-audit" && c.accountId === "acct-b",
-      ),
-    ).toBe(false);
+      store.crons.filter((c) => c.accountId === "acct-b").map((c) => c.id),
+    ).toEqual([BUILT_IN]);
   });
 });
