@@ -38,6 +38,8 @@ Mounted at `/admin/settings/system-crons` (plus `POST .../:id`, `.../:id/enable`
 
 Every account's page lists all built-in crons (resolved from the platform list, disabled until the account enables or scopes one) plus the account's custom crons, so the old "No system crons are defined for this account" state no longer occurs for a real account. Each card carries a **Built-in** or **Custom** marker with its own help tooltip (`cron-built-in`, `cron-custom` in `coding/help-catalogue.ts`, glossary entries in `admin-console-glossary.mdx`). Enable, disable and repository-scope saves apply to the page's account only.
 
+Each **enabled** card shows a coverage warning (`data-coverage-warning`) when no loop-enabled agent in the account will work it. It appears when the account has no loop-enabled agent at all (`no-agents`), or when some repositories in the cron's scope are not covered by a loop-enabled agent (`uncovered-repos`, listing each one). Coverage comes from `listAccountCoveredRepos` (`coding/agent-work-queue-merge.ts`), the same helper the scheduler uses. If that lookup fails, no warning is shown.
+
 ## Session visibility model (`session-scope.ts`)
 
 `admin/src/coding/session-scope.ts` is a pure, no-I/O module deciding which sessions a caller may see:
