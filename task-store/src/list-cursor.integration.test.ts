@@ -429,7 +429,12 @@ describeOrSkip("cursor walks on list services (integration)", () => {
     }
     const service = new SystemCronService(prisma);
     const rows = await walk(async (cursor) => {
-      const r = await service.recentTriggers("cur-cron", LIMIT, null, cursor);
+      const r = await service.recentTriggers(
+        "cur-cron",
+        LIMIT,
+        DEFAULT_ACCOUNT_ID,
+        cursor,
+      );
       return { items: r.triggers, nextCursor: r.nextCursor };
     });
     expect(rows.map((t) => t.taskCount)).toEqual(
@@ -502,7 +507,12 @@ describeOrSkip("cursor walks on list services (integration)", () => {
       new ReadinessSnapshotService(prisma).list({ cursor: "!!" }),
     ).rejects.toThrow(BadRequestError);
     await expect(
-      new SystemCronService(prisma).recentTriggers("m-cron", 5, null, "!!"),
+      new SystemCronService(prisma).recentTriggers(
+        "m-cron",
+        5,
+        DEFAULT_ACCOUNT_ID,
+        "!!",
+      ),
     ).rejects.toThrow(BadRequestError);
     await expect(
       new VerificationCheckService(prisma).listByRepoAndCheck(REPO, "lint", {

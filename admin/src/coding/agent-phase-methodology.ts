@@ -15,7 +15,12 @@
  * AgentTool's `pattern` field is unconstrained at the service/DB layer.
  */
 
-import { BadRequestError } from "@app-vitals/agent-admin/errors";
+import type {
+  PhaseMethodologyApplyResult,
+  PhaseMethodologyTemplateEntry,
+} from "@app-vitals/agent-admin/api";
+import { BadRequestError, NotFoundError } from "@app-vitals/agent-admin/errors";
+import { AGENT_PHASES } from "@app-vitals/agent-admin/openapi-schemas";
 import type {
   AgentPhaseMethodology,
   PrismaClient,
@@ -106,9 +111,19 @@ export class AgentPhaseMethodologyService {
   constructor(private prisma: PrismaClient) {}
 
   /**
-   * List all phase-methodology overrides for a given agent, ordered by phase.
+   * Enabled phase-methodology rows for an agent, ordered by phase. Tombstoned
+   * (`enabled: false`) rows are omitted: this is what GET /agents/:id/config
+   * reads. Use listAll() to see tombstones.
    */
   async list(agentId: string): Promise<AgentPhaseMethodology[]> {
+    return this.prisma.agentPhaseMethodology.findMany({
+      where: { agentId, enabled: true },
+      orderBy: { phase: "asc" },
+    });
+  }
+
+  /** Every row for an agent, tombstones included, ordered by phase. */
+  async listAll(agentId: string): Promise<AgentPhaseMethodology[]> {
     return this.prisma.agentPhaseMethodology.findMany({
       where: { agentId },
       orderBy: { phase: "asc" },
@@ -116,11 +131,13 @@ export class AgentPhaseMethodologyService {
   }
 
   /**
-   * Upsert the subagentType override for one phase.
+   * Upsert the subagentType override for one phase. The row becomes `custom`
+   * and enabled, so a later template reconcile treats it as the agent's own
+   * choice (and clears a tombstone).
    * `subagentType` may be a comma-separated list (max 5) for the `review`
-   * phase only — see normalizeSubagentList(). Passing `null` clears the override — the row is kept with
-   * a null value (rather than deleted), mirroring AgentPluginService.add()'s
-   * `version: null` "use the default" convention.
+   * phase only — see normalizeSubagentList(). Passing `null` clears the
+   * override — the row is kept with a null value (rather than deleted),
+   * mirroring AgentPluginService.add()'s `version: null` convention.
    *
    * @param client - defaults to `this.prisma`; pass the `tx` argument from a
    *   caller's `prisma.$transaction(async (tx) => ...)` to make this write
@@ -135,8 +152,140 @@ export class AgentPhaseMethodologyService {
     const normalized = normalizeSubagentList(phase, subagentType);
     return client.agentPhaseMethodology.upsert({
       where: { agentId_phase: { agentId, phase } },
-      create: { agentId, phase, subagentType: normalized },
-      update: { subagentType: normalized },
+      create: {
+        agentId,
+        phase,
+        subagentType: normalized,
+        rowSource: "custom",
+        enabled: true,
+      },
+      update: { subagentType: normalized, rowSource: "custom", enabled: true },
     });
+  }
+
+  /**
+   * Remove one phase's override. A template row is tombstoned (kept, disabled,
+   * marked custom) so a later reconcile does not re-add it; a custom row is
+   * deleted. Throws NotFoundError when the agent has no row for the phase.
+   */
+  async remove(agentId: string, phase: string): Promise<void> {
+    const existing = await this.prisma.agentPhaseMethodology.findUnique({
+      where: { agentId_phase: { agentId, phase } },
+    });
+    if (!existing) {
+      throw new NotFoundError(`phase-methodology ${phase} not found`);
+    }
+    if (existing.rowSource === "template") {
+      await this.prisma.agentPhaseMethodology.update({
+        where: { id: existing.id },
+        data: { enabled: false, rowSource: "custom" },
+      });
+      return;
+    }
+    await this.prisma.agentPhaseMethodology.delete({
+      where: { id: existing.id },
+    });
+  }
+
+  /**
+   * Template-apply port: throws (the platform returns 422) for an unknown
+   * phase or an invalid subagent type. Reuses the PUT route's validators.
+   */
+  validate(phase: string, value: string): void {
+    if (!(AGENT_PHASES as readonly string[]).includes(phase)) {
+      throw new Error(`unknown phase: ${phase}`);
+    }
+    normalizeSubagentList(phase, value);
+  }
+
+  /**
+   * Template-apply port. Reconciles the agent's rows with the template's
+   * `desired` entries (the full merged list):
+   * - missing → created as a template row
+   * - template row → updated in place
+   * - custom row equal to the template → adopted (becomes a template row)
+   * - custom row that differs → left alone and reported as a conflict
+   * - tombstone → honored (left alone)
+   * - template row the template no longer lists → deleted
+   */
+  async applyTemplate(
+    agentId: string,
+    desired: PhaseMethodologyTemplateEntry[],
+  ): Promise<PhaseMethodologyApplyResult> {
+    const wanted = new Map<string, string | null>();
+    for (const entry of desired) {
+      this.validate(entry.phase, entry.subagentType);
+      wanted.set(
+        entry.phase,
+        normalizeSubagentList(entry.phase, entry.subagentType),
+      );
+    }
+    return this.prisma.$transaction(async (tx) => {
+      const rows = await tx.agentPhaseMethodology.findMany({
+        where: { agentId },
+      });
+      const byPhase = new Map(rows.map((r) => [r.phase, r]));
+      const result = { created: 0, updated: 0, adopted: 0, deleted: 0 };
+      const conflicts: string[] = [];
+      for (const [phase, subagentType] of wanted) {
+        const row = byPhase.get(phase);
+        if (!row) {
+          await tx.agentPhaseMethodology.create({
+            data: {
+              agentId,
+              phase,
+              subagentType,
+              rowSource: "template",
+              enabled: true,
+            },
+          });
+          result.created++;
+        } else if (row.rowSource === "template") {
+          if (row.subagentType !== subagentType || !row.enabled) {
+            await tx.agentPhaseMethodology.update({
+              where: { id: row.id },
+              data: { subagentType, enabled: true },
+            });
+            result.updated++;
+          }
+        } else if (!row.enabled) {
+          // Tombstone: the agent removed this template row; keep it removed.
+        } else if (row.subagentType === subagentType) {
+          await tx.agentPhaseMethodology.update({
+            where: { id: row.id },
+            data: { rowSource: "template" },
+          });
+          result.adopted++;
+        } else {
+          conflicts.push(phase);
+        }
+      }
+      for (const row of rows) {
+        if (row.rowSource === "template" && !wanted.has(row.phase)) {
+          await tx.agentPhaseMethodology.delete({ where: { id: row.id } });
+          result.deleted++;
+        }
+      }
+      return { ...result, conflicts };
+    });
+  }
+
+  /**
+   * Template-reset port. Drops the agent's custom rows (tombstones included)
+   * — only `only`'s row when given — then re-applies `desired`.
+   */
+  async resetTemplate(
+    agentId: string,
+    desired: PhaseMethodologyTemplateEntry[],
+    only?: string,
+  ): Promise<PhaseMethodologyApplyResult> {
+    await this.prisma.agentPhaseMethodology.deleteMany({
+      where: {
+        agentId,
+        rowSource: "custom",
+        ...(only === undefined ? {} : { phase: only }),
+      },
+    });
+    return this.applyTemplate(agentId, desired);
   }
 }

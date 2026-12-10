@@ -2514,6 +2514,20 @@
             ],
             "example": "shipwright:code-reviewer"
           },
+          "rowSource": {
+            "type": "string",
+            "enum": [
+              "template",
+              "custom"
+            ],
+            "example": "custom",
+            "description": "`template` rows follow the agent template; `custom` rows are the agent's own (and tombstones)."
+          },
+          "enabled": {
+            "type": "boolean",
+            "example": true,
+            "description": "false marks a tombstone: a removed template row that reconciles must not re-add."
+          },
           "updatedAt": {
             "type": "string",
             "format": "date-time",
@@ -2525,6 +2539,8 @@
           "agentId",
           "phase",
           "subagentType",
+          "rowSource",
+          "enabled",
           "updatedAt"
         ]
       },
@@ -8665,6 +8681,53 @@
           },
           "404": {
             "description": "Agent not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Remove a phase's subagent-type override",
+        "description": "Removes the agent's override for one pipeline phase. A template-sourced row is tombstoned (`enabled: false`, `rowSource: custom`) so a later template reconcile does not re-add it; a custom row is deleted. Returns 404 when the agent has no row for the phase.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "prd",
+                "plan-session",
+                "review",
+                "patch",
+                "deploy",
+                "dev-task"
+              ],
+              "example": "review"
+            },
+            "required": true,
+            "name": "phase",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Override removed or tombstoned"
+          },
+          "404": {
+            "description": "Agent or phase override not found",
             "content": {
               "application/json": {
                 "schema": {

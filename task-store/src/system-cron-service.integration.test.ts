@@ -1,4 +1,3 @@
-import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 // biome-ignore-all lint/suspicious/noTemplateCurlyInString: these tests assert that literal ${x} sequences in templates are NOT evaluated
 /**
  * task-store/src/system-cron-service.integration.test.ts
@@ -18,9 +17,14 @@ import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import type { TaskStatus } from "./index.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
-import { MAX_FIRE_REPOS, SystemCronService } from "./system-cron-service.ts";
+import {
+  DEFAULT_SYSTEM_CRONS,
+  MAX_FIRE_REPOS,
+  SystemCronService,
+} from "./system-cron-service.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 
@@ -30,6 +34,7 @@ const CRON_ID = "scr-it-audit";
 const SCHEDULED_FOR = "2026-11-14T09:00:00Z";
 const SLOT = "20261114T090000Z";
 const REPOS = ["acme/widgets", "acme/gadgets", "other-org/thing"];
+const ACCOUNT = "acct-scr";
 
 async function cleanup(prisma: PrismaClient): Promise<void> {
   await prisma.systemCronTrigger.deleteMany();
@@ -76,7 +81,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
 
   beforeEach(async () => {
     prisma = createPrismaClient(TEST_DB as string);
-    service = new SystemCronService(prisma);
+    service = new SystemCronService(prisma, undefined, undefined, ACCOUNT);
     await cleanup(prisma);
     await prisma.systemCronDefinition.create({
       data: {
@@ -99,10 +104,14 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
   });
 
   it("claims the slot and creates one task per repo with deterministic ids", async () => {
-    const result = await service.fire(CRON_ID, {
-      scheduledFor: SCHEDULED_FOR,
-      repos: REPOS,
-    });
+    const result = await service.fire(
+      CRON_ID,
+      {
+        scheduledFor: SCHEDULED_FOR,
+        repos: REPOS,
+      },
+      ACCOUNT,
+    );
 
     expect(result.claimed).toBe(true);
     expect(result.slot).toBe(SLOT);
@@ -146,11 +155,19 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
   });
 
   it("a second fire for the same slot returns claimed:false and creates nothing", async () => {
-    await service.fire(CRON_ID, { scheduledFor: SCHEDULED_FOR, repos: REPOS });
-    const again = await service.fire(CRON_ID, {
-      scheduledFor: SCHEDULED_FOR,
-      repos: [...REPOS, "acme/new-repo"],
-    });
+    await service.fire(
+      CRON_ID,
+      { scheduledFor: SCHEDULED_FOR, repos: REPOS },
+      ACCOUNT,
+    );
+    const again = await service.fire(
+      CRON_ID,
+      {
+        scheduledFor: SCHEDULED_FOR,
+        repos: [...REPOS, "acme/new-repo"],
+      },
+      ACCOUNT,
+    );
 
     expect(again.claimed).toBe(false);
     expect(again.taskIds).toEqual([]);
@@ -169,10 +186,14 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
     try {
       const results = await Promise.all(
         clients.map((client) =>
-          new SystemCronService(client).fire(CRON_ID, {
-            scheduledFor: SCHEDULED_FOR,
-            repos: REPOS,
-          }),
+          new SystemCronService(client, undefined, undefined, ACCOUNT).fire(
+            CRON_ID,
+            {
+              scheduledFor: SCHEDULED_FOR,
+              repos: REPOS,
+            },
+            ACCOUNT,
+          ),
         ),
       );
 
@@ -195,10 +216,19 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
   });
 
   it("a fire that fails mid-transaction leaves nothing behind, and a retry is safe", async () => {
-    const flaky = new SystemCronService(failingPrisma(prisma, 1));
+    const flaky = new SystemCronService(
+      failingPrisma(prisma, 1),
+      undefined,
+      undefined,
+      ACCOUNT,
+    );
 
     await expect(
-      flaky.fire(CRON_ID, { scheduledFor: SCHEDULED_FOR, repos: REPOS }),
+      flaky.fire(
+        CRON_ID,
+        { scheduledFor: SCHEDULED_FOR, repos: REPOS },
+        ACCOUNT,
+      ),
     ).rejects.toThrow("injected failure after task insert");
 
     // Rolled back as a unit: no trigger row, no tasks.
@@ -208,18 +238,26 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
     ).toBe(0);
 
     // Retry (same wrapper, failure budget now spent) claims cleanly.
-    const retry = await flaky.fire(CRON_ID, {
-      scheduledFor: SCHEDULED_FOR,
-      repos: REPOS,
-    });
+    const retry = await flaky.fire(
+      CRON_ID,
+      {
+        scheduledFor: SCHEDULED_FOR,
+        repos: REPOS,
+      },
+      ACCOUNT,
+    );
     expect(retry.claimed).toBe(true);
     expect(retry.taskIds).toHaveLength(REPOS.length);
 
     // A further retry after success is a no-op — still exactly one set.
-    const again = await flaky.fire(CRON_ID, {
-      scheduledFor: SCHEDULED_FOR,
-      repos: REPOS,
-    });
+    const again = await flaky.fire(
+      CRON_ID,
+      {
+        scheduledFor: SCHEDULED_FOR,
+        repos: REPOS,
+      },
+      ACCOUNT,
+    );
     expect(again.claimed).toBe(false);
     expect(await prisma.systemCronTrigger.count()).toBe(1);
     expect(
@@ -228,30 +266,105 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
   });
 
   it("distinct slots for the same cron each get their own tasks", async () => {
-    const a = await service.fire(CRON_ID, {
-      scheduledFor: "2026-11-14T09:00:00Z",
-      repos: ["acme/widgets"],
-    });
+    const a = await service.fire(
+      CRON_ID,
+      {
+        scheduledFor: "2026-11-14T09:00:00Z",
+        repos: ["acme/widgets"],
+      },
+      ACCOUNT,
+    );
     await closeScanTasks(prisma);
-    const b = await service.fire(CRON_ID, {
-      scheduledFor: "2026-11-15T09:00:00Z",
-      repos: ["acme/widgets"],
-    });
+    const b = await service.fire(
+      CRON_ID,
+      {
+        scheduledFor: "2026-11-15T09:00:00Z",
+        repos: ["acme/widgets"],
+      },
+      ACCOUNT,
+    );
     expect(a.claimed).toBe(true);
     expect(b.claimed).toBe(true);
     expect(a.taskIds).toEqual([`SC-${CRON_ID}-20261114T090000Z-acme-widgets`]);
     expect(b.taskIds).toEqual([`SC-${CRON_ID}-20261115T090000Z-acme-widgets`]);
   });
 
+  it("two accounts firing the same cron, slot and repo get distinct ids and branches", async () => {
+    const OTHER = "acct-scr-other";
+    await prisma.systemCronDefinition.create({
+      data: {
+        id: CRON_ID,
+        accountId: OTHER,
+        name: "Dependency audit",
+        schedule: "0 9 * * *",
+        timezone: "UTC",
+        enabled: true,
+        titleTemplate: "Dependency audit: {repo}",
+        descriptionTemplate: "Audit {repo}.",
+      },
+    });
+    const input = { scheduledFor: SCHEDULED_FOR, repos: ["acme/widgets"] };
+    const a = await service.fire(CRON_ID, input, ACCOUNT);
+    const b = await service.fire(CRON_ID, input, OTHER);
+
+    expect(a.claimed).toBe(true);
+    expect(b.claimed).toBe(true);
+    // ACCOUNT is the bootstrap account here: the original id format.
+    expect(a.taskIds).toEqual([`SC-${CRON_ID}-${SLOT}-acme-widgets`]);
+    expect(b.taskIds).toEqual([`SC-${CRON_ID}-${SLOT}-${OTHER}-acme-widgets`]);
+
+    const tasks = await prisma.task.findMany({
+      where: { id: { startsWith: "SC-" } },
+      orderBy: { accountId: "asc" },
+    });
+    expect(tasks.map((t) => [t.accountId, t.originRef])).toEqual([
+      [ACCOUNT, CRON_ID],
+      [OTHER, CRON_ID],
+    ]);
+    expect(tasks.map((t) => t.branch)).toEqual([
+      `feat/sc-${CRON_ID}-${SLOT.toLowerCase()}-acme-widgets`,
+      `feat/sc-${CRON_ID}-${SLOT.toLowerCase()}-${OTHER}-acme-widgets`,
+    ]);
+  });
+
+  it("the default account keeps the original id format when it is the bootstrap account", async () => {
+    await prisma.systemCronDefinition.create({
+      data: {
+        id: CRON_ID,
+        accountId: DEFAULT_ACCOUNT_ID,
+        name: "Dependency audit",
+        schedule: "0 9 * * *",
+        timezone: "UTC",
+        enabled: true,
+        titleTemplate: "t {repo}",
+        descriptionTemplate: "d {repo}",
+      },
+    });
+    const r = await new SystemCronService(prisma).fire(
+      CRON_ID,
+      { scheduledFor: SCHEDULED_FOR, repos: ["acme/widgets"] },
+      DEFAULT_ACCOUNT_ID,
+    );
+    expect(r.taskIds).toEqual([`SC-${CRON_ID}-${SLOT}-acme-widgets`]);
+  });
+
   it("sub-second variants of one instant map to the same slot", async () => {
-    const a = await service.fire(CRON_ID, {
-      scheduledFor: "2026-11-14T09:00:00.000Z",
-      repos: REPOS,
-    });
-    const b = await service.fire(CRON_ID, {
-      scheduledFor: "2026-11-14T09:00:00.500Z",
-      repos: REPOS,
-    });
+    const a = await service.fire(
+      CRON_ID,
+      {
+        scheduledFor: "2026-11-14T09:00:00.000Z",
+        repos: REPOS,
+      },
+      ACCOUNT,
+    );
+    const b = await service.fire(
+      CRON_ID,
+      {
+        scheduledFor: "2026-11-14T09:00:00.500Z",
+        repos: REPOS,
+      },
+      ACCOUNT,
+    );
     expect(a.claimed).toBe(true);
     expect(b.claimed).toBe(false);
   });
@@ -262,7 +375,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
       ["Acme/Widgets", "acme/widgets"],
     ]) {
       await expect(
-        service.fire(CRON_ID, { scheduledFor: SCHEDULED_FOR, repos }),
+        service.fire(CRON_ID, { scheduledFor: SCHEDULED_FOR, repos }, ACCOUNT),
       ).rejects.toMatchObject({ statusCode: 400 });
     }
     expect(await prisma.systemCronTrigger.count()).toBe(0);
@@ -280,18 +393,26 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
       },
     });
     await expect(
-      service.fire(CRON_ID, { scheduledFor: SCHEDULED_FOR, repos: REPOS }),
+      service.fire(
+        CRON_ID,
+        { scheduledFor: SCHEDULED_FOR, repos: REPOS },
+        ACCOUNT,
+      ),
     ).rejects.toMatchObject({ statusCode: 409 });
     expect(await prisma.systemCronTrigger.count()).toBe(0);
   });
 
   it("rejects a disabled definition with 409 and creates nothing", async () => {
     await prisma.systemCronDefinition.update({
-      where: { id: CRON_ID },
+      where: { accountId_id: { accountId: "acct-scr", id: CRON_ID } },
       data: { enabled: false },
     });
     await expect(
-      service.fire(CRON_ID, { scheduledFor: SCHEDULED_FOR, repos: REPOS }),
+      service.fire(
+        CRON_ID,
+        { scheduledFor: SCHEDULED_FOR, repos: REPOS },
+        ACCOUNT,
+      ),
     ).rejects.toMatchObject({ statusCode: 409 });
     expect(await prisma.systemCronTrigger.count()).toBe(0);
   });
@@ -307,7 +428,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
     ): Promise<void> {
       await prisma.task.create({
         data: {
-          accountId: DEFAULT_ACCOUNT_ID,
+          accountId: ACCOUNT,
           id: `SC-seed-${suffix}`,
           title: "seed",
           status,
@@ -323,10 +444,14 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
     for (const status of ["pending", "in_progress", "blocked"] as const) {
       it(`skips a repo with an open system-cron task (${status})`, async () => {
         await seedTask(status, "acme/widgets", status, "system-cron");
-        const result = await service.fire(CRON_ID, {
-          scheduledFor: SCHEDULED_FOR,
-          repos: REPOS,
-        });
+        const result = await service.fire(
+          CRON_ID,
+          {
+            scheduledFor: SCHEDULED_FOR,
+            repos: REPOS,
+          },
+          ACCOUNT,
+        );
         expect(result.claimed).toBe(true);
         expect([...result.taskIds].sort()).toEqual(
           [
@@ -344,20 +469,28 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
     for (const status of ["done", "deployed", "merged", "cancelled"] as const) {
       it(`does not skip a repo whose system-cron task is terminal (${status})`, async () => {
         await seedTask(status, "acme/widgets", status, "system-cron");
-        const result = await service.fire(CRON_ID, {
-          scheduledFor: SCHEDULED_FOR,
-          repos: REPOS,
-        });
+        const result = await service.fire(
+          CRON_ID,
+          {
+            scheduledFor: SCHEDULED_FOR,
+            repos: REPOS,
+          },
+          ACCOUNT,
+        );
         expect(result.taskIds).toHaveLength(3);
       });
     }
 
     it("does not skip a repo whose open task has a different source", async () => {
       await seedTask("fix", "acme/widgets", "pending", "security-fix");
-      const result = await service.fire(CRON_ID, {
-        scheduledFor: SCHEDULED_FOR,
-        repos: REPOS,
-      });
+      const result = await service.fire(
+        CRON_ID,
+        {
+          scheduledFor: SCHEDULED_FOR,
+          repos: REPOS,
+        },
+        ACCOUNT,
+      );
       expect(result.taskIds).toHaveLength(3);
     });
 
@@ -366,13 +499,22 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
         await seedTask(`all${i}`, repo, "pending", "system-cron");
       }
       const events: unknown[] = [];
-      const svc = new SystemCronService(prisma, undefined, async (...args) => {
-        events.push(args);
-      });
-      const result = await svc.fire(CRON_ID, {
-        scheduledFor: SCHEDULED_FOR,
-        repos: REPOS,
-      });
+      const svc = new SystemCronService(
+        prisma,
+        undefined,
+        async (...args) => {
+          events.push(args);
+        },
+        ACCOUNT,
+      );
+      const result = await svc.fire(
+        CRON_ID,
+        {
+          scheduledFor: SCHEDULED_FOR,
+          repos: REPOS,
+        },
+        ACCOUNT,
+      );
       expect(result.claimed).toBe(true);
       expect(result.taskIds).toEqual([]);
       expect(events).toHaveLength(0);
@@ -386,14 +528,22 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
     });
 
     it("skips repos opened by an earlier slot's scan", async () => {
-      await service.fire(CRON_ID, {
-        scheduledFor: SCHEDULED_FOR,
-        repos: REPOS,
-      });
-      const next = await service.fire(CRON_ID, {
-        scheduledFor: SECOND_SLOT,
-        repos: REPOS,
-      });
+      await service.fire(
+        CRON_ID,
+        {
+          scheduledFor: SCHEDULED_FOR,
+          repos: REPOS,
+        },
+        ACCOUNT,
+      );
+      const next = await service.fire(
+        CRON_ID,
+        {
+          scheduledFor: SECOND_SLOT,
+          repos: REPOS,
+        },
+        ACCOUNT,
+      );
       expect(next.claimed).toBe(true);
       expect(next.taskIds).toEqual([]);
     });
@@ -409,7 +559,7 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
       });
       const holder = prisma.$transaction(
         async (tx) => {
-          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${CRON_ID}::text))`;
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`${ACCOUNT}:${CRON_ID}`}::text))`;
           locked();
           await held;
         },
@@ -417,10 +567,14 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
       );
       await lockTaken;
       try {
-        const result = await service.fire(CRON_ID, {
-          scheduledFor: SCHEDULED_FOR,
-          repos: REPOS,
-        });
+        const result = await service.fire(
+          CRON_ID,
+          {
+            scheduledFor: SCHEDULED_FOR,
+            repos: REPOS,
+          },
+          ACCOUNT,
+        );
         expect(result.claimed).toBe(false);
         expect(result.taskIds).toEqual([]);
         expect(await prisma.systemCronTrigger.count()).toBe(0);
@@ -431,17 +585,25 @@ describeOrSkip("SystemCronService.fire (integration)", () => {
         release();
         await holder;
       }
-      const retry = await service.fire(CRON_ID, {
-        scheduledFor: SCHEDULED_FOR,
-        repos: REPOS,
-      });
+      const retry = await service.fire(
+        CRON_ID,
+        {
+          scheduledFor: SCHEDULED_FOR,
+          repos: REPOS,
+        },
+        ACCOUNT,
+      );
       expect(retry.claimed).toBe(true);
     });
   });
 
   it("404s an unknown cron and a cron outside the caller's account", async () => {
     await expect(
-      service.fire("nope", { scheduledFor: SCHEDULED_FOR, repos: REPOS }),
+      service.fire(
+        "nope",
+        { scheduledFor: SCHEDULED_FOR, repos: REPOS },
+        ACCOUNT,
+      ),
     ).rejects.toMatchObject({ statusCode: 404 });
     await expect(
       service.fire(
@@ -459,7 +621,7 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
 
   beforeEach(async () => {
     prisma = createPrismaClient(TEST_DB as string);
-    service = new SystemCronService(prisma);
+    service = new SystemCronService(prisma, undefined, undefined, ACCOUNT);
     await cleanup(prisma);
   });
 
@@ -479,27 +641,39 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
       },
       "acct-scr",
     );
-    expect(await service.lastTrigger(CRON_ID, null)).toEqual({
+    expect(await service.lastTrigger(CRON_ID, ACCOUNT)).toEqual({
       scheduledFor: null,
     });
 
-    await service.fire(CRON_ID, {
-      scheduledFor: "2026-11-14T09:00:00Z",
-      repos: ["org/repo-a"],
-    });
-    expect(await service.lastTrigger(CRON_ID, null)).toEqual({
+    await service.fire(
+      CRON_ID,
+      {
+        scheduledFor: "2026-11-14T09:00:00Z",
+        repos: ["org/repo-a"],
+      },
+      ACCOUNT,
+    );
+    expect(await service.lastTrigger(CRON_ID, ACCOUNT)).toEqual({
       scheduledFor: "2026-11-14T09:00:00.000Z",
     });
 
     // Fire out of order: the max wins, not the latest insert.
-    await service.fire(CRON_ID, {
-      scheduledFor: "2026-11-16T09:00:00Z",
-      repos: ["org/repo-a"],
-    });
-    await service.fire(CRON_ID, {
-      scheduledFor: "2026-11-15T09:00:00Z",
-      repos: ["org/repo-a"],
-    });
+    await service.fire(
+      CRON_ID,
+      {
+        scheduledFor: "2026-11-16T09:00:00Z",
+        repos: ["org/repo-a"],
+      },
+      ACCOUNT,
+    );
+    await service.fire(
+      CRON_ID,
+      {
+        scheduledFor: "2026-11-15T09:00:00Z",
+        repos: ["org/repo-a"],
+      },
+      ACCOUNT,
+    );
     expect(await service.lastTrigger(CRON_ID, "acct-scr")).toEqual({
       scheduledFor: "2026-11-16T09:00:00.000Z",
     });
@@ -507,7 +681,7 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
     await expect(service.lastTrigger(CRON_ID, "other")).rejects.toMatchObject({
       statusCode: 404,
     });
-    await expect(service.lastTrigger("nope", null)).rejects.toMatchObject({
+    await expect(service.lastTrigger("nope", ACCOUNT)).rejects.toMatchObject({
       statusCode: 404,
     });
   });
@@ -524,26 +698,38 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
       "acct-scr",
     );
     // No triggers yet.
-    expect(await service.recentTriggers(CRON_ID, 5, null)).toEqual({
+    expect(await service.recentTriggers(CRON_ID, 5, ACCOUNT)).toEqual({
       triggers: [],
       nextCursor: null,
     });
 
     // Fewer than limit; fired out of order, ordered by scheduledFor desc.
-    await service.fire(CRON_ID, {
-      scheduledFor: "2026-11-14T09:00:00Z",
-      repos: ["org/repo-a"],
-    });
+    await service.fire(
+      CRON_ID,
+      {
+        scheduledFor: "2026-11-14T09:00:00Z",
+        repos: ["org/repo-a"],
+      },
+      ACCOUNT,
+    );
     await closeScanTasks(prisma);
-    await service.fire(CRON_ID, {
-      scheduledFor: "2026-11-16T09:00:00Z",
-      repos: ["org/repo-a", "org/repo-b"],
-    });
+    await service.fire(
+      CRON_ID,
+      {
+        scheduledFor: "2026-11-16T09:00:00Z",
+        repos: ["org/repo-a", "org/repo-b"],
+      },
+      ACCOUNT,
+    );
     await closeScanTasks(prisma);
-    await service.fire(CRON_ID, {
-      scheduledFor: "2026-11-15T09:00:00Z",
-      repos: ["org/repo-a"],
-    });
+    await service.fire(
+      CRON_ID,
+      {
+        scheduledFor: "2026-11-15T09:00:00Z",
+        repos: ["org/repo-a"],
+      },
+      ACCOUNT,
+    );
     const few = await service.recentTriggers(CRON_ID, 5, "acct-scr");
     expect(few.triggers.map((t) => t.scheduledFor)).toEqual([
       "2026-11-16T09:00:00.000Z",
@@ -558,12 +744,16 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
     // More than limit: capped, still newest first.
     for (const day of ["17", "18", "19"]) {
       await closeScanTasks(prisma);
-      await service.fire(CRON_ID, {
-        scheduledFor: `2026-11-${day}T09:00:00Z`,
-        repos: ["org/repo-a"],
-      });
+      await service.fire(
+        CRON_ID,
+        {
+          scheduledFor: `2026-11-${day}T09:00:00Z`,
+          repos: ["org/repo-a"],
+        },
+        ACCOUNT,
+      );
     }
-    const capped = await service.recentTriggers(CRON_ID, 2, null);
+    const capped = await service.recentTriggers(CRON_ID, 2, ACCOUNT);
     expect(capped.triggers.map((t) => t.scheduledFor)).toEqual([
       "2026-11-19T09:00:00.000Z",
       "2026-11-18T09:00:00.000Z",
@@ -573,9 +763,9 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
     await expect(
       service.recentTriggers(CRON_ID, 5, "other"),
     ).rejects.toMatchObject({ statusCode: 404 });
-    await expect(service.recentTriggers("nope", 5, null)).rejects.toMatchObject(
-      { statusCode: 404 },
-    );
+    await expect(
+      service.recentTriggers("nope", 5, ACCOUNT),
+    ).rejects.toMatchObject({ statusCode: 404 });
   });
 
   it("creates, lists, patches and enables/disables definitions", async () => {
@@ -606,6 +796,19 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
       ),
     ).rejects.toMatchObject({ statusCode: 409 });
 
+    // SCPA-1.3: ids are per account, so another account may reuse it.
+    const otherAccount = await service.create(
+      {
+        id: CRON_ID,
+        name: "other account dup",
+        schedule: "0 9 * * *",
+        titleTemplate: "t",
+        descriptionTemplate: "d",
+      },
+      "acct-other",
+    );
+    expect(otherAccount.accountId).toBe("acct-other");
+
     const patched = await service.update(
       CRON_ID,
       { schedule: "0 10 * * 1", timezone: "UTC" },
@@ -633,23 +836,39 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
       ),
     ).rejects.toMatchObject({ statusCode: 422 });
 
-    const disabled = await service.setEnabled(CRON_ID, false, null);
+    const disabled = await service.setEnabled(CRON_ID, false, ACCOUNT);
     expect(disabled.enabled).toBe(false);
 
-    expect(await service.list({ accountId: "acct-scr" })).toHaveLength(1);
-    expect(await service.list({ accountId: "acct-other" })).toHaveLength(0);
-    expect(await service.list({ accountId: null, enabled: true })).toHaveLength(
-      0,
-    );
+    const custom = (accountId: string) =>
+      service
+        .list({ accountId })
+        .then((defs) => defs.filter((d) => !d.builtIn));
+    expect((await custom("acct-scr")).map((d) => d.enabled)).toEqual([false]);
+    expect((await custom("acct-other")).map((d) => d.enabled)).toEqual([true]);
+    expect((await custom("acct-none")).length).toBe(0);
+    expect(
+      (await service.list({ accountId: null, enabled: true })).map((d) => [
+        d.accountId,
+        d.id,
+      ]),
+    ).toEqual([["acct-other", CRON_ID]]);
 
+    // Each account's copy is its own: patching one leaves the other.
+    await service.update(CRON_ID, { name: "other renamed" }, "acct-other");
+    expect((await custom("acct-scr"))[0]?.name).toBe("Audit");
     await expect(
-      service.update(CRON_ID, { name: "x" }, "acct-other"),
+      service.update(CRON_ID, { name: "x" }, "acct-none"),
     ).rejects.toMatchObject({ statusCode: 404 });
   });
 
   it("stamps enabledAt on create and on a disabled→enabled flip only; disable clears it", async () => {
     let now = new Date("2026-11-14T08:00:00.000Z");
-    const clocked = new SystemCronService(prisma, { now: () => now });
+    const clocked = new SystemCronService(
+      prisma,
+      { now: () => now },
+      undefined,
+      ACCOUNT,
+    );
     const base = {
       name: "Audit",
       schedule: "0 9 * * *",
@@ -667,43 +886,30 @@ describeOrSkip("SystemCronService definitions (integration)", () => {
 
     // Re-enabling an already-enabled definition keeps the original stamp.
     now = new Date("2026-11-14T09:30:00.000Z");
-    const again = await clocked.setEnabled(CRON_ID, true, null);
+    const again = await clocked.setEnabled(CRON_ID, true, ACCOUNT);
     expect(again.enabledAt?.toISOString()).toBe("2026-11-14T08:00:00.000Z");
 
     // Template edits don't move it either.
-    const patched = await clocked.update(CRON_ID, { name: "Renamed" }, null);
+    const patched = await clocked.update(CRON_ID, { name: "Renamed" }, ACCOUNT);
     expect(patched.enabledAt?.toISOString()).toBe("2026-11-14T08:00:00.000Z");
 
-    const disabled = await clocked.setEnabled(CRON_ID, false, null);
+    const disabled = await clocked.setEnabled(CRON_ID, false, ACCOUNT);
     expect(disabled.enabledAt).toBeNull();
 
     now = new Date("2026-11-20T12:00:00.000Z");
-    const reenabled = await clocked.setEnabled(CRON_ID, true, null);
+    const reenabled = await clocked.setEnabled(CRON_ID, true, ACCOUNT);
     expect(reenabled.enabledAt?.toISOString()).toBe("2026-11-20T12:00:00.000Z");
   });
 });
 
-describeOrSkip("SystemCronService.reconcileDefaults (integration)", () => {
-  // account-consistency-7.1: the seed takes an explicit account.
-  const SEED_ACCOUNT = "acct-seed";
-  let prisma: PrismaClient;
-  let service: SystemCronService;
-
-  beforeEach(async () => {
-    prisma = createPrismaClient(TEST_DB as string);
-    service = new SystemCronService(prisma);
-    await cleanup(prisma);
-  });
-
-  afterEach(async () => {
-    await cleanup(prisma);
-    await prisma.$disconnect();
-  });
-
-  it("seeds all eight definitions disabled in the given account", async () => {
-    await service.reconcileDefaults(SEED_ACCOUNT);
-    const defs = await service.list({ accountId: null });
-    expect(defs.map((d) => d.id).sort()).toEqual([
+describeOrSkip(
+  "SystemCronService built-in crons per account (integration)",
+  () => {
+    // SCPA-1.3: built-ins are resolved from code per account; nothing is
+    // seeded and an account stores only enabled/enabledAt/repoScope/repos.
+    const A = "acct-a";
+    const B = "acct-b";
+    const BUILT_IN_IDS = [
       "agent-readiness",
       "docs-freshness",
       "duplication-patrol",
@@ -712,228 +918,361 @@ describeOrSkip("SystemCronService.reconcileDefaults (integration)", () => {
       "error-patrol",
       "security-patrol",
       "test-readiness",
-    ]);
-    for (const d of defs) {
-      expect(d.enabled).toBe(false);
-      expect(d.enabledAt).toBeNull();
-      expect(d.accountId).toBe(SEED_ACCOUNT);
-      expect(d.timezone).toBe("UTC");
-    }
-    const byId = Object.fromEntries(defs.map((d) => [d.id, d]));
-    expect(byId["docs-freshness"].descriptionTemplate).toBe(
-      "/shipwright:research-docs --auto --repo {repo}",
-    );
-    expect(byId["test-readiness"].descriptionTemplate).toBe(
-      "/shipwright:test-readiness --repo {repo} --full --publish",
-    );
-    const schedules = Object.fromEntries(defs.map((d) => [d.id, d.schedule]));
-    expect(schedules["entropy-patrol"]).toBe("0 4 * * 1");
-    expect(schedules["error-patrol"]).toBe("0 4 * * *");
-    expect(schedules["security-patrol"]).toBe("0 6 * * *");
-    expect(schedules["duplication-patrol"]).toBe("0 5 * * 1");
-    for (const d of defs) expect(d.repoScope).toBe("all");
-    expect(schedules.environments).toBe("0 3 * * 1");
-    expect(schedules["agent-readiness"]).toBe("0 8 * * *");
-    expect(byId["agent-readiness"].enabled).toBe(false);
-    expect(byId["agent-readiness"].repoScope).toBe("all");
-    expect(byId["agent-readiness"].descriptionTemplate).toBe(
-      "/shipwright:agent-readiness --repo {repo}",
-    );
-    expect(byId.environments.enabled).toBe(false);
-    expect(byId.environments.descriptionTemplate).toBe(
-      "/shipwright:environments-scan --repo {repo}\n/shipwright:environments-fix --repo {repo}",
-    );
-  });
+    ];
+    let prisma: PrismaClient;
+    let service: SystemCronService;
+    let now: Date;
 
-  it("firing security-patrol for 2 repos puts --repo on every command", async () => {
-    await service.reconcileDefaults(SEED_ACCOUNT);
-    await service.setEnabled("security-patrol", true, null);
-    const result = await service.fire("security-patrol", {
-      scheduledFor: "2026-11-23T06:00:00Z",
-      repos: ["acme/widgets", "acme/gadgets"],
+    beforeEach(async () => {
+      prisma = createPrismaClient(TEST_DB as string);
+      now = new Date("2026-11-14T08:00:00.000Z");
+      service = new SystemCronService(
+        prisma,
+        { now: () => now },
+        undefined,
+        ACCOUNT,
+      );
+      await cleanup(prisma);
     });
-    expect(result.taskIds).toHaveLength(2);
-    for (const id of result.taskIds) expect(id).toMatch(/^SC-security-patrol-/);
-    for (const repo of ["acme/widgets", "acme/gadgets"]) {
-      const task = await prisma.task.findFirst({
-        where: { repo, id: { startsWith: "SC-security-patrol-" } },
+
+    afterEach(async () => {
+      await cleanup(prisma);
+      await prisma.$disconnect();
+    });
+
+    const resolved = async (accountId: string, id: string) =>
+      (await service.list({ accountId })).find((d) => d.id === id);
+
+    it("listing built-ins writes no rows (nothing is seeded at boot or on read)", async () => {
+      await service.list({ accountId: A });
+      await service.list({ accountId: null });
+      expect(await prisma.systemCronDefinition.count()).toBe(0);
+    });
+
+    it("an account with no stored rows sees every built-in disabled, scope all, from code", async () => {
+      const defs = await service.list({ accountId: A });
+      expect(defs.map((d) => d.id)).toEqual(BUILT_IN_IDS);
+      for (const d of defs) {
+        expect(d.builtIn).toBe(true);
+        expect(d.enabled).toBe(false);
+        expect(d.enabledAt).toBeNull();
+        expect(d.accountId).toBe(A);
+        expect(d.timezone).toBe("UTC");
+        expect(d.repoScope).toBe("all");
+        expect(d.repos).toEqual([]);
+        expect(d.createdAt).toBeNull();
+      }
+      const byId = Object.fromEntries(defs.map((d) => [d.id, d]));
+      expect(byId["docs-freshness"]?.descriptionTemplate).toBe(
+        "/shipwright:research-docs --auto --repo {repo}",
+      );
+      expect(byId["test-readiness"]?.descriptionTemplate).toBe(
+        "/shipwright:test-readiness --repo {repo} --full --publish",
+      );
+      expect(byId["agent-readiness"]?.descriptionTemplate).toBe(
+        "/shipwright:agent-readiness --repo {repo}",
+      );
+      expect(byId.environments?.descriptionTemplate).toBe(
+        "/shipwright:environments-scan --repo {repo}\n/shipwright:environments-fix --repo {repo}",
+      );
+      const schedules = Object.fromEntries(defs.map((d) => [d.id, d.schedule]));
+      expect(schedules).toEqual({
+        "agent-readiness": "0 8 * * *",
+        "docs-freshness": "0 7 * * *",
+        "duplication-patrol": "0 5 * * 1",
+        "entropy-patrol": "0 4 * * 1",
+        environments: "0 3 * * 1",
+        "error-patrol": "0 4 * * *",
+        "security-patrol": "0 6 * * *",
+        "test-readiness": "0 6 * * *",
       });
-      const commands = (task?.description ?? "").split("\n");
-      expect(commands).toEqual([
-        `/shipwright:security-scan --repo ${repo}`,
-        `/shipwright:security-fix --repo ${repo}`,
+      // Reading writes nothing, and with no stored row anywhere an admin
+      // listing of every account is empty.
+      expect(await prisma.systemCronDefinition.count()).toBe(0);
+      expect(await service.list({ accountId: null })).toEqual([]);
+    });
+
+    it("enabling a built-in in one account creates its row and leaves other accounts disabled", async () => {
+      const on = await service.setEnabled("docs-freshness", true, A);
+      expect(on.enabled).toBe(true);
+      expect(on.builtIn).toBe(true);
+      expect(on.accountId).toBe(A);
+      expect(on.enabledAt?.toISOString()).toBe("2026-11-14T08:00:00.000Z");
+
+      expect((await resolved(A, "docs-freshness"))?.enabled).toBe(true);
+      expect((await resolved(B, "docs-freshness"))?.enabled).toBe(false);
+      const rows = await prisma.systemCronDefinition.findMany();
+      expect(rows.map((r) => [r.accountId, r.id, r.enabled])).toEqual([
+        [A, "docs-freshness", true],
       ]);
-    }
-  });
 
-  it("error-patrol chains scan, fix and resolve in one session", async () => {
-    await service.reconcileDefaults(SEED_ACCOUNT);
-    const def = (await service.list({ accountId: null })).find(
-      (d) => d.id === "error-patrol",
-    );
-    const t = def?.descriptionTemplate ?? "";
-    for (const c of ["error-scan", "error-fix", "error-resolve"]) {
-      expect(t).toContain(`/shipwright:${c} --repo {repo}`);
-    }
-    expect(t).toContain("invoke each one immediately");
-    expect(t).toContain("Continue automatically");
-  });
+      // Admin listing without an account: every account with a stored row.
+      const all = await service.list({ accountId: null });
+      expect(new Set(all.map((d) => d.accountId))).toEqual(new Set([A]));
+      expect(all).toHaveLength(BUILT_IN_IDS.length);
+      const enabled = await service.list({ accountId: null, enabled: true });
+      expect(enabled.map((d) => [d.accountId, d.id])).toEqual([
+        [A, "docs-freshness"],
+      ]);
 
-  it("rejects system-owned fields on a default definition and allows repoScope/repos", async () => {
-    await service.reconcileDefaults(SEED_ACCOUNT);
-    for (const patch of [
-      { name: "Custom" },
-      { schedule: "0 9 * * 2" },
-      { timezone: "UTC" },
-      { titleTemplate: "x {repo}" },
-      { descriptionTemplate: "x {repo}" },
-    ]) {
-      const field = Object.keys(patch)[0];
-      await expect(
-        service.update("docs-freshness", patch, null),
-      ).rejects.toMatchObject({
-        statusCode: 422,
-        message: expect.stringContaining(field),
+      // Re-enabling keeps the stamp.
+      now = new Date("2026-11-15T08:00:00.000Z");
+      const again = await service.setEnabled("docs-freshness", true, A);
+      expect(again.enabledAt?.toISOString()).toBe("2026-11-14T08:00:00.000Z");
+    });
+
+    it("disabling or scoping a built-in with no stored row creates the row", async () => {
+      const off = await service.setEnabled("entropy-patrol", false, A);
+      expect(off.enabled).toBe(false);
+      const scoped = await service.update(
+        "security-patrol",
+        { repoScope: "selected", repos: ["acme/widgets"] },
+        B,
+      );
+      expect(scoped.repoScope).toBe("selected");
+      expect(scoped.repos).toEqual(["acme/widgets"]);
+      expect(scoped.enabled).toBe(false);
+      const rows = await prisma.systemCronDefinition.findMany({
+        orderBy: { accountId: "asc" },
       });
-    }
-    const ok = await service.update(
-      "docs-freshness",
-      { repoScope: "selected", repos: ["acme/widgets"] },
-      null,
-    );
-    expect(ok.repoScope).toBe("selected");
-    expect(ok.repos).toEqual(["acme/widgets"]);
-  });
+      expect(
+        rows.map((r) => [r.accountId, r.id, r.enabled, r.repoScope]),
+      ).toEqual([
+        [A, "entropy-patrol", false, "all"],
+        [B, "security-patrol", false, "selected"],
+      ]);
+      expect((await resolved(A, "security-patrol"))?.repoScope).toBe("all");
+    });
 
-  // The update API can no longer edit a default's system-owned fields, so drift
-  // is simulated directly in the DB (e.g. a row left over from an older
-  // release) to verify reconcile still re-applies them from code at boot.
-  it("re-applies drifted system-owned fields from the defaults", async () => {
-    await service.reconcileDefaults(SEED_ACCOUNT);
-    await prisma.systemCronDefinition.update({
-      where: { id: "docs-freshness" },
-      data: {
-        name: "Custom",
-        schedule: "0 9 * * 2",
-        timezone: "America/New_York",
-        titleTemplate: "custom title {repo}",
-        descriptionTemplate: "custom {repo}",
-      },
+    it("rejects code-owned fields on a built-in with 422 and writes nothing", async () => {
+      for (const patch of [
+        { name: "Custom" },
+        { schedule: "0 9 * * 2" },
+        { timezone: "UTC" },
+        { titleTemplate: "x {repo}" },
+        { descriptionTemplate: "x {repo}" },
+      ]) {
+        const field = Object.keys(patch)[0];
+        await expect(
+          service.update("docs-freshness", patch, A),
+        ).rejects.toMatchObject({
+          statusCode: 422,
+          message: expect.stringContaining(field),
+        });
+      }
+      expect(await prisma.systemCronDefinition.count()).toBe(0);
     });
-    await service.reconcileDefaults(SEED_ACCOUNT);
-    const def = (await service.list({ accountId: null })).find(
-      (d) => d.id === "docs-freshness",
-    );
-    expect(def?.name).toBe("Docs freshness");
-    expect(def?.schedule).toBe("0 7 * * *");
-    expect(def?.timezone).toBe("UTC");
-    expect(def?.titleTemplate).toBe("Docs freshness: {repo}");
-    expect(def?.descriptionTemplate).toBe(
-      "/shipwright:research-docs --auto --repo {repo}",
-    );
-    expect(await service.list({ accountId: null })).toHaveLength(8);
-  });
 
-  it("never changes operator-owned fields (enabled, enabledAt, scope, repos)", async () => {
-    await service.reconcileDefaults(SEED_ACCOUNT);
-    await service.setEnabled("entropy-patrol", true, null);
-    // schedule drift is written directly: the API rejects schedule edits on a
-    // platform default.
-    await prisma.systemCronDefinition.update({
-      where: { id: "entropy-patrol" },
-      data: { schedule: "0 9 * * 2" },
-    });
-    await service.update(
-      "entropy-patrol",
-      { repoScope: "selected", repos: ["acme/widgets"] },
-      null,
-    );
-    const before = await prisma.systemCronDefinition.findUniqueOrThrow({
-      where: { id: "entropy-patrol" },
-    });
-    await service.reconcileDefaults(SEED_ACCOUNT);
-    const after = await prisma.systemCronDefinition.findUniqueOrThrow({
-      where: { id: "entropy-patrol" },
-    });
-    expect(after.schedule).toBe("0 4 * * 1");
-    expect(after.enabled).toBe(true);
-    expect(after.enabledAt?.toISOString()).toBe(
-      before.enabledAt?.toISOString(),
-    );
-    expect(after.repoScope).toBe("selected");
-    expect(after.repos).toEqual(["acme/widgets"]);
-    expect(after.accountId).toBe(before.accountId);
-  });
+    it("never reads a stored row's code-owned columns; existing rows keep enabled and enabledAt", async () => {
+      // A row from before SCPA-1.3 (or drifted out of band): enabled, with
+      // stale code-owned columns.
+      await prisma.systemCronDefinition.create({
+        data: {
+          accountId: A,
+          id: "docs-freshness",
+          name: "Stale",
+          schedule: "0 9 * * 2",
+          timezone: "UTC",
+          titleTemplate: "stale title {repo}",
+          descriptionTemplate: "stale {repo}",
+          enabled: true,
+          enabledAt: new Date("2026-11-01T00:00:00.000Z"),
+          repoScope: "selected",
+          repos: ["acme/widgets"],
+        },
+      });
+      const def = await resolved(A, "docs-freshness");
+      expect(def?.name).toBe("Docs freshness");
+      expect(def?.schedule).toBe("0 7 * * *");
+      expect(def?.titleTemplate).toBe("Docs freshness: {repo}");
+      expect(def?.enabled).toBe(true);
+      expect(def?.enabledAt?.toISOString()).toBe("2026-11-01T00:00:00.000Z");
+      expect(def?.repos).toEqual(["acme/widgets"]);
 
-  it("does not change the account of a default id living elsewhere", async () => {
-    await service.reconcileDefaults(SEED_ACCOUNT);
-    await prisma.systemCronDefinition.update({
-      where: { id: "docs-freshness" },
-      data: { accountId: "other-acct", name: "Drifted" },
+      const result = await service.fire(
+        "docs-freshness",
+        { scheduledFor: "2026-11-14T07:00:00Z", repos: ["acme/widgets"] },
+        A,
+      );
+      const task = await prisma.task.findUniqueOrThrow({
+        where: { id: result.taskIds[0] },
+      });
+      expect(task.title).toBe("Docs freshness: acme/widgets");
+      expect(task.description).toBe(
+        "/shipwright:research-docs --auto --repo acme/widgets",
+      );
+      expect(task.accountId).toBe(A);
     });
-    await service.reconcileDefaults(SEED_ACCOUNT);
-    const row = await prisma.systemCronDefinition.findUniqueOrThrow({
-      where: { id: "docs-freshness" },
-    });
-    expect(row.accountId).toBe("other-acct");
-    expect(row.name).toBe("Docs freshness");
-  });
 
-  it("inserts a missing default id disabled with scope all", async () => {
-    await service.reconcileDefaults(SEED_ACCOUNT);
-    await prisma.systemCronDefinition.delete({ where: { id: "environments" } });
-    await service.reconcileDefaults(SEED_ACCOUNT);
-    const row = await prisma.systemCronDefinition.findUniqueOrThrow({
-      where: { id: "environments" },
+    it("firing security-patrol for 2 repos puts --repo on every command", async () => {
+      await service.setEnabled("security-patrol", true, A);
+      const result = await service.fire(
+        "security-patrol",
+        {
+          scheduledFor: "2026-11-23T06:00:00Z",
+          repos: ["acme/widgets", "acme/gadgets"],
+        },
+        A,
+      );
+      expect(result.taskIds).toHaveLength(2);
+      for (const id of result.taskIds)
+        expect(id).toMatch(/^SC-security-patrol-/);
+      for (const repo of ["acme/widgets", "acme/gadgets"]) {
+        const task = await prisma.task.findFirst({
+          where: { repo, id: { startsWith: "SC-security-patrol-" } },
+        });
+        expect((task?.description ?? "").split("\n")).toEqual([
+          `/shipwright:security-scan --repo ${repo}`,
+          `/shipwright:security-fix --repo ${repo}`,
+        ]);
+      }
     });
-    expect(row.enabled).toBe(false);
-    expect(row.enabledAt).toBeNull();
-    expect(row.repoScope).toBe("all");
-    expect(row.accountId).toBe(SEED_ACCOUNT);
-  });
 
-  it("leaves a custom (non-default) definition untouched", async () => {
-    await service.create(
-      {
-        id: "my-custom",
-        name: "Mine",
-        schedule: "5 5 * * *",
-        titleTemplate: "t {repo}",
-        descriptionTemplate: "d {repo}",
-      },
-      "default",
-    );
-    const before = await prisma.systemCronDefinition.findUniqueOrThrow({
-      where: { id: "my-custom" },
+    it("error-patrol chains scan, fix and resolve in one session", async () => {
+      const t = (await resolved(A, "error-patrol"))?.descriptionTemplate ?? "";
+      for (const c of ["error-scan", "error-fix", "error-resolve"]) {
+        expect(t).toContain(`/shipwright:${c} --repo {repo}`);
+      }
+      expect(t).toContain("invoke each one immediately");
+      expect(t).toContain("Continue automatically");
     });
-    await service.reconcileDefaults(SEED_ACCOUNT);
-    const after = await prisma.systemCronDefinition.findUniqueOrThrow({
-      where: { id: "my-custom" },
-    });
-    expect(after).toEqual(before);
-  });
 
-  it("is idempotent: a second run writes nothing (updatedAt, enabledAt kept)", async () => {
-    await service.reconcileDefaults(SEED_ACCOUNT);
-    await service.setEnabled("docs-freshness", true, null);
-    // Direct write: the API rejects name edits on a platform default.
-    await prisma.systemCronDefinition.update({
-      where: { id: "docs-freshness" },
-      data: { name: "Drifted" },
+    it("a disabled built-in (no stored row) is a 409 on fire and claims nothing", async () => {
+      await expect(
+        service.fire(
+          "docs-freshness",
+          { scheduledFor: "2026-11-14T07:00:00Z", repos: ["acme/widgets"] },
+          A,
+        ),
+      ).rejects.toMatchObject({ statusCode: 409 });
+      expect(await prisma.systemCronTrigger.count()).toBe(0);
     });
-    await service.reconcileDefaults(SEED_ACCOUNT);
-    const first = await prisma.systemCronDefinition.findMany({
-      orderBy: { id: "asc" },
+
+    it("create rejects a built-in id and allows the same custom id in two accounts", async () => {
+      const custom = {
+        id: "dep-audit",
+        name: "Audit",
+        schedule: "0 9 * * *",
+        titleTemplate: "Audit {repo}",
+        descriptionTemplate: "Audit {repo}",
+      };
+      await expect(
+        service.create({ ...custom, id: "docs-freshness" }, A),
+      ).rejects.toMatchObject({ statusCode: 409 });
+      const inA = await service.create(custom, A);
+      const inB = await service.create({ ...custom, name: "B audit" }, B);
+      expect([inA.accountId, inB.accountId]).toEqual([A, B]);
+      expect(inA.builtIn).toBe(false);
+      await expect(service.create(custom, A)).rejects.toMatchObject({
+        statusCode: 409,
+      });
+      expect((await resolved(B, "dep-audit"))?.name).toBe("B audit");
+      // Each account's copy is addressed only through its own account.
+      await service.setEnabled("dep-audit", false, B);
+      expect((await resolved(A, "dep-audit"))?.enabled).toBe(true);
+      await expect(
+        service.update("dep-audit", { name: "x" }, "acct-none"),
+      ).rejects.toMatchObject({ statusCode: 404 });
     });
-    await new Promise((r) => setTimeout(r, 20));
-    await service.reconcileDefaults(SEED_ACCOUNT);
-    const second = await prisma.systemCronDefinition.findMany({
-      orderBy: { id: "asc" },
+
+    it("an open scan task for a repo in account A does not stop the same cron filing for it in account B", async () => {
+      await service.setEnabled("entropy-patrol", true, A);
+      await service.setEnabled("entropy-patrol", true, B);
+      const fire = (accountId: string, scheduledFor: string) =>
+        service.fire(
+          "entropy-patrol",
+          { scheduledFor, repos: ["acme/widgets"] },
+          accountId,
+        );
+
+      const a1 = await fire(A, "2026-11-16T04:00:00Z");
+      expect(a1.taskIds).toHaveLength(1);
+      // A's task is still open: B's next slot still files one for the repo...
+      const b2 = await fire(B, "2026-11-23T04:00:00Z");
+      expect(b2.claimed).toBe(true);
+      expect(b2.taskIds).toHaveLength(1);
+      const bTask = await prisma.task.findUniqueOrThrow({
+        where: { id: b2.taskIds[0] },
+      });
+      expect(bTask.accountId).toBe(B);
+      // ...while A's own next slot skips it (one open scan task per account).
+      const a2 = await fire(A, "2026-11-23T04:00:00Z");
+      expect(a2.claimed).toBe(true);
+      expect(a2.taskIds).toEqual([]);
+
+      // Triggers are per account.
+      expect(await service.lastTrigger("entropy-patrol", A)).toEqual({
+        scheduledFor: "2026-11-23T04:00:00.000Z",
+      });
+      const bTriggers = await service.recentTriggers("entropy-patrol", 5, B);
+      expect(bTriggers.triggers.map((t) => t.scheduledFor)).toEqual([
+        "2026-11-23T04:00:00.000Z",
+      ]);
+      expect(await service.lastTrigger("entropy-patrol", "acct-c")).toEqual({
+        scheduledFor: null,
+      });
     });
-    expect(second).toEqual(first);
-    expect(second).toHaveLength(8);
-  });
-});
+
+    it("the same slot is claimed once per account", async () => {
+      await service.setEnabled("entropy-patrol", true, A);
+      await service.setEnabled("entropy-patrol", true, B);
+      const slot = "2026-11-16T04:00:00Z";
+      const a = await service.fire(
+        "entropy-patrol",
+        { scheduledFor: slot, repos: ["acme/widgets"] },
+        A,
+      );
+      const b = await service.fire(
+        "entropy-patrol",
+        { scheduledFor: slot, repos: ["other/gizmo"] },
+        B,
+      );
+      expect([a.claimed, b.claimed]).toEqual([true, true]);
+      expect(await prisma.systemCronTrigger.count()).toBe(2);
+    });
+
+    it("the advisory lock is per (account, cron)", async () => {
+      await service.setEnabled("entropy-patrol", true, A);
+      await service.setEnabled("entropy-patrol", true, B);
+      let release!: () => void;
+      const held = new Promise<void>((r) => {
+        release = r;
+      });
+      let locked!: () => void;
+      const lockTaken = new Promise<void>((r) => {
+        locked = r;
+      });
+      const key = `${A}:entropy-patrol`;
+      const holder = prisma.$transaction(
+        async (tx) => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${key}::text))`;
+          locked();
+          await held;
+        },
+        { timeout: 30_000 },
+      );
+      await lockTaken;
+      try {
+        const input = {
+          scheduledFor: "2026-11-16T04:00:00Z",
+          repos: ["acme/widgets"],
+        };
+        expect((await service.fire("entropy-patrol", input, A)).claimed).toBe(
+          false,
+        );
+        const inB = await service.fire(
+          "entropy-patrol",
+          { ...input, repos: ["other/gizmo"] },
+          B,
+        );
+        expect(inB.claimed).toBe(true);
+      } finally {
+        release();
+        await holder;
+      }
+    });
+  },
+);
 
 describeOrSkip(
   "SystemCronService repoScope / repos (CRS-1.1, integration)",
@@ -949,7 +1288,7 @@ describeOrSkip(
 
     beforeEach(async () => {
       prisma = createPrismaClient(TEST_DB as string);
-      service = new SystemCronService(prisma);
+      service = new SystemCronService(prisma, undefined, undefined, ACCOUNT);
       await cleanup(prisma);
     });
 
@@ -992,8 +1331,10 @@ describeOrSkip(
       );
       expect(def.repoScope).toBe("selected");
       expect(def.repos).toEqual(["acme/a", "acme/b"]);
-      const [listed] = await service.list({ accountId: null });
-      expect(listed.repos).toEqual(["acme/a", "acme/b"]);
+      const listed = (await service.list({ accountId: null })).find(
+        (d) => d.id === "crs-sel",
+      );
+      expect(listed?.repos).toEqual(["acme/a", "acme/b"]);
     });
 
     it("'all' ignores repos on create", async () => {
@@ -1037,13 +1378,17 @@ describeOrSkip(
       await service.create({ id: "crs-upd", ...base }, DEFAULT_ACCOUNT_ID);
       // 'selected' without repos fails against an 'all' definition.
       await expect(
-        service.update("crs-upd", { repoScope: "selected" }, null),
+        service.update(
+          "crs-upd",
+          { repoScope: "selected" },
+          DEFAULT_ACCOUNT_ID,
+        ),
       ).rejects.toThrow(/non-empty/);
 
       const sel = await service.update(
         "crs-upd",
         { repoScope: "selected", repos: ["acme/a"] },
-        null,
+        DEFAULT_ACCOUNT_ID,
       );
       expect(sel.repos).toEqual(["acme/a"]);
 
@@ -1051,23 +1396,31 @@ describeOrSkip(
       const next = await service.update(
         "crs-upd",
         { repos: ["acme/b", "acme/b"] },
-        null,
+        DEFAULT_ACCOUNT_ID,
       );
       expect(next.repoScope).toBe("selected");
       expect(next.repos).toEqual(["acme/b"]);
 
       // unrelated patch leaves scope untouched.
-      const same = await service.update("crs-upd", { name: "renamed" }, null);
+      const same = await service.update(
+        "crs-upd",
+        { name: "renamed" },
+        DEFAULT_ACCOUNT_ID,
+      );
       expect(same.repos).toEqual(["acme/b"]);
 
       await expect(
-        service.update("crs-upd", { repos: [] }, null),
+        service.update("crs-upd", { repos: [] }, DEFAULT_ACCOUNT_ID),
       ).rejects.toThrow(/non-empty/);
       await expect(
-        service.update("crs-upd", { repos: ["bad repo"] }, null),
+        service.update("crs-upd", { repos: ["bad repo"] }, DEFAULT_ACCOUNT_ID),
       ).rejects.toThrow(/org\/repo/);
 
-      const all = await service.update("crs-upd", { repoScope: "all" }, null);
+      const all = await service.update(
+        "crs-upd",
+        { repoScope: "all" },
+        DEFAULT_ACCOUNT_ID,
+      );
       expect(all.repoScope).toBe("all");
       expect(all.repos).toEqual([]);
     });
@@ -1075,6 +1428,8 @@ describeOrSkip(
 );
 
 describeOrSkip("SystemCronService agent repo scope (integration)", () => {
+  const custom = <T extends { builtIn: boolean }>(defs: T[]): T[] =>
+    defs.filter((d) => !d.builtIn);
   let prisma: PrismaClient;
   let service: SystemCronService;
   const base = {
@@ -1089,7 +1444,7 @@ describeOrSkip("SystemCronService agent repo scope (integration)", () => {
 
   beforeEach(async () => {
     prisma = createPrismaClient(TEST_DB as string);
-    service = new SystemCronService(prisma);
+    service = new SystemCronService(prisma, undefined, undefined, ACCOUNT);
     await cleanup(prisma);
     await prisma.systemCronDefinition.createMany({
       data: [
@@ -1110,7 +1465,7 @@ describeOrSkip("SystemCronService agent repo scope (integration)", () => {
     });
     await prisma.systemCronTrigger.create({
       data: {
-        accountId: DEFAULT_ACCOUNT_ID,
+        accountId: base.accountId,
         cronId: "scope-out",
         slot: SLOT,
         scheduledFor: new Date("2026-11-14T09:00:00Z"),
@@ -1125,10 +1480,9 @@ describeOrSkip("SystemCronService agent repo scope (integration)", () => {
   });
 
   it("list narrows to the agent's repos and omits empty intersections", async () => {
-    const defs = await service.list({
-      accountId: "acct-scr",
-      agentRepos: ["acme/in"],
-    });
+    const defs = custom(
+      await service.list({ accountId: "acct-scr", agentRepos: ["acme/in"] }),
+    );
     expect(defs.map((d) => [d.id, d.repos])).toEqual([
       ["scope-all", []],
       ["scope-mixed", ["acme/in"]],
@@ -1136,11 +1490,10 @@ describeOrSkip("SystemCronService agent repo scope (integration)", () => {
   });
 
   it("list is unrestricted when agentRepos is null or omitted", async () => {
-    const withNull = await service.list({
-      accountId: "acct-scr",
-      agentRepos: null,
-    });
-    const omitted = await service.list({ accountId: "acct-scr" });
+    const withNull = custom(
+      await service.list({ accountId: "acct-scr", agentRepos: null }),
+    );
+    const omitted = custom(await service.list({ accountId: "acct-scr" }));
     expect(withNull).toHaveLength(3);
     expect(omitted).toHaveLength(3);
     expect(omitted.find((d) => d.id === "scope-mixed")?.repos).toEqual([
@@ -1151,7 +1504,11 @@ describeOrSkip("SystemCronService agent repo scope (integration)", () => {
 
   it("an empty agent scope sees only repoScope=all definitions", async () => {
     const defs = await service.list({ accountId: "acct-scr", agentRepos: [] });
-    expect(defs.map((d) => d.id)).toEqual(["scope-all"]);
+    expect(custom(defs).map((d) => d.id)).toEqual(["scope-all"]);
+    // Built-ins with no stored row are scope all, so they stay visible.
+    expect(defs.filter((d) => d.builtIn)).toHaveLength(
+      DEFAULT_SYSTEM_CRONS.length,
+    );
   });
 
   it("lastTrigger and recentTriggers 404 a definition with no in-scope repo", async () => {
@@ -1170,5 +1527,95 @@ describeOrSkip("SystemCronService agent repo scope (integration)", () => {
     // Unrestricted caller still reads it.
     const last = await service.lastTrigger("scope-out", "acct-scr");
     expect(last.scheduledFor).toBe("2026-11-14T09:00:00.000Z");
+  });
+});
+
+describeOrSkip("SystemCronService.delete (integration)", () => {
+  let prisma: PrismaClient;
+  let service: SystemCronService;
+  const A = "acct-del-a";
+  const B = "acct-del-b";
+  const ID = "del-audit";
+  const input = {
+    id: ID,
+    name: "Delete audit",
+    schedule: "0 9 * * *",
+    titleTemplate: "Audit {repo}",
+    descriptionTemplate: "Audit {repo}",
+  };
+
+  beforeEach(async () => {
+    prisma = createPrismaClient(TEST_DB as string);
+    service = new SystemCronService(prisma);
+    await cleanup(prisma);
+  });
+
+  afterEach(async () => {
+    await cleanup(prisma);
+    await prisma.$disconnect();
+  });
+
+  it("removes the cron and its triggers, keeps filed tasks and the other account's copy", async () => {
+    await service.create(input, A);
+    await service.create(input, B);
+    await service.setEnabled(ID, true, A);
+    await service.setEnabled(ID, true, B);
+    const fired = await service.fire(
+      ID,
+      { scheduledFor: "2026-11-14T09:00:00Z", repos: ["acme/widgets"] },
+      A,
+    );
+    await service.fire(
+      ID,
+      { scheduledFor: "2026-11-14T09:00:00Z", repos: ["acme/gadgets"] },
+      B,
+    );
+    expect(fired.taskIds).toHaveLength(1);
+
+    await service.delete(ID, A);
+
+    expect(
+      await prisma.systemCronDefinition.count({
+        where: { accountId: A, id: ID },
+      }),
+    ).toBe(0);
+    expect(
+      await prisma.systemCronTrigger.count({
+        where: { accountId: A, cronId: ID },
+      }),
+    ).toBe(0);
+    // Tasks it filed survive.
+    expect(
+      await prisma.task.findUnique({ where: { id: fired.taskIds[0] } }),
+    ).not.toBeNull();
+    // The other account's copy and trigger are intact.
+    expect(
+      await prisma.systemCronDefinition.count({
+        where: { accountId: B, id: ID },
+      }),
+    ).toBe(1);
+    expect(
+      await prisma.systemCronTrigger.count({
+        where: { accountId: B, cronId: ID },
+      }),
+    ).toBe(1);
+    await expect(service.delete(ID, A)).rejects.toMatchObject({
+      statusCode: 404,
+    });
+  });
+
+  it("409s a built-in id and changes nothing; create of a built-in id is 409", async () => {
+    await service.setEnabled("docs-freshness", true, A);
+    await expect(service.delete("docs-freshness", A)).rejects.toMatchObject({
+      statusCode: 409,
+    });
+    expect(
+      await prisma.systemCronDefinition.count({
+        where: { accountId: A, id: "docs-freshness" },
+      }),
+    ).toBe(1);
+    await expect(
+      service.create({ ...input, id: "docs-freshness" }, A),
+    ).rejects.toMatchObject({ statusCode: 409 });
   });
 });

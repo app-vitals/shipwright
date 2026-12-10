@@ -1,14 +1,15 @@
 /**
  * task-store/src/duplication-patrol-rename-migration.integration.test.ts
  *
- * RDY-6.1: the 20261202000000_retire_consolidation_patrol data migration plus
- * the boot seeder. Seeds an ENABLED definition under the retired cron id with
- * a claimed trigger slot, recorded runs and tracked findings (alongside rows
- * for an unrelated cron that must survive), runs the exact SQL shipped in
- * migration.sql, then runs SystemCronService.reconcileDefaults(account) the way boot
- * does. Asserts no definition/trigger/run/finding row carries the old id and
- * a disabled `duplication-patrol` definition exists. No data is backfilled:
- * tracking under the new id starts from zero.
+ * RDY-6.1: the 20261202000000_retire_consolidation_patrol data migration.
+ * Seeds an ENABLED definition under the retired cron id with a claimed
+ * trigger slot, recorded runs and tracked findings (alongside rows for an
+ * unrelated cron that must survive) and runs the exact SQL shipped in
+ * migration.sql. Asserts no definition/trigger/run/finding row carries the
+ * old id and that the account sees `duplication-patrol` as a disabled
+ * built-in (resolved from code since SCPA-1.3; nothing is seeded, so no row
+ * is stored). No data is backfilled: tracking under the new id starts from
+ * zero.
  *
  * Requires DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST to be set; skips otherwise.
  */
@@ -126,80 +127,82 @@ async function rowsFor(prisma: PrismaClient, cronId: string) {
   };
 }
 
-describeOrSkip(
-  "retire consolidation patrol migration + seeder (integration)",
-  () => {
-    let prisma: PrismaClient;
+describeOrSkip("retire consolidation patrol migration (integration)", () => {
+  let prisma: PrismaClient;
 
-    beforeEach(async () => {
-      prisma = createPrismaClient(TEST_DB as string);
-      await clear(prisma);
+  beforeEach(async () => {
+    prisma = createPrismaClient(TEST_DB as string);
+    await clear(prisma);
+  });
+
+  afterEach(async () => {
+    await clear(prisma);
+    await prisma.$disconnect();
+  });
+
+  it("deletes every row keyed on the old id and duplication-patrol resolves disabled", async () => {
+    await seedCron(prisma, OLD_ID);
+    await seedCron(prisma, OTHER_ID);
+    expect(await rowsFor(prisma, OLD_ID)).toEqual({
+      definitions: 1,
+      triggers: 1,
+      runs: 2,
+      findings: 2,
     });
 
-    afterEach(async () => {
-      await clear(prisma);
-      await prisma.$disconnect();
+    await runMigration(prisma);
+    // Idempotent: a re-run is a no-op.
+    await runMigration(prisma);
+
+    expect(await rowsFor(prisma, OLD_ID)).toEqual({
+      definitions: 0,
+      triggers: 0,
+      runs: 0,
+      findings: 0,
     });
 
-    it("deletes every row keyed on the old id and the seeder adds a disabled duplication-patrol", async () => {
-      await seedCron(prisma, OLD_ID);
-      await seedCron(prisma, OTHER_ID);
-      expect(await rowsFor(prisma, OLD_ID)).toEqual({
-        definitions: 1,
-        triggers: 1,
-        runs: 2,
-        findings: 2,
-      });
-
-      await runMigration(prisma);
-      // Idempotent: a re-run is a no-op.
-      await runMigration(prisma);
-      await new SystemCronService(prisma).reconcileDefaults("default");
-
-      expect(await rowsFor(prisma, OLD_ID)).toEqual({
-        definitions: 0,
-        triggers: 0,
-        runs: 0,
-        findings: 0,
-      });
-
-      const created = await prisma.systemCronDefinition.findUniqueOrThrow({
-        where: { id: NEW_ID },
-      });
-      expect(created.enabled).toBe(false);
-      expect(created.enabledAt).toBeNull();
-      expect(created.name).toBe("Duplication patrol");
-      expect(created.repoScope).toBe("all");
-      // No backfill: tracking under the new id starts from zero.
-      expect(await rowsFor(prisma, NEW_ID)).toEqual({
-        definitions: 1,
-        triggers: 0,
-        runs: 0,
-        findings: 0,
-      });
-
-      // The unrelated cron keeps its rows and its operator-set enable state.
-      expect(await rowsFor(prisma, OTHER_ID)).toEqual({
-        definitions: 1,
-        triggers: 1,
-        runs: 2,
-        findings: 2,
-      });
-      const other = await prisma.systemCronDefinition.findUniqueOrThrow({
-        where: { id: OTHER_ID },
-      });
-      expect(other.enabled).toBe(true);
+    const resolved = (
+      await new SystemCronService(prisma).list({
+        accountId: DEFAULT_ACCOUNT_ID,
+      })
+    ).find((d) => d.id === NEW_ID);
+    expect(resolved?.builtIn).toBe(true);
+    expect(resolved?.enabled).toBe(false);
+    expect(resolved?.enabledAt).toBeNull();
+    expect(resolved?.name).toBe("Duplication patrol");
+    expect(resolved?.repoScope).toBe("all");
+    // No backfill and no seeded row: tracking under the new id starts from
+    // zero.
+    expect(await rowsFor(prisma, NEW_ID)).toEqual({
+      definitions: 0,
+      triggers: 0,
+      runs: 0,
+      findings: 0,
     });
 
-    it("is a no-op on a database that never held the old id", async () => {
-      await seedCron(prisma, OTHER_ID);
-      await runMigration(prisma);
-      expect(await rowsFor(prisma, OTHER_ID)).toEqual({
-        definitions: 1,
-        triggers: 1,
-        runs: 2,
-        findings: 2,
-      });
+    // The unrelated cron keeps its rows and its operator-set enable state.
+    expect(await rowsFor(prisma, OTHER_ID)).toEqual({
+      definitions: 1,
+      triggers: 1,
+      runs: 2,
+      findings: 2,
     });
-  },
-);
+    const other = await prisma.systemCronDefinition.findUniqueOrThrow({
+      where: {
+        accountId_id: { accountId: DEFAULT_ACCOUNT_ID, id: OTHER_ID },
+      },
+    });
+    expect(other.enabled).toBe(true);
+  });
+
+  it("is a no-op on a database that never held the old id", async () => {
+    await seedCron(prisma, OTHER_ID);
+    await runMigration(prisma);
+    expect(await rowsFor(prisma, OTHER_ID)).toEqual({
+      definitions: 1,
+      triggers: 1,
+      runs: 2,
+      findings: 2,
+    });
+  });
+});

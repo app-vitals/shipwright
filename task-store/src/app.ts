@@ -256,6 +256,9 @@ const unwiredSystemCronService: SystemCronServiceLike = {
   async setEnabled() {
     throw new Error("system crons are not configured");
   },
+  async delete() {
+    throw new Error("system crons are not configured");
+  },
   async fire() {
     throw new Error("system crons are not configured");
   },

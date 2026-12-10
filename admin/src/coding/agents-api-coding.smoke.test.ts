@@ -82,7 +82,8 @@ function makeMockDeps(): CodingAdminApiDeps {
       exists: async (id: string) => id === AGENT_ID,
     },
     agentPhaseMethodologyService: {
-      list: async () => [
+      remove: async () => {},
+      listAll: async () => [
         {
           id: PHASE_METHODOLOGY_ID,
           agentId: AGENT_ID,

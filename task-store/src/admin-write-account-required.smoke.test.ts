@@ -257,7 +257,7 @@ const ROUTES: RouteCase[] = [
     name: "PATCH /sessions/{slug}",
     method: "PATCH",
     path: "/sessions/s",
-    body: { title: "New title" },
+    body: { homeRepo: "org/new" },
     ok: 200,
   },
   {
@@ -319,14 +319,14 @@ describe("admin-token writes require an account (account-consistency-7.1)", () =
 
   it("PATCH /sessions/{slug} addresses the one account holding the slug", async () => {
     const { app, accounts } = makeApp({ accountsForSlug: ["acct-c"] });
-    const res = await send(app, "PATCH", "/sessions/s", { title: "x" });
+    const res = await send(app, "PATCH", "/sessions/s", { homeRepo: "org/x" });
     expect(res.status).toBe(200);
     expect(accounts).toEqual(["acct-c"]);
   });
 
   it("PATCH /sessions/{slug} is a 404 when no account holds the slug", async () => {
     const { app, accounts } = makeApp({ accountsForSlug: [] });
-    const res = await send(app, "PATCH", "/sessions/s", { title: "x" });
+    const res = await send(app, "PATCH", "/sessions/s", { homeRepo: "org/x" });
     expect(res.status).toBe(404);
     expect(accounts).toEqual([]);
   });

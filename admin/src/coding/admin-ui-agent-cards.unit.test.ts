@@ -111,7 +111,7 @@ describe("codingAgentDetailCards — verification-activity account scope", () =>
           offset: 0,
         }),
       } as unknown as CodingAgentDetailCardDeps["agentCronRunService"],
-      agentPhaseMethodologyService: { list: async () => [] },
+      agentPhaseMethodologyService: { listAll: async () => [] },
       fetchVerificationChecks: async (_params, accountId) => {
         scoped.push(accountId);
         return { checks: [], total: 0 };

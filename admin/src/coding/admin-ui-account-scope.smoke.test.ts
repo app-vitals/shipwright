@@ -231,7 +231,7 @@ function makeMockDeps(overrides?: Partial<CodingMockDeps>): CodingMockDeps {
         agentPluginRow({ id: "plugin1", agentId, name }),
     },
     agentPhaseMethodologyService: {
-      list: async () => [],
+      listAll: async () => [],
       upsert: async (
         agentId: string,
         phase: string,

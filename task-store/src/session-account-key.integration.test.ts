@@ -191,44 +191,30 @@ describeOrSkip("Session [accountId, slug] isolation (integration)", () => {
     expect(rows.map((r) => r.accountId)).toEqual([ACCOUNT_A, ACCOUNT_B]);
   });
 
-  it("(AC1) renaming one account's session does not rename the other's", async () => {
+  it("(AC1) updating one account's session does not touch the other's", async () => {
     await seedBothAccounts();
 
     const updated = await sessionService.update(
       SLUG,
-      { title: "A's title" },
+      { homeRepo: "org/a-home" },
       "admin",
       ACCOUNT_A,
     );
     expect(updated.accountId).toBe(ACCOUNT_A);
-    expect(updated.title).toBe("A's title");
+    expect(updated.homeRepo).toBe("org/a-home");
 
     const b = await prisma.session.findUniqueOrThrow({
       where: { accountId_slug: { accountId: ACCOUNT_B, slug: SLUG } },
     });
-    expect(b.title).toBeNull();
-  });
-
-  it("(AC1) archiving one account's session does not archive the other's", async () => {
-    await seedBothAccounts();
-
-    await sessionService.update(SLUG, { archived: true }, "admin", ACCOUNT_B);
-
-    const a = await prisma.session.findUniqueOrThrow({
-      where: { accountId_slug: { accountId: ACCOUNT_A, slug: SLUG } },
-    });
-    const b = await prisma.session.findUniqueOrThrow({
-      where: { accountId_slug: { accountId: ACCOUNT_B, slug: SLUG } },
-    });
-    expect(a.archivedAt).toBeNull();
-    expect(b.archivedAt).not.toBeNull();
-    expect(b.archivedBy).toBe("admin");
+    expect(b.homeRepo).toBeNull();
   });
 
   it("a task write un-archives only its own account's session", async () => {
     await seedBothAccounts();
-    await sessionService.update(SLUG, { archived: true }, "admin", ACCOUNT_A);
-    await sessionService.update(SLUG, { archived: true }, "admin", ACCOUNT_B);
+    await prisma.session.updateMany({
+      where: { slug: SLUG },
+      data: { archivedAt: new Date(), archivedBy: "reaper" },
+    });
 
     await taskService.create({
       title: "a-2",
@@ -256,7 +242,7 @@ describeOrSkip("Session [accountId, slug] isolation (integration)", () => {
     });
 
     await expect(
-      sessionService.update(SLUG, { title: "x" }, "admin", ACCOUNT_B),
+      sessionService.update(SLUG, { homeRepo: "org/x" }, "admin", ACCOUNT_B),
     ).rejects.toThrow("session not found");
   });
 
