@@ -43,7 +43,7 @@ export const MOVED_TABLES = [
 /**
  * Account-scoped tables the tool checks but never moves: system cron
  * definitions and their trigger claims belong to the account, not a repo.
- * A definition that selects a moved repo is refused (move or edit it first).
+ * Only the `repos` selection of a definition is edited (see CronSelectionChange).
  */
 export const CHECKED_TABLES = [
   "SystemCronDefinition",
@@ -152,6 +152,18 @@ export interface MoveRow {
   to: string;
 }
 
+/**
+ * One system cron's selected-repo list changing because a repo moved. Both
+ * lists are recorded so reverse restores them exactly. Only `repos` is ever
+ * written: enabled, schedule, and trigger history stay with the account.
+ */
+export interface CronSelectionChange {
+  cronId: string;
+  accountId: string;
+  before: string[];
+  after: string[];
+}
+
 export const RECEIPT_KIND = "shipwright-task-data-move";
 
 export interface MoveReceipt {
@@ -160,6 +172,12 @@ export interface MoveReceipt {
   appliedAt: string;
   mapping: MappingEntry[];
   rows: MoveRow[];
+  /** Absent in receipts written before cron selections were edited. */
+  cronSelections?: CronSelectionChange[];
+}
+
+function isStringArray(v: unknown): v is string[] {
+  return Array.isArray(v) && v.every((x) => typeof x === "string");
 }
 
 export function parseReceipt(raw: unknown): MoveReceipt {
@@ -186,6 +204,22 @@ export function parseReceipt(raw: unknown): MoveReceipt {
       );
     }
   }
+  if (raw.cronSelections !== undefined) {
+    if (!Array.isArray(raw.cronSelections)) {
+      throw new MoveInputError('receipt "cronSelections" must be an array');
+    }
+    for (const [i, c] of raw.cronSelections.entries()) {
+      if (
+        !isObject(c) ||
+        typeof c.cronId !== "string" ||
+        typeof c.accountId !== "string" ||
+        !isStringArray(c.before) ||
+        !isStringArray(c.after)
+      ) {
+        throw new MoveInputError(`receipt cronSelections[${i}] is malformed`);
+      }
+    }
+  }
   return raw as unknown as MoveReceipt;
 }
 
@@ -199,6 +233,10 @@ export interface MovePlan {
   counts: TableCounts;
   /** Reverse only: receipt rows no longer in the account they were moved to. */
   skipped: MoveRow[];
+  /** System cron selected-repo lists that change (reverse: change back). */
+  cronSelections: CronSelectionChange[];
+  /** Reverse only: lists edited since the move, left alone. */
+  skippedCronSelections: CronSelectionChange[];
 }
 
 function zeroCounts(): TableCounts {
@@ -481,32 +519,11 @@ export async function planMove(
     }
   }
 
-  // System crons that select a moved repo by name keep firing into their own
-  // account; the operator must move or edit them first.
-  const crons = await db.$queryRawUnsafe<
-    Array<{ id: string; accountId: string; repos: string[] }>
-  >(
-    `SELECT "id", "accountId", array(SELECT lower(x) FROM unnest("repos") AS x) AS "repos"
-       FROM "SystemCronDefinition"
-      WHERE "repoScope" = 'selected'
-        AND EXISTS (SELECT 1 FROM unnest("repos") AS x WHERE lower(x) = ANY($1::text[]))
-      ORDER BY "id";`,
-    repos,
-  );
-  for (const c of crons) {
-    const hits = c.repos.filter(
-      (r) => target.has(r) && target.get(r) !== c.accountId,
-    );
-    if (hits.length > 0) {
-      reasons.push(
-        `system cron "${c.id}" in account ${c.accountId} targets moved repo(s) ${hits.join(", ")}; remove them from it (or recreate it in the target account) first`,
-      );
-    }
-  }
+  const cronSelections = await planCronSelections(db, target);
 
   reasons.push(...(await collisions(db, plan)));
   if (reasons.length > 0) throw new MoveRefusedError(reasons);
-  return finish(plan.rows, []);
+  return finish(plan.rows, [], cronSelections, []);
 }
 
 /** Per-table counts for a list of moved rows (checked tables stay 0). */
@@ -516,8 +533,109 @@ export function countRows(rows: readonly MoveRow[]): TableCounts {
   return counts;
 }
 
-function finish(rows: MoveRow[], skipped: MoveRow[]): MovePlan {
-  return { rows, counts: countRows(rows), skipped };
+function finish(
+  rows: MoveRow[],
+  skipped: MoveRow[],
+  cronSelections: CronSelectionChange[],
+  skippedCronSelections: CronSelectionChange[],
+): MovePlan {
+  return {
+    rows,
+    counts: countRows(rows),
+    skipped,
+    cronSelections,
+    skippedCronSelections,
+  };
+}
+
+const sameList = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((x, i) => x === b[i]);
+
+/**
+ * System crons are account-owned, so a moved repo is dropped from every
+ * other account's selected list and added to the target account's list for
+ * the same cron id, if that account has one with a selected list. Never
+ * creates, enables or otherwise edits a cron.
+ */
+async function planCronSelections(
+  db: Db,
+  target: ReadonlyMap<string, string>,
+): Promise<CronSelectionChange[]> {
+  const repos = [...target.keys()];
+  const hits = await db.$queryRawUnsafe<
+    Array<{ id: string; accountId: string; repos: string[] }>
+  >(
+    `SELECT "id", "accountId", "repos" FROM "SystemCronDefinition"
+      WHERE "repoScope" = 'selected'
+        AND EXISTS (SELECT 1 FROM unnest("repos") AS x WHERE lower(x) = ANY($1::text[]))
+      ORDER BY "id", "accountId";`,
+    repos,
+  );
+  const changes = new Map<string, CronSelectionChange>();
+  const key = (accountId: string, id: string) => `${accountId}\u0000${id}`;
+  for (const c of hits) {
+    // Start from what earlier iterations already planned for this cron (a
+    // repo moving in from another account), so opposite-direction moves of
+    // the same cron id accumulate instead of overwriting each other.
+    const prior = changes.get(key(c.accountId, c.id));
+    const base = prior?.after ?? c.repos;
+    const moved = base.filter((r) => {
+      const to = target.get(r.toLowerCase());
+      return to !== undefined && to !== c.accountId;
+    });
+    if (moved.length === 0) continue;
+    const after = base.filter((r) => !moved.includes(r));
+    changes.set(key(c.accountId, c.id), {
+      cronId: c.id,
+      accountId: c.accountId,
+      before: prior?.before ?? c.repos,
+      after,
+    });
+    for (const r of moved) {
+      const to = target.get(r.toLowerCase()) as string;
+      const [dest] = await db.$queryRawUnsafe<Array<{ repos: string[] }>>(
+        `SELECT "repos" FROM "SystemCronDefinition"
+          WHERE "accountId" = $1 AND "id" = $2 AND "repoScope" = 'selected';`,
+        to,
+        c.id,
+      );
+      if (dest === undefined) continue;
+      const prior = changes.get(key(to, c.id));
+      const current = prior?.after ?? dest.repos;
+      if (current.some((x) => x.toLowerCase() === r.toLowerCase())) continue;
+      changes.set(key(to, c.id), {
+        cronId: c.id,
+        accountId: to,
+        before: prior?.before ?? dest.repos,
+        after: [...current, r],
+      });
+    }
+  }
+  return [...changes.values()];
+}
+
+async function writeCronSelections(
+  tx: Db,
+  changes: readonly CronSelectionChange[],
+  direction: "forward" | "reverse",
+): Promise<void> {
+  for (const c of changes) {
+    const [from, to] =
+      direction === "forward" ? [c.before, c.after] : [c.after, c.before];
+    const updated = await tx.$executeRawUnsafe(
+      `UPDATE "SystemCronDefinition" SET "repos" = $1::text[]
+        WHERE "accountId" = $2 AND "id" = $3 AND "repos" = $4::text[];`,
+      to,
+      c.accountId,
+      c.cronId,
+      from,
+    );
+    if (updated !== 1) {
+      throw new Error(
+        `system cron ${c.cronId} in account ${c.accountId}: selection changed during the move; nothing was changed`,
+      );
+    }
+  }
 }
 
 /**
@@ -652,12 +770,14 @@ export async function applyMove(
   return db.$transaction(async (tx) => {
     const plan = await planMove(tx, mapping);
     await writeRows(tx, plan.rows);
+    await writeCronSelections(tx, plan.cronSelections, "forward");
     const receipt: MoveReceipt = {
       kind: RECEIPT_KIND,
       version: 1,
       appliedAt: clock.now().toISOString(),
       mapping: [...mapping],
       rows: plan.rows,
+      cronSelections: plan.cronSelections,
     };
     await opts.beforeCommit?.(receipt);
     return receipt;
@@ -702,9 +822,24 @@ export async function planReverse(
       }
     }
   }
+  const cronSelections: CronSelectionChange[] = [];
+  const skippedCron: CronSelectionChange[] = [];
+  for (const c of receipt.cronSelections ?? []) {
+    const [now] = await db.$queryRawUnsafe<Array<{ repos: string[] }>>(
+      `SELECT "repos" FROM "SystemCronDefinition"
+        WHERE "accountId" = $1 AND "id" = $2;`,
+      c.accountId,
+      c.cronId,
+    );
+    if (now !== undefined && sameList(now.repos, c.after)) {
+      cronSelections.push(c);
+    } else {
+      skippedCron.push(c);
+    }
+  }
   const reasons = await collisions(db, plan);
   if (reasons.length > 0) throw new MoveRefusedError(reasons);
-  return finish(plan.rows, skipped);
+  return finish(plan.rows, skipped, cronSelections, skippedCron);
 }
 
 /** Moves the receipt's rows back in one serializable transaction. */
@@ -715,6 +850,7 @@ export async function applyReverse(
   return db.$transaction(async (tx) => {
     const plan = await planReverse(tx, receipt);
     await writeRows(tx, plan.rows);
+    await writeCronSelections(tx, plan.cronSelections, "reverse");
     return plan;
   }, TX_OPTIONS);
 }
@@ -730,4 +866,28 @@ export function formatCounts(counts: TableCounts): string {
       : "";
     return `  ${t.padEnd(width)}  ${String(counts[t]).padStart(6)}${note}`;
   }).join("\n");
+}
+
+/** One line per system cron selection change, plus a note for emptied lists. */
+export function formatCronSelections(
+  changes: readonly CronSelectionChange[],
+): string[] {
+  const lines: string[] = [];
+  for (const c of changes) {
+    const removed = c.before.filter((r) => !c.after.includes(r));
+    const added = c.after.filter((r) => !c.before.includes(r));
+    const parts = [
+      ...removed.map((r) => `remove ${r}`),
+      ...added.map((r) => `add ${r}`),
+    ];
+    lines.push(
+      `  system cron "${c.cronId}" in account ${c.accountId}: ${parts.join(", ")}`,
+    );
+    if (c.after.length === 0) {
+      lines.push(
+        `  WARNING: system cron "${c.cronId}" in account ${c.accountId} now selects no repos (it stays enabled)`,
+      );
+    }
+  }
+  return lines;
 }
