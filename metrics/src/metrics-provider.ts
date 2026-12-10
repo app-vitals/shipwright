@@ -82,6 +82,8 @@ export interface FilteredCount {
 /** One registered system cron's work over the queried range. */
 export interface SystemCronMetricsRow {
   id: string;
+  /** Account the cron belongs to; the same id in two accounts is two rows. */
+  accountId: string;
   name: string;
   enabled: boolean;
   schedule: string;

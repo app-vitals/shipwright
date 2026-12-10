@@ -157,6 +157,21 @@ export function twoAccountDataset(anchor: string): TwoAccountDataset {
       schedule: "0 8 * * *",
       enabled: true,
     },
+    // The same cron id registered in both accounts (SCPA-4.1).
+    {
+      id: "cron-shared",
+      accountId: ACC_A,
+      name: "Cron shared",
+      schedule: "0 9 * * *",
+      enabled: true,
+    },
+    {
+      id: "cron-shared",
+      accountId: ACC_B,
+      name: "Cron shared",
+      schedule: "0 9 * * *",
+      enabled: true,
+    },
   ];
 
   // SC-<cronId>-<slot>-<owner>-<name>; one slot per task, merged → shipped.
@@ -176,6 +191,9 @@ export function twoAccountDataset(anchor: string): TwoAccountDataset {
     cronTask(ACC_A, "cron-a", "20260610T000000Z", SHARED_REPO),
     cronTask(ACC_B, "cron-b", "20260610T000000Z", SHARED_REPO),
     cronTask(ACC_B, "cron-b", "20260610T060000Z", "org/only-b"),
+    cronTask(ACC_A, "cron-shared", "20260610T010000Z", SHARED_REPO),
+    cronTask(ACC_B, "cron-shared", "20260610T020000Z", SHARED_REPO),
+    cronTask(ACC_B, "cron-shared", "20260610T030000Z", SHARED_REPO),
   ];
 
   return { tasks, cronTasks, prs, systemCrons };
