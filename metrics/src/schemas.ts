@@ -453,6 +453,11 @@ const FilteredCountSchema = z
 const SystemCronRowSchema = z
   .object({
     id: z.string().openapi({ example: "test-readiness" }),
+    accountId: z.string().openapi({
+      example: "default",
+      description:
+        "Account the cron belongs to. Crons are per account, so the same id in two accounts is two rows with separate counts.",
+    }),
     name: z.string().openapi({ example: "Test readiness" }),
     enabled: z.boolean(),
     schedule: z.string().openapi({ example: "0 7 * * *" }),

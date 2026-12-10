@@ -7,6 +7,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   classifyCronTask,
+  cronBucketKey,
   IN_FLIGHT_MAX_AGE_MS,
   slotOf,
 } from "./system-cron-buckets.ts";
@@ -155,5 +156,23 @@ describe("slotOf", () => {
   });
   test("non-SC ids return null", () => {
     expect(slotOf("FOO-1.1", "docs")).toBeNull();
+  });
+});
+
+describe("cronBucketKey (SCPA-4.1)", () => {
+  test("the same cron id in two accounts gets two distinct keys", () => {
+    expect(cronBucketKey("acc-a", "docs")).not.toBe(
+      cronBucketKey("acc-b", "docs"),
+    );
+  });
+
+  test("is stable for the same account and id", () => {
+    expect(cronBucketKey("acc-a", "docs")).toBe(cronBucketKey("acc-a", "docs"));
+  });
+
+  test("cannot collide when ids contain the separator characters", () => {
+    expect(cronBucketKey("a", "b-c")).not.toBe(cronBucketKey("a-b", "c"));
+    expect(cronBucketKey("a:b", "c")).not.toBe(cronBucketKey("a", "b:c"));
+    expect(cronBucketKey("a", "")).not.toBe(cronBucketKey("", "a"));
   });
 });

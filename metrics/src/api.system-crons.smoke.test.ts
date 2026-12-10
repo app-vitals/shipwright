@@ -27,6 +27,7 @@ const RESULT: SystemCronMetrics = {
   crons: [
     {
       id: "c1",
+      accountId: "default",
       name: "Cron one",
       enabled: true,
       schedule: "0 7 * * *",
@@ -79,6 +80,21 @@ describe("GET /metrics/system-crons", () => {
     expect(SystemCronsResultSchema.safeParse(body).success).toBe(true);
     expect(body.meta.accountId).toBe("default");
     expect(seen).toEqual(["7d"]);
+  });
+
+  test("rows carry accountId, documented in the row schema", async () => {
+    const app = makeApp({
+      query: async () => ({ columns: [], results: [], types: [] }),
+      systemCrons: async () => RESULT,
+    });
+    const body = await (await app.request("/metrics/system-crons")).json();
+    expect(body.crons[0].accountId).toBe("default");
+    // The row schema requires accountId.
+    const { accountId: _drop, ...noAccount } = body.crons[0];
+    expect(
+      SystemCronsResultSchema.safeParse({ ...body, crons: [noAccount] })
+        .success,
+    ).toBe(false);
   });
 
   test("custom from/to is resolved via resolveDateRange", async () => {
