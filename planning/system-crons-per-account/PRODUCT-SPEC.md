@@ -540,8 +540,10 @@ show the banner. The admin service no longer has its own default-account constan
 
 1. Feature 1 (identity, state, migration) comes first; everything else depends on it.
 2. Feature 2 (API) depends on 1.
-3. Feature 3 (scheduler) depends on 1 and 2. Features 1 to 3 must ship together or behind
-   one release so the scheduler never runs against a half-migrated store.
+3. Feature 3 (scheduler) depends on 1 and 2. The scheduler never runs against a
+   half-migrated store because callers send the account first, then the store requires it,
+   and enabling any cron in a second account is refused until account-scoped task ids and
+   coverage narrowing have landed.
 4. Feature 4 (settings page) depends on 2; its warnings reuse Feature 3's coverage helper.
 5. Features 5 and 8 depend on 4.
 6. Features 6 and 7 depend on 1 and 2 and can be built in parallel with 4.

@@ -163,7 +163,10 @@ Not carried:
   design: task 1.1 makes every caller send the account before task 1.3 requires it, and
   task 1.3 refuses enabling any cron, built-in or custom, in any account other than the
   bootstrap account (`409`, on every path: built-in enable, custom create as enabled, custom
-  `PATCH` to enabled; per-account state is stored but cannot be turned on). Tasks 2.1 (account
+  `PATCH` to enabled; per-account state is stored but cannot be turned on). It also refuses
+  creating or enabling a custom cron in the bootstrap account whose id is already enabled in
+  another account, until 3.1, because pre-existing enabled non-bootstrap custom crons keep
+  firing `SC-{id}-{slot}-{owner}-{repo}` today. Tasks 2.1 (account
   in task ids) and 2.2 (coverage narrowing) need 1.3's per-account resolution, so they cannot
   precede it; instead 3.1, which depends on both, lifts the refusal for both. This holds for every
   caller, including platform admins using the existing page or the API directly: no second
@@ -185,11 +188,17 @@ Not carried:
   refusal on enabling any cron, built-in or custom (including create as enabled and `PATCH`
   to enabled), in any account other than the bootstrap account, so no enable path can reach
   a second account before 2.1 and 2.2 land; 3.1 lifts it for both. Custom ids may repeat
-  across accounts (1.2), which is why custom crons need the same gate.
+  across accounts (1.2), which is why custom crons need the same gate. Custom crons already
+  enabled in non-bootstrap accounts (copied built-ins under new ids) keep firing unscoped
+  `SC-{id}-...` task ids, so 1.3 also refuses create/enable of a custom id in any account
+  while that id is enabled in another account (until 3.1), so the bootstrap account cannot
+  reuse such an id and collide on a shared repo before 2.1.
 - **1.4, 2.2, 3.x, 4.1** — additive (3.1 also lifts 1.3's second-account enable refusal
   for built-in and custom crons, only after 2.1 and 2.2 are in place). Safe to deploy standalone: yes.
 - **2.1** — changes the task id format for accounts other than the bootstrap account only.
-  No such tasks can exist while 1.3's refusal blocks enabling a second account's cron.
+  New such tasks cannot appear while 1.3's refusal blocks enabling a second account's cron;
+  pre-existing enabled non-bootstrap custom crons already fire unscoped ids today, and 1.3's
+  same-id refusal keeps the bootstrap account from colliding with them until 2.1 lands.
   Safe to deploy standalone: yes. It and 2.2 must land before 3.1, which lifts that
   refusal and is the first task that lets a second account enable a cron.
 - **4.2** — replaces a refusal with an update and adds a receipt entry kind; older receipts
@@ -203,6 +212,6 @@ Not carried:
 - Rollout: callers send the account first, then the store requires it — avoids a
   single-release gate.
 - Second-account enable gate: 2.1 and 2.2 depend on 1.3, so they cannot block it. 1.3
-  refuses a second account's enable of any cron, built-in or custom (`409`), and 3.1 lifts
-  the refusal for both once 2.1 and 2.2 have landed. Chosen over making 2.1/2.2 blockers of 1.3 (a dependency cycle) and over folding
+  refuses a second account's enable of any cron, built-in or custom (`409`), and refuses
+  creating/enabling a custom id already enabled in another account; 3.1 lifts both once 2.1 and 2.2 have landed. Chosen over making 2.1/2.2 blockers of 1.3 (a dependency cycle) and over folding
   them into 1.3 (an oversized task).
