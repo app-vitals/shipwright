@@ -130,7 +130,7 @@ describe("review-lean.md — spine shape", () => {
   it("frontmatter mirrors review.md's and marks the lean variant", () => {
     const frontmatter = spine.slice(0, spine.indexOf("---", 3));
     expect(frontmatter).toMatch(/^---\ndescription: Lean review variant/);
-    expect(frontmatter).toContain('argument-hint: "org/repo#number"');
+    expect(frontmatter).toContain('argument-hint: "org/repo#number');
   });
 
   it("keeps the explicit-target-only rule: no argument → [silent], no discovery", () => {
@@ -897,5 +897,60 @@ describe("review-lean — reviewer attribution in multi-reviewer reviews", () =>
 
   it("the spine only points at the attribution rules", () => {
     expect(norm(spine)).toContain("it also holds the reviewer attribution rules for Steps 8-10");
+  });
+});
+
+describe("review-lean.md — --reviewers flag (RRF-1.1)", () => {
+  const argsBlock = () =>
+    norm(
+      spine.slice(
+        spine.indexOf("## Arguments"),
+        spine.indexOf("## Step 1: Config, Identity"),
+      ),
+    );
+
+  it("argument-hint advertises the optional flag", () => {
+    const fm = spine.slice(0, spine.indexOf("---", 3));
+    expect(fm).toContain('argument-hint: "org/repo#number [--reviewers ');
+  });
+
+  it("documents the grammar and normalization rules in Arguments", () => {
+    const a = argsBlock();
+    expect(a).toContain("--reviewers <list>");
+    expect(a).toContain("subagent_type[@model]");
+    expect(a).toContain("haiku|sonnet|opus");
+    expect(a).toContain("at most 5 entries");
+    expect(a).toContain("trim whitespace");
+    expect(a).toContain("first occurrence wins");
+    expect(a).toContain("same type with different models");
+    expect(a).toContain("empty entry");
+    expect(a).toContain("unknown model");
+  });
+
+  it("accepts the flag before or after the target and strips it before target parsing", () => {
+    const a = argsBlock();
+    expect(a).toContain("before or after the PR target");
+    expect(a).toContain("strip it before parsing");
+  });
+
+  it("stops before any GitHub/task-store query or claim on invalid input, not [silent]", () => {
+    const a = argsBlock();
+    expect(a).toContain("one error line naming the bad entry and the rule it broke");
+    expect(a).toContain("before any GitHub or task-store query or claim");
+    expect(a).toContain("not `[silent]`");
+  });
+
+  it("flag overrides phaseMethodology.review for reviewer selection only", () => {
+    const s = norm(spine);
+    expect(s).toContain("`--reviewers` was supplied, `REVIEW_SUBAGENT_TYPE` is the normalized flag list");
+    expect(s).toContain("ignore `phaseMethodology.review`");
+    expect(s).toContain("`minConfidence`/`maxFindings` are still read");
+  });
+
+  it("no-flag path keeps the original config lookup unchanged", () => {
+    expect(spine).toContain(
+      `REVIEW_SUBAGENT_TYPE=$(echo "$CONFIG_JSON" | jq -r '.phaseMethodology.review // "shipwright:code-reviewer"'); REVIEW_SUBAGENT_TYPE=\${REVIEW_SUBAGENT_TYPE:-shipwright:code-reviewer}`,
+    );
+    expect(norm(spine)).toContain("Without the flag, behavior is unchanged");
   });
 });

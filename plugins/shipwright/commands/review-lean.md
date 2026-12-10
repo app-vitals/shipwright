@@ -1,6 +1,6 @@
 ---
 description: Lean review variant — review a specific open PR, deep single-pass review with inline comments, policy-controlled posting (spine plus references)
-argument-hint: "org/repo#number"
+argument-hint: "org/repo#number [--reviewers type[@model],...]"
 ---
 # Review (lean)
 Review one named PR; no patching or merging. Same behavior contract as `commands/review.md`; mechanics live in `plugins/shipwright/references/review-lean/` and cuts are listed in [dropped-details.md](../references/review-lean/dropped-details.md). Each
@@ -9,6 +9,7 @@ narrative goes to `$WORKSPACE_ROOT/state/reviews/PR_REVIEW_{pr}.md` and `pr_revi
 ## Arguments
 `$ARGUMENTS` (`org/repo#number`, or `number`/`#number` using `repos[0]`) is **required**. **No arguments**: respond `[silent]` and stop immediately — before any GitHub or task-store query; no PR discovery. A trailing `[preclaim:{recordId}:{commitSha}]` marker (loop orchestrator only, CBD-1.3):
 extract `PRECLAIM_RECORD_ID`/`PRECLAIM_COMMIT_SHA` and strip it before parsing. Never posts a staged review.
+Optional `--reviewers <list>` (RRF-1.1; human-only, the loop never passes it), before or after the PR target: strip it before parsing the target. Grammar: comma-separated `subagent_type[@model]`, model `haiku|sonnet|opus`; same rules as `phaseMethodology.review`: at most 5 entries, trim whitespace (including after a comma), identical duplicates collapse (first occurrence wins), the same type with different models, an empty entry or an unknown model is rejected. Normalize to comma-joined `type[@model]`, no spaces, as `REVIEWERS_FLAG`. Invalid → print one error line naming the bad entry and the rule it broke and stop before any GitHub or task-store query or claim (error, not `[silent]`).
 ## Step 1: Config, Identity
 `WORKSPACE_ROOT=$(pwd)`. One config fetch serves policy, subagent type and `repos[0]` (`select(. != null)`,
 never `// empty`, which would discard a deliberately-set `false`):
@@ -16,6 +17,7 @@ never `// empty`, which would discard a deliberately-set `false`):
 CONFIG_JSON=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_AGENT_API_KEY" "$SHIPWRIGHT_API_URL/agents/$SHIPWRIGHT_AGENT_ID/config"); AUTO_POST_REVIEWS=$(echo "$CONFIG_JSON" | jq -r '.autoPostReviews | select(. != null)'); ALLOW_SELF_REVIEW=$(echo "$CONFIG_JSON" | jq -r '.allowSelfReview | select(. != null)')
 MIN_CONFIDENCE=$(echo "$CONFIG_JSON" | jq -r '.minConfidence | select(. != null)'); MAX_FINDINGS=$(echo "$CONFIG_JSON" | jq -r '.maxFindings | select(. != null)'); REVIEW_SUBAGENT_TYPE=$(echo "$CONFIG_JSON" | jq -r '.phaseMethodology.review // "shipwright:code-reviewer"'); REVIEW_SUBAGENT_TYPE=${REVIEW_SUBAGENT_TYPE:-shipwright:code-reviewer}
 ```
+If `--reviewers` was supplied, `REVIEW_SUBAGENT_TYPE` is the normalized flag list (`REVIEWERS_FLAG`) and you ignore `phaseMethodology.review` on this run; `minConfidence`/`maxFindings` are still read. One entry takes the single path; several take the multi-reviewer path with each entry's `@model`. Without the flag, behavior is unchanged.
 Unset or failed → defaults `auto_post_reviews` true, `allow_self_review` false, `min_confidence` 75, `max_findings` 5; the subagent type fails closed to the built-in (RVM-1.2). Validate thresholds right after reading: empty or unset values take the default silently; otherwise if `MIN_CONFIDENCE` is not an integer from 0 to 100 use 75, and if `MAX_FINDINGS` is not an integer of at least 1 use 5; warn only on a non-empty value that fails validation, printing one warning line naming the field and the rejected value (e.g. `Warning: min_confidence=150 is not an integer from 0 to 100; using 75`); in-range values are used unchanged. Print `Policy: {staging|auto-posting} reviews`. Bare number → `org/repo` from `.repos[0] // empty` (else the workspace
 repo). `CURRENT_USER=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/login-identity.ts")` is the canonical login (`app/` and `[bot]` stripped, lowercased); canonicalize `author.login`/`PR_AUTHOR` the same way before every comparison.
 ## Step 14: Resolve, Dedup and Claim (runs before Steps 4-11)
