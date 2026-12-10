@@ -89,7 +89,9 @@ describeOrSkip("DevTaskAdherenceService (integration)", () => {
   }
 
   it("flags skipped-dispatch runs, passes adherent runs, ignores other phases and skipped runs", async () => {
-    const agent = await prisma.agent.create({ data: { name: "A" } });
+    const agent = await prisma.agent.create({
+      data: { name: "A", account: { create: { name: "Test Account" } } },
+    });
     const mk = (name: string) =>
       cronJobService.create(agent.id, {
         schedule: "0 9 * * *",
@@ -171,7 +173,9 @@ describeOrSkip("DevTaskAdherenceService (integration)", () => {
   });
 
   it("counts a stalled-then-resumed item once with combined dispatches (SPL-2.8)", async () => {
-    const agent = await prisma.agent.create({ data: { name: "A" } });
+    const agent = await prisma.agent.create({
+      data: { name: "A", account: { create: { name: "Test Account" } } },
+    });
     const cron = await cronJobService.create(agent.id, {
       schedule: "0 9 * * *",
       prompt: "p",
@@ -195,7 +199,9 @@ describeOrSkip("DevTaskAdherenceService (integration)", () => {
     ).toBe("ran");
   });
   it("scores patch runs by phase: shipwright-patch cron only, grouped by commandVariant (DTA-9.2)", async () => {
-    const agent = await prisma.agent.create({ data: { name: "A" } });
+    const agent = await prisma.agent.create({
+      data: { name: "A", account: { create: { name: "Test Account" } } },
+    });
     const mk = (name: string) =>
       cronJobService.create(agent.id, {
         schedule: "0 9 * * *",
@@ -275,7 +281,9 @@ describeOrSkip("DevTaskAdherenceService (integration)", () => {
   });
 
   it("scores review runs by phase: shipwright-review cron only, grouped by commandVariant (DTA-10.2)", async () => {
-    const agent = await prisma.agent.create({ data: { name: "A" } });
+    const agent = await prisma.agent.create({
+      data: { name: "A", account: { create: { name: "Test Account" } } },
+    });
     const mk = (name: string) =>
       cronJobService.create(agent.id, {
         schedule: "0 9 * * *",
@@ -332,7 +340,9 @@ describeOrSkip("DevTaskAdherenceService (integration)", () => {
   });
 
   it("reports mean turns, duration and context per arm across the three commands (PAE-3.1)", async () => {
-    const agent = await prisma.agent.create({ data: { name: "A" } });
+    const agent = await prisma.agent.create({
+      data: { name: "A", account: { create: { name: "Test Account" } } },
+    });
     const mk = (name: string) =>
       cronJobService.create(agent.id, {
         schedule: "0 9 * * *",
@@ -402,7 +412,9 @@ describeOrSkip("DevTaskAdherenceService (integration)", () => {
     }
   });
   it("reports an A/B verdict over a seeded two-arm trial for every command", async () => {
-    const agent = await prisma.agent.create({ data: { name: "A" } });
+    const agent = await prisma.agent.create({
+      data: { name: "A", account: { create: { name: "Test Account" } } },
+    });
     const mk = (name: string) =>
       cronJobService.create(agent.id, {
         schedule: "0 9 * * *",

@@ -150,6 +150,7 @@ describe("codingAdminExtension", () => {
       queueActivityLinks: true,
       pwaAssetsDir: CODING_PWA_ASSETS_DIR,
       headerLogoUrl: CODING_HEADER_LOGO_URL,
+      accountCookieName: "shipwright_account",
     });
   });
 
