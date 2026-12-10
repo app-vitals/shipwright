@@ -241,6 +241,8 @@ function makeMockDeps(overrides?: Partial<CodingMockDeps>): CodingMockDeps {
         agentId,
         phase,
         subagentType,
+        rowSource: "custom",
+        enabled: true,
         updatedAt: new Date(),
       }),
     },
