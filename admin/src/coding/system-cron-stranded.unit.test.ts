@@ -96,10 +96,10 @@ describe("moveStranded", () => {
     expect(w.writes).toEqual([]);
   });
 
-  it("skips crons the target already has enabled or a custom id it holds, only disabling default", async () => {
+  it("skips crons the target already has enabled, only disabling default", async () => {
     const w = world(
       [cron({ id: "b", builtIn: true }), cron({ id: "x" })],
-      [cron({ id: "b", builtIn: true }), cron({ id: "x", enabled: false })],
+      [cron({ id: "b", builtIn: true }), cron({ id: "x" })],
     );
     expect(await moveStranded("acct-a", w.f)).toEqual({
       moved: [],
@@ -107,6 +107,16 @@ describe("moveStranded", () => {
       failed: [],
     });
     expect(w.writes).toEqual(["disable b default", "disable x default"]);
+  });
+
+  it("enables a disabled target custom copy instead of skipping or creating", async () => {
+    const w = world([cron({ id: "x" })], [cron({ id: "x", enabled: false })]);
+    expect(await moveStranded("acct-a", w.f)).toEqual({
+      moved: ["x"],
+      skipped: [],
+      failed: [],
+    });
+    expect(w.writes).toEqual(["enable x acct-a", "disable x default"]);
   });
 
   it("retry after a failed default-disable clears default for a cron the target already holds", async () => {

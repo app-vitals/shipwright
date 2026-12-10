@@ -64,7 +64,8 @@ export interface MoveResult {
 
 /**
  * Moves each enabled default-account cron into `targetId`. Re-reads both
- * accounts first, so a second run finds nothing to do. The target is enabled
+ * accounts first, so a second run finds nothing to do. A disabled target copy
+ * is enabled in place (never re-created). The target is enabled
  * before default is disabled, so a failure never leaves a cron enabled
  * nowhere. Trigger history and filed tasks stay where they are.
  */
@@ -81,7 +82,7 @@ export async function moveStranded(
   for (const cron of def.systemCrons.filter((c) => c.enabled)) {
     const existing = held.get(cron.id);
     const builtIn = cron.builtIn === true;
-    if (builtIn ? existing?.enabled === true : existing !== undefined) {
+    if (existing?.enabled === true) {
       // Target already satisfies it (e.g. a prior run died before disabling
       // default): still disable in default so the banner clears on retry.
       try {
@@ -103,6 +104,9 @@ export async function moveStranded(
           },
           targetId,
         );
+        await f.setSystemCronEnabled(cron.id, true, targetId);
+      } else if (existing !== undefined) {
+        // Disabled copy already held: enable it rather than re-create.
         await f.setSystemCronEnabled(cron.id, true, targetId);
       } else {
         await f.createSystemCron(
