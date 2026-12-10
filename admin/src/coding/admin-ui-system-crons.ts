@@ -1,6 +1,7 @@
 /**
  * admin/src/coding/admin-ui-system-crons.ts
- * GET/POST /admin/settings/system-crons — admin-only settings page for the
+ * GET/POST /admin/settings/system-crons — settings page (platform admins and
+ * account owners; members and users with no account get 404) for the
  * task-store's system-cron definitions (SCR-1.4): an enable toggle, repo scope,
  * and the platform-owned title/description templates shown read-only per
  * definition (name, schedule, timezone and templates are managed by the
@@ -43,7 +44,11 @@ import {
   resolveRequestAccount,
   type SelectableAccount,
 } from "./account-selector.ts";
-import { renderHelpTip } from "./help-catalogue.ts";
+import {
+  HELP_GLOSSARY_URL,
+  lookupHelp,
+  renderHelpTip,
+} from "./help-catalogue.ts";
 import { validateScopeForm } from "./system-cron-form.ts";
 import {
   formatMetrics,
@@ -60,6 +65,7 @@ import {
   summarizeRepoHistory,
 } from "./system-cron-runs.ts";
 import { nextSlot } from "./system-cron-schedule.ts";
+import type { RoleViewScope } from "./view-scope.ts";
 
 export const SYSTEM_CRONS_SETTINGS_PATH = "/admin/settings/system-crons";
 export const GITHUB_ENTERPRISE_SETTINGS_PATH =
@@ -76,6 +82,8 @@ export interface SystemCronItem {
   descriptionTemplate: string;
   /** CRS-2.2 — owning account; selects which account's repo listing feeds the checklist. */
   accountId?: string | null;
+  /** True for a platform-shipped cron; absent or false means a custom cron. */
+  builtIn?: boolean;
   /** CRS-1.1; absent on older stores, which means 'all'. */
   repoScope?: "all" | "selected";
   repos?: string[];
@@ -179,6 +187,14 @@ export interface SystemCronsDeps extends SystemCronsFetchers {
   ) => Response | Promise<Response>;
   /** Feeds the repo checklist (CRS-1.3); absent/unconfigured → degraded checklist. */
   githubLookup?: RepositoryLookup;
+  /**
+   * The caller's role view (resolveRoleViewScope): admin -> `all`, owner ->
+   * `account`; anything else gets 404. Absent: admins only.
+   */
+  resolveViewScope?: (
+    isAdmin: boolean,
+    userEmail: string,
+  ) => Promise<RoleViewScope>;
   /** The accounts the platform admin may pick from; absent → none. */
   listAccounts?: () => Promise<SelectableAccount[]>;
   /** Deployment-default display timezone, used when the request has none. */
@@ -212,6 +228,8 @@ interface PageOpts {
   repoHistory?: Record<string, RepoRunHistory>;
   /** Id of the one cron card to render open (`?cron=`); unknown ids open nothing. */
   openCron?: string;
+  /** Platform admins keep the account selector; owners are fixed to their account. */
+  viewer?: "admin" | "owner";
   /** The one account this page renders; null when there is none to show. */
   account: SelectableAccount | null;
   /** IANA timezone the next run is rendered in (the viewer's, else the deployment default). */
@@ -455,6 +473,8 @@ function renderCronInfo(cronId: string): string {
 
 /** Field-help tooltips, each rendered once per page (popover ids must be unique). */
 const FIELD_HELP: ReadonlyArray<readonly [id: string, label: string]> = [
+  ["cron-built-in", "Built-in"],
+  ["cron-custom", "Custom"],
   ["cron-schedule", "Schedule"],
   ["cron-scope", "Scope"],
   ["cron-repositories", "Repositories"],
@@ -506,6 +526,22 @@ const CRON_GROUP = "system-cron";
 /** Query parameter naming the cron card to open. */
 const CRON_PARAM = "cron";
 
+/** Built-in or custom marker with its own tooltip (popover ids are per card). */
+function renderCronKind(c: SystemCronItem): string {
+  const kind = c.builtIn === true ? "cron-built-in" : "cron-custom";
+  const entry = lookupHelp(kind);
+  const label = c.builtIn === true ? "Built-in" : "Custom";
+  const tip = entry
+    ? renderInfoTip({
+        id: `cron-kind-${c.id}`,
+        label: `${label} cron`,
+        summary: entry.summary,
+        docsHref: `${HELP_GLOSSARY_URL}#${entry.anchor}`,
+      })
+    : "";
+  return `<span class="badge badge-gray" data-cron-kind="${c.builtIn === true ? "built-in" : "custom"}">${label}</span> ${tip}`;
+}
+
 function renderCronCard(c: SystemCronItem, opts: PageOpts): string {
   const id = encodeURIComponent(c.id);
   const draft = opts.draft?.id === c.id ? opts.draft : undefined;
@@ -516,7 +552,7 @@ function renderCronCard(c: SystemCronItem, opts: PageOpts): string {
   const open = draft ? true : opts.openCron === c.id;
   return `<details class="card" name="${CRON_GROUP}" data-system-cron="${escapeHtml(c.id)}"${open ? " open" : ""}>
     <summary class="card-title" style="display:flex;justify-content:space-between;align-items:center;gap:12px;cursor:pointer">
-      <span>${escapeHtml(c.name)} ${renderCronInfo(c.id)}<span style="display:block;font-size:12px;font-weight:normal;color:var(--vos-text-muted, #6b7280)">Schedule <code data-summary-schedule>${escapeHtml(c.schedule)}</code> · Scope <span data-scope-summary>${escapeHtml(scopeSummary(c))}</span></span></span>
+      <span>${escapeHtml(c.name)} ${renderCronInfo(c.id)} ${renderCronKind(c)}<span style="display:block;font-size:12px;font-weight:normal;color:var(--vos-text-muted, #6b7280)">Schedule <code data-summary-schedule>${escapeHtml(c.schedule)}</code> · Scope <span data-scope-summary>${escapeHtml(scopeSummary(c))}</span></span></span>
       <span class="badge">${c.enabled ? "Enabled" : "Disabled"}</span>
     </summary>
     <form method="POST" action="${SYSTEM_CRONS_SETTINGS_PATH}/${id}/${c.enabled ? "disable" : "enable"}${q}" style="margin:0 0 12px">
@@ -573,7 +609,8 @@ export function renderSystemCronsPage(opts: PageOpts): string {
       title: "System crons",
       nav: opts.nav,
       active: SYSTEM_CRONS_SETTINGS_PATH,
-      isAdmin: true,
+      isAdmin: opts.viewer !== "owner",
+      isOwner: opts.viewer === "owner",
       body: `${renderPageHelp()}${renderResolvedAccountMarker(opts.account?.id ?? null)}${banner}${degraded}${notice}${error}${warnings}
     ${opts.crons.length > 0 ? renderFieldGuide() : ""}${cards}${opts.crons.length > 0 ? SCOPE_SCRIPT : ""}`,
     }),
@@ -586,10 +623,30 @@ export function registerSystemCronsRoutes(
   app: Hono<AdminUIEnv>,
   deps: SystemCronsDeps,
 ): void {
-  const requireAdmin: MiddlewareHandler<AdminUIEnv> = async (c, next) =>
-    c.var.isAdmin === true
-      ? next()
-      : new Response("Forbidden", { status: 403 });
+  type Viewer = { kind: "admin" } | { kind: "owner"; accountId: string };
+  const viewers = new WeakMap<Request, Viewer>();
+
+  /** Admins and account owners may use the page; everyone else gets 404. */
+  const requireViewer: MiddlewareHandler<AdminUIEnv> = async (c, next) => {
+    const view = deps.resolveViewScope
+      ? await deps.resolveViewScope(c.var.isAdmin === true, c.var.userEmail)
+      : ({ kind: c.var.isAdmin === true ? "all" : "none" } as RoleViewScope);
+    if (view.kind === "all") viewers.set(c.req.raw, { kind: "admin" });
+    else if (view.kind === "account")
+      viewers.set(c.req.raw, { kind: "owner", accountId: view.accountId });
+    else return new Response("Not Found", { status: 404 });
+    return next();
+  };
+  const viewerOf = (c: Context<AdminUIEnv>): Viewer =>
+    viewers.get(c.req.raw) ?? { kind: "admin" };
+
+  /** The account named on the request; an owner's is always their own. */
+  const requestedAccount = (c: Context<AdminUIEnv>): string | undefined => {
+    const v = viewerOf(c);
+    return v.kind === "owner"
+      ? v.accountId
+      : (new URL(c.req.url).searchParams.get(ACCOUNT_PARAM) ?? undefined);
+  };
 
   async function lookupAppConfigured(c: Context<AdminUIEnv>): Promise<boolean> {
     if (!deps.githubEnterpriseApi) return false;
@@ -622,11 +679,22 @@ export function registerSystemCronsRoutes(
           name: a.name,
         }));
       } catch {
-        return new Response("Account lookup unavailable", { status: 503 });
+        if (viewerOf(c).kind === "admin")
+          return new Response("Account lookup unavailable", { status: 503 });
       }
     }
+    const viewer = viewerOf(c);
+    if (viewer.kind === "owner") {
+      // Fixed to the owner's own account; a requested account is ignored.
+      return {
+        account: accounts.find((a) => a.id === viewer.accountId) ?? {
+          id: viewer.accountId,
+          name: viewer.accountId,
+        },
+        accounts: [],
+      };
+    }
     try {
-      // requireAdmin guards every route, so the viewer is a platform admin.
       const { accountId } = resolveRequestAccount(
         c,
         { kind: "all" },
@@ -733,6 +801,7 @@ export function registerSystemCronsRoutes(
         repoHistory,
         repoListing,
         account,
+        viewer: viewerOf(c).kind,
         timezone: c.var.timezone ?? deps.timezone,
         degraded,
         lookupConfigured: await lookupAppConfigured(c),
@@ -780,7 +849,10 @@ export function registerSystemCronsRoutes(
   ): Promise<{ accountId: string } | Response> {
     const resolved = await resolveAccount(c);
     if (resolved instanceof Response) return resolved;
-    if (!new URL(c.req.url).searchParams.get(ACCOUNT_PARAM))
+    if (
+      viewerOf(c).kind === "admin" &&
+      !new URL(c.req.url).searchParams.get(ACCOUNT_PARAM)
+    )
       return new Response("Account required", { status: 400 });
     const accountId = resolved.account?.id;
     if (!accountId) return new Response("Unknown account", { status: 400 });
@@ -799,7 +871,7 @@ export function registerSystemCronsRoutes(
   app.get(
     SYSTEM_CRONS_SETTINGS_PATH,
     deps.requireAuth,
-    requireAdmin,
+    requireViewer,
     async (c) => {
       const resolved = await resolveAccount(c);
       if (resolved instanceof Response) return resolved;
@@ -812,10 +884,9 @@ export function registerSystemCronsRoutes(
     app.post(
       `${SYSTEM_CRONS_SETTINGS_PATH}/:id/${verb}`,
       deps.requireAuth,
-      requireAdmin,
+      requireViewer,
       async (c) => {
-        const acct =
-          new URL(c.req.url).searchParams.get(ACCOUNT_PARAM) ?? undefined;
+        const acct = requestedAccount(c);
         if (!deps.setSystemCronEnabled)
           return fail(acct, "task_store_unavailable");
         const id = c.req.param("id");
@@ -839,10 +910,9 @@ export function registerSystemCronsRoutes(
   app.post(
     `${SYSTEM_CRONS_SETTINGS_PATH}/:id`,
     deps.requireAuth,
-    requireAdmin,
+    requireViewer,
     async (c) => {
-      const acct =
-        new URL(c.req.url).searchParams.get(ACCOUNT_PARAM) ?? undefined;
+      const acct = requestedAccount(c);
       if (!deps.patchSystemCron) return fail(acct, "task_store_unavailable");
       const id = c.req.param("id");
       const w = await resolveWrite(c, id);
