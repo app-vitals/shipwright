@@ -1,6 +1,6 @@
-# review-lean: Step 7 dispatch details
+# review: Step 7 dispatch details
 
-Mechanics for `commands/review-lean.md` Step 7. The spine keeps the dispatch, the full input list, the failure
+Mechanics for `commands/review.md` Step 7. The spine keeps the dispatch, the full input list, the failure
 summary and the multi-reviewer trigger; this file holds the output shape and the abort steps. Read it when the
 subagent response is malformed or fails.
 

@@ -1,6 +1,6 @@
-# review-lean: classification categories and the review file
+# review: classification categories and the review file
 
-Mechanics for `commands/review-lean.md` Step 6 (classification) and Step 9 (`$WORKSPACE_ROOT/state/reviews/PR_REVIEW_{pr}.md`,
+Mechanics for `commands/review.md` Step 6 (classification) and Step 9 (`$WORKSPACE_ROOT/state/reviews/PR_REVIEW_{pr}.md`,
 consumed by `/shipwright:review-staged`).
 
 ## Step 6 categories

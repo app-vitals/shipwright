@@ -1,6 +1,6 @@
-# review-lean: findings ledger and unaddressed findings
+# review: findings ledger and unaddressed findings
 
-Mechanics for the ledger writes in `commands/review-lean.md` (Step 5 PFL-2.1, Step 7 attestations, Step 11 PFL-5.2) and
+Mechanics for the ledger writes in `commands/review.md` (Step 5 PFL-2.1, Step 7 attestations, Step 11 PFL-5.2) and
 a human-readable summary of what Step 9.5's `compute-unaddressed-findings.ts` excludes. The script and its unit tests are
 the behavioral spec; this summary never overrides the script's output.
 

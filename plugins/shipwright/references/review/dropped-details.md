@@ -1,12 +1,12 @@
-# Intentionally dropped from the review-lean spine
+# Intentionally dropped from review
 
-`commands/review-lean.md` is a trimmed variant of the 1960-line `commands/review.md`, built from the DTA-10.4 audit
-(`review-drop-audit.md`, since removed). The spine carries every step, every guard's trigger, deciding command
-and stop rule, and a **Proof:** line per `required-steps/review.json` step; mechanics moved to the sibling files in this
-directory. It is reachable only through `SHIPWRIGHT_LOOP_REVIEW_ALT_COMMAND` (not wired to any cron); `review.md` is
-unchanged. Nothing in the audit's incident-driven guard list was cut. The only guard demoted to a reference is the
-multi-reviewer algorithm, behind the mechanical "`REVIEW_SUBAGENT_TYPE` contains a comma" trigger, with its four must-run
-rules still in the spine.
+`commands/review.md` is the former lean variant, promoted to the only review command (the long-form 1960-line command and
+the alternate-command trial scaffolding were removed). It was built from the DTA-10.4 audit
+(`review-drop-audit.md`, since removed). The spine carries every step, every guard's trigger,
+deciding command and stop rule, and a **Proof:** line per `required-steps/review.json` step; mechanics live in the sibling
+files in this directory. Nothing in the audit's incident-driven guard list was cut. The only guard demoted to a reference is
+the multi-reviewer algorithm, behind the mechanical "`REVIEW_SUBAGENT_TYPE` contains a comma" trigger, with its four
+must-run rules still in the spine.
 
 ## Dropped text
 
@@ -44,11 +44,10 @@ rules still in the spine.
 
 | Change | Note |
 |---|---|
-| `PRIOR_FINDINGS_STATUS_JSON` is assigned in Step 7 | `review.md` uses it in Step 9.5 but never assigns it (audit gap); the lean spine assigns it from the parsed `priorFindingsStatus[]`, or `[]`. |
+| `PRIOR_FINDINGS_STATUS_JSON` is assigned in Step 7 | the former long-form command used it in Step 9.5 but never assigned it (audit gap); the spine assigns it from the parsed `priorFindingsStatus[]`, or `[]`. |
 | Printed proof lines for Steps 5, 6.1, 9.5 and 10.5 | `review.json` marks them "marker needed"; each now prints one line. Print-only; no state change. |
 
 ## Deliberately not changed (tracked separately per the audit)
 
-- Step 10 and Step 10.5 stay two calls to `compute-review-verdict.ts`, invoked exactly as in `review.md`.
+- Step 10 and Step 10.5 stay two calls to `compute-review-verdict.ts`, invoked exactly as in the former long-form command.
 - No `check-live-review.ts` or `merge-review-responses.ts` script yet; the live-review query and jq predicate stay literal.
-- `review.md` keeps its unassigned `PRIOR_FINDINGS_STATUS_JSON`; fixing it there is a separate task.

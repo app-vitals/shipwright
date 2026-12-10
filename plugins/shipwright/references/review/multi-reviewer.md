@@ -1,6 +1,6 @@
-# review-lean: multiple reviewers (MPS-2.1, MPS-2.2, MPS-2.3)
+# review: multiple reviewers (MPS-2.1, MPS-2.2, MPS-2.3)
 
-Read this when `REVIEW_SUBAGENT_TYPE` contains a comma (`commands/review-lean.md` Step 7). The spine keeps the four
+Read this when `REVIEW_SUBAGENT_TYPE` contains a comma (`commands/review.md` Step 7). The spine keeps the four
 must-run rules: dispatch all reviewers in one parallel call, merge before any Step 8 threshold, verify with
 `shipwright:finding-verifier` when more than one response survives, and verifier failure is non-fatal.
 

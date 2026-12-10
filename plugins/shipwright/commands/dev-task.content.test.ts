@@ -805,7 +805,7 @@ describe("dev-task — non-retryable failure block step", () => {
 });
 
 describe("commands carry no onboarding preflight section", () => {
-  for (const cmd of ["dev-task", "plan-session", "review", "review-lean"]) {
+  for (const cmd of ["dev-task", "plan-session", "review"]) {
     it(`${cmd}.md has no preflight section`, () => {
       const md = readFileSync(join(import.meta.dir, `${cmd}.md`), "utf-8");
       expect(md).not.toContain("## Preflight");
