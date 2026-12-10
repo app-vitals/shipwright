@@ -288,7 +288,7 @@ Also observed but not declared in CLAUDE.md: `.github/workflows/test-*.sh` — p
 | `charts/shipwright/examples/values-preview.yaml`, `tests/preview_values_test.yaml` (preview values profile, every service enabled) | declarative chart config | helm-unittest (outside `bun test`) | medium | n/a |
 | `plugins/shipwright/scripts/compute-risk-rating.ts` (merge-time risk rating; Risk line on APPROVE) | 1. Pure business logic | unit | medium | n/a |
 | `plugins/shipwright/scripts/classify-ci-failure.ts` (infra-flake CI failure classifier used by merge, BKH-1.x) | 1. Pure business logic | unit | high | n/a |
-| `plugins/shipwright/commands/review-lean.md`, `references/review-lean/*.md`, `references/required-steps/review.json` (lean review variant, required-steps table) | content | content | medium | n/a |
+| `plugins/shipwright/commands/review.md`, `references/review/*.md`, `references/required-steps/review.json` (review spine, mechanics, required-steps table) | content | content | medium | n/a |
 | `.github/workflows/release.yml` (RCN-9.3 single release workflow: semver service matrix + whisper jobs; replaces `build-*.yml`) | 2. Service-boundary code (CI workflow, by analogy) | covered config (guarded by `release.content.test.ts`) | high | n/a |
 | `plugins/shipwright/scripts/coverage/exclusions.ts` (per-repo coverage exclusion contract, `.shipwright/coverage.json`; strict parse throwing `CoverageExclusionError`; CCN-1.x) | 1. Pure business logic | unit | high | n/a |
 | `admin/src/coding/session-documents.ts` (session planning-document links, Mine/All default, detail-page Documents block) | 1. Pure business logic (render fragments) | unit | medium | n/a |

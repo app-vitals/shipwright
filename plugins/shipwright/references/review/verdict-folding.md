@@ -1,6 +1,6 @@
-# review-lean: building `pr_review_{pr}.json`
+# review: building `pr_review_{pr}.json`
 
-Mechanics for `commands/review-lean.md` Step 10. The `event`/`verdictLabel` always come verbatim from
+Mechanics for `commands/review.md` Step 10. The `event`/`verdictLabel` always come verbatim from
 `compute-review-verdict.ts`; nothing in this file feeds that computation. Full posting mechanics:
 `references/post-review-guide.md`.
 

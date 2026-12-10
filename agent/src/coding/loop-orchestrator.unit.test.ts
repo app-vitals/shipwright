@@ -6301,48 +6301,6 @@ describe("command variant switch (DTA-1.3)", () => {
   });
 });
 
-describe("resolvePhaseCommand default existence check (DTA-1.3)", () => {
-  const KEY = "SHIPWRIGHT_LOOP_REVIEW_ALT_COMMAND";
-  const SHARE = "SHIPWRIGHT_LOOP_REVIEW_ALT_SHARE";
-
-  function withEnv(command: string, fn: () => void): void {
-    const saved = [process.env[KEY], process.env[SHARE]];
-    process.env[KEY] = command;
-    process.env[SHARE] = "100";
-    try {
-      fn();
-    } finally {
-      for (const [name, value] of [
-        [KEY, saved[0]],
-        [SHARE, saved[1]],
-      ] as const) {
-        if (value === undefined) delete process.env[name];
-        else process.env[name] = value;
-      }
-    }
-  }
-
-  test("accepts a real plugin command", () => {
-    withEnv("/shipwright:merge", () => {
-      expect(resolvePhaseCommand("review", () => 0)).toEqual({
-        command: "/shipwright:merge",
-        variant: "alternate",
-      });
-    });
-  });
-
-  test("rejects a nonexistent or malformed command", () => {
-    for (const bad of ["/shipwright:does-not-exist", "merge", "/other:merge"]) {
-      withEnv(bad, () => {
-        expect(resolvePhaseCommand("review", () => 0)).toEqual({
-          command: "/shipwright:review",
-          variant: "default",
-        });
-      });
-    }
-  });
-});
-
 // ─── merge phase mapping (MPD-1.3) ──────────────────────────────────────────
 
 describe("merge phase", () => {
