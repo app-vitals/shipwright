@@ -21,8 +21,8 @@
  *                         (coding/system-cron-scheduler.ts)
  *   specialtyDefaults   — the coding specialty's default crons, tools and
  *                         plugin (coding/coding-specialty-defaults.ts)
- *   settingsNavItems    — System crons (Platform, admins and owners) and Notifications
- *                         (Personal) in the settings sidebar
+ *   settingsNavItems    — System crons (Platform, admins and owners)
+ *                         in the settings sidebar
  *                         (coding/coding-settings-nav.ts)
  *   toolbarSlot         — the navbar account selector (platform admins;
  *                         coding/account-selector.ts)
