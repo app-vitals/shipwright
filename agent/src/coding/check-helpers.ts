@@ -587,11 +587,7 @@ export function createTaskStoreClient(opts?: { fetchFn?: FetchFn }): {
    * (POST /prs/{id}/gate for `pr`, POST /tasks/{id}/gate for `task`). Throws
    * on a non-ok status; the gate recorder swallows and logs it.
    */
-  recordGate(
-    kind: "pr" | "task",
-    id: string,
-    body: object,
-  ): Promise<void>;
+  recordGate(kind: "pr" | "task", id: string, body: object): Promise<void>;
 } {
   const taskStoreUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "").trim();
   const taskStoreToken = (process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();

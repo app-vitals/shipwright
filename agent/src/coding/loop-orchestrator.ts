@@ -94,6 +94,10 @@ import { parseMarkers } from "@app-vitals/agent-runtime/markers";
 import type { RunTelemetry } from "@app-vitals/agent-runtime/run-telemetry";
 import { buildSpawnEnv } from "@app-vitals/agent-runtime/spawn-env";
 import {
+  buildProductionDeps as buildCommandDeps,
+  getCommandCandidates,
+} from "./check-command.ts";
+import {
   buildProductionDeps as buildDevTaskDeps,
   getDevTaskCandidates,
 } from "./check-dev-task.ts";
@@ -107,10 +111,6 @@ import {
   resolveWorkspacePath,
   splitOrgRepo,
 } from "./check-helpers.ts";
-import {
-  buildProductionDeps as buildCommandDeps,
-  getCommandCandidates,
-} from "./check-command.ts";
 import {
   buildProductionDeps as buildMergeDeps,
   getMergeCandidates,
@@ -129,6 +129,11 @@ import {
 } from "./check-review.ts";
 import { startClaimHeartbeat } from "./claim-heartbeat.ts";
 import {
+  createGateRecorder,
+  type GateAgentConfig,
+  type GateRecorder,
+} from "./dispatch-gate-recorder.ts";
+import {
   type CronJobLike,
   LOOP_PHASE_JOB_NAMES,
   resolveLoopPhaseJobId,
@@ -139,11 +144,6 @@ import {
   evaluatePatchOutcome,
   type PatchStateSnapshot,
 } from "./patch-outcome-check.ts";
-import {
-  createGateRecorder,
-  type GateAgentConfig,
-  type GateRecorder,
-} from "./dispatch-gate-recorder.ts";
 import type { WorkQueueReporter } from "./work-queue-reporter.ts";
 import {
   rankWorkItems,

@@ -26,13 +26,13 @@ import {
   buildProductionDeps as buildClaimInvariantReconcilerDeps,
   reconcileClaimInvariant,
 } from "./claim-invariant-reconciler.ts";
+import { createAgentConfigFetcher } from "./dispatch-gate-recorder.ts";
 import { withGhAuthGuard } from "./gh-auth-guard.ts";
 import {
   type CronJobLike,
   classifyCronJobsForScheduling,
 } from "./loop-cron-classifier.ts";
 import { createJobsRef } from "./loop-jobs-ref.ts";
-import { createAgentConfigFetcher } from "./dispatch-gate-recorder.ts";
 import { createLoopOrchestratorGetter } from "./loop-orchestrator.ts";
 import {
   patchAuthorAllowlistRef,
@@ -56,16 +56,16 @@ import {
   resolveReviewAuthorAllowlist,
   reviewAuthorAllowlistRef,
 } from "./review-author-allowlist-ref.ts";
-import { reviewOnRequestRef } from "./review-on-request-ref.ts";
-import {
-  HttpWorkQueueReporter,
-  NoopWorkQueueReporter,
-} from "./work-queue-reporter.ts";
 import {
   buildReviewFileRetentionDeps,
   sweepReviewFiles,
 } from "./review-file-retention-sweep.ts";
+import { reviewOnRequestRef } from "./review-on-request-ref.ts";
 import { reviewRetentionDaysRef } from "./review-retention-days-ref.ts";
+import {
+  HttpWorkQueueReporter,
+  NoopWorkQueueReporter,
+} from "./work-queue-reporter.ts";
 import {
   buildWorktreeFinishedPrCleanupDeps,
   cleanupFinishedPrWorktrees,
