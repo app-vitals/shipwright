@@ -227,8 +227,8 @@ curl -sf -X POST \
 evidence bullet: the phase and the missing dispatch types parsed from `blockedReason`
 (`gate: {phase} missing {types} ...`), for example `review missing shipwright:code-reviewer`.
 Before retrying, tell the human the run twice finished without those dispatches, and that a
-retry gives the phase another attempt; if the same types are missed again the item re-blocks
-after two more misses. A PR that is only held (`gateHold` set, not blocked) is not in this
+retry gives the phase another attempt. Unblocking does not reset the miss count, so a single
+further miss re-blocks the item. A PR that is only held (`gateHold` set, not blocked) is not in this
 list: the first miss clears itself on the next passing run.
 
 **`main_red:` blocks (patch).** Before retrying, tell the human to confirm the base branch is
