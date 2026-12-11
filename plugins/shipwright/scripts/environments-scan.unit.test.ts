@@ -100,6 +100,9 @@ describe("waivers", () => {
     expect(() =>
       loadWaivers(io(JSON.stringify({ waivers: [{ check: "lockfile", reason: " " }] }))),
     ).toThrow(/waivers\[0\] \(lockfile\): missing reason/);
+    expect(() =>
+      loadWaivers(io(JSON.stringify({ waivers: [{ check: "lockfile" }] }))),
+    ).toThrow(/waivers\[0\] \(lockfile\): missing reason/);
   });
 
   it("renders waived checks in a separate section", () => {
