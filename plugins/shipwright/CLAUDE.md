@@ -178,6 +178,29 @@ only thing that no longer exists is a mode where the command scans for its own c
 
 ---
 
+## Phase-First, Promote-When-Proven
+
+**New business logic defaults to phase-owned code.** Logic that decides what a phase does
+belongs to that phase: its command in `commands/`, its candidate provider in `agent/src`
+(`check-*.ts`), or a dedicated phase-owned module. It does not go into `loop-orchestrator.ts`
+by default. The orchestrator is the shared dispatch spine; phase decisions written into it
+couple every phase to one phase's rules.
+
+**Promotion requires proof across phases.** Logic moves into `loop-orchestrator.ts` only after
+it has proven useful across two or more phases, and what moves is a generic, phase-agnostic
+capability, not a phase-specific decision. Until then it stays with the phase, even if a second
+phase is already planned.
+
+**Worked example: the required-dispatch gate.**
+- The generic post-run evaluation hook (telemetry -> pass / miss / exempt) is a legitimate
+  shared capability. Every gated phase needs the same evaluation, so it may live in the
+  orchestrator path.
+- What a miss means, and what to do about it (dismiss a review, hold a PR, mark blocked), is
+  phase-specific. It stays in `check-review.ts` / `check-merge.ts` or a dedicated phase-owned
+  reaction module, and is never written inline into `loop-orchestrator.ts`.
+
+---
+
 ## System Cron Changes
 
 System crons are the crons declared by a specialty's defaults — for the `coding` type, the `crons` array in `admin/src/coding/coding-specialty-defaults.ts`, supplied through the coding admin extension's `specialtyDefaults()` hook — they cover both the core shipwright loop (dev-task, plan, review, patch, merge) and maintenance tasks (entropy patrol, docs freshness, etc.). Those defaults are the source of truth: `AgentCronJobService.reconcileSystemCrons()` resolves an agent's `specialty` to them through the extension hook and seeds/updates each agent's system crons from it. When a shipwright change adds, removes, or restructures any system cron, flag two questions during planning:
