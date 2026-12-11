@@ -7,7 +7,7 @@
  */
 
 import { describe, expect, it } from "bun:test";
-import { AgentCronJobService } from "@app-vitals/agent-admin/agent-cron-jobs";
+import { AgentCronJobService } from "@app-vitals/agent-admin/services";
 import { codingAdminExtension } from "./coding-admin-extension.ts";
 import {
   CODING_SPECIALTY_DEFAULTS,

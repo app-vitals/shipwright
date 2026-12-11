@@ -10,7 +10,7 @@
 import type {
   SpecialtyDefaultCron,
   SpecialtyDefaults,
-} from "@app-vitals/agent-admin/specialty-defaults";
+} from "@app-vitals/agent-admin/boot";
 import { loopCronHelp } from "./loop-cron-docs.ts";
 
 export const CODING_SPECIALTY_NAME = "coding";

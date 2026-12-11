@@ -105,9 +105,10 @@ a single-reviewer review is written exactly as above.
 - **Source line.** Each inline comment ends with its own final line `Reported by: {types}`
   (the subagent types that reported the finding, comma-separated, in configured order). A
   finding moved into the body by diff-line mapping carries the same text.
-- **Roster line.** The body ends its findings with one line `Reviewers: type (model, N
-  findings|no findings), ...` listing every configured reviewer in configured order, placed
-  after the lead-in label line and the findings and before any risk details block.
+- **Roster block.** The body ends its findings with a `Reviewers:` line followed by one line
+  per reviewer, `- type (model, N findings|no findings)`, never joined onto one line. It
+  lists every configured reviewer in configured order, placed after the lead-in label line
+  and the findings and before any risk details block.
 - Attribution text states only who reported what: it never contains the word `verdict`,
   never reports a reviewer's own recommendation, and never mentions config paths.
 

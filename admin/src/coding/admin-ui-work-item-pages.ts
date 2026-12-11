@@ -7,15 +7,13 @@
  * coding AdminExtension's admin UI routes (admin-ui-coding.ts).
  */
 
-import { renderAdminPage } from "@app-vitals/agent-admin/admin-ui-layout";
-import {
-  relativeTime,
-  renderMarkdown,
-} from "@app-vitals/agent-admin/admin-ui-pages";
 import {
   escapeHtml,
+  relativeTime,
+  renderAdminPage,
   renderAdminToolbar,
-} from "@app-vitals/agent-admin/admin-ui-styles";
+  renderMarkdown,
+} from "@app-vitals/agent-admin/ui";
 import { ACCOUNT_PARAM, withAccountParam } from "./account-selector.ts";
 import {
   renderVerificationChecksCard,

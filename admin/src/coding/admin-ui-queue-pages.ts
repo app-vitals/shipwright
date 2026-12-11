@@ -5,18 +5,16 @@
  * (AAV-2.1). Moved out of admin-ui-pages.ts (AEP-3.2).
  */
 
-import { renderAdminPage } from "@app-vitals/agent-admin/admin-ui-layout";
+import type { ModelBreakdownEntry } from "@app-vitals/agent-admin/openapi";
 import {
   type AgentOption,
   cronOutcomeStyle,
   cronRunOutcomeLabel,
-  relativeTime,
-} from "@app-vitals/agent-admin/admin-ui-pages";
-import {
   escapeHtml,
+  relativeTime,
+  renderAdminPage,
   renderAdminToolbar,
-} from "@app-vitals/agent-admin/admin-ui-styles";
-import type { ModelBreakdownEntry } from "@app-vitals/agent-admin/openapi-schemas";
+} from "@app-vitals/agent-admin/ui";
 import { ACCOUNT_PARAM, withAccountParam } from "./account-selector.ts";
 import { agentLink, taskLink } from "./admin-ui-work-item-pages.ts";
 import {

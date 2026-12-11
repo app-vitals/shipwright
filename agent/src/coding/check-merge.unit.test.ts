@@ -232,6 +232,13 @@ describe("getMergeCandidates", () => {
     expect(await getMergeCandidates(deps)).toEqual([]);
   });
 
+  test("excludes PRs held by a gateHold and returns them once cleared", async () => {
+    const held = makeDeps({ record: { gateHold: "required dispatch missed" } });
+    expect(await getMergeCandidates(held)).toEqual([]);
+    const cleared = makeDeps({ record: { gateHold: null } });
+    expect(await getMergeCandidates(cleared)).toHaveLength(1);
+  });
+
   test("excludes repos outside the configured scope", async () => {
     expect(await getMergeCandidates(makeDeps({ scoped: [] }))).toEqual([]);
   });

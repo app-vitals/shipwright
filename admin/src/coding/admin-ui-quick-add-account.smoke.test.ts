@@ -9,7 +9,7 @@
  */
 
 import { beforeAll, describe, expect, it } from "bun:test";
-import { makeSessionCookie } from "@app-vitals/agent-admin/admin-ui.fixtures";
+import { makeSessionCookie } from "@app-vitals/agent-admin/testing";
 import {
   createCodingTestApp,
   makeCodingMockDeps,

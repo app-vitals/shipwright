@@ -528,6 +528,9 @@ function fakePrService(
       });
     },
 
+    async recordGate() {
+      throw new Error("not implemented");
+    },
     async getEvents(
       prId: string,
       eventsOpts?: { limit?: number },
@@ -700,6 +703,9 @@ function fakeTaskService(): TaskServiceLike {
     },
     async distinct() {
       return { sessions: [], repos: [], orgs: [] };
+    },
+    async recordGate() {
+      throw new Error("not implemented");
     },
     async getEvents() {
       return { events: [], total: 0 };

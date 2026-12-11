@@ -22,6 +22,7 @@ import {
   getCurrentUser,
   hasSelfApproveReview,
   isPrRecordBlockedForDispatch,
+  isPrRecordGateHeld,
   isTaskBlockedForDispatch,
   mapReposTolerant,
   ownerOfRepo,
@@ -72,6 +73,8 @@ export interface CiRun {
 export interface PrRecord {
   claimedBy?: string | null;
   blocked?: boolean | null;
+  /** Required-dispatch gate hold reason; null/absent when not held. */
+  gateHold?: string | null;
 }
 
 export interface CheckMergeDeps {
@@ -235,6 +238,7 @@ export async function getMergeCandidates(
         }
         if (record?.claimedBy != null) continue;
         if (isPrRecordBlockedForDispatch(record)) continue;
+        if (isPrRecordGateHeld(record)) continue;
       }
 
       candidates.push({

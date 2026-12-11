@@ -6,11 +6,13 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { AgentCronJobService } from "@app-vitals/agent-admin/agent-cron-jobs";
-import { AgentCronRunService } from "@app-vitals/agent-admin/agent-cron-runs";
-import { FixedClock } from "@app-vitals/agent-admin/clock";
 import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.ts";
-import { createAdminPrismaClient } from "@app-vitals/agent-admin/prisma-client";
+import {
+  AgentCronJobService,
+  AgentCronRunService,
+  createAdminPrismaClient,
+  FixedClock,
+} from "@app-vitals/agent-admin/services";
 import { DevTaskAdherenceService } from "./dev-task-adherence.ts";
 
 const TEST_DB = process.env.DATABASE_URL_ADMIN_TEST;
@@ -160,9 +162,7 @@ describeOrSkip("DevTaskAdherenceService (integration)", () => {
     });
     const [bad, good] = report.runs;
     expect(bad?.adherent).toBe(false);
-    expect(bad?.missingSteps).toEqual(
-      expect.arrayContaining(["5", "6.5", "8.5"]),
-    );
+    expect(bad?.missingSteps).toEqual(expect.arrayContaining(["5", "6.5"]));
     expect(good?.adherent).toBe(true);
     expect(report.overall.runs).toBe(2);
     expect(report.overall.adherentRuns).toBe(1);

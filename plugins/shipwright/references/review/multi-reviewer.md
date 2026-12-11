@@ -1,6 +1,6 @@
-# review-lean: multiple reviewers (MPS-2.1, MPS-2.2, MPS-2.3)
+# review: multiple reviewers (MPS-2.1, MPS-2.2, MPS-2.3)
 
-Read this when `REVIEW_SUBAGENT_TYPE` contains a comma (`commands/review-lean.md` Step 7). The spine keeps the four
+Read this when `REVIEW_SUBAGENT_TYPE` contains a comma (`commands/review.md` Step 7). The spine keeps the four
 must-run rules: dispatch all reviewers in one parallel call, merge before any Step 8 threshold, verify with
 `shipwright:finding-verifier` when more than one response survives, and verifier failure is non-fatal.
 
@@ -15,8 +15,8 @@ has more than one entry.
 ## Parallel dispatch
 
 Dispatch every reviewer in ONE parallel Agent call: a single message containing one Agent tool use per entry in
-`REVIEWERS`, each with `subagent_type` set to that entry, that entry's resolved `model` (the entry's model, else `TASK_MODEL`, else
-`'sonnet'`),
+`REVIEWERS`, each with `subagent_type` set to that entry, that entry's resolved `model` (the entry's model, else `TASK_MODEL` raised to `'sonnet'` when it is `haiku`, else
+`'sonnet'`; see step7-dispatch.md),
 `run_in_background: false`, and the identical prompt block and contract inputs. The fan-out is still synchronous and
 blocking; there is no wakeup or poll step. Each response is parsed independently.
 
@@ -83,13 +83,20 @@ and omits all of this.
 
 - **Per-reviewer counts (Step 8).** Tally for each reviewer from the `sources` side map: returned (findings that reviewer
   reported before merging), posted (kept findings whose `sources` entry names it), withheld (removed by the confidence floor
-  or the cap), and dropped by verifier. The review file's `## Reviewers` section and the roster line read these counts.
+  or the cap), and dropped by verifier. The review file's `## Reviewers` section and the roster block read these counts.
 - **Reported by line.** Each entry in `comments[]` ends with its own final line `Reported by: {types}`, listing the
   subagent types from that finding's `sources` entry, comma-separated in configured order. A finding moved into the body by
   diff-line mapping carries the same `Reported by: {types}` text.
-- **Roster line.** The body ends its findings with ONE roster line `Reviewers: type (model, N findings|no findings), ...`
-  listing every configured reviewer in configured order, where N is that reviewer's posted count (`no findings` when it is
-  zero). It goes after the lead-in label line and the findings, and before the risk details block when one is present.
+- **Roster block.** The body ends its findings with a roster block: a `Reviewers:` line followed by one line per reviewer,
+  `- type (model, N findings|no findings)`, never joined onto one line. It lists every configured reviewer in configured
+  order, where N is that reviewer's posted count (`no findings` when it is zero). It goes after the lead-in label line and
+  the findings, and before the risk details block when one is present. Example:
+
+  ```
+  Reviewers:
+  - shipwright:code-reviewer (sonnet, no findings)
+  - security:reviewer (opus, 1 finding)
+  ```
 - **Wording.** Attribution text states only who reported what. It must not contain the word `verdict`, never reports a
   reviewer's own recommendation, and never mentions config paths. Staged reviews (`auto_post_reviews` false) carry the
   attribution through the same review JSON, so nothing extra is stored.

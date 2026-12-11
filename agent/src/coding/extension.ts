@@ -55,10 +55,16 @@ import {
   resolveReviewAuthorAllowlist,
   reviewAuthorAllowlistRef,
 } from "./review-author-allowlist-ref.ts";
+import { reviewOnRequestRef } from "./review-on-request-ref.ts";
 import {
   HttpWorkQueueReporter,
   NoopWorkQueueReporter,
 } from "./work-queue-reporter.ts";
+import {
+  buildReviewFileRetentionDeps,
+  sweepReviewFiles,
+} from "./review-file-retention-sweep.ts";
+import { reviewRetentionDaysRef } from "./review-retention-days-ref.ts";
 import {
   buildWorktreeFinishedPrCleanupDeps,
   cleanupFinishedPrWorktrees,
@@ -96,6 +102,10 @@ export function createCodingExtension(
   let prCronLabelsDeps: ReturnType<typeof buildPrCronLabelsDeps> | undefined;
   let worktreeCleanupDeps:
     | ReturnType<typeof buildWorktreeFinishedPrCleanupDeps>
+    | undefined;
+
+  let reviewRetentionDeps:
+    | ReturnType<typeof buildReviewFileRetentionDeps>
     | undefined;
 
   const periodicPasses: PeriodicPass[] = [
@@ -163,6 +173,14 @@ export function createCodingExtension(
           getScopedRepos: agentReposRef.get,
         });
         await cleanupFinishedPrWorktrees(worktreeCleanupDeps);
+      },
+    },
+    {
+      name: "review-file-retention",
+      logPrefix: "[review-file-retention]",
+      run: async () => {
+        reviewRetentionDeps ??= buildReviewFileRetentionDeps();
+        await sweepReviewFiles(reviewRetentionDeps);
       },
     },
   ];
@@ -237,8 +255,14 @@ export function createCodingExtension(
       // Sync the agent's allow-self-review live ref (APM-1.4)
       allowSelfReviewRef.set(bundle.allowSelfReview);
 
+      // Sync the agent's review-on-request live ref (defaults true when omitted)
+      reviewOnRequestRef.set(bundle.reviewOnRequest);
+
       // Sync the agent's cleanup-merged-worktrees live ref (APM-1.6)
       cleanupMergedWorktreesRef.set(bundle.cleanupMergedWorktrees);
+
+      // Sync the review-file retention period (0 disables the sweep)
+      reviewRetentionDaysRef.set(bundle.reviewRetentionDays);
     },
     periodicPasses,
     onCronJobs(jobs) {

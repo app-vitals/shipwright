@@ -234,6 +234,26 @@ describe("createTaskStoreFetchers — adherence lookups (DTA-6.1)", () => {
     expect(calls[0]?.url.searchParams.get("taskId")).toBe("DTA-6.1");
   });
 
+  it("getTaskEvents / getPrEvents page /events by nextCursor, oldest first", async () => {
+    const { calls, fetchers } = make((url) =>
+      url.searchParams.get("cursor")
+        ? new Response(
+            JSON.stringify({ events: [{ field: "b" }], nextCursor: null }),
+          )
+        : new Response(
+            JSON.stringify({ events: [{ field: "a" }], nextCursor: "c1" }),
+          ),
+    );
+    expect((await fetchers.getTaskEvents("T-1")).map((e) => e.field)).toEqual([
+      "a",
+      "b",
+    ]);
+    expect(calls[0]?.url.pathname).toBe("/tasks/T-1/events");
+    expect(calls[1]?.url.searchParams.get("cursor")).toBe("c1");
+    await fetchers.getPrEvents("pr-1");
+    expect(calls[2]?.url.pathname).toBe("/prs/pr-1/events");
+  });
+
   it("maps a missing task / PR to null", async () => {
     const missingTask = make(() => new Response("{}", { status: 404 }));
     expect(await missingTask.fetchers.getTask("T-x")).toBeNull();

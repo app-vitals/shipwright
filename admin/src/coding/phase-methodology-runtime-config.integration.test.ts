@@ -14,16 +14,18 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { AgentCronJobService } from "@app-vitals/agent-admin/agent-cron-jobs";
-import { AgentEnvService } from "@app-vitals/agent-admin/agent-envs";
-import { AgentPluginService } from "@app-vitals/agent-admin/agent-plugins";
-import { AgentTokenService } from "@app-vitals/agent-admin/agent-tokens";
-import { AgentService } from "@app-vitals/agent-admin/agents";
-import { parseAdminApiKeys } from "@app-vitals/agent-admin/agents-api";
-import { createAgentRuntimeApp } from "@app-vitals/agent-admin/api";
+import { makeTokenCrypto } from "@app-vitals/agent-admin/auth";
+import { createAgentRuntimeApp } from "@app-vitals/agent-admin/boot";
+import { parseAdminApiKeys } from "@app-vitals/agent-admin/openapi";
 import type { PrismaClient } from "@app-vitals/agent-admin/prisma/client/client.ts";
-import { createAdminPrismaClient } from "@app-vitals/agent-admin/prisma-client";
-import { makeTokenCrypto } from "@app-vitals/agent-admin/token-crypto";
+import {
+  AgentCronJobService,
+  AgentEnvService,
+  AgentPluginService,
+  AgentService,
+  AgentTokenService,
+  createAdminPrismaClient,
+} from "@app-vitals/agent-admin/services";
 import { AgentPhaseMethodologyService } from "./agent-phase-methodology.ts";
 import { createCodingAdminApiApp } from "./agents-api-coding.ts";
 

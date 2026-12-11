@@ -40,6 +40,8 @@ Every account's page lists all built-in crons (resolved from the platform list, 
 
 Each **enabled** card shows a coverage warning (`data-coverage-warning`) when no loop-enabled agent in the account will work it. It appears when the account has no loop-enabled agent at all (`no-agents`), or when some repositories in the cron's scope are not covered by a loop-enabled agent (`uncovered-repos`, listing each one). Coverage comes from `listAccountCoveredRepos` (`coding/agent-work-queue-merge.ts`), the same helper the scheduler uses. If that lookup fails, no warning is shown.
 
+**Stranded crons banner.** When the deployment has exactly one account and it is not `default`, platform admins see a warning banner (`data-banner="stranded-crons"`, help entry `cron-stranded`) listing any crons enabled in the `default` account. No agent can see the tasks those crons file. The banner's **Move to {account}** button posts to `.../move-stranded?account=<id>`, which re-detects the set server-side (the request never names the crons) and moves each one into that account, enabling it there before disabling it in `default`. A second run finds nothing to do. Account owners do not see the banner, and the route returns 404 to anyone who is not a platform admin. See [agent-key-files.md](./agent-key-files.md) for `system-cron-stranded.ts`.
+
 ## Session visibility model (`session-scope.ts`)
 
 `admin/src/coding/session-scope.ts` is a pure, no-I/O module deciding which sessions a caller may see:

@@ -1,6 +1,6 @@
-# review-lean: guard details
+# review: guard details
 
-Reading material for `commands/review-lean.md`'s guards, for when a guard's result looks wrong. Every guard's trigger,
+Reading material for `commands/review.md`'s guards, for when a guard's result looks wrong. Every guard's trigger,
 deciding command and stop rule lives in the spine; nothing here is a required step.
 
 ## Live-Review Pre-Check (RVD-1.2)

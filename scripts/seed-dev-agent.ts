@@ -22,7 +22,7 @@
 
 import * as fs from "node:fs";
 import * as path from "node:path";
-import type { SpecialtyDefaults } from "@app-vitals/agent-admin/specialty-defaults";
+import type { SpecialtyDefaults } from "@app-vitals/agent-admin/boot";
 import { parseFlags } from "@app-vitals/agent-lib/cli-flags";
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -234,7 +234,7 @@ export async function seedDevAgent(deps: SeedDeps): Promise<void> {
 
 if (import.meta.main) {
   const { createAdminPrismaClient } = await import(
-    "@app-vitals/agent-admin/prisma-client"
+    "@app-vitals/agent-admin/services"
   );
   const { codingSpecialtyDefaults } = await import(
     "@shipwright/admin/coding/coding-specialty-defaults"

@@ -6302,8 +6302,8 @@ describe("command variant switch (DTA-1.3)", () => {
 });
 
 describe("resolvePhaseCommand default existence check (DTA-1.3)", () => {
-  const KEY = "SHIPWRIGHT_LOOP_REVIEW_ALT_COMMAND";
-  const SHARE = "SHIPWRIGHT_LOOP_REVIEW_ALT_SHARE";
+  const KEY = "SHIPWRIGHT_LOOP_PATCH_ALT_COMMAND";
+  const SHARE = "SHIPWRIGHT_LOOP_PATCH_ALT_SHARE";
 
   function withEnv(command: string, fn: () => void): void {
     const saved = [process.env[KEY], process.env[SHARE]];
@@ -6324,7 +6324,7 @@ describe("resolvePhaseCommand default existence check (DTA-1.3)", () => {
 
   test("accepts a real plugin command", () => {
     withEnv("/shipwright:merge", () => {
-      expect(resolvePhaseCommand("review", () => 0)).toEqual({
+      expect(resolvePhaseCommand("patch", () => 0)).toEqual({
         command: "/shipwright:merge",
         variant: "alternate",
       });
@@ -6334,8 +6334,8 @@ describe("resolvePhaseCommand default existence check (DTA-1.3)", () => {
   test("rejects a nonexistent or malformed command", () => {
     for (const bad of ["/shipwright:does-not-exist", "merge", "/other:merge"]) {
       withEnv(bad, () => {
-        expect(resolvePhaseCommand("review", () => 0)).toEqual({
-          command: "/shipwright:review",
+        expect(resolvePhaseCommand("patch", () => 0)).toEqual({
+          command: "/shipwright:patch",
           variant: "default",
         });
       });

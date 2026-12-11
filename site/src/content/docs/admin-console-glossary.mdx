@@ -753,6 +753,12 @@ The name shown on the cron's card. You can change it on a custom cron; built-in 
 
 Removes a custom cron and its record of past fires after you confirm. Tasks it already filed stay in the queue; built-in crons cannot be deleted, only disabled.
 
+<h3 id="cron-stranded">Crons enabled in the default account</h3>
+
+These crons are switched on in the default account, which no agent can see, so the tasks they file go unseen. Moving them switches each one on in your account and off in the default account.
+
+Only platform admins see this banner, and only when the deployment has exactly one account and it is not the default account. Nothing changes until you confirm. A built-in keeps its repository selection; a custom cron is recreated in your account with the same fields. A cron your account already has enabled is skipped and listed; a disabled copy it already holds is switched on instead of being recreated. Run history and tasks already filed stay where they are.
+
 <h3 id="cron-repo-archived">Archived repository badge</h3>
 
 The repository is archived on GitHub, so it is read-only. Archived repositories are left out when a job covers all repositories.
@@ -926,6 +932,7 @@ Settings groups your own preferences, your account's members and invites, and pl
 | Account | Account | Your own account: its agent count against its limit, **Members** with a role each, and **Pending invites**. |
 | Account | Accounts | Every account in the deployment: Name, Owner, Members, Agents, Status, Trial expires and Created, with **Manage** opening one account. |
 | Platform | GitHub Enterprise | The optional **Installer app** and **Lookup app**, and the **Organizations** they cover. |
+| Platform | Audit events | A filterable list of recorded admin actions: Time, Actor, Action, Target, Outcome, IP and Request ID. Platform admins only. |
 | Platform | Slack config token | The token used to create and update agent Slack apps: its **Status**, and a form to add or replace it. |
 | Platform | Templates | **Agent templates**: the default environment variables, tools, plugins, crons, marketplaces and agent settings for new agents in a scope. |
 | Platform | System crons | The per-repository scheduled jobs, each with a switch, a schedule and its recent runs. |
@@ -937,10 +944,10 @@ A page is listed only when the deployment has its feature wired in, so a small i
 | Role | Pages | Actions |
 |---|---|---|
 | Member | Preferences | Save a timezone or go back to the browser's. |
-| Account owner | The above, plus Account, Slack config token and Templates | Rename the account, invite a person by email, revoke an invite, make a member an owner or an owner a member, and remove a member. Save, rotate or clear the account's own Slack config token. Edit the account's own templates. |
+| Account owner | The above, plus Account, Slack config token, Templates and System crons | Rename the account, invite a person by email, revoke an invite, make a member an owner or an owner a member, and remove a member. Save, rotate or clear the account's own Slack config token. Edit the account's own templates. |
 | Platform admin | Every page, except Account for an admin who belongs to no account | On **Accounts**: change an account's name, agent limit, plan and trial date, add members, assign or unassign an agent, and suspend or reactivate the account. Configure the GitHub Enterprise Apps, edit the system crons, and edit the deployment-wide token and templates. Once more than one account exists, nobody can create or change a deployment-wide App, token or template: the admin chooses an account, and an existing deployment-wide one can still be removed. |
 
-The last owner of an account cannot be removed or made a member. Removing a member also removes their agent access. A platform admin who belongs to an account without owning it sees its Account page read-only. A sign-in with no member profile, such as a platform admin who belongs to no account, gets no timezone form on Preferences and cannot save one.
+The last owner of an account cannot be removed or made a member. Removing a member also removes their agent access, push subscriptions and saved preferences. A platform admin who belongs to an account without owning it sees its Account page read-only. A sign-in with no member profile, such as a platform admin who belongs to no account, gets no timezone form on Preferences and cannot save one.
 
 **How to read it:**
 

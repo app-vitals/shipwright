@@ -9,7 +9,7 @@
  * no schema or migrations of its own.
  *
  * The *runtime* client does not read this file — it connects through a
- * `PrismaPg` driver adapter built in @app-vitals/agent-admin/prisma-client, and
+ * `PrismaPg` driver adapter built in @app-vitals/agent-admin/services, and
  * startAdmin() runs `prisma migrate deploy` against the package's own config.
  * This file serves the local CLI entrypoints (`task db:provision`,
  * scripts/hitl.ts, scripts/dev-tmux.ts), all of which run

@@ -4,6 +4,25 @@ Durable notes for breaking changes and the steps needed to migrate across versio
 
 ---
 
+## Upgrade: per-account system crons _(system-crons-per-account)_
+
+**Version**: next
+
+**Who this affects**: every deployment that runs system crons, and anything that calls the
+`/system-crons` routes with an admin token.
+
+- **No boot-time insert; every account lists the built-ins disabled.** The built-in crons are no
+  longer inserted at boot. Each account lists all of them, disabled until someone enables one.
+- **Enabled crons keep running where they were.** A cron already enabled keeps running in the account
+  that held it. If that was `default` and your agents live in another account, the system-crons page
+  shows a banner (platform admins, one non-default account) that moves them on confirmation.
+- **Send `accountId` on every by-id call.** Every `/system-crons/:id` call from an admin token must
+  send `accountId`; without it the call is a `422`.
+- **Task ids outside the bootstrap account include the account id.** They become
+  `SC-{cron}-{slot}-{accountId}-{owner}-{repo}`; the bootstrap account keeps the old shape.
+
+---
+
 ## Breaking: system crons are per account; single-cron routes need an account _(SCPA-1.3)_
 
 **Version**: next (SCPA-1.3)
@@ -196,8 +215,9 @@ Deployments upgrade by rolling out the new admin image as usual.
   `@app-vitals/agent-lib`. `admin/` keeps only `src/main.ts` (the composition root), `src/coding/`
   (the coding extension), the composed `openapi.json` and `prisma.config.ts`.
 - `@shipwright/admin` now exports only `./main`, `./coding/*`, `./openapi.json`, `./prisma.config`
-  and `./package.json`. Import every other admin module from `@app-vitals/agent-admin/<module>`
-  (for example `@app-vitals/agent-admin/prisma-client`, `@app-vitals/agent-admin/admin-extension`).
+  and `./package.json`. Import the platform admin from its curated entrypoints
+  (`@app-vitals/agent-admin/boot`, `/ui`, `/auth`, `/services`, `/openapi`, `/testing`); reach for a
+  deeper `@app-vitals/agent-admin/<module>` path only for a module those entrypoints do not export.
   `admin/openapi.platform.json` is gone; the package ships its own copy.
 - Admin Prisma commands run from `admin/` with no `--schema` flag: `admin/prisma.config.ts` points at
   the schema and migrations inside the installed package. `task db:provision` is unchanged;
@@ -446,7 +466,7 @@ currently needed by any live deployment).
 chart database, nothing changes.
 
 Prisma 7 removed the bundled Rust query engine. The admin service now connects through a
-`PrismaPg` driver adapter over a `pg.Pool` (`@app-vitals/agent-admin/prisma-client`), so
+`PrismaPg` driver adapter over a `pg.Pool` (`createAdminPrismaClient` from `@app-vitals/agent-admin/services`), so
 `DATABASE_URL_SHIPWRIGHT_ADMIN` is parsed at runtime by
 [`pg-connection-string`](https://github.com/brianc/node-postgres/tree/master/packages/pg-connection-string)
 instead of by Prisma's engine. Two connection-string behaviors change as a result.

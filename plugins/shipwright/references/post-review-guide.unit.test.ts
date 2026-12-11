@@ -47,9 +47,10 @@ describe("post-review-guide.md — withheld-findings sentence", () => {
 describe("post-review-guide.md — reviewer attribution", () => {
   const flat = () => content.replace(/\s+/g, " ");
 
-  it("describes the source line and the roster line", () => {
+  it("describes the source line and the roster block", () => {
     expect(flat()).toContain("`Reported by: {types}`");
-    expect(flat()).toContain("`Reviewers: type (model, N findings|no findings), ...`");
+    expect(flat()).toContain("a `Reviewers:` line followed by one line per reviewer");
+    expect(flat()).toContain("`- type (model, N findings|no findings)`");
     expect(flat()).toContain("configured order");
     expect(flat()).toContain("before any risk details block");
   });

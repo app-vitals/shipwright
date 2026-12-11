@@ -94,6 +94,9 @@ const stubTaskService: TaskServiceLike = {
   async unblock() {
     return {} as never;
   },
+  async recordGate() {
+    return {} as never;
+  },
   async getEvents() {
     return { events: [], total: 0 };
   },
@@ -155,6 +158,9 @@ const stubPrService: PullRequestServiceLike = {
     return null;
   },
   async appendFinding() {
+    return {} as never;
+  },
+  async recordGate() {
     return {} as never;
   },
   async getEvents() {

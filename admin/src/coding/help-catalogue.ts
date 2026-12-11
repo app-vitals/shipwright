@@ -7,7 +7,7 @@
  * kebab-case anchors of the glossary sections. The site docs are never imported.
  */
 
-import { renderInfoTip } from "@app-vitals/agent-admin/admin-ui-info-tip";
+import { renderInfoTip } from "@app-vitals/agent-admin/ui";
 
 export interface HelpEntry {
   summary: string;
@@ -513,6 +513,11 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
     summary:
       "Settings groups your own preferences, your account's members and invites, and platform-wide configuration in a sidebar of three sections: Personal, Account and Platform. It lists only the pages your role may open, so a member sees fewer than an owner or a platform admin.",
     anchor: "settings-overview",
+  },
+  "cron-stranded": {
+    summary:
+      "These crons are switched on in the default account, which no agent can see, so the tasks they file go unseen. Moving them switches each one on in your account and off in the default account.",
+    anchor: "cron-stranded",
   },
   "cron-schedule": {
     summary:
