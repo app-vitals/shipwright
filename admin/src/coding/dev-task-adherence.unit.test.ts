@@ -195,6 +195,7 @@ describe("dev-task adherence", () => {
         mandatory: true,
         proofOfRunning: "task startedAt set",
         measurable: true,
+        proofKind: "taskStoreState",
       },
     ];
     const baseTask = {
