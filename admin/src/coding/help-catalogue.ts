@@ -531,7 +531,7 @@ export const HELP_CATALOGUE: Readonly<Record<string, HelpEntry>> = {
   },
   "cron-repositories": {
     summary:
-      "Whether the job runs against every repository this account has, including ones added later, or only the repositories you tick. Without the GitHub lookup App, the repositories come from this account's loop-enabled agents.",
+      "Whether the job runs against every repository this account has, including ones added later, or only the repositories you tick. Without the GitHub lookup App, they come from this account's agents; with it, archived ones are skipped.",
     anchor: "cron-repositories",
   },
   "cron-title-template": {

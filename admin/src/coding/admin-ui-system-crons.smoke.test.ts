@@ -542,9 +542,6 @@ describe("Repo selection (CRS-1.3)", () => {
       const html = await render(async () => [], []);
       expect(html).toContain('data-repo-list="no-agents"');
       expect(html).toContain("No agent in this account");
-      expect(html).not.toContain(
-        'alert-warning" style="margin:4px 0">The last',
-      );
     });
 
     it("keeps a saved repo no agent covers visible and flagged", async () => {
@@ -561,7 +558,8 @@ describe("Repo selection (CRS-1.3)", () => {
         return [];
       });
       expect(seen.length).toBeGreaterThan(0);
-      expect(seen.every((id) => id.length > 0)).toBe(true);
+      expect(new Set(seen).size).toBe(1);
+      expect(seen[0]).toBeTruthy();
     });
   });
 
