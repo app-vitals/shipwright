@@ -64,3 +64,31 @@ changes only add checks and a new step state. Safe to deploy standalone: yes for
 - Unbundled semantics: defaulted to serial reuse of the shared branch, one PR per task, not per-task branches.
 - Renovate: defaulted to no change (no automerge configured).
 - Template classification: wording edits are non-breaking; removals and renames are breaking.
+
+## Pass 2 — 2026-12-11 — specs none (extends spec 1)
+
+### Why
+The unbundled-branch list is per repo, and the specialists lane has its own bump workflow with the same
+defer rule as the shipwright one (`scripts/image/bump-defer.ts` defers on any open task on
+`chore/agent-base-tag`, pending included). Pass 1 only covered shipwright and the conductor. The existing
+credential-hiding adoption tasks are updated in place (branch, description, dependencies) rather than
+re-planned.
+
+### Tasks
+| ID | Repo | Title | Deps |
+|---|---|---|---|
+| release-flow-majors-4.1 | specialists | chore: list the base-tag bump branch as unbundled | 2.2 |
+| release-flow-majors-4.2 | specialists | fix: count only live tasks when deferring the base-tag bump | — |
+
+### Dependency Map
+```
+2.2 ─ 4.1
+4.2
+```
+
+### Breaking Change Safety
+Both are additive. Safe to deploy standalone: yes.
+
+### Decision Log
+- Existing adoption tasks on own branches are PATCHed (still pending) instead of re-created, and made
+  dependent on the unbundled-branch config so they cannot stack.
