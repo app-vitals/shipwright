@@ -1,10 +1,22 @@
-<!-- shipwright: session=adherence-platform repos=app-vitals/shipwright spec=0001 -->
+<!-- shipwright: session=adherence-platform repos=app-vitals/shipwright,app-vitals/agent spec=0001 -->
 # Command Adherence Platform — Product Specification
 
 **Date**: 2026-12-10
 **Session**: adherence-platform
-**Repos**: app-vitals/shipwright
+**Repos**: app-vitals/shipwright, app-vitals/agent
 **Status**: Draft
+
+> **Deviations from plan** (PLAN.md is authoritative where they differ; the spec is kept as the
+> original intent):
+> - **Telemetry repo**: per-dispatch capture lives in `app-vitals/agent` (`runtime/run-telemetry.ts`),
+>   not `app-vitals/shipwright` (PLAN task 3.1).
+> - **Feature 2 / Success Criteria**: PLAN task 1.1 delivers a differently framed Design
+>   Constitution section (new logic defaults to phase-owned code; promotion into
+>   `loop-orchestrator.ts` needs proof of use across 2+ phases, with the gate split as the worked
+>   example) rather than a "Gate Evaluation Contract" section. `review-dispatch-gate-4.3` was
+>   amended directly; `-3.4` was already in progress and is left untouched (PLAN "Not Carried").
+> - **Sequence**: the Feature 2, then 1, then 3 order is not enforced as a hard dependency
+>   (PLAN "Not Carried"); Feature 1 is free to run in any order.
 
 ## Overview
 
@@ -252,8 +264,9 @@ format to check against.
   extension, new table
 - `app-vitals/shipwright`: `plugins/shipwright/references/required-steps/review.json` —
   per-configured-type dispatch proof
-- `app-vitals/shipwright`: `agent/src/run-telemetry.ts` (or current equivalent) — new
-  per-dispatch model/outcome capture
+- `app-vitals/agent`: `runtime/run-telemetry.ts` — new per-dispatch model/outcome capture
+  (`RunTelemetryAccumulator.observeContent()`, plus a nullable `model` column on
+  `AgentCronRunSkillUsage`; PLAN task 3.1)
 - `app-vitals/shipwright`: `plugins/shipwright/references/review/multi-reviewer.md` — roster
   format reference
 - `app-vitals/shipwright`: `plugins/shipwright/commands/review.md` — verdict/risk-line format
