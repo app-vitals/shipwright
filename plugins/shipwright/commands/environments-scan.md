@@ -14,3 +14,8 @@ Scan one repo and write the open items to `docs/patrols/environments.md`, openin
 - `--dry-run` — full scan, but no commit, no PR and no run record
 
 Invoke the environments-scan skill.
+
+**Waivers:** a check can be waived per repo in `docs/patrols/environments-waivers.json`
+(`{"waivers":[{"check":"<check-id>","reason":"<why>"}]}`); waived checks produce no finding or
+task and are listed with their reason under "Waived checks" in `docs/patrols/environments.md`.
+See the environments-scan skill, "Waiving a check". An invalid waiver file fails the scan.
