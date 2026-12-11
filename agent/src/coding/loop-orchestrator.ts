@@ -2776,11 +2776,7 @@ async function createProductionLoopOrchestrator(
   const patchDeps = await buildPatchDeps({ ghJson, ghGraphql, getCurrentUser });
   const mergeDeps = await buildMergeDeps({ ghJson });
   const taskStoreClient = createTaskStoreClient();
-  const ghToken = (
-    process.env.GH_TOKEN ??
-    process.env.GITHUB_TOKEN ??
-    ""
-  ).trim();
+  const ghToken = (process.env.GH_TOKEN ?? "").trim();
   const gateGithub: GateGithubClient | undefined = ghToken
     ? createGateGithubClient({ token: ghToken })
     : undefined;

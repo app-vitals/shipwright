@@ -152,7 +152,7 @@ export function createGateReaction(deps: GateReactionDeps): GateReaction {
   };
 }
 
-/** Production GitHub client over the REST API (token from GH_TOKEN/GITHUB_TOKEN). */
+/** Production GitHub client over the REST API (token from GH_TOKEN). */
 export function createGateGithubClient(opts: {
   token: string;
   fetchFn?: typeof fetch;
