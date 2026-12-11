@@ -162,9 +162,7 @@ describeOrSkip("DevTaskAdherenceService (integration)", () => {
     });
     const [bad, good] = report.runs;
     expect(bad?.adherent).toBe(false);
-    expect(bad?.missingSteps).toEqual(
-      expect.arrayContaining(["5", "6.5", "8.5"]),
-    );
+    expect(bad?.missingSteps).toEqual(expect.arrayContaining(["5", "6.5"]));
     expect(good?.adherent).toBe(true);
     expect(report.overall.runs).toBe(2);
     expect(report.overall.adherentRuns).toBe(1);

@@ -111,10 +111,10 @@ describe("dev-task.json — step sequence and content", () => {
     ]);
   });
 
-  it("all steps except 9b have mandatory: true", () => {
+  it("all steps except 8.5 and 9b have mandatory: true", () => {
     requiredStepsContent = loadRequiredSteps();
     requiredStepsContent?.steps?.forEach((step) => {
-      if (step.stepNumber === "9b") {
+      if (step.stepNumber === "9b" || step.stepNumber === "8.5") {
         expect(step.mandatory).toBe(false);
       } else {
         expect(step.mandatory).toBe(true);
@@ -157,6 +157,16 @@ describe("dev-task.json — step sequence and content", () => {
         expect(step.measurable).toBe(false);
       }
     });
+  });
+
+  it("step 6.5 requires the spec-compliance-reviewer dispatch", () => {
+    const step65 = loadRequiredSteps()?.steps.find(
+      (s) => s.stepNumber === "6.5",
+    );
+    expect(step65?.proofOfRunning).toContain(
+      "shipwright:spec-compliance-reviewer",
+    );
+    expect(step65?.mandatory).toBe(true);
   });
 
   it("step 8.5 mentions docs-refresher dispatch", () => {

@@ -141,6 +141,9 @@ reviewers:
   count used only as a `max_findings` cap tie-break. `priorFindingsStatus[]` is merged
   conservatively: a prior finding is `resolved` only if every reporting reviewer attests it.
   Thresholds (`min_confidence`, `max_findings`) are applied after the merge, not per reviewer.
+- **Model** — each reviewer runs on the model resolved in `references/review/step7-dispatch.md`: the entry's own
+  `model` when it names one (an explicit `haiku` is honored), otherwise `TASK_MODEL` raised to `sonnet` when it is
+  `haiku`, otherwise `sonnet`. The contract itself does not depend on the model.
 - **Verifier** — when more than one reviewer's response was merged, the caller runs the fixed
   built-in `shipwright:finding-verifier`, which can only drop findings it cannot substantiate
   against the diff. It is not configurable (no phase key) and its failure is non-fatal.

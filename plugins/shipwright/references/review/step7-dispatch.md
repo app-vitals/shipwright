@@ -43,9 +43,11 @@ section — it never blocks Steps 8-11.
 
 ## Reviewer model resolution
 
-Each reviewer's `model` is, in order: the entry's own `model` when it carries one; otherwise `TASK_MODEL`; otherwise
-`'sonnet'`. This holds for the single-reviewer path and for every reviewer in the multi-reviewer fan-out. A retry reuses
-the same subagent type and model. The finding verifier keeps its current model rule.
+Each reviewer's `model` is, in order: the entry's own `model` when it carries one (an entry naming `haiku` explicitly is
+honored); otherwise `TASK_MODEL`, raised to `'sonnet'` when it is `haiku`; otherwise `'sonnet'`. The floor is therefore
+`sonnet` for every reviewer except one whose entry names a model explicitly. This holds for the single-reviewer path and
+for every reviewer in the multi-reviewer fan-out. A retry reuses the same subagent type and model. The finding verifier
+keeps its current model rule.
 
 ## Malformed or failed response (RVM-1.2)
 
