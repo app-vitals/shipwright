@@ -6,6 +6,7 @@ import {
   loadWaivers,
   planTasks,
   renderEnvironmentsDoc,
+  runEnvironmentsScan,
 } from "./environments-scan.ts";
 
 function finding(i: number): EnvFinding {
@@ -106,5 +107,31 @@ describe("waivers", () => {
     expect(doc).toContain("## Waived checks");
     expect(doc).toContain("- **lockfile** — no deps");
     expect(validatePatrolDoc(doc)).toEqual([]);
+  });
+
+  it("runEnvironmentsScan plans no task for a waived check but keeps others", () => {
+    const run = (waiverFile: string | null) =>
+      runEnvironmentsScan({
+        repo: "acme/widgets",
+        io: {
+          listFiles: () => ["package.json"],
+          readFile: (p) =>
+            p === "docs/patrols/environments-waivers.json"
+              ? waiverFile
+              : p === "package.json"
+                ? "{}"
+                : null,
+        },
+        clock: { now: () => new Date("2026-11-28T03:00:00Z") },
+        currentDoc: null,
+        activeTasks: [],
+      });
+    const ids = (r: ReturnType<typeof run>) => r.tasks.map((t) => t.id);
+    const waived = run(
+      JSON.stringify({ waivers: [{ check: "preview-environment", reason: "no service" }] }),
+    );
+    expect(ids(waived).some((i) => i.includes("preview-environment"))).toBe(false);
+    expect(waived.findings.length).toBeGreaterThan(0);
+    expect(ids(run(null)).some((i) => i.includes("preview-environment"))).toBe(true);
   });
 });
