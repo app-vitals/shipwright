@@ -35,7 +35,7 @@ Every GitHub capability, the App it needs and what happens without it is defined
 | `connect-buttons` | Connect buttons | Always available |
 | `app-installations` | Per-App installations (snapshot) | Always available |
 | `repo-crawl-cache` | Repo crawl and the repo/access cache | Lookup App |
-| `system-crons-repo-picker` | System-crons repo picker; without the lookup App the list and the scheduler use the repos of the account's loop-enabled agents | Always available (lookup App optional) |
+| `system-crons-repo-picker` | System-crons repo picker | Lookup App |
 | `username-access-preview` | GitHub username access preview | Lookup App |
 | `repo-removal-check` | Repo-removal check | Lookup App |
 | `installation-repos-list` | Installation repos list (`GET /agents/{id}/github-installation/repos`); the agent App's installation is found through the installer | Lookup App and installer |
