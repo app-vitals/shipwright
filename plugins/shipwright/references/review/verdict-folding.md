@@ -70,8 +70,9 @@ single-reviewer review is unchanged). Each entry in `comments[]` ends with its o
 finding moved into the body by diff-line mapping carries the same text. The body ends its findings with a roster block: a `Reviewers:` line
 followed by one line per reviewer, `- type (model, N findings|no findings)`, never joined onto one line, listing every
 configured reviewer in configured order (N = posted count), after the lead-in label line and the findings and before the
-risk details block when one is present. Rules and
-counts: multi-reviewer.md.
+risk details block when one is present. The roster is
+mandatory with more than one reviewer: Step 10.6 (`check-review-prepost.ts`) blocks posting when it is absent or omits a
+configured reviewer. Rules and counts: multi-reviewer.md.
 
 ## Diff-line mapping
 
