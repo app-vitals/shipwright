@@ -20,7 +20,7 @@ An optional trailing `[preclaim:{recordId}:{commitSha}]` marker (loop orchestrat
 
 ## Steps 1–2.5: Own Login, Target PR, BEHIND / DIRTY
 
-Step 1: `CURRENT_USER=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/login-identity.ts")`; fetch `PATCH_AUTHOR_ALLOWLIST` (`.patchAuthorAllowlist // []`
+Step 1: `CURRENT_USER=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/login-identity.ts" {org}/{repo})`; fetch `PATCH_AUTHOR_ALLOWLIST` (`.patchAuthorAllowlist // []`
 from `GET /agents/{id}/config`) as a JSON array, fail-closed to `[]`. Mechanics: [classification.md](../references/patch/classification.md).
 Step 2: `gh pr view {number} --repo {org}/{repo} --json number,title,headRefName,headRefOid,additions,deletions,mergeStateStatus,state,author`;
 capture `PR_AUTHOR`, `PR_TITLE`, `PR_HEAD_REF`. In scope iff the canonical author equals `CURRENT_USER` or **exactly** equals an

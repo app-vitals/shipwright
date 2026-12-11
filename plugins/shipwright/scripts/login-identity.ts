@@ -19,7 +19,19 @@ import { spawnSync } from "node:child_process";
 /** Runs `gh` with the given args and returns stdout; throws on failure. */
 type GhRunner = (args: string[]) => string;
 
-const VIEWER_QUERY = "query { viewer { login } }";
+/**
+ * Build the viewer query for `org/repo`. The repository selection names the
+ * target org so the credential broker can route the request to that org's
+ * token; a bare `viewer` query names no org and is refused for multi-org agents.
+ */
+export function viewerQuery(repo: string): string {
+  const match = /^([\w.-]+)\/([\w.-]+)$/.exec(repo.trim());
+  if (!match) {
+    throw new Error(`Expected repo as "org/repo", got "${repo}"`);
+  }
+  const [, owner, name] = match;
+  return `query { viewer { login } repository(owner: ${JSON.stringify(owner)}, name: ${JSON.stringify(name)}) { id } }`;
+}
 
 /** Strip the "app/" prefix and "[bot]" suffix, then lowercase. */
 export function canonicalLogin(login: string): string {
@@ -40,13 +52,15 @@ const defaultGhRunner: GhRunner = (args) => {
 };
 
 /**
- * Resolve the authenticated agent's canonical login via GraphQL viewer.
+ * Resolve the authenticated agent's canonical login via GraphQL viewer,
+ * scoped to `repo` ("org/repo") so a multi-org agent gets that org's bot.
  * Never uses `gh api /user`, which 403s for installation tokens.
  */
 export function getOwnCanonicalLogin(
+  repo: string,
   runGh: GhRunner = defaultGhRunner,
 ): string {
-  const out = runGh(["api", "graphql", "-f", `query=${VIEWER_QUERY}`]);
+  const out = runGh(["api", "graphql", "-f", `query=${viewerQuery(repo)}`]);
   const login = (JSON.parse(out) as { data?: { viewer?: { login?: string } } })
     .data?.viewer?.login;
   if (!login) throw new Error("GraphQL viewer returned no login");
@@ -55,7 +69,9 @@ export function getOwnCanonicalLogin(
 
 if (import.meta.main) {
   try {
-    console.log(getOwnCanonicalLogin());
+    const repo = process.argv[2];
+    if (!repo) throw new Error("Usage: login-identity.ts <org/repo>");
+    console.log(getOwnCanonicalLogin(repo));
   } catch (err) {
     console.error(err instanceof Error ? err.message : String(err));
     process.exit(1);

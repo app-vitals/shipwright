@@ -18,6 +18,12 @@ describe("own-login resolution uses the canonical login helper (MGI-1.3)", () =>
       expect(content).toContain("scripts/login-identity.ts");
     });
 
+    it(`${file} passes the repo to login-identity.ts`, () => {
+      expect(content).toMatch(
+        /scripts\/login-identity\.ts"? \{org\}\/\{repo\}/,
+      );
+    });
+
     it(`${file} does not call the REST user endpoint`, () => {
       expect(content).not.toMatch(/gh api \/?user\b/);
     });

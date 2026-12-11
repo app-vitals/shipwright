@@ -10,6 +10,7 @@ import {
   chmodSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -544,21 +545,36 @@ describe("getCurrentUser", () => {
   test("returns login as-is for a regular PAT user", async () => {
     writeFakeGhBinary(tmpDir, "dmcaulay");
     process.env.PATH = `${tmpDir}:${savedPath}`;
-    const result = await getCurrentUser();
+    const result = await getCurrentUser("acme/widgets");
     expect(result).toBe("dmcaulay");
+  });
+
+  test("names the repo in the viewer query", async () => {
+    const argsFile = join(tmpDir, "args.txt");
+    const binPath = join(tmpDir, "gh");
+    writeFileSync(
+      binPath,
+      `#!/bin/sh\nprintf '%s\\n' "$@" > '${argsFile}'\nprintf '%s\\n' '{"data":{"viewer":{"login":"x"}}}'\n`,
+    );
+    chmodSync(binPath, 0o755);
+    process.env.PATH = `${tmpDir}:${savedPath}`;
+    await getCurrentUser("acme/widgets");
+    expect(readFileSync(argsFile, "utf-8")).toContain(
+      'repository(owner: "acme", name: "widgets")',
+    );
   });
 
   test("normalises [bot] suffix to app/ prefix for GitHub App identity", async () => {
     writeFakeGhBinary(tmpDir, "my-app[bot]");
     process.env.PATH = `${tmpDir}:${savedPath}`;
-    const result = await getCurrentUser();
+    const result = await getCurrentUser("acme/widgets");
     expect(result).toBe("app/my-app");
   });
 
   test("handles hyphenated app name in [bot] normalisation", async () => {
     writeFakeGhBinary(tmpDir, "example-repo-agent[bot]");
     process.env.PATH = `${tmpDir}:${savedPath}`;
-    const result = await getCurrentUser();
+    const result = await getCurrentUser("acme/widgets");
     expect(result).toBe("app/example-repo-agent");
   });
 });
