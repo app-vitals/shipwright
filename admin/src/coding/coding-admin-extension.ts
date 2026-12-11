@@ -244,7 +244,13 @@ export const codingAdminExtension: AdminExtension = {
         devTaskAdherenceService: new DevTaskAdherenceService(
           ctx.prisma,
           undefined,
-          taskStoreFetchers(ctx.env),
+          {
+            ...taskStoreFetchers(ctx.env),
+            getReviewSubagentType: async (agentId) =>
+              (await phaseMethodologyService(ctx).list(agentId)).find(
+                (r) => r.phase === "review",
+              )?.subagentType ?? null,
+          },
         ),
         agentTokenService: ctx.services.agentTokenService,
         agentMemberService: ctx.services.agentMemberService,
