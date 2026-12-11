@@ -587,7 +587,7 @@ export function createTaskStoreClient(opts?: { fetchFn?: FetchFn }): {
    * (POST /prs/{id}/gate for `pr`, POST /tasks/{id}/gate for `task`). Throws
    * on a non-ok status; the gate recorder swallows and logs it.
    */
-  recordGate(kind: "pr" | "task", id: string, body: object): Promise<void>;
+  recordGate(kind: "pr" | "task", id: string, body: object): Promise<unknown>;
 } {
   const taskStoreUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "").trim();
   const taskStoreToken = (process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();
@@ -713,7 +713,7 @@ export function createTaskStoreClient(opts?: { fetchFn?: FetchFn }): {
       kind: "pr" | "task",
       id: string,
       body: object,
-    ): Promise<void> {
+    ): Promise<unknown> {
       const path = `${kind === "pr" ? "prs" : "tasks"}/${id}/gate`;
       const res = await doFetch(`${baseUrl}/${path}`, {
         method: "POST",
@@ -721,6 +721,7 @@ export function createTaskStoreClient(opts?: { fetchFn?: FetchFn }): {
         body: JSON.stringify(body),
       });
       if (!res.ok) throw new Error(`task-store POST /${path} → ${res.status}`);
+      return res.json().catch(() => null);
     },
     async releasePr(id: string): Promise<void> {
       const res = await doFetch(`${baseUrl}/prs/${id}/release`, {
