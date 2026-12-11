@@ -23,7 +23,7 @@ echo '{"featurePct": 100, "featureSource": "docs/test-readiness/test-inventory.m
 
 | Field | Value |
 |---|---|
-| Feature coverage | 100% (target 90%) |
+| Feature coverage | 96.4% (27/28; target 90%) |
 | Line coverage | 91.59% (target 90%) |
 | Branch coverage | not measured (target 80%) |
 | **Verdict** | **READY** |
@@ -44,9 +44,9 @@ Stage-3 promotion remains `done` (`test-t-083-shipwright`).
 | Shell (unofficial 6th layer) | 4 `test-*.sh` bash suites (`test-chart-release.sh`, `test-library-pin.sh`, `test-check-chart-drift.sh`, `test-helm-repos.sh`) + `whisper/test_ci_run.py` | `.github/workflows/lib/*.sh`, `.github/actions/helm-repos/helm-repos.sh`, Whisper CI-run picker | None (`scripts/bump-chart.sh` now has `bump-chart.unit.test.ts`) |
 | Compile-time-only (unformalized) | 1 `*.check.ts` (`task-store/src/blocked-by-type-parity.check.ts`) | Admin/task-store `BlockedByEntry` parity | None — wired into CI's `typecheck` step; only a taxonomy question open (see Open risks) |
 
-**Total (recount via `git ls-files`): 582 `bun test`-scanned files** (265 unit + 111 integration + 99 smoke + 105 content + 1 `*.behavior.test.ts` + 1 unsuffixed `error-patrol/cluster.test.ts`), plus 6 opt-in `preview/canary/*.canary.test.ts` suites outside the default scan, **+ 32 site E2E + 12 admin/metrics/preview E2E + 1 hidden-directory content test = 632 test files**.
+**Total (recount via `git ls-files`): 601 `bun test`-scanned files** (276 unit + 118 integration + 100 smoke + 105 content + 1 `*.behavior.test.ts` + 1 unsuffixed `error-patrol/cluster.test.ts`), plus 6 opt-in `preview/canary/*.canary.test.ts` suites outside the default scan, **+ 32 site E2E + 12 admin/metrics/preview E2E + 1 hidden-directory content test = 651 test files**.
 
-**`## Features` section in `test-inventory.md`: 28 features, 100% covered (28/28).**
+**`## Features` section in `test-inventory.md`: 28 features, 96.4% covered (27/28).**
 
 ### Local-runnable status
 
