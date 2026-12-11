@@ -8,6 +8,7 @@ const FILES = [
   "commands/patch.md",
   "commands/merge.md",
   "skills/review-staged/SKILL.md",
+  "references/patch/classification.md",
 ];
 
 describe("own-login resolution uses the canonical login helper (MGI-1.3)", () => {

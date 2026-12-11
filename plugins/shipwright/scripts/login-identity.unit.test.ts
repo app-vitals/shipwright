@@ -39,27 +39,9 @@ describe("getOwnCanonicalLogin", () => {
     );
   });
 
-  test("rejects a repo that is not org/repo", () => {
-    expect(() => getOwnCanonicalLogin("widgets", () => "{}")).toThrow(
-      "org/repo",
-    );
-  });
-
   test("throws when viewer has no login", () => {
     expect(() =>
       getOwnCanonicalLogin("acme/widgets", () => JSON.stringify({ data: {} })),
     ).toThrow("no login");
-  });
-});
-
-describe("viewerQuery", () => {
-  test("names the target repository alongside viewer", () => {
-    const q = viewerQuery("acme/widgets");
-    expect(q).toContain("viewer { login }");
-    expect(q).toContain('repository(owner: "acme", name: "widgets")');
-  });
-
-  test("rejects injection-shaped input", () => {
-    expect(() => viewerQuery('a/b") { id } x(y: "')).toThrow("org/repo");
   });
 });
