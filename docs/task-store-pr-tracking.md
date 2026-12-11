@@ -110,7 +110,7 @@ A pending task is excluded from the ready set if another task in the same repo s
 - The first task completes, fails, or is released (no longer `in_progress`)
 - The first task's claim becomes stale (more than 65 minutes without heartbeat) and is reaped
 
-This rule only applies when `branch` is set. Tasks with `branch=null` or `branch=""` are not subject to the exclusivity check. The same repo-scoping applies to the dependency rule in [`task-store.md`](./task-store.md#dependency-satisfaction-rules) that treats a `pr_open` or `approved` dependency on the same branch as satisfied.
+This rule only applies when `branch` is set. Tasks with `branch=null` or `branch=""` are not subject to the exclusivity check. The same repo-scoping applies to the dependency rule in [`task-store.md`](./task-store.md#dependency-satisfaction-rules) that treats a `pr_open` or `approved` dependency on the same branch as satisfied (except on branches listed as unbundled; see [Unbundled branches](#unbundled-branches-shipwrightbranchesjson)).
 
 ## Session archive sweep
 
