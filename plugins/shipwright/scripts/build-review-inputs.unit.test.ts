@@ -73,12 +73,25 @@ describe("writeReviewInputs", () => {
     expect(written["/ws/state/reviews/pr_12_files.txt"]).toBe(
       "src/a.ts\nsrc/sub/b.ts\n",
     );
+    expect(written["/ws/state/reviews/pr_12_claude_md.md"]).toBe(
+      buildReviewInputs(source).claudeMdBundle,
+    );
   });
 });
 
 describe("parseCliInput", () => {
   it("rejects missing fields", () => {
     expect(() => parseCliInput('{"worktree":"/w"}')).toThrow();
+  });
+  it("rejects a missing or non-integer metadataChangedFiles", () => {
+    expect(() =>
+      parseCliInput('{"worktree":"/w","base":"main","pr":1}'),
+    ).toThrow(/metadataChangedFiles/);
+    expect(() =>
+      parseCliInput(
+        '{"worktree":"/w","base":"main","pr":1,"metadataChangedFiles":"2"}',
+      ),
+    ).toThrow(/metadataChangedFiles/);
   });
   it("accepts a full input", () => {
     expect(
