@@ -1310,6 +1310,67 @@ describe("role access to the system crons page (system-crons-per-account 3.1)", 
   });
 });
 
+describe("coverage warnings (system-crons 3.2)", () => {
+  async function render(
+    crons: SystemCronItem[],
+    fetchCoveredRepos: (accountId: string) => Promise<string[]>,
+  ) {
+    const app = createCodingTestApp({
+      ...makeCodingMockDeps(),
+      ...makeStore(crons),
+      fetchCoveredRepos,
+      githubEnterpriseApi: gheApi({ slug: "lookup-app" }),
+    });
+    const res = await app.request(PATH, {
+      headers: { Cookie: await adminCookie() },
+    });
+    expect(res.status).toBe(200);
+    return res.text();
+  }
+
+  it("warns an enabled cron when no agent is loop-enabled; a disabled one shows none", async () => {
+    const html = await render(
+      [
+        makeCron({ id: "on", enabled: true }),
+        makeCron({ id: "off", enabled: false }),
+      ],
+      async () => [],
+    );
+    expect(html.match(/data-coverage-warning="no-agents"/g)?.length).toBe(1);
+    const on = html.slice(html.indexOf('data-system-cron="on"'));
+    expect(on.slice(0, on.indexOf('data-system-cron="off"'))).toContain(
+      "no-agents",
+    );
+    expect(html).not.toContain('data-coverage-warning="uncovered-repos"');
+  });
+
+  it("names only the uncovered repo in scope", async () => {
+    const html = await render(
+      [makeCron({ repoScope: "selected", repos: ["acme/api", "acme/new"] })],
+      async () => ["acme/api"],
+    );
+    expect(html).toContain('data-coverage-warning="uncovered-repos"');
+    expect(html).toMatch(/<li data-uncovered-repo>acme\/new<\/li>/);
+    expect(html).not.toContain("<li data-uncovered-repo>acme/api");
+  });
+
+  it("shows no warning when every in-scope repo is covered", async () => {
+    const html = await render(
+      [makeCron({ repoScope: "selected", repos: ["acme/api"] })],
+      async () => ["acme/api"],
+    );
+    expect(html).not.toContain("data-coverage-warning");
+  });
+
+  it("renders the page without warnings when agent data fails to load", async () => {
+    const html = await render([makeCron()], async () => {
+      throw new Error("boom");
+    });
+    expect(html).toContain("Dependency audit");
+    expect(html).not.toContain("data-coverage-warning");
+  });
+});
+
 describe("stranded-cron banner and move (system-crons-per-account 3.4)", () => {
   const ADMIN = "admin@example.com";
   const OWNER = "owner-a@example.com";
