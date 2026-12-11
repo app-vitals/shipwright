@@ -93,10 +93,10 @@ describe("gate recorder", () => {
     ]);
   });
 
-  test("enforce is treated as report", async () => {
+  test("enforce posts mode enforce", async () => {
     const h = harness({ mode: "enforce" });
     await h.record(reviewRun());
-    expect(h.posts[0]?.body.mode).toBe("report");
+    expect(h.posts[0]?.body.mode).toBe("enforce");
   });
 
   test("configured reviewers come from phaseMethodology.review", async () => {

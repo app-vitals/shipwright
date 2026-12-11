@@ -129,6 +129,11 @@ import {
 } from "./check-review.ts";
 import { startClaimHeartbeat } from "./claim-heartbeat.ts";
 import {
+  createGateGithubClient,
+  createGateReaction,
+  type GateGithubClient,
+} from "./dispatch-gate-reaction.ts";
+import {
   createGateRecorder,
   type GateAgentConfig,
   type GateRecorder,
@@ -521,6 +526,12 @@ export interface LoopOrchestratorDeps {
    * Optional and fail-soft: absent → nothing is recorded.
    */
   gateRecorder?: GateRecorder;
+  /**
+   * review-dispatch-gate-4.3 — phase-owned retry prompt for a dev-task whose
+   * previous run missed a required dispatch (see dispatch-gate-reaction.ts).
+   * Read once, on the next dispatch of that task.
+   */
+  takeGateRetryPrompt?: (taskId: string) => string | undefined;
   /** The shipwright-loop cron id — shared by every dispatch's run row. */
   loopCronId: string;
   /** Clock for deterministic run timestamps. Defaults to SystemClock(). */
@@ -934,6 +945,7 @@ export function createLoopOrchestrator(
     cronRunReporter,
     workQueueReporter,
     gateRecorder,
+    takeGateRetryPrompt,
     loopCronId,
     clock = SystemClock(),
     contextStamp,
@@ -1163,9 +1175,14 @@ export function createLoopOrchestrator(
     // attempt of one run uses the same variant, and recorded on the run row.
     const { command: phaseCommand, variant: commandVariant } =
       resolvePhaseCommand(phase, random, commandExists);
-    const command = preClaimMarker
-      ? `${phaseCommand} ${args} ${preClaimMarker}`
-      : `${phaseCommand} ${args}`;
+    const gateRetry =
+      itemType === "task" && phase === "dev-task"
+        ? takeGateRetryPrompt?.(recordId)
+        : undefined;
+    const command =
+      (preClaimMarker
+        ? `${phaseCommand} ${args} ${preClaimMarker}`
+        : `${phaseCommand} ${args}`) + (gateRetry ? ` ${gateRetry}` : "");
     const message = formatCronMessage(loopCronId, command);
 
     // DTW-1.3/DTR-1.1/CRT-1.3: a session identity, so a follow-up attempt
@@ -2759,6 +2776,15 @@ async function createProductionLoopOrchestrator(
   const patchDeps = await buildPatchDeps({ ghJson, ghGraphql, getCurrentUser });
   const mergeDeps = await buildMergeDeps({ ghJson });
   const taskStoreClient = createTaskStoreClient();
+  const ghToken = (
+    process.env.GH_TOKEN ??
+    process.env.GITHUB_TOKEN ??
+    ""
+  ).trim();
+  const gateGithub: GateGithubClient | undefined = ghToken
+    ? createGateGithubClient({ token: ghToken })
+    : undefined;
+  const gateReaction = createGateReaction({ github: gateGithub });
 
   return createLoopOrchestrator({
     getDevTaskCandidates: () => getDevTaskCandidates(devTaskDeps),
@@ -2882,7 +2908,9 @@ async function createProductionLoopOrchestrator(
       fetchConfig: opts.fetchAgentConfig,
       postGate: (target, body) =>
         taskStoreClient.recordGate(target.kind, target.id, body),
+      reaction: gateReaction,
     }),
+    takeGateRetryPrompt: (id) => gateReaction.takeRetryPrompt(id),
     loopCronId: opts.loopCronId ?? "shipwright-loop",
     clock: opts.clock ?? SystemClock(),
     sentryClient: opts.sentryClient,

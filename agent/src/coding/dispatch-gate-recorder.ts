@@ -8,7 +8,9 @@
  *
  * Modes (SHIPWRIGHT_LOOP_DISPATCH_GATE): `off` does nothing at all, `report`
  * (default, also the fallback for an unknown value) records the outcome and
- * changes no other state. `enforce` is treated as `report` until 4.3.
+ * changes no other state. `enforce` posts mode `enforce` (the task-store route
+ * applies the transition) and hands a miss to the phase-owned reaction in
+ * dispatch-gate-reaction.ts.
  *
  * Fail-soft end to end: nothing here ever throws into the loop.
  */
@@ -27,6 +29,7 @@ import {
   parseReviewTypes,
   type RequiredStep,
 } from "./dispatch-gate.ts";
+import type { GatedRecord, GateReaction } from "./dispatch-gate-reaction.ts";
 
 export const DISPATCH_GATE_ENV = "SHIPWRIGHT_LOOP_DISPATCH_GATE";
 
@@ -70,7 +73,10 @@ export interface GateRun {
 
 export interface GateRecorderDeps {
   fetchConfig?: () => Promise<GateAgentConfig | null>;
-  postGate: (target: GateTarget, body: GateRequestBody) => Promise<void>;
+  /** Resolves to the record the gate route returned, when available. */
+  postGate: (target: GateTarget, body: GateRequestBody) => Promise<unknown>;
+  /** Phase-owned enforce-mode reaction to a miss (4.3). */
+  reaction?: GateReaction;
   /** Mode reader; read fresh per run. Defaults to the env var. */
   getMode?: () => string | undefined;
   requiredSteps?: Record<GatePhase, readonly RequiredStep[]>;
@@ -106,7 +112,9 @@ export function createGateRecorder(deps: GateRecorderDeps): GateRecorder {
 
   return async (run) => {
     try {
-      if (resolveGateMode(getMode()) === "off") return;
+      const mode = resolveGateMode(getMode());
+      if (mode === "off") return;
+      const bodyMode = mode === "enforce" ? "enforce" : "report";
       if (run.phase !== "review" && run.phase !== "dev-task") return;
       const phase: GatePhase = run.phase;
       if (!run.telemetry) {
@@ -128,7 +136,6 @@ export function createGateRecorder(deps: GateRecorderDeps): GateRecorder {
 
       const result = evaluateDispatchGate({
         phase,
-        // enforce is treated as report until 4.3.
         mode: "shadow",
         telemetry: run.telemetry.skillUsage
           .filter((r) => r.kind === "agent")
@@ -147,24 +154,32 @@ export function createGateRecorder(deps: GateRecorderDeps): GateRecorder {
           phase,
           outcome: "miss",
           missing: result.missing,
-          mode: "report",
+          mode: bodyMode,
         };
       } else if (result.kind === "exempt") {
         body = {
           phase,
           outcome: "exempt",
           missing: [],
-          mode: "report",
+          mode: bodyMode,
           reason: result.reason,
         };
       } else {
-        body = { phase, outcome: "pass", missing: [], mode: "report" };
+        body = { phase, outcome: "pass", missing: [], mode: bodyMode };
       }
 
-      await deps.postGate(
+      const record = await deps.postGate(
         { kind: run.itemType === "pr" ? "pr" : "task", id: run.recordId },
         body,
       );
+      if (mode === "enforce" && result.kind === "miss") {
+        await deps.reaction?.react({
+          phase,
+          recordId: run.recordId,
+          missing: result.missing,
+          record: record as GatedRecord | null | undefined,
+        });
+      }
     } catch (err) {
       console.warn(
         `[dispatch-gate] recording failed for ${run.recordId}: ${String(err)} — swallowing`,
