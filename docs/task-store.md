@@ -208,13 +208,28 @@ Request body: `{ "phase": "review" | "dev-task", "outcome": "pass" | "miss" | "e
 - In `enforce` mode the call also updates state, in the same transaction as the event writes. The miss count is the number of consecutive misses on the record the route is for (`PullRequest.gateMissCount` for `/prs/:id/gate`, `Task.gateMissCount` for `/tasks/:id/gate`):
   - `pass`: clears `gateHold` and resets the count to `0`. `exempt`: nothing changes.
   - First `miss` (count `0`, becomes `1`): a `review` miss on a PR sets `reviewState` to `pending`, withdrawing the review so it is re-run. A `dev-task` miss sets `gateHold` to a reason (`gate: dev-task missing <types>`) and leaves the PR open and unblocked (`blocked` stays `false`). On `/tasks/:id/gate` the hold is written to the task's PullRequest (matched by account, `repo` and `pr`); the task itself keeps its status. A task with no PR yet has nowhere to hold, so only the count and events change. A `review` miss on `/tasks/:id/gate` has no task-level state, so only the count moves; use the PR route for review gates.
-  - Second consecutive `miss` (count `1`, becomes `2`; later misses keep counting and stay blocked): the record is blocked with a reason naming the phase and missing types (`gate: <phase> missing <types> (<n> consecutive misses; no further automatic attempt)`). A PR gets `blocked=true`, `blockedReason` and `blockedAt`. A task gets `status: blocked`, `blockedReason` and `blockedAt` (a task already in a closed status keeps its status and only the count moves). A blocked record is not re-dispatched, so there is no third automatic attempt; a human clears it with `unblock`.
+  - Second consecutive `miss` (count `1`, becomes `2`; later misses keep counting and stay blocked): the record is blocked with a reason naming the phase and missing types (`gate: <phase> missing <types> (<n> consecutive misses; no further automatic attempt)`). A PR gets `blocked=true`, `blockedReason` and `blockedAt`. A task gets `status: blocked`, `blockedReason` and `blockedAt` (a task already in a closed status keeps its status and only the count moves). A blocked record is not re-dispatched, so there is no third automatic attempt; a human clears it with `unblock`. `unblock` does not reset the miss count, so one further miss re-blocks the item.
   - A pass on `/tasks/:id/gate` also clears `gateHold` on the task's PR. A dev-task pass on `/prs/:id/gate` clears `gateHold` on that PR.
   - History: besides the `gate` event (its JSON `mode` is `enforce`), each changed column gets its own event row with `method: "recordGate"` and the old and new value, for example `reviewState` `posted` to `pending`, `gateHold`, `gateMissCount`, `blocked`, `blockedReason`, `blockedAt` (and `status` for a task). `GET /prs/:id/events` therefore shows why a review was withdrawn.
   - Two concurrent enforce calls on one record cannot both act on the same count: the loser gets `409` and retries.
   - Enforce mode needs no migration; it only drives columns that already exist.
 
 Gate columns, all safe for existing rows: `PullRequest.gateHold` (nullable reason string that holds a PR out of review and merge after a miss; separate from `blocked`), `PullRequest.gateMissCount` and `Task.gateMissCount` (integers, default `0`). Report mode leaves all three alone; enforce mode sets and clears them as above.
+
+### Gate modes and miss handling (operator notes)
+
+The loop's gate mode is the `SHIPWRIGHT_LOOP_DISPATCH_GATE` env var on the agent ([configuration-agent.md](./configuration-agent.md)); the route's `mode` field carries it.
+
+| Mode | Effect |
+|---|---|
+| `off` | Nothing is evaluated or recorded. |
+| `report` (default) | Records a `pass`/`miss`/`exempt` event only; no PR or task state changes. |
+| `enforce` | Also acts on a miss, as below. |
+
+- **Roll out report-first.** Run an agent in `report` and read the miss rate in the adherence report's `gate` block before switching it to `enforce`.
+- **First miss:** a review run withdraws the review (`reviewState` back to `pending`); a dev-task run sets `gateHold` on the PR and the next dispatch carries a retry prompt. A held PR is skipped by review and merge until a passing run clears the hold.
+- **Second consecutive miss:** the task (`status: blocked`) or PR (`blocked: true`) gets `blockedReason` `gate: <phase> missing <types> (...)`. No third automatic attempt; `/shipwright:unblock` shows the phase and missing types, and a human retries or abandons.
+- **Switch an agent's mode:** set `SHIPWRIGHT_LOOP_DISPATCH_GATE` to `off`, `report` or `enforce` in that agent's environment. It is read on every run, so no restart is needed; an unset or unknown value is `report`.
 
 ### Marking merged tasks deployed or released by PR
 

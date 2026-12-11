@@ -66,6 +66,15 @@ Configured via `SHIPWRIGHT_AGENT_PR_CENSUS_ENABLED` (kill switch) and `SHIPWRIGH
 
 `agent/src/coding/pr-cron-labels.ts` (`runPrCronLabels`) is another pass on the shared reconciler tick. Every open PR linked to a task-store task (join on repo + PR number, any `originKind`, including none) gets the `shipwright` label (colour `4F8EF7`, "Opened by a Shipwright agent"); PRs whose linked task has `originKind == "cron"` and a non-empty `originRef` additionally get a `cron:<originRef>` label (truncated to GitHub's 50-char limit, fixed colour) so humans can see which cron job opened the PR. PRs with no linked task are left untouched. Each needed label is upserted (`gh label create --force` with an explicit colour) at most once per repo per sweep, and only when a PR in that repo needs it; a PR already carrying its labels causes no `gh` write calls.
 
+## Dispatch gate rollout
+
+The loop checks that each `review` and `dev-task` run made its required subagent dispatches. Set `SHIPWRIGHT_LOOP_DISPATCH_GATE` per agent: `off` (skip), `report` (default; record only) or `enforce` (act on misses). Details and the state changes are in [task-store.md](./task-store.md#gate-modes-and-miss-handling-operator-notes).
+
+- **Report first.** Leave a new agent on `report`, check the gate miss rate by phase and agent in the adherence report, then switch that one agent to `enforce`.
+- **First miss:** the work is retried once (review withdrawn, or a dev-task hold plus a retry prompt naming the missing dispatch).
+- **Second consecutive miss:** the item is blocked with a `gate: ...` reason and left for a human; `/shipwright:unblock` shows the phase and missing types.
+- **Back out:** set the variable to `report` (or `off`). The value is read on each run, so it takes effect without a restart; items already blocked stay blocked until unblocked.
+
 ## Environment
 
 | Variable | Required | Purpose |
