@@ -104,6 +104,11 @@ import {
   type AbVerdictReport,
   computeAbVerdict,
 } from "./ab-verdict.ts";
+import {
+  type PostedCommentScore,
+  type PostedReview,
+  scorePostedComment,
+} from "./review-posted-comment.ts";
 import requiredStepsFile from "../../../plugins/shipwright/references/required-steps/dev-task.json" with {
   type: "json",
 };
@@ -114,7 +119,11 @@ import patchStepsFile from "../../../plugins/shipwright/references/required-step
   type: "json",
 };
 
-export type ProofKind = "dispatch" | "apiCall" | "taskStoreState" | "unmeasured";
+export type ProofKind =
+  | "dispatch"
+  | "apiCall"
+  | "taskStoreState"
+  | "unmeasured";
 
 export interface RequiredStep {
   stepNumber: string;
@@ -137,6 +146,8 @@ export interface SkillUsageRow {
   kind: string;
   name: string;
   invocations: number;
+  /** Model the dispatch ran on (run telemetry); null/absent when unrecorded. */
+  model?: string | null;
 }
 
 /** Task-store data joined onto a run (DTA-6.2). */
@@ -198,6 +209,15 @@ export interface AdherenceFetchers {
   getPrEvents?: (prId: string) => Promise<GateEventRow[]>;
   /** The agent's phaseMethodology.review value; null/absent = default reviewer. */
   getReviewSubagentType?: (agentId: string) => Promise<string | null>;
+  /**
+   * The review posted on a PR (body, state, inline comments), read from
+   * GitHub review state / task-store enrichment; null when none was found.
+   */
+  getPostedReview?: (
+    repo: string,
+    pr: number,
+    reviewedCommitSha?: string | null,
+  ) => Promise<PostedReview | null>;
 }
 
 /** The slice of a task/PR audit event the gate section reads. */
@@ -371,6 +391,23 @@ interface RunAdherence {
   gatePhase?: string;
   verifierRan?: boolean;
   reviewerDispatches?: number;
+  /** Review only: posted-comment / reviewer scoring (adherence-platform 3.4). */
+  postedComment?: PostedCommentScore;
+}
+
+/** One row of the review report's posted-comment table. */
+export interface PostedCommentRow extends PostedCommentScore {
+  runId: string;
+  itemId: string | null;
+  agentId: string | null;
+}
+
+/** Counts over the posted-comment table (posted runs only, per check). */
+interface PostedCommentSummary {
+  runs: number;
+  posted: number;
+  adherent: number;
+  flagged: { verdict: number; roster: number; risk: number };
 }
 
 interface StepAdherenceRate {
@@ -513,14 +550,19 @@ interface DevTaskAdherenceReport {
   command?: AdherenceCommand;
   /** Gate outcomes (dev-task and review only); see aggregateGate. */
   gate?: GateReport;
+  /** Review only: per-run posted-comment/dispatch adherence table. */
+  postedComments?: { rows: PostedCommentRow[]; summary: PostedCommentSummary };
 }
 
 export const ADHERENCE_DISCLAIMER =
   "A dispatch proves a step started, not that it was done well. Steps proven by neither a dispatch nor task-store data are unmeasured and excluded from rates.";
 
-export const REQUIRED_STEPS: RequiredStep[] = requiredStepsFile.steps as RequiredStep[];
-export const PATCH_REQUIRED_STEPS: RequiredStep[] = patchStepsFile.steps as RequiredStep[];
-export const REVIEW_REQUIRED_STEPS: RequiredStep[] = reviewStepsFile.steps as RequiredStep[];
+export const REQUIRED_STEPS: RequiredStep[] =
+  requiredStepsFile.steps as RequiredStep[];
+export const PATCH_REQUIRED_STEPS: RequiredStep[] =
+  patchStepsFile.steps as RequiredStep[];
+export const REVIEW_REQUIRED_STEPS: RequiredStep[] =
+  reviewStepsFile.steps as RequiredStep[];
 
 /** Required-steps table per non-default command. */
 const COMMAND_STEPS: Partial<Record<AdherenceCommand, RequiredStep[]>> = {
@@ -727,7 +769,12 @@ export const DEFAULT_REVIEWER_TYPE = "shipwright:code-reviewer";
 export function requiredReviewerTypes(configured?: string | null): string[] {
   const types = (configured ?? "")
     .split(",")
-    .map((e) => e.trim().replace(/@[^@]*$/, "").trim())
+    .map((e) =>
+      e
+        .trim()
+        .replace(/@[^@]*$/, "")
+        .trim(),
+    )
     .filter((e) => e !== "");
   return types.length > 0 ? [...new Set(types)] : [DEFAULT_REVIEWER_TYPE];
 }
@@ -843,6 +890,7 @@ export function mergeRunRows(rows: CronRunRow[]): CronRunRow[] {
       const cur = usage.get(k);
       usage.set(k, {
         ...u,
+        model: u.model ?? cur?.model ?? null,
         invocations: (cur?.invocations ?? 0) + u.invocations,
       });
     }
@@ -1143,6 +1191,32 @@ function groupBy(
   return groups;
 }
 
+function postedCommentTable(runs: RunAdherence[]) {
+  const rows: PostedCommentRow[] = runs
+    .filter((r) => r.postedComment)
+    .map((r) => ({
+      runId: r.runId,
+      itemId: r.itemId,
+      agentId: r.agentId ?? null,
+      ...(r.postedComment as PostedCommentScore),
+    }));
+  const flagged = (check: "verdict" | "roster" | "risk") =>
+    rows.filter((r) => r.flags.some((f) => f.check === check)).length;
+  return {
+    rows,
+    summary: {
+      runs: rows.length,
+      posted: rows.filter((r) => r.posted).length,
+      adherent: rows.filter((r) => r.adherent === true).length,
+      flagged: {
+        verdict: flagged("verdict"),
+        roster: flagged("roster"),
+        risk: flagged("risk"),
+      },
+    },
+  };
+}
+
 export function buildReport(
   steps: RequiredStep[],
   runs: RunAdherence[],
@@ -1278,6 +1352,7 @@ export function buildReport(
         return { commandVariant, ...series };
       }),
     abVerdict: computeAbVerdict(armSample("default"), armSample("alternate")),
+    ...(isReview ? { postedComments: postedCommentTable(runs) } : {}),
     ...(command === "patch"
       ? {}
       : {
@@ -1374,6 +1449,26 @@ export class DevTaskAdherenceService {
     return pending;
   }
 
+  /** Posted review for a review run's PR; null on any failure/absence. */
+  private async postedReview(
+    enrichment: RunEnrichment | undefined,
+    cache: Map<string, Promise<PostedReview | null>>,
+  ): Promise<PostedReview | null> {
+    const get = this.fetchers.getPostedReview;
+    const repo = enrichment?.task.repo;
+    const pr = enrichment?.task.pr;
+    if (!get || !repo || pr == null) return null;
+    const key = `${repo}#${pr}`;
+    let pending = cache.get(key);
+    if (!pending) {
+      pending = get(repo, pr, enrichment?.pr?.reviewedCommitSha).catch(
+        () => null,
+      );
+      cache.set(key, pending);
+    }
+    return pending;
+  }
+
   /** PR-record enrichment for a patch or review run; undefined on any failure. */
   private async fetchPatchEnrichment(
     itemId: string,
@@ -1458,7 +1553,9 @@ export class DevTaskAdherenceService {
         completedAt: true,
         turns: true,
         baselineContextTokens: true,
-        skillUsage: { select: { kind: true, name: true, invocations: true } },
+        skillUsage: {
+          select: { kind: true, name: true, invocations: true, model: true },
+        },
         modelBreakdown: {
           select: {
             inputTokens: true,
@@ -1480,6 +1577,7 @@ export class DevTaskAdherenceService {
       Promise<ReturnType<typeof latestGateOutcome>>
     >();
     const reviewerCache = new Map<string, Promise<string | null>>();
+    const postedCache = new Map<string, Promise<PostedReview | null>>();
     const enrichments = new Map<string, RunEnrichment | undefined>();
     const runs: RunAdherence[] = new Array(rows.length);
     let next = 0;
@@ -1489,14 +1587,26 @@ export class DevTaskAdherenceService {
         const row = rows[i];
         const enrichment = await this.enrich(row.itemId, cache, command);
         if (row.itemId) enrichments.set(row.itemId, enrichment);
+        const configured = await this.configuredReviewers(
+          command,
+          row.agentId,
+          reviewerCache,
+        );
         runs[i] = buildRunAdherence(
           steps,
           row,
           row.skillUsage,
           enrichment,
           command,
-          await this.configuredReviewers(command, row.agentId, reviewerCache),
+          configured,
         );
+        if (command === "review") {
+          runs[i].postedComment = scorePostedComment({
+            reviewerTypes: requiredReviewerTypes(configured),
+            usage: row.skillUsage,
+            posted: await this.postedReview(enrichment, postedCache),
+          });
+        }
         if (command !== "patch" && row.itemId) {
           const gate = await this.gateOutcome(
             command,
