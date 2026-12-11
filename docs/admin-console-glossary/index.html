@@ -559,7 +559,6 @@ apply to the whole list, not just the page on screen.</p>
 <p><strong>What it shows:</strong> the page is under Settings at <code>/admin/settings/system-crons</code>, and shows one account at a time: platform admins pick it, and an account owner always sees their own. From the top:</p>
 <ol>
 <li>The <strong>Account</strong> selector, which picks the account whose crons are listed. Platform admins only; owners have no selector.</li>
-<li>A warning banner while the GitHub lookup App is not configured, with a link to the GitHub Enterprise settings page.</li>
 <li>The <strong>Field guide</strong> card, which holds the tooltips for the terms below.</li>
 <li>One card per system cron, closed until you open it. Every account lists all the built-in crons. The closed card shows the cron’s name, an info tooltip for the default crons, a <a href="#cron-built-in">Built-in</a> or <a href="#cron-custom">Custom</a> marker, and an <strong>Enabled</strong> or <strong>Disabled</strong> badge.</li>
 <li>Inside an open card: the <strong>Enable</strong> or <strong>Disable</strong> button, a line giving the Account, Schedule and Scope, the <strong>Title template</strong> and <strong>Description template</strong> fields, the <strong>Repositories</strong> choice, and <strong>Save</strong>.</li>
@@ -584,7 +583,7 @@ apply to the whole list, not just the page on screen.</p>
 <ul>
 <li>No scheduled time has come due since it was enabled.</li>
 <li>Its schedule is one the scheduler cannot parse, such as a value out of range. The task store only checks that a schedule has five fields.</li>
-<li>The scheduler could not list repositories for the account: the lookup App is not configured (the banner), the listing has not finished its first sync, or the listing request failed.</li>
+<li>The scheduler could not list repositories for the account: the lookup App is configured but its listing has not finished its first sync, or the listing request failed. With no lookup App the scheduler uses the account’s agents’ repositories instead.</li>
 <li>The listing has no unarchived repositories.</li>
 <li>The cron is set to <strong>Only select repositories</strong> and none of the ticked ones is still listed and unarchived.</li>
 <li>The attempt to queue the tasks failed, which leaves nothing recorded.</li>
@@ -595,7 +594,7 @@ apply to the whole list, not just the page on screen.</p>
 <p><strong>Where the data comes from:</strong> everything is read when the page loads; reload to refresh it.</p>
 <ul>
 <li>The cron definitions, their recent fires and the per-repository run records come from the task store. A run record is written by the cron’s own task when it finishes on a repository, so a fire appears under Recent runs before its repositories appear in the run history.</li>
-<li>The repository checklist comes from the platform’s cached listing of what the GitHub lookup App can see. The page says so when that listing is still syncing, stale, or its last refresh failed.</li>
+<li>The repository checklist comes from the platform’s cached listing of what the GitHub lookup App can see. With no lookup App it is filled from the repositories of this account’s loop-enabled agents, and the page says the list comes from this account’s agents; with no qualifying agent it says so in plain words. A ticked repository that no agent covers stays listed with a flag. The page says so when a lookup listing is still syncing, stale, or its last refresh failed.</li>
 <li>Fires are made by a background pass in the admin service that checks every 60 seconds for enabled crons with a scheduled time due. After the service was down, only the latest missed scheduled time fires; times that passed while a cron was disabled are not.</li>
 </ul>
 <p><strong>Extending it:</strong></p>
@@ -643,7 +642,7 @@ apply to the whole list, not just the page on screen.</p>
 <h3 id="cron-scope">Scope</h3>
 <p>A one-line summary of which repositories the job covers: all of them, or the number of repositories picked.</p>
 <h3 id="cron-repositories">Repositories</h3>
-<p>Whether the job runs against every repository the GitHub lookup App can see, including ones added later, or only the repositories you tick. Archived repositories are skipped when all are covered.</p>
+<p>Whether the job runs against every repository this account has, including ones added later, or only the repositories you tick. Without the GitHub lookup App, they come from this account’s agents; with it, archived ones are skipped.</p>
 <h3 id="cron-title-template">Title template</h3>
 <p>The title given to each task the job creates. The repo placeholder is replaced with the organisation and repository name; nothing else in the template is evaluated.</p>
 <h3 id="cron-description-template">Description template</h3>
