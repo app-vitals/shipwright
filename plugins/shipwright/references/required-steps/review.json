@@ -22,7 +22,7 @@
       "stepNumber": "7",
       "title": "Deep Review (dispatch code-reviewer subagent)",
       "mandatory": true,
-      "proofOfRunning": "agent dispatch of shipwright:code-reviewer (or each configured multi-reviewer subagent). Any Agent/Task tool-name dispatch counts, detected via isDispatchStep. Note: inline review counts as skipping the subagent — no size exemption",
+      "proofOfRunning": "agent dispatch of each configured reviewer type (phaseMethodology.review, comma-separated entries without any @model suffix; shipwright:code-reviewer when unset). Scored per type: a run missing any configured type is a miss naming that type. Inline review counts as skipping the subagent — no size exemption",
       "measurable": true,
       "proofKind": "dispatch",
       "lane": "any"

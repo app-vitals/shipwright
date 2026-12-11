@@ -1208,7 +1208,11 @@ describe("effort metrics: turns, duration, context (PAE-3.1)", () => {
 });
 
 describe("review adherence (DTA-10.2)", () => {
-  const review = (usage: SkillUsageRow[], e?: RunEnrichment) =>
+  const review = (
+    usage: SkillUsageRow[],
+    e?: RunEnrichment,
+    configured?: string | null,
+  ) =>
     buildRunAdherence(
       REVIEW_REQUIRED_STEPS,
       {
@@ -1220,6 +1224,7 @@ describe("review adherence (DTA-10.2)", () => {
       usage,
       e,
       "review",
+      configured,
     );
   const status = (
     r: { steps: { stepNumber: string; status: string }[] },
@@ -1230,15 +1235,29 @@ describe("review adherence (DTA-10.2)", () => {
     checks: [],
   };
 
-  it("scores Step 7 as ran when ANY configured reviewer was dispatched", () => {
-    for (const name of ["shipwright:code-reviewer", "x:security-reviewer"]) {
-      expect(status(review([agent(name)]), "7")).toBe("ran");
+  it("falls back to shipwright:code-reviewer when no reviewers are configured", () => {
+    for (const cfg of [undefined, null, "", " , "]) {
+      expect(status(review([agent("shipwright:code-reviewer")], undefined, cfg), "7")).toBe("ran");
+      const other = review([agent("x:security-reviewer")], undefined, cfg);
+      expect(status(other, "7")).toBe("skipped");
+      expect(other.missingReviewerTypes).toEqual(["shipwright:code-reviewer"]);
     }
-    const none = review([
-      { kind: "skill", name: "shipwright:review", invocations: 1 },
-    ]);
-    expect(status(none, "7")).toBe("skipped");
-    expect(none.missingSteps).toContain("7");
+    expect(status(review([{ kind: "skill", name: "shipwright:review", invocations: 1 }]), "7")).toBe("skipped");
+  });
+
+  it("scores a single configured reviewer adherent when it dispatched", () => {
+    const r = review([agent("x:security-reviewer")], undefined, "x:security-reviewer@opus");
+    expect(status(r, "7")).toBe("ran");
+    expect(r.missingReviewerTypes).toBeUndefined();
+  });
+
+  it("scores a miss naming the missing type when 1 of 2 configured reviewers dispatched", () => {
+    const r = review([agent("a:one")], undefined, "a:one@sonnet, b:two");
+    expect(status(r, "7")).toBe("skipped");
+    expect(r.missingSteps).toContain("7");
+    expect(r.missingReviewerTypes).toEqual(["b:two"]);
+    const both = review([agent("a:one"), agent("b:two")], undefined, "a:one,b:two");
+    expect(status(both, "7")).toBe("ran");
   });
 
   it("proves Step 11b from the PR record, else unmeasured", () => {

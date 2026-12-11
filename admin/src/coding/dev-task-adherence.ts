@@ -196,6 +196,8 @@ export interface AdherenceFetchers {
   getTaskEvents?: (taskId: string) => Promise<GateEventRow[]>;
   /** PR audit events, oldest first (GET /prs/:id/events); gate outcomes. */
   getPrEvents?: (prId: string) => Promise<GateEventRow[]>;
+  /** The agent's phaseMethodology.review value; null/absent = default reviewer. */
+  getReviewSubagentType?: (agentId: string) => Promise<string | null>;
 }
 
 /** The slice of a task/PR audit event the gate section reads. */
@@ -360,6 +362,8 @@ interface RunAdherence {
   /** True when every mandatory, dispatch-measurable step ran. */
   adherent: boolean;
   missingSteps: string[];
+  /** Review only: configured reviewer types that never dispatched (Step 7 miss). */
+  missingReviewerTypes?: string[];
   /** Cron run's agent; null when unknown. */
   agentId?: string | null;
   /** Gate outcome (dev-task / review only); set by the service. */
@@ -713,10 +717,38 @@ function evaluatePatchRun(
   });
 }
 
+export const DEFAULT_REVIEWER_TYPE = "shipwright:code-reviewer";
+
 /**
- * Review evaluation (DTA-10.2): Step 7 = any agent dispatch (the configured
- * REVIEW_SUBAGENT_TYPE, or any reviewer of a comma-separated multi-reviewer
- * list — one dispatch is enough); 11b = the PR record carries reviewState,
+ * Reviewer subagent types a review run must dispatch, from the agent's
+ * phaseMethodology.review value (comma-separated, entries may carry an
+ * `@model` suffix). Unset/blank falls back to the default code-reviewer.
+ */
+export function requiredReviewerTypes(configured?: string | null): string[] {
+  const types = (configured ?? "")
+    .split(",")
+    .map((e) => e.trim().replace(/@[^@]*$/, "").trim())
+    .filter((e) => e !== "");
+  return types.length > 0 ? [...new Set(types)] : [DEFAULT_REVIEWER_TYPE];
+}
+
+/** Required reviewer types with no recorded dispatch, in configured order. */
+export function missingReviewerTypes(
+  required: string[],
+  usage: SkillUsageRow[],
+): string[] {
+  return required.filter(
+    (t) =>
+      !usage.some(
+        (r) => r.kind === "agent" && r.name === t && r.invocations > 0,
+      ),
+  );
+}
+
+/**
+ * Review evaluation (DTA-10.2, per-type since adherence-platform 3.3): Step 7
+ * = every configured reviewer type (default shipwright:code-reviewer) was
+ * dispatched; a missing type is a miss; 11b = the PR record carries reviewState,
  * reviewedCommitSha and agentId, unmeasured without PR enrichment. Everything
  * else unmeasured.
  */
@@ -724,8 +756,9 @@ function evaluateReviewRun(
   steps: RequiredStep[],
   usage: SkillUsageRow[],
   enrichment?: RunEnrichment,
+  requiredTypes: string[] = [DEFAULT_REVIEWER_TYPE],
 ): RunStepResult[] {
-  const dispatched = usage.some((r) => r.kind === "agent" && r.invocations > 0);
+  const dispatched = missingReviewerTypes(requiredTypes, usage).length === 0;
   return steps.map((step) => {
     let ran: boolean | null = null;
     if (step.measurable && step.stepNumber === REVIEW_DISPATCH_STEP) {
@@ -869,12 +902,15 @@ export function buildRunAdherence(
   usage: SkillUsageRow[],
   enrichment?: RunEnrichment,
   command: AdherenceCommand = "dev-task",
+  /** phaseMethodology.review for the run's agent; review scoring only. */
+  configuredReviewers?: string | null,
 ): RunAdherence {
+  const requiredTypes = requiredReviewerTypes(configuredReviewers);
   const results =
     command === "patch"
       ? evaluatePatchRun(steps, usage, enrichment)
       : command === "review"
-        ? evaluateReviewRun(steps, usage, enrichment)
+        ? evaluateReviewRun(steps, usage, enrichment, requiredTypes)
         : evaluateRun(steps, usage, enrichment);
   const missingSteps = results
     .filter(
@@ -897,6 +933,9 @@ export function buildRunAdherence(
     steps: results,
     adherent: missingSteps.length === 0,
     missingSteps,
+    ...(command === "review" && missingSteps.includes(REVIEW_DISPATCH_STEP)
+      ? { missingReviewerTypes: missingReviewerTypes(requiredTypes, usage) }
+      : {}),
   };
 }
 
@@ -1319,6 +1358,22 @@ export class DevTaskAdherenceService {
     return pending;
   }
 
+  /** Configured review types for the run's agent; null on any failure. */
+  private configuredReviewers(
+    command: AdherenceCommand,
+    agentId: string | null | undefined,
+    cache: Map<string, Promise<string | null>>,
+  ): Promise<string | null> {
+    const get = this.fetchers.getReviewSubagentType;
+    if (command !== "review" || !agentId || !get) return Promise.resolve(null);
+    let pending = cache.get(agentId);
+    if (!pending) {
+      pending = get(agentId).catch(() => null);
+      cache.set(agentId, pending);
+    }
+    return pending;
+  }
+
   /** PR-record enrichment for a patch or review run; undefined on any failure. */
   private async fetchPatchEnrichment(
     itemId: string,
@@ -1424,6 +1479,7 @@ export class DevTaskAdherenceService {
       string,
       Promise<ReturnType<typeof latestGateOutcome>>
     >();
+    const reviewerCache = new Map<string, Promise<string | null>>();
     const enrichments = new Map<string, RunEnrichment | undefined>();
     const runs: RunAdherence[] = new Array(rows.length);
     let next = 0;
@@ -1439,6 +1495,7 @@ export class DevTaskAdherenceService {
           row.skillUsage,
           enrichment,
           command,
+          await this.configuredReviewers(command, row.agentId, reviewerCache),
         );
         if (command !== "patch" && row.itemId) {
           const gate = await this.gateOutcome(
