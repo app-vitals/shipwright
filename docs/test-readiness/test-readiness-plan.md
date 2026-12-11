@@ -13,12 +13,12 @@ rendered verbatim below.
 Coverage read from the latest recorded coverage snapshot for the main CI run [46818628325](https://github.com/app-vitals/shipwright/actions/runs/46818628325) @ `92bc4122a` (lcov, lines 38363/41886 = 91.59%, functions 89.15% (2958/3318), 6.0% excluded; no branch data). The `coverage-summary.ts` reader itself returned `no_new_artifact` because that artifact was already recorded; the repo is reporting.
 
 ```bash
-echo '{"featurePct": 100, "featureSource": "docs/test-readiness/test-inventory.md", "linePct": 91.59, "lineSource": "CI run https://github.com/app-vitals/shipwright/actions/runs/46818628325 @ 92bc4122a", "branchPct": null, "branchSource": "no branch data in the lcov artifact"}' \
+echo '{"featurePct": 96.4, "featureSource": "docs/test-readiness/test-inventory.md", "linePct": 91.59, "lineSource": "CI run https://github.com/app-vitals/shipwright/actions/runs/46818628325 @ 92bc4122a", "branchPct": null, "branchSource": "no branch data in the lcov artifact"}' \
   | bun run plugins/shipwright/scripts/check-coverage-gate.ts
 ```
 
 ```json
-{"feature_coverage_pct":100,"feature_coverage_source":"docs/test-readiness/test-inventory.md","line_coverage_pct":91.59,"line_coverage_source":"CI run https://github.com/app-vitals/shipwright/actions/runs/46818628325 @ 92bc4122a","branch_coverage_pct":null,"branch_coverage_source":"no branch data in the lcov artifact","verdict":"READY","targets":{"feature":90,"line":90,"branch":80},"coverage_drop_warning":null}
+{"feature_coverage_pct":96.4,"feature_coverage_source":"docs/test-readiness/test-inventory.md","line_coverage_pct":91.59,"line_coverage_source":"CI run https://github.com/app-vitals/shipwright/actions/runs/46818628325 @ 92bc4122a","branch_coverage_pct":null,"branch_coverage_source":"no branch data in the lcov artifact","verdict":"READY","targets":{"feature":90,"line":90,"branch":80},"coverage_drop_warning":null}
 ```
 
 | Field | Value |
@@ -44,7 +44,7 @@ Stage-3 promotion remains `done` (`test-t-083-shipwright`).
 | Shell (unofficial 6th layer) | 4 `test-*.sh` bash suites (`test-chart-release.sh`, `test-library-pin.sh`, `test-check-chart-drift.sh`, `test-helm-repos.sh`) + `whisper/test_ci_run.py` | `.github/workflows/lib/*.sh`, `.github/actions/helm-repos/helm-repos.sh`, Whisper CI-run picker | None (`scripts/bump-chart.sh` now has `bump-chart.unit.test.ts`) |
 | Compile-time-only (unformalized) | 1 `*.check.ts` (`task-store/src/blocked-by-type-parity.check.ts`) | Admin/task-store `BlockedByEntry` parity | None — wired into CI's `typecheck` step; only a taxonomy question open (see Open risks) |
 
-**Total (recount via `git ls-files`): 601 `bun test`-scanned files** (276 unit + 118 integration + 100 smoke + 105 content + 1 `*.behavior.test.ts` + 1 unsuffixed `error-patrol/cluster.test.ts`), plus 6 opt-in `preview/canary/*.canary.test.ts` suites outside the default scan, **+ 32 site E2E + 12 admin/metrics/preview E2E + 1 hidden-directory content test = 651 test files**.
+**Total (recount via `git ls-files`): 601 `bun test`-scanned files** (276 unit + 118 integration + 100 smoke + 105 content + 1 `*.behavior.test.ts` + 1 unsuffixed `error-patrol/cluster.test.ts`), plus 6 opt-in `preview/canary/*.canary.test.ts` suites outside the default scan, **+ 32 site E2E + 12 admin/metrics/preview E2E = 651 test files** (the hidden-directory content test is counted in the 105 content total).
 
 **`## Features` section in `test-inventory.md`: 28 features, 96.4% covered (27/28).**
 
