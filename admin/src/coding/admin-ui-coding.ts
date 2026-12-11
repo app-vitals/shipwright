@@ -95,6 +95,7 @@ import {
 } from "./admin-ui-work-item-pages.ts";
 import type { AgentPhaseMethodologyService } from "./agent-phase-methodology.ts";
 import type { AgentWorkQueueService } from "./agent-work-queue.ts";
+import { listAccountCoveredRepos } from "./agent-work-queue-merge.ts";
 import { type CursorState, parseCursorState } from "./cursor-paging.ts";
 import { parseOutcomeParams } from "./outcome-filter.ts";
 import {
@@ -318,6 +319,11 @@ export interface CodingAdminUIDeps extends CodingTaskStoreFetchers {
     path: string,
     init?: RequestInit,
   ) => Response | Promise<Response>;
+  /**
+   * Override for the account's loop-covered repos (system-crons warnings).
+   * Defaults to listAccountCoveredRepos over agentService and shipwrightLoopJobService.
+   */
+  fetchCoveredRepos?: (accountId: string) => Promise<string[]>;
   /** The platform's lookup-App repo lister; feeds the system-crons repo checklist (CRS-1.3). */
   githubLookup?: RepositoryLookup;
   /** Repos covered by a loop-enabled agent in an account; the checklist source when no lookup App. */
@@ -477,6 +483,11 @@ export function createCodingAdminUIApp(
     githubEnterpriseApi,
     githubLookup,
     coveredRepos,
+    fetchCoveredRepos = (accountId: string) =>
+      listAccountCoveredRepos(accountId, {
+        agentService,
+        shipwrightLoopJobService,
+      }),
   } = deps;
 
   const app = new Hono<AdminUIEnv>();
@@ -1688,6 +1699,7 @@ export function createCodingAdminUIApp(
     fetchSystemCrons,
     fetchSystemCronTriggers,
     fetchLatestCronRunsByRepo,
+    fetchCoveredRepos,
     patchSystemCron,
     createSystemCron,
     deleteSystemCron,

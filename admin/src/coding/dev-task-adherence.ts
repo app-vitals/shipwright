@@ -546,10 +546,12 @@ export const ENRICHMENT_CONCURRENCY = 4;
 
 const DOCS_REFRESHER = "shipwright:docs-refresher";
 const GENERAL_PURPOSE = "general-purpose";
+const SPEC_COMPLIANCE_REVIEWER = "shipwright:spec-compliance-reviewer";
 // Auxiliary subagents dispatched inside or around Step 5 that don't count as
 // the implementation dispatch.
 const NON_IMPLEMENTER_AGENTS = new Set([
   DOCS_REFRESHER,
+  SPEC_COMPLIANCE_REVIEWER,
   "shipwright:researcher",
   "shipwright:code-reviewer",
 ]);
@@ -607,9 +609,10 @@ function invocationsOf(rows: SkillUsageRow[], name: string): number {
 
 /**
  * Evaluates one run's per-step status from its skill-usage rows.
- * Step 5 ran = any implementer-type agent dispatch. Step 6.5 ran = a further
- * general-purpose dispatch beyond the one Step 5 consumed (when Step 5 used
- * the built-in implementer). Step 8.5 ran = a docs-refresher dispatch.
+ * Step 5 ran = any implementer-type agent dispatch. Step 6.5 ran = a
+ * spec-compliance-reviewer dispatch, or (legacy runs recorded before that
+ * agent existed) a further general-purpose dispatch beyond the one Step 5
+ * consumed (when Step 5 used the built-in implementer). Step 8.5 ran = a docs-refresher dispatch.
  */
 function evaluateRun(
   steps: RequiredStep[],
@@ -647,7 +650,9 @@ function evaluateRun(
         ran = step5Ran;
         break;
       case "6.5":
-        ran = gp >= step5ConsumedGp + 1;
+        ran =
+          invocationsOf(usage, SPEC_COMPLIANCE_REVIEWER) >= 1 ||
+          gp >= step5ConsumedGp + 1;
         break;
       case "8.5":
         ran = invocationsOf(usage, DOCS_REFRESHER) >= 1;

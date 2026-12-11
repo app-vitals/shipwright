@@ -606,6 +606,16 @@ const steps = JSON.parse(readFileSync(REQUIRED_STEPS_PATH, "utf-8")).steps as {
   mandatory: boolean;
 }[];
 
+describe("dev-task.md — Step 6.5 dispatch target", () => {
+  it("dispatches shipwright:spec-compliance-reviewer, not general-purpose", () => {
+    const step = readFileSync(DEV_TASK_MD_PATH, "utf-8").match(
+      /## Step 6\.5[\s\S]*?(?=\n## )/,
+    )?.[0];
+    expect(step).toContain("shipwright:spec-compliance-reviewer");
+    expect(step).not.toContain("general-purpose");
+  });
+});
+
 describe("dev-task.md — required steps", () => {
   for (const step of steps) {
     it(`names step ${step.stepNumber} (${step.title})`, () => {
