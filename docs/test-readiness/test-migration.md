@@ -11,11 +11,11 @@
 
 | Bucket | Test count | Infra count | Effort |
 |---|---|---|---|
-| Reuse as-is | 632 (of 632 test files) | 8 | — |
+| Reuse as-is | 651 (of 651 test files) | 8 | — |
 | Promote / deepen | 0 | 0 | — |
 | Rebuild | 0 | 0 | — |
 | Delete (redundant) | 0 | 0 | — |
-| Net-new | 0 | 3 (all deferred / optional) | small each |
+| Net-new | 1 | 3 (all deferred / optional) | small each |
 
 **Test files discovered (ground truth from `git ls-files`, cross-checked against the live CI run's
 own scan report):** 265 unit + 111 integration + 99 smoke + 105 content + 1
@@ -123,7 +123,9 @@ None. See Delete (redundant assertion) analysis above.
 
 ### Net-new
 
-None.
+| ID | Unit | Layer | Why |
+|---|---|---|---|
+| T-093 | `admin/src/coding/system-cron-repo-source.ts` (`resolveAccountRepos`) | unit | New since the last refresh and has no direct test. Its three branches (lookup configured, lookup unconfigured, coverage failure wrapped in `CoverageResolutionError`) are only reached through the scheduler and settings-page wiring. |
 
 The `blocked-by-type-parity.check.ts` compile-time guard is intentionally test-less (enforced by
 `task typecheck`) and is not a Net-new item. No new user journeys.
