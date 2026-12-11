@@ -2,6 +2,8 @@
 
 import { describe, expect, it } from "bun:test";
 import {
+  bareType,
+  normalizeReviewers,
   reviewerResponseFile,
   validatePrePost,
   verifierResponseFile,
@@ -19,6 +21,24 @@ describe("file naming", () => {
       "pr_12_reviewer_shipwright_code-reviewer.json",
     );
     expect(verifierResponseFile(12)).toBe("pr_12_verifier.json");
+  });
+});
+
+describe("@model normalization", () => {
+  it("strips a trailing @model suffix and whitespace", () => {
+    expect(bareType(`${A}@opus`)).toBe(A);
+    expect(bareType(` ${B} `)).toBe(B);
+    expect(bareType(A)).toBe(A);
+  });
+
+  it("dedups bare types in configured order and drops empties", () => {
+    expect(normalizeReviewers([`${B}@opus`, `${A}@sonnet`, B, "", "@opus"])).toEqual([B, A]);
+  });
+
+  it("file name uses the bare type", () => {
+    expect(reviewerResponseFile(12, bareType(`${A}@opus`))).toBe(
+      "pr_12_reviewer_shipwright_code-reviewer.json",
+    );
   });
 });
 
@@ -93,6 +113,43 @@ describe("validatePrePost", () => {
         body: roster("2 findings"),
       }),
     ).toEqual({ valid: true });
+  });
+
+  it("strips @model suffixes: bare-type responses and roster lines satisfy type@model entries", () => {
+    expect(
+      validatePrePost({
+        reviewers: [`${A}@sonnet`, `${B}@opus`],
+        responses: { [A]: good, [B]: good },
+        body: roster(),
+      }),
+    ).toEqual({ valid: true });
+    expect(
+      validatePrePost({
+        reviewers: [`${A}@opus`],
+        responses: { [A]: good },
+        body: "Verdict: APPROVE",
+      }),
+    ).toEqual({ valid: true });
+  });
+
+  it("names the bare type when a type@model reviewer's response or roster line is missing", () => {
+    const noFile = validatePrePost({
+      reviewers: [`${A}@sonnet`, `${B}@opus`],
+      responses: { [A]: good },
+      body: roster(),
+    });
+    expect(noFile.valid).toBe(false);
+    expect(noFile.error).toContain(B);
+    expect(noFile.error).not.toContain("@opus");
+
+    const noLine = validatePrePost({
+      reviewers: [`${A}@sonnet`, `${B}@opus`],
+      responses: { [A]: good, [B]: good },
+      body: `Verdict: COMMENT\n\nReviewers:\n- ${A} (sonnet, no findings)\n`,
+    });
+    expect(noLine.valid).toBe(false);
+    expect(noLine.error).toContain(B);
+    expect(noLine.error).not.toContain("@opus");
   });
 
   it("never throws on odd input", () => {

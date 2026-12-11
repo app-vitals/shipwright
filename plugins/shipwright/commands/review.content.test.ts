@@ -264,6 +264,11 @@ describe("review.md — pre-post reviewer check (Step 10.6)", () => {
     expect(block).toContain("names the missing reviewer");
   });
 
+  it("strips each entry's @model suffix before the check (bare-type files and roster)", () => {
+    expect(norm(stepBlock("10.6"))).toContain('map(sub("@[^@]*$"; ""))');
+    expect(norm(stepBlock("7"))).toContain("bare subagent type, any `@model` suffix dropped");
+  });
+
   it("runs after Step 10.5 and before the Step 11 POST", () => {
     expect(spine.indexOf("check-review-prepost.ts")).toBeGreaterThan(
       spine.indexOf("### Step 10.5:"),

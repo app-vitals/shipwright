@@ -14,13 +14,30 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
 export type PrePostInput = {
+  /** Configured entries, `type` or `type@model`; normalized to bare types. */
   reviewers: string[];
-  /** Saved response text per reviewer type; null/missing = no saved file. */
+  /** Saved response text per bare reviewer type; null/missing = no saved file. */
   responses: Record<string, string | null | undefined>;
   body: string;
 };
 
 export type PrePostResult = { valid: boolean; error?: string };
+
+/** Strip a trailing `@model` suffix (`type@opus` → `type`); files and roster lines use the bare type. */
+export function bareType(entry: string): string {
+  return entry.trim().replace(/@[^@]*$/, "");
+}
+
+/** Bare types in configured order, deduplicated (first occurrence wins). */
+export function normalizeReviewers(entries: string[]): string[] {
+  const out: string[] = [];
+  for (const e of entries) {
+    if (typeof e !== "string") continue;
+    const t = bareType(e);
+    if (t !== "" && !out.includes(t)) out.push(t);
+  }
+  return out;
+}
 
 function sanitize(type: string): string {
   return type.replace(/[^A-Za-z0-9._-]/g, "_");
@@ -54,9 +71,12 @@ function escapeRe(s: string): string {
 
 export function validatePrePost(input: PrePostInput): PrePostResult {
   try {
-    const { reviewers, responses } = input;
+    const { responses } = input;
+    const reviewers = Array.isArray(input.reviewers)
+      ? normalizeReviewers(input.reviewers)
+      : [];
     const body = typeof input.body === "string" ? input.body : "";
-    if (!Array.isArray(reviewers) || reviewers.length === 0) {
+    if (reviewers.length === 0) {
       return { valid: false, error: "No configured reviewers supplied." };
     }
 
@@ -137,7 +157,7 @@ if (import.meta.main) {
     } else {
       const dir = join(p.workspaceRoot, "state", "reviews");
       const responses: Record<string, string | null> = {};
-      for (const type of p.reviewers) {
+      for (const type of normalizeReviewers(p.reviewers)) {
         try {
           responses[type] = readFileSync(
             join(dir, reviewerResponseFile(p.pr, type)),
