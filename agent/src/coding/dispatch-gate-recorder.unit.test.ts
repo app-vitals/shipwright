@@ -1,0 +1,251 @@
+import { describe, expect, test } from "bun:test";
+import type { RunTelemetry } from "@app-vitals/agent-runtime/run-telemetry";
+import {
+  createAgentConfigFetcher,
+  createGateRecorder,
+  type GateRequestBody,
+  type GateRun,
+  type GateTarget,
+  resolveGateMode,
+} from "./dispatch-gate-recorder.ts";
+
+const telemetry = (...types: string[]): RunTelemetry => ({
+  turns: 1,
+  toolCalls: 1,
+  skillUsage: types.map((name) => ({
+    kind: "agent" as const,
+    name,
+    invocations: 1,
+    turns: 1,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheCreationTokens: 0,
+    invokeContextDelta: null,
+  })),
+});
+
+const reviewRun = (over: Partial<GateRun> = {}): GateRun => ({
+  phase: "review",
+  itemType: "pr",
+  recordId: "pr-rec-1",
+  telemetry: telemetry(),
+  markers: [],
+  ...over,
+});
+
+function harness(opts: {
+  mode?: string;
+  config?: () => Promise<{
+    phaseMethodology?: Record<string, string | null>;
+  } | null>;
+  postGate?: () => Promise<void>;
+}) {
+  const posts: { target: GateTarget; body: GateRequestBody }[] = [];
+  let configFetches = 0;
+  const record = createGateRecorder({
+    getMode: () => opts.mode,
+    fetchConfig: async () => {
+      configFetches += 1;
+      return opts.config ? opts.config() : { phaseMethodology: {} };
+    },
+    postGate: async (target, body) => {
+      await opts.postGate?.();
+      posts.push({ target, body });
+    },
+  });
+  return { record, posts, fetches: () => configFetches };
+}
+
+describe("resolveGateMode", () => {
+  test("defaults to report; unknown falls back to report", () => {
+    expect(resolveGateMode(undefined)).toBe("report");
+    expect(resolveGateMode("")).toBe("report");
+    expect(resolveGateMode("bogus")).toBe("report");
+    expect(resolveGateMode("off")).toBe("off");
+    expect(resolveGateMode(" REPORT ")).toBe("report");
+    expect(resolveGateMode("enforce")).toBe("enforce");
+  });
+});
+
+describe("gate recorder", () => {
+  test("off: no config fetch, no evaluation, no POST", async () => {
+    const h = harness({ mode: "off" });
+    await h.record(reviewRun());
+    await h.record(reviewRun({ phase: "dev-task", itemType: "task" }));
+    expect(h.fetches()).toBe(0);
+    expect(h.posts).toEqual([]);
+  });
+
+  test("report: a review miss POSTs to the PR record with mode report", async () => {
+    const h = harness({ mode: "report" });
+    await h.record(reviewRun());
+    expect(h.posts).toEqual([
+      {
+        target: { kind: "pr", id: "pr-rec-1" },
+        body: {
+          phase: "review",
+          outcome: "miss",
+          missing: ["shipwright:code-reviewer"],
+          mode: "report",
+        },
+      },
+    ]);
+  });
+
+  test("enforce is treated as report", async () => {
+    const h = harness({ mode: "enforce" });
+    await h.record(reviewRun());
+    expect(h.posts[0]?.body.mode).toBe("report");
+  });
+
+  test("configured reviewers come from phaseMethodology.review", async () => {
+    const h = harness({
+      config: async () => ({
+        phaseMethodology: {
+          review: "vitals-os:security-reviewer@opus, shipwright:code-reviewer",
+        },
+      }),
+    });
+    await h.record(
+      reviewRun({ telemetry: telemetry("shipwright:code-reviewer") }),
+    );
+    expect(h.posts[0]?.body).toMatchObject({
+      outcome: "miss",
+      missing: ["vitals-os:security-reviewer"],
+    });
+  });
+
+  test("dev-task implementation type comes from phaseMethodology.dev-task and posts to the task", async () => {
+    const h = harness({
+      config: async () => ({ phaseMethodology: { "dev-task": "custom:impl" } }),
+    });
+    await h.record({
+      phase: "dev-task",
+      itemType: "task",
+      recordId: "T-1",
+      telemetry: telemetry(
+        "general-purpose",
+        "shipwright:spec-compliance-reviewer",
+      ),
+      markers: [],
+    });
+    expect(h.posts[0]?.target).toEqual({ kind: "task", id: "T-1" });
+    expect(h.posts[0]?.body).toMatchObject({
+      outcome: "miss",
+      missing: ["custom:impl"],
+    });
+  });
+
+  test("config fetch failure falls back to code-reviewer and still records", async () => {
+    const h = harness({
+      config: async () => {
+        throw new Error("boom");
+      },
+    });
+    const warn = console.warn;
+    console.warn = () => {};
+    try {
+      await h.record(
+        reviewRun({ telemetry: telemetry("shipwright:code-reviewer") }),
+      );
+    } finally {
+      console.warn = warn;
+    }
+    expect(h.posts).toHaveLength(1);
+    expect(h.posts[0]?.body.outcome).toBe("pass");
+  });
+
+  test("config fetch failure on a miss names shipwright:code-reviewer", async () => {
+    const h = harness({
+      config: async () => {
+        throw new Error("boom");
+      },
+    });
+    const warn = console.warn;
+    console.warn = () => {};
+    try {
+      await h.record(reviewRun());
+    } finally {
+      console.warn = warn;
+    }
+    expect(h.posts[0]?.body.missing).toEqual(["shipwright:code-reviewer"]);
+  });
+
+  test("exempt markers record an exempt outcome with the reason", async () => {
+    const h = harness({});
+    await h.record(reviewRun({ markers: ["[silent]"] }));
+    expect(h.posts[0]?.body).toEqual({
+      phase: "review",
+      outcome: "exempt",
+      missing: [],
+      mode: "report",
+      reason: "silent",
+    });
+  });
+
+  test("never throws when the POST fails", async () => {
+    const h = harness({
+      postGate: async () => {
+        throw new Error("500");
+      },
+    });
+    const warn = console.warn;
+    console.warn = () => {};
+    try {
+      await h.record(reviewRun());
+    } finally {
+      console.warn = warn;
+    }
+    expect(h.posts).toEqual([]);
+  });
+
+  test("missing telemetry records nothing; other phases are ignored", async () => {
+    const h = harness({});
+    const warn = console.warn;
+    console.warn = () => {};
+    try {
+      await h.record(reviewRun({ telemetry: undefined }));
+    } finally {
+      console.warn = warn;
+    }
+    await h.record(reviewRun({ phase: "patch" }));
+    expect(h.posts).toEqual([]);
+  });
+});
+
+describe("createAgentConfigFetcher", () => {
+  test("GETs /agents/:id/config with the bearer key", async () => {
+    const calls: { url: string; auth: string | undefined }[] = [];
+    const fetchFn = (async (url: string, init?: RequestInit) => {
+      calls.push({
+        url,
+        auth: (init?.headers as Record<string, string>)?.Authorization,
+      });
+      return Response.json({ phaseMethodology: { review: "a:b" } });
+    }) as unknown as typeof fetch;
+    const cfg = await createAgentConfigFetcher({
+      apiUrl: "http://api",
+      agentId: "ag1",
+      apiKey: "k",
+      fetchFn,
+    })();
+    expect(calls).toEqual([
+      { url: "http://api/agents/ag1/config", auth: "Bearer k" },
+    ]);
+    expect(cfg?.phaseMethodology?.review).toBe("a:b");
+  });
+
+  test("throws on a non-ok response", async () => {
+    const fetchFn = (async () =>
+      new Response("no", { status: 500 })) as unknown as typeof fetch;
+    await expect(
+      createAgentConfigFetcher({
+        apiUrl: "http://api",
+        agentId: "a",
+        apiKey: "k",
+        fetchFn,
+      })(),
+    ).rejects.toThrow("500");
+  });
+});

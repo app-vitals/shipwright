@@ -139,6 +139,11 @@ import {
   evaluatePatchOutcome,
   type PatchStateSnapshot,
 } from "./patch-outcome-check.ts";
+import {
+  createGateRecorder,
+  type GateAgentConfig,
+  type GateRecorder,
+} from "./dispatch-gate-recorder.ts";
 import type { WorkQueueReporter } from "./work-queue-reporter.ts";
 import {
   rankWorkItems,
@@ -510,6 +515,12 @@ export interface LoopOrchestratorDeps {
    * dispatch-only noise guard — see the file's top doc comment.
    */
   workQueueReporter: WorkQueueReporter;
+  /**
+   * review-dispatch-gate-3.4 — records the required-dispatch gate outcome
+   * after every review and dev-task run (see dispatch-gate-recorder.ts).
+   * Optional and fail-soft: absent → nothing is recorded.
+   */
+  gateRecorder?: GateRecorder;
   /** The shipwright-loop cron id — shared by every dispatch's run row. */
   loopCronId: string;
   /** Clock for deterministic run timestamps. Defaults to SystemClock(). */
@@ -922,6 +933,7 @@ export function createLoopOrchestrator(
     runner,
     cronRunReporter,
     workQueueReporter,
+    gateRecorder,
     loopCronId,
     clock = SystemClock(),
     contextStamp,
@@ -1444,6 +1456,30 @@ export function createLoopOrchestrator(
 
       const { markers } = parseMarkers(runResult.result);
       const isSilent = markers.some((m) => m.type === "silent");
+
+      // review-dispatch-gate-3.4: record the gate outcome for review and
+      // dev-task runs. Report-only and fail-soft — never alters the dispatch.
+      if (gateRecorder && (phase === "review" || phase === "dev-task")) {
+        try {
+          await gateRecorder({
+            phase,
+            itemType,
+            recordId: itemType === "pr" ? recordId : itemId,
+            telemetry: runResult.telemetry,
+            markers: markers.flatMap((m) =>
+              m.type === "silent"
+                ? ["[silent]"]
+                : m.type === "skip-reason"
+                  ? [`[skip-reason:${m.reason}]`]
+                  : [],
+            ),
+          });
+        } catch (err) {
+          console.warn(
+            `[loop-orchestrator] gate recording failed for ${itemId}: ${String(err)} — swallowing`,
+          );
+        }
+      }
 
       if (isSilent) {
         // DBV-1.1: a command can tag its own silent dispatch with a specific,
@@ -2568,6 +2604,8 @@ interface LoopOrchestratorGetterDeps {
   clearSessionKey?: (key: string) => Promise<void>;
   /** See LoopOrchestratorDeps's contextStamp doc comment. */
   contextStamp?: () => RunContextStamp | null;
+  /** GET /agents/:id/config for the dispatch gate; see dispatch-gate-recorder.ts. */
+  fetchAgentConfig?: () => Promise<GateAgentConfig | null>;
 }
 
 /**
@@ -2605,6 +2643,7 @@ export function createLoopOrchestratorGetter(
         sentryClient: deps.sentryClient,
         clearSessionKey: deps.clearSessionKey,
         contextStamp: deps.contextStamp,
+        fetchAgentConfig: deps.fetchAgentConfig,
       })
         .then((orch) => {
           orchestrator = orch;
@@ -2642,6 +2681,8 @@ export interface LoopOrchestratorProductionOptions {
   clearSessionKey?: (key: string) => Promise<void>;
   /** See LoopOrchestratorDeps's contextStamp doc comment. */
   contextStamp?: () => RunContextStamp | null;
+  /** GET /agents/:id/config for the dispatch gate; absent → gate defaults. */
+  fetchAgentConfig?: () => Promise<GateAgentConfig | null>;
 }
 
 /**
@@ -2837,6 +2878,11 @@ async function createProductionLoopOrchestrator(
     runner: opts.runner,
     cronRunReporter: opts.cronRunReporter,
     workQueueReporter: opts.workQueueReporter,
+    gateRecorder: createGateRecorder({
+      fetchConfig: opts.fetchAgentConfig,
+      postGate: (target, body) =>
+        taskStoreClient.recordGate(target.kind, target.id, body),
+    }),
     loopCronId: opts.loopCronId ?? "shipwright-loop",
     clock: opts.clock ?? SystemClock(),
     sentryClient: opts.sentryClient,

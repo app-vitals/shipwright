@@ -32,6 +32,7 @@ import {
   classifyCronJobsForScheduling,
 } from "./loop-cron-classifier.ts";
 import { createJobsRef } from "./loop-jobs-ref.ts";
+import { createAgentConfigFetcher } from "./dispatch-gate-recorder.ts";
 import { createLoopOrchestratorGetter } from "./loop-orchestrator.ts";
 import {
   patchAuthorAllowlistRef,
@@ -231,6 +232,16 @@ export function createCodingExtension(
       ),
     cronRunReporter: cronRunReporter ?? new NoopCronRunReporter(),
     workQueueReporter,
+    fetchAgentConfig:
+      config.shipwright.apiUrl &&
+      config.shipwright.apiKey &&
+      config.shipwright.agentId
+        ? createAgentConfigFetcher({
+            apiUrl: config.shipwright.apiUrl,
+            agentId: config.shipwright.agentId,
+            apiKey: config.shipwright.apiKey,
+          })
+        : undefined,
     // DTW-1.3/DTR-1.1/CRT-1.3: lets the resume loops drop their session keys —
     // dev-task only once the task reaches a terminal status, review/patch/
     // deploy unconditionally on every exit. Keeps sessions.json from
