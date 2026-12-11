@@ -65,8 +65,7 @@ reviewer's response.
 
 Runs only when `REVIEWERS` had more than one entry AND more than one surviving response was merged; after the Merge and
 BEFORE any policy threshold. The verifier is a fixed built-in: dispatch `shipwright:finding-verifier` — never read from
-config, no `phaseMethodology` key — with `model: TASK_MODEL ?? 'sonnet'` (unchanged: the verifier does not use per-reviewer models) and `run_in_background: false`, passing the diff,
-the changed-files list, and the merged `findings[]` each tagged with its `index`. It returns
+config, no `phaseMethodology` key — with `model: TASK_MODEL ?? 'sonnet'` (unchanged: the verifier does not use per-reviewer models) and `run_in_background: false`, passing the `diffPath`, `filesPath` and `claudeMdPath` (paths only, never the pasted diff), and the merged `findings[]` each tagged with its `index`. It returns
 `{"verdicts": [{"index", "substantiated", "evidence"}]}`.
 
 - Drop every merged finding whose verdict is `substantiated: false`, and remove it from the `agreement` side map and from the
