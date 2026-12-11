@@ -103,7 +103,7 @@ describe("gate recorder", () => {
     const h = harness({
       config: async () => ({
         phaseMethodology: {
-          review: "vitals-os:security-reviewer@opus, shipwright:code-reviewer",
+          review: "acme:security-reviewer@opus, shipwright:code-reviewer",
         },
       }),
     });
@@ -112,7 +112,7 @@ describe("gate recorder", () => {
     );
     expect(h.posts[0]?.body).toMatchObject({
       outcome: "miss",
-      missing: ["vitals-os:security-reviewer"],
+      missing: ["acme:security-reviewer"],
     });
   });
 
