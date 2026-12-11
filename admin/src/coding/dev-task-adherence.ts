@@ -1,6 +1,7 @@
 /**
  * admin/src/coding/dev-task-adherence.ts
- * Dev-task adherence report (DTA-1.2). For each non-skipped dev-task run,
+ * Command adherence report (originally the dev-task adherence report, DTA-1.2;
+ * dev-task remains the default command). For each non-skipped dev-task run,
  * compares the run's AgentCronRunSkillUsage rows (subagents appear as
  * kind="agent", name=<subagent_type>) against the required-steps table
  * (plugins/shipwright/references/required-steps/dev-task.json, DTA-2.1) and
@@ -113,12 +114,21 @@ import patchStepsFile from "../../../plugins/shipwright/references/required-step
   type: "json",
 };
 
+export type ProofKind = "dispatch" | "apiCall" | "taskStoreState" | "unmeasured";
+
 export interface RequiredStep {
   stepNumber: string;
   title: string;
   mandatory: boolean;
   proofOfRunning: string;
   measurable: boolean;
+  /**
+   * How the step is proven (adherence-platform 2.1): "dispatch" = agent
+   * dispatch row in skill usage; "apiCall" = a task-store/API call the step
+   * makes; "taskStoreState" = task-store data/enrichment; "unmeasured" = no
+   * durable proof (measurable: false).
+   */
+  proofKind: ProofKind;
   /** Patch only: any | review | conflict | ci. */
   lane?: string;
 }
@@ -161,7 +171,13 @@ export interface RunEnrichment {
   } | null;
 }
 
-/** Commands the report can score; dev-task is the default. */
+/**
+ * Commands the command-adherence report can score; dev-task is the default.
+ *
+ * Disambiguation: "command adherence" (this system) and the `command` LoopPhase
+ * value (dev-command, which executes command-kind tasks) are unrelated despite
+ * the shared word.
+ */
 export type AdherenceCommand = "dev-task" | "patch" | "review";
 export const ADHERENCE_COMMANDS: readonly AdherenceCommand[] = [
   "dev-task",
@@ -498,9 +514,9 @@ interface DevTaskAdherenceReport {
 export const ADHERENCE_DISCLAIMER =
   "A dispatch proves a step started, not that it was done well. Steps proven by neither a dispatch nor task-store data are unmeasured and excluded from rates.";
 
-export const REQUIRED_STEPS: RequiredStep[] = requiredStepsFile.steps;
-export const PATCH_REQUIRED_STEPS: RequiredStep[] = patchStepsFile.steps;
-export const REVIEW_REQUIRED_STEPS: RequiredStep[] = reviewStepsFile.steps;
+export const REQUIRED_STEPS: RequiredStep[] = requiredStepsFile.steps as RequiredStep[];
+export const PATCH_REQUIRED_STEPS: RequiredStep[] = patchStepsFile.steps as RequiredStep[];
+export const REVIEW_REQUIRED_STEPS: RequiredStep[] = reviewStepsFile.steps as RequiredStep[];
 
 /** Required-steps table per non-default command. */
 const COMMAND_STEPS: Partial<Record<AdherenceCommand, RequiredStep[]>> = {

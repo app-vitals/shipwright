@@ -6,6 +6,7 @@
       "mandatory": true,
       "proofOfRunning": "marker needed; unmeasured at first — no telemetry hook observes the reviewThreads GraphQL fetch and its result is not persisted to the PR record",
       "measurable": false,
+      "proofKind": "unmeasured",
       "lane": "any"
     },
     {
@@ -14,6 +15,7 @@
       "mandatory": true,
       "proofOfRunning": "marker needed; unmeasured at first — run-telemetry.ts only observes Agent/Task dispatches and the risk-signals script execution is not persisted to the PR record",
       "measurable": false,
+      "proofKind": "unmeasured",
       "lane": "any"
     },
     {
@@ -22,6 +24,7 @@
       "mandatory": true,
       "proofOfRunning": "agent dispatch of shipwright:code-reviewer (or each configured multi-reviewer subagent). Any Agent/Task tool-name dispatch counts, detected via isDispatchStep. Note: inline review counts as skipping the subagent — no size exemption",
       "measurable": true,
+      "proofKind": "dispatch",
       "lane": "any"
     },
     {
@@ -30,6 +33,7 @@
       "mandatory": true,
       "proofOfRunning": "marker needed; unmeasured at first — the gate outcome is not persisted to the PR record or observed by run telemetry",
       "measurable": false,
+      "proofKind": "unmeasured",
       "lane": "any"
     },
     {
@@ -38,6 +42,7 @@
       "mandatory": true,
       "proofOfRunning": "marker needed; unmeasured at first — validation result is not persisted to the PR record or observed by run telemetry",
       "measurable": false,
+      "proofKind": "unmeasured",
       "lane": "any"
     },
     {
@@ -46,6 +51,7 @@
       "mandatory": true,
       "proofOfRunning": "marker needed; unmeasured at first — check result is not persisted to the PR record or observed by run telemetry",
       "measurable": false,
+      "proofKind": "unmeasured",
       "lane": "any"
     },
     {
@@ -54,6 +60,7 @@
       "mandatory": true,
       "proofOfRunning": "task-store PR record enriched with reviewState, reviewedCommitSha and agentId",
       "measurable": true,
+      "proofKind": "taskStoreState",
       "lane": "any"
     }
   ]

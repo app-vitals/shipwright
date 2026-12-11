@@ -6,6 +6,7 @@
       "mandatory": true,
       "proofOfRunning": "POST /prs/{id}/release on no-op exit when all lists empty",
       "measurable": true,
+      "proofKind": "apiCall",
       "lane": "any"
     },
     {
@@ -14,6 +15,7 @@
       "mandatory": true,
       "proofOfRunning": "POST /prs/claim with phase: 'patch' (or pre-claim marker validation)",
       "measurable": true,
+      "proofKind": "apiCall",
       "lane": "any"
     },
     {
@@ -22,6 +24,7 @@
       "mandatory": true,
       "proofOfRunning": "agent dispatch (subagent_type varies; default: general-purpose). Note: sed-style or inline conflict resolution counts as skipping the subagent — no size exemption",
       "measurable": true,
+      "proofKind": "dispatch",
       "lane": "conflict"
     },
     {
@@ -30,6 +33,7 @@
       "mandatory": true,
       "proofOfRunning": "POST /prs/{id}/patch with commitSha and heartbeat renewal",
       "measurable": true,
+      "proofKind": "apiCall",
       "lane": "any"
     },
     {
@@ -38,6 +42,7 @@
       "mandatory": true,
       "proofOfRunning": "POST /prs/claim with phase: 'patch' (or pre-claim marker validation)",
       "measurable": true,
+      "proofKind": "apiCall",
       "lane": "any"
     },
     {
@@ -46,6 +51,7 @@
       "mandatory": true,
       "proofOfRunning": "marker needed; unmeasured at first",
       "measurable": false,
+      "proofKind": "unmeasured",
       "lane": "any"
     },
     {
@@ -54,6 +60,7 @@
       "mandatory": true,
       "proofOfRunning": "marker needed; unmeasured at first",
       "measurable": false,
+      "proofKind": "unmeasured",
       "lane": "any"
     },
     {
@@ -62,6 +69,7 @@
       "mandatory": true,
       "proofOfRunning": "agent dispatch (subagent_type varies; default: general-purpose). Note: sed-style or inline fix counts as skipping the subagent — no size exemption",
       "measurable": true,
+      "proofKind": "dispatch",
       "lane": "review"
     },
     {
@@ -70,6 +78,7 @@
       "mandatory": true,
       "proofOfRunning": "POST /prs/{id}/patch with commitSha and heartbeat renewal; POST /prs/{id}/findings for rejected findings ledger settlement",
       "measurable": true,
+      "proofKind": "apiCall",
       "lane": "review"
     },
     {
@@ -78,6 +87,7 @@
       "mandatory": true,
       "proofOfRunning": "POST /prs/claim with phase: 'patch' (or pre-claim marker validation)",
       "measurable": true,
+      "proofKind": "apiCall",
       "lane": "any"
     },
     {
@@ -86,6 +96,7 @@
       "mandatory": true,
       "proofOfRunning": "marker needed; unmeasured at first",
       "measurable": false,
+      "proofKind": "unmeasured",
       "lane": "any"
     },
     {
@@ -94,6 +105,7 @@
       "mandatory": true,
       "proofOfRunning": "agent dispatch (subagent_type varies; default: general-purpose). Note: sed-style or inline CI fix counts as skipping the subagent — no size exemption",
       "measurable": true,
+      "proofKind": "dispatch",
       "lane": "ci"
     },
     {
@@ -102,6 +114,7 @@
       "mandatory": true,
       "proofOfRunning": "POST /prs/{id}/patch with commitSha, ciFailureSignature, and heartbeat renewal",
       "measurable": true,
+      "proofKind": "apiCall",
       "lane": "ci"
     },
     {
@@ -110,6 +123,7 @@
       "mandatory": true,
       "proofOfRunning": "is-ci-green.ts classifier run on polled CI results; optional bonus subagent dispatch if still-red",
       "measurable": true,
+      "proofKind": "apiCall",
       "lane": "ci"
     }
   ]
