@@ -13,17 +13,17 @@ rendered verbatim below.
 Coverage read from the latest recorded coverage snapshot for the main CI run [46818628325](https://github.com/app-vitals/shipwright/actions/runs/46818628325) @ `92bc4122a` (lcov, lines 38363/41886 = 91.59%, functions 89.15% (2958/3318), 6.0% excluded; no branch data). The `coverage-summary.ts` reader itself returned `no_new_artifact` because that artifact was already recorded; the repo is reporting.
 
 ```bash
-echo '{"featurePct": 100, "featureSource": "docs/test-readiness/test-inventory.md", "linePct": 91.59, "lineSource": "CI run https://github.com/app-vitals/shipwright/actions/runs/46818628325 @ 92bc4122a", "branchPct": null, "branchSource": "no branch data in the lcov artifact"}' \
+echo '{"featurePct": 96.4, "featureSource": "docs/test-readiness/test-inventory.md", "linePct": 91.59, "lineSource": "CI run https://github.com/app-vitals/shipwright/actions/runs/46818628325 @ 92bc4122a", "branchPct": null, "branchSource": "no branch data in the lcov artifact"}' \
   | bun run plugins/shipwright/scripts/check-coverage-gate.ts
 ```
 
 ```json
-{"feature_coverage_pct":100,"feature_coverage_source":"docs/test-readiness/test-inventory.md","line_coverage_pct":91.59,"line_coverage_source":"CI run https://github.com/app-vitals/shipwright/actions/runs/46818628325 @ 92bc4122a","branch_coverage_pct":null,"branch_coverage_source":"no branch data in the lcov artifact","verdict":"READY","targets":{"feature":90,"line":90,"branch":80},"coverage_drop_warning":null}
+{"feature_coverage_pct":96.4,"feature_coverage_source":"docs/test-readiness/test-inventory.md","line_coverage_pct":91.59,"line_coverage_source":"CI run https://github.com/app-vitals/shipwright/actions/runs/46818628325 @ 92bc4122a","branch_coverage_pct":null,"branch_coverage_source":"no branch data in the lcov artifact","verdict":"READY","targets":{"feature":90,"line":90,"branch":80},"coverage_drop_warning":null}
 ```
 
 | Field | Value |
 |---|---|
-| Feature coverage | 100% (target 90%) |
+| Feature coverage | 96.4% (27/28; target 90%) |
 | Line coverage | 91.59% (target 90%) |
 | Branch coverage | not measured (target 80%) |
 | **Verdict** | **READY** |
@@ -36,17 +36,17 @@ Stage-3 promotion remains `done` (`test-t-083-shipwright`).
 
 | Layer | Existing tests | Inventory items | Coverage gap |
 |---|---|---|---|
-| Unit | 265 `.unit.test.ts` | Dominant category-1 surface (decision/classification logic, mutable-box refs, parsing/validation, coverage-gate tooling, readiness model and detectors, suppressions) | None |
-| Integration | 111 `.integration.test.ts` | Every category-2/5 service-boundary and external-integration item, including worktree cleanup (real-git), the cron-run, patrol-finding, readiness-snapshot and readiness-summary services | None (`coverage-snapshot-service` integration suite now present) |
-| Smoke | 99 `.smoke.test.ts` | Every category-3 HTTP route across metrics, task-store, mcp-server and the admin coding extension, plus the image-contract smoke | None |
+| Unit | 276 `.unit.test.ts` | Dominant category-1 surface (decision/classification logic, mutable-box refs, parsing/validation, coverage-gate tooling, readiness model and detectors, suppressions) | None |
+| Integration | 118 `.integration.test.ts` | Every category-2/5 service-boundary and external-integration item, including worktree cleanup (real-git), the cron-run, patrol-finding, readiness-snapshot and readiness-summary services | None (`coverage-snapshot-service` integration suite now present) |
+| Smoke | 100 `.smoke.test.ts` | Every category-3 HTTP route across metrics, task-store, mcp-server and the admin coding extension, plus the image-contract smoke | None |
 | E2E | 32 `site/tests/*.spec.ts` + 12 `{admin,metrics,preview}/e2e/*.e2e.ts` (incl. 4 opt-in real-stack specs in `admin/e2e/real/`) | 4 of 5 identified journeys are browser-driven or partially so (journey #5, HITL bootstrap, is integration-composed, not E2E) | None |
 | Content | 104 `.content.test.ts` | `plugins/shipwright/{commands,agents,skills,references,test}/*` plus root-level content tests | None |
 | Shell (unofficial 6th layer) | 4 `test-*.sh` bash suites (`test-chart-release.sh`, `test-library-pin.sh`, `test-check-chart-drift.sh`, `test-helm-repos.sh`) + `whisper/test_ci_run.py` | `.github/workflows/lib/*.sh`, `.github/actions/helm-repos/helm-repos.sh`, Whisper CI-run picker | None (`scripts/bump-chart.sh` now has `bump-chart.unit.test.ts`) |
 | Compile-time-only (unformalized) | 1 `*.check.ts` (`task-store/src/blocked-by-type-parity.check.ts`) | Admin/task-store `BlockedByEntry` parity | None — wired into CI's `typecheck` step; only a taxonomy question open (see Open risks) |
 
-**Total (recount via `git ls-files`): 582 `bun test`-scanned files** (265 unit + 111 integration + 99 smoke + 105 content + 1 `*.behavior.test.ts` + 1 unsuffixed `error-patrol/cluster.test.ts`), plus 6 opt-in `preview/canary/*.canary.test.ts` suites outside the default scan, **+ 32 site E2E + 12 admin/metrics/preview E2E + 1 hidden-directory content test = 632 test files**.
+**Total (recount via `git ls-files`): 601 `bun test`-scanned files** (276 unit + 118 integration + 100 smoke + 105 content + 1 `*.behavior.test.ts` + 1 unsuffixed `error-patrol/cluster.test.ts`), plus 6 opt-in `preview/canary/*.canary.test.ts` suites outside the default scan, **+ 32 site E2E + 12 admin/metrics/preview E2E = 651 test files** (the hidden-directory content test is counted in the 105 content total).
 
-**`## Features` section in `test-inventory.md`: 28 features, 100% covered (28/28).**
+**`## Features` section in `test-inventory.md`: 28 features, 96.4% covered (27/28).**
 
 ### Local-runnable status
 
@@ -96,8 +96,8 @@ Fully green run. `bun test` run 39.78s; 10,579 tests across 534 files (10,572 pa
   full PR pipeline <15min. Tier 1 aggregate confirms comfortable headroom (~19% of budget); no per-layer breakdown needed since Tier 2 has never triggered.
 - **Zero `rebuild` / `delete (redundant)` buckets, and every Promote/deepen finding closed
   promptly** — Rebuild, Delete and Promote are empty; T-091 is deployed.
-- **Every critical- and high-tier inventory item covered at its prescribed layer** — no open
-  critical/high *coverage* gap.
+- **Every critical- and high-tier inventory item covered at its prescribed layer** — one open
+  high-tier gap, T-093 (`system-cron-repo-source.ts` unit test).
 
 ## 3. The gap
 
@@ -110,7 +110,7 @@ Fully green run. `bun test` run 39.78s; 10,579 tests across 534 files (10,572 pa
 - **No open convention gap.** T-089 (`bump-chart.sh` harness), T-090
   (`cutover-validate.ts` test) and T-091 (the `globalThis.fetch` wrapper in `admin-ui-session-detail.smoke.test.ts`)
   are all `deployed` and closed.
-- **No uncovered feature.** Coverage tracking (CVT) is closed by the real-Postgres `coverage-snapshot-service.integration.test.ts` (formerly T-092).
+- **One partly covered feature.** Admin composition (T-093). Coverage tracking (CVT) is closed by the real-Postgres `coverage-snapshot-service.integration.test.ts` (formerly T-092).
 - **New source files are covered.** The readiness model, detectors and scorer, `cron-run-recorder`,
   `error-patrol`, `environments-scan`, `entropy-baseline`, `check-patrol-docs`, and the
   `repo-cron-run` / `patrol-finding` / `readiness-snapshot` / `readiness-summary` services and routes, `view-scope`, `owner-display`,
@@ -169,7 +169,7 @@ section for what would need to change before this applies.
 ### Milestone 4 — High-tier coverage
 **DOD:** 100% of `high` tier inventory items covered, and every feature has a covered member set.
 
-**Already satisfied — zero tasks.** T-092 (the `coverage-snapshot-service` real-Postgres integration suite) is now implemented, so every feature has a covered member set.
+One task: T-093 adds the missing unit test for `admin/src/coding/system-cron-repo-source.ts`, the only high-tier unit without a direct test. T-092 (the `coverage-snapshot-service` real-Postgres integration suite) is implemented.
 
 ### Milestone 5 — Cleanup
 **DOD:** Zero tests in `rebuild` or `delete (redundant)` buckets. CI passes.
@@ -183,11 +183,11 @@ Flat, ordered, agent-executable. Format: `T-NNN | M# | files | layer | bucket | 
 
 | ID | Milestone | Files to touch | Layer | Bucket origin | Expected outcome | Verification command | Depends on |
 |---|---|---|---|---|---|---|---|
-| — | — | No open tasks. | — | — | — | — | — |
+| T-093 | M4 | `admin/src/coding/system-cron-repo-source.unit.test.ts` | unit | Net-new | `resolveAccountRepos` covered: lookup configured returns `source: lookup`; lookup unconfigured or absent falls back to `coveredRepos`; a `coveredRepos` rejection is wrapped in `CoverageResolutionError` with `original` set; a lookup rejection propagates unwrapped | `bun test admin/src/coding/system-cron-repo-source.unit.test.ts` | — |
 
 **Terminal (per task-store query):** the tracked IDs `test-t-076-shipwright` through
 `test-t-091-shipwright` are at a terminal status (`deployed`/`done`); none require action.
-`max_existing` is 92 (T-092 implemented in-tree), so a future `starting_offset` is **T-093**.
+`max_existing` is 93 (T-093 open), so a future `starting_offset` is **T-094**.
 
 ## 6. Open risks
 
