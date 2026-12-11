@@ -32,7 +32,7 @@
     "@shipwright/admin": "workspace:*",
     "@app-vitals/agent-admin": "2.14.0",
     "@app-vitals/agent-lib": "2.14.0",
-    "@app-vitals/agent-runtime": "2.14.0",
+    "@app-vitals/agent-runtime": "3.1.0",
     "@prisma/client": "^7.0.0",
     "prisma": "^7.0.0"
   },
