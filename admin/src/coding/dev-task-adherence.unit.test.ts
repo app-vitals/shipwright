@@ -195,6 +195,7 @@ describe("dev-task adherence", () => {
         mandatory: true,
         proofOfRunning: "task startedAt set",
         measurable: true,
+        proofKind: "taskStoreState",
       },
     ];
     const baseTask = {
@@ -1607,5 +1608,48 @@ describe("gate outcomes (review-dispatch-gate-3.5)", () => {
       expect(report.gate?.counts.miss).toBe(1);
       expect(report.gate?.byPhase[0].phase).toBe("review");
     });
+  });
+});
+
+describe("command adherence — proofKind schema", () => {
+  const KINDS = ["dispatch", "apiCall", "taskStoreState", "unmeasured"];
+  const tables = {
+    "dev-task": REQUIRED_STEPS,
+    patch: PATCH_REQUIRED_STEPS,
+    review: REVIEW_REQUIRED_STEPS,
+  };
+
+  for (const [name, steps] of Object.entries(tables)) {
+    it(`${name}.json: every step has a valid proofKind consistent with measurable/proofOfRunning`, () => {
+      for (const s of steps) {
+        expect(KINDS).toContain(s.proofKind);
+        if (!s.measurable) expect(s.proofKind).toBe("unmeasured");
+        if (s.measurable) expect(s.proofKind).not.toBe("unmeasured");
+        expect(s.proofOfRunning.startsWith("agent dispatch")).toBe(
+          s.proofKind === "dispatch",
+        );
+      }
+    });
+  }
+
+  it("dev-task task-store steps are taskStoreState", () => {
+    for (const n of ["6", "8", "9", "9b", "10"]) {
+      expect(REQUIRED_STEPS.find((s) => s.stepNumber === n)?.proofKind).toBe(
+        "taskStoreState",
+      );
+    }
+  });
+
+  it("accepts a non-dispatch step (taskStoreState) with no merge/plan/command file", () => {
+    const step: RequiredStep = {
+      stepNumber: "1",
+      title: "Mark Merged",
+      mandatory: true,
+      proofOfRunning: "task-store: task.status merged",
+      measurable: true,
+      proofKind: "taskStoreState",
+    };
+    expect(step.proofKind).toBe("taskStoreState");
+    expect(Object.keys(tables)).toEqual(["dev-task", "patch", "review"]);
   });
 });
