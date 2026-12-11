@@ -52,6 +52,9 @@ in a throwaway cluster with no real credentials, then running smoke/canary and e
 (`docs/preview-environment.md`, `scripts/preview-env.ts`, `.github/actions/preview-env`,
 `preview/canary/`).
 
+Checks waived in `docs/patrols/environments-waivers.json` never reach the handoff, so no task is
+queued for them (see the environments-scan skill, "Waiving a check"). Cancelling a task is not a waiver.
+
 ## Step 3: Dedup and queue
 
 The scan's planned tasks already exclude checks with an active task. Re-check right before

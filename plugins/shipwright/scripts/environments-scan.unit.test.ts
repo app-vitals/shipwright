@@ -3,8 +3,10 @@ import { validatePatrolDoc } from "./check-patrol-docs.ts";
 import {
   type EnvFinding,
   isoWeekSuffix,
+  loadWaivers,
   planTasks,
   renderEnvironmentsDoc,
+  runEnvironmentsScan,
 } from "./environments-scan.ts";
 
 function finding(i: number): EnvFinding {
@@ -69,5 +71,70 @@ describe("planTasks branches", () => {
       now: () => new Date("2026-12-07T00:00:00Z"),
     });
     expect(a.branch).not.toBe(b.branch);
+  });
+});
+
+describe("waivers", () => {
+  const io = (file: string | null) => ({
+    listFiles: () => [],
+    readFile: (p: string) =>
+      p === "docs/patrols/environments-waivers.json" ? file : null,
+  });
+
+  it("returns no waivers when the file is absent", () => {
+    expect(loadWaivers(io(null))).toEqual([]);
+  });
+
+  it("parses valid waivers", () => {
+    const w = loadWaivers(
+      io(JSON.stringify({ waivers: [{ check: "staged-canary", reason: "docs only" }] })),
+    );
+    expect(w).toEqual([{ check: "staged-canary", reason: "docs only" }]);
+  });
+
+  it("rejects bad JSON, unknown ids and missing reasons naming file and entry", () => {
+    expect(() => loadWaivers(io("{nope"))).toThrow(/environments-waivers\.json.*invalid JSON/);
+    expect(() =>
+      loadWaivers(io(JSON.stringify({ waivers: [{ check: "bogus", reason: "x" }] }))),
+    ).toThrow(/environments-waivers\.json: waivers\[0\].*bogus/);
+    expect(() =>
+      loadWaivers(io(JSON.stringify({ waivers: [{ check: "lockfile", reason: " " }] }))),
+    ).toThrow(/waivers\[0\] \(lockfile\): missing reason/);
+    expect(() =>
+      loadWaivers(io(JSON.stringify({ waivers: [{ check: "lockfile" }] }))),
+    ).toThrow(/waivers\[0\] \(lockfile\): missing reason/);
+  });
+
+  it("renders waived checks in a separate section", () => {
+    const doc = renderEnvironmentsDoc([], [{ check: "lockfile", reason: "no deps" }]);
+    expect(doc).toContain("## Waived checks");
+    expect(doc).toContain("- **lockfile** — no deps");
+    expect(validatePatrolDoc(doc)).toEqual([]);
+  });
+
+  it("runEnvironmentsScan plans no task for a waived check but keeps others", () => {
+    const run = (waiverFile: string | null) =>
+      runEnvironmentsScan({
+        repo: "acme/widgets",
+        io: {
+          listFiles: () => ["package.json"],
+          readFile: (p) =>
+            p === "docs/patrols/environments-waivers.json"
+              ? waiverFile
+              : p === "package.json"
+                ? "{}"
+                : null,
+        },
+        clock: { now: () => new Date("2026-11-28T03:00:00Z") },
+        currentDoc: null,
+        activeTasks: [],
+      });
+    const ids = (r: ReturnType<typeof run>) => r.tasks.map((t) => t.id);
+    const waived = run(
+      JSON.stringify({ waivers: [{ check: "preview-environment", reason: "no service" }] }),
+    );
+    expect(ids(waived).some((i) => i.includes("preview-environment"))).toBe(false);
+    expect(waived.findings.length).toBeGreaterThan(0);
+    expect(ids(run(null)).some((i) => i.includes("preview-environment"))).toBe(true);
   });
 });
