@@ -277,3 +277,19 @@ describe("unblock.md — concise presentation (CSM-2.4)", () => {
     expect(s).not.toContain("━━━");
   });
 });
+
+describe("unblock.md — dispatch gate reason (review-dispatch-gate-4.4)", () => {
+  it("lists the dispatch gate as an origin phase matched on the gate: prefix", () => {
+    expect(content).toContain("**dispatch gate**");
+    expect(content).toContain("gate: ${phase} missing ${types}");
+  });
+
+  it("shows the gate phase and missing types as evidence", () => {
+    expect(content).toContain("Dispatch-gate blocks");
+    expect(content).toContain("phase and the missing dispatch types");
+  });
+
+  it("includes dispatch gate in the origin phase list", () => {
+    expect(content).toContain("merge | dispatch gate | spin-detection");
+  });
+});

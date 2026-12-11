@@ -216,6 +216,21 @@ Request body: `{ "phase": "review" | "dev-task", "outcome": "pass" | "miss" | "e
 
 Gate columns, all safe for existing rows: `PullRequest.gateHold` (nullable reason string that holds a PR out of review and merge after a miss; separate from `blocked`), `PullRequest.gateMissCount` and `Task.gateMissCount` (integers, default `0`). Report mode leaves all three alone; enforce mode sets and clears them as above.
 
+### Gate modes and miss handling (operator notes)
+
+The loop's gate mode is the `SHIPWRIGHT_LOOP_DISPATCH_GATE` env var on the agent ([configuration-agent.md](./configuration-agent.md)); the route's `mode` field carries it.
+
+| Mode | Effect |
+|---|---|
+| `off` | Nothing is evaluated or recorded. |
+| `report` (default) | Records a `pass`/`miss`/`exempt` event only; no PR or task state changes. |
+| `enforce` | Also acts on a miss, as below. |
+
+- **Roll out report-first.** Run an agent in `report` and read the miss rate in the adherence report's `gate` block before switching it to `enforce`.
+- **First miss:** a review run withdraws the review (`reviewState` back to `pending`); a dev-task run sets `gateHold` on the PR and the next dispatch carries a retry prompt. A held PR is skipped by review and merge until a passing run clears the hold.
+- **Second consecutive miss:** the task (`status: blocked`) or PR (`blocked: true`) gets `blockedReason` `gate: <phase> missing <types> (...)`. No third automatic attempt; `/shipwright:unblock` shows the phase and missing types, and a human retries or abandons.
+- **Switch an agent's mode:** set `SHIPWRIGHT_LOOP_DISPATCH_GATE` to `off`, `report` or `enforce` in that agent's environment. It is read on every run, so no restart is needed; an unset or unknown value is `report`.
+
 ### Marking merged tasks deployed or released by PR
 
 `PATCH /tasks/by-pr` is for external deployment/release automation that knows PR numbers, not task ids.

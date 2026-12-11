@@ -145,6 +145,7 @@ subagent's own detail) after a fixed prefix.
 | **merge** | `Post-merge CI failed` | task: `blockedReason`; PR: `blockedReason` |
 | **merge** | `Squash merge failed` | task: `blockedReason`; PR: `blockedReason` |
 | **merge** | `Merge blocked by branch protection` (a self-review APPROVE does not satisfy the required-review rule — a human adds a real approval or configures a ruleset bypass actor before retry) | task: `blockedReason`; PR: `blockedReason` |
+| **dispatch gate** | starts with `gate:` — exact format is `` gate: ${phase} missing ${types} (${n} consecutive misses; no further automatic attempt) `` — written by the required-dispatch gate in `enforce` mode on the second consecutive miss; `${phase}` is `review` or `dev-task`, `${types}` the comma-separated required dispatch types the run never made | task: `blockedReason`; PR: `blockedReason` |
 | **spin-detection — skip-count (`recordSkip`)** | starts with `Auto-blocked after` and contains `consecutive skips` — exact format is `` Auto-blocked after ${N} consecutive skips (dispatched but found nothing to do) `` — tracked via `skipCount`; **not task-only** — `Task` and `PullRequest` each carry their own `skipCount`/`lastSkippedAt` (`task-store/prisma/schema.prisma`) and `PullRequestService.recordSkip()` produces this identical blockedReason string on a PR-only record (no linked task), just like `TaskService.recordSkip()` does on a task — distinct from (though similarly named to) the PR CI-failure-streak variant below | task: `blockedReason`; PR: `blockedReason` |
 | **spin-detection — PR CI-failure streak (`patch()`/`ciFailureSignature`)** | starts with `Auto-blocked after` and contains `consecutive patch cycles hitting the same CI failure` — exact format is `` Auto-blocked after ${N} consecutive patch cycles hitting the same CI failure (${signature}) `` — PR-only, tracked via `consecutiveCiFailureCount` on the PR record (a distinct counter from task-side `skipCount`); `POST /prs/:id/unblock` (Step 6b) resets the streak counter and signature along with the block, so the next patch cycle starts a fresh streak | PR: `blockedReason` only |
 
@@ -172,7 +173,7 @@ Details: {PR URL or task link}
 3 abandon — cancel it (blockedReason kept as history)
 ```
 
-Origin phase is one of: dev-task | patch | merge | spin-detection — skip-count |
+Origin phase is one of: dev-task | patch | merge | dispatch gate | spin-detection — skip-count |
 spin-detection — PR CI-failure streak | unknown origin phase. Never print more than 3 evidence
 bullets; the link carries the rest. PR-only records have no description to edit, so omit option 2
 for them (offer 1 retry / 2 abandon, renumbered).
@@ -221,6 +222,14 @@ curl -sf -X POST \
   -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
   "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_ID/unblock" | jq .
 ```
+
+**Dispatch-gate blocks.** For an origin of `dispatch gate`, show the gate reason as the first
+evidence bullet: the phase and the missing dispatch types parsed from `blockedReason`
+(`gate: {phase} missing {types} ...`), for example `review missing shipwright:code-reviewer`.
+Before retrying, tell the human the run twice finished without those dispatches, and that a
+retry gives the phase another attempt; if the same types are missed again the item re-blocks
+after two more misses. A PR that is only held (`gateHold` set, not blocked) is not in this
+list: the first miss clears itself on the next passing run.
 
 **`main_red:` blocks (patch).** Before retrying, tell the human to confirm the base branch is
 green again (the sha and failing jobs are named in `blockedReason`), then refresh CI — re-run
