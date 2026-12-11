@@ -18,7 +18,9 @@
  * Dependency-satisfied rules (unflagged entries):
  *   1. dep.status ∈ CLOSED_STATUSES (statuses.ts: merged, done, deployed,
  *      released, cancelled) → satisfied
- *   2. same-branch dep with status ∈ { pr_open, approved } → satisfied (bundled)
+ *   2. same-branch dep with status ∈ { pr_open, approved } → satisfied (bundled),
+ *      unless the branch is listed in the repo's .shipwright/branches.json
+ *      `unbundled` (branches-config.ts) — then it falls through to rule 3/4
  *   3. cross-branch dep with status === pr_open AND dep.pr set AND isPrMerged(pr)
  *   4. anything else → not satisfied
  *
@@ -37,6 +39,7 @@
  * interface — the dependency semantics are identical.
  */
 
+import { isUnbundledBranch, type UnbundledLookup } from "./branches-config.ts";
 import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
 import { isFlaggedEdgeSatisfied, parseDependency } from "./dependency.ts";
 import { CLOSED_STATUSES } from "./statuses.ts";
@@ -91,6 +94,7 @@ export async function resolveReadyTasks<T extends ReadyTaskLike>(
   tasks: T[],
   isPrMerged: (prNumber: number) => Promise<boolean>,
   now: () => Date = () => new Date(),
+  isUnbundled: UnbundledLookup = isUnbundledBranch,
 ): Promise<T[]> {
   const byId = new Map(tasks.map((t) => [t.id, t]));
   const results: T[] = [];
@@ -138,8 +142,10 @@ export async function resolveReadyTasks<T extends ReadyTaskLike>(
         continue;
       }
 
-      // Same-branch pr_open / approved → bundled, satisfies.
+      // Same-branch pr_open / approved → bundled, satisfies — except on an
+      // unbundled branch, where the dependency must be merged.
       if (
+        !isUnbundled(task.repo, task.branch) &&
         dep.branch &&
         dep.branch === task.branch &&
         dep.repo === task.repo &&

@@ -664,6 +664,68 @@ describe("PullRequestService.list({ blocked: true }) / isPrBlocked()", () => {
     expect(result.prs.map((p) => p.id)).toEqual(["pr-1"]);
   });
 
+  /** Two tasks sharing PR 7 on `branch`; `first` is the older (non-owner). */
+  function sharedPrDouble(branch: string, first: string, second: string) {
+    return makeBlockedListPrismaDouble(
+      [
+        {
+          id: "pr-1",
+          repo: REPO,
+          prNumber: 7,
+          blocked: false,
+        } as Partial<PullRequest>,
+      ],
+      [
+        {
+          repo: REPO,
+          pr: 7,
+          status: first,
+          branch,
+          createdAt: new Date("2026-07-01T00:00:00Z"),
+        },
+        {
+          repo: REPO,
+          pr: 7,
+          status: second,
+          branch,
+          createdAt: new Date("2026-07-02T00:00:00Z"),
+        },
+      ] as unknown as BlockedJoinTask[],
+    );
+  }
+  const unbundledRel = (repo?: string | null, branch?: string | null) =>
+    repo === REPO && branch === "rel";
+
+  test("list({ blocked: true }) on an unbundled branch looks only at the owning task, not every task sharing the PR", async () => {
+    const svc = new PullRequestService(
+      sharedPrDouble("rel", "blocked", "pr_open") as never,
+      clock,
+      unbundledRel,
+    );
+    const result = await svc.list({ blocked: true });
+    expect(result.prs).toHaveLength(0);
+  });
+
+  test("list({ blocked: true }) on an unbundled branch still blocks when the owning task is blocked", async () => {
+    const svc = new PullRequestService(
+      sharedPrDouble("rel", "pr_open", "blocked") as never,
+      clock,
+      unbundledRel,
+    );
+    const result = await svc.list({ blocked: true });
+    expect(result.prs.map((p) => p.id)).toEqual(["pr-1"]);
+  });
+
+  test("list({ blocked: true }) keeps the every-task rollup for a branch that is not listed", async () => {
+    const svc = new PullRequestService(
+      sharedPrDouble("feat/x", "blocked", "pr_open") as never,
+      clock,
+      unbundledRel,
+    );
+    const result = await svc.list({ blocked: true });
+    expect(result.prs.map((p) => p.id)).toEqual(["pr-1"]);
+  });
+
   test("list({ blocked: true }) does not match a same-numbered task in a different repo", async () => {
     const prisma = makeBlockedListPrismaDouble(
       [

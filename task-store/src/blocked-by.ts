@@ -19,12 +19,15 @@
  * Dependency-satisfied rules for unflagged entries (mirrors ready.ts):
  *   1. dep.status ∈ CLOSED_STATUSES (merged, done, deployed, released,
  *      cancelled) → satisfied
- *   2. same-branch dep with status ∈ { pr_open, approved } → satisfied (bundled)
+ *   2. same-branch dep with status ∈ { pr_open, approved } → satisfied (bundled),
+ *      unless the branch is listed as `unbundled` in the repo's
+ *      .shipwright/branches.json (branches-config.ts)
  *   3. anything else → not satisfied (including cross-branch pr_open without a
  *      verified merge — the task-store has no GitHub access, so we never treat
  *      cross-branch pr_open as satisfied)
  */
 
+import { isUnbundledBranch, type UnbundledLookup } from "./branches-config.ts";
 import { isFlaggedEdgeSatisfied, parseDependency } from "./dependency.ts";
 import type { ReadyTaskLike } from "./ready.ts";
 import { CLOSED_STATUSES } from "./statuses.ts";
@@ -65,6 +68,7 @@ const TERMINAL_STATUSES = new Set<string>(CLOSED_STATUSES);
 export function computeBlockedBy(
   task: ReadyTaskLike,
   allTasks: ReadyTaskLike[],
+  isUnbundled: UnbundledLookup = isUnbundledBranch,
 ): BlockedByEntry[] {
   const blocks: BlockedByEntry[] = [];
 
@@ -111,6 +115,7 @@ export function computeBlockedBy(
 
       // 2. Same-branch pr_open / approved → bundled, satisfied.
       if (
+        !isUnbundled(task.repo, task.branch) &&
         dep.branch &&
         dep.branch === task.branch &&
         (dep.status === "pr_open" || dep.status === "approved")

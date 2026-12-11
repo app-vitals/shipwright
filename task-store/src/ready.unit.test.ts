@@ -608,3 +608,119 @@ describe("resolveReadyTasks flagged dependency edges", () => {
     ).toEqual([]);
   });
 });
+
+describe("resolveReadyTasks with an unbundled branch config", () => {
+  const unbundled = (repo?: string | null, branch?: string | null) =>
+    repo === "org/mine" && branch === "rel";
+  const merged = async () => true;
+
+  for (const status of ["pr_open", "approved"]) {
+    it(`does not satisfy a same-branch ${status} dependency on an unbundled branch`, async () => {
+      const dep = makeTask({
+        id: "dep-1",
+        status,
+        repo: "org/mine",
+        branch: "rel",
+        pr: 5,
+      });
+      const task = makeTask({
+        id: "t1",
+        repo: "org/mine",
+        branch: "rel",
+        dependencies: ["dep-1"],
+      });
+      const result = await resolveReadyTasks(
+        [task, dep],
+        isPrMergedAlwaysFalse,
+        fixedNow,
+        unbundled,
+      );
+      expect(result.map((t) => t.id)).toEqual([]);
+    });
+  }
+
+  it("satisfies a same-branch pr_open dependency on an unbundled branch once its PR is merged", async () => {
+    const dep = makeTask({
+      id: "dep-1",
+      status: "pr_open",
+      repo: "org/mine",
+      branch: "rel",
+      pr: 5,
+    });
+    const task = makeTask({
+      id: "t1",
+      repo: "org/mine",
+      branch: "rel",
+      dependencies: ["dep-1"],
+    });
+    const result = await resolveReadyTasks(
+      [task, dep],
+      merged,
+      fixedNow,
+      unbundled,
+    );
+    expect(result.map((t) => t.id)).toEqual(["t1"]);
+  });
+
+  it("satisfies a merged same-branch dependency on an unbundled branch", async () => {
+    const dep = makeTask({
+      id: "dep-1",
+      status: "merged",
+      repo: "org/mine",
+      branch: "rel",
+    });
+    const task = makeTask({
+      id: "t1",
+      repo: "org/mine",
+      branch: "rel",
+      dependencies: ["dep-1"],
+    });
+    const result = await resolveReadyTasks(
+      [task, dep],
+      isPrMergedShouldNotBeCalled,
+      fixedNow,
+      unbundled,
+    );
+    expect(result.map((t) => t.id)).toEqual(["t1"]);
+  });
+
+  it("still bundles on a branch that is not listed", async () => {
+    const dep = makeTask({
+      id: "dep-1",
+      status: "pr_open",
+      repo: "org/mine",
+      branch: "feat/other",
+    });
+    const task = makeTask({
+      id: "t1",
+      repo: "org/mine",
+      branch: "feat/other",
+      dependencies: ["dep-1"],
+    });
+    const result = await resolveReadyTasks(
+      [task, dep],
+      isPrMergedShouldNotBeCalled,
+      fixedNow,
+      unbundled,
+    );
+    expect(result.map((t) => t.id)).toEqual(["t1"]);
+  });
+
+  it("still serializes tasks on an unbundled branch (fresh in_progress sibling)", async () => {
+    const sibling = makeTask({
+      id: "sibling",
+      status: "in_progress",
+      repo: "org/mine",
+      branch: "rel",
+      heartbeatAt: new Date(FIXED_NOW.getTime() - 1_000).toISOString(),
+    });
+    const task = makeTask({ id: "t1", repo: "org/mine", branch: "rel" });
+    const result = await resolveReadyTasks(
+      [task, sibling],
+      isPrMergedShouldNotBeCalled,
+      fixedNow,
+      unbundled,
+    );
+    expect(result).toEqual([]);
+  });
+});
