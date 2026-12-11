@@ -20,6 +20,11 @@ describe("review dispatch passes input file paths", () => {
     expect(spine).toContain("scripts/build-review-inputs.ts");
   });
 
+  it("review.md passes workspaceRoot in the script payload (env var is never exported)", () => {
+    expect(spine).toContain('--arg root "$WORKSPACE_ROOT"');
+    expect(spine).toContain("workspaceRoot: $root");
+  });
+
   it("review.md no longer instructs pasting the full diff", () => {
     expect(spine).not.toContain("the full `origin/$base` diff;");
     expect(spine).toContain("never paste the diff");

@@ -6,6 +6,7 @@ import {
   buildReviewInputs,
   checkMergeBase,
   parseCliInput,
+  resolveWorkspaceRoot,
   writeReviewInputs,
 } from "./build-review-inputs";
 
@@ -50,12 +51,17 @@ describe("writeReviewInputs", () => {
   it("writes three files under the reviews dir and returns their paths", () => {
     const written: Record<string, string> = {};
     const dirs: string[] = [];
-    const out = writeReviewInputs(buildReviewInputs(source), 12, "/ws/state/reviews", {
-      mkdirp: (d) => dirs.push(d),
-      writeFile: (p, c) => {
-        written[p] = c;
+    const out = writeReviewInputs(
+      buildReviewInputs(source),
+      12,
+      "/ws/state/reviews",
+      {
+        mkdirp: (d) => dirs.push(d),
+        writeFile: (p, c) => {
+          written[p] = c;
+        },
       },
-    });
+    );
     expect(dirs).toEqual(["/ws/state/reviews"]);
     expect(out).toEqual({
       diffPath: "/ws/state/reviews/pr_12.diff",
@@ -76,7 +82,31 @@ describe("parseCliInput", () => {
   });
   it("accepts a full input", () => {
     expect(
-      parseCliInput('{"worktree":"/w","base":"main","pr":1,"metadataChangedFiles":2}').pr,
+      parseCliInput(
+        '{"worktree":"/w","base":"main","pr":1,"metadataChangedFiles":2}',
+      ).pr,
     ).toBe(1);
+  });
+});
+
+describe("resolveWorkspaceRoot", () => {
+  it("prefers workspaceRoot from the input over the env var", () => {
+    expect(
+      resolveWorkspaceRoot(
+        { workspaceRoot: "/in" },
+        { WORKSPACE_ROOT: "/env" },
+      ),
+    ).toBe("/in");
+  });
+  it("falls back to the WORKSPACE_ROOT env var", () => {
+    expect(resolveWorkspaceRoot({}, { WORKSPACE_ROOT: "/env" })).toBe("/env");
+  });
+  it("throws when neither is set or the input value is empty", () => {
+    expect(() => resolveWorkspaceRoot({}, {})).toThrow(
+      /WORKSPACE_ROOT is not set/,
+    );
+    expect(() => resolveWorkspaceRoot({ workspaceRoot: "" }, {})).toThrow(
+      /WORKSPACE_ROOT is not set/,
+    );
   });
 });

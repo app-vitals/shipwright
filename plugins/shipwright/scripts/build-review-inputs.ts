@@ -51,10 +51,7 @@ export function checkMergeBase(
   changedFileCount: number,
   metadataChangedFiles: number,
 ): void {
-  if (
-    changedFileCount >= 2 * metadataChangedFiles &&
-    changedFileCount > 0
-  ) {
+  if (changedFileCount >= 2 * metadataChangedFiles && changedFileCount > 0) {
     throw new Error(
       `wrong merge-base suspected: diff lists ${changedFileCount} changed files but PR metadata reports ${metadataChangedFiles} (>= 2x); run git fetch origin and re-check the base`,
     );
@@ -64,7 +61,8 @@ export function checkMergeBase(
 const dirsOf = (path: string): string[] => {
   const parts = path.split("/").slice(0, -1);
   const dirs = [""];
-  for (let i = 1; i <= parts.length; i++) dirs.push(parts.slice(0, i).join("/"));
+  for (let i = 1; i <= parts.length; i++)
+    dirs.push(parts.slice(0, i).join("/"));
   return dirs;
 };
 
@@ -130,6 +128,20 @@ export function parseCliInput(raw: string): CliInput {
   return p;
 }
 
+/** The input's workspaceRoot wins; else the env var; throws when neither is set. */
+export function resolveWorkspaceRoot(
+  input: Pick<CliInput, "workspaceRoot">,
+  env: Record<string, string | undefined>,
+): string {
+  const root = input.workspaceRoot || env.WORKSPACE_ROOT;
+  if (!root) {
+    throw new Error(
+      'WORKSPACE_ROOT is not set (pass "workspaceRoot" in the input JSON)',
+    );
+  }
+  return root;
+}
+
 // ─── CLI ──────────────────────────────────────────────────────────────────────
 
 async function git(worktree: string, args: string[]): Promise<string> {
@@ -153,10 +165,11 @@ if (import.meta.main) {
   const input = parseCliInput(
     arg && arg.length > 0 ? arg : await Bun.stdin.text(),
   );
-  const root = input.workspaceRoot ?? process.env.WORKSPACE_ROOT;
-  if (!root) throw new Error("WORKSPACE_ROOT is not set");
+  const root = resolveWorkspaceRoot(input, process.env);
   const range = `origin/${input.base}...HEAD`;
-  const changedFiles = (await git(input.worktree, ["diff", "--name-only", range]))
+  const changedFiles = (
+    await git(input.worktree, ["diff", "--name-only", range])
+  )
     .split("\n")
     .filter((l) => l.length > 0);
   try {
@@ -176,14 +189,9 @@ if (import.meta.main) {
       }
     },
   });
-  const paths = writeReviewInputs(
-    inputs,
-    input.pr,
-    `${root}/state/reviews`,
-    {
-      mkdirp: (d) => fs.mkdirSync(d, { recursive: true }),
-      writeFile: (p, c) => fs.writeFileSync(p, c),
-    },
-  );
+  const paths = writeReviewInputs(inputs, input.pr, `${root}/state/reviews`, {
+    mkdirp: (d) => fs.mkdirSync(d, { recursive: true }),
+    writeFile: (p, c) => fs.writeFileSync(p, c),
+  });
   console.log(JSON.stringify(paths));
 }
