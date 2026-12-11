@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   buildGateRetryPrompt,
+  createGateGithubClient,
   createGateReaction,
   type GateGithubClient,
   type GateGithubReview,
@@ -122,5 +123,135 @@ describe("createGateReaction", () => {
       async commentOnPr() {},
     };
     await createGateReaction({ github: client }).react(miss());
+  });
+});
+
+describe("createGateGithubClient", () => {
+  function recordingGh(opts: {
+    reviews?: unknown[];
+    viewer?: string;
+    runError?: Error;
+  }) {
+    const calls: { fn: string; args: string[]; owner: string }[] = [];
+    const client = createGateGithubClient({
+      async ghJson<T>(args: string[], owner: string) {
+        calls.push({ fn: "ghJson", args, owner });
+        return (opts.reviews ?? []) as T;
+      },
+      async ghRun(args, owner) {
+        calls.push({ fn: "ghRun", args, owner });
+        if (opts.runError) throw opts.runError;
+      },
+      async getCurrentUser(owner) {
+        calls.push({ fn: "getCurrentUser", args: [], owner });
+        return opts.viewer ?? "doc-bot";
+      },
+    });
+    return { client, calls };
+  }
+
+  test("getCurrentLogin routes through the repo owner", async () => {
+    const gh = recordingGh({ viewer: "app/doc" });
+    expect(await gh.client.getCurrentLogin("acme/x")).toBe("app/doc");
+    expect(gh.calls).toEqual([
+      { fn: "getCurrentUser", args: [], owner: "acme" },
+    ]);
+  });
+
+  test("listReviews maps user.login/submitted_at and normalizes bot logins", async () => {
+    const gh = recordingGh({
+      reviews: [
+        {
+          id: 1,
+          state: "APPROVED",
+          user: { login: "doc[bot]" },
+          submitted_at: "2026-01-01T00:00:00Z",
+        },
+        { id: 2, state: "COMMENTED", user: { login: "someone" } },
+        { id: 3, state: "COMMENTED", user: null },
+      ],
+    });
+    expect(await gh.client.listReviews("acme/x", 7)).toEqual([
+      {
+        id: 1,
+        state: "APPROVED",
+        login: "app/doc",
+        submittedAt: "2026-01-01T00:00:00Z",
+      },
+      { id: 2, state: "COMMENTED", login: "someone", submittedAt: null },
+      { id: 3, state: "COMMENTED", login: null, submittedAt: null },
+    ]);
+    expect(gh.calls).toEqual([
+      {
+        fn: "ghJson",
+        args: ["api", "repos/acme/x/pulls/7/reviews?per_page=100"],
+        owner: "acme",
+      },
+    ]);
+  });
+
+  test("dismissReview PUTs the dismissal with a message field", async () => {
+    const gh = recordingGh({});
+    await gh.client.dismissReview("acme/x", 7, 42, "why");
+    expect(gh.calls).toEqual([
+      {
+        fn: "ghRun",
+        args: [
+          "api",
+          "-X",
+          "PUT",
+          "repos/acme/x/pulls/7/reviews/42/dismissals",
+          "-f",
+          "message=why",
+        ],
+        owner: "acme",
+      },
+    ]);
+  });
+
+  test("commentOnPr POSTs an issue comment with a body field", async () => {
+    const gh = recordingGh({});
+    await gh.client.commentOnPr("acme/x", 7, "hello");
+    expect(gh.calls).toEqual([
+      {
+        fn: "ghRun",
+        args: [
+          "api",
+          "-X",
+          "POST",
+          "repos/acme/x/issues/7/comments",
+          "-f",
+          "body=hello",
+        ],
+        owner: "acme",
+      },
+    ]);
+  });
+
+  test("a gh failure (e.g. 422) rejects", async () => {
+    const gh = recordingGh({
+      runError: new Error("gh api failed (exit 1): HTTP 422"),
+    });
+    await expect(
+      (async () => gh.client.dismissReview("acme/x", 7, 42, "why"))(),
+    ).rejects.toThrow("422");
+  });
+
+  test("reaction matches an App's own approval via the normalized login", async () => {
+    const gh = recordingGh({
+      viewer: "app/doc",
+      reviews: [
+        {
+          id: 9,
+          state: "APPROVED",
+          user: { login: "doc[bot]" },
+          submitted_at: "1",
+        },
+      ],
+    });
+    await createGateReaction({ github: gh.client }).react(miss());
+    expect(gh.calls.at(-1)?.args[3]).toBe(
+      "repos/acme/x/pulls/7/reviews/9/dismissals",
+    );
   });
 });

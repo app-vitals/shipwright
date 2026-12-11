@@ -1218,6 +1218,36 @@ describe("createLoopOrchestrator", () => {
     ]);
   });
 
+  test("appends a queued gate retry prompt to the dev-task command only", async () => {
+    const consumed = new Set<string>();
+    const devTaskCandidates = [task("SWC-1.1", "2026-01-01T00:00:00Z")];
+    const reviewCandidates = [pr("acme/x#1", "2026-01-02T00:00:00Z", "review")];
+    const { runner, messages } = makeDrainingRunner(
+      { devTask: devTaskCandidates, review: reviewCandidates },
+      consumed,
+    );
+    const asked: string[] = [];
+    const loop = createLoopOrchestrator({
+      ...makeDeps({ devTaskCandidates, reviewCandidates, runner, consumed }),
+      takeGateRetryPrompt: (id) => {
+        asked.push(id);
+        return id === "SWC-1.1" ? "[gate-retry] MARKER" : undefined;
+      },
+    });
+
+    await loop([
+      job("shipwright-dev-task", true),
+      job("shipwright-review", true),
+    ]);
+
+    expectDispatchedCommands(messages, [
+      "/shipwright:dev-task SWC-1.1 [gate-retry] MARKER",
+      "/shipwright:review acme/x#1 [preclaim:acme/x#1:acme/x#1-sha]",
+    ]);
+    // Only the dev-task dispatch consults the retry prompt.
+    expect(asked).toEqual(["SWC-1.1"]);
+  });
+
   test("dispatches /shipwright:patch for a winning patch PR", async () => {
     const consumed = new Set<string>();
     const patchCandidates = [pr("acme/x#2", "2026-01-01T00:00:00Z", "patch")];

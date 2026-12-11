@@ -249,3 +249,49 @@ describe("createAgentConfigFetcher", () => {
     ).rejects.toThrow("500");
   });
 });
+
+describe("gate recorder enforce reaction", () => {
+  function reactionHarness(mode: string) {
+    const reacted: unknown[] = [];
+    const gated = { repo: "acme/x", prNumber: 7, gateMissCount: 1 };
+    const record = createGateRecorder({
+      getMode: () => mode,
+      fetchConfig: async () => ({ phaseMethodology: {} }),
+      postGate: async () => gated,
+      reaction: {
+        async react(miss) {
+          reacted.push(miss);
+        },
+        takeRetryPrompt: () => undefined,
+      },
+    });
+    return { record, reacted, gated };
+  }
+
+  test("a miss in report mode does not react", async () => {
+    const h = reactionHarness("report");
+    await h.record(reviewRun());
+    expect(h.reacted).toEqual([]);
+  });
+
+  test("a pass in enforce mode does not react", async () => {
+    const h = reactionHarness("enforce");
+    await h.record(
+      reviewRun({ telemetry: telemetry("shipwright:code-reviewer") }),
+    );
+    expect(h.reacted).toEqual([]);
+  });
+
+  test("a miss in enforce mode reacts once with the returned record", async () => {
+    const h = reactionHarness("enforce");
+    await h.record(reviewRun());
+    expect(h.reacted).toEqual([
+      {
+        phase: "review",
+        recordId: "pr-rec-1",
+        missing: ["shipwright:code-reviewer"],
+        record: h.gated,
+      },
+    ]);
+  });
+});

@@ -18,6 +18,7 @@
  * Fail-soft: never throws into the loop.
  */
 
+import { ownerOfRepo } from "./check-helpers.ts";
 import type { GatePhase } from "./dispatch-gate.ts";
 
 /** Subset of a GitHub PR review the reaction needs. */
@@ -30,8 +31,11 @@ export interface GateGithubReview {
 
 /** Injected GitHub client; only what the reaction uses. */
 export interface GateGithubClient {
-  /** Login of the authenticated reviewer (the agent). */
-  getCurrentLogin(): Promise<string>;
+  /**
+   * Login of the authenticated reviewer (the agent) under the token routed
+   * for `repo`'s owner, in the same form `listReviews` reports logins.
+   */
+  getCurrentLogin(repo: string): Promise<string>;
   listReviews(repo: string, prNumber: number): Promise<GateGithubReview[]>;
   dismissReview(
     repo: string,
@@ -111,7 +115,7 @@ export function createGateReaction(deps: GateReactionDeps): GateReaction {
       );
       return;
     }
-    const me = await github.getCurrentLogin();
+    const me = await github.getCurrentLogin(repo);
     const mine = (await github.listReviews(repo, prNumber))
       .filter((r) => r.login === me)
       .sort((a, b) => (a.submittedAt ?? "").localeCompare(b.submittedAt ?? ""));
@@ -152,57 +156,74 @@ export function createGateReaction(deps: GateReactionDeps): GateReaction {
   };
 }
 
-/** Production GitHub client over the REST API (token from GH_TOKEN). */
-export function createGateGithubClient(opts: {
-  token: string;
-  fetchFn?: typeof fetch;
-}): GateGithubClient {
-  const doFetch = opts.fetchFn ?? fetch;
-  const call = async (method: string, path: string, body?: unknown) => {
-    const res = await doFetch(`https://api.github.com${path}`, {
-      method,
-      headers: {
-        Authorization: `Bearer ${opts.token}`,
-        Accept: "application/vnd.github+json",
-        "Content-Type": "application/json",
-      },
-      body: body === undefined ? undefined : JSON.stringify(body),
-    });
-    if (!res.ok) throw new Error(`GitHub ${method} ${path} → ${res.status}`);
-    return res.json() as Promise<unknown>;
-  };
+/** The owner-routed `gh` helpers the production client runs on. */
+export interface GateGhHelpers {
+  ghJson: <T>(args: string[], owner: string) => Promise<T>;
+  ghRun: (args: string[], owner: string) => Promise<void>;
+  /** Viewer login; a bot is reported as `app/<slug>` (see gh-helpers). */
+  getCurrentUser: (owner: string) => Promise<string>;
+}
+
+/** REST reports an App as `<slug>[bot]`; getCurrentUser reports `app/<slug>`. */
+function normalizeLogin(login: string): string {
+  return login.endsWith("[bot]") ? `app/${login.slice(0, -5)}` : login;
+}
+
+/**
+ * Production GitHub client over the owner-routed `gh` helpers (as patchDeps
+ * and mergeDeps use), so it works under GitHub App auth and the `GH_TOKEN`
+ * PAT fallback alike. Failures (e.g. a 422 on dismissal) reject; the reaction
+ * swallows them.
+ */
+export function createGateGithubClient(gh: GateGhHelpers): GateGithubClient {
   return {
-    async getCurrentLogin() {
-      return ((await call("GET", "/user")) as { login: string }).login;
+    async getCurrentLogin(repo) {
+      return gh.getCurrentUser(ownerOfRepo(repo));
     },
     async listReviews(repo, prNumber) {
-      const rows = (await call(
-        "GET",
-        `/repos/${repo}/pulls/${prNumber}/reviews?per_page=100`,
-      )) as {
-        id: number;
-        state: string;
-        user: { login: string } | null;
-        submitted_at?: string | null;
-      }[];
+      const rows = await gh.ghJson<
+        {
+          id: number;
+          state: string;
+          user: { login: string } | null;
+          submitted_at?: string | null;
+        }[]
+      >(
+        ["api", `repos/${repo}/pulls/${prNumber}/reviews?per_page=100`],
+        ownerOfRepo(repo),
+      );
       return rows.map((r) => ({
         id: r.id,
         state: r.state,
-        login: r.user?.login ?? null,
+        login: r.user?.login ? normalizeLogin(r.user.login) : null,
         submittedAt: r.submitted_at ?? null,
       }));
     },
     async dismissReview(repo, prNumber, reviewId, message) {
-      await call(
-        "PUT",
-        `/repos/${repo}/pulls/${prNumber}/reviews/${reviewId}/dismissals`,
-        { message },
+      await gh.ghRun(
+        [
+          "api",
+          "-X",
+          "PUT",
+          `repos/${repo}/pulls/${prNumber}/reviews/${reviewId}/dismissals`,
+          "-f",
+          `message=${message}`,
+        ],
+        ownerOfRepo(repo),
       );
     },
     async commentOnPr(repo, prNumber, body) {
-      await call("POST", `/repos/${repo}/issues/${prNumber}/comments`, {
-        body,
-      });
+      await gh.ghRun(
+        [
+          "api",
+          "-X",
+          "POST",
+          `repos/${repo}/issues/${prNumber}/comments`,
+          "-f",
+          `body=${body}`,
+        ],
+        ownerOfRepo(repo),
+      );
     },
   };
 }

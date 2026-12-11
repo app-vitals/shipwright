@@ -106,6 +106,7 @@ import {
   getCurrentUser,
   ghGraphql,
   ghJson,
+  ghRun,
   parseCandidateId,
   readCleanupMergedWorktrees,
   resolveWorkspacePath,
@@ -131,7 +132,6 @@ import { startClaimHeartbeat } from "./claim-heartbeat.ts";
 import {
   createGateGithubClient,
   createGateReaction,
-  type GateGithubClient,
 } from "./dispatch-gate-reaction.ts";
 import {
   createGateRecorder,
@@ -2776,11 +2776,11 @@ async function createProductionLoopOrchestrator(
   const patchDeps = await buildPatchDeps({ ghJson, ghGraphql, getCurrentUser });
   const mergeDeps = await buildMergeDeps({ ghJson });
   const taskStoreClient = createTaskStoreClient();
-  const ghToken = (process.env.GH_TOKEN ?? "").trim();
-  const gateGithub: GateGithubClient | undefined = ghToken
-    ? createGateGithubClient({ token: ghToken })
-    : undefined;
-  const gateReaction = createGateReaction({ github: gateGithub });
+  // Owner-routed gh helpers (like patchDeps/mergeDeps): works under GitHub
+  // App auth and the GH_TOKEN PAT fallback alike.
+  const gateReaction = createGateReaction({
+    github: createGateGithubClient({ ghJson, ghRun, getCurrentUser }),
+  });
 
   return createLoopOrchestrator({
     getDevTaskCandidates: () => getDevTaskCandidates(devTaskDeps),
