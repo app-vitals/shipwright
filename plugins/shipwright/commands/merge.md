@@ -79,7 +79,7 @@ Step 4's failure path reads it.
 Get the current agent's own canonical GH login (via the login-identity helper — the REST `/user` endpoint 403s under installation tokens) and verify the PR was authored by the agent:
 
 ```bash
-AGENT_LOGIN=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/login-identity.ts")
+AGENT_LOGIN=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/login-identity.ts" {org}/{repo})
 PR_AUTHOR=$(gh pr view {pr} --repo {org}/{repo} --json author --jq '.author.login')
 ```
 

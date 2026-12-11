@@ -360,7 +360,7 @@ describe("review.md — kept guards (DTA-10.4 'keep in spine')", () => {
       "REVIEW_SUBAGENT_TYPE=${REVIEW_SUBAGENT_TYPE:-shipwright:code-reviewer}",
     );
     expect(norm(block)).toContain("`min_confidence` 75, `max_findings` 5");
-    expect(block).toContain("scripts/login-identity.ts");
+    expect(block).toContain('scripts/login-identity.ts" {org}/{repo}');
   });
 
   it("Step 5: diff against origin/$base with the file-count sanity check", () => {
