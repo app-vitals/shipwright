@@ -326,6 +326,8 @@ export interface CodingAdminUIDeps extends CodingTaskStoreFetchers {
   fetchCoveredRepos?: (accountId: string) => Promise<string[]>;
   /** The platform's lookup-App repo lister; feeds the system-crons repo checklist (CRS-1.3). */
   githubLookup?: RepositoryLookup;
+  /** Repos covered by a loop-enabled agent in an account; the checklist source when no lookup App. */
+  coveredRepos?: (accountId: string) => Promise<string[]>;
   /**
    * ACM-3.3: principal lookup (the platform PrincipalLookupService). Owner
    * emails are resolved from ownerId via one `resolveMany` per rendered page,
@@ -480,6 +482,7 @@ export function createCodingAdminUIApp(
     setSystemCronEnabled,
     githubEnterpriseApi,
     githubLookup,
+    coveredRepos,
     fetchCoveredRepos = (accountId: string) =>
       listAccountCoveredRepos(accountId, {
         agentService,
@@ -1703,6 +1706,7 @@ export function createCodingAdminUIApp(
     setSystemCronEnabled,
     githubEnterpriseApi,
     githubLookup,
+    coveredRepos,
     timezone,
     resolveViewScope: resolveTaskReadView,
     listAccounts: async () =>

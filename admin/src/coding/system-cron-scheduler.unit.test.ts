@@ -5,7 +5,7 @@
  *   - the seed rule: a never-fired definition's baseline is its enable time
  *   - catch-up: only the latest due slot fires; earlier missed slots are skipped
  *   - the lookup App is consulted once per tick, only when a slot is due;
- *     unconfigured → the tick is skipped and nothing is recorded
+ *     unconfigured → the account's agent-covered repos are used instead
  *   - archived repos are dropped; lister errors propagate and record nothing
  *   - a failing fire records nothing; the latest slot is retried next tick,
  *     without affecting other definitions
@@ -247,18 +247,18 @@ describe("SystemCronScheduler — catch-up", () => {
 });
 
 describe("SystemCronScheduler — lookup App and errors", () => {
-  it("skips the tick and records nothing when the lookup App is not configured", async () => {
-    const { store, scheduler, logs } = setup(
+  it("an unconfigured lookup App falls back to agent-covered repos and still fires", async () => {
+    const { store, scheduler } = setup(
       "2026-11-14T07:00:05Z",
       lister({ configured: false, repos: [] }),
+      async () => ["acme/widgets", "acme/old"],
     );
     store.defs = [def()];
     const result = await scheduler.tick();
-    expect(result.status).toBe("skipped-unconfigured");
-    expect(store.fires).toEqual([]);
-    expect(logs.some((l) => l.includes("lookup App not configured"))).toBe(
-      true,
-    );
+    expect(result.status).toBe("fired");
+    expect(store.fires.map((f) => f.repos)).toEqual([
+      ["acme/widgets", "acme/old"],
+    ]);
   });
 
   it("skips (not rejects) the tick when the lister fails, recording nothing", async () => {
@@ -588,21 +588,23 @@ describe("SystemCronScheduler — per-account listing (CRS-2.2)", () => {
     expect(reposOf("c3")).toEqual(["one/x"]);
   });
 
-  it("an unconfigured account skips only its own definitions", async () => {
+  it("an account without the lookup App uses its own agent repos; others use the listing", async () => {
     const lookup = perAccount({
       a1: { configured: true, repos: [repo("one/x")] },
     });
-    const { store, scheduler, logs } = setup(
+    const { store, scheduler } = setup(
       "2026-11-14T07:00:05Z",
       lookup as never,
+      async (acct) => (acct === "a1" ? ["one/x"] : ["two/agent-repo"]),
     );
     store.defs = [
       def({ id: "c1", accountId: "a1", ...due }),
       def({ id: "c2", accountId: "a2", ...due }),
     ];
     expect((await scheduler.tick()).status).toBe("fired");
-    expect(store.fires.map((f) => f.id)).toEqual(["c1"]);
-    expect(logs.some((l) => l.includes("account a2"))).toBe(true);
+    const reposOf = (id: string) => store.fires.find((f) => f.id === id)?.repos;
+    expect(reposOf("c1")).toEqual(["one/x"]);
+    expect(reposOf("c2")).toEqual(["two/agent-repo"]);
   });
 
   it("an account with no unarchived repos claims its slot with no repos", async () => {
@@ -626,7 +628,11 @@ describe("SystemCronScheduler — per-account listing (CRS-2.2)", () => {
   });
 
   it("is skipped-* only when every due definition was skipped", async () => {
-    const lookup = perAccount({});
+    const lookup = {
+      async listRepositories() {
+        return { configured: true, repos: [], syncState: "syncing" as const };
+      },
+    };
     const { store, scheduler } = setup("2026-11-14T07:00:05Z", lookup as never);
     store.defs = [
       def({ id: "c1", accountId: "a1", ...due }),
@@ -827,5 +833,69 @@ describe("SystemCronScheduler — loop-enabled agent coverage (SCPA-2.2)", () =>
     const res = await scheduler.tick();
     expect(res.errors.map((e) => e.cronId)).toEqual(["c2"]);
     expect(store.fires.map((f) => f.accountId)).toEqual(["a2", "a3"]);
+  });
+});
+
+describe("SystemCronScheduler — no lookup App at all", () => {
+  const due = { enabledAt: "2026-11-13T08:00:00.000Z" };
+  function noLookup(covered: () => Promise<string[]>) {
+    const store = new FakeStore();
+    const logs: string[] = [];
+    const scheduler = new SystemCronScheduler({
+      store,
+      coveredRepos: covered,
+      clock: { now: () => new Date("2026-11-14T07:00:05Z") },
+      log: (m) => logs.push(m),
+      error: () => {},
+    });
+    return { store, scheduler, logs };
+  }
+
+  it("'all' fires on every covered repo, re-read each tick", async () => {
+    let current = ["acme/widgets"];
+    const { store, scheduler } = noLookup(async () => current);
+    store.defs = [def({ repoScope: "all", ...due })];
+    expect((await scheduler.tick()).status).toBe("fired");
+    expect(store.fires[0]?.repos).toEqual(["acme/widgets"]);
+    current = ["acme/widgets", "acme/gadgets"];
+    store.defs = [def({ id: "second", repoScope: "all", ...due })];
+    await scheduler.tick();
+    expect(store.fires.find((f) => f.id === "second")?.repos).toEqual([
+      "acme/widgets",
+      "acme/gadgets",
+    ]);
+  });
+
+  it("'selected' fires on the saved list narrowed to covered repos", async () => {
+    const { store, scheduler } = noLookup(async () => [
+      "acme/widgets",
+      "acme/gadgets",
+    ]);
+    store.defs = [
+      def({
+        repoScope: "selected",
+        repos: ["acme/widgets", "acme/uncovered"],
+        ...due,
+      }),
+    ];
+    await scheduler.tick();
+    expect(store.fires[0]?.repos).toEqual(["acme/widgets"]);
+  });
+
+  it("no covered repos still claims the slot with no repos", async () => {
+    const { store, scheduler } = noLookup(async () => []);
+    store.defs = [def({ ...due })];
+    expect((await scheduler.tick()).status).toBe("fired");
+    expect(store.fires[0]?.repos).toEqual([]);
+  });
+
+  it("a coverage error is reported per definition and skips nothing else", async () => {
+    const { store, scheduler } = noLookup(async () => {
+      throw new Error("db down");
+    });
+    store.defs = [def({ ...due })];
+    const result = await scheduler.tick();
+    expect(result.errors[0]?.error).toBe("db down");
+    expect(store.fires).toEqual([]);
   });
 });

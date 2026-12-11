@@ -218,20 +218,20 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
     ).toBe(4);
   });
 
-  it("records nothing while the lookup App is unconfigured", async () => {
+  it("fires on the agents' covered repos while the lookup App is unconfigured", async () => {
     const unconfigured = new SystemCronScheduler({
       store,
       lookup: {
         listRepositories: async () => ({ configured: false, repos: [] }),
       },
-      coveredRepos: COVER_ALL,
+      coveredRepos: async () => ["acme/widgets"],
       clock: { now: () => now },
       log: () => {},
     });
-    expect((await unconfigured.tick()).status).toBe("skipped-unconfigured");
+    expect((await unconfigured.tick()).status).toBe("fired");
     expect(
       await prisma.systemCronTrigger.count({ where: { cronId: CRON_ID } }),
-    ).toBe(0);
+    ).toBe(1);
   });
 
   it("a 'selected' definition fires only for its selected, visible, unarchived repos", async () => {
@@ -327,7 +327,7 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
     expect(t1.every((t) => t.id.endsWith("-acme-widgets"))).toBe(true);
   });
 
-  it("an unconfigured account skips only its own definitions", async () => {
+  it("an account without the lookup App fires from its agents' repos", async () => {
     await prisma.systemCronDefinition.create({
       data: {
         id: CRON_ID_2,
@@ -360,7 +360,7 @@ describeOrSkip("system-cron scheduler × task-store (integration)", () => {
     expect((await partial.tick()).status).toBe("fired");
     expect(
       await prisma.systemCronTrigger.count({ where: { cronId: CRON_ID_2 } }),
-    ).toBe(0);
+    ).toBe(1);
     expect(
       await prisma.systemCronTrigger.count({ where: { cronId: CRON_ID } }),
     ).toBe(1);
