@@ -152,7 +152,7 @@ An `AgentMarketplace` row is `id`, `agentId`, `name`, `source`, `ref` (nullable)
 
 ### Template settings
 
-A `setting` template item (key = an agent field name, payload `{ value: boolean }`) gives new agents an initial value for that field. The allowlist is `TEMPLATE_SETTING_KEYS` in `admin/src/agent-template-items.ts`; it currently holds `restrictSlackToMembers`. The review settings `reviewOnRequest` and `reviewRetentionDays` are deliberately not in it (see [configuration-agent.md](../configuration-agent.md#per-agent-fields)). An unknown key or a non-boolean payload is a 422 on `PUT /templates` and on the Settings > Templates page.
+A `setting` template item (key = an agent field name, payload `{ value: boolean }`) gives new agents an initial value for that field. The allowlist is `TEMPLATE_SETTING_KEYS` in `admin/src/agent-template-items.ts`; it currently holds `restrictSlackToMembers`. An unknown key or a non-boolean payload is a 422 on `PUT /templates` and on the Settings > Templates page.
 
 Settings are applied at agent creation only:
 
