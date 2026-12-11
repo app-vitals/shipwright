@@ -26,6 +26,7 @@ import {
   buildProductionDeps as buildClaimInvariantReconcilerDeps,
   reconcileClaimInvariant,
 } from "./claim-invariant-reconciler.ts";
+import { createAgentConfigFetcher } from "./dispatch-gate-recorder.ts";
 import { withGhAuthGuard } from "./gh-auth-guard.ts";
 import {
   type CronJobLike,
@@ -55,16 +56,16 @@ import {
   resolveReviewAuthorAllowlist,
   reviewAuthorAllowlistRef,
 } from "./review-author-allowlist-ref.ts";
-import { reviewOnRequestRef } from "./review-on-request-ref.ts";
-import {
-  HttpWorkQueueReporter,
-  NoopWorkQueueReporter,
-} from "./work-queue-reporter.ts";
 import {
   buildReviewFileRetentionDeps,
   sweepReviewFiles,
 } from "./review-file-retention-sweep.ts";
+import { reviewOnRequestRef } from "./review-on-request-ref.ts";
 import { reviewRetentionDaysRef } from "./review-retention-days-ref.ts";
+import {
+  HttpWorkQueueReporter,
+  NoopWorkQueueReporter,
+} from "./work-queue-reporter.ts";
 import {
   buildWorktreeFinishedPrCleanupDeps,
   cleanupFinishedPrWorktrees,
@@ -231,6 +232,16 @@ export function createCodingExtension(
       ),
     cronRunReporter: cronRunReporter ?? new NoopCronRunReporter(),
     workQueueReporter,
+    fetchAgentConfig:
+      config.shipwright.apiUrl &&
+      config.shipwright.apiKey &&
+      config.shipwright.agentId
+        ? createAgentConfigFetcher({
+            apiUrl: config.shipwright.apiUrl,
+            agentId: config.shipwright.agentId,
+            apiKey: config.shipwright.apiKey,
+          })
+        : undefined,
     // DTW-1.3/DTR-1.1/CRT-1.3: lets the resume loops drop their session keys —
     // dev-task only once the task reaches a terminal status, review/patch/
     // deploy unconditionally on every exit. Keeps sessions.json from
