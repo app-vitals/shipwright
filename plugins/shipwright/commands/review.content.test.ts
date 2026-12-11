@@ -140,6 +140,7 @@ describe("review.md — a Proof line for every required-steps/review.json step",
     "7": ["Agent dispatch", "REVIEW_SUBAGENT_TYPE"],
     "9.5": ["9.5 unaddressed findings:"],
     "10.5": ["10.5 verdict validation: valid"],
+    "10.6": ["10.6 pre-post reviewer check: valid"],
     "11b": ["POST /prs/{id}/complete", "agentId", "reviewedCommitSha"],
   };
 
@@ -251,6 +252,31 @@ describe("review.md — gate invocations", () => {
     expect(block).toContain("`valid: false` → **hard abort**");
     expect(block).toContain("do not post or stage");
     expect(block).toContain("re-validate");
+  });
+});
+
+describe("review.md — pre-post reviewer check (Step 10.6)", () => {
+  it("invokes check-review-prepost.ts and aborts before posting on invalid", () => {
+    const block = norm(stepBlock("10.6"));
+    expect(block).toContain("scripts/check-review-prepost.ts");
+    expect(block).toContain("`valid: false` → **abort before posting**");
+    expect(block).toContain("do not post or stage");
+    expect(block).toContain("names the missing reviewer");
+  });
+
+  it("runs after Step 10.5 and before the Step 11 POST", () => {
+    expect(spine.indexOf("check-review-prepost.ts")).toBeGreaterThan(
+      spine.indexOf("### Step 10.5:"),
+    );
+    expect(spine.indexOf("check-review-prepost.ts")).toBeLessThan(
+      spine.indexOf("## Step 11:"),
+    );
+  });
+
+  it("Step 7 saves each reviewer and verifier response", () => {
+    const block = norm(stepBlock("7"));
+    expect(block).toContain("state/reviews/pr_{pr}_reviewer_{type}.json");
+    expect(block).toContain("pr_{pr}_verifier.json");
   });
 });
 
@@ -582,6 +608,7 @@ describe("review.md — step order is behavior", () => {
       "### Step 9.5:",
       "### Step 10:",
       "### Step 10.5:",
+      "### Step 10.6:",
       "## Step 11:",
       "### Step 11b:",
     ]) {

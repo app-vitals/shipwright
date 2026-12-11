@@ -41,6 +41,14 @@
       "lane": "any"
     },
     {
+      "stepNumber": "10.6",
+      "title": "Pre-Post Reviewer Check",
+      "mandatory": true,
+      "proofOfRunning": "marker needed; unmeasured at first — check result is not persisted to the PR record or observed by run telemetry",
+      "measurable": false,
+      "lane": "any"
+    },
+    {
       "stepNumber": "11b",
       "title": "Mark PullRequest Record Posted",
       "mandatory": true,

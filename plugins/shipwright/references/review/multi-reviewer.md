@@ -96,6 +96,9 @@ and omits all of this.
   - shipwright:code-reviewer (sonnet, no findings)
   - security:reviewer (opus, 1 finding)
   ```
+- **Pre-post check (Step 10.6).** `scripts/check-review-prepost.ts` rejects a multi-reviewer body whose roster block is
+  absent or lacks a line for any configured reviewer, and any configured reviewer without a saved well-formed response
+  (`pr_{pr}_reviewer_{type}.json` in `state/reviews/`, saved by the main thread at Step 7). Single reviewer: no roster.
 - **Wording.** Attribution text states only who reported what. It must not contain the word `verdict`, never reports a
   reviewer's own recommendation, and never mentions config paths. Staged reviews (`auto_post_reviews` false) carry the
   attribution through the same review JSON, so nothing extra is stored.
