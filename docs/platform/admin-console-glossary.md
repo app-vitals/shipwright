@@ -27,6 +27,8 @@ Changing the runtime after creation usually means re-provisioning the agent.
 
 The GitHub usernames whose pull requests the agent will review automatically. Pull requests from anyone else are skipped.
 
+A pull request from anyone else is still reviewed when the agent is requested as its reviewer, unless the agent's `reviewOnRequest` setting is off (it is on by default); see [configuration-agent.md](../configuration-agent.md#per-agent-fields).
+
 Leave it empty only if you want every author reviewed. See also [Patch author allowlist](#patch-author-allowlist).
 
 <h4 id="patch-author-allowlist">Patch author allowlist</h4>
