@@ -2,9 +2,11 @@
  * scripts/platform-bump-defer.ts
  *
  * Defers the platform bump while a task owns the bump branch (RCR-5.5).
- * Consumer tasks use chore/platform-release as their branch, so an open task
- * (pending, in_progress or pr_open) on it means a developer owns the bump and
- * a force-push would clobber their work. bump-agent.yml runs this before it
+ * Consumer tasks use chore/platform-release as their branch, so a live task
+ * on it means a developer owns the bump and a force-push would clobber their
+ * work. Live means in_progress, pr_open, or pending and ready (no unmet
+ * blockedBy); a pending task still waiting on dependencies is not live work
+ * and does not hold the branch. bump-agent.yml runs this before it
  * changes anything: on a hit it reports "deferred behind task X" through the
  * conductor's signal (an artifact named `bump-deferred-<task id>`, see the
  * release-conductor runbook's bump-workflows outcomes) and ends successfully.
@@ -26,9 +28,20 @@ export interface TaskRef {
   status?: string;
   repo?: string;
   branch?: string | null;
+  /** Derived by the task store; non-empty means the task is not ready. */
+  blockedBy?: unknown[];
 }
 
-/** First open task on `repo`/`branch`, oldest id order as returned; null when none. */
+/** A pending task is live only when the store reports no unmet blockedBy. */
+function isLive(t: TaskRef): boolean {
+  if (t.status === "pending") {
+    // Fail closed: a missing/malformed blockedBy is not evidence of being blocked.
+    return !Array.isArray(t.blockedBy) || t.blockedBy.length === 0;
+  }
+  return t.status === "in_progress" || t.status === "pr_open";
+}
+
+/** First live task on `repo`/`branch`, in the order returned; null when none. */
 export function findDeferringTask(
   tasks: readonly TaskRef[],
   repo: string,
@@ -36,10 +49,7 @@ export function findDeferringTask(
 ): TaskRef | null {
   return (
     tasks.find(
-      (t) =>
-        t.branch === branch &&
-        t.repo === repo &&
-        (OPEN_STATUSES as readonly string[]).includes(t.status ?? ""),
+      (t) => t.branch === branch && t.repo === repo && isLive(t),
     ) ?? null
   );
 }
@@ -56,7 +66,7 @@ export function isSafeTaskId(id: string): boolean {
 
 export class LookupError extends Error {}
 
-/** Look up open tasks on the branch, one request per open status. */
+/** Look up open tasks (blockedBy included, so pending ones can be judged) on the branch, one request per open status. */
 export async function lookupOpenTasks(
   fetchFn: typeof fetch,
   baseUrl: string,
@@ -69,7 +79,7 @@ export async function lookupOpenTasks(
     const url = new URL("/tasks", baseUrl);
     url.searchParams.set("status", status);
     url.searchParams.set("branch", branch);
-    url.searchParams.set("fields", "status,repo,branch");
+    url.searchParams.set("fields", "status,repo,branch,blockedBy");
     url.searchParams.set("limit", "1000");
     if (accountId) url.searchParams.set("accountId", accountId);
     let res: Response;

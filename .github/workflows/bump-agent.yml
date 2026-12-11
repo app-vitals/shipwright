@@ -54,8 +54,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # RCR-5.5: consumer tasks use the bump branch, so an open task on it means a
-  # developer owns the bump. Defer instead of force-pushing over it: report
+  # RCR-5.5: consumer tasks use the bump branch, so a live task on it means a
+  # developer owns the bump. Live = in_progress, pr_open, or pending and ready
+  # (no unmet blockedBy); a pending task still waiting on dependencies is not
+  # live work and does not hold the bump. Defer instead of force-pushing over it: report
   # "deferred behind task X" with the artifact the release conductor reads
   # (`bump-deferred-<task id>`, see its runbook's bump-workflows outcomes) and
   # end successfully, with the bump job skipped. A failed lookup fails this

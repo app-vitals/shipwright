@@ -23,6 +23,53 @@ describe("findDeferringTask", () => {
       findDeferringTask([t({ id: "A-1", status })], REPO, BRANCH)?.id,
     ).toBe("A-1");
   });
+  test("pending with an empty blockedBy (ready) defers", () => {
+    expect(
+      findDeferringTask(
+        [t({ id: "A-1", status: "pending", blockedBy: [] })],
+        REPO,
+        BRANCH,
+      )?.id,
+    ).toBe("A-1");
+  });
+  test("pending with unmet dependencies does not defer", () => {
+    expect(
+      findDeferringTask(
+        [
+          t({
+            id: "A-1",
+            status: "pending",
+            blockedBy: [{ type: "dependency", id: "X", status: "pending" }],
+          }),
+        ],
+        REPO,
+        BRANCH,
+      ),
+    ).toBeNull();
+  });
+  test("in_progress and pr_open defer even when blockedBy is non-empty", () => {
+    for (const status of ["in_progress", "pr_open"]) {
+      expect(
+        findDeferringTask(
+          [t({ id: "A-1", status, blockedBy: [{ type: "hitl" }] })],
+          REPO,
+          BRANCH,
+        )?.id,
+      ).toBe("A-1");
+    }
+  });
+  test("a blocked pending task is skipped in favour of a later live one", () => {
+    expect(
+      findDeferringTask(
+        [
+          t({ id: "A-1", status: "pending", blockedBy: [{ type: "hitl" }] }),
+          t({ id: "A-2", status: "in_progress" }),
+        ],
+        REPO,
+        BRANCH,
+      )?.id,
+    ).toBe("A-2");
+  });
   test.each(["merged", "done", "deployed", "blocked", "cancelled"])(
     "%s does not defer",
     (status) => {
@@ -96,6 +143,30 @@ describe("decide", () => {
       BRANCH,
     );
     expect(r).toEqual({ deferred: false });
+  });
+  test("requests blockedBy and ignores a blocked pending task", async () => {
+    const calls: URL[] = [];
+    const r = await decide(
+      fakeFetch(
+        {
+          pending: {
+            tasks: [
+              t({
+                id: "T-1",
+                status: "pending",
+                blockedBy: [{ type: "dependency", id: "X", status: "pending" }],
+              }),
+            ],
+          },
+        },
+        calls,
+      ),
+      ENV,
+      REPO,
+      BRANCH,
+    );
+    expect(r).toEqual({ deferred: false });
+    expect(calls[0]?.searchParams.get("fields")).toContain("blockedBy");
   });
   test("HTTP error fails closed", async () => {
     await expect(
