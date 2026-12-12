@@ -79,12 +79,9 @@ describe("CLI", () => {
   it("prints the stamp JSON", () => {
     const r = Bun.spawnSync(
       ["bun", "run", join(import.meta.dir, "stamp.ts"), "--autonomous"],
-      {
-        env: { PATH: process.env.PATH, CLAUDE_PLUGIN_ROOT: root('{"version":"3.0.0"}') },
-      },
+      { env: { PATH: process.env.PATH } },
     );
     expect(JSON.parse(r.stdout.toString())).toEqual({
-      pluginVersion: "3.0.0",
       model: null,
       ranBy: "agent_autonomous",
     });

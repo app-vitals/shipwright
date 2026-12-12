@@ -5,7 +5,7 @@
  *   {"pluginVersion": "1.2.3", "model": "claude-..." | null, "ranBy": "person" | "agent_with_person" | "agent_autonomous"}
  *
  * - pluginVersion: `version` from `.claude-plugin/plugin.json` under the plugin root
- *   (CLAUDE_PLUGIN_ROOT, else the directory above scripts/). Omitted when the
+ *   (the directory above scripts/). Omitted when the
  *   manifest carries none (an unstamped dev checkout) so the store keeps null.
  * - model: ANTHROPIC_MODEL when set and non-blank, else null. Never guessed.
  * - ranBy: `agent_autonomous` with --autonomous; else `agent_with_person` when
@@ -62,7 +62,6 @@ export function buildStamp(opts: {
 
 if (import.meta.main) {
   const root =
-    (process.env.CLAUDE_PLUGIN_ROOT ?? "").trim() ||
     join(import.meta.dir, "..");
   const stamp = buildStamp({
     pluginRoot: root,
