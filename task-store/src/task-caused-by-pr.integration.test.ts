@@ -50,9 +50,13 @@ describeOrSkip("task causedByPr / PR linkedDefects (integration)", () => {
       ...extra,
     } as never);
 
-  async function pr(prNumber = 12, repo = "org/repo") {
+  async function pr(
+    prNumber = 12,
+    repo = "org/repo",
+    accountId = DEFAULT_ACCOUNT_ID,
+  ) {
     return prisma.pullRequest.create({
-      data: { accountId: DEFAULT_ACCOUNT_ID, repo, prNumber },
+      data: { accountId, repo, prNumber },
     });
   }
 
@@ -99,13 +103,40 @@ describeOrSkip("task causedByPr / PR linkedDefects (integration)", () => {
     ).toBe(2);
   });
 
-  it("does not count tasks naming a different PR or another account's task", async () => {
+  it("does not count tasks naming a different PR", async () => {
     const row = await pr();
     await mk("x", { causedByPr: "org/repo#99" });
     await mk("y", { causedByPr: "org/other#12" });
     expect(
       (await prs.get(row.id, { withLinkedDefects: true }))?.linkedDefects,
     ).toBe(0);
+  });
+
+  it("scopes linkedDefects per account: another account's task never counts", async () => {
+    const OTHER_ACCOUNT_ID = "acct-other";
+    const mine = await pr(12, "org/repo", DEFAULT_ACCOUNT_ID);
+    const theirs = await pr(12, "org/repo", OTHER_ACCOUNT_ID);
+    await mk("other-acct-defect", {
+      accountId: OTHER_ACCOUNT_ID,
+      causedByPr: "org/repo#12",
+    });
+
+    // Single-PR read: the same repo#number in the default account reads 0,
+    // the second account's PR reads 1.
+    expect(
+      (await prs.get(mine.id, { withLinkedDefects: true }))?.linkedDefects,
+    ).toBe(0);
+    expect(
+      (await prs.get(theirs.id, { withLinkedDefects: true }))?.linkedDefects,
+    ).toBe(1);
+
+    // Batched list read spanning both accounts: one query covers both rows,
+    // so the per-account count key is what keeps them apart.
+    const { prs: rows } = await prs.list({ withLinkedDefects: true });
+    const by = Object.fromEntries(
+      rows.map((r) => [r.accountId, r.linkedDefects]),
+    );
+    expect(by).toEqual({ [DEFAULT_ACCOUNT_ID]: 0, [OTHER_ACCOUNT_ID]: 1 });
   });
 
   it("list reports linkedDefects per PR", async () => {
