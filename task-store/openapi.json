@@ -3147,6 +3147,79 @@
         }
       }
     },
+    "/prs/{id}/review-passes/{passKey}/github-review-id": {
+      "put": {
+        "tags": [
+          "PRs"
+        ],
+        "summary": "Set the posted GitHub review id on an existing review pass",
+        "description": "Sets `githubReviewId` on every outcome row of the pass identified by the PR and `passKey` (`commit:<sha>` or `cycle:<n>`, URL-encoded). The review pass is written before the review is posted, so the id is added by this second write. Accepts only the id. Idempotent: re-sending the same id changes nothing, and a different id for a pass that already has one is ignored (the stored id is returned). Returns the pass. Not part of the public MCP tool surface. `400` on a malformed body; `404` when the PR or the pass does not exist (nothing is written).",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "example": "commit:9fceb02d",
+              "description": "The pass key (`commit:<sha>` or `cycle:<n>`), URL-encoded."
+            },
+            "required": true,
+            "description": "The pass key (`commit:<sha>` or `cycle:<n>`), URL-encoded.",
+            "name": "passKey",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetReviewPassGithubReviewIdBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The pass, carrying its stored review id",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewPass"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request — malformed body",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found — the PR or the pass does not exist, or the PR's repo is outside the token's scope",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/sessions": {
       "get": {
         "tags": [
@@ -8849,6 +8922,14 @@
             "type": "integer",
             "example": 3
           },
+          "githubReviewId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2500012345",
+            "description": "GitHub id of the posted review; null until set by `PUT /prs/:id/review-passes/:passKey/github-review-id`."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -8874,6 +8955,7 @@
           "reviewCycle",
           "verdict",
           "totalFindings",
+          "githubReviewId",
           "createdAt",
           "outcomes",
           "findings"
@@ -8947,6 +9029,13 @@
             "type": "integer",
             "example": 3
           },
+          "githubReviewId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2500012345"
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -8968,6 +9057,7 @@
           "postedCount",
           "verdict",
           "totalFindings",
+          "githubReviewId",
           "createdAt"
         ]
       },
@@ -9275,6 +9365,21 @@
         "required": [
           "passes"
         ]
+      },
+      "SetReviewPassGithubReviewIdBody": {
+        "type": "object",
+        "properties": {
+          "githubReviewId": {
+            "type": "string",
+            "minLength": 1,
+            "example": "2500012345",
+            "description": "GitHub review id."
+          }
+        },
+        "required": [
+          "githubReviewId"
+        ],
+        "additionalProperties": false
       },
       "SessionListResponse": {
         "type": "object",
