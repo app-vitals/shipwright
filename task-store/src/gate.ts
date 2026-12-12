@@ -7,8 +7,9 @@
  * PullRequestEvent / TaskEvent row with `field: "gate"` whose `newValue` is
  * the JSON from gateEventValue(). In `report` mode that event is the only
  * write — no other column changes. In `enforce` mode (review-dispatch-gate-4.1)
- * the call also drives gateHold / gateMissCount / reviewState / blocked via
- * computeGateTransition(), in the same transaction as the event writes, and
+ * the call also drives reviewState / blocked / blockedReason (the regular blocking
+ * columns) via computeGateTransition(), with the consecutive-miss count
+ * derived from the record's own gate events (consecutiveGateMisses()), in the same transaction as the event writes, and
  * each changed field gets its own event row (gateFieldChanges()).
  */
 
@@ -70,20 +71,53 @@ export type GateAction =
 
 export interface GateTransition {
   action: GateAction;
-  /** The consecutive-miss count to store after this outcome. */
-  missCount: number;
-  /** Hold reason (`hold`) or blockedReason (`block`); unset otherwise. */
+  /** PR blockedReason (`hold`) or task/PR blockedReason (`block`); unset otherwise. */
   reason?: string;
 }
 
+/** Prefix of every blockedReason a gate miss writes. */
+export const GATE_REASON_PREFIX = "gate:";
+
+/** True when a blockedReason was written by a gate miss (so a pass may clear it). */
+export function isGateBlockReason(reason: string | null | undefined): boolean {
+  return typeof reason === "string" && reason.startsWith(GATE_REASON_PREFIX);
+}
+
+/** How many recent gate events to read when deriving the consecutive-miss count. */
+export const GATE_EVENT_LOOKBACK = 50;
+
 /**
- * Enforce-mode transition for one outcome, given the record's current
- * consecutive-miss count. Pure; the services apply the result.
- *   - pass: clear gateHold, reset the count to 0.
+ * Consecutive-miss count derived from a record's gate events. `rows` are the
+ * record's `field: "gate"` events strictly BEFORE the one being recorded,
+ * newest first. Counts misses until the first `pass`; `exempt` events (and
+ * unparseable rows) are skipped without resetting the streak.
+ */
+export function consecutiveGateMisses(
+  rows: readonly { newValue: string | null }[],
+): number {
+  let count = 0;
+  for (const row of rows) {
+    let outcome: unknown;
+    try {
+      outcome = JSON.parse(row.newValue ?? "null")?.outcome;
+    } catch {
+      continue;
+    }
+    if (outcome === "pass") break;
+    if (outcome === "miss") count += 1;
+  }
+  return count;
+}
+
+/**
+ * Enforce-mode transition for one outcome, given the record's consecutive
+ * misses before this one (consecutiveGateMisses()). Pure; the services apply
+ * the result through the regular blocking columns.
+ *   - pass: clear a gate-written block.
  *   - exempt: nothing changes.
- *   - miss with count 0: first miss. Review withdraws the review
- *     (reviewState -> pending); dev-task sets a gateHold. Count -> 1.
- *   - miss with count >= 1: second (or later) consecutive miss. Block with a
+ *   - miss with 0 prior: first miss. Review withdraws the review
+ *     (reviewState -> pending); dev-task blocks the PR with a `gate:` reason.
+ *   - miss with >= 1 prior: second (or later) consecutive miss. Block with a
  *     reason naming the phase and missing types. The loop makes no third
  *     automatic attempt because a blocked record is not re-dispatched.
  */
@@ -91,28 +125,21 @@ export function computeGateTransition(input: {
   phase: GatePhase;
   outcome: GateOutcome;
   missing: string[];
-  gateMissCount: number;
+  consecutiveMisses: number;
 }): GateTransition {
-  if (input.outcome === "pass") return { action: "clear", missCount: 0 };
-  if (input.outcome === "exempt") {
-    return { action: "none", missCount: input.gateMissCount };
-  }
-  const missCount = input.gateMissCount + 1;
+  if (input.outcome === "pass") return { action: "clear" };
+  if (input.outcome === "exempt") return { action: "none" };
   const types = input.missing.join(", ");
-  if (input.gateMissCount >= 1) {
+  if (input.consecutiveMisses >= 1) {
     return {
       action: "block",
-      missCount,
-      reason: `gate: ${input.phase} missing ${types} (${missCount} consecutive misses; no further automatic attempt)`,
+      reason: `${GATE_REASON_PREFIX} ${input.phase} missing ${types} (${input.consecutiveMisses + 1} consecutive misses; no further automatic attempt)`,
     };
   }
-  if (input.phase === "review") {
-    return { action: "withdraw-review", missCount };
-  }
+  if (input.phase === "review") return { action: "withdraw-review" };
   return {
     action: "hold",
-    missCount,
-    reason: `gate: ${input.phase} missing ${types}`,
+    reason: `${GATE_REASON_PREFIX} ${input.phase} missing ${types}`,
   };
 }
 
@@ -139,4 +166,40 @@ export function gateFieldChanges(
     if (oldValue !== newValue) out.push({ field, oldValue, newValue });
   }
   return out;
+}
+
+/** PR columns a gate call's block / unblock can change. */
+export const GATE_PR_BLOCK_FIELDS = [
+  "blocked",
+  "blockedReason",
+  "blockedAt",
+] as const;
+
+/**
+ * The PR block columns a transition writes, or null for no change.
+ *   - hold / block: blocked=true with the gate reason. A hold never overwrites
+ *     a block some other mechanism set.
+ *   - clear: unblocks only when the current blockedReason starts with `gate:`.
+ */
+export function gatePrBlockChange(
+  pr: { blocked: boolean; blockedReason: string | null },
+  t: GateTransition,
+  at: string,
+): {
+  blocked: boolean;
+  blockedReason: string | null;
+  blockedAt: string | null;
+} | null {
+  if (t.action === "hold" || t.action === "block") {
+    if (t.action === "hold" && pr.blocked) return null;
+    return { blocked: true, blockedReason: t.reason ?? null, blockedAt: at };
+  }
+  if (
+    t.action === "clear" &&
+    pr.blocked &&
+    isGateBlockReason(pr.blockedReason)
+  ) {
+    return { blocked: false, blockedReason: null, blockedAt: null };
+  }
+  return null;
 }
