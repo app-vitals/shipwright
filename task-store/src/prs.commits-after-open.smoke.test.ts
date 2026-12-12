@@ -156,4 +156,27 @@ describe("PR commit counts (smoke)", () => {
     const body = (await res.json()) as { prs: Row[] };
     expect(body.prs[0]?.commitsAfterOpen).toBe(2);
   });
+
+  it("GET /prs?fields= with both raw counts projects commitsAfterOpen", async () => {
+    const res = await makeApp(
+      baseRow({ commitsAtOpen: 1, commitsAtMerge: 3 }),
+    ).request("/prs?fields=commitsAtOpen,commitsAtMerge", { headers: ADMIN });
+    expect(res.status).toBe(200);
+    const body = (await res.json()) as { prs: Row[] };
+    expect(body.prs[0]?.commitsAtOpen).toBe(1);
+    expect(body.prs[0]?.commitsAtMerge).toBe(3);
+    expect(body.prs[0]?.commitsAfterOpen).toBe(2);
+  });
+
+  it("GET /prs?fields= with only one raw count omits commitsAfterOpen", async () => {
+    const app = makeApp(baseRow({ commitsAtOpen: 1, commitsAtMerge: 3 }));
+    for (const fields of ["commitsAtOpen", "commitsAtMerge"]) {
+      const res = await app.request(`/prs?fields=${fields}`, {
+        headers: ADMIN,
+      });
+      expect(res.status).toBe(200);
+      const body = (await res.json()) as { prs: Row[] };
+      expect(body.prs[0]).not.toHaveProperty("commitsAfterOpen");
+    }
+  });
 });
