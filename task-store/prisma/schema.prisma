@@ -223,6 +223,19 @@ model TaskEvent {
 // ─── Pull Request State ───────────────────────────────────────────────────────
 // Lifecycle of a PR through the review/patch/merge pipeline.
 
+enum PrVerdictOutcome {
+  perfect
+  missed
+  closed_without_merge
+  blank
+}
+
+enum PrVerdictPart {
+  pass
+  miss
+  unknown
+}
+
 enum PrState {
   open
   merged
@@ -345,6 +358,18 @@ model PullRequest {
   // derived on read (commitsAfterOpen), not stored.
   commitsAtOpen  Int?
   commitsAtMerge Int?
+
+  // ─── Quality verdict (quality-recording 3.1) ───
+  // Computed by PullRequestService.update() on the merged/closed transition
+  // (and again when commitsAtMerge arrives while the outcome is blank); only
+  // origin=shipwright PRs get one. Null = never evaluated. perfect / missed /
+  // closed_without_merge are final and never rewritten. See pr-verdict.ts.
+  verdictOutcome     PrVerdictOutcome?
+  verdictCommits     PrVerdictPart?
+  verdictCi          PrVerdictPart?
+  verdictReview      PrVerdictPart?
+  verdictMissedParts String[]         @default([])
+  verdictEvaluatedAt String? // ISO timestamp of the evaluation that last wrote the verdict
 
   // ─── Skip tracking (auto-block after repeated no-op dispatches) ───
   // Mirrors Task.skipCount/lastSkippedAt — see comment there for the

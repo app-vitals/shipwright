@@ -564,6 +564,55 @@ export const PullRequestSchema = z
       description:
         "Derived on read, not stored: max(0, commitsAtMerge - commitsAtOpen). Null (not 0) when either count is unknown.",
     }),
+    verdictOutcome: z
+      .enum(["perfect", "missed", "closed_without_merge", "blank"])
+      .nullable()
+      .optional()
+      .openapi({
+        example: "perfect",
+        description:
+          "Quality verdict (quality recording), stamped when an origin=shipwright PR is observed merged or closed. perfect = every part passed; missed = at least one part missed (see verdictMissedParts); closed_without_merge = closed unmerged; blank = no miss but at least one part unknown (re-evaluated once the commit count at merge arrives). perfect, missed and closed_without_merge are final. Null when never evaluated (non-Shipwright PR, still open, or merged before this existed — no backfill).",
+      }),
+    verdictCommits: z
+      .enum(["pass", "miss", "unknown"])
+      .nullable()
+      .optional()
+      .openapi({
+        example: "pass",
+        description:
+          "Commits part: pass when commitsAfterOpen is 0, miss when above 0, unknown when a count is missing.",
+      }),
+    verdictCi: z
+      .enum(["pass", "miss", "unknown"])
+      .nullable()
+      .optional()
+      .openapi({
+        example: "pass",
+        description:
+          "CI part across all tasks linked by (account, repo, PR number): pass when every one has ciFixAttempts 0, miss when any has 1 or more, unknown when none are linked or any is unrecorded.",
+      }),
+    verdictReview: z
+      .enum(["pass", "miss", "unknown"])
+      .nullable()
+      .optional()
+      .openapi({
+        example: "pass",
+        description:
+          "Review part: pass when reviewed by Shipwright with patchCycles 0, miss when any patch cycle ran, unknown when not reviewed.",
+      }),
+    verdictMissedParts: z
+      .array(z.enum(["commits", "ci", "review"]))
+      .optional()
+      .openapi({
+        example: [],
+        description:
+          "Parts that missed, in commits, ci, review order. Empty unless verdictOutcome is missed.",
+      }),
+    verdictEvaluatedAt: z.string().nullable().optional().openapi({
+      example: "2026-12-12T10:00:00.000Z",
+      description:
+        "ISO timestamp of the evaluation that last wrote the verdict. Null when never evaluated.",
+    }),
     skipCount: z.number().int().default(0).openapi({
       example: 0,
       description:

@@ -63,6 +63,7 @@ import type { FieldsProjection } from "./lib/fields-projection.ts";
 import { buildRepoOrgWhere } from "./lib/repo-org-filter.ts";
 import { deriveOrigin } from "./pr-origin-derivation.ts";
 import { computePrTransitionDiff } from "./pr-transition-diff.ts";
+import { computePrVerdict } from "./pr-verdict.ts";
 import {
   DEFAULT_PRIORITY,
   normalizePriority,
@@ -845,6 +846,10 @@ export class PullRequestService implements PullRequestServiceLike {
         }
       }
 
+      // Quality recording 3.1: stamp the verdict in the same write as the
+      // transition (or the late commit count) that triggers it.
+      Object.assign(updateData, await this.verdictFields(id, data));
+
       return await this.prisma.pullRequest.update({
         where: { id },
         data: updateData,
@@ -852,6 +857,74 @@ export class PullRequestService implements PullRequestServiceLike {
     } catch (err: unknown) {
       throw this.translateNotFound(err, "pr not found");
     }
+  }
+
+  /**
+   * Verdict columns to write alongside an update() (quality recording 3.1), or
+   * {} when nothing should change. Evaluates when the PR transitions to
+   * merged/closed, and again when commitsAtMerge arrives for an already
+   * terminal PR whose outcome is still blank. Only origin=shipwright PRs get a
+   * verdict, and perfect/missed/closed_without_merge are final: later activity
+   * never rewrites the outcome, the parts or the missed list.
+   */
+  private async verdictFields(
+    id: string,
+    data: Partial<PullRequest>,
+  ): Promise<Prisma.PullRequestUpdateInput> {
+    const transition = data.state === "merged" || data.state === "closed";
+    const lateCount = data.commitsAtMerge != null;
+    if (!transition && !lateCount) return {};
+
+    const existing = await this.prisma.pullRequest.findUnique({
+      where: { id },
+    });
+    if (!existing || existing.origin !== "shipwright") return {};
+
+    const state = data.state ?? existing.state;
+    if (state !== "merged" && state !== "closed") return {};
+    const prior = existing.verdictOutcome;
+    // Final outcomes (perfect, missed, closed_without_merge) never change.
+    if (prior != null && prior !== "blank") return {};
+    // A late count only re-evaluates a blank verdict; it never creates one
+    // for a PR that was never evaluated (no backfill).
+    if (!transition && prior !== "blank") return {};
+
+    // Effective post-update values: the incoming write over the stored row.
+    const pick = <K extends keyof PullRequest>(key: K): PullRequest[K] =>
+      key in data && data[key] !== undefined
+        ? (data[key] as PullRequest[K])
+        : existing[key];
+    const reviewState = pick("reviewState");
+
+    const tasks = await this.prisma.task.findMany({
+      where: {
+        accountId: existing.accountId,
+        repo: existing.repo,
+        pr: existing.prNumber,
+      },
+      select: { ciFixAttempts: true },
+    });
+
+    const verdict = computePrVerdict({
+      merged: state === "merged",
+      commitsAtOpen: pick("commitsAtOpen"),
+      commitsAtMerge: pick("commitsAtMerge"),
+      linkedTaskCiFixAttempts: tasks.map((t) => t.ciFixAttempts),
+      reviewed:
+        pick("reviewedAt") != null ||
+        pick("reviewCycles") > 0 ||
+        reviewState === "posted" ||
+        reviewState === "approved",
+      patchCycles: pick("patchCycles"),
+    });
+    return {
+      verdictOutcome: verdict.outcome,
+      verdictCommits: verdict.commits,
+      verdictCi: verdict.ci,
+      verdictReview: verdict.review,
+      verdictMissedParts: verdict.missedParts,
+      verdictEvaluatedAt: this.clock.now().toISOString(),
+    };
   }
 
   // ─── Claim / liveness ─────────────────────────────────────────────────────
