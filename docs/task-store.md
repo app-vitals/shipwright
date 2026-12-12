@@ -129,6 +129,8 @@ Terminal statuses (closed): `merged`, `done`, `deployed`, `released`, `cancelled
 release cadence rather than a direct deploy.
 Paused status: `blocked` (returned to `pending` on retry).
 
+**Single blocking mechanism.** A task or PR has exactly one way to be stopped from dispatch: a task is `status: blocked` and a PR is `blocked=true`, each with a `blockedReason`, cleared via `/unblock`. No feature may add a parallel hold or pause state. `hitl` is a separate concept (work that needs a human to execute it), not a second blocking mechanism. The required-dispatch gate is the worked example: a gate miss blocks through `blocked` with a `gate:` reason.
+
 **Create-as-blocked.** `POST /tasks` and `POST /tasks/bulk` accept `status: blocked` with a `blockedReason`, so a task can land blocked in a single call and is never briefly ready (it is absent from `?ready=true`). The server stamps `blockedAt` on create when none is supplied; a supplied `blockedAt` wins. `POST /tasks/:id/unblock` returns it to `pending`, clears `blockedReason`/`blockedAt`, and it then appears in `?ready=true`.
 
 ### Task priority
@@ -217,7 +219,7 @@ Request body: `{ "phase": "review" | "dev-task", "outcome": "pass" | "miss" | "e
   - History: besides the `gate` event (its JSON `mode` is `enforce`), each changed column gets its own event row with `method: "recordGate"` and the old and new value, for example `reviewState` `posted` to `pending`, `blocked`, `blockedReason`, `blockedAt` (and `status` for a task). `GET /prs/:id/events` therefore shows why a review was withdrawn.
   - Concurrent enforce calls on one record serialize on a row lock (`SELECT ... FOR UPDATE`), so each sees the earlier call's event and no miss is lost.
   - Response: the record, with `gateMissCount` set to the derived consecutive-miss count after this call (`1` on a first miss, `2`+ on later misses, `0` after a `pass`; an `exempt` keeps the prior count). The agent's first-miss reaction (review dismiss/comment, dev-task retry prompt) acts only when it is `1`.
-  - Enforce mode needs no migration; it only drives columns that already exist. The legacy `gateHold` and `gateMissCount` columns are no longer read or written (an enforce-mode gate response overrides `gateMissCount` with the derived count, as above).
+  - Enforce mode needs no migration; it only drives columns that already exist. The legacy hold and miss-counter columns are no longer read or written (an enforce-mode gate response overrides `gateMissCount` with the derived count, as above).
 
 ### Gate modes and miss handling (operator notes)
 

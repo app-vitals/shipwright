@@ -397,3 +397,12 @@ describe("code-reviewer.md — severity-first cap", () => {
     expect(c).toContain("never capping critical");
   });
 });
+
+describe("code-reviewer.md — single blocking mechanism rule", () => {
+  it("flags new hold/pause states other than blocked and hitl", () => {
+    expect(reviewerContent).toContain("Single blocking mechanism");
+    expect(reviewerContent).toContain("`blocked` / `blockedReason`");
+    expect(reviewerContent).toContain("`hitl`");
+    expect(reviewerContent).toContain("stops a task or PR from being dispatched");
+  });
+});

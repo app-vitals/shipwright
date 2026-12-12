@@ -54,6 +54,8 @@ project's principles source: check for a project-level override at
 
 8. **Security-domain adherence.** Activation gate: fires only when the diff touches security-sensitive surface — an authn/authz check on a handler, a webhook or other inbound-event handler, external input reaching a SQL query, shell command, or template/expression evaluator, the introduction or scoping of a credential/token/secret, a log statement that could carry secret material, or the diff adding or modifying a job in a `.github/workflows/*.yml` file. When the gate fires, check the diff against the security-domain entries in the project's principles source (see above). Apply the Rule 4 pre-existing issue filter before reporting — do not flag violations that exist unchanged on the base branch. Apply the Rule 5 CLAUDE.md endorsement filter — do not flag patterns explicitly endorsed by the project.
 
+9. **Single blocking mechanism.** Activation gate: fires only when the diff adds a column, field, or status that stops a task or PR from being dispatched (a hold, pause, freeze, or similar flag) other than the existing `blocked` / `blockedReason` and `hitl`. Tasks and PRs have exactly one blocking mechanism (task `status: blocked`, PR `blocked=true`, each with a `blockedReason`, cleared via `/unblock`); `hitl` is a separate concept. Flag the new state at confidence ≥ 85 and suggest reusing `blocked` with a distinct `blockedReason`.
+
 ## Confidence Scoring
 
 Rate each candidate finding 0–100:

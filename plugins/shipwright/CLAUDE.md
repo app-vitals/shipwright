@@ -198,6 +198,26 @@ phase is already planned.
 - What a miss means, and what to do about it (dismiss a review, hold a PR, mark blocked), is
   phase-specific. It stays in `check-review.ts` / `check-merge.ts` or a dedicated phase-owned
   reaction module, and is never written inline into `loop-orchestrator.ts`.
+- A miss never adds a hold state of its own. It blocks the item through the one blocking
+  mechanism below: a task gets `status: blocked`, a PR gets `blocked=true`, each with a
+  `blockedReason` such as `gate: dev-task missing <types>`.
+
+---
+
+## Single Blocking Mechanism
+
+**Tasks and PRs have exactly one way to be stopped from dispatch: blocked.** A task is blocked
+with `status: blocked` and a `blockedReason`; a PR is blocked with `blocked=true` and a
+`blockedReason`. Both are cleared the same way, via `/unblock`. No feature may add a parallel
+hold, pause, or freeze state (a new column, field, or status that keeps an item out of
+dispatch). Reuse `blocked` and give it a distinct `blockedReason` prefix instead.
+
+`hitl` is a separate concept: it marks work that needs a human to execute it. It is not a
+second way to block, and does not replace `blocked`.
+
+Worked example: the required-dispatch gate originally added a `gateHold` field on the PR. It
+was removed in favor of `blocked=true` with a `gate:` `blockedReason`, so `/unblock` and every
+candidate provider already handle it.
 
 ---
 

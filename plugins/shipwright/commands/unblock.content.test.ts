@@ -293,3 +293,9 @@ describe("unblock.md — dispatch gate reason (review-dispatch-gate-4.4)", () =>
     expect(content).toContain("merge | dispatch gate | spin-detection");
   });
 });
+
+describe("unblock.md — single blocking mechanism", () => {
+  it("does not mention a gate hold", () => {
+    expect(content).not.toContain("gateHold");
+  });
+});
