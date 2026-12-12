@@ -32,6 +32,12 @@
       "enabled": false
     },
     {
+      "description": "effect is only a transitive dep of @prisma/config, which pins effect 3.x and breaks under v4 (task-store postinstall fails); skip majors until Prisma supports effect 4",
+      "matchPackageNames": ["effect"],
+      "matchUpdateTypes": ["major"],
+      "enabled": false
+    },
+    {
       "description": "Group routine (non-security) minor/patch bumps to cut down PR noise",
       "matchUpdateTypes": ["minor", "patch"],
       "groupName": "routine dependency updates"
