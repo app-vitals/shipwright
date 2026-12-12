@@ -95,9 +95,9 @@ describe("baseRedAfterMerge", () => {
   ): WorkflowResult => ({ phase, finalConclusion, verdict });
 
   it("returns true when a post-merge failure is real", () => {
-    expect(
-      baseRedAfterMerge([result("post_merge", "failure", "real")]),
-    ).toBe(true);
+    expect(baseRedAfterMerge([result("post_merge", "failure", "real")])).toBe(
+      true,
+    );
   });
 
   it("returns true when a post-merge failure is unknown", () => {
@@ -107,9 +107,9 @@ describe("baseRedAfterMerge", () => {
   });
 
   it("returns false when the only post-merge failure is a flake", () => {
-    expect(
-      baseRedAfterMerge([result("post_merge", "failure", "flake")]),
-    ).toBe(false);
+    expect(baseRedAfterMerge([result("post_merge", "failure", "flake")])).toBe(
+      false,
+    );
   });
 
   it("returns false when there are no results", () => {
@@ -117,9 +117,9 @@ describe("baseRedAfterMerge", () => {
   });
 
   it("ignores pre-merge failures", () => {
-    expect(
-      baseRedAfterMerge([result("pre_merge", "failure", "real")]),
-    ).toBe(false);
+    expect(baseRedAfterMerge([result("pre_merge", "failure", "real")])).toBe(
+      false,
+    );
   });
 
   it("returns null when a post-merge result is pending", () => {
