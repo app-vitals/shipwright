@@ -208,9 +208,13 @@ target and which parts it missed, so the answer is a fixed fact about that PR.
   one part is unknown. An unknown part is never counted as a pass or as a miss.
 - The verdict is computed by the task store from one pure rule and stored on the PR record,
   with the list of parts missed and the time it was evaluated.
-- It is evaluated when the PR is observed merged or closed, whoever merged or closed it, and
-  again if an input arrives afterwards (for example the commit count at merge). Once an
-  outcome is stored it is not changed by later activity on the PR.
+- It is evaluated when the PR is observed merged or closed, whoever merged or closed it.
+- Perfect, missed and closed without merge are final: once one of them is stored, the outcome,
+  the parts and the list of missed parts are not changed by later activity or later inputs.
+  The list of missed parts does not grow after a first "missed".
+- Blank is provisional: while the outcome is blank, the verdict is evaluated again whenever a
+  missing input arrives afterwards (for example the commit count at merge), and may then become
+  perfect or missed.
 - Only PRs whose origin is Shipwright get a verdict.
 - No backfill.
 
@@ -223,7 +227,8 @@ target and which parts it missed, so the answer is a fixed fact about that PR.
 - [ ] A merged Shipwright PR that Shipwright did not review and that has no miss is stored with a blank outcome and the review part as unknown
 - [ ] A PR merged by a person, with no call from Shipwright's merge step, receives a verdict
 - [ ] A PR whose origin is not Shipwright has no verdict
-- [ ] After an outcome is stored, a later change to the PR's review or patch counters does not change it
+- [ ] A Shipwright PR whose verdict is first stored at merge with no commit count (so the outcome is blank) moves to perfect when a late count of zero arrives with the other parts passing, and to missed with "commits" in its list of missed parts when the late count is above zero
+- [ ] After a final outcome (perfect, missed or closed without merge) is stored, a later change to the PR's review or patch counters or a late input does not change the outcome or the list of missed parts
 
 **Technical Considerations**: Two things write the merged state today — Shipwright's merge
 step and the background PR-state check — and both go through the PR update path in the task
@@ -236,7 +241,7 @@ during that run only; a CI failure fixed later appears as a commit after open.
 
 **Source Map**:
 - `app-vitals/shipwright`: `task-store/prisma/schema.prisma` — verdict columns on `PullRequest`
-- `app-vitals/shipwright`: `task-store/src/pull-request-service.ts` — evaluate on the merged or closed transition and when the count at merge arrives
+- `app-vitals/shipwright`: `task-store/src/pull-request-service.ts` — evaluate on the merged or closed transition, and again when the count at merge arrives while the outcome is still blank
 - `app-vitals/shipwright`: `task-store/src/` — new pure verdict module
 - `app-vitals/shipwright`: `task-store/src/routes/prs.ts`, `task-store/src/openapi-schemas.ts`, `task-store/openapi.json` — response shape
 - `app-vitals/shipwright`: `docs/task-store-pr-tracking.md` — document the verdict and its rule
@@ -420,7 +425,7 @@ recovered.
 - **Lower count at merge than at open**: Reported as zero. — Rationale: A squash can reduce the count; a negative value has no meaning. Known limit: a fix squashed into an earlier commit is not seen.
 - **Who records the count at merge and triggers the verdict**: The agent's background PR-state check, for every PR, whoever merged it. — Rationale: In many deployments agents cannot merge, so Shipwright's merge step cannot be the path. One path for every merge avoids two writers. The check scans only open records, so it also visits recently merged records with no count at merge; that is how agent-merged PRs, already marked merged by the merge step, get a count.
 - **PRs closed without merging**: Stored as their own outcome. — Rationale: Where people decide what merges, a closed PR is rejected work and should not be mixed with merged PRs that missed a part.
-- **Unknown parts**: A part that could not be observed is unknown. A PR with any miss is "missed" even if another part is unknown; a PR with no miss and an unknown part has a blank outcome. — Rationale: A known miss is enough to say a PR was not perfect; an unknown must never be read as a pass.
+- **Unknown parts**: A part that could not be observed is unknown. A PR with any miss is "missed" even if another part is unknown; a PR with no miss and an unknown part has a blank outcome. Blank is provisional and is re-evaluated when a missing input arrives; perfect, missed and closed without merge are final, and the list of missed parts does not grow after a first "missed". — Rationale: A known miss is enough to say a PR was not perfect; an unknown must never be read as a pass.
 - **Name of the CI part**: "CI passed first time". — Rationale: Kept for continuity. It reflects the CI fix attempts recorded by the dev-task run; later CI fixes are caught by the commit part.
 - **The review part**: Reviewed by Shipwright with no patch cycle. — Rationale: Approved as the measure for now. Per-reviewer records from Feature 2 allow a stricter measure later.
 - **Where reviewer findings are stored**: Two new tables, separate from the existing findings ledger. — Rationale: The ledger records the fate of earlier review comments and drives re-review decisions; changing its meaning risks review loops.
