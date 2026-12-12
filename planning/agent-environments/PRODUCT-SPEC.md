@@ -36,7 +36,7 @@ Agents learn they were wrong only after a PR, review or CI round-trip, because t
 **Requirements**:
 - A registered account image records registry, repository, the tag the admin entered, and the digest the platform resolved at registration. Agents run the digest, never the tag.
 - Allowed registries are an account-level list. Phase 1 supports GitHub Container Registry and Docker Hub with platform-held read-only pull credentials stored as Kubernetes `imagePullSecrets` and referenced, never exposed in agent env or in API responses. Amazon ECR and Google Artifact Registry are a later phase.
-- Registration rejects an image whose registry is not on the account list, and an image that does not derive from the platform agent image (validated from a label or base-layer digest).
+- Registration rejects an image whose registry is not on the account list. Whether an image derives from the platform agent image is not checked in phase 1 (a wrong image fails its startup probe and shows as an unready agent); a platform label that enables the check is a later phase.
 - An agent has an optional assigned image. `resolveImage` order: the agent's assigned account image, then the existing `SHIPWRIGHT_AGENT_IMAGES` specialty map, then the default image. With nothing assigned, behaviour is byte-for-byte unchanged.
 - The admin shows each image's platform base version and flags images behind the latest platform release.
 - Changing an agent's assignment re-patches that agent's Deployment through the existing reconcile path, restarting only that agent.
@@ -44,7 +44,6 @@ Agents learn they were wrong only after a PR, review or CI round-trip, because t
 **Acceptance Criteria**:
 - [ ] Registering an image resolves and stores a digest, and the provisioner renders the Deployment with `repository@sha256:...`.
 - [ ] Registering an image from a registry not on the account's list is rejected with a clear error and nothing is stored.
-- [ ] An image that does not derive from the platform agent image is rejected at registration.
 - [ ] With no image assigned to an agent, the rendered Deployment manifest is identical to today's for the same specialty (render-parity test).
 - [ ] Assigning an image to one agent changes only that agent's Deployment on the next reconcile.
 - [ ] Pull credentials never appear in any API response, log line or agent environment variable (test asserts on serialized output).
@@ -73,7 +72,7 @@ Agents learn they were wrong only after a PR, review or CI round-trip, because t
 - As an account admin, I want to paste a compose-style services block onto an agent so that the configuration looks like what we already write elsewhere.
 
 **Requirements**:
-- The allowlist starts empty. Adding an image is one step: enter a reference, the platform resolves the digest, runs the existing vulnerability scan tooling and shows the result, and the admin approves. Common images (Postgres, Redis, MySQL, MongoDB, RabbitMQ) appear as one-click suggestions that approve nothing by themselves.
+- The allowlist starts empty. Adding an image is one step: enter a reference, the platform resolves the digest and shows it, and the admin approves. Each entry carries a `scanStatus` (`not_scanned` in phase 1) behind a small scanner interface; no scanner is built in phase 1. Common images (Postgres, Redis, MySQL, MongoDB, RabbitMQ) appear as one-click suggestions that approve nothing by themselves.
 - A save-time validation error for a non-allowlisted image includes an add-to-allowlist action.
 - The per-agent services field is a compose-style `services:` map supporting `image`, `environment`, `ports`, `command` and `healthcheck`. Service names become the service DNS names.
 - Unsupported keys fail closed at save time with a named reason: `build`, host `volumes`, `privileged`, `network_mode`, `cap_add` and `devices`. Named volumes are treated as ephemeral storage.
@@ -82,13 +81,13 @@ Agents learn they were wrong only after a PR, review or CI round-trip, because t
 
 **Acceptance Criteria**:
 - [ ] A new account's allowlist is empty and saving any services block that names an image is rejected with an add-to-allowlist action.
-- [ ] Approving `postgres:16` stores a digest and a scan result and makes that reference valid in agent services blocks.
+- [ ] Approving `postgres:16` stores a digest and a `scanStatus` of `not_scanned` and makes that reference valid in agent services blocks.
 - [ ] Saving a block containing `build`, `privileged`, `network_mode`, `cap_add`, `devices` or a host-path `volumes` entry is rejected with the key named.
 - [ ] A services block whose image tag moved since approval still runs the approved digest.
 - [ ] A one-click suggestion does not approve anything until the admin confirms.
 - [ ] The validator accepts a services block copied from a typical `docker-compose.yml` that uses only supported keys.
 
-**Technical Considerations**: Allowlist and services live in `app-vitals/agent` admin next to the image models. Registry credentials from Feature 1 are reused for pulls. Digest resolution and scanning share code with Feature 1 registration.
+**Technical Considerations**: Allowlist and services live in `app-vitals/agent` admin next to the image models. Registry credentials from Feature 1 are reused for pulls. Digest resolution shares code with Feature 1 registration. The YAML parser is `js-yaml`, already a dependency of the platform repo.
 
 **Source Map**:
 - `app-vitals/agent`: `admin/prisma/schema/schema.prisma` — allowlist model, agent services column
@@ -190,7 +189,7 @@ Agents learn they were wrong only after a PR, review or CI round-trip, because t
 - Agents still relying on a per-repo `mise.toml` after the cutover fail with a clear message, not a silent missing tool.
 
 **Acceptance Criteria**:
-- [ ] The audit output exists as a checked-in document listing each dependency and its disposition.
+- [ ] The mise audit (recorded in the plan's Mise audit section) lists each dependency and its disposition, including consumers of the mise binary in other repos.
 - [ ] No agent in the fleet is left without the runtimes its repos need (verified before removal).
 - [ ] After removal, agent startup does not invoke `mise` and the startup probe budget is reduced.
 - [ ] `ensureAgentHome` no longer seeds `workspace/mise.toml` and its tests are updated.
@@ -260,6 +259,9 @@ Features 1, 2 and 3 are the platform track in `app-vitals/agent` and land first.
 - **Input format**: A compose-style `services:` block, validated at save, with unsafe keys failing closed. — Rationale: matches what people already write and keeps the data shape ready for repo-level parsing later.
 - **Image resolution order**: Agent assignment, then the `SHIPWRIGHT_AGENT_IMAGES` specialty map, then the default image. — Rationale: existing deployments keep working unchanged; this deliberately reverses the earlier rule that image names are purely deploy config.
 - **mise**: Removed after account images land and an audit is clear, never before. — Rationale: removing it first would break agents that rely on per-repo `mise.toml`.
+- **Image scanning**: Deferred. Each image and allowlist entry carries a `scanStatus` and a scanner interface exists; no scanner is built in phase 1. — Rationale: nothing in the admin service can scan an image today, and a real scanner needs its own in-cluster job and security design.
+- **Derived-image check**: Not done in phase 1. — Rationale: a label proves nothing against a malicious image, the real controls are the registry allowlist and digest pinning, and baking a label touches the base-image contract and needs paired consumer tasks.
+- **Permissions and isolation**: The provisioner Role gains namespace-scoped `services` and `networkpolicies`; each service gets an ingress-only policy admitting its agent, and tenant agents also get an egress policy to their own services. — Rationale: the existing Role and client cover only deployments, secrets, PVCs and ServiceAccounts; NetworkPolicies combine additively so tenant restrictions are not weakened.
 - **Preview rework**: Deferred to a later phase. — Rationale: preview serves human testers over the internet and is a different audience; it can adopt the shared definition once proven.
 - **Skip reasons**: Reuse the existing `reasonCategory` set (`not_configured`, `missing_dependency`, `check_timeout`, `missing_secret`); extend it only for a case that does not fit. — Rationale: the set is closed and server-enforced, and the existing categories already cover service-not-ready.
 - **Roadmap**: Phases and the decisions behind them are kept in `ROADMAP.md` in this directory; later phases are provisional. — Rationale: phase 1 will teach us things, and the plan should be reworked rather than defended.

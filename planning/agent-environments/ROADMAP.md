@@ -41,6 +41,7 @@ Platform track in `app-vitals/agent`, then Shipwright track in `app-vitals/shipw
 - Amazon ECR and Google Artifact Registry, preferring workload identity or IAM roles over long-lived keys.
 - Docker Hub rate limits: authenticated pulls at minimum, a pull-through cache or mirror if needed.
 - Shipwright-side image building from a declared package list, only with an in-cluster builder that has its own isolation and secrets design.
+- Image vulnerability scanning at registration through the scanner interface phase 1 leaves in place (for example an in-cluster job), and a platform label enabling a derived-from-platform-image check.
 
 ### Phase 4 (provisional): preview rework
 
@@ -68,6 +69,8 @@ Decided in the planning conversation. Phase-1 decisions are repeated in the spec
 | Image resolution | Agent assignment, then the specialty map, then default | Existing deployments unchanged; deliberately reverses the earlier "image names are deploy config" rule |
 | mise | Remove after account images land and an audit is clear | Removing first would break agents that depend on per-repo `mise.toml` |
 | Skip reasons | Reuse the existing `reasonCategory` set; extend only for a case that does not fit | The set is closed and server-enforced and already covers service-not-ready |
+| Image scanning and derivation check | Deferred to phase 3; phase 1 stores `scanStatus` and has a scanner interface | Nothing in the admin can scan today; a label proves nothing against a malicious image |
+| Isolation | Namespace-scoped `services` and `networkpolicies` permissions; ingress-only policy per service; egress policy to own services for tenant agents only | Existing permissions do not cover services; policies combine additively |
 | Preview rework | Later phase | Different audience (humans over the internet); adopt the shared definition once proven |
 
 ## Security model
