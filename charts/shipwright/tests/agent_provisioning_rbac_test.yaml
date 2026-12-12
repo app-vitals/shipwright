@@ -65,9 +65,27 @@ tests:
       - equal:
           path: rules[3].verbs
           value: ["create", "get", "delete"]
+      - equal:
+          path: rules[4].apiGroups
+          value: [""]
+      - equal:
+          path: rules[4].resources
+          value: ["services"]
+      - equal:
+          path: rules[4].verbs
+          value: ["create", "get", "list", "patch", "delete"]
+      - equal:
+          path: rules[5].apiGroups
+          value: ["networking.k8s.io"]
+      - equal:
+          path: rules[5].resources
+          value: ["networkpolicies"]
+      - equal:
+          path: rules[5].verbs
+          value: ["create", "get", "list", "patch", "delete"]
       - lengthEqual:
           path: rules
-          count: 4
+          count: 6
 
   - it: binds the Role in the provisioning namespace to the release-namespace admin ServiceAccount via a RoleBinding (cross-namespace mode)
     template: templates/agent-provisioning-rbac.yaml
@@ -177,9 +195,27 @@ tests:
       - equal:
           path: rules[3].verbs
           value: ["create", "get", "delete"]
+      - equal:
+          path: rules[4].apiGroups
+          value: [""]
+      - equal:
+          path: rules[4].resources
+          value: ["services"]
+      - equal:
+          path: rules[4].verbs
+          value: ["create", "get", "list", "patch", "delete"]
+      - equal:
+          path: rules[5].apiGroups
+          value: ["networking.k8s.io"]
+      - equal:
+          path: rules[5].resources
+          value: ["networkpolicies"]
+      - equal:
+          path: rules[5].verbs
+          value: ["create", "get", "list", "patch", "delete"]
       - lengthEqual:
           path: rules
-          count: 4
+          count: 6
 
   - it: binds the Role to the admin ServiceAccount via a RoleBinding (same-namespace mode)
     template: templates/agent-provisioning-rbac.yaml
