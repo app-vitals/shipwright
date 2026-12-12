@@ -272,9 +272,7 @@ describe("prd.md — Phase 5 is path-agnostic (PRM-1.2)", () => {
     expect(section).toMatch(
       /Print just\s+`Resolved Decisions: \{N decisions recorded\}` on the dispatch path/,
     );
-    expect(section).toContain(
-      "`(N driven from Q8, N from Phase 2b)` split is not",
-    );
+    expect(section).toContain("`(N driven from Q8, N from Phase 2b)` split is not");
   });
 });
 
@@ -346,13 +344,7 @@ describe("prd.md — numbered specs, repos, owner (PLU-3.2)", () => {
   it("owner follows --owner, remembered email, sender email, interactive ask, blank; never git config", () => {
     const s = step2c();
     const owner = s.slice(s.indexOf("**Owner.**"));
-    const order = [
-      "`--owner`",
-      "remember",
-      "`[Name <email>]:`",
-      "local interactive run",
-      "otherwise blank",
-    ].map((k) => owner.indexOf(k));
+    const order = ["`--owner`", "remember", "`[Name <email>]:`", "local interactive run", "otherwise blank"].map((k) => owner.indexOf(k));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(owner).toContain("Never use `git config user.email`");
@@ -365,15 +357,11 @@ describe("prd.md — numbered specs, repos, owner (PLU-3.2)", () => {
   });
 
   it("registers the spec and closes the initiative with one POST /documents carrying originTaskId", () => {
-    expect(content).toContain(
-      "4a. **Register the document and close the initiative (one call).**",
-    );
+    expect(content).toContain("4a. **Register the document and close the initiative (one call).**");
     expect(content).toContain("POST $SHIPWRIGHT_TASK_STORE_URL/documents");
     expect(content).toContain('"originTaskId": "{task-id}"');
     expect(content).toMatch(/there is no separate close-out call/);
-    expect(content).toMatch(
-      /Do not send `state`, `title` or a document `owner` on an existing session/,
-    );
+    expect(content).toMatch(/Do not send `state`, `title` or a document `owner` on an existing session/);
     expect(content).not.toContain("Initiative close-out");
     expect(content).not.toContain('"state": "pr_open"');
   });
@@ -440,9 +428,7 @@ describe("prd.md — concise one-section-at-a-time chat interaction (CSM-2.2)", 
     expect(section).toContain("bullet summary (3-5 bullets");
     expect(section).toContain("with the ask **last**");
     expect(section).toContain("Look right? 1 yes / 2 adjust");
-    expect(section).toContain(
-      "complete section text is still written to the spec file",
-    );
+    expect(section).toContain("complete section text is still written to the spec file");
   });
 
   it("Phase 4 no longer pastes the full spec into chat", () => {
@@ -454,27 +440,19 @@ describe("prd.md — concise one-section-at-a-time chat interaction (CSM-2.2)", 
   });
 
   it("Phase 0 summary and complexity flags are condensed to headline + bullets with the ask last", () => {
-    expect(content).toContain(
-      "**Phase 0 summary (chat).** Condense to a headline plus at most 3 bullets plus the spec path as the link, ask last",
-    );
+    expect(content).toContain("**Phase 0 summary (chat).** Condense to a headline plus at most 3 bullets plus the spec path as the link, ask last");
     const start = content.indexOf("## Phase 2b: Complexity Review");
     const end = content.indexOf("## Phase 3: Draft the spec");
     const section = content.slice(start, end);
     expect(section).toContain("one flag per message");
-    expect(section).toContain(
-      "How to handle? 1 keep as-is / 2 simplify / 3 flag for engineering",
-    );
+    expect(section).toContain("How to handle? 1 keep as-is / 2 simplify / 3 flag for engineering");
   });
 
   it("Phase 5 summary is condensed to headline + bullets + links", () => {
     const start = content.indexOf("## Phase 5: Summary and Next Steps");
     const section = content.slice(start);
-    expect(section).toContain(
-      "The summary is condensed — a headline, at most 3 bullets, and links",
-    );
-    expect(section).toContain(
-      "PRD COMPLETE — {N} features, spec at {SPEC_PATH}",
-    );
+    expect(section).toContain("The summary is condensed — a headline, at most 3 bullets, and links");
+    expect(section).toContain("PRD COMPLETE — {N} features, spec at {SPEC_PATH}");
   });
 
   // Retired: the previous Phase 3/4/2b/5 wording was pinned only implicitly; the
@@ -483,9 +461,7 @@ describe("prd.md — concise one-section-at-a-time chat interaction (CSM-2.2)", 
   // flag block and the per-feature "{N} requirements, {N} acceptance criteria" lines)
   // must not return.
   it("does not contain the retired verbose summary text", () => {
-    expect(content).not.toContain(
-      "Does this look right, or would you like to adjust anything here?",
-    );
+    expect(content).not.toContain("Does this look right, or would you like to adjust anything here?");
     expect(content).not.toContain("Here's the complete Product Specification");
     expect(content).not.toContain("Business impact:");
     expect(content).not.toContain("{N} requirements, {N} acceptance criteria");
@@ -524,9 +500,7 @@ describe("prd.md — explicit docs worktree (explicit-docs-worktree-2.2)", () =>
   });
 
   it("writes the spec into the docs worktree and passes --worktree to open-docs-pr.ts", () => {
-    expect(content).toContain(
-      "Write the approved spec to `$DOCS_WT/{SPEC_PATH}`",
-    );
+    expect(content).toContain("Write the approved spec to `$DOCS_WT/{SPEC_PATH}`");
     expect(content).toContain('--worktree "$DOCS_WT"');
     const i = content.indexOf("open-docs-pr.ts");
     expect(content.slice(i, i + 200)).toContain('--worktree "$DOCS_WT"');
@@ -550,11 +524,7 @@ describe("prd.md — first-token session slug and flag parsing (explicit-docs-wo
   });
 
   it("still documents --repos, --owner and --initiative parsing", () => {
-    for (const f of [
-      "--repos a,b",
-      "--owner email",
-      "--initiative {task-id}",
-    ]) {
+    for (const f of ["--repos a,b", "--owner email", "--initiative {task-id}"]) {
       expect(content).toContain(f);
     }
   });
@@ -565,10 +535,7 @@ describe("prd.md — first-token session slug and flag parsing (explicit-docs-wo
       "⚠ Session slug '{session}' must match ^[a-z][a-z0-9-]{0,63}$ (lowercase, starts with a letter, at most 64 characters). Choose a different name and re-run.";
     expect(content).toContain(rule);
     expect(content).toContain(msg);
-    const plan = readFileSync(
-      join(import.meta.dir, "plan-session.md"),
-      "utf-8",
-    );
+    const plan = readFileSync(join(import.meta.dir, "plan-session.md"), "utf-8");
     expect(plan).toContain(rule);
     expect(plan).toContain(msg);
   });
