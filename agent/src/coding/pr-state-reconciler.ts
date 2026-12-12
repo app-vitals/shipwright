@@ -152,6 +152,17 @@ import {
 } from "./check-helpers.ts";
 import type { PrReviewData } from "./check-patch.ts";
 import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
+import {
+  buildCiResult,
+  CI_MAX_PAGES,
+  CI_RECENCY_WINDOW_MS,
+  CI_SETTLE_WINDOW_MS,
+  CI_TIME_CAP_MS,
+  type CiResultPayload,
+  type GhWorkflowRun,
+  latestRunPerWorkflow,
+  needsAttemptRead,
+} from "./pr-ci-results.ts";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -213,7 +224,45 @@ export interface CursorPage<T> {
   nextCursor: string | null;
 }
 
+/** Minimal shape of a merged task-store PR record the CI-results pass needs. */
+export interface CiPrRecord {
+  id: string;
+  repo: string;
+  prNumber: number;
+  mergedAt?: string | null;
+}
+
+/** Deps for the CI-results pass. Absent on `PrStateReconcilerDeps` means the pass is off. */
+export interface CiResultsDeps {
+  /** SHIPWRIGHT_AGENT_PR_CI_RESULTS_ENABLED, read once at construction; false = zero calls. */
+  enabled: boolean;
+  /** SHIPWRIGHT_AGENT_PR_CI_RESULTS_INTERVAL_MS; undefined = no throttle beyond the tick. */
+  intervalMs?: number;
+  /** One page of merged PR records with no checked-at time, updated since `updatedSince`. */
+  listUncheckedMergedPrs: (
+    repo: string,
+    limit: number,
+    cursor: string | null,
+    updatedSince: string,
+  ) => Promise<CursorPage<CiPrRecord>>;
+  /** The PR's final head commit and its merge commit. Throws on lookup failure. */
+  ghPrShas: (
+    repo: string,
+    prNumber: number,
+  ) => Promise<{ headSha: string; mergeSha: string | null }>;
+  /** Workflow runs on a commit (latest attempt of each run). Throws on failure. */
+  ghListRuns: (repo: string, sha: string) => Promise<GhWorkflowRun[]>;
+  /** One attempt's conclusion (null while it has not completed). Throws on failure. */
+  ghRunAttemptConclusion: (
+    repo: string,
+    runId: number,
+    attempt: number,
+  ) => Promise<string | null>;
+}
+
 export interface PrStateReconcilerDeps {
+  /** CI-results pass deps; the pass is skipped when omitted. */
+  ci?: CiResultsDeps;
   /**
    * Returns the local-clone repo list, read fresh on every call so repos
    * cloned after startup are visible to the long-lived reconciler passes
@@ -831,6 +880,143 @@ async function backfillMergeCounts(
   }
 }
 
+// ─── CI results pass ──────────────────────────────────────────────────────────
+
+/** Wall-clock time of the last completed CI-results tick (in-process; resets on restart). */
+let ciLastRunAtMs: number | null = null;
+
+/** Test-only: clear the CI-results throttle state. */
+export function __resetCiResultsThrottleForTests(): void {
+  ciLastRunAtMs = null;
+}
+
+/** Read the runs on one commit and build their results, reading attempts where the rule says. */
+async function collectCiResults(
+  ci: CiResultsDeps,
+  repo: string,
+  sha: string,
+  phase: "pre_merge" | "post_merge",
+): Promise<CiResultPayload[]> {
+  const runs = latestRunPerWorkflow(await ci.ghListRuns(repo, sha));
+  const results: CiResultPayload[] = [];
+  for (const run of runs) {
+    const earlier: Array<string | null> = [];
+    if (needsAttemptRead(run)) {
+      // The listing already carries the latest attempt; read the ones before it.
+      for (let attempt = 1; attempt < run.run_attempt; attempt++) {
+        earlier.push(await ci.ghRunAttemptConclusion(repo, run.id, attempt));
+      }
+    }
+    results.push(buildCiResult(run, sha, phase, earlier));
+  }
+  return results;
+}
+
+/** Record one PR's results. A failed fetch throws before anything is written. */
+async function recordCiResultsForPr(
+  deps: PrStateReconcilerDeps,
+  ci: CiResultsDeps,
+  record: CiPrRecord,
+  ageMs: number,
+): Promise<void> {
+  const { headSha, mergeSha } = await ci.ghPrShas(record.repo, record.prNumber);
+  const results: CiResultPayload[] = [];
+  if (headSha !== mergeSha) {
+    results.push(
+      ...(await collectCiResults(ci, record.repo, headSha, "pre_merge")),
+    );
+  }
+  const atCap = ageMs >= CI_TIME_CAP_MS;
+  if (mergeSha) {
+    const post = await collectCiResults(
+      ci,
+      record.repo,
+      mergeSha,
+      "post_merge",
+    );
+    // No post-merge run yet: stay provisional until the cap rather than
+    // recording a PR as complete before its workflows have started.
+    if (post.length === 0 && !atCap) return;
+    results.push(...post);
+  }
+  await deps.patchPrRecord(record.id, {
+    ciResults: results,
+    ciFinalize: atCap,
+  });
+}
+
+/**
+ * Third pass: for recently merged PRs with no checked-at time, once the settle
+ * window has passed, read the workflow runs on the PR's final head commit and
+ * its merge commit and send them to the task store. Bounded (recency window +
+ * page cap), paged, optionally throttled, and killable with
+ * SHIPWRIGHT_AGENT_PR_CI_RESULTS_ENABLED=false (zero GitHub/task-store calls).
+ * A PR the store marks checked drops out of the listing, so it is not fetched
+ * again; a failed fetch or write logs and moves on to the next PR.
+ */
+async function recordCiResults(
+  deps: PrStateReconcilerDeps,
+  repo: string,
+  ci: CiResultsDeps,
+): Promise<void> {
+  const limit = deps.pageLimit ?? DEFAULT_PAGE_LIMIT;
+  const nowMs = Date.parse(deps.now());
+  const updatedSince = new Date(nowMs - CI_RECENCY_WINDOW_MS).toISOString();
+  let cursor: string | null = null;
+  for (let page = 0; page < CI_MAX_PAGES; page++) {
+    const result: CursorPage<CiPrRecord> = await ci.listUncheckedMergedPrs(
+      repo,
+      limit,
+      cursor,
+      updatedSince,
+    );
+    for (const record of result.items) {
+      const mergedMs = Date.parse(record.mergedAt ?? "");
+      if (Number.isNaN(mergedMs)) continue;
+      const ageMs = nowMs - mergedMs;
+      if (ageMs < CI_SETTLE_WINDOW_MS || ageMs > CI_RECENCY_WINDOW_MS) continue;
+      try {
+        await recordCiResultsForPr(deps, ci, record, ageMs);
+      } catch (err) {
+        console.warn(
+          `[pr-state-reconciler] CI results skipped for ${repo}#${record.prNumber}:`,
+          err instanceof Error ? err.message : String(err),
+        );
+      }
+      await deps.delay(DEFAULT_RECONCILER_DELAY_MS);
+    }
+    cursor = result.nextCursor;
+    if (cursor === null) break;
+  }
+}
+
+async function runCiResultsPass(
+  deps: PrStateReconcilerDeps,
+  repos: string[],
+): Promise<void> {
+  const ci = deps.ci;
+  if (!ci?.enabled) return;
+  const nowMs = Date.parse(deps.now());
+  if (
+    ci.intervalMs !== undefined &&
+    ciLastRunAtMs !== null &&
+    nowMs - ciLastRunAtMs < ci.intervalMs
+  ) {
+    return;
+  }
+  for (const repo of repos) {
+    try {
+      await recordCiResults(deps, repo, ci);
+    } catch (err) {
+      console.warn(
+        `[pr-state-reconciler] CI results pass failed for ${repo}:`,
+        err instanceof Error ? err.message : String(err),
+      );
+    }
+  }
+  ciLastRunAtMs = nowMs;
+}
+
 /**
  * Resolve the repo to check a pr_open task against, mirroring the legacy
  * check-merge.ts reconcileStalePrOpenTasks fallback: a task's own `repo`
@@ -1111,6 +1297,8 @@ export async function reconcilePrState(
       );
     }
   }
+
+  await runCiResultsPass(deps, scopedRepos);
 
   await reconcilePrOpenTasks(deps);
 }
@@ -1633,7 +1821,65 @@ export function buildProductionDeps(opts: {
   // so `listAllTasksForBranchImpl` above can close over `deps.delay` by
   // reference — see its doc comment for why that matters for post-construction
   // test overrides of the delay dep.
+  const ciEnabled =
+    (process.env.SHIPWRIGHT_AGENT_PR_CI_RESULTS_ENABLED ?? "")
+      .trim()
+      .toLowerCase() !== "false";
+  const ciIntervalRaw = process.env.SHIPWRIGHT_AGENT_PR_CI_RESULTS_INTERVAL_MS;
+  const ciIntervalMs =
+    ciIntervalRaw !== undefined && ciIntervalRaw.trim() !== ""
+      ? Number(ciIntervalRaw)
+      : undefined;
+
   const deps: PrStateReconcilerDeps = {
+    ci: {
+      enabled: ciEnabled,
+      intervalMs: ciIntervalMs,
+      listUncheckedMergedPrs: async (repo, limit, cursor, updatedSince) => {
+        const params = new URLSearchParams({
+          repo,
+          state: "merged",
+          ciChecked: "false",
+          limit: String(limit),
+          fields: "id,repo,prNumber,mergedAt",
+          updatedSince,
+          ...(cursor !== null ? { cursor } : {}),
+        });
+        const res = await doFetch(`${baseUrl}/prs?${params}`, { headers });
+        if (!res.ok) {
+          throw new Error(`task-store GET /prs?${params} → ${res.status}`);
+        }
+        const data = (await res.json()) as {
+          prs: CiPrRecord[];
+          nextCursor?: string | null;
+        };
+        return { items: data.prs, nextCursor: data.nextCursor ?? null };
+      },
+      ghPrShas: async (repo, prNumber) => {
+        const pr = await ghJson<{
+          head: { sha: string };
+          merge_commit_sha: string | null;
+        }>(["api", `repos/${repo}/pulls/${prNumber}`], ownerOfRepo(repo));
+        return { headSha: pr.head.sha, mergeSha: pr.merge_commit_sha };
+      },
+      ghListRuns: async (repo, sha) => {
+        const data = await ghJson<{ workflow_runs: GhWorkflowRun[] }>(
+          ["api", `repos/${repo}/actions/runs?head_sha=${sha}&per_page=100`],
+          ownerOfRepo(repo),
+        );
+        return data.workflow_runs;
+      },
+      ghRunAttemptConclusion: async (repo, runId, attempt) => {
+        const data = await ghJson<{
+          status: string;
+          conclusion: string | null;
+        }>(
+          ["api", `repos/${repo}/actions/runs/${runId}/attempts/${attempt}`],
+          ownerOfRepo(repo),
+        );
+        return data.status === "completed" ? data.conclusion : null;
+      },
+    },
     getRepos: () => resolveAllRepos(workspacePath),
     getScopedRepos: opts.getScopedRepos,
     listOpenPrRecords: async (
