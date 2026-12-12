@@ -12,6 +12,12 @@ import { GATE_MODES, GATE_OUTCOMES, GATE_PHASES } from "./gate.ts";
 import { ORIGIN_KINDS } from "./origin-kinds.ts";
 import { PRIORITIES } from "./priority.ts";
 import { MAX_CENSUS_ENTRIES } from "./pull-request-service.ts";
+import {
+  MAX_REVIEW_PASS_FINDINGS,
+  MAX_REVIEW_PASS_OUTCOMES,
+  REVIEW_FINDING_VERIFICATIONS,
+  REVIEW_VERDICTS,
+} from "./review-pass.ts";
 import { TASK_COLUMNS } from "./statuses.ts";
 import {
   BY_PR_TARGET_STATUSES,
@@ -1976,6 +1982,206 @@ export const CreateFindingBodySchema = z
     }),
   })
   .openapi("CreateFindingBody");
+
+// ─── Review passes (quality-recording-2.1) ─────────────────────────────────────
+// One review pass = one ReviewerOutcome row per configured reviewer plus one
+// ReviewFinding row per merged finding. Separate from PrFinding (the findings
+// ledger); see prisma/schema.prisma.
+
+const countField = (description: string) =>
+  z.number().int().min(0).openapi({ example: 0, description });
+
+const ReviewerOutcomeInputSchema = z
+  .object({
+    reviewerType: z.string().min(1).max(200).openapi({
+      example: "shipwright:code-reviewer",
+      description: "The reviewer subagent type. Unique within a pass.",
+    }),
+    model: z.string().min(1).max(200).nullable().optional().openapi({
+      example: "opus",
+      description:
+        "The model the review command resolved for this reviewer's dispatch; omit or null when unknown.",
+    }),
+    returnedCount: countField("Findings this reviewer returned."),
+    survivedCount: countField("Of those, findings that survived verification."),
+    postedCount: countField(
+      "Of those, findings posted after the confidence floor and cap.",
+    ),
+  })
+  .openapi("ReviewerOutcomeInput");
+
+const ReviewFindingInputSchema = z
+  .object({
+    reviewers: z
+      .array(z.string().min(1).max(200))
+      .min(1)
+      .max(MAX_REVIEW_PASS_OUTCOMES)
+      .openapi({
+        example: ["shipwright:code-reviewer", "example:security-reviewer"],
+        description:
+          "Every reviewer that raised this finding (a finding raised by two reviewers is one entry naming both).",
+      }),
+    verification: z.enum(REVIEW_FINDING_VERIFICATIONS).openapi({
+      example: "verified",
+      description:
+        "`verified` (kept by the verifier), `dropped` (removed by the verifier) or `unverified` (the verifier did not run or failed).",
+    }),
+    posted: z.boolean().openapi({ example: true }),
+    file: z.string().max(1000).nullable().optional().openapi({
+      example: "src/auth.ts",
+    }),
+    line: z
+      .number()
+      .int()
+      .min(1)
+      .max(2147483647)
+      .nullable()
+      .optional()
+      .openapi({
+        example: 12,
+      }),
+    title: z.string().min(1).max(500).openapi({
+      example: "Token compared with ==",
+      description: "Short title of the finding.",
+    }),
+    commentId: z.string().min(1).max(100).nullable().optional().openapi({
+      example: "2400012345",
+      description: "GitHub id of the posted review comment, when posted.",
+    }),
+  })
+  .openapi("ReviewFindingInput");
+
+/** Request body for POST /prs/:id/review-passes. */
+export const RecordReviewPassBodySchema = z
+  .object({
+    commitSha: z.string().min(1).max(100).optional().openapi({
+      example: "9fceb02d0ae598e95dc970b74767f19372d61af8",
+      description:
+        "The reviewed commit. With the PR it keys the pass: re-sending it replaces the pass, a new commit is a new pass. Wins over `reviewCycle` when both are sent.",
+    }),
+    reviewCycle: z.number().int().min(0).optional().openapi({
+      example: 1,
+      description:
+        "Review cycle number, used as the pass key when `commitSha` is not sent. One of the two is required.",
+    }),
+    verdict: z.enum(REVIEW_VERDICTS).openapi({
+      example: "COMMENT",
+      description: "The verdict the review posted.",
+    }),
+    totalFindings: countField(
+      "Findings in the pass after merge and verification.",
+    ),
+    outcomes: z
+      .array(ReviewerOutcomeInputSchema)
+      .min(1)
+      .max(MAX_REVIEW_PASS_OUTCOMES)
+      .openapi({
+        description:
+          "One entry per configured reviewer, including reviewers that returned nothing (all counts 0). A single-reviewer review sends one entry.",
+      }),
+    findings: z
+      .array(ReviewFindingInputSchema)
+      .max(MAX_REVIEW_PASS_FINDINGS)
+      .default([])
+      .openapi({
+        description: "One entry per merged finding, in posting order.",
+      }),
+  })
+  .openapi("RecordReviewPassBody");
+
+export const ReviewerOutcomeSchema = z
+  .object({
+    id: z.string().openapi({ example: "clxoutcome123456" }),
+    accountId: z.string().openapi({ example: "acct_123" }),
+    prRecordId: z.string().openapi({ example: "clx0987654321" }),
+    repo: z.string().openapi({ example: "org/repo" }),
+    passKey: z.string().openapi({ example: "commit:9fceb02d" }),
+    commitSha: z.string().nullable().openapi({ example: "9fceb02d" }),
+    reviewCycle: z.number().int().nullable().openapi({ example: null }),
+    reviewerType: z.string().openapi({ example: "shipwright:code-reviewer" }),
+    model: z.string().nullable().openapi({ example: "opus" }),
+    returnedCount: z.number().int().openapi({ example: 3 }),
+    survivedCount: z.number().int().openapi({ example: 2 }),
+    postedCount: z.number().int().openapi({ example: 2 }),
+    verdict: z.string().openapi({ example: "COMMENT" }),
+    totalFindings: z.number().int().openapi({ example: 3 }),
+    createdAt: z
+      .string()
+      .datetime()
+      .openapi({ example: "2026-12-12T12:00:00.000Z" }),
+  })
+  .openapi("ReviewerOutcome");
+
+export const ReviewFindingSchema = z
+  .object({
+    id: z.string().openapi({ example: "clxrfinding123456" }),
+    accountId: z.string().openapi({ example: "acct_123" }),
+    prRecordId: z.string().openapi({ example: "clx0987654321" }),
+    repo: z.string().openapi({ example: "org/repo" }),
+    passKey: z.string().openapi({ example: "commit:9fceb02d" }),
+    commitSha: z.string().nullable().openapi({ example: "9fceb02d" }),
+    reviewCycle: z.number().int().nullable().openapi({ example: null }),
+    position: z.number().int().openapi({ example: 0 }),
+    reviewers: z
+      .array(z.string())
+      .openapi({ example: ["shipwright:code-reviewer"] }),
+    verification: z
+      .enum(REVIEW_FINDING_VERIFICATIONS)
+      .openapi({ example: "verified" }),
+    posted: z.boolean().openapi({ example: true }),
+    file: z.string().nullable().openapi({ example: "src/auth.ts" }),
+    line: z.number().int().nullable().openapi({ example: 12 }),
+    title: z.string().openapi({ example: "Token compared with ==" }),
+    commentId: z.string().nullable().openapi({ example: "2400012345" }),
+    createdAt: z
+      .string()
+      .datetime()
+      .openapi({ example: "2026-12-12T12:00:00.000Z" }),
+  })
+  .openapi("ReviewFinding");
+
+export const ReviewPassSchema = z
+  .object({
+    prRecordId: z.string().openapi({ example: "clx0987654321" }),
+    passKey: z.string().openapi({
+      example: "commit:9fceb02d",
+      description: "`commit:<sha>` or `cycle:<n>`.",
+    }),
+    commitSha: z.string().nullable().openapi({ example: "9fceb02d" }),
+    reviewCycle: z.number().int().nullable().openapi({ example: null }),
+    verdict: z.string().openapi({ example: "COMMENT" }),
+    totalFindings: z.number().int().openapi({ example: 3 }),
+    createdAt: z
+      .string()
+      .datetime()
+      .openapi({ example: "2026-12-12T12:00:00.000Z" }),
+    outcomes: z.array(ReviewerOutcomeSchema),
+    findings: z.array(ReviewFindingSchema),
+  })
+  .openapi("ReviewPass");
+
+/** Query params for GET /prs/:id/review-passes */
+export const ReviewPassListQuerySchema = z
+  .object({
+    commitSha: z.string().optional().openapi({
+      example: "9fceb02d",
+      description: "Only the pass for this reviewed commit.",
+    }),
+    reviewCycle: z.string().optional().openapi({
+      example: "1",
+      description: "Only passes stored with this review cycle number.",
+    }),
+  })
+  .openapi("ReviewPassListQuery");
+
+/** Response for GET /prs/:id/review-passes */
+export const ReviewPassListResponseSchema = z
+  .object({
+    passes: z.array(ReviewPassSchema).openapi({
+      description: "The PR's review passes, oldest first.",
+    }),
+  })
+  .openapi("ReviewPassListResponse");
 
 // ─── Verification Check (LVB-5.1) ──────────────────────────────────────────────
 // Mirrored here rather than imported from the generated Prisma client so this

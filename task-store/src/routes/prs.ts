@@ -35,6 +35,11 @@
  *                              as a PullRequestEvent (field "gate"); report mode changes no other state
  *   GET    /prs/:id/events    fetch a PR's PullRequestEvent audit trail (?limit, ?cursor; returns nextCursor),
  *                              ordered by `at` ascending (oldest first)
+ *   POST   /prs/:id/review-passes  record one review pass (an outcome row per reviewer + a row per
+ *                              finding) in one transaction, keyed by commitSha or reviewCycle;
+ *                              a resend replaces the pass (200), a new key is 201. Separate from
+ *                              the findings ledger; off the MCP surface.
+ *   GET    /prs/:id/review-passes  list the PR's passes, oldest first (?commitSha, ?reviewCycle)
  */
 
 import { readJson } from "@app-vitals/agent-lib/http";
@@ -85,6 +90,10 @@ import {
   PrListQuerySchema,
   PrListResponseSchema,
   PullRequestSchema,
+  RecordReviewPassBodySchema,
+  ReviewPassListQuerySchema,
+  ReviewPassListResponseSchema,
+  ReviewPassSchema,
   UpdatePrBodySchema,
 } from "../openapi-schemas.ts";
 import {
@@ -92,6 +101,8 @@ import {
   MAX_CENSUS_ENTRIES,
   type PullRequestServiceLike,
 } from "../pull-request-service.ts";
+import { reviewPassInputError } from "../review-pass.ts";
+import type { ReviewPassServiceLike } from "../review-pass-service.ts";
 import { isOrgRepo } from "../validate.ts";
 
 // repos === null means admin token — bypass scope check; still enforce format.
@@ -637,10 +648,87 @@ const censusCursorRoute = createRoute({
   },
 });
 
+const recordReviewPassRoute = createRoute({
+  method: "post",
+  path: "/:id/review-passes",
+  tags: ["PRs"],
+  summary:
+    "Record one review pass: an outcome row per reviewer and a row per finding, in one transaction",
+  description:
+    "Stores one review pass on the PR: one `ReviewerOutcome` row per entry in `outcomes` (reviewer type, model, and the `returnedCount` / `survivedCount` / `postedCount` counts, zero stored as zero) carrying the pass `verdict` and `totalFindings`, and one `ReviewFinding` row per entry in `findings` (the reviewers that raised it, `verification` of `verified`, `dropped` or `unverified`, `posted`, `file`, `line`, `title`, `commentId`). The pass is keyed by the PR plus `commitSha`, or `reviewCycle` when no commit is sent (one is required). The whole pass is written in one transaction: re-sending a pass replaces its rows and returns `200`; a new key returns `201`. Rows take the PR's account and repo. Does not touch the findings ledger (`POST /prs/:id/findings`). Not part of the public MCP tool surface. `400` on a malformed body, no key, no outcomes, a reviewer type listed twice, or a finding with no reviewers.",
+  request: {
+    params: PrIdParamSchema,
+    body: {
+      content: { "application/json": { schema: RecordReviewPassBodySchema } },
+      required: true,
+    },
+  },
+  responses: {
+    201: {
+      content: { "application/json": { schema: ReviewPassSchema } },
+      description: "New pass recorded",
+    },
+    200: {
+      content: { "application/json": { schema: ReviewPassSchema } },
+      description: "Existing pass replaced",
+    },
+    400: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description: "Bad request — malformed or inconsistent pass",
+    },
+    404: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description:
+        "Not found — the PR does not exist, or its repo is outside the token's scope (indistinguishable by design)",
+    },
+  },
+});
+
+const listReviewPassesRoute = createRoute({
+  method: "get",
+  path: "/:id/review-passes",
+  tags: ["PRs"],
+  summary: "List a PR's recorded review passes, oldest first",
+  description:
+    "Returns `{ passes }`: each pass with its key, `verdict`, `totalFindings`, the per-reviewer `outcomes` and the `findings`. Optional `?commitSha=` or `?reviewCycle=` narrow to one pass. Not part of the public MCP tool surface.",
+  request: {
+    params: PrIdParamSchema,
+    query: ReviewPassListQuerySchema,
+  },
+  responses: {
+    200: {
+      content: {
+        "application/json": { schema: ReviewPassListResponseSchema },
+      },
+      description: "The PR's review passes",
+    },
+    400: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description: "Bad request — `reviewCycle` is not a non-negative integer",
+    },
+    404: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description:
+        "Not found — the PR does not exist, or its repo is outside the token's scope (indistinguishable by design)",
+    },
+  },
+});
+
 // ─── Factory ──────────────────────────────────────────────────────────────────
+
+/** Default when no review-pass service is wired: every call fails loudly. */
+const unwiredReviewPassService: ReviewPassServiceLike = {
+  async record() {
+    throw new Error("review passes are not configured");
+  },
+  async list() {
+    throw new Error("review passes are not configured");
+  },
+};
 
 export function createPrsRoutes(
   prService: PullRequestServiceLike,
+  reviewPassService: ReviewPassServiceLike = unwiredReviewPassService,
 ): OpenAPIHono<TaskStoreAuthEnv> {
   const app = new OpenAPIHono<TaskStoreAuthEnv>();
 
@@ -1212,6 +1300,39 @@ export function createPrsRoutes(
       },
       200,
     );
+  });
+
+  // ─── Review passes ─────────────────────────────────────────────────────────
+  // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
+  app.openapi(recordReviewPassRoute, async (c): Promise<any> => {
+    await loadScopedPr(c);
+    const input = c.req.valid("json");
+    const error = reviewPassInputError(input);
+    if (error) throw new BadRequestError(error);
+    const { pass, created } = await reviewPassService.record(
+      c.req.param("id"),
+      input,
+    );
+    return c.json(pass, created ? 201 : 200);
+  });
+
+  // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
+  app.openapi(listReviewPassesRoute, async (c): Promise<any> => {
+    await loadScopedPr(c);
+    const commitSha = c.req.query("commitSha") || undefined;
+    const cycleRaw = c.req.query("reviewCycle");
+    let reviewCycle: number | undefined;
+    if (cycleRaw !== undefined && cycleRaw !== "") {
+      reviewCycle = Number(cycleRaw);
+      if (!Number.isInteger(reviewCycle) || reviewCycle < 0) {
+        throw new BadRequestError("reviewCycle must be a non-negative integer");
+      }
+    }
+    const passes = await reviewPassService.list(c.req.param("id"), {
+      commitSha,
+      reviewCycle,
+    });
+    return c.json({ passes }, 200);
   });
 
   return app;

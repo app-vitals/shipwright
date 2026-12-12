@@ -1,0 +1,194 @@
+/**
+ * task-store/src/review-pass-service.ts
+ * ReviewPassService — stores and reads per-reviewer review outcomes and
+ * per-finding records for one review pass on a PR (quality-recording-2.1).
+ *
+ * record() writes a whole pass in one transaction: it locks the PR row,
+ * deletes any rows already stored under the pass key and inserts the new
+ * ones. Re-sending a pass therefore replaces it (no duplicates, also when two
+ * sends race — the row lock serialises them), and a review at a new commit is
+ * a new pass. accountId and repo are copied from the PR record.
+ *
+ * This path never reads or writes PrFinding (the findings ledger).
+ */
+
+import { BadRequestError, NotFoundError } from "./errors.ts";
+import type { PrismaClient, ReviewerOutcome, ReviewFinding } from "./index.ts";
+import {
+  type ReviewPassInput,
+  reviewPassInputError,
+  reviewPassKey,
+} from "./review-pass.ts";
+
+/** One stored pass: its key, pass-level verdict and every row it holds. */
+export interface ReviewPass {
+  prRecordId: string;
+  passKey: string;
+  commitSha: string | null;
+  reviewCycle: number | null;
+  verdict: string;
+  totalFindings: number;
+  createdAt: Date;
+  outcomes: ReviewerOutcome[];
+  findings: ReviewFinding[];
+}
+
+export interface RecordReviewPassResult {
+  pass: ReviewPass;
+  /** false when the pass key already held rows that were replaced. */
+  created: boolean;
+}
+
+export interface ListReviewPassesFilter {
+  commitSha?: string;
+  reviewCycle?: number;
+}
+
+/** The subset of ReviewPassService the routes depend on. */
+export interface ReviewPassServiceLike {
+  record(
+    prRecordId: string,
+    input: ReviewPassInput,
+  ): Promise<RecordReviewPassResult>;
+  list(
+    prRecordId: string,
+    filter?: ListReviewPassesFilter,
+  ): Promise<ReviewPass[]>;
+}
+
+/** Groups rows into passes, oldest pass first. */
+function groupPasses(
+  outcomes: ReviewerOutcome[],
+  findings: ReviewFinding[],
+): ReviewPass[] {
+  const passes = new Map<string, ReviewPass>();
+  for (const o of outcomes) {
+    let pass = passes.get(o.passKey);
+    if (!pass) {
+      pass = {
+        prRecordId: o.prRecordId,
+        passKey: o.passKey,
+        commitSha: o.commitSha,
+        reviewCycle: o.reviewCycle,
+        verdict: o.verdict,
+        totalFindings: o.totalFindings,
+        createdAt: o.createdAt,
+        outcomes: [],
+        findings: [],
+      };
+      passes.set(o.passKey, pass);
+    }
+    pass.outcomes.push(o);
+  }
+  for (const f of findings) passes.get(f.passKey)?.findings.push(f);
+  return [...passes.values()].sort(
+    (a, b) =>
+      a.createdAt.getTime() - b.createdAt.getTime() ||
+      a.passKey.localeCompare(b.passKey),
+  );
+}
+
+export class ReviewPassService implements ReviewPassServiceLike {
+  constructor(private prisma: PrismaClient) {}
+
+  async record(
+    prRecordId: string,
+    input: ReviewPassInput,
+  ): Promise<RecordReviewPassResult> {
+    const error = reviewPassInputError(input);
+    if (error) throw new BadRequestError(error);
+    const passKey = reviewPassKey(input) as string;
+    const commitSha = input.commitSha || null;
+    const reviewCycle =
+      typeof input.reviewCycle === "number" ? input.reviewCycle : null;
+
+    return await this.prisma.$transaction(async (tx) => {
+      // Row lock: concurrent writes for this PR run one after the other, so a
+      // racing resend sees the first copy and replaces it.
+      const locked = await tx.$queryRaw<
+        Array<{ accountId: string; repo: string }>
+      >`SELECT "accountId", "repo" FROM "PullRequest" WHERE "id" = ${prRecordId} FOR UPDATE`;
+      const pr = locked[0];
+      if (!pr) throw new NotFoundError("pr not found");
+
+      const key = { prRecordId, passKey };
+      const removed = await tx.reviewerOutcome.deleteMany({ where: key });
+      await tx.reviewFinding.deleteMany({ where: key });
+
+      const common = {
+        accountId: pr.accountId,
+        prRecordId,
+        repo: pr.repo,
+        passKey,
+        commitSha,
+        reviewCycle,
+      };
+      await tx.reviewerOutcome.createMany({
+        data: input.outcomes.map((o) => ({
+          ...common,
+          reviewerType: o.reviewerType,
+          model: o.model ?? null,
+          returnedCount: o.returnedCount,
+          survivedCount: o.survivedCount,
+          postedCount: o.postedCount,
+          verdict: input.verdict,
+          totalFindings: input.totalFindings,
+        })),
+      });
+      if (input.findings.length > 0) {
+        await tx.reviewFinding.createMany({
+          data: input.findings.map((f, position) => ({
+            ...common,
+            position,
+            reviewers: f.reviewers,
+            verification: f.verification,
+            posted: f.posted,
+            file: f.file ?? null,
+            line: f.line ?? null,
+            title: f.title,
+            commentId: f.commentId ?? null,
+          })),
+        });
+      }
+
+      const [outcomes, findings] = await Promise.all([
+        tx.reviewerOutcome.findMany({
+          where: key,
+          orderBy: { reviewerType: "asc" },
+        }),
+        tx.reviewFinding.findMany({
+          where: key,
+          orderBy: { position: "asc" },
+        }),
+      ]);
+      const [pass] = groupPasses(outcomes, findings);
+      return { pass: pass as ReviewPass, created: removed.count === 0 };
+    });
+  }
+
+  async list(
+    prRecordId: string,
+    filter: ListReviewPassesFilter = {},
+  ): Promise<ReviewPass[]> {
+    const where = {
+      prRecordId,
+      ...(filter.commitSha !== undefined
+        ? { commitSha: filter.commitSha }
+        : {}),
+      ...(filter.reviewCycle !== undefined
+        ? { reviewCycle: filter.reviewCycle }
+        : {}),
+    };
+    const [outcomes, findings] = await this.prisma.$transaction([
+      this.prisma.reviewerOutcome.findMany({
+        where,
+        orderBy: [{ createdAt: "asc" }, { reviewerType: "asc" }],
+      }),
+      this.prisma.reviewFinding.findMany({
+        where,
+        orderBy: [{ createdAt: "asc" }, { position: "asc" }],
+      }),
+    ]);
+    return groupPasses(outcomes, findings);
+  }
+}

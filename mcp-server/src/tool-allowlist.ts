@@ -77,6 +77,13 @@ import type { GeneratedTool } from "./generated-tools.ts";
  * they are write ops in the same "outside the agreed edit surface" category
  * as `sessions_update` / `prs_census` — document registration is driven by
  * the planning skills over HTTP, not by ad hoc MCP callers.
+ *
+ * quality-recording-2.1 added `POST /prs/{id}/review-passes` (record one
+ * review pass: per-reviewer outcomes and per-finding rows) and its read,
+ * `GET /prs/{id}/review-passes`. Both derive the same tool name,
+ * `prs_review_passes`, which is excluded: the write is recorded by the
+ * review command, not by ad hoc MCP callers, and the read is a quality
+ * record kept off the public surface with it.
  */
 export const EXCLUDED_TOOLS: readonly string[] = [
   // tasks: pipeline-internal lifecycle
@@ -124,6 +131,9 @@ export const EXCLUDED_TOOLS: readonly string[] = [
   // ad hoc MCP callers.
   "tasks_gate",
   "prs_gate",
+  // prs: review-pass records (quality-recording-2.1, POST and GET
+  // /prs/{id}/review-passes — one tool name for both).
+  "prs_review_passes",
 ] as const;
 
 /**

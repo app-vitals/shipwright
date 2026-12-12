@@ -420,6 +420,8 @@ model PullRequest {
   findings           PrFinding[]
   events             PullRequestEvent[]
   verificationChecks VerificationCheck[]
+  reviewerOutcomes   ReviewerOutcome[]
+  reviewFindings     ReviewFinding[]
 
   @@unique([accountId, repo, prNumber])
   @@index([accountId])
@@ -478,6 +480,83 @@ model PrFinding {
 
   @@index([prRecordId, ref])
   @@index([prRecordId, source])
+}
+
+// ─── Review pass records (quality-recording-2.1) ──────────────────────────────
+// One review pass on a PR = one row per configured reviewer (ReviewerOutcome)
+// plus one row per merged finding (ReviewFinding), written together in one
+// transaction by POST /prs/:id/review-passes. Separate from PrFinding (the
+// findings ledger that drives re-review decisions), which this path never
+// writes.
+//
+// A pass is keyed by (prRecordId, passKey): passKey is `commit:<sha>` for the
+// reviewed commit, or `cycle:<n>` when only the review cycle is known. A
+// re-sent pass replaces its rows (no duplicates); a new commit is a new pass.
+// The pass verdict and total findings are repeated on each outcome row so a
+// pass needs no parent table.
+//
+// accountId and repo are copied from the parent PullRequest at write time
+// (accountId required, no default; repo lets the data-move tool move the rows
+// with their repo). Unlike PrFinding these cascade on PR delete: they are
+// derived measurements with no meaning without their PR.
+
+enum ReviewFindingVerification {
+  verified
+  dropped
+  unverified // the verifier did not run or failed
+}
+
+model ReviewerOutcome {
+  id          String      @id @default(cuid())
+  accountId   String // tenant scope; required, no default — copied from the PR
+  prRecordId  String
+  pullRequest PullRequest @relation(fields: [prRecordId], references: [id], onDelete: Cascade)
+  repo        String
+
+  passKey     String
+  commitSha   String?
+  reviewCycle Int?
+
+  reviewerType  String
+  model         String?
+  returnedCount Int // findings the reviewer returned
+  survivedCount Int // of those, findings that survived verification
+  postedCount   Int // of those, findings posted after the confidence floor and cap
+
+  verdict       String // pass verdict: APPROVE | COMMENT | REQUEST_CHANGES
+  totalFindings Int // pass findings after merge and verification
+
+  createdAt DateTime @default(now())
+
+  @@unique([prRecordId, passKey, reviewerType])
+  @@index([accountId])
+  @@index([repo, reviewerType])
+}
+
+model ReviewFinding {
+  id          String      @id @default(cuid())
+  accountId   String // tenant scope; required, no default — copied from the PR
+  prRecordId  String
+  pullRequest PullRequest @relation(fields: [prRecordId], references: [id], onDelete: Cascade)
+  repo        String
+
+  passKey     String
+  commitSha   String?
+  reviewCycle Int?
+  position    Int // index in the pass's findings array; unique per pass
+
+  reviewers    String[]
+  verification ReviewFindingVerification
+  posted       Boolean
+  file         String?
+  line         Int?
+  title        String
+  commentId    String? // GitHub id of the posted comment, when posted
+
+  createdAt DateTime @default(now())
+
+  @@unique([prRecordId, passKey, position])
+  @@index([accountId])
 }
 
 // ─── Pull Request Event ───────────────────────────────────────────────────────

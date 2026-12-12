@@ -193,7 +193,11 @@ An edge can require a specific deployment stage instead of the default rules abo
 
 ### PR tracking & dispatch guards
 
-PR origin metrics, verification checks, skip tracking (reason-aware auto-block), the same-branch exclusivity guard, and the session archive sweep are documented in [`task-store-pr-tracking.md`](./task-store-pr-tracking.md).
+PR origin metrics, verification checks, review passes, skip tracking (reason-aware auto-block), the same-branch exclusivity guard, and the session archive sweep are documented in [`task-store-pr-tracking.md`](./task-store-pr-tracking.md).
+
+### Review passes
+
+`POST /prs/:id/review-passes` records one review pass on a PR in one transaction: a `ReviewerOutcome` row per configured reviewer (`reviewerType`, `model`, and `returnedCount` / `survivedCount` / `postedCount`, zero stored as `0`, plus the pass `verdict` and `totalFindings`) and a `ReviewFinding` row per merged finding (`reviewers`, `verification` of `verified` / `dropped` / `unverified`, `posted`, `file`, `line`, `title`, `commentId`). The pass is keyed by the PR record plus the reviewed `commitSha`, or `reviewCycle` when no commit is sent: re-sending a pass replaces it (no duplicates, `200`), a new commit is a new pass (`201`). `GET /prs/:id/review-passes` reads them back. These tables are separate from the `PrFinding` findings ledger, which this path never writes, and both routes are off the MCP surface. Details in [`task-store-pr-tracking.md`](./task-store-pr-tracking.md#review-passes).
 
 ### Required-dispatch gate outcomes
 

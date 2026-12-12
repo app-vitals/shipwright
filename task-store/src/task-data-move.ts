@@ -38,6 +38,8 @@ export const MOVED_TABLES = [
   "ReadinessSnapshot",
   "RepoCronRun",
   "PatrolFinding",
+  "ReviewerOutcome",
+  "ReviewFinding",
 ] as const;
 
 /**
@@ -349,6 +351,9 @@ export async function planMove(
     "ReadinessSnapshot",
     "RepoCronRun",
     "PatrolFinding",
+    // Review-pass rows copy their PR's repo, so they move with it.
+    "ReviewerOutcome",
+    "ReviewFinding",
   ] as const) {
     const rows = await db.$queryRawUnsafe<
       Array<{ id: string; accountId: string; repo: string }>

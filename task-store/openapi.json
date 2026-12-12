@@ -2946,6 +2946,150 @@
         }
       }
     },
+    "/prs/{id}/review-passes": {
+      "post": {
+        "tags": [
+          "PRs"
+        ],
+        "summary": "Record one review pass: an outcome row per reviewer and a row per finding, in one transaction",
+        "description": "Stores one review pass on the PR: one `ReviewerOutcome` row per entry in `outcomes` (reviewer type, model, and the `returnedCount` / `survivedCount` / `postedCount` counts, zero stored as zero) carrying the pass `verdict` and `totalFindings`, and one `ReviewFinding` row per entry in `findings` (the reviewers that raised it, `verification` of `verified`, `dropped` or `unverified`, `posted`, `file`, `line`, `title`, `commentId`). The pass is keyed by the PR plus `commitSha`, or `reviewCycle` when no commit is sent (one is required). The whole pass is written in one transaction: re-sending a pass replaces its rows and returns `200`; a new key returns `201`. Rows take the PR's account and repo. Does not touch the findings ledger (`POST /prs/:id/findings`). Not part of the public MCP tool surface. `400` on a malformed body, no key, no outcomes, a reviewer type listed twice, or a finding with no reviewers.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx0987654321"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordReviewPassBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Existing pass replaced",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewPass"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "New pass recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewPass"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request — malformed or inconsistent pass",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found — the PR does not exist, or its repo is outside the token's scope (indistinguishable by design)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "PRs"
+        ],
+        "summary": "List a PR's recorded review passes, oldest first",
+        "description": "Returns `{ passes }`: each pass with its key, `verdict`, `totalFindings`, the per-reviewer `outcomes` and the `findings`. Optional `?commitSha=` or `?reviewCycle=` narrow to one pass. Not part of the public MCP tool surface.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx0987654321"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "9fceb02d",
+              "description": "Only the pass for this reviewed commit."
+            },
+            "required": false,
+            "description": "Only the pass for this reviewed commit.",
+            "name": "commitSha",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "1",
+              "description": "Only passes stored with this review cycle number."
+            },
+            "required": false,
+            "description": "Only passes stored with this review cycle number.",
+            "name": "reviewCycle",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The PR's review passes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewPassListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request — `reviewCycle` is not a non-negative integer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found — the PR does not exist, or its repo is outside the token's scope (indistinguishable by design)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/sessions": {
       "get": {
         "tags": [
@@ -7959,6 +8103,467 @@
           "total",
           "limit",
           "nextCursor"
+        ]
+      },
+      "ReviewPass": {
+        "type": "object",
+        "properties": {
+          "prRecordId": {
+            "type": "string",
+            "example": "clx0987654321"
+          },
+          "passKey": {
+            "type": "string",
+            "example": "commit:9fceb02d",
+            "description": "`commit:<sha>` or `cycle:<n>`."
+          },
+          "commitSha": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "9fceb02d"
+          },
+          "reviewCycle": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "example": null
+          },
+          "verdict": {
+            "type": "string",
+            "example": "COMMENT"
+          },
+          "totalFindings": {
+            "type": "integer",
+            "example": 3
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-12T12:00:00.000Z"
+          },
+          "outcomes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewerOutcome"
+            }
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewFinding"
+            }
+          }
+        },
+        "required": [
+          "prRecordId",
+          "passKey",
+          "commitSha",
+          "reviewCycle",
+          "verdict",
+          "totalFindings",
+          "createdAt",
+          "outcomes",
+          "findings"
+        ]
+      },
+      "ReviewerOutcome": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "clxoutcome123456"
+          },
+          "accountId": {
+            "type": "string",
+            "example": "acct_123"
+          },
+          "prRecordId": {
+            "type": "string",
+            "example": "clx0987654321"
+          },
+          "repo": {
+            "type": "string",
+            "example": "org/repo"
+          },
+          "passKey": {
+            "type": "string",
+            "example": "commit:9fceb02d"
+          },
+          "commitSha": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "9fceb02d"
+          },
+          "reviewCycle": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "example": null
+          },
+          "reviewerType": {
+            "type": "string",
+            "example": "shipwright:code-reviewer"
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "opus"
+          },
+          "returnedCount": {
+            "type": "integer",
+            "example": 3
+          },
+          "survivedCount": {
+            "type": "integer",
+            "example": 2
+          },
+          "postedCount": {
+            "type": "integer",
+            "example": 2
+          },
+          "verdict": {
+            "type": "string",
+            "example": "COMMENT"
+          },
+          "totalFindings": {
+            "type": "integer",
+            "example": 3
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-12T12:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "accountId",
+          "prRecordId",
+          "repo",
+          "passKey",
+          "commitSha",
+          "reviewCycle",
+          "reviewerType",
+          "model",
+          "returnedCount",
+          "survivedCount",
+          "postedCount",
+          "verdict",
+          "totalFindings",
+          "createdAt"
+        ]
+      },
+      "ReviewFinding": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "clxrfinding123456"
+          },
+          "accountId": {
+            "type": "string",
+            "example": "acct_123"
+          },
+          "prRecordId": {
+            "type": "string",
+            "example": "clx0987654321"
+          },
+          "repo": {
+            "type": "string",
+            "example": "org/repo"
+          },
+          "passKey": {
+            "type": "string",
+            "example": "commit:9fceb02d"
+          },
+          "commitSha": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "9fceb02d"
+          },
+          "reviewCycle": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "example": null
+          },
+          "position": {
+            "type": "integer",
+            "example": 0
+          },
+          "reviewers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "shipwright:code-reviewer"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "verified",
+              "dropped",
+              "unverified"
+            ],
+            "example": "verified"
+          },
+          "posted": {
+            "type": "boolean",
+            "example": true
+          },
+          "file": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "src/auth.ts"
+          },
+          "line": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "example": 12
+          },
+          "title": {
+            "type": "string",
+            "example": "Token compared with =="
+          },
+          "commentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2400012345"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-12T12:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "accountId",
+          "prRecordId",
+          "repo",
+          "passKey",
+          "commitSha",
+          "reviewCycle",
+          "position",
+          "reviewers",
+          "verification",
+          "posted",
+          "file",
+          "line",
+          "title",
+          "commentId",
+          "createdAt"
+        ]
+      },
+      "RecordReviewPassBody": {
+        "type": "object",
+        "properties": {
+          "commitSha": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "example": "9fceb02d0ae598e95dc970b74767f19372d61af8",
+            "description": "The reviewed commit. With the PR it keys the pass: re-sending it replaces the pass, a new commit is a new pass. Wins over `reviewCycle` when both are sent."
+          },
+          "reviewCycle": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 1,
+            "description": "Review cycle number, used as the pass key when `commitSha` is not sent. One of the two is required."
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "APPROVE",
+              "COMMENT",
+              "REQUEST_CHANGES"
+            ],
+            "example": "COMMENT",
+            "description": "The verdict the review posted."
+          },
+          "totalFindings": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 0,
+            "description": "Findings in the pass after merge and verification."
+          },
+          "outcomes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewerOutcomeInput"
+            },
+            "minItems": 1,
+            "maxItems": 50,
+            "description": "One entry per configured reviewer, including reviewers that returned nothing (all counts 0). A single-reviewer review sends one entry."
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewFindingInput"
+            },
+            "maxItems": 500,
+            "default": [],
+            "description": "One entry per merged finding, in posting order."
+          }
+        },
+        "required": [
+          "verdict",
+          "totalFindings",
+          "outcomes"
+        ]
+      },
+      "ReviewerOutcomeInput": {
+        "type": "object",
+        "properties": {
+          "reviewerType": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "example": "shipwright:code-reviewer",
+            "description": "The reviewer subagent type. Unique within a pass."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 200,
+            "example": "opus",
+            "description": "The model the review command resolved for this reviewer's dispatch; omit or null when unknown."
+          },
+          "returnedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 0,
+            "description": "Findings this reviewer returned."
+          },
+          "survivedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 0,
+            "description": "Of those, findings that survived verification."
+          },
+          "postedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 0,
+            "description": "Of those, findings posted after the confidence floor and cap."
+          }
+        },
+        "required": [
+          "reviewerType",
+          "returnedCount",
+          "survivedCount",
+          "postedCount"
+        ]
+      },
+      "ReviewFindingInput": {
+        "type": "object",
+        "properties": {
+          "reviewers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "minItems": 1,
+            "maxItems": 50,
+            "example": [
+              "shipwright:code-reviewer",
+              "example:security-reviewer"
+            ],
+            "description": "Every reviewer that raised this finding (a finding raised by two reviewers is one entry naming both)."
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "verified",
+              "dropped",
+              "unverified"
+            ],
+            "example": "verified",
+            "description": "`verified` (kept by the verifier), `dropped` (removed by the verifier) or `unverified` (the verifier did not run or failed)."
+          },
+          "posted": {
+            "type": "boolean",
+            "example": true
+          },
+          "file": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 1000,
+            "example": "src/auth.ts"
+          },
+          "line": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 2147483647,
+            "example": 12
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "example": "Token compared with ==",
+            "description": "Short title of the finding."
+          },
+          "commentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 100,
+            "example": "2400012345",
+            "description": "GitHub id of the posted review comment, when posted."
+          }
+        },
+        "required": [
+          "reviewers",
+          "verification",
+          "posted",
+          "title"
+        ]
+      },
+      "ReviewPassListResponse": {
+        "type": "object",
+        "properties": {
+          "passes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewPass"
+            },
+            "description": "The PR's review passes, oldest first."
+          }
+        },
+        "required": [
+          "passes"
         ]
       },
       "SessionListResponse": {
