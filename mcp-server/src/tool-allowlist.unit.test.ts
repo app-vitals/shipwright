@@ -109,6 +109,35 @@ describe("review-pass routes stay off the MCP surface (quality-recording-2.1)", 
     };
     expect(allowedTools([tool])).toEqual([]);
   });
+
+  it("keeps the block-episode routes off the MCP surface", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const spec = JSON.parse(
+      readFileSync(
+        join(import.meta.dir, "../../task-store/openapi.json"),
+        "utf8",
+      ),
+    ) as { paths: Record<string, Record<string, unknown>> };
+    const paths = Object.keys(spec.paths).filter((p) =>
+      p.startsWith("/block-episodes"),
+    );
+    expect(paths.sort()).toEqual([
+      "/block-episodes",
+      "/block-episodes/summary",
+    ]);
+    const tools = [
+      { name: "block-episodes_list" },
+      { name: "block-episodes_summary" },
+    ].map((t) => ({
+      ...(generatedTools[0] as (typeof generatedTools)[number]),
+      ...t,
+    }));
+    expect(allowedTools(tools)).toEqual([]);
+    expect(allowedTools(generatedTools).map((t) => t.name)).not.toEqual(
+      expect.arrayContaining(["block-episodes_list"]),
+    );
+  });
 });
 
 describe("CI result reads stay off the MCP surface (pipeline-friction-3.2)", () => {

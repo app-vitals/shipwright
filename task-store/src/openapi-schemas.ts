@@ -147,6 +147,10 @@ export const TaskSchema = z
       .nullable()
       .optional()
       .openapi({ example: "Waiting on dependency" }),
+    blockedReasonCode: z.string().nullable().optional().openapi({
+      example: "needs_decision",
+      description: "The explicit reason code written with the block, if any.",
+    }),
     note: z.string().nullable().optional().openapi({ example: "Some notes" }),
     type: z.string().nullable().optional().openapi({ example: "feature" }),
     priority: z.string().nullable().optional().openapi({
@@ -508,6 +512,10 @@ export const PullRequestSchema = z
       .nullable()
       .optional()
       .openapi({ example: "no linked task" }),
+    blockedReasonCode: z.string().nullable().optional().openapi({
+      example: "main_red",
+      description: "The explicit reason code written with the block, if any.",
+    }),
     origin: z.enum(PR_ORIGIN_VALUES).nullable().optional().openapi({
       example: "shipwright",
       description:
@@ -1306,6 +1314,11 @@ const PrInputSchema = z.unknown().optional().openapi({
  */
 export const CreateTaskBodySchema = z
   .object({
+    reasonCode: z.string().nullable().optional().openapi({
+      example: "needs_decision",
+      description:
+        "Optional block reason code (open string, e.g. `main_red`, `gate`, or any new code). When given with a write that sets a block it wins over parsing `blockedReason` and is stored as `blockedReasonCode`; a code outside the seeded table is stored as given with resolver `unknown`. Omit it and the code is parsed from the reason text. Older clients that never send it keep working.",
+    }),
     title: z
       .string()
       .min(1)
@@ -1368,6 +1381,11 @@ export const CreateTaskBodySchema = z
 /** Request body for PATCH /tasks/:id */
 export const UpdateTaskBodySchema = z
   .object({
+    reasonCode: z.string().nullable().optional().openapi({
+      example: "needs_decision",
+      description:
+        "Optional block reason code (open string, e.g. `main_red`, `gate`, or any new code). When given with a write that sets a block it wins over parsing `blockedReason` and is stored as `blockedReasonCode`; a code outside the seeded table is stored as given with resolver `unknown`. Omit it and the code is parsed from the reason text. Older clients that never send it keep working.",
+    }),
     pr: PrInputSchema,
     priority: z.enum(PRIORITIES).nullable().optional().openapi({
       example: "high",
@@ -1582,6 +1600,11 @@ export const ClaimBodySchema = z
 export const FailBodySchema = z
   .object({
     reason: z.string().optional().openapi({ example: "build failed" }),
+    reasonCode: z.string().nullable().optional().openapi({
+      example: "ci_needs_human",
+      description:
+        "Optional block reason code (open string, e.g. `main_red`, `gate`, or any new code). When given with a write that sets a block it wins over parsing `blockedReason` and is stored as `blockedReasonCode`; a code outside the seeded table is stored as given with resolver `unknown`. Omit it and the code is parsed from the reason text. Older clients that never send it keep working.",
+    }),
   })
   .openapi("FailBody");
 
@@ -1986,7 +2009,14 @@ export const ClaimNextBodySchema = z
   .openapi("ClaimNextBody");
 
 export const UpdatePrBodySchema = z
-  .record(z.string(), z.unknown())
+  .object({
+    reasonCode: z.string().nullable().optional().openapi({
+      example: "main_red",
+      description:
+        "Optional block reason code (open string). When given with a write that sets `blocked: true` it wins over parsing `blockedReason` and is stored as `blockedReasonCode`; a code outside the seeded table is stored as given with resolver `unknown`. Omit it and the code is parsed from the reason text. Older clients that never send it keep working.",
+    }),
+  })
+  .catchall(z.unknown())
   .openapi("UpdatePrBody");
 
 export const PatchPrBodySchema = z
@@ -3742,3 +3772,108 @@ export const PlanDocumentListResponseSchema = z
 export const PlanDocumentIdParamSchema = z
   .object({ id: z.string().openapi({ example: "clxdoc1234567890" }) })
   .openapi("PlanDocumentIdParam");
+
+// ─── Block episodes (pipeline-friction 3.1) ───────────────────────────────────
+
+const blockEpisodeWindowQuery = {
+  repo: z.string().optional().openapi({
+    example: "org/repo",
+    description: "Only episodes for this repo.",
+  }),
+  from: z.string().optional().openapi({
+    example: "2026-12-01T00:00:00.000Z",
+    description: "ISO timestamp; only episodes started at or after it.",
+  }),
+  to: z.string().optional().openapi({
+    example: "2026-12-08T00:00:00.000Z",
+    description: "ISO timestamp; only episodes started at or before it.",
+  }),
+  accountId: z.string().optional().openapi({
+    example: "acct_123",
+    description: "Admin tokens only: narrow to one account.",
+  }),
+};
+
+/** Query params for GET /block-episodes */
+export const BlockEpisodeListQuerySchema = z
+  .object({
+    ...blockEpisodeWindowQuery,
+    reasonCode: z.string().optional().openapi({ example: "main_red" }),
+    resolver: z.string().optional().openapi({
+      example: "human",
+      description: "human | automation | either | unknown",
+    }),
+    state: z
+      .string()
+      .optional()
+      .openapi({ example: "open", description: "`open` or `closed`." }),
+    limit: z.string().optional().openapi({
+      example: "50",
+      description: "Max records (default 50, max 500).",
+    }),
+    cursor: cursorQueryParam("block episodes"),
+  })
+  .openapi("BlockEpisodeListQuery");
+
+/** Query params for GET /block-episodes/summary */
+export const BlockEpisodeSummaryQuerySchema = z
+  .object(blockEpisodeWindowQuery)
+  .openapi("BlockEpisodeSummaryQuery");
+
+export const BlockEpisodeSchema = z
+  .object({
+    id: z.string(),
+    accountId: z.string(),
+    subjectKind: z.enum(["task", "pull_request"]),
+    subjectId: z.string(),
+    repo: z.string().openapi({ example: "org/repo" }),
+    reasonCode: z.string().openapi({ example: "main_red" }),
+    reasonText: z.string().nullable(),
+    checkName: z.string().nullable(),
+    resolver: z.string().openapi({ example: "either" }),
+    hitl: z.boolean(),
+    groupKey: z.string().nullable(),
+    startTime: z.string().openapi({ example: "2026-12-01T00:00:00.000Z" }),
+    endTime: z.string().nullable(),
+    endedBy: z.enum(["auto", "human", "merged", "cancelled"]).nullable(),
+    durationMs: z.number().int().openapi({
+      description:
+        "End minus start; an open episode reports elapsed time to now.",
+    }),
+  })
+  .openapi("BlockEpisode");
+
+export const BlockEpisodeListResponseSchema = z
+  .object({
+    episodes: z
+      .array(BlockEpisodeSchema)
+      .openapi({ description: "Newest first by start time." }),
+    total: z.number().int().openapi({ example: 1 }),
+    limit: z.number().int().openapi({ example: 50 }),
+    nextCursor: nextCursorField,
+  })
+  .openapi("BlockEpisodeListResponse");
+
+export const BlockSummaryGroupSchema = z
+  .object({
+    key: z.string().openapi({ example: "main_red" }),
+    episodes: z.number().int(),
+    groupKeys: z
+      .number()
+      .int()
+      .openapi({ description: "Distinct non-null group keys." }),
+    open: z.number().int(),
+    totalDurationMs: z.number().int(),
+    medianDurationMs: z.number().int(),
+    p90DurationMs: z.number().int(),
+  })
+  .openapi("BlockSummaryGroup");
+
+export const BlockSummaryResponseSchema = z
+  .object({
+    byReasonCode: z.array(BlockSummaryGroupSchema),
+    byResolver: z.array(BlockSummaryGroupSchema).openapi({
+      description: "`either` and `unknown` are their own buckets.",
+    }),
+  })
+  .openapi("BlockSummaryResponse");

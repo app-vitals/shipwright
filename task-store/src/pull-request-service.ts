@@ -68,6 +68,10 @@ import {
   keyCursorWhere,
 } from "./lib/cursor.ts";
 import type { FieldsProjection } from "./lib/fields-projection.ts";
+import {
+  fireTransition,
+  type TransitionCallback,
+} from "./block-episode-recorder.ts";
 import { buildRepoOrgWhere } from "./lib/repo-org-filter.ts";
 import { deriveOrigin } from "./pr-origin-derivation.ts";
 import { computePrTransitionDiff } from "./pr-transition-diff.ts";
@@ -246,6 +250,7 @@ export function isPatchPhaseBlockReason(
 const CLEARED_BLOCK_FIELDS = {
   blocked: false,
   blockedReason: null,
+  blockedReasonCode: null,
   blockedHeadSha: null,
   skipCount: 0,
   lastSkippedAt: null,
@@ -564,11 +569,27 @@ export interface PullRequestServiceLike {
   getCensusCursor(repo: string, accountId: string): Promise<string | null>;
 }
 
+/** A transition waiting for its transaction to commit: before, after, method, actor. */
+type QueuedTransition = [
+  PullRequest | null,
+  PullRequest,
+  string,
+  string | null,
+];
+
 export class PullRequestService implements PullRequestServiceLike {
+  private queues = new WeakMap<object, QueuedTransition[]>();
+
   constructor(
     private prisma: PrismaClient,
     private clock: Clock = SystemClock(),
     private isUnbundled: UnbundledLookup = isUnbundledBranch,
+    /**
+     * Optional after-commit hook (pipeline-friction 1.3), called once per
+     * recorded transition after the update has committed, never inside the
+     * transaction. Errors it throws are logged as warnings and swallowed.
+     */
+    private onTransition?: TransitionCallback<PullRequest>,
   ) {}
 
   // ─── Reads ─────────────────────────────────────────────────────────────────
@@ -796,16 +817,32 @@ export class PullRequestService implements PullRequestServiceLike {
   async update(id: string, input: PullRequestUpdate): Promise<PullRequest> {
     const { ciResults, ciFinalize, ...data } = input;
     try {
-      if (ciResults !== undefined) {
-        // Results and the PR's own columns commit together.
-        return await this.prisma.$transaction((tx) =>
-          this.applyUpdate(tx, id, data, {
-            results: ciResults,
-            finalize: ciFinalize === true,
-          }),
+      // Pipeline-friction 1.3: the pre-write snapshot the after-commit callback
+      // needs. Skipped without a callback so the default path is unchanged.
+      const before = this.onTransition
+        ? await this.prisma.pullRequest.findUnique({ where: { id } })
+        : null;
+      const after =
+        ciResults !== undefined
+          ? // Results and the PR's own columns commit together.
+            await this.prisma.$transaction((tx) =>
+              this.applyUpdate(tx, id, data, {
+                results: ciResults,
+                finalize: ciFinalize === true,
+              }),
+            )
+          : await this.applyUpdate(this.prisma, id, data);
+      // Fired after the write (and any CI-results transaction) has committed.
+      if (before) {
+        await fireTransition(
+          this.onTransition,
+          before,
+          after,
+          "update",
+          before.claimedBy ?? "system",
         );
       }
-      return await this.applyUpdate(this.prisma, id, data);
+      return after;
     } catch (err: unknown) {
       throw this.translateNotFound(err, "pr not found");
     }
@@ -890,6 +927,11 @@ export class PullRequestService implements PullRequestServiceLike {
   ): Promise<PullRequest> {
     {
       const updateData: Prisma.PullRequestUpdateInput = { ...data };
+
+      // Lifting a block drops its code unless the caller sets one in the same write.
+      if (data.blocked === false && data.blockedReasonCode === undefined) {
+        updateData.blockedReasonCode = null;
+      }
 
       // Quality recording 1.1: a commit count is written only when actually
       // supplied. null/undefined means "not fetched" — never overwrite a
@@ -1104,7 +1146,7 @@ export class PullRequestService implements PullRequestServiceLike {
   ): Promise<{ status: 200 | 201; record: PullRequest }> {
     const now = this.clock.now().toISOString();
 
-    const result = await this.prisma.$transaction(async (tx) => {
+    const result = await this.transact(async (tx) => {
       const existing = await tx.pullRequest.findUnique({
         where: { accountId_repo_prNumber: { accountId, repo, prNumber } },
       });
@@ -1299,7 +1341,7 @@ export class PullRequestService implements PullRequestServiceLike {
   async complete(id: string): Promise<PullRequest> {
     const now = this.clock.now().toISOString();
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.transact(async (tx) => {
         // Capture the before-state up front — the actor is the current
         // claimant, which the same update clears to null.
         const before = await tx.pullRequest.findUnique({ where: { id } });
@@ -1393,7 +1435,7 @@ export class PullRequestService implements PullRequestServiceLike {
     // "before" snapshot to diff against, and reading it inside the tx keeps the
     // audit atomic with the update. When neither optional arg is provided the
     // read also stands in for the update's own existence check.
-    return await this.prisma.$transaction(async (tx) => {
+    return await this.transact(async (tx) => {
       const existing = await tx.pullRequest.findUnique({ where: { id } });
 
       // A missing record is a NotFoundError regardless of which args were
@@ -1468,7 +1510,7 @@ export class PullRequestService implements PullRequestServiceLike {
     );
     const cutoff = new Date(now.getTime() - cutoffMs).toISOString();
 
-    return this.prisma.$transaction(async (tx) => {
+    return this.transact(async (tx) => {
       // Step 1: Count active claims by this agent
       const activeCount = await tx.pullRequest.count({
         where: {
@@ -1597,7 +1639,7 @@ export class PullRequestService implements PullRequestServiceLike {
     }
 
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.transact(async (tx) => {
         const existing = await tx.pullRequest.findUnique({ where: { id } });
         if (!existing) {
           throw new NotFoundError("pr not found");
@@ -1645,7 +1687,7 @@ export class PullRequestService implements PullRequestServiceLike {
   async recordSkip(id: string): Promise<PullRequest> {
     const now = this.clock.now().toISOString();
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.transact(async (tx) => {
         // Snapshot before the first update so the audit diff spans the whole
         // recordSkip (both the increment and any threshold auto-block).
         const before = await tx.pullRequest.findUnique({ where: { id } });
@@ -1715,7 +1757,7 @@ export class PullRequestService implements PullRequestServiceLike {
     }
 
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.transact(async (tx) => {
         const existing = await tx.pullRequest.findUnique({ where: { id } });
         if (!existing) {
           throw new NotFoundError("pr not found");
@@ -1732,6 +1774,7 @@ export class PullRequestService implements PullRequestServiceLike {
         ) {
           updateData.blocked = false;
           updateData.blockedReason = null;
+          updateData.blockedReasonCode = null;
         }
 
         const record = await tx.pullRequest.update({
@@ -1764,7 +1807,7 @@ export class PullRequestService implements PullRequestServiceLike {
    * PullRequestEvent rows (method "unblock") in the same transaction.
    */
   async unblock(id: string): Promise<PullRequest> {
-    return await this.prisma.$transaction(async (tx) => {
+    return await this.transact(async (tx) => {
       const before = await tx.pullRequest.findUnique({ where: { id } });
       if (!before) {
         throw new NotFoundError("pr not found");
@@ -1784,9 +1827,17 @@ export class PullRequestService implements PullRequestServiceLike {
       if (count === 0) {
         throw new ConflictError("pr is not currently blocked");
       }
-      const after = await tx.pullRequest.findUnique({ where: { id } });
+      let after = await tx.pullRequest.findUnique({ where: { id } });
       if (!after) {
         throw new NotFoundError("pr not found");
+      }
+      // The block's reason code goes with it. A separate write, only when a
+      // code was stored, so a block without one costs nothing extra.
+      if (after.blockedReasonCode) {
+        after = await tx.pullRequest.update({
+          where: { id },
+          data: { blockedReasonCode: null },
+        });
       }
       await this.recordTransition(
         tx,
@@ -1814,7 +1865,7 @@ export class PullRequestService implements PullRequestServiceLike {
     input: GateOutcomeInput,
     actor: string,
   ): Promise<PullRequest> {
-    return await this.prisma.$transaction(async (tx) => {
+    return await this.transact(async (tx) => {
       const enforce = input.mode === "enforce";
       if (enforce) {
         // Serialize concurrent gate calls on this PR so the event-derived miss
@@ -1872,7 +1923,13 @@ export class PullRequestService implements PullRequestServiceLike {
           : (gatePrBlockChange(pr, t, at) ?? {});
       if (Object.keys(data).length === 0) return { ...pr, gateMissCount };
 
+      // A gate block or clear never carries a reason code, and a stale one must not outlive the block.
+      if ("blocked" in data) {
+        (data as Prisma.PullRequestUpdateManyMutationInput).blockedReasonCode =
+          null;
+      }
       const after = await tx.pullRequest.update({ where: { id }, data });
+      this.queueTransition(tx, pr, after, "recordGate", actor);
       for (const change of gateFieldChanges(pr, after, GATE_PR_FIELDS)) {
         await tx.pullRequestEvent.create({
           data: {
@@ -2265,6 +2322,7 @@ export class PullRequestService implements PullRequestServiceLike {
     method: string,
     actor: string | null,
   ): Promise<void> {
+    this.queueTransition(tx, before, after, method, actor);
     const changes = computePrTransitionDiff(before, after);
     if (changes.length === 0) return;
     const at = this.clock.now().toISOString();
@@ -2281,6 +2339,39 @@ export class PullRequestService implements PullRequestServiceLike {
         },
       });
     }
+  }
+
+  /**
+   * Run `fn` in a `$transaction`, then, only once it has committed, hand each
+   * transition queued on its `tx` to `onTransition`. A rollback queues nothing
+   * and fires nothing. Callback failures never reach the caller (see
+   * fireTransition).
+   */
+  private async transact<T>(
+    fn: (tx: Prisma.TransactionClient) => Promise<T>,
+    opts?: { timeout?: number },
+  ): Promise<T> {
+    const queue: QueuedTransition[] = [];
+    const result = await this.prisma.$transaction(async (tx) => {
+      this.queues.set(tx, queue);
+      return fn(tx);
+    }, opts);
+    for (const [before, after, method, actor] of queue) {
+      await fireTransition(this.onTransition, before, after, method, actor);
+    }
+    return result;
+  }
+
+  /** Queue a transition for `transact` to fire after commit; no-op with no callback. */
+  private queueTransition(
+    tx: object,
+    before: PullRequest | null,
+    after: PullRequest,
+    method: string,
+    actor: string | null,
+  ): void {
+    if (!this.onTransition) return;
+    this.queues.get(tx)?.push([before, after, method, actor]);
   }
 
   /** Map Prisma's P2025 (record not found) to a NotFoundError; re-throw the rest. */

@@ -13,6 +13,7 @@
 
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import type { BlockEpisodeReadServiceLike } from "./block-episode-service.ts";
 import type { CiResultReadServiceLike } from "./ci-result-read-service.ts";
 import type { CoverageSnapshotServiceLike } from "./coverage-snapshot-service.ts";
 import type { DocumentServiceLike } from "./document-service.ts";
@@ -21,6 +22,7 @@ import type { PullRequestServiceLike } from "./pull-request-service.ts";
 import type { ReadinessSnapshotServiceLike } from "./readiness-snapshot-service.ts";
 import type { ReadinessSummaryServiceLike } from "./readiness-summary-service.ts";
 import type { RepoCronRunServiceLike } from "./repo-cron-run-service.ts";
+import { createBlockEpisodesRoutes } from "./routes/block-episodes.ts";
 import { createCiResultReadRoutes } from "./routes/ci-result-reads.ts";
 import { createCoverageSnapshotsRoutes } from "./routes/coverage-snapshots.ts";
 import { createCronRunsRoutes } from "./routes/cron-runs.ts";
@@ -269,6 +271,15 @@ const stubCoverageSnapshotService: CoverageSnapshotServiceLike = {
   },
 };
 
+const stubBlockEpisodeService: BlockEpisodeReadServiceLike = {
+  async list() {
+    return { episodes: [], total: 0, nextCursor: null };
+  },
+  async summary() {
+    return { byReasonCode: [], byResolver: [] };
+  },
+};
+
 const stubRepoCronRunService: RepoCronRunServiceLike = {
   async record() {
     return {} as never;
@@ -348,6 +359,7 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
   const coverageSnapshotsApp = createCoverageSnapshotsRoutes(
     stubCoverageSnapshotService,
   );
+  const blockEpisodesApp = createBlockEpisodesRoutes(stubBlockEpisodeService);
   const readinessSnapshotsApp = createReadinessSnapshotsRoutes(
     stubReadinessSnapshotService,
   );
@@ -376,6 +388,7 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
     verificationChecksApp.getOpenAPI31Document(innerDocInfo);
   const coverageSnapshotsSpec =
     coverageSnapshotsApp.getOpenAPI31Document(innerDocInfo);
+  const blockEpisodesSpec = blockEpisodesApp.getOpenAPI31Document(innerDocInfo);
   const readinessSnapshotsSpec =
     readinessSnapshotsApp.getOpenAPI31Document(innerDocInfo);
   const readinessCatalogueSpec =
@@ -422,6 +435,13 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
         Record<string, unknown>
       >,
       "/coverage-snapshots",
+    ),
+    ...prefixPaths(
+      (blockEpisodesSpec.paths ?? {}) as Record<
+        string,
+        Record<string, unknown>
+      >,
+      "/block-episodes",
     ),
     ...prefixPaths(
       (readinessSnapshotsSpec.paths ?? {}) as Record<
@@ -484,6 +504,7 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
         ...(documentsSpec.components?.schemas ?? {}),
         ...(verificationChecksSpec.components?.schemas ?? {}),
         ...(coverageSnapshotsSpec.components?.schemas ?? {}),
+        ...(blockEpisodesSpec.components?.schemas ?? {}),
         ...(readinessSnapshotsSpec.components?.schemas ?? {}),
         ...(readinessSummarySpec.components?.schemas ?? {}),
         ...(readinessCatalogueSpec.components?.schemas ?? {}),
