@@ -1600,9 +1600,9 @@ describe("plan-session.md — short call set (session-documents-simplify-1.4)", 
     expect(content).toContain('"$SHIPWRIGHT_TASK_STORE_URL/tasks?state=open"');
   });
 
-  it("only the autonomous spec materialization registers a document, with no owner or originTaskId", () => {
+  it("only the autonomous spec materialization registers a document, sending originTaskId and no owner", () => {
     expect(content).toContain("SPEC-{NNNN}.md");
-    expect(content).toContain('{"session": "{session}", "kind": "spec", "number": {N}, "repo": "{home}", "path": "{spec path}"}');
+    expect(content).toContain('{"session": "{session}", "kind": "spec", "number": {N}, "repo": "{home}", "path": "{spec path}", "originTaskId": "{task-id}"}');
   });
 });
 
@@ -1779,5 +1779,63 @@ describe("plan-session.md — sufficiency claims need a verified call set", () =
     expect(s).toContain("asserts sufficiency, equivalence or safe removal");
     expect(s).toContain("evidence to record in the PR");
     expect(s).toContain("must depend on the task that widens or verifies it");
+  });
+});
+
+describe("plan-session.md — autonomous spec registration sends originTaskId (originating-task-send)", () => {
+  function extractStep1Section(md: string): string {
+    const match = md.match(/## Step 1: Load Context[\s\S]*?(?=\n## Step 2: Explore the Codebase)/);
+    expect(match).not.toBeNull();
+    return match?.[0] ?? "";
+  }
+
+  function extractAutonomousSubsection(md: string): string {
+    const section = extractStep1Section(md);
+    const idx = section.indexOf("### `--autonomous` Mode");
+    expect(idx).toBeGreaterThan(-1);
+    return section.slice(idx);
+  }
+
+  function extractRegistrationItem(md: string): string {
+    const sub = extractAutonomousSubsection(md);
+    const start = sub.indexOf("Register it with `POST $SHIPWRIGHT_TASK_STORE_URL/documents");
+    const end = sub.indexOf("**Owner.**", start);
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    return sub.slice(start, end);
+  }
+
+  it("the spec registration body carries originTaskId set to the originating {task-id}", () => {
+    const reg = extractRegistrationItem(content);
+    expect(reg).toContain('"originTaskId": "{task-id}"');
+    expect(reg).toContain('"kind": "spec"');
+    expect(reg).toContain("$SHIPWRIGHT_TASK_STORE_URL/documents{account-query}");
+  });
+
+  it("explains that originTaskId links the spec to the originating task", () => {
+    const sub = extractAutonomousSubsection(content);
+    expect(sub).toContain("`originTaskId` is the originating task id");
+    expect(sub).toMatch(/links the spec to it/);
+  });
+
+  it("keeps the Step 6b closes as the close-out for the originating task", () => {
+    const sub = extractAutonomousSubsection(content);
+    expect(sub).toContain("Step 6b's `closes` is unchanged");
+    expect(sub).toContain("remains the close-out for the originating task");
+  });
+
+  it("reminds that each planned task must name its spec via specNumber in the Step 6b tasks file", () => {
+    const sub = extractAutonomousSubsection(content);
+    expect(sub).toContain("every task must name this spec in `specNumber`");
+    expect(sub).toContain("the `number` registered here");
+    expect(sub).toContain("Step 6b writes the tasks file");
+  });
+
+  it("Step 6b still sends closes with the --autonomous task id and the specNumber field", () => {
+    const step6b = content.slice(content.indexOf("**Step 6b — Write the plan, tasks and close-out in one call:**"));
+    expect(step6b).toContain("`closes`: `{\"taskId\": \"{task-id}\"}`");
+    expect(step6b).toContain("the `--autonomous` task id, else the `--initiative` id");
+    expect(step6b).toContain("`specNumber` is the number of the spec the task implements");
+    expect(step6b).toContain("closes: {taskId: $closes}");
   });
 });
