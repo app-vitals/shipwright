@@ -266,7 +266,9 @@ describe("review.md — pre-post reviewer check (Step 10.6)", () => {
 
   it("strips each entry's @model suffix before the check (bare-type files and roster)", () => {
     expect(norm(stepBlock("10.6"))).toContain('map(sub("@[^@]*$"; ""))');
-    expect(norm(stepBlock("7"))).toContain("bare subagent type, any `@model` suffix dropped");
+    expect(norm(stepBlock("7"))).toContain(
+      "bare subagent type, any `@model` suffix dropped",
+    );
   });
 
   it("runs after Step 10.5 and before the Step 11 POST", () => {

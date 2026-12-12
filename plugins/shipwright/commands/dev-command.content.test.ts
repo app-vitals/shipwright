@@ -40,12 +40,16 @@ describe("dev-command.md — structure", () => {
 });
 
 describe("dev-command.md — no code-delivery steps", () => {
-  it.each(["worktree", "toolchain", "build", "pull request", "gh pr", "git push"])(
-    "does not mention %s",
-    (term) => {
-      expect(content.toLowerCase()).not.toContain(term);
-    },
-  );
+  it.each([
+    "worktree",
+    "toolchain",
+    "build",
+    "pull request",
+    "gh pr",
+    "git push",
+  ])("does not mention %s", (term) => {
+    expect(content.toLowerCase()).not.toContain(term);
+  });
 
   it("has no PR step", () => {
     expect(content).not.toMatch(/\bPR\b/);

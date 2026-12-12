@@ -11,7 +11,9 @@ beforeAll(() => {
 });
 
 function extractStep2Section(source: string): string {
-  const match = source.match(/## Step 2: Launch Research Agent[\s\S]*?(?=\n## Step 3)/);
+  const match = source.match(
+    /## Step 2: Launch Research Agent[\s\S]*?(?=\n## Step 3)/,
+  );
   if (!match) {
     throw new Error("Could not find Step 2 section in research.md");
   }

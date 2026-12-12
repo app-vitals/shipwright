@@ -452,8 +452,12 @@ describe("research-docs.md — quality pass", () => {
 
   it("Step A5.5 exists immediately after Step A5 and before Step A6", () => {
     const stepA5Idx = content.indexOf("### Step A5: Update Stale Docs");
-    const stepA5_5Idx = content.indexOf("### Step A5.5: Auto Mode Quality Pass");
-    const stepA6Idx = content.indexOf("### Step A6: Update CLAUDE.md References");
+    const stepA5_5Idx = content.indexOf(
+      "### Step A5.5: Auto Mode Quality Pass",
+    );
+    const stepA6Idx = content.indexOf(
+      "### Step A6: Update CLAUDE.md References",
+    );
     expect(stepA5Idx).toBeGreaterThan(-1);
     expect(stepA5_5Idx).toBeGreaterThan(-1);
     expect(stepA6Idx).toBeGreaterThan(-1);
@@ -462,8 +466,12 @@ describe("research-docs.md — quality pass", () => {
   });
 
   it("Step A5.5 files task-store tasks per hit (not edits) via the existing /tasks/bulk mechanism", () => {
-    const stepA5_5Idx = content.indexOf("### Step A5.5: Auto Mode Quality Pass");
-    const stepA6Idx = content.indexOf("### Step A6: Update CLAUDE.md References");
+    const stepA5_5Idx = content.indexOf(
+      "### Step A5.5: Auto Mode Quality Pass",
+    );
+    const stepA6Idx = content.indexOf(
+      "### Step A6: Update CLAUDE.md References",
+    );
     const section = content.slice(stepA5_5Idx, stepA6Idx);
 
     expect(section).toContain("/tasks/bulk");
@@ -487,8 +495,12 @@ describe("research-docs.md — quality pass", () => {
   });
 
   it("Step A5.5 documents the three quality-flag task titles", () => {
-    const stepA5_5Idx = content.indexOf("### Step A5.5: Auto Mode Quality Pass");
-    const stepA6Idx = content.indexOf("### Step A6: Update CLAUDE.md References");
+    const stepA5_5Idx = content.indexOf(
+      "### Step A5.5: Auto Mode Quality Pass",
+    );
+    const stepA6Idx = content.indexOf(
+      "### Step A6: Update CLAUDE.md References",
+    );
     const section = content.slice(stepA5_5Idx, stepA6Idx);
 
     expect(section).toContain("canonical-source duplication");
@@ -596,8 +608,12 @@ describe("research-docs.md — size governance", () => {
   });
 
   it("Step A5.5 also checks resulting line count against Step 6.6's hard threshold", () => {
-    const stepA5_5Idx = content.indexOf("### Step A5.5: Auto Mode Quality Pass");
-    const stepA6Idx = content.indexOf("### Step A6: Update CLAUDE.md References");
+    const stepA5_5Idx = content.indexOf(
+      "### Step A5.5: Auto Mode Quality Pass",
+    );
+    const stepA6Idx = content.indexOf(
+      "### Step A6: Update CLAUDE.md References",
+    );
     const section = content.slice(stepA5_5Idx, stepA6Idx);
 
     expect(section.toLowerCase()).toContain("line count");
@@ -607,8 +623,12 @@ describe("research-docs.md — size governance", () => {
   });
 
   it("Step A5.5 files a Split proposal task via /tasks/bulk, never creates a file", () => {
-    const stepA5_5Idx = content.indexOf("### Step A5.5: Auto Mode Quality Pass");
-    const stepA6Idx = content.indexOf("### Step A6: Update CLAUDE.md References");
+    const stepA5_5Idx = content.indexOf(
+      "### Step A5.5: Auto Mode Quality Pass",
+    );
+    const stepA6Idx = content.indexOf(
+      "### Step A6: Update CLAUDE.md References",
+    );
     const section = content.slice(stepA5_5Idx, stepA6Idx);
 
     expect(section).toContain("Split {doc} — exceeds");
@@ -626,8 +646,12 @@ describe("research-docs.md — size governance", () => {
   });
 
   it("Step A5.5 applies Step 6.6's three-branch decision tree instead of unconditionally filing a Split task", () => {
-    const stepA5_5Idx = content.indexOf("### Step A5.5: Auto Mode Quality Pass");
-    const stepA6Idx = content.indexOf("### Step A6: Update CLAUDE.md References");
+    const stepA5_5Idx = content.indexOf(
+      "### Step A5.5: Auto Mode Quality Pass",
+    );
+    const stepA6Idx = content.indexOf(
+      "### Step A6: Update CLAUDE.md References",
+    );
     const section = content.slice(stepA5_5Idx, stepA6Idx);
 
     // Branch 1 — spec-backed + enriched → pointer-conversion task, not a split
@@ -659,8 +683,12 @@ describe("research-docs.md — size governance", () => {
   });
 
   it("Step A5.5's pointer-conversion task payload carries the same required fields as the split task", () => {
-    const stepA5_5Idx = content.indexOf("### Step A5.5: Auto Mode Quality Pass");
-    const stepA6Idx = content.indexOf("### Step A6: Update CLAUDE.md References");
+    const stepA5_5Idx = content.indexOf(
+      "### Step A5.5: Auto Mode Quality Pass",
+    );
+    const stepA6Idx = content.indexOf(
+      "### Step A6: Update CLAUDE.md References",
+    );
     const section = content.slice(stepA5_5Idx, stepA6Idx);
 
     const pointerTitleIdx = section.indexOf(
@@ -677,8 +705,12 @@ describe("research-docs.md — size governance", () => {
   });
 
   it("Step A5.5 inherits Step 6.6's docs/*.md scope rule excluding plugins/shipwright/", () => {
-    const stepA5_5Idx = content.indexOf("### Step A5.5: Auto Mode Quality Pass");
-    const stepA6Idx = content.indexOf("### Step A6: Update CLAUDE.md References");
+    const stepA5_5Idx = content.indexOf(
+      "### Step A5.5: Auto Mode Quality Pass",
+    );
+    const stepA6Idx = content.indexOf(
+      "### Step A6: Update CLAUDE.md References",
+    );
     const section = content.slice(stepA5_5Idx, stepA6Idx);
 
     expect(section).toContain("docs/*.md");
@@ -700,8 +732,12 @@ describe("research-docs.md — size governance", () => {
 
 describe("research-docs.md — branch field on auto-mode bulk task payloads", () => {
   it("Step A5.5's quality-pass task payload computes a docs/{doc-slug}-{YYYYMMDD} branch", () => {
-    const stepA5_5Idx = content.indexOf("### Step A5.5: Auto Mode Quality Pass");
-    const stepA6Idx = content.indexOf("### Step A6: Update CLAUDE.md References");
+    const stepA5_5Idx = content.indexOf(
+      "### Step A5.5: Auto Mode Quality Pass",
+    );
+    const stepA6Idx = content.indexOf(
+      "### Step A6: Update CLAUDE.md References",
+    );
     expect(stepA5_5Idx).toBeGreaterThan(-1);
     expect(stepA6Idx).toBeGreaterThan(stepA5_5Idx);
     const section = content.slice(stepA5_5Idx, stepA6Idx);
@@ -719,8 +755,12 @@ describe("research-docs.md — branch field on auto-mode bulk task payloads", ()
   });
 
   it("Step A5.5's split-proposal task payload computes a docs/{doc-slug}-{YYYYMMDD} branch", () => {
-    const stepA5_5Idx = content.indexOf("### Step A5.5: Auto Mode Quality Pass");
-    const stepA6Idx = content.indexOf("### Step A6: Update CLAUDE.md References");
+    const stepA5_5Idx = content.indexOf(
+      "### Step A5.5: Auto Mode Quality Pass",
+    );
+    const stepA6Idx = content.indexOf(
+      "### Step A6: Update CLAUDE.md References",
+    );
     const section = content.slice(stepA5_5Idx, stepA6Idx);
 
     const splitTitleIdx = section.indexOf("Split {doc} — exceeds");
@@ -738,9 +778,7 @@ describe("research-docs.md — branch field on auto-mode bulk task payloads", ()
     expect(stepA8Idx).toBeGreaterThan(stepA7Idx);
     const section = content.slice(stepA7Idx, stepA8Idx);
 
-    const concernTitleIdx = section.indexOf(
-      "Document {concern} conventions",
-    );
+    const concernTitleIdx = section.indexOf("Document {concern} conventions");
     expect(concernTitleIdx).toBeGreaterThan(-1);
     const moduleSlice = section.slice(0, concernTitleIdx);
 
@@ -758,9 +796,7 @@ describe("research-docs.md — branch field on auto-mode bulk task payloads", ()
     const stepA8Idx = content.indexOf("### Step A8: Record the Run");
     const section = content.slice(stepA7Idx, stepA8Idx);
 
-    const concernTitleIdx = section.indexOf(
-      "Document {concern} conventions",
-    );
+    const concernTitleIdx = section.indexOf("Document {concern} conventions");
     expect(concernTitleIdx).toBeGreaterThan(-1);
     const concernSlice = section.slice(concernTitleIdx);
 
@@ -826,7 +862,9 @@ describe("research-docs.md — Step A7.5 shipwright label on PR creation", () =>
     expect(c).toContain("8B5CF6");
     expect(c).toContain("--label cron:docs-freshness");
     expect(c).not.toContain("cron:<id>");
-    expect(c.indexOf("gh label create cron:docs-freshness")).toBeLessThan(c.indexOf("gh pr create"));
+    expect(c.indexOf("gh label create cron:docs-freshness")).toBeLessThan(
+      c.indexOf("gh pr create"),
+    );
   });
 
   it("includes the label description in gh label create", () => {

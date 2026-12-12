@@ -142,6 +142,8 @@ describe("dev-task.md Step 10a — execution metric fields in PATCH body", () =>
   });
 
   it("includes model (EFFECTIVE_MODEL) in the Step 10a PATCH body", () => {
-    expect(devTaskContent.includes('\\"model\\":\\"{EFFECTIVE_MODEL}\\"')).toBe(true);
+    expect(devTaskContent.includes('\\"model\\":\\"{EFFECTIVE_MODEL}\\"')).toBe(
+      true,
+    );
   });
 });

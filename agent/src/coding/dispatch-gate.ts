@@ -83,12 +83,18 @@ export function requiredTypes(input: GateInput): string[] {
   };
   for (const step of input.requiredSteps) {
     const proof = step.proofOfRunning;
-    if (!step.mandatory || !step.measurable || !proof.startsWith("agent dispatch")) {
+    if (
+      !step.mandatory ||
+      !step.measurable ||
+      !proof.startsWith("agent dispatch")
+    ) {
       continue;
     }
-    const explicit = proof.match(EXPLICIT_TYPE) ?? proof.match(EXPLICIT_TYPE_LEADING);
+    const explicit =
+      proof.match(EXPLICIT_TYPE) ?? proof.match(EXPLICIT_TYPE_LEADING);
     if (input.phase === "review" && proof.includes("configured")) {
-      for (const t of input.configuredReviewTypes ?? [DEFAULT_REVIEWER_TYPE]) add(t);
+      for (const t of input.configuredReviewTypes ?? [DEFAULT_REVIEWER_TYPE])
+        add(t);
     } else if (explicit?.[1]) {
       add(explicit[1]);
     } else if (input.phase === "dev-task") {

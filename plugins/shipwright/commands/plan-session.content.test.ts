@@ -11,23 +11,39 @@ beforeAll(() => {
 });
 
 function extractStep5_5Section(md: string): string {
-  const match = md.match(/## Step 5\.5: HITL Detection[\s\S]*?(?=\n## Step 6: Write to Queue)/);
+  const match = md.match(
+    /## Step 5\.5: HITL Detection[\s\S]*?(?=\n## Step 6: Write to Queue)/,
+  );
   expect(match).not.toBeNull();
   return match?.[0] ?? "";
 }
 
 function extractStep6bSection(md: string): string {
-  const match = md.match(/\*\*Step 6b — Write the plan, tasks and close-out in one call:\*\*[\s\S]*$/);
+  const match = md.match(
+    /\*\*Step 6b — Write the plan, tasks and close-out in one call:\*\*[\s\S]*$/,
+  );
   expect(match).not.toBeNull();
   return match?.[0] ?? "";
 }
 
 describe("plan-session.md — Step 5 task titles are Conventional-Commit subjects (PTP-1.1)", () => {
   it("requires `type: verb-first summary` with the allowed type list and selection guidance", () => {
-    const line = content.split("\n").find((l) => l.startsWith("- **Title**")) ?? "";
+    const line =
+      content.split("\n").find((l) => l.startsWith("- **Title**")) ?? "";
     expect(line).toContain("Conventional-Commit subject");
     expect(line).toContain("`type: verb-first summary`");
-    for (const t of ["feat", "fix", "perf", "revert", "docs", "refactor", "test", "build", "ci", "chore"]) {
+    for (const t of [
+      "feat",
+      "fix",
+      "perf",
+      "revert",
+      "docs",
+      "refactor",
+      "test",
+      "build",
+      "ci",
+      "chore",
+    ]) {
       expect(line).toContain(`\`${t}\``);
     }
     expect(line).toContain("docs-only → `docs`");
@@ -110,7 +126,9 @@ describe("plan-session.md — Step 5.5 flags .claude/** write tasks as HITL (CDH
    */
   function extractClaudeDirBullet(section: string): string {
     const judgmentSection = extractJudgmentStepSubsection(section);
-    const idx = judgmentSection.indexOf("- Creating or modifying a file under `.claude/**`");
+    const idx = judgmentSection.indexOf(
+      "- Creating or modifying a file under `.claude/**`",
+    );
     expect(idx).toBeGreaterThan(-1);
     const rest = judgmentSection.slice(idx);
     // The bullet is a single markdown list item: it ends at the next blank line.
@@ -160,7 +178,9 @@ describe("plan-session.md — Step 5.5 flags .claude/** write tasks as HITL (CDH
 
 describe("plan-session.md — task table legend no longer references Approval / requiresHumanApproval (RHA-1.2)", () => {
   it("the HITL column legend documents ⚠ HITL for Type A only, not ⚠ Approval", () => {
-    const hitlLegendMatch = content.match(/\*\*HITL\*\*:[\s\S]*?see Step 5\.5[\s\S]*?omit otherwise/);
+    const hitlLegendMatch = content.match(
+      /\*\*HITL\*\*:[\s\S]*?see Step 5\.5[\s\S]*?omit otherwise/,
+    );
     expect(hitlLegendMatch).not.toBeNull();
     const legend = hitlLegendMatch?.[0] ?? "";
     expect(legend).toContain("⚠ HITL");
@@ -191,7 +211,9 @@ describe("plan-session.md — Step 6b template omits requiresHumanApproval (RHA-
 
 describe("plan-session.md — repo auto-detect preserves org/repo format (PRF-1.1)", () => {
   function extractArgsAndAutoDetectSection(md: string): string {
-    const match = md.match(/^---[\s\S]*?Wait for user confirmation before continuing to Step 1\./);
+    const match = md.match(
+      /^---[\s\S]*?Wait for user confirmation before continuing to Step 1\./,
+    );
     expect(match).not.toBeNull();
     return match?.[0] ?? "";
   }
@@ -247,7 +269,9 @@ describe("plan-session.md — repo auto-detect preserves org/repo format (PRF-1.
 
 describe("plan-session.md — Step 4 `--autonomous` mode (PDR-3.1)", () => {
   function extractStep4Section(md: string): string {
-    const match = md.match(/## Step 4: Propose a Design[\s\S]*?(?=\n## Step 5: Task Breakdown)/);
+    const match = md.match(
+      /## Step 4: Propose a Design[\s\S]*?(?=\n## Step 5: Task Breakdown)/,
+    );
     expect(match).not.toBeNull();
     return match?.[0] ?? "";
   }
@@ -264,7 +288,9 @@ describe("plan-session.md — Step 4 `--autonomous` mode (PDR-3.1)", () => {
   });
 
   it("states autonomous mode replaces iterate-until-approved with accept-first-pass", () => {
-    const autoSection = extractAutonomousSubsection(extractStep4Section(content));
+    const autoSection = extractAutonomousSubsection(
+      extractStep4Section(content),
+    );
     const lower = autoSection.toLowerCase();
     expect(lower).toMatch(/accept.first.pass/);
     expect(lower).toContain("iterate-until-approved");
@@ -272,14 +298,18 @@ describe("plan-session.md — Step 4 `--autonomous` mode (PDR-3.1)", () => {
   });
 
   it("defines the loose ambiguity bar with Soft ambiguity and Hard contradiction cases", () => {
-    const autoSection = extractAutonomousSubsection(extractStep4Section(content));
+    const autoSection = extractAutonomousSubsection(
+      extractStep4Section(content),
+    );
     expect(autoSection).toContain("Soft ambiguity");
     expect(autoSection).toContain("Hard contradiction");
     expect(autoSection).toContain("sensible default");
   });
 
   it("soft ambiguity applies the default and logs it instead of stalling or asking", () => {
-    const autoSection = extractAutonomousSubsection(extractStep4Section(content));
+    const autoSection = extractAutonomousSubsection(
+      extractStep4Section(content),
+    );
     const softIdx = autoSection.indexOf("Soft ambiguity");
     const hardIdx = autoSection.indexOf("Hard contradiction");
     const softSection = autoSection.slice(softIdx, hardIdx);
@@ -291,17 +321,23 @@ describe("plan-session.md — Step 4 `--autonomous` mode (PDR-3.1)", () => {
   });
 
   it("hard contradiction escapes via PATCH to blocked without hitl, with blockedReason, then stops before Step 5", () => {
-    const autoSection = extractAutonomousSubsection(extractStep4Section(content));
+    const autoSection = extractAutonomousSubsection(
+      extractStep4Section(content),
+    );
     expect(autoSection).toContain('"status": "blocked"');
     expect(autoSection).not.toContain('"hitl": true');
     expect(autoSection).toContain("blockedReason");
     expect(autoSection).toContain("plan_session_autonomous_hard_contradiction");
     expect(autoSection.toLowerCase()).toContain("do not proceed to step 5");
-    expect(autoSection.toLowerCase()).toMatch(/do not fabricate|not fabricate an answer/);
+    expect(autoSection.toLowerCase()).toMatch(
+      /do not fabricate|not fabricate an answer/,
+    );
   });
 
   it("records every accepted default in a Decision Log that carries through to PLAN.md", () => {
-    const autoSection = extractAutonomousSubsection(extractStep4Section(content));
+    const autoSection = extractAutonomousSubsection(
+      extractStep4Section(content),
+    );
     expect(autoSection).toContain("## Decision Log");
     expect(autoSection.toLowerCase()).toContain("plan.md");
   });
@@ -309,7 +345,9 @@ describe("plan-session.md — Step 4 `--autonomous` mode (PDR-3.1)", () => {
 
 describe("plan-session.md — Step 5 `--autonomous` mode (PDR-3.1)", () => {
   function extractStep5FullSection(md: string): string {
-    const match = md.match(/## Step 5: Task Breakdown[\s\S]*?(?=\n## Step 5\.5: HITL Detection)/);
+    const match = md.match(
+      /## Step 5: Task Breakdown[\s\S]*?(?=\n## Step 5\.5: HITL Detection)/,
+    );
     expect(match).not.toBeNull();
     return match?.[0] ?? "";
   }
@@ -326,14 +364,18 @@ describe("plan-session.md — Step 5 `--autonomous` mode (PDR-3.1)", () => {
   });
 
   it("applies the same loose ambiguity bar to breakdown-level decisions", () => {
-    const autoSection = extractAutonomousSubsection(extractStep5FullSection(content));
+    const autoSection = extractAutonomousSubsection(
+      extractStep5FullSection(content),
+    );
     expect(autoSection).toContain("Soft ambiguity");
     expect(autoSection).toContain("Hard contradiction");
     expect(autoSection).toContain("sensible default");
   });
 
   it("hard contradiction escapes via the same PATCH-to-blocked pattern, stopping before Step 5.5", () => {
-    const autoSection = extractAutonomousSubsection(extractStep5FullSection(content));
+    const autoSection = extractAutonomousSubsection(
+      extractStep5FullSection(content),
+    );
     expect(autoSection).toContain('"status": "blocked"');
     expect(autoSection).not.toContain('"hitl": true');
     expect(autoSection).toContain("blockedReason");
@@ -341,13 +383,17 @@ describe("plan-session.md — Step 5 `--autonomous` mode (PDR-3.1)", () => {
   });
 
   it("skips the iterate-until-approved loop and proceeds directly to Step 5.5", () => {
-    const autoSection = extractAutonomousSubsection(extractStep5FullSection(content));
+    const autoSection = extractAutonomousSubsection(
+      extractStep5FullSection(content),
+    );
     expect(autoSection.toLowerCase()).toContain("skip");
     expect(autoSection).toContain("Step 5.5");
   });
 
   it("soft ambiguity defaults append to the same Decision Log started in Step 4", () => {
-    const autoSection = extractAutonomousSubsection(extractStep5FullSection(content));
+    const autoSection = extractAutonomousSubsection(
+      extractStep5FullSection(content),
+    );
     expect(autoSection).toContain("Decision Log");
     expect(autoSection.toLowerCase()).toContain("step 4");
   });
@@ -355,7 +401,9 @@ describe("plan-session.md — Step 5 `--autonomous` mode (PDR-3.1)", () => {
 
 describe("plan-session.md — `--autonomous {task-id}` argument parsing (PDR-3.1)", () => {
   function extractArgsAndAutoDetectSection(md: string): string {
-    const match = md.match(/^---[\s\S]*?Wait for user confirmation before continuing to Step 1\./);
+    const match = md.match(
+      /^---[\s\S]*?Wait for user confirmation before continuing to Step 1\./,
+    );
     expect(match).not.toBeNull();
     return match?.[0] ?? "";
   }
@@ -383,7 +431,9 @@ describe("plan-session.md — `--autonomous {task-id}` argument parsing (PDR-3.1
 
 describe("plan-session.md — Step 1 `--autonomous` spec materialization from the task record", () => {
   function extractStep1Section(md: string): string {
-    const match = md.match(/## Step 1: Load Context[\s\S]*?(?=\n## Step 2: Explore the Codebase)/);
+    const match = md.match(
+      /## Step 1: Load Context[\s\S]*?(?=\n## Step 2: Explore the Codebase)/,
+    );
     expect(match).not.toBeNull();
     return match?.[0] ?? "";
   }
@@ -409,7 +459,9 @@ describe("plan-session.md — Step 1 `--autonomous` spec materialization from th
 
   it("strips the submit-prd instruction preamble before writing the spec", () => {
     const sub = extractAutonomousSubsection(content);
-    expect(sub).toContain("Commit as PRODUCT-SPEC.md and run /shipwright:plan-session.");
+    expect(sub).toContain(
+      "Commit as PRODUCT-SPEC.md and run /shipwright:plan-session.",
+    );
     expect(sub.toLowerCase()).toMatch(/strip|remove|drop/);
   });
 
@@ -429,8 +481,12 @@ describe("plan-session.md — Step 1 `--autonomous` spec materialization from th
 
   it("excludes the originating task from the same-session duplicate scan via a jq filter in item 3 itself, not trailing prose", () => {
     const section = extractStep1Section(content);
-    const item3Idx = section.indexOf("3. Check for any existing tasks in this session");
-    const item4Idx = section.indexOf("4. Scan for open tasks from prior sessions");
+    const item3Idx = section.indexOf(
+      "3. Check for any existing tasks in this session",
+    );
+    const item4Idx = section.indexOf(
+      "4. Scan for open tasks from prior sessions",
+    );
     expect(item3Idx).toBeGreaterThan(-1);
     expect(item4Idx).toBeGreaterThan(item3Idx);
     const item3 = section.slice(item3Idx, item4Idx);
@@ -447,7 +503,9 @@ describe("plan-session.md — Step 1 `--autonomous` spec materialization from th
 
 describe("plan-session.md — Step 5 principles override check + security domain (PCO-1.1)", () => {
   function extractStep5Section(md: string): string {
-    const match = md.match(/## Step 5: Task Breakdown[\s\S]*?(?=\n### Complexity and Model Scoring)/);
+    const match = md.match(
+      /## Step 5: Task Breakdown[\s\S]*?(?=\n### Complexity and Model Scoring)/,
+    );
     expect(match).not.toBeNull();
     return match?.[0] ?? "";
   }
@@ -488,7 +546,9 @@ describe("plan-session.md — Step 5 principles override check + security domain
  */
 
 function extractPlanSessionSubagentSection(md: string): string {
-  const idx = md.indexOf("### Resolve the configured plan-session subagent (PSM-1.2)");
+  const idx = md.indexOf(
+    "### Resolve the configured plan-session subagent (PSM-1.2)",
+  );
   const step2Idx = md.indexOf("## Step 2: Explore the Codebase");
   expect(idx).toBeGreaterThan(-1);
   expect(step2Idx).toBeGreaterThan(idx);
@@ -553,7 +613,9 @@ function extractInputBullet(md: string, field: string): string {
 describe("plan-session.md — Step 1 resolves the configured plan-session subagent (PSM-1.2)", () => {
   it("adds the resolution subsection inside Step 1, before Step 2", () => {
     const step1Idx = content.indexOf("## Step 1: Load Context");
-    const sectionIdx = content.indexOf("### Resolve the configured plan-session subagent (PSM-1.2)");
+    const sectionIdx = content.indexOf(
+      "### Resolve the configured plan-session subagent (PSM-1.2)",
+    );
     const step2Idx = content.indexOf("## Step 2: Explore the Codebase");
     expect(step1Idx).toBeGreaterThan(-1);
     expect(sectionIdx).toBeGreaterThan(step1Idx);
@@ -562,8 +624,12 @@ describe("plan-session.md — Step 1 resolves the configured plan-session subage
 
   it("fetches phaseMethodology['plan-session'] from GET /agents/{id}/config, same endpoint/auth as review.md and patch.md", () => {
     const section = extractPlanSessionSubagentSection(content);
-    expect(section).toContain('curl -sf -H "Authorization: Bearer $SHIPWRIGHT_AGENT_API_KEY"');
-    expect(section).toContain("$SHIPWRIGHT_API_URL/agents/$SHIPWRIGHT_AGENT_ID/config");
+    expect(section).toContain(
+      'curl -sf -H "Authorization: Bearer $SHIPWRIGHT_AGENT_API_KEY"',
+    );
+    expect(section).toContain(
+      "$SHIPWRIGHT_API_URL/agents/$SHIPWRIGHT_AGENT_ID/config",
+    );
     expect(section).toContain('.phaseMethodology["plan-session"]');
     expect(section).toContain("PLAN_SESSION_SUBAGENT_TYPE=$(curl");
   });
@@ -580,7 +646,9 @@ describe("plan-session.md — Step 1 resolves the configured plan-session subage
     const section = extractPlanSessionSubagentSection(content);
     expect(section).toContain("Steps 2 through 5.5");
     const lower = section.toLowerCase();
-    expect(lower).toMatch(/unchanged|exactly as (they do )?today|identical to today/);
+    expect(lower).toMatch(
+      /unchanged|exactly as (they do )?today|identical to today/,
+    );
     expect(lower).toContain("not fail-open");
   });
 
@@ -604,7 +672,9 @@ describe("plan-session.md — Step 1 resolves the configured plan-session subage
 describe("plan-session.md — Configured Methodology Dispatch section (PSM-1.2)", () => {
   it("sits between Step 5.5 and Step 6", () => {
     const step5_5Idx = content.indexOf("## Step 5.5: HITL Detection");
-    const sectionIdx = content.indexOf("## Configured Methodology Dispatch (PSM-1.2)");
+    const sectionIdx = content.indexOf(
+      "## Configured Methodology Dispatch (PSM-1.2)",
+    );
     const step6Idx = content.indexOf("## Step 6: Write to Queue");
     expect(step5_5Idx).toBeGreaterThan(-1);
     expect(sectionIdx).toBeGreaterThan(step5_5Idx);
@@ -616,12 +686,16 @@ describe("plan-session.md — Configured Methodology Dispatch section (PSM-1.2)"
     expect(section).toContain("PLAN_SESSION_SUBAGENT_TYPE");
     const lower = section.toLowerCase();
     expect(lower).toMatch(/non-empty/);
-    expect(lower).toMatch(/skip this (entire )?section|proceed (straight|directly) to step 6/);
+    expect(lower).toMatch(
+      /skip this (entire )?section|proceed (straight|directly) to step 6/,
+    );
   });
 
   it("gives the ### Inputs subsection a bullet for every contract input and no extra ones", () => {
     const inputs = extractInputsSubsection(content);
-    const declared = [...inputs.matchAll(/^- \*\*`([^`]+)`\*\*/gm)].map((m) => m[1]);
+    const declared = [...inputs.matchAll(/^- \*\*`([^`]+)`\*\*/gm)].map(
+      (m) => m[1],
+    );
     expect(declared).toEqual([
       "specs",
       "homeRepo",
@@ -651,12 +725,12 @@ describe("plan-session.md — Configured Methodology Dispatch section (PSM-1.2)"
    * assertions above cannot catch. Each rule is asserted against its own input bullet.
    */
   it("states the contract's omission rule on each optional input's own bullet", () => {
-    expect(extractInputBullet(content, "existingSessionTaskIds").toLowerCase()).toMatch(
-      /omit when empty|omit.*\bempty\b/,
-    );
-    expect(extractInputBullet(content, "openCrossSessionTasks").toLowerCase()).toMatch(
-      /omit entirely when none/,
-    );
+    expect(
+      extractInputBullet(content, "existingSessionTaskIds").toLowerCase(),
+    ).toMatch(/omit when empty|omit.*\bempty\b/);
+    expect(
+      extractInputBullet(content, "openCrossSessionTasks").toLowerCase(),
+    ).toMatch(/omit entirely when none/);
     expect(extractInputBullet(content, "testLayerDefs").toLowerCase()).toMatch(
       /omit the field when the file is absent/,
     );
@@ -676,7 +750,9 @@ describe("plan-session.md — Configured Methodology Dispatch section (PSM-1.2)"
     const lower = prose(specs);
     expect(lower).toContain("what are we building?");
     expect(lower).toMatch(/required/);
-    expect(lower).toMatch(/never (omitted|dispatched with `?specs`? (missing|empty))/);
+    expect(lower).toMatch(
+      /never (omitted|dispatched with `?specs`? (missing|empty))/,
+    );
     expect(lower).toMatch(/\{number, path, content\}/);
     expect(lower).toContain("no longer exists");
   });
@@ -694,7 +770,9 @@ describe("plan-session.md — Configured Methodology Dispatch section (PSM-1.2)"
       "plugins/shipwright/references/methodology-contracts/plan-session.md",
     );
     expect(inputs.toLowerCase()).toContain("no more, no less");
-    expect(extractInputBullet(content, "autonomous")).toContain('{taskId: "{task-id}"}');
+    expect(extractInputBullet(content, "autonomous")).toContain(
+      '{taskId: "{task-id}"}',
+    );
   });
 
   it("dispatches via the Agent tool with subagent_type: PLAN_SESSION_SUBAGENT_TYPE and run_in_background: false (AC2)", () => {
@@ -706,8 +784,15 @@ describe("plan-session.md — Configured Methodology Dispatch section (PSM-1.2)"
 
   it("points the dispatched subagent at the PSM-1.1 contract file and expects its exact output shape", () => {
     const section = extractMethodologyDispatchSection(content);
-    expect(section).toContain("plugins/shipwright/references/methodology-contracts/plan-session.md");
-    for (const field of ["tasks", "planMarkdown", "decisionLog", "hardContradiction"]) {
+    expect(section).toContain(
+      "plugins/shipwright/references/methodology-contracts/plan-session.md",
+    );
+    for (const field of [
+      "tasks",
+      "planMarkdown",
+      "decisionLog",
+      "hardContradiction",
+    ]) {
       expect(section).toContain(field);
     }
   });
@@ -771,7 +856,9 @@ describe("plan-session.md — Configured Methodology Dispatch: hard contradictio
     expect(lower).toContain("contract");
     expect(lower).toMatch(/violat/);
     expect(sub).toContain("hardContradiction");
-    expect(lower).toMatch(/always `?null`? outside|null outside `?--autonomous/);
+    expect(lower).toMatch(
+      /always `?null`? outside|null outside `?--autonomous/,
+    );
     expect(lower).toMatch(/no human-iteration loop|there is no human/);
   });
 });
@@ -817,7 +904,9 @@ describe("plan-session.md — Configured Methodology Dispatch: schema validation
     const repoIdx = sub.indexOf("**`repo`**");
     expect(repoIdx).toBeGreaterThan(-1);
     const check = prose(sub.slice(repoIdx));
-    expect(check).toMatch(/is one of the `?repos`? entries passed in as an input/);
+    expect(check).toMatch(
+      /is one of the `?repos`? entries passed in as an input/,
+    );
     expect(check).toMatch(/accepted/);
     expect(check).toMatch(/outside (that|the) (list|`?repos`?)[^.]*rejected/);
     expect(check).not.toMatch(/equals the `?repo`? value passed in/);
@@ -833,7 +922,9 @@ describe("plan-session.md — Configured Methodology Dispatch: schema validation
     const sub = extractDispatchSubsection(content, HEADING);
     const idx = sub.indexOf("**`specNumber`**");
     expect(idx).toBeGreaterThan(-1);
-    expect(prose(sub.slice(idx))).toMatch(/matches the `?number`? of an entry in the `?specs`? input/);
+    expect(prose(sub.slice(idx))).toMatch(
+      /matches the `?number`? of an entry in the `?specs`? input/,
+    );
   });
 
   it("rejects the WHOLE batch on any failing task — all-or-nothing, do not POST anything", () => {
@@ -906,7 +997,9 @@ describe("plan-session.md — Configured Methodology Dispatch: schema validation
     const lower = prose(sub);
     expect(lower).toMatch(/top-level/);
     expect(lower).toMatch(/not per-task|per-task/);
-    expect(lower).toMatch(/\*\*`planmarkdown`\*\* is present and a non-empty string/);
+    expect(lower).toMatch(
+      /\*\*`planmarkdown`\*\* is present and a non-empty string/,
+    );
     expect(lower).toMatch(/empty (or missing )?`?planmarkdown/);
     expect(lower).toMatch(/--autonomous/);
   });
@@ -927,7 +1020,9 @@ describe("plan-session.md — Configured Methodology Dispatch: schema validation
     );
     expect(lower).toMatch(/zero or more task objects/);
     expect(lower).toMatch(/vacuous/);
-    expect(lower).toMatch(/nothing server-side rejects it|nothing server-side rejects an empty/);
+    expect(lower).toMatch(
+      /nothing server-side rejects it|nothing server-side rejects an empty/,
+    );
     expect(lower).toMatch(/--autonomous/);
   });
 
@@ -973,7 +1068,9 @@ describe("plan-session.md — Configured Methodology Dispatch: schema validation
   it("explains why checks 8-12 — and the top-level planMarkdown check — can't be delegated to the bulk endpoint", () => {
     const sub = extractDispatchSubsection(content, HEADING);
     const lower = prose(sub);
-    expect(lower).toMatch(/never fail\s+server-side|does not enum-check|cannot catch them for you/);
+    expect(lower).toMatch(
+      /never fail\s+server-side|does not enum-check|cannot catch them for you/,
+    );
     expect(lower).toMatch(/checks 8 through 12/);
     expect(lower).toMatch(/`?planmarkdown`? is never posted/);
   });
@@ -1059,7 +1156,9 @@ describe("plan-session.md — Step 6 is path-agnostic (PSM-1.2)", () => {
 
   function extractStep6aSection(md: string): string {
     const idx = md.indexOf("**Step 6a — Save the plan to disk:**");
-    const bIdx = md.indexOf("**Step 6b — Write the plan, tasks and close-out in one call:**");
+    const bIdx = md.indexOf(
+      "**Step 6b — Write the plan, tasks and close-out in one call:**",
+    );
     expect(idx).toBeGreaterThan(-1);
     expect(bIdx).toBeGreaterThan(idx);
     return md.slice(idx, bIdx);
@@ -1318,13 +1417,17 @@ describe("plan-session.md — Step 5 carries spec-level statements into the task
   it("requires each ordering or gating statement to be enforced by a dependencies edge or carried by a task", () => {
     const section = extractCarryThroughSection(content);
     expect(section).toContain("`dependencies` edge");
-    expect(section).toContain("If it is an action no task performs, add it to a task.");
+    expect(section).toContain(
+      "If it is an action no task performs, add it to a task.",
+    );
   });
 
   it("records deliberately-not-carried statements, in the Decision Log under --autonomous", () => {
     const section = extractCarryThroughSection(content);
     expect(section).toContain("`Not carried:`");
-    expect(section).toMatch(/Under `--autonomous`, record these in the `## Decision Log`/);
+    expect(section).toMatch(
+      /Under `--autonomous`, record these in the `## Decision Log`/,
+    );
   });
 
   it("stays short — it is paid for on every loop-dispatched plan", () => {
@@ -1335,20 +1438,26 @@ describe("plan-session.md — Step 5 carries spec-level statements into the task
 
 describe("plan-session.md — sessions and repos (PLU-4.2)", () => {
   function extractStep0Section(md: string): string {
-    const match = md.match(/## Step 0: Resolve Session, Specs and Repos[\s\S]*?(?=\n## Step 1: Load Context)/);
+    const match = md.match(
+      /## Step 0: Resolve Session, Specs and Repos[\s\S]*?(?=\n## Step 1: Load Context)/,
+    );
     expect(match).not.toBeNull();
     return match?.[0] ?? "";
   }
 
   function extractArgsSection(md: string): string {
-    const match = md.match(/^---[\s\S]*?Wait for user confirmation before continuing to Step 1\./);
+    const match = md.match(
+      /^---[\s\S]*?Wait for user confirmation before continuing to Step 1\./,
+    );
     expect(match).not.toBeNull();
     return match?.[0] ?? "";
   }
 
   it("documents the new form with --repos, --owner and --initiative", () => {
     const args = extractArgsSection(content);
-    expect(args).toContain("/shipwright:plan-session {session} [--repos a,b] [--owner email] [--initiative id]");
+    expect(args).toContain(
+      "/shipwright:plan-session {session} [--repos a,b] [--owner email] [--initiative id]",
+    );
     expect(args).toContain("--repos");
     expect(args).toContain("--owner");
   });
@@ -1356,8 +1465,12 @@ describe("plan-session.md — sessions and repos (PLU-4.2)", () => {
   it("specifies the two-argument {repo} {session} form for a new and an existing session (AC1)", () => {
     const args = prose(extractArgsSection(content));
     expect(args).toContain("`{repo} {session}`");
-    expect(args).toMatch(/new session[^.]*that repo is (the )?home and (the )?sole target/);
-    expect(args).toMatch(/existing session[^.]*stored home repo wins[^.]*named repo is added as a target/);
+    expect(args).toMatch(
+      /new session[^.]*that repo is (the )?home and (the )?sole target/,
+    );
+    expect(args).toMatch(
+      /existing session[^.]*stored home repo wins[^.]*named repo is added as a target/,
+    );
     expect(args).toContain("autonomous dispatcher");
   });
 
@@ -1369,15 +1482,20 @@ describe("plan-session.md — sessions and repos (PLU-4.2)", () => {
 
   it("defines target repos as the union of the specs' repos and --repos, each explored from its SHIPWRIGHT_REPO_DIR checkout", () => {
     const step0 = extractStep0Section(content);
-    expect(prose(step0)).toMatch(/union of the (unplanned )?specs'? `?repos`? and `?--repos`?/);
+    expect(prose(step0)).toMatch(
+      /union of the (unplanned )?specs'? `?repos`? and `?--repos`?/,
+    );
     // biome-ignore lint/suspicious/noTemplateCurlyInString: literal shell path placeholder in asserted plan-session doc text, not JS interpolation
     expect(step0).toContain("${SHIPWRIGHT_REPO_DIR:-$HOME/src}/{repo-slug}");
-    expect(prose(step0)).toMatch(/missing checkout[^.]*stop[^.]*naming the repo/);
+    expect(prose(step0)).toMatch(
+      /missing checkout[^.]*stop[^.]*naming the repo/,
+    );
   });
 
   it("builds ids from the session slug, keeping the existing id stem (legacy prefix for old sessions) and continuing the milestone number", () => {
     const step5 = content.slice(content.indexOf("## Step 5: Task Breakdown"));
-    const idLine = step5.split("\n").find((l) => l.startsWith("- **ID**")) ?? "";
+    const idLine =
+      step5.split("\n").find((l) => l.startsWith("- **ID**")) ?? "";
     const lower = prose(idLine);
     expect(idLine).toContain("{session-slug}-{N}.{M}");
     expect(lower).toMatch(/existing id stem/);
@@ -1400,7 +1518,12 @@ describe("plan-session.md — sessions and repos (PLU-4.2)", () => {
   });
 
   it("no longer ties the input to a single PRODUCT-SPEC.md: Step 1 reads specs[] with the legacy file as spec 1", () => {
-    const step1 = prose(content.slice(content.indexOf("## Step 1: Load Context"), content.indexOf("### `--autonomous` Mode")));
+    const step1 = prose(
+      content.slice(
+        content.indexOf("## Step 1: Load Context"),
+        content.indexOf("### `--autonomous` Mode"),
+      ),
+    );
     expect(step1).toContain("specs[]");
     expect(step1).toMatch(/`?product-spec\.md`? is spec 1/);
   });
@@ -1410,14 +1533,18 @@ describe("plan-session.md — planning lock, append-only passes and docs PR (PLU
   const lower = () => content.toLowerCase();
 
   function step0(): string {
-    const m = content.match(/## Step 0: Resolve Session, Specs and Repos[\s\S]*?(?=\n## Step 1: Load Context)/);
+    const m = content.match(
+      /## Step 0: Resolve Session, Specs and Repos[\s\S]*?(?=\n## Step 1: Load Context)/,
+    );
     expect(m).not.toBeNull();
     return m?.[0] ?? "";
   }
 
   it("makes passes append-only and forbids rewriting earlier sections", () => {
     expect(content).toContain("**Append-only passes.**");
-    expect(content).toContain("## Pass {PASS_NUMBER} — {YYYY-MM-DD} — specs {spec numbers planned}");
+    expect(content).toContain(
+      "## Pass {PASS_NUMBER} — {YYYY-MM-DD} — specs {spec numbers planned}",
+    );
     expect(lower()).toContain("never rewrites, reorders, reformats or deletes");
     expect(lower()).toContain("earlier section");
   });
@@ -1436,7 +1563,9 @@ describe("plan-session.md — planning lock, append-only passes and docs PR (PLU
     expect(a).toBeGreaterThan(-1);
     expect(a).toBeLessThan(content.indexOf("**0.5 Planning lock.**"));
     const sec = content.slice(a, content.indexOf("**0.5 Planning lock.**"));
-    expect(sec).toContain("${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo-slug}-docs-plan-{session}");
+    expect(sec).toContain(
+      "${SHIPWRIGHT_WORKTREE_DIR:-$HOME/worktrees}/{repo-slug}-docs-plan-{session}",
+    );
     expect(sec).toContain("docs/plan-{session}");
     expect(sec).toContain("fast-forwarded only when clean");
     expect(sec).toContain("--track");
@@ -1447,24 +1576,32 @@ describe("plan-session.md — planning lock, append-only passes and docs PR (PLU
 
   it("passes the docs worktree to open-docs-pr.ts and writes PLAN.md into it", () => {
     expect(content).toContain('--worktree "$DOCS_WT"');
-    expect(content).toContain("`$DOCS_WT/planning/{session}/PLAN.md` (the Step 0.4a docs worktree)");
+    expect(content).toContain(
+      "`$DOCS_WT/planning/{session}/PLAN.md` (the Step 0.4a docs worktree)",
+    );
   });
 
   it("writes the --autonomous spec into the docs worktree and registers a repo-relative path", () => {
     const start = content.indexOf("### `--autonomous` Mode");
     expect(start).toBeGreaterThan(-1);
     const sub = content.slice(start, content.indexOf("\n## Step 2", start));
-    expect(sub).toContain("`$DOCS_WT/planning/{session}/PRODUCT-SPEC.md` already exists in the Step 0.4a docs worktree");
-    expect(sub).toContain("`$DOCS_WT/planning/{session}/PRODUCT-SPEC.md` when the session has no spec yet");
+    expect(sub).toContain(
+      "`$DOCS_WT/planning/{session}/PRODUCT-SPEC.md` already exists in the Step 0.4a docs worktree",
+    );
+    expect(sub).toContain(
+      "`$DOCS_WT/planning/{session}/PRODUCT-SPEC.md` when the session has no spec yet",
+    );
     expect(sub).toContain("`$DOCS_WT/planning/{session}/SPEC-{NNNN}.md`");
-    expect(sub).not.toMatch(/: `planning\/\{session\}\/PRODUCT-SPEC\.md` when the session has no spec yet/);
+    expect(sub).not.toMatch(
+      /: `planning\/\{session\}\/PRODUCT-SPEC\.md` when the session has no spec yet/,
+    );
     expect(sub).toContain("repo-relative `planning/{session}/…` path");
   });
-
 });
 
 describe("plan-session.md — account for admin-token writes (multi-account-3.2)", () => {
-  const step0 = () => content.slice(content.indexOf("## Step 0:"), content.indexOf("## Step 1:"));
+  const step0 = () =>
+    content.slice(content.indexOf("## Step 0:"), content.indexOf("## Step 1:"));
 
   it("resolves the account once in Step 0.1a and carries it as ?accountId= on every session write", () => {
     const sec = step0();
@@ -1483,24 +1620,31 @@ describe("plan-session.md — account for admin-token writes (multi-account-3.2)
     expect(sec).toMatch(/`503`/);
     expect(sec).toContain("accountids");
     expect(sec).toContain("plan_session_account_unclear");
-    expect(prose(extractStep6bSection(content))).toMatch(/`422` or `503`[\s\S]*?step 0\.1a/);
+    expect(prose(extractStep6bSection(content))).toMatch(
+      /`422` or `503`[\s\S]*?step 0\.1a/,
+    );
   });
 });
 
 describe("plan-session.md — short call set (session-documents-simplify-1.4)", () => {
   const step0 = () => {
-    const m = content.match(/## Step 0: Resolve Session, Specs and Repos[\s\S]*?(?=\n## Step 1: Load Context)/);
+    const m = content.match(
+      /## Step 0: Resolve Session, Specs and Repos[\s\S]*?(?=\n## Step 1: Load Context)/,
+    );
     expect(m).not.toBeNull();
     return m?.[0] ?? "";
   };
-  const step6 = () => content.slice(content.indexOf("## Step 6: Write to Queue"));
+  const step6 = () =>
+    content.slice(content.indexOf("## Step 6: Write to Queue"));
 
   it("reads the session once with GET /sessions/{session} and derives the specs to plan from it", () => {
     const sec = step0();
     expect(sec).toContain("**0.1 Session read.**");
     expect(sec).toContain("`GET /sessions/{session}`");
     expect(prose(sec)).toMatch(/kind: "spec"[^.]*planned: false/);
-    expect(prose(sec)).toMatch(/no separate documents, session or `planned=false` list call/);
+    expect(prose(sec)).toMatch(
+      /no separate documents, session or `planned=false` list call/,
+    );
   });
 
   it("acquires the planning lock once (409 reports holder and time) and has no release step or function", () => {
@@ -1528,13 +1672,21 @@ describe("plan-session.md — short call set (session-documents-simplify-1.4)", 
     const sec = prose(step0());
     expect(sec).toContain("**0.4 owner.**");
     expect(sec).toMatch(/only a \*\*new\*\* session needs one/);
-    const order = ["`--owner`", "remember", "`[name <email>]:`", "local interactive run", "otherwise blank"].map((k) => sec.indexOf(k));
+    const order = [
+      "`--owner`",
+      "remember",
+      "`[name <email>]:`",
+      "local interactive run",
+      "otherwise blank",
+    ].map((k) => sec.indexOf(k));
     expect(order.every((i) => i >= 0)).toBe(true);
     expect([...order].sort((a, b) => a - b)).toEqual(order);
     expect(sec).toContain("never use `git config user.email`");
     expect(sec).toContain("--autonomous");
     expect(sec).toContain("patch /sessions/{slug}");
-    expect(content).not.toMatch(/else `git config user\.email`|falling back to `git config user\.email`/);
+    expect(content).not.toMatch(
+      /else `git config user\.email`|falling back to `git config user\.email`/,
+    );
     expect(content).not.toContain("use the originating task's `owner`");
     expect(sec).toContain("plan.owner");
     expect(sec).toMatch(/never written to a committed file/);
@@ -1543,15 +1695,18 @@ describe("plan-session.md — short call set (session-documents-simplify-1.4)", 
 
   it("closes the originating task with closes: {taskId} in the plan POST instead of separate PATCH calls", () => {
     const six = step6();
-    expect(six).toContain('closes: {taskId: $closes}');
+    expect(six).toContain("closes: {taskId: $closes}");
     expect(prose(six)).toMatch(/there is no separate close-out call/);
-    expect(prose(six)).toMatch(/`--autonomous` task id, else the `--initiative` id/);
+    expect(prose(six)).toMatch(
+      /`--autonomous` task id, else the `--initiative` id/,
+    );
     expect(six).not.toContain("PATCH -H");
     expect(six).not.toMatch(/-X PATCH[^\n]*\n[^\n]*tasks\/\{task-id\}/);
   });
 
   it("tasks name their spec with specNumber and carry neither owner nor specDocumentId", () => {
-    const block = extractStep6bSection(content).match(/```json[\s\S]*?```/)?.[0] ?? "";
+    const block =
+      extractStep6bSection(content).match(/```json[\s\S]*?```/)?.[0] ?? "";
     expect(block).toContain('"specNumber": {N}');
     expect(block).not.toContain("specDocumentId");
     expect(block).not.toContain('"owner"');
@@ -1560,7 +1715,9 @@ describe("plan-session.md — short call set (session-documents-simplify-1.4)", 
 
   it("the plan POST is the single store write, atomic, with 409/400/403 stop semantics", () => {
     const sec = extractStep6bSection(content);
-    expect(sec).toContain('"$SHIPWRIGHT_TASK_STORE_URL/sessions/{session}/plan{account-query}"');
+    expect(sec).toContain(
+      '"$SHIPWRIGHT_TASK_STORE_URL/sessions/{session}/plan{account-query}"',
+    );
     expect(sec).toMatch(/PLAN_DOC_ID/);
     expect(prose(sec)).toMatch(/all-or-nothing/);
     expect(sec).not.toContain("tasks/bulk");
@@ -1596,13 +1753,17 @@ describe("plan-session.md — short call set (session-documents-simplify-1.4)", 
 
   it("keeps the agent-config read and the two task reads", () => {
     expect(content).toContain("/agents/$SHIPWRIGHT_AGENT_ID/config");
-    expect(content).toContain('"$SHIPWRIGHT_TASK_STORE_URL/tasks?session=$SESSION"');
+    expect(content).toContain(
+      '"$SHIPWRIGHT_TASK_STORE_URL/tasks?session=$SESSION"',
+    );
     expect(content).toContain('"$SHIPWRIGHT_TASK_STORE_URL/tasks?state=open"');
   });
 
   it("only the autonomous spec materialization registers a document, with no owner or originTaskId", () => {
     expect(content).toContain("SPEC-{NNNN}.md");
-    expect(content).toContain('{"session": "{session}", "kind": "spec", "number": {N}, "repo": "{home}", "path": "{spec path}"}');
+    expect(content).toContain(
+      '{"session": "{session}", "kind": "spec", "number": {N}, "repo": "{home}", "path": "{spec path}"}',
+    );
   });
 });
 
@@ -1616,44 +1777,67 @@ describe("plan-session.md — staged, concise interactive chat (CSM-2.3)", () =>
   };
 
   it("defines chat message rules: ask last, one decision per message, one phone screen", () => {
-    const section = slice("## Chat Message Rules (CSM-2.3)", "## Step 0: Resolve Session");
+    const section = slice(
+      "## Chat Message Rules (CSM-2.3)",
+      "## Step 0: Resolve Session",
+    );
     expect(section).toContain("**Ask last.**");
     expect(section).toContain("**One decision per message.**");
     expect(section).toContain("one phone screen");
-    expect(section).toContain("`--autonomous` runs have no human and are unchanged");
+    expect(section).toContain(
+      "`--autonomous` runs have no human and are unchanged",
+    );
   });
 
   it("orientation is a headline plus 2-3 lines, not a banner", () => {
-    const section = slice("Present a condensed orientation", "If no spec exists");
+    const section = slice(
+      "Present a condensed orientation",
+      "If no spec exists",
+    );
     expect(section).toContain("a headline plus 2-3 lines");
     expect(section).not.toContain("━");
   });
 
   it("Step 4 opens with a 3-line approach summary then one decision per message, ask last", () => {
-    const section = slice("**Interactive staging (CSM-2.3).**", "### `--autonomous` Mode");
+    const section = slice(
+      "**Interactive staging (CSM-2.3).**",
+      "### `--autonomous` Mode",
+    );
     expect(section).toContain("3-line approach summary");
-    expect(section).toContain("Raise each design decision or risk as its own message");
+    expect(section).toContain(
+      "Raise each design decision or risk as its own message",
+    );
     expect(section).toContain("the ask **last**");
     expect(section).toContain("Design approved? 1 yes / 2 adjust");
   });
 
   it("Step 5 shows a short numbered task list and keeps the graph and table out of chat", () => {
-    const section = slice("**Interactive presentation (CSM-2.3).**", "### `--autonomous` Mode");
+    const section = slice(
+      "**Interactive presentation (CSM-2.3).**",
+      "### `--autonomous` Mode",
+    );
     expect(section).toContain("short numbered list");
     expect(section).toContain("`{n}. {id} — {title} (deps: {ids or none})`");
-    expect(section).toContain("Do **not** post the ASCII dependency graph or the summary table in chat");
+    expect(section).toContain(
+      "Do **not** post the ASCII dependency graph or the summary table in chat",
+    );
     expect(section).toContain("`PLAN.md`");
     expect(section).toContain("drill in");
   });
 
   it("dispatch-path interactive approval also stages the breakdown", () => {
-    const section = slice("#### Interactive Approval", "Once the breakdown has validated");
+    const section = slice(
+      "#### Interactive Approval",
+      "Once the breakdown has validated",
+    );
     expect(section).toContain("numbered task list");
     expect(section).toContain("ask last");
   });
 
   it("QUEUED block is condensed to 3-4 lines plus links", () => {
-    const section = content.slice(content.indexOf("Confirm with a condensed block"));
+    const section = content.slice(
+      content.indexOf("Confirm with a condensed block"),
+    );
     expect(section).toContain("3-4 lines plus links");
     expect(section).toContain("QUEUED — {session}: {count} tasks");
     expect(section).toContain("Plan PR: {url}");
@@ -1664,7 +1848,9 @@ describe("plan-session.md — staged, concise interactive chat (CSM-2.3)", () =>
   // Retired (CSM-2.3): the chat-posted ASCII graph and summary table, the
   // orientation banner and the long QUEUED block must not return.
   it("does not contain the retired verbose chat output", () => {
-    expect(content).not.toContain("Present the task list and dependency map as a first pass");
+    expect(content).not.toContain(
+      "Present the task list and dependency map as a first pass",
+    );
     expect(content).not.toContain("Present the map in two forms:");
     expect(content).not.toContain("Present a brief orientation:");
     expect(content).not.toContain("Tasks queued: {count}");
@@ -1673,7 +1859,9 @@ describe("plan-session.md — staged, concise interactive chat (CSM-2.3)", () =>
 
 describe("plan-session.md — contract-change pairing step", () => {
   const section = () => {
-    const m = content.match(/\*\*Contract-change pairing[\s\S]*?(?=\n### Spec-Level Carry-Through)/);
+    const m = content.match(
+      /\*\*Contract-change pairing[\s\S]*?(?=\n### Spec-Level Carry-Through)/,
+    );
     expect(m).not.toBeNull();
     return m?.[0] ?? "";
   };
@@ -1700,7 +1888,9 @@ describe("plan-session.md — contract-change pairing step", () => {
     expect(s).toContain("Pairing does not replace Breaking Change Safety");
     expect(s).toContain("add → migrate → remove");
     expect(s).toContain("the paired consumer task is the migrate step");
-    expect(s).toContain("not a reason to mark the contract task `Safe to deploy standalone: yes`");
+    expect(s).toContain(
+      "not a reason to mark the contract task `Safe to deploy standalone: yes`",
+    );
   });
 
   it("names no specific repo or package", () => {
@@ -1721,7 +1911,8 @@ describe("plan-session.md — contract-change pairing step", () => {
 
 describe("plan-session.md — task priority (TP-1.4)", () => {
   it("lists Priority in the task fields: medium by default, high only when explicitly asked, low never unprompted", () => {
-    const line = content.split("\n").find((l) => l.startsWith("- **Priority**")) ?? "";
+    const line =
+      content.split("\n").find((l) => l.startsWith("- **Priority**")) ?? "";
     expect(line).toContain("`low` | `medium` | `high`");
     expect(line).toContain("`medium`");
     expect(line.toLowerCase()).toContain("explicitly");
@@ -1730,7 +1921,8 @@ describe("plan-session.md — task priority (TP-1.4)", () => {
   });
 
   it("covers a session-wide default and per-task override", () => {
-    const line = content.split("\n").find((l) => l.startsWith("- **Priority**")) ?? "";
+    const line =
+      content.split("\n").find((l) => l.startsWith("- **Priority**")) ?? "";
     expect(line.toLowerCase()).toContain("session-wide");
     expect(line.toLowerCase()).toContain("per task");
   });
@@ -1764,7 +1956,11 @@ describe("plan-session.md — sufficiency claims need a verified call set", () =
   }
 
   it("Step 2 requires enumerating the full call set against the real handler gate", () => {
-    const s = step(content, "## Step 2: Explore the Codebase", "## Step 3: Research");
+    const s = step(
+      content,
+      "## Step 2: Explore the Codebase",
+      "## Step 3: Research",
+    );
     expect(s).toContain("enumerated, verified call set");
     expect(s).toContain("every path it requests");
     expect(s).toContain("`file:line`");
@@ -1775,7 +1971,11 @@ describe("plan-session.md — sufficiency claims need a verified call set", () =
   });
 
   it("Step 5 requires a verification acceptance criterion and a dependency edge", () => {
-    const s = step(content, "## Step 5: Task Breakdown", "## Step 5.5: HITL Detection");
+    const s = step(
+      content,
+      "## Step 5: Task Breakdown",
+      "## Step 5.5: HITL Detection",
+    );
     expect(s).toContain("asserts sufficiency, equivalence or safe removal");
     expect(s).toContain("evidence to record in the PR");
     expect(s).toContain("must depend on the task that widens or verifies it");

@@ -43,9 +43,15 @@ Re-query right before the CI-fix dispatch (mirrors merge.md's live-state re-chec
 
 ```bash
 BRANCH_TASKS=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" "$SHIPWRIGHT_TASK_STORE_URL/tasks?branch={branch}&repo={org}/{repo}" 2>/dev/null || echo '{"tasks":[],"nextCursor":null}')
+# Unbundled branch (listed in the repo's .shipwright/branches.json): only the task that owns this PR gates it.
+UNBUNDLED=$(jq -r --arg b "{branch}" '(.unbundled // []) | index($b) != null' "repos/{repo}/.shipwright/branches.json" 2>/dev/null || echo false)
+[ "$UNBUNDLED" = "true" ] && BRANCH_TASKS=$(echo "$BRANCH_TASKS" | jq --argjson pr {pr} '{tasks: [.tasks[] | select(.pr == $pr)]}')
 INCOMPLETE_TASKS=$(echo "$BRANCH_TASKS" | jq '[.tasks[] | select(.status == "pending" or .status == "in_progress" or .status == "blocked") | {id, status}]')
 INCOMPLETE=$(echo "$INCOMPLETE_TASKS" | jq 'length')
 ```
+
+For an `unbundled` branch only the task that owns this PR is checked, so a pending or blocked sibling does not
+defer the fix; other branches keep the gate. The command names no branch, it only reads the config.
 
 **`INCOMPLETE > 0`** → do NOT dispatch (a CI fix would land on a branch other tasks are still
 building):

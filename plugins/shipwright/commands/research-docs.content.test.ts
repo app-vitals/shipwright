@@ -46,7 +46,10 @@ describe("research-docs.md — measured-values guard (NMV-1.2)", () => {
   it("defines a 6.5d measured-values check citing the recipe rule and file:line", () => {
     const start = content.indexOf("### 6.5d: Measured Values");
     expect(start).toBeGreaterThan(-1);
-    const section = content.slice(start, content.indexOf("### Presenting flags"));
+    const section = content.slice(
+      start,
+      content.indexOf("### Presenting flags"),
+    );
     expect(section).toContain("references/doc-refresh-recipe.md");
     expect(section).toContain("Measured values");
     expect(section).toContain("`file:line`");
@@ -54,7 +57,10 @@ describe("research-docs.md — measured-values guard (NMV-1.2)", () => {
 
   it("applies 6.5d in auto-mode Step A5.5", () => {
     const start = content.indexOf("### Step A5.5:");
-    const section = content.slice(start, content.indexOf("Track a running count", start));
+    const section = content.slice(
+      start,
+      content.indexOf("Track a running count", start),
+    );
     expect(section).toContain("6.5d");
     expect(section).toContain("Review {doc} for observed measured value");
   });
@@ -70,7 +76,9 @@ describe("research-docs.md — measured-values guard (NMV-1.2)", () => {
 
 describe("research-docs.md — explicit --repo input", () => {
   it("documents --repo (required with --auto) in the argument hint", () => {
-    expect(readResearchDocs()).toMatch(/argument-hint:.*--auto --repo org\/repo/);
+    expect(readResearchDocs()).toMatch(
+      /argument-hint:.*--auto --repo org\/repo/,
+    );
   });
 
   it("Step A0 finds or clones the repo and pulls it", () => {

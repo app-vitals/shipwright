@@ -23,6 +23,7 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { resolveWorkspacePath } from "@app-vitals/agent-runtime/workspace-paths";
 import { canonicalLogin } from "../../../plugins/shipwright/scripts/login-identity.ts";
 import {
   type AllowSelfReviewRef,
@@ -1267,12 +1268,20 @@ const INCOMPLETE_BUNDLE_STATUSES: ReadonlySet<TaskStatus> = new Set([
  */
 export function createBundleCompleteQuery(opts?: {
   fetchFn?: FetchFn;
-}): (branch: string, repo: string) => Promise<boolean> {
+  /** Override for the `.shipwright/branches.json` lookup (tests). */
+  isUnbundled?: UnbundledBranchLookup;
+}): (branch: string, repo: string, prNumber?: number) => Promise<boolean> {
   const taskStoreUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "").trim();
   const taskStoreToken = (process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();
   const doFetch: FetchFn = opts?.fetchFn ?? fetch;
 
-  return async (branch: string, repo: string): Promise<boolean> => {
+  const isUnbundled = opts?.isUnbundled ?? defaultUnbundledLookup;
+
+  return async (
+    branch: string,
+    repo: string,
+    prNumber?: number,
+  ): Promise<boolean> => {
     if (!taskStoreUrl || !taskStoreToken) {
       throw new Error(
         "SHIPWRIGHT_TASK_STORE_URL/SHIPWRIGHT_TASK_STORE_TOKEN not configured",
@@ -1304,9 +1313,52 @@ export function createBundleCompleteQuery(opts?: {
         `Unexpected task-store response format: ${JSON.stringify(data)}`,
       );
     }
-    return !tasks.some((task) => INCOMPLETE_BUNDLE_STATUSES.has(task.status));
+    // An unbundled branch serializes tasks with one PR each: only the task
+    // that owns this PR gates it, not its siblings.
+    const gating =
+      prNumber !== undefined && isUnbundled(repo, branch)
+        ? tasks.filter((task) => task.pr === prNumber)
+        : tasks;
+    return !gating.some((task) => INCOMPLETE_BUNDLE_STATUSES.has(task.status));
   };
 }
+
+/** True when `branch` of `repo` is listed under `unbundled` in `.shipwright/branches.json`. */
+export type UnbundledBranchLookup = (repo: string, branch: string) => boolean;
+
+/**
+ * Reads `<workspace>/repos/<slug>/.shipwright/branches.json` (`{"unbundled": [...]}`).
+ * The plugin names no branch: it only reads the config. A missing, empty or
+ * malformed file means nothing is unbundled (today's gate).
+ */
+export function readUnbundledBranches(
+  workspacePath: string,
+  repo: string,
+): ReadonlySet<string> {
+  const slug = repo.split("/").pop() ?? "";
+  if (!slug) return new Set();
+  try {
+    const data: unknown = JSON.parse(
+      readFileSync(
+        join(workspacePath, "repos", slug, ".shipwright", "branches.json"),
+        "utf8",
+      ),
+    );
+    const list = (data as { unbundled?: unknown } | null)?.unbundled;
+    if (
+      !Array.isArray(list) ||
+      !list.every((e) => typeof e === "string" && e !== "")
+    ) {
+      return new Set();
+    }
+    return new Set(list as string[]);
+  } catch {
+    return new Set();
+  }
+}
+
+const defaultUnbundledLookup: UnbundledBranchLookup = (repo, branch) =>
+  readUnbundledBranches(resolveWorkspacePath(), repo).has(branch);
 
 // ─── Repo-tolerant candidate collection ───────────────────────────────────────
 

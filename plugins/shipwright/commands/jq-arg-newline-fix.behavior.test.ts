@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import { join } from "path";
 import { $, file } from "bun";
+import { join } from "path";
 
 describe("JNL-1.1 behavioral test: jq --arg headRefOid properly matches compute-unaddressed-findings", () => {
   test("headRefOid=abc with --arg headRefOid matches review.commit.oid=abc", async () => {
@@ -32,10 +32,16 @@ describe("JNL-1.1 behavioral test: jq --arg headRefOid properly matches compute-
 
     // Now feed this to compute-unaddressed-findings.ts and verify it detects the finding
     // The review's commit.oid matches headRefOid, so hasUnaddressedFindings should be true
-    const scriptPath = join(import.meta.dir, "..", "scripts", "compute-unaddressed-findings.ts");
+    const scriptPath = join(
+      import.meta.dir,
+      "..",
+      "scripts",
+      "compute-unaddressed-findings.ts",
+    );
     const inputJson = JSON.stringify(input);
 
-    const computeResult = await $`echo ${inputJson} | bun run ${scriptPath}`.text();
+    const computeResult =
+      await $`echo ${inputJson} | bun run ${scriptPath}`.text();
 
     // Parse the output
     const result = JSON.parse(computeResult);
