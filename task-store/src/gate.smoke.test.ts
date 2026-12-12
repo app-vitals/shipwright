@@ -63,8 +63,6 @@ function makePr(overrides: Partial<PullRequest> = {}): PullRequest {
     repo: REPO,
     prNumber: 7,
     blocked: false,
-    gateHold: null,
-    gateMissCount: 0,
     reviewState: "posted",
     ...overrides,
   } as PullRequest;
@@ -77,7 +75,6 @@ function makeTask(overrides: Partial<Task> = {}): Task {
     title: "A task",
     status: "pr_open",
     repo: REPO,
-    gateMissCount: 0,
     ...overrides,
   } as Task;
 }

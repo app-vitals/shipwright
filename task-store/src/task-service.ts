@@ -25,11 +25,16 @@ import {
 } from "./errors.ts";
 import {
   computeGateTransition,
+  consecutiveGateMisses,
   GATE_EVENT_FIELD,
+  GATE_EVENT_LOOKBACK,
   GATE_EVENT_METHOD,
+  GATE_PR_BLOCK_FIELDS,
   type GateOutcomeInput,
   gateEventValue,
   gateFieldChanges,
+  gateMissCountAfter,
+  gatePrBlockChange,
 } from "./gate.ts";
 import type {
   Prisma,
@@ -673,12 +678,7 @@ export interface TaskServiceLike {
 }
 
 /** Task columns an enforce-mode gate call can change; each gets an event row. */
-const GATE_TASK_FIELDS = [
-  "status",
-  "blockedReason",
-  "blockedAt",
-  "gateMissCount",
-] as const;
+const GATE_TASK_FIELDS = ["status", "blockedReason", "blockedAt"] as const;
 
 export class TaskService implements TaskServiceLike {
   private sessionService: SessionService;
@@ -1332,17 +1332,20 @@ export class TaskService implements TaskServiceLike {
   /**
    * Record a required-dispatch gate outcome as one TaskEvent row
    * (`field: "gate"`, `newValue` = gateEventValue(input)). `report` mode is
-   * the event alone. `enforce` mode (review-dispatch-gate-4.1) also applies
-   * computeGateTransition() with the miss count on Task.gateMissCount, all in
-   * one transaction with the event writes:
-   *   - first dev-task miss: gateHold = reason on the task's PullRequest
-   *     (task.pr + repo + account), which stays open and unblocked. A task
-   *     with no PR yet has nowhere to hold: only the count and events change.
+   * the event alone. `enforce` mode applies computeGateTransition() through
+   * the regular blocking columns, with the consecutive-miss count derived
+   * from this task's earlier gate events, all in one transaction with the
+   * event writes. The task row is locked (SELECT ... FOR UPDATE) first so
+   * concurrent gate calls on one task serialize and none loses a miss:
+   *   - first dev-task miss: blocked=true + blockedReason `gate: ...` +
+   *     blockedAt on the task's PullRequest (task.pr + repo + account). A task
+   *     with no PR yet has nowhere to block: only the events change.
    *   - second consecutive miss: status 'blocked' + blockedReason + blockedAt
-   *     on the task (a closed task keeps its status; only the count moves).
-   *   - pass: count reset to 0 and the PR's gateHold cleared.
+   *     on the task (a closed task keeps its status) and the same on the PR.
+   *   - pass: clears the PR's block only when its blockedReason starts with
+   *     `gate:`.
    *   - a `review` first miss has no task-level state (reviewState lives on
-   *     the PR; use POST /prs/:id/gate): only the count moves.
+   *     the PR; use POST /prs/:id/gate).
    * Mirrors PullRequestService.recordGate().
    */
   async recordGate(
@@ -1351,9 +1354,31 @@ export class TaskService implements TaskServiceLike {
     actor: string,
   ): Promise<Task> {
     const task = await this.prisma.$transaction(async (tx) => {
+      const enforce = input.mode === "enforce";
+      if (enforce) {
+        const locked = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM "Task" WHERE id = ${id} FOR UPDATE
+        `;
+        if (locked.length === 0) throw new NotFoundError("task not found");
+      }
       const found = await tx.task.findUnique({ where: { id } });
       if (!found) throw new NotFoundError("task not found");
       const at = this.clock.now().toISOString();
+      // Derived before this call's own event is written.
+      const priorMisses = enforce
+        ? consecutiveGateMisses(
+            await tx.taskEvent.findMany({
+              where: {
+                taskId: id,
+                field: GATE_EVENT_FIELD,
+                method: GATE_EVENT_METHOD,
+              },
+              orderBy: [{ at: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+              take: GATE_EVENT_LOOKBACK,
+              select: { newValue: true },
+            }),
+          )
+        : 0;
       await tx.taskEvent.create({
         data: {
           taskId: id,
@@ -1365,54 +1390,46 @@ export class TaskService implements TaskServiceLike {
           at,
         },
       });
-      if (input.mode !== "enforce") return found;
+      if (!enforce) return found;
 
+      // The response carries the derived count as `gateMissCount` (the
+      // column is no longer written); the agent's reaction reads it.
+      const gateMissCount = gateMissCountAfter(input.outcome, priorMisses);
       const t = computeGateTransition({
         phase: input.phase,
         outcome: input.outcome,
         missing: input.missing,
-        gateMissCount: found.gateMissCount,
+        consecutiveMisses: priorMisses,
       });
-      if (t.action === "none") return found;
+      if (t.action === "none" || t.action === "withdraw-review") {
+        return { ...found, gateMissCount };
+      }
 
-      const data: Prisma.TaskUpdateManyMutationInput = {
-        gateMissCount: t.missCount,
-      };
+      let after = found;
       if (
         t.action === "block" &&
         !(CLOSED_STATUSES as readonly string[]).includes(found.status)
       ) {
-        data.status = "blocked";
-        data.blockedReason = t.reason;
-        data.blockedAt = at;
-      }
-      // Optimistic guard on the count we decided from (see PR recordGate).
-      const { count } = await tx.task.updateMany({
-        where: { id, gateMissCount: found.gateMissCount },
-        data,
-      });
-      if (count === 0) {
-        throw new ConflictError("task gate state changed concurrently; retry");
-      }
-      const after = await tx.task.findUniqueOrThrow({ where: { id } });
-      for (const change of gateFieldChanges(found, after, GATE_TASK_FIELDS)) {
-        await tx.taskEvent.create({
-          data: {
-            taskId: id,
-            ...change,
-            actor,
-            method: GATE_EVENT_METHOD,
-            at,
-          },
+        after = await tx.task.update({
+          where: { id },
+          data: { status: "blocked", blockedReason: t.reason, blockedAt: at },
         });
+        for (const change of gateFieldChanges(found, after, GATE_TASK_FIELDS)) {
+          await tx.taskEvent.create({
+            data: {
+              taskId: id,
+              ...change,
+              actor,
+              method: GATE_EVENT_METHOD,
+              at,
+            },
+          });
+        }
       }
 
-      // The PR-side hold: set on the first dev-task miss, cleared on a pass.
-      if (
-        (t.action === "hold" || t.action === "clear") &&
-        found.repo &&
-        found.pr !== null
-      ) {
+      // The PR-side block: set on a dev-task first miss or any later miss,
+      // cleared on a pass (only when a gate wrote it).
+      if (found.repo && found.pr !== null) {
         const pr = await tx.pullRequest.findUnique({
           where: {
             accountId_repo_prNumber: {
@@ -1422,26 +1439,32 @@ export class TaskService implements TaskServiceLike {
             },
           },
         });
-        const gateHold = t.action === "hold" ? (t.reason ?? null) : null;
-        if (pr && pr.gateHold !== gateHold) {
-          await tx.pullRequest.update({
-            where: { id: pr.id },
-            data: { gateHold },
-          });
-          await tx.pullRequestEvent.create({
-            data: {
-              prRecordId: pr.id,
-              field: "gateHold",
-              oldValue: pr.gateHold,
-              newValue: gateHold,
-              actor,
-              method: GATE_EVENT_METHOD,
-              at,
-            },
-          });
+        if (pr) {
+          const data = gatePrBlockChange(pr, t, at);
+          if (data) {
+            const prAfter = await tx.pullRequest.update({
+              where: { id: pr.id },
+              data,
+            });
+            for (const change of gateFieldChanges(
+              pr,
+              prAfter,
+              GATE_PR_BLOCK_FIELDS,
+            )) {
+              await tx.pullRequestEvent.create({
+                data: {
+                  prRecordId: pr.id,
+                  ...change,
+                  actor,
+                  method: GATE_EVENT_METHOD,
+                  at,
+                },
+              });
+            }
+          }
         }
       }
-      return after;
+      return { ...after, gateMissCount };
     });
     return withSessionOwner(this.prisma, task);
   }

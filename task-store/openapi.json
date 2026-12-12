@@ -1498,8 +1498,8 @@
         "tags": [
           "tasks"
         ],
-        "summary": "Record a required-dispatch gate outcome for a dev-task run — report mode writes only an event; enforce mode also applies hold/block transitions",
-        "description": "Records one gate outcome `{ phase, outcome, missing, mode, reason? }` for the task as a `TaskEvent` row with `field: \"gate\"`, `method: \"recordGate\"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates state in the same transaction, with one extra event row per changed field: a `pass` resets `gateMissCount` on the task to 0 and clears `gateHold` on the PR of the task; an `exempt` changes nothing; the first `miss` bumps `gateMissCount` and, for a `dev-task` phase, sets `gateHold` to a reason on the task PullRequest (matched by `repo` + `pr`; the PR stays open and unblocked; a task with no PR yet only gets the count and events); a second consecutive `miss` sets the task to `status: blocked` with a `blockedReason` naming the phase and missing types (a closed task keeps its status). A concurrent gate call on the same task is a 409. The actor is the agent token's agentId, or `system` for an admin token. Returns the task.",
+        "summary": "Record a required-dispatch gate outcome for a dev-task run — report mode writes only an event; enforce mode also applies block transitions",
+        "description": "Records one gate outcome `{ phase, outcome, missing, mode, reason? }` for the task as a `TaskEvent` row with `field: \"gate\"`, `method: \"recordGate\"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates state in the same transaction, with one extra event row per changed field. The consecutive-miss count is derived from the own gate events of the task (trailing `miss` events since the last `pass`; `exempt` is ignored), so there is no counter column. A `pass` clears a block on the task PullRequest (matched by `repo` + `pr`) only when its `blockedReason` starts with `gate:`; an `exempt` changes nothing; the first `miss` for a `dev-task` phase sets `blocked=true`, `blockedReason` (`gate: dev-task missing <types>`) and `blockedAt` on the task PullRequest (a task with no PR yet only gets events); a second consecutive `miss` sets the task to `status: blocked` with a `blockedReason` naming the phase and missing types (a closed task keeps its status) and blocks the PR the same way. Concurrent gate calls on one task serialize on a row lock. In `enforce` mode the response carries the derived count after this call as `gateMissCount` (1 on a first miss, 0 after a pass). The actor is the agent token's agentId, or `system` for an admin token. Returns the task.",
         "parameters": [
           {
             "schema": {
@@ -2826,8 +2826,8 @@
         "tags": [
           "PRs"
         ],
-        "summary": "Record a required-dispatch gate outcome for a review run — report mode writes only an event; enforce mode also applies hold/withdraw/block transitions",
-        "description": "Records one gate outcome `{ phase, outcome, missing, mode, reason? }` for the PR as a `PullRequestEvent` row with `field: \"gate\"`, `method: \"recordGate\"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates the PR in the same transaction, writing one extra event row per changed field: a `pass` clears `gateHold` and resets `gateMissCount` to 0; an `exempt` changes nothing; the first `miss` (count 0) sets `reviewState` to `pending` for a `review` phase, or `gateHold` to a reason for a `dev-task` phase (the PR stays open and unblocked), and bumps the count; a second consecutive `miss` sets `blocked=true` with a `blockedReason` naming the phase and missing types (no third automatic attempt). A concurrent gate call on the same PR is a 409. The actor is the agent token's agentId, or `system` for an admin token. Returns the PR record.",
+        "summary": "Record a required-dispatch gate outcome for a review run — report mode writes only an event; enforce mode also applies withdraw/block transitions",
+        "description": "Records one gate outcome `{ phase, outcome, missing, mode, reason? }` for the PR as a `PullRequestEvent` row with `field: \"gate\"`, `method: \"recordGate\"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates the PR in the same transaction, writing one extra event row per changed field. The consecutive-miss count is derived from the own gate events of the PR (trailing `miss` events since the last `pass`; `exempt` is ignored), so there is no counter column. A `pass` clears `blocked` only when the `blockedReason` starts with `gate:`; an `exempt` changes nothing; the first `miss` sets `reviewState` to `pending` for a `review` phase, or `blocked=true` with `blockedReason` `gate: dev-task missing <types>` and `blockedAt` for a `dev-task` phase; a second consecutive `miss` sets `blocked=true` with a `blockedReason` naming the phase and missing types (no third automatic attempt). Concurrent gate calls on one PR serialize on a row lock. In `enforce` mode the response carries the derived count after this call as `gateMissCount` (1 on a first miss, 0 after a pass). The actor is the agent token's agentId, or `system` for an admin token. Returns the PR record.",
         "parameters": [
           {
             "schema": {
@@ -6121,12 +6121,6 @@
             "example": "dev-task:deferred:unmet-hidden-requirement",
             "description": "The skip reason associated with the current skipCount streak. POST /tasks/:id/skip's optional `reason` field (default `\"unspecified\"`) is compared against this value: a match increments skipCount, a difference (including from null) resets skipCount to 1 and stores the new reason here."
           },
-          "gateMissCount": {
-            "type": "integer",
-            "default": 0,
-            "example": 0,
-            "description": "Consecutive required-dispatch gate misses on this task's dev-task runs. Defaults to 0. POST /tasks/:id/gate in report mode never changes it."
-          },
           "claimedBy": {
             "type": [
               "string",
@@ -7426,20 +7420,6 @@
               "null"
             ],
             "description": "ISO timestamp of the most recent skip auto-block; preserved across POST /prs/:id/skip/reset (PSL-3.1)."
-          },
-          "gateHold": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": null,
-            "description": "Reason the PR is held out of review and merge after a required-dispatch gate miss; null when not held. Distinct from `blocked`. POST /prs/:id/gate in report mode never changes it."
-          },
-          "gateMissCount": {
-            "type": "integer",
-            "default": 0,
-            "example": 0,
-            "description": "Consecutive required-dispatch gate misses on this PR. Defaults to 0. POST /prs/:id/gate in report mode never changes it."
           },
           "createdAt": {
             "type": "string",
