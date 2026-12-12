@@ -820,6 +820,148 @@ describeOrSkip("POST /sessions/{slug}/plan (integration)", () => {
     });
   });
 
+  // ─── One-spec default task→spec link (quality-recording 5.1) ─────────────
+
+  describe("default spec link", () => {
+    const specTasks = (extra: Record<string, unknown>[] = []) => [
+      task("S-1.1"),
+      task("S-1.2", "org/b"),
+      ...extra,
+    ];
+    const links = async () =>
+      Object.fromEntries(
+        (await prisma.task.findMany({ orderBy: { id: "asc" } })).map((t) => [
+          t.id,
+          t.specDocumentId,
+        ]),
+      );
+
+    it("a one-spec plan links every task that names no spec", async () => {
+      const spec = await seedSpec("s", 1);
+      const res = await post(admin(), "s", planBody({ tasks: specTasks() }));
+      expect(res.status).toBe(200);
+      expect(await links()).toEqual({
+        "S-1.1": spec.id,
+        "S-1.2": spec.id,
+      });
+    });
+
+    it("a two-spec plan leaves unnamed tasks unlinked", async () => {
+      const one = await seedSpec("s", 1);
+      const two = await seedSpec("s", 2);
+      const res = await post(
+        admin(),
+        "s",
+        planBody({
+          specs: [1, 2],
+          tasks: [
+            task("S-1.1", "org/a", { specNumber: 1 }),
+            task("S-1.2", "org/b", { specNumber: 2 }),
+            task("S-1.3"),
+          ],
+        }),
+      );
+      expect(res.status).toBe(200);
+      expect(await links()).toEqual({
+        "S-1.1": one.id,
+        "S-1.2": two.id,
+        "S-1.3": null,
+      });
+    });
+
+    it("a plan listing no spec links nothing", async () => {
+      await seedSpec("s", 1);
+      const res = await post(
+        admin(),
+        "s",
+        planBody({ specs: [], tasks: specTasks() }),
+      );
+      expect(res.status).toBe(200);
+      expect(await links()).toEqual({ "S-1.1": null, "S-1.2": null });
+    });
+
+    it("an explicit specDocumentId is kept in a one-spec plan", async () => {
+      await seedSpec("s", 1);
+      const other = await seedSpec("s", 2);
+      const res = await post(
+        admin(),
+        "s",
+        planBody({
+          tasks: [
+            task("S-1.1", "org/a", { specDocumentId: other.id }),
+            task("S-1.2", "org/b", { specNumber: 1 }),
+          ],
+        }),
+      );
+      expect(res.status).toBe(200);
+      const l = await links();
+      expect(l["S-1.1"]).toBe(other.id);
+      expect(l["S-1.2"]).not.toBe(other.id);
+      expect(l["S-1.2"]).not.toBeNull();
+    });
+
+    it("leaves a pre-existing task's spec link untouched", async () => {
+      await seedSpec("s", 1);
+      await prisma.task.create({
+        data: {
+          accountId: DEFAULT_ACCOUNT_ID,
+          id: "OLD-1",
+          title: "old",
+          status: "pending",
+          repo: "org/a",
+          session: "s",
+        },
+      });
+      await post(admin(), "s", planBody({ tasks: specTasks() }));
+      const old = await prisma.task.findUnique({ where: { id: "OLD-1" } });
+      expect(old?.specDocumentId).toBeNull();
+    });
+  });
+
+  describe("spec originTaskId then plan closes", () => {
+    it("closes the task once; the plan's closes only adds the plan link", async () => {
+      await seedKindTask("INI-1", "initiative");
+      const docs = new DocumentService(prisma, lookup);
+      const spec = await docs.register(
+        {
+          session: "s",
+          kind: "spec",
+          number: 1,
+          repo: "org/home",
+          path: "planning/s/SPEC-0001.md",
+          originTaskId: "INI-1",
+        },
+        "default",
+        { repos: null, accountId: null },
+      );
+      const afterSpec = await prisma.task.findUnique({
+        where: { id: "INI-1" },
+      });
+      expect(afterSpec?.status).toBe("done");
+      expect(afterSpec?.specDocumentId).toBe(spec.id);
+      const originRow = await prisma.planDocument.findUnique({
+        where: { id: spec.id },
+      });
+      expect(originRow?.originTaskId).toBe("INI-1");
+
+      const res = await post(
+        admin(),
+        "s",
+        planBody({ closes: { taskId: "INI-1" } }),
+      );
+      expect(res.status).toBe(200);
+      const { planDocumentId } = (await res.json()) as {
+        planDocumentId: string;
+      };
+      const row = await prisma.task.findUnique({ where: { id: "INI-1" } });
+      expect(row?.status).toBe("done");
+      expect(row?.source).toBe("planning/s/SPEC-0001.md");
+      expect(row?.completedAt).toBe(afterSpec?.completedAt ?? "");
+      expect(row?.specDocumentId).toBe(spec.id);
+      expect(row?.planDocumentId).toBe(planDocumentId);
+    });
+  });
+
   describe("closes", () => {
     const closesBody = (taskId: string, extra = {}) =>
       planBody({ specs: [], closes: { taskId }, ...extra });

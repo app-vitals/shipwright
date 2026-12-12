@@ -18,7 +18,8 @@
  *      same way POST /documents does;
  *   5. check the listed specs: each must be registered and referenced by a
  *      task (specNumber / specDocumentId), else a 400 — "planned" is derived
- *      from that reference, nothing is stamped on the spec;
+ *      from that reference, nothing is stamped on the spec. With exactly one
+ *      listed spec, a task naming neither defaults to it;
  *      `closes` closes/links an initiative/idea/prd task (task-close-out.ts);
  *   6. create the tasks stamped with planDocumentId, originKind=document and
  *      originRef=<plan document id> via TaskService.bulk() on the same
@@ -263,6 +264,15 @@ export class SessionPlanService implements SessionPlanServiceLike {
               );
             }
             if (rest.specDocumentId == null) rest.specDocumentId = id;
+          }
+          // One-spec plan: a task naming neither a spec number nor a spec
+          // document id defaults to that spec. Several specs: only explicit.
+          if (
+            specIds.size === 1 &&
+            (specNumber === undefined || specNumber === null) &&
+            rest.specDocumentId == null
+          ) {
+            rest.specDocumentId = [...specIds.values()][0];
           }
           if (typeof rest.specDocumentId === "string") {
             referenced.add(rest.specDocumentId);
