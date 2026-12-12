@@ -77,6 +77,10 @@ import { CLOSED_STATUSES, OPEN_STATUSES, type TaskColumn } from "./statuses.ts";
 export type { TaskColumn };
 
 import { writeTaskEvents } from "./task-transition-diff.ts";
+import {
+  fireTransition,
+  type TransitionCallback,
+} from "./block-episode-recorder.ts";
 import type { WebhookDispatcher } from "./webhook-dispatcher.ts";
 
 /**
@@ -659,7 +663,7 @@ export interface TaskServiceLike {
   claim(id: string, claimedBy: string): Promise<Task>;
   heartbeat(id: string): Promise<Task>;
   complete(id: string): Promise<Task>;
-  fail(id: string, reason?: string): Promise<Task>;
+  fail(id: string, reason?: string, reasonCode?: string): Promise<Task>;
   release(id: string): Promise<Task>;
   recordSkip(id: string, reason?: string): Promise<Task>;
   resetSkip(id: string): Promise<Task>;
@@ -680,7 +684,11 @@ export interface TaskServiceLike {
 /** Task columns an enforce-mode gate call can change; each gets an event row. */
 const GATE_TASK_FIELDS = ["status", "blockedReason", "blockedAt"] as const;
 
+/** A transition waiting for its transaction to commit: before, after, method, actor. */
+type QueuedTransition = [Task | null, Task, string, string | null];
+
 export class TaskService implements TaskServiceLike {
+  private queues = new WeakMap<object, QueuedTransition[]>();
   private sessionService: SessionService;
 
   constructor(
@@ -705,6 +713,12 @@ export class TaskService implements TaskServiceLike {
     ),
     /** ACM-5.2: resolves an `owner` email filter to a principal id. */
     private lookupPrincipal?: PrincipalLookup,
+    /**
+     * Optional after-commit hook (pipeline-friction 1.3), called once per
+     * recorded transition after the update has committed, never inside the
+     * transaction. Errors it throws are logged as warnings and swallowed.
+     */
+    private onTransition?: TransitionCallback<Task>,
   ) {
     this.sessionService = new SessionService(prisma, clock);
   }
@@ -1309,8 +1323,11 @@ export class TaskService implements TaskServiceLike {
     return withSessionOwner(this.prisma, await this.completeRow(id));
   }
 
-  async fail(id: string, reason?: string): Promise<Task> {
-    return withSessionOwner(this.prisma, await this.failRow(id, reason));
+  async fail(id: string, reason?: string, reasonCode?: string): Promise<Task> {
+    return withSessionOwner(
+      this.prisma,
+      await this.failRow(id, reason, reasonCode),
+    );
   }
 
   async release(id: string): Promise<Task> {
@@ -1353,7 +1370,7 @@ export class TaskService implements TaskServiceLike {
     input: GateOutcomeInput,
     actor: string,
   ): Promise<Task> {
-    const task = await this.prisma.$transaction(async (tx) => {
+    const task = await this.transact(async (tx) => {
       const enforce = input.mode === "enforce";
       if (enforce) {
         const locked = await tx.$queryRaw<{ id: string }[]>`
@@ -1414,6 +1431,7 @@ export class TaskService implements TaskServiceLike {
           where: { id },
           data: { status: "blocked", blockedReason: t.reason, blockedAt: at },
         });
+        this.queueTransition(tx, found, after, "recordGate", actor);
         for (const change of gateFieldChanges(found, after, GATE_TASK_FIELDS)) {
           await tx.taskEvent.create({
             data: {
@@ -1745,7 +1763,7 @@ export class TaskService implements TaskServiceLike {
     }
     const stampField = status === "deployed" ? "deployedAt" : "releasedAt";
 
-    return this.prisma.$transaction(
+    return this.transact(
       async (tx) => {
         const matched = await tx.task.findMany({
           where: {
@@ -1818,7 +1836,7 @@ export class TaskService implements TaskServiceLike {
     const patch = data as Record<string, unknown>;
     let updated: Task;
     try {
-      updated = await this.prisma.$transaction(async (tx) => {
+      updated = await this.transact(async (tx) => {
         // Lock the row when metadata is being merged (the read-merge-write
         // below must not interleave with another writer's: each writer owns
         // one top-level key, so merges commute only if serialized) or
@@ -1890,6 +1908,15 @@ export class TaskService implements TaskServiceLike {
           ) {
             patch.deployedAt = stampNow;
           }
+        }
+
+        // Lifting a block drops its code unless the caller sets one in the same write.
+        if (
+          patch.status !== undefined &&
+          patch.status !== "blocked" &&
+          patch.blockedReasonCode === undefined
+        ) {
+          data.blockedReasonCode = null;
         }
 
         const record = await tx.task.update({
@@ -2003,7 +2030,7 @@ export class TaskService implements TaskServiceLike {
   private async claimRow(id: string, claimedBy: string): Promise<Task> {
     const now = this.clock.now().toISOString();
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.transact(async (tx) => {
         const before = await tx.task.findUnique({ where: { id } });
 
         const affected = await tx.$executeRaw`
@@ -2085,7 +2112,7 @@ export class TaskService implements TaskServiceLike {
   private async completeRow(id: string): Promise<Task> {
     const now = this.clock.now().toISOString();
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.transact(async (tx) => {
         // Capture the before-state up front — the actor is the current
         // claimant that completed the task. A missing task is caught by
         // update()'s own P2025 below, translated to NotFoundError.
@@ -2111,10 +2138,14 @@ export class TaskService implements TaskServiceLike {
   }
 
   /** Mark a task failed (status=blocked + reason). */
-  private async failRow(id: string, reason?: string): Promise<Task> {
+  private async failRow(
+    id: string,
+    reason?: string,
+    reasonCode?: string,
+  ): Promise<Task> {
     const now = this.clock.now().toISOString();
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.transact(async (tx) => {
         const before = await tx.task.findUnique({ where: { id } });
         const record = await tx.task.update({
           where: { id },
@@ -2122,6 +2153,7 @@ export class TaskService implements TaskServiceLike {
             status: "blocked",
             blockedAt: now,
             ...(reason ? { blockedReason: reason } : {}),
+            ...(reasonCode ? { blockedReasonCode: reasonCode } : {}),
           },
         });
         await this.recordTaskTransition(
@@ -2147,7 +2179,7 @@ export class TaskService implements TaskServiceLike {
    */
   private async releaseRow(id: string): Promise<Task> {
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.transact(async (tx) => {
         const before = await tx.task.findUnique({ where: { id } });
         const updateData: Prisma.TaskUpdateInput = {
           claimedBy: null,
@@ -2201,7 +2233,7 @@ export class TaskService implements TaskServiceLike {
     const effectiveReason = reason ?? "unspecified";
     const now = this.clock.now().toISOString();
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.transact(async (tx) => {
         // Snapshot before the update — both for the audit diff and to read
         // the current skipCount/lastSkipReason the streak computation needs.
         const before = await tx.task.findUnique({ where: { id } });
@@ -2245,7 +2277,7 @@ export class TaskService implements TaskServiceLike {
   /** Reset skip tracking — sets skipCount back to 0, lastSkippedAt/lastSkipReason back to null. */
   private async resetSkipRow(id: string): Promise<Task> {
     try {
-      return await this.prisma.$transaction(async (tx) => {
+      return await this.transact(async (tx) => {
         const before = await tx.task.findUnique({ where: { id } });
         const record = await tx.task.update({
           where: { id },
@@ -2296,7 +2328,7 @@ export class TaskService implements TaskServiceLike {
         `invalid unblock target '${String(requested)}' — expected one of ${UNBLOCK_TARGETS.join(", ")}`,
       );
     }
-    return await this.prisma.$transaction(async (tx) => {
+    return await this.transact(async (tx) => {
       const before = await tx.task.findUnique({ where: { id } });
       if (!before) throw new NotFoundError("task not found");
       if (before.status !== "blocked") {
@@ -2347,6 +2379,7 @@ export class TaskService implements TaskServiceLike {
         UPDATE "Task"
         SET status = ${target}::"TaskStatus",
             "blockedReason" = NULL,
+            "blockedReasonCode" = NULL,
             "blockedAt" = NULL,
             "claimedBy" = NULL,
             "claimedAt" = NULL,
@@ -2457,6 +2490,40 @@ export class TaskService implements TaskServiceLike {
   ): Promise<void> {
     const at = this.clock.now().toISOString();
     await writeTaskEvents(tx, before, after, method, actor, at);
+    this.queueTransition(tx, before, after, method, actor);
+  }
+
+  /**
+   * Run `fn` in a `$transaction`, then — only once it has committed — hand each
+   * transition queued on its `tx` to `onTransition`. A rollback queues nothing
+   * and fires nothing. Callback failures never reach the caller (see
+   * fireTransition).
+   */
+  private async transact<T>(
+    fn: (tx: Prisma.TransactionClient) => Promise<T>,
+    opts?: { timeout?: number },
+  ): Promise<T> {
+    const queue: QueuedTransition[] = [];
+    const result = await this.prisma.$transaction(async (tx) => {
+      this.queues.set(tx, queue);
+      return fn(tx);
+    }, opts);
+    for (const [before, after, method, actor] of queue) {
+      await fireTransition(this.onTransition, before, after, method, actor);
+    }
+    return result;
+  }
+
+  /** Queue a transition for `transact` to fire after commit; no-op with no callback. */
+  private queueTransition(
+    tx: object,
+    before: Task | null,
+    after: Task,
+    method: string,
+    actor: string | null,
+  ): void {
+    if (!this.onTransition) return;
+    this.queues.get(tx)?.push([before, after, method, actor]);
   }
 
   /** Map Prisma's P2025 (record not found) to a NotFoundError; re-throw the rest. */

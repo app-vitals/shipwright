@@ -18,6 +18,7 @@ import * as Sentry from "@sentry/bun";
 import { resolveAccountLookupFromEnv } from "./account-lookup.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { createScopeResolver } from "./auth.ts";
+import { BlockEpisodeService } from "./block-episode-service.ts";
 import { checkClaimTtlBuffer } from "./claim-ttl-buffer-check.ts";
 import { CoverageSnapshotService } from "./coverage-snapshot-service.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
@@ -28,6 +29,7 @@ import {
   createPrismaClientWithPool,
   enablePoolObservability,
 } from "./prisma-client.ts";
+import { createBlockEpisodeRecorder } from "./block-episode-recorder.ts";
 import { PullRequestService } from "./pull-request-service.ts";
 import { ReadinessSnapshotService } from "./readiness-snapshot-service.ts";
 import { ReadinessSummaryService } from "./readiness-summary-service.ts";
@@ -229,15 +231,23 @@ async function startServer(): Promise<void> {
       ? createPrincipalLookup(principalLookupUrl, principalLookupKey)
       : undefined;
 
+  // Pipeline-friction 1.3: block episodes, recorded after each update commits.
+  const episodes = createBlockEpisodeRecorder(prisma);
   const taskService = new TaskService(
     prisma,
     undefined,
     webhookDispatcher,
     undefined,
     principalLookup,
+    episodes.task,
   );
   const tokenService = new TaskTokenService(prisma);
-  const pullRequestService = new PullRequestService(prisma);
+  const pullRequestService = new PullRequestService(
+    prisma,
+    undefined,
+    undefined,
+    episodes.pr,
+  );
   const sessionService = new SessionService(
     prisma,
     undefined,
@@ -252,6 +262,7 @@ async function startServer(): Promise<void> {
     documentService,
   );
   const coverageSnapshotService = new CoverageSnapshotService(prisma);
+  const blockEpisodeService = new BlockEpisodeService(prisma);
   const readinessSnapshotService = new ReadinessSnapshotService(prisma);
   const reviewPassService = new ReviewPassService(prisma);
   const repoCronRunService = new RepoCronRunService(prisma);
@@ -323,6 +334,7 @@ async function startServer(): Promise<void> {
     verificationCheckService,
     documentService,
     coverageSnapshotService,
+    blockEpisodeService,
     readinessSnapshotService,
     readinessSummaryService,
     repoCronRunService,
@@ -342,7 +354,12 @@ async function startServer(): Promise<void> {
       isShuttingDown() ? Promise.resolve(false) : checkDbReady(prisma),
   });
 
-  const reaper = new StaleClaimReaper(prisma);
+  const reaper = new StaleClaimReaper(
+    prisma,
+    undefined,
+    undefined,
+    episodes.task,
+  );
 
   // Opt-in sanity check: task-store and the agent are separate deployables
   // with independent env surfaces, so task-store can't read the agent's

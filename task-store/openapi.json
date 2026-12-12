@@ -2404,7 +2404,7 @@
           "PRs"
         ],
         "summary": "Update pull request fields",
-        "description": "Writable fields: `staged`, `commitSha`, `reviewedCommitSha`, `agentId`, `state`, `mergedAt`, `reviewState`, `reviewedAt`, `phase`, `readyForReviewAt`, `readyForPatchAt`, `readyForMergeAt`, `blocked`, `blockedReason`, `blockedHeadSha` (string or null; null clears it, omitting leaves it unchanged; any other type returns `400`), `commitsAtOpen`, `commitsAtMerge` (non-negative integers; written only when supplied — a null or omitted value changes nothing, and a non-integer or negative value returns `400`) — `ciResults` (optional array of CI workflow results, at most 200 per call: `{commitSha, workflowName, phase: pre_merge|post_merge, firstConclusion?, finalConclusion?, attemptCount, attemptConclusions?, classification?: infra-flake|real-failure, failedJobNames?}` — one stored result per account, repo, commit and workflow name, upserted so a resend changes nothing; the verdict is derived server-side; a null `finalConclusion` is a pending run; the same call sets `ciCheckedAt` and `ciBaseRed`, which stay unset/null while a post-merge run is pending) and `ciFinalize` (boolean; with `ciResults`, completes the PR even though a run is still pending) — every other field is managed by a lifecycle endpoint instead. Returns `400` if no writable field is provided. Unlike the lifecycle endpoints, PATCH does not record a PullRequestEvent audit row; it's meant for late-stage corrections (e.g. force-setting `state=merged` after GitHub confirms it) that don't need transactional field-diff auditing. Setting `state` to `merged`/`closed`, or `reviewState` to `posted`/`approved`, clears the claim fields (`claimedBy`, `claimedAt`, `heartbeatAt`, `phase`) as a side effect so a completed PR isn't left held by a stale claim. Setting `reviewState=posted` together with `reviewedCommitSha` records the commit-level dedup marker the review phase's staged-review guard reads to decide whether re-review is needed.",
+        "description": "Writable fields: `staged`, `commitSha`, `reviewedCommitSha`, `agentId`, `state`, `mergedAt`, `reviewState`, `reviewedAt`, `phase`, `readyForReviewAt`, `readyForPatchAt`, `readyForMergeAt`, `blocked`, `blockedReason`, `reasonCode` (optional string or null; the block reason code, stored as `blockedReasonCode`, wins over parsing `blockedReason` when the block opens; an unseeded code is stored as given; omit it and the code is parsed from the text), `blockedHeadSha` (string or null; null clears it, omitting leaves it unchanged; any other type returns `400`), `commitsAtOpen`, `commitsAtMerge` (non-negative integers; written only when supplied — a null or omitted value changes nothing, and a non-integer or negative value returns `400`) — `ciResults` (optional array of CI workflow results, at most 200 per call: `{commitSha, workflowName, phase: pre_merge|post_merge, firstConclusion?, finalConclusion?, attemptCount, attemptConclusions?, classification?: infra-flake|real-failure, failedJobNames?}` — one stored result per account, repo, commit and workflow name, upserted so a resend changes nothing; the verdict is derived server-side; a null `finalConclusion` is a pending run; the same call sets `ciCheckedAt` and `ciBaseRed`, which stay unset/null while a post-merge run is pending) and `ciFinalize` (boolean; with `ciResults`, completes the PR even though a run is still pending) — every other field is managed by a lifecycle endpoint instead. Returns `400` if no writable field is provided. Unlike the lifecycle endpoints, PATCH does not record a PullRequestEvent audit row; it's meant for late-stage corrections (e.g. force-setting `state=merged` after GitHub confirms it) that don't need transactional field-diff auditing. Setting `state` to `merged`/`closed`, or `reviewState` to `posted`/`approved`, clears the claim fields (`claimedBy`, `claimedAt`, `heartbeatAt`, `phase`) as a side effect so a completed PR isn't left held by a stale claim. Setting `reviewState=posted` together with `reviewedCommitSha` records the commit-level dedup marker the review phase's staged-review guard reads to decide whether re-review is needed.",
         "parameters": [
           {
             "schema": {
@@ -4486,6 +4486,212 @@
         }
       }
     },
+    "/block-episodes": {
+      "get": {
+        "tags": [
+          "Block Episodes"
+        ],
+        "summary": "List block episodes, newest first",
+        "description": "Returns `{ episodes, total, limit, nextCursor }` ordered by start time descending; pass `nextCursor` back as `?cursor=` for the next page (`null` on the last; a malformed cursor is `400`). Filters: `repo`, `reasonCode`, `resolver`, `state` (`open` or `closed`), and a start-time window `from`/`to` (ISO timestamps). An open episode's `durationMs` is its elapsed time to now. Agent tokens only see their own account and in-scope repos; admin tokens may narrow with `?accountId=`. `400` on a bad timestamp, `state`, or `limit`.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "org/repo",
+              "description": "Only episodes for this repo."
+            },
+            "required": false,
+            "description": "Only episodes for this repo.",
+            "name": "repo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-12-01T00:00:00.000Z",
+              "description": "ISO timestamp; only episodes started at or after it."
+            },
+            "required": false,
+            "description": "ISO timestamp; only episodes started at or after it.",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-12-08T00:00:00.000Z",
+              "description": "ISO timestamp; only episodes started at or before it."
+            },
+            "required": false,
+            "description": "ISO timestamp; only episodes started at or before it.",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "acct_123",
+              "description": "Admin tokens only: narrow to one account."
+            },
+            "required": false,
+            "description": "Admin tokens only: narrow to one account.",
+            "name": "accountId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "main_red"
+            },
+            "required": false,
+            "name": "reasonCode",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "human",
+              "description": "human | automation | either | unknown"
+            },
+            "required": false,
+            "description": "human | automation | either | unknown",
+            "name": "resolver",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "open",
+              "description": "`open` or `closed`."
+            },
+            "required": false,
+            "description": "`open` or `closed`.",
+            "name": "state",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "50",
+              "description": "Max records (default 50, max 500)."
+            },
+            "required": false,
+            "description": "Max records (default 50, max 500).",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Opaque cursor from a previous response's `nextCursor`. Returns the next page of block episodes. A malformed cursor is a 400."
+            },
+            "required": false,
+            "description": "Opaque cursor from a previous response's `nextCursor`. Returns the next page of block episodes. A malformed cursor is a 400.",
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Block episodes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockEpisodeListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/block-episodes/summary": {
+      "get": {
+        "tags": [
+          "Block Episodes"
+        ],
+        "summary": "Summarise block episodes by reason code and by resolver",
+        "description": "Over episodes started in the `from`/`to` window (optionally one `repo`), returns `{ byReasonCode, byResolver }`. Each group has the episode count, distinct group-key count, open count, and total, median and 90th-percentile duration in ms (nearest rank, computed in process). Open episodes count elapsed time to now. `either` and `unknown` resolvers are reported as their own buckets. Same account scoping as the list.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "org/repo",
+              "description": "Only episodes for this repo."
+            },
+            "required": false,
+            "description": "Only episodes for this repo.",
+            "name": "repo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-12-01T00:00:00.000Z",
+              "description": "ISO timestamp; only episodes started at or after it."
+            },
+            "required": false,
+            "description": "ISO timestamp; only episodes started at or after it.",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-12-08T00:00:00.000Z",
+              "description": "ISO timestamp; only episodes started at or before it."
+            },
+            "required": false,
+            "description": "ISO timestamp; only episodes started at or before it.",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "acct_123",
+              "description": "Admin tokens only: narrow to one account."
+            },
+            "required": false,
+            "description": "Admin tokens only: narrow to one account.",
+            "name": "accountId",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Block summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BlockSummaryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/readiness-snapshots": {
       "post": {
         "tags": [
@@ -6114,6 +6320,14 @@
             ],
             "example": "Waiting on dependency"
           },
+          "blockedReasonCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "needs_decision",
+            "description": "The explicit reason code written with the block, if any."
+          },
           "note": {
             "type": [
               "string",
@@ -6551,6 +6765,14 @@
       "CreateTaskBody": {
         "type": "object",
         "properties": {
+          "reasonCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "needs_decision",
+            "description": "Optional block reason code (open string, e.g. `main_red`, `gate`, or any new code). When given with a write that sets a block it wins over parsing `blockedReason` and is stored as `blockedReasonCode`; a code outside the seeded table is stored as given with resolver `unknown`. Omit it and the code is parsed from the reason text. Older clients that never send it keep working."
+          },
           "title": {
             "type": "string",
             "minLength": 1,
@@ -6881,6 +7103,14 @@
       "UpdateTaskBody": {
         "type": "object",
         "properties": {
+          "reasonCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "needs_decision",
+            "description": "Optional block reason code (open string, e.g. `main_red`, `gate`, or any new code). When given with a write that sets a block it wins over parsing `blockedReason` and is stored as `blockedReasonCode`; a code outside the seeded table is stored as given with resolver `unknown`. Omit it and the code is parsed from the reason text. Older clients that never send it keep working."
+          },
           "pr": {
             "example": 42,
             "description": "PR number. Accepts a positive integer, an integer string (`\"42\"`), or a github.com pull-request URL (`https://github.com/<owner>/<repo>/pull/<n>`); stored as the integer. Any other value is rejected with 400 by the handler (not the schema, so the error message names the accepted forms)."
@@ -6937,6 +7167,14 @@
           "reason": {
             "type": "string",
             "example": "build failed"
+          },
+          "reasonCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "ci_needs_human",
+            "description": "Optional block reason code (open string, e.g. `main_red`, `gate`, or any new code). When given with a write that sets a block it wins over parsing `blockedReason` and is stored as `blockedReasonCode`; a code outside the seeded table is stored as given with resolver `unknown`. Omit it and the code is parsed from the reason text. Older clients that never send it keep working."
           }
         }
       },
@@ -7404,6 +7642,14 @@
               "null"
             ],
             "example": "no linked task"
+          },
+          "blockedReasonCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "main_red",
+            "description": "The explicit reason code written with the block, if any."
           },
           "origin": {
             "type": [
@@ -8108,6 +8354,16 @@
       },
       "UpdatePrBody": {
         "type": "object",
+        "properties": {
+          "reasonCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "main_red",
+            "description": "Optional block reason code (open string). When given with a write that sets `blocked: true` it wins over parsing `blockedReason` and is stored as `blockedReasonCode`; a code outside the seeded table is stored as given with resolver `unknown`. Omit it and the code is parsed from the reason text. Older clients that never send it keep working."
+          }
+        },
         "additionalProperties": {}
       },
       "PatchPrBody": {
@@ -10179,6 +10435,197 @@
         },
         "required": [
           "snapshots"
+        ]
+      },
+      "BlockEpisodeListResponse": {
+        "type": "object",
+        "properties": {
+          "episodes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockEpisode"
+            },
+            "description": "Newest first by start time."
+          },
+          "total": {
+            "type": "integer",
+            "example": 1
+          },
+          "limit": {
+            "type": "integer",
+            "example": 50
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": null,
+            "description": "Opaque cursor for the next page (pass as `?cursor=`); null on the last page."
+          }
+        },
+        "required": [
+          "episodes",
+          "total",
+          "limit",
+          "nextCursor"
+        ]
+      },
+      "BlockEpisode": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "accountId": {
+            "type": "string"
+          },
+          "subjectKind": {
+            "type": "string",
+            "enum": [
+              "task",
+              "pull_request"
+            ]
+          },
+          "subjectId": {
+            "type": "string"
+          },
+          "repo": {
+            "type": "string",
+            "example": "org/repo"
+          },
+          "reasonCode": {
+            "type": "string",
+            "example": "main_red"
+          },
+          "reasonText": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "checkName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "resolver": {
+            "type": "string",
+            "example": "either"
+          },
+          "hitl": {
+            "type": "boolean"
+          },
+          "groupKey": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "startTime": {
+            "type": "string",
+            "example": "2026-12-01T00:00:00.000Z"
+          },
+          "endTime": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "endedBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "auto",
+              "human",
+              "merged",
+              "cancelled",
+              null
+            ]
+          },
+          "durationMs": {
+            "type": "integer",
+            "description": "End minus start; an open episode reports elapsed time to now."
+          }
+        },
+        "required": [
+          "id",
+          "accountId",
+          "subjectKind",
+          "subjectId",
+          "repo",
+          "reasonCode",
+          "reasonText",
+          "checkName",
+          "resolver",
+          "hitl",
+          "groupKey",
+          "startTime",
+          "endTime",
+          "endedBy",
+          "durationMs"
+        ]
+      },
+      "BlockSummaryResponse": {
+        "type": "object",
+        "properties": {
+          "byReasonCode": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockSummaryGroup"
+            }
+          },
+          "byResolver": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BlockSummaryGroup"
+            },
+            "description": "`either` and `unknown` are their own buckets."
+          }
+        },
+        "required": [
+          "byReasonCode",
+          "byResolver"
+        ]
+      },
+      "BlockSummaryGroup": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "example": "main_red"
+          },
+          "episodes": {
+            "type": "integer"
+          },
+          "groupKeys": {
+            "type": "integer",
+            "description": "Distinct non-null group keys."
+          },
+          "open": {
+            "type": "integer"
+          },
+          "totalDurationMs": {
+            "type": "integer"
+          },
+          "medianDurationMs": {
+            "type": "integer"
+          },
+          "p90DurationMs": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "key",
+          "episodes",
+          "groupKeys",
+          "open",
+          "totalDurationMs",
+          "medianDurationMs",
+          "p90DurationMs"
         ]
       },
       "ReadinessSnapshot": {
