@@ -397,7 +397,7 @@ Two links tie a spec to the work it came from and the work it produced. Both reu
 Rules that apply to both:
 
 - **No backfill.** Only writes made after the link logic shipped are linked; existing tasks and specs keep `null`, and a pre-existing task is never relinked by a later plan.
-- **Links never block writes.** A bad or unlinkable target is skipped without an error. The close-out runs in the caller's transaction, so a failed write leaves the task untouched.
+- **Close-outs never block writes.** For `originTaskId` and `closes`, a missing, foreign, `dev`-kind or out-of-scope task is skipped silently. The close-out runs in the caller's transaction, so a failed write leaves the task untouched. The plan's own spec validation still returns `400` and rolls back the whole write: an unregistered spec, a `specNumber` not in `specs`, or a listed spec that no task references.
 - **Ordering.** Registering a spec with `originTaskId` and then sending a plan with `closes` for the same task closes it once; the plan only adds `planDocumentId`.
 - **Planned-derivation caveat.** A spec is `planned` when some task references it through `specDocumentId`, derived on read and never stamped on the spec. The one-spec default therefore marks a spec planned even for a task only loosely related to it. This is accepted; name `specNumber` per task in a multi-spec plan when precision matters.
 
