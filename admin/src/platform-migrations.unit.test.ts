@@ -215,6 +215,12 @@ const additions = shipped.filter((name) => !preSwapNames.has(name));
  * existing rows or constraints are touched). Referential actions
  * (`ON DELETE`/`ON UPDATE`) are stripped before the destructive-keyword
  * check, so `ON DELETE CASCADE` is not mistaken for a DELETE statement.
+ *
+ * A third narrow exception: a foreign key on an existing table is accepted
+ * only when its column is a nullable column this same migration adds and it
+ * references a table this migration creates (e.g. Agent.imageId ->
+ * AccountImage). Existing rows are untouched: the column starts NULL and the
+ * referenced table starts empty.
  */
 function additiveViolations(sql: string): string[] {
   const statements = sql
@@ -227,6 +233,12 @@ function additiveViolations(sql: string): string[] {
   const addedColumns = new Set(
     [...statements.join(";").matchAll(/ADD COLUMN "(\w+)"/g)].map((m) => m[1]),
   );
+  const nullableAddedColumns = new Set(
+    statements.flatMap((s) => {
+      const m = s.match(/^ALTER TABLE "(\w+)" ADD COLUMN "(\w+)"(.*)$/s);
+      return m && !/NOT NULL/.test(m[3] as string) ? [`${m[1]}.${m[2]}`] : [];
+    }),
+  );
   const createdTables = new Set(
     statements.flatMap((s) => {
       const m = s.match(/^CREATE TABLE "(\w+)"/);
@@ -238,10 +250,13 @@ function additiveViolations(sql: string): string[] {
     const backfill = statement.match(/^UPDATE "\w+" SET "(\w+)" = "\w+"$/);
     if (backfill && addedColumns.has(backfill[1] as string)) continue;
     const foreignKey = statement.match(
-      /^ALTER TABLE "(\w+)" ADD CONSTRAINT "\w+" FOREIGN KEY/,
+      /^ALTER TABLE "(\w+)" ADD CONSTRAINT "\w+" FOREIGN KEY \("(\w+)"\) REFERENCES "(\w+)"/,
     );
     const newTableForeignKey =
-      foreignKey && createdTables.has(foreignKey[1] as string);
+      foreignKey &&
+      (createdTables.has(foreignKey[1] as string) ||
+        (nullableAddedColumns.has(`${foreignKey[1]}.${foreignKey[2]}`) &&
+          createdTables.has(foreignKey[3] as string)));
     if (
       !newTableForeignKey &&
       !/^(CREATE TABLE|CREATE (UNIQUE )?INDEX|ALTER TABLE "\w+" ADD COLUMN)/.test(
@@ -347,6 +362,35 @@ CREATE UNIQUE INDEX "AgentMarketplace_agentId_key" ON "AgentMarketplace"("agentI
 -- AddForeignKey
 ALTER TABLE "AgentMarketplace" ADD CONSTRAINT "AgentMarketplace_agentId_fkey" FOREIGN KEY ("agentId") REFERENCES "Agent"("id") ON DELETE CASCADE ON UPDATE CASCADE;`;
     expect(additiveViolations(sql)).toEqual([]);
+  });
+
+  it("accepts a foreign key from a newly added nullable column to a table created in the same migration", () => {
+    const sql = `ALTER TABLE "Agent" ADD COLUMN "imageId" TEXT;
+CREATE TABLE "AccountImage" ("id" TEXT NOT NULL);
+ALTER TABLE "Agent" ADD CONSTRAINT "Agent_imageId_fkey" FOREIGN KEY ("imageId") REFERENCES "AccountImage"("id") ON DELETE RESTRICT ON UPDATE CASCADE;`;
+    expect(additiveViolations(sql)).toEqual([]);
+    // Referenced table pre-exists: still rejected.
+    expect(
+      additiveViolations(
+        `ALTER TABLE "Agent" ADD COLUMN "imageId" TEXT;
+ALTER TABLE "Agent" ADD CONSTRAINT "Agent_imageId_fkey" FOREIGN KEY ("imageId") REFERENCES "Account"("id") ON DELETE RESTRICT ON UPDATE CASCADE;`,
+      ),
+    ).not.toEqual([]);
+    // Column is not added by this migration: still rejected.
+    expect(
+      additiveViolations(
+        `CREATE TABLE "AccountImage" ("id" TEXT NOT NULL);
+ALTER TABLE "Agent" ADD CONSTRAINT "Agent_imageId_fkey" FOREIGN KEY ("imageId") REFERENCES "AccountImage"("id") ON DELETE RESTRICT ON UPDATE CASCADE;`,
+      ),
+    ).not.toEqual([]);
+    // Added column is NOT NULL (no default): rejected by the NOT NULL check.
+    expect(
+      additiveViolations(
+        `ALTER TABLE "Agent" ADD COLUMN "imageId" TEXT NOT NULL;
+CREATE TABLE "AccountImage" ("id" TEXT NOT NULL);
+ALTER TABLE "Agent" ADD CONSTRAINT "Agent_imageId_fkey" FOREIGN KEY ("imageId") REFERENCES "AccountImage"("id");`,
+      ),
+    ).not.toEqual([]);
   });
 
   it("still rejects constraints and destructive SQL around the foreign-key exception", () => {
