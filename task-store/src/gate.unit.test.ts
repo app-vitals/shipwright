@@ -9,6 +9,7 @@
 import { describe, expect, it } from "bun:test";
 import {
   computeGateTransition,
+  consecutiveGateMisses,
   GATE_EVENT_FIELD,
   GATE_EVENT_METHOD,
   GATE_MODES,
@@ -16,6 +17,8 @@ import {
   gateEventValue,
   gateFieldChanges,
   gateInputError,
+  gateMissCountAfter,
+  isGateBlockReason,
 } from "./gate.ts";
 
 function input(overrides: Partial<GateOutcomeInput> = {}): GateOutcomeInput {
@@ -103,31 +106,71 @@ describe("gateEventValue", () => {
   });
 });
 
+describe("consecutiveGateMisses", () => {
+  const ev = (outcome: string) => ({
+    newValue: JSON.stringify({ phase: "review", outcome, missing: [] }),
+  });
+
+  it("is 0 with no events", () => {
+    expect(consecutiveGateMisses([])).toBe(0);
+  });
+
+  it("counts trailing misses (rows are newest first)", () => {
+    expect(consecutiveGateMisses([ev("miss")])).toBe(1);
+    expect(consecutiveGateMisses([ev("miss"), ev("miss")])).toBe(2);
+    expect(consecutiveGateMisses([ev("miss"), ev("miss"), ev("miss")])).toBe(3);
+  });
+
+  it("stops at the most recent pass", () => {
+    expect(consecutiveGateMisses([ev("miss"), ev("pass"), ev("miss")])).toBe(1);
+    expect(consecutiveGateMisses([ev("pass"), ev("miss"), ev("miss")])).toBe(0);
+  });
+
+  it("skips exempt events without resetting the streak", () => {
+    expect(
+      consecutiveGateMisses([
+        ev("exempt"),
+        ev("miss"),
+        ev("exempt"),
+        ev("miss"),
+      ]),
+    ).toBe(2);
+    expect(consecutiveGateMisses([ev("exempt")])).toBe(0);
+  });
+
+  it("ignores unparseable or null values", () => {
+    expect(
+      consecutiveGateMisses([
+        { newValue: null },
+        { newValue: "not json" },
+        ev("miss"),
+      ]),
+    ).toBe(1);
+  });
+});
+
 describe("computeGateTransition (enforce)", () => {
   const miss = ["shipwright:code-reviewer", "shipwright:finding-verifier"];
 
-  it("review first miss withdraws the review and bumps the count to 1", () => {
+  it("review first miss withdraws the review", () => {
     const t = computeGateTransition({
       phase: "review",
       outcome: "miss",
       missing: miss,
-      gateMissCount: 0,
+      consecutiveMisses: 0,
     });
     expect(t.action).toBe("withdraw-review");
-    expect(t.missCount).toBe(1);
   });
 
-  it("dev-task first miss holds with a reason naming phase and types", () => {
+  it("dev-task first miss blocks the PR with a gate: reason naming phase and types", () => {
     const t = computeGateTransition({
       phase: "dev-task",
       outcome: "miss",
       missing: ["shipwright:spec-compliance"],
-      gateMissCount: 0,
+      consecutiveMisses: 0,
     });
     expect(t.action).toBe("hold");
-    expect(t.missCount).toBe(1);
-    expect(t.reason).toContain("dev-task");
-    expect(t.reason).toContain("shipwright:spec-compliance");
+    expect(t.reason).toBe("gate: dev-task missing shipwright:spec-compliance");
   });
 
   it("a second consecutive miss blocks, naming phase and missing types", () => {
@@ -136,13 +179,14 @@ describe("computeGateTransition (enforce)", () => {
         phase,
         outcome: "miss",
         missing: miss,
-        gateMissCount: 1,
+        consecutiveMisses: 1,
       });
       expect(t.action).toBe("block");
-      expect(t.missCount).toBe(2);
+      expect(t.reason?.startsWith("gate: ")).toBe(true);
       expect(t.reason).toContain(phase);
       expect(t.reason).toContain("shipwright:code-reviewer");
       expect(t.reason).toContain("shipwright:finding-verifier");
+      expect(t.reason).toContain("2 consecutive misses");
     }
   });
 
@@ -151,20 +195,20 @@ describe("computeGateTransition (enforce)", () => {
       phase: "review",
       outcome: "miss",
       missing: miss,
-      gateMissCount: 2,
+      consecutiveMisses: 2,
     });
     expect(t.action).toBe("block");
-    expect(t.missCount).toBe(3);
+    expect(t.reason).toContain("3 consecutive misses");
   });
 
-  it("a pass clears the hold and resets the count", () => {
+  it("a pass clears", () => {
     const t = computeGateTransition({
       phase: "dev-task",
       outcome: "pass",
       missing: [],
-      gateMissCount: 1,
+      consecutiveMisses: 1,
     });
-    expect(t).toEqual({ action: "clear", missCount: 0 });
+    expect(t).toEqual({ action: "clear" });
   });
 
   it("exempt changes nothing", () => {
@@ -172,9 +216,26 @@ describe("computeGateTransition (enforce)", () => {
       phase: "review",
       outcome: "exempt",
       missing: [],
-      gateMissCount: 1,
+      consecutiveMisses: 1,
     });
-    expect(t).toEqual({ action: "none", missCount: 1 });
+    expect(t).toEqual({ action: "none" });
+  });
+});
+
+describe("gateMissCountAfter", () => {
+  it("adds one on a miss, resets on a pass, keeps the count on an exempt", () => {
+    expect(gateMissCountAfter("miss", 0)).toBe(1);
+    expect(gateMissCountAfter("miss", 1)).toBe(2);
+    expect(gateMissCountAfter("pass", 3)).toBe(0);
+    expect(gateMissCountAfter("exempt", 1)).toBe(1);
+  });
+});
+
+describe("isGateBlockReason", () => {
+  it("matches only reasons with the gate: prefix", () => {
+    expect(isGateBlockReason("gate: dev-task missing x")).toBe(true);
+    expect(isGateBlockReason("skip auto-block")).toBe(false);
+    expect(isGateBlockReason(null)).toBe(false);
   });
 });
 

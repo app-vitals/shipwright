@@ -18,6 +18,7 @@
  *   * /coverage-snapshots/* — record/list per-commit test-coverage snapshots
  *   * /readiness/summary — fleet readiness roll-up (RDY-4.1)
  *   * /readiness/catalogue — static readiness catalogue text (RDY-13.2)
+ *   * /prs/:id/review-passes — record/list per-reviewer review outcomes and findings
  *   * /readiness-snapshots/* — record/list per-commit agent-readiness snapshots
  *   * /cron-runs/* — append/list per-repo system-cron run records
  *   * /patrol-findings/* — batch-upsert/list cross-run patrol findings
@@ -60,6 +61,7 @@ import type { PullRequestServiceLike } from "./pull-request-service.ts";
 import type { ReadinessSnapshotServiceLike } from "./readiness-snapshot-service.ts";
 import type { ReadinessSummaryServiceLike } from "./readiness-summary-service.ts";
 import type { RepoCronRunServiceLike } from "./repo-cron-run-service.ts";
+import type { ReviewPassServiceLike } from "./review-pass-service.ts";
 import { createCoverageSnapshotsRoutes } from "./routes/coverage-snapshots.ts";
 import { createCronRunsRoutes } from "./routes/cron-runs.ts";
 import { createDocumentsRoutes } from "./routes/documents.ts";
@@ -280,6 +282,8 @@ export interface TaskStoreDeps {
   /** PWE-3.1: POST /sessions/{slug}/plan. Unwired (throws) when omitted. */
   sessionPlanService?: SessionPlanServiceLike;
   pullRequestService?: PullRequestServiceLike;
+  /** quality-recording-2.1: POST/GET /prs/:id/review-passes. Unwired (throws) when omitted. */
+  reviewPassService?: ReviewPassServiceLike;
   verificationCheckService?: VerificationCheckServiceLike;
   documentService?: DocumentServiceLike;
   coverageSnapshotService?: CoverageSnapshotServiceLike;
@@ -429,7 +433,13 @@ export function createTaskStoreApp(
   const accountLookup = deps.accountLookup;
   app.route("/tasks", createTasksRoutes(deps.taskService, { accountLookup }));
   app.route("/tokens", createTokensRoutes(deps.tokenService));
-  app.route("/prs", createPrsRoutes(deps.pullRequestService ?? noopPrService));
+  app.route(
+    "/prs",
+    createPrsRoutes(
+      deps.pullRequestService ?? noopPrService,
+      deps.reviewPassService,
+    ),
+  );
   app.route(
     "/sessions",
     createSessionsRoutes(deps.sessionService, deps.sessionPlanService, {

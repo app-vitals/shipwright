@@ -1247,6 +1247,34 @@ describe("POST /sessions/:slug/plan request/response shapes (smoke)", () => {
     });
   });
 
+  it("forwards the plan's pluginVersion/model/ranBy stamp to the planner", async () => {
+    const { app, inputs } = recordingApp();
+    const stamp = {
+      pluginVersion: "1.2.3",
+      model: "m",
+      ranBy: "agent_with_person",
+    };
+    const res = await app.request("/s/plan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        plan: { repo: "org/home", path: "planning/s/PLAN.md", ...stamp },
+        tasks: [],
+      }),
+    });
+    expect(res.status).toBe(200);
+    expect((inputs[0] as { plan: object }).plan).toMatchObject(stamp);
+  });
+
+  it("an unknown plan ranBy is 400", async () => {
+    const { app, inputs } = recordingApp();
+    const res = await post(app, {
+      plan: { repo: "org/home", path: "planning/s/PLAN.md", ranBy: "robot" },
+    });
+    expect(res.status).toBe(400);
+    expect(inputs).toHaveLength(0);
+  });
+
   it("a malformed closes is 400", async () => {
     const { app, inputs } = recordingApp();
     const res = await post(app, { closes: { taskId: 3 } });
@@ -1283,6 +1311,89 @@ describe("session documents derived fields (smoke)", () => {
     expect(body.documents.map((d) => [d.id, d.prState, d.planned])).toEqual([
       ["d1", "merged", true],
       ["d2", null, null],
+    ]);
+  });
+});
+
+describe("POST /sessions/:slug/plan one-spec default link (smoke)", () => {
+  function linkApp(specCount: number) {
+    const bulked: Record<string, unknown>[][] = [];
+    const tx = {
+      session: {
+        findFirst: async () => ({ slug: "s" }),
+        createMany: async () => ({ count: 1 }),
+        updateMany: async () => ({ count: 1 }),
+      },
+      planDocument: {
+        findUnique: async ({
+          where,
+        }: {
+          where: { accountId_session_kind_number: { number: number } };
+        }) => ({ id: `spec-${where.accountId_session_kind_number.number}` }),
+      },
+    };
+    const prisma = {
+      $transaction: async (fn: (t: unknown) => unknown) => fn(tx),
+    };
+    const taskService = {
+      async bulk(rows: Record<string, unknown>[]) {
+        bulked.push(rows);
+        return { inserted: rows.length };
+      },
+    };
+    const docs = { register: async () => ({ id: "plan-doc" }) };
+    const planner = new SessionPlanService(
+      // biome-ignore lint/suspicious/noExplicitAny: minimal doubles
+      prisma as any,
+      // biome-ignore lint/suspicious/noExplicitAny: minimal doubles
+      taskService as any,
+      // biome-ignore lint/suspicious/noExplicitAny: minimal doubles
+      docs as any,
+    );
+    const app = createSessionsRoutes(fakeSessionService([]), planner, {
+      accountLookup: createStandaloneAccountLookup("default"),
+    });
+    const specs = Array.from({ length: specCount }, (_, i) => i + 1);
+    const post = (tasks: unknown[]) =>
+      makeAdminParent(app).request("/s/plan", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          plan: { repo: "org/home", path: "p.md" },
+          tasks,
+          specs,
+        }),
+      });
+    return { bulked, post };
+  }
+
+  const t = (id: string, extra = {}) => ({
+    id,
+    title: id,
+    status: "pending",
+    repo: "org/a",
+    ...extra,
+  });
+
+  it("links unnamed tasks to the only listed spec", async () => {
+    const { bulked, post } = linkApp(1);
+    const res = await post([t("A-1"), t("A-2", { specDocumentId: "x" })]);
+    expect(res.status).toBe(200);
+    expect(bulked[0].map((r) => r.specDocumentId)).toEqual(["spec-1", "x"]);
+  });
+
+  it("leaves unnamed tasks unlinked with several specs", async () => {
+    const { bulked, post } = linkApp(2);
+    const res = await post([
+      t("A-1", { specNumber: 1 }),
+      t("A-2", { specNumber: 2 }),
+      t("A-3"),
+    ]);
+    expect(res.status).toBe(200);
+    expect(bulked[0].map((r) => r.specDocumentId)).toEqual([
+      "spec-1",
+      "spec-2",
+      undefined,
     ]);
   });
 });

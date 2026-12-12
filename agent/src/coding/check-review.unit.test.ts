@@ -75,7 +75,7 @@ function makeDeps(
   getScopedRepos: () => string[] = () => [
     ...new Set(prs.map((pr) => pr.repo ?? "")),
   ],
-  isBundleComplete?: (branch: string) => Promise<boolean>,
+  isBundleComplete?: CheckReviewDeps["isBundleComplete"],
   fetchPrReviews: (
     org: string,
     repo: string,
@@ -1328,6 +1328,26 @@ describe("getReviewCandidates", () => {
     );
     expect(result).toHaveLength(1);
     expect(result[0].id).toBe("example-org/example-repo#42");
+  });
+
+  test("passes the PR's branch, repo and number to isBundleComplete", async () => {
+    const calls: Array<[string, string, number | undefined]> = [];
+    const pr = makePr({ number: 77, headRefName: "feat/x" });
+    await getReviewCandidates(
+      makeDeps(
+        [pr],
+        async () => null,
+        "bodhi-agent",
+        false,
+        async () => null,
+        undefined,
+        async (branch, repo, prNumber) => {
+          calls.push([branch, repo, prNumber]);
+          return true;
+        },
+      ),
+    );
+    expect(calls).toEqual([["feat/x", "example-org/example-repo", 77]]);
   });
 
   test("includes a PR when isBundleComplete rejects for its branch (fail-open)", async () => {

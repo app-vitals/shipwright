@@ -101,7 +101,7 @@ interface MakeDepsOptions {
     repo: string,
     prNumber: number,
   ) => Promise<LinkedTaskInfo | null>;
-  isBundleComplete?: (branch: string) => Promise<boolean>;
+  isBundleComplete?: CheckPatchDeps["isBundleComplete"];
   /**
    * PRs authored by allowlisted (non-self) logins (DBR-1.4) — wired into the
    * new listAllowlistedOpenPrs dep. Defaults to [] so all pre-existing tests
@@ -1503,6 +1503,23 @@ describe("getPatchCandidates", () => {
     );
     expect(result).toHaveLength(1);
     expect(result[0].id).toBe("acme/example-repo#10");
+  });
+
+  test("passes the PR's branch, repo and number to isBundleComplete", async () => {
+    const calls: Array<[string, string, number | undefined]> = [];
+    const pr = makeOwnPr({ number: 77, headRefName: "feat/x" });
+    await getPatchCandidates(
+      makeDeps({
+        ownPrs: [pr],
+        reviewDataByPr: {},
+        ciStatusByPr: { 77: { hasFailing: true } },
+        isBundleComplete: async (branch, repo, prNumber) => {
+          calls.push([branch, repo, prNumber]);
+          return true;
+        },
+      }),
+    );
+    expect(calls).toEqual([["feat/x", "acme/example-repo", 77]]);
   });
 });
 

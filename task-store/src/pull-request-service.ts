@@ -25,17 +25,22 @@
  */
 
 import { isAccountScoped } from "./account-scope.ts";
-import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
 import { isUnbundledBranch, type UnbundledLookup } from "./branches-config.ts";
+import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
 import {
   computeGateTransition,
+  consecutiveGateMisses,
   GATE_EVENT_FIELD,
+  GATE_EVENT_LOOKBACK,
   GATE_EVENT_METHOD,
+  GATE_PR_BLOCK_FIELDS,
   type GateOutcomeInput,
   gateEventValue,
   gateFieldChanges,
+  gateMissCountAfter,
+  gatePrBlockChange,
 } from "./gate.ts";
 import {
   type PrFinding,
@@ -88,14 +93,7 @@ type PrismaTxClient = Pick<
 type PullRequestTxClient = PrismaTxClient;
 
 /** PR columns an enforce-mode gate call can change; each gets an event row. */
-const GATE_PR_FIELDS = [
-  "reviewState",
-  "gateHold",
-  "gateMissCount",
-  "blocked",
-  "blockedReason",
-  "blockedAt",
-] as const;
+const GATE_PR_FIELDS = ["reviewState", ...GATE_PR_BLOCK_FIELDS] as const;
 
 /**
  * Parses an `updatedSince` filter value into a Date, matching the
@@ -1689,11 +1687,35 @@ export class PullRequestService implements PullRequestServiceLike {
     actor: string,
   ): Promise<PullRequest> {
     return await this.prisma.$transaction(async (tx) => {
+      const enforce = input.mode === "enforce";
+      if (enforce) {
+        // Serialize concurrent gate calls on this PR so the event-derived miss
+        // count below cannot miss a concurrent call's event.
+        const locked = await tx.$queryRaw<{ id: string }[]>`
+          SELECT id FROM "PullRequest" WHERE id = ${id} FOR UPDATE
+        `;
+        if (locked.length === 0) throw new NotFoundError("pr not found");
+      }
       const pr = await tx.pullRequest.findUnique({ where: { id } });
       if (!pr) {
         throw new NotFoundError("pr not found");
       }
       const at = this.clock.now().toISOString();
+      // Derived before this call's own event is written.
+      const priorMisses = enforce
+        ? consecutiveGateMisses(
+            await tx.pullRequestEvent.findMany({
+              where: {
+                prRecordId: id,
+                field: GATE_EVENT_FIELD,
+                method: GATE_EVENT_METHOD,
+              },
+              orderBy: [{ at: "desc" }, { createdAt: "desc" }, { id: "desc" }],
+              take: GATE_EVENT_LOOKBACK,
+              select: { newValue: true },
+            }),
+          )
+        : 0;
       await tx.pullRequestEvent.create({
         data: {
           prRecordId: id,
@@ -1705,42 +1727,24 @@ export class PullRequestService implements PullRequestServiceLike {
           at,
         },
       });
-      if (input.mode !== "enforce") return pr;
+      if (!enforce) return pr;
 
+      // The response carries the derived count as `gateMissCount` (the
+      // column is no longer written); the agent's reaction reads it.
+      const gateMissCount = gateMissCountAfter(input.outcome, priorMisses);
       const t = computeGateTransition({
         phase: input.phase,
         outcome: input.outcome,
         missing: input.missing,
-        gateMissCount: pr.gateMissCount,
+        consecutiveMisses: priorMisses,
       });
-      const data: Prisma.PullRequestUpdateManyMutationInput = {};
-      if (t.action === "clear") {
-        data.gateHold = null;
-        data.gateMissCount = 0;
-      } else if (t.action === "withdraw-review") {
-        data.reviewState = "pending";
-        data.gateMissCount = t.missCount;
-      } else if (t.action === "hold") {
-        data.gateHold = t.reason;
-        data.gateMissCount = t.missCount;
-      } else if (t.action === "block") {
-        data.blocked = true;
-        data.blockedReason = t.reason;
-        data.blockedAt = at;
-        data.gateMissCount = t.missCount;
-      }
-      if (Object.keys(data).length === 0) return pr;
+      const data: Prisma.PullRequestUpdateManyMutationInput =
+        t.action === "withdraw-review"
+          ? { reviewState: "pending" }
+          : (gatePrBlockChange(pr, t, at) ?? {});
+      if (Object.keys(data).length === 0) return { ...pr, gateMissCount };
 
-      // Optimistic guard on the count we decided from: a concurrent gate call
-      // that moved it makes this a 409 rather than a lost miss.
-      const { count } = await tx.pullRequest.updateMany({
-        where: { id, gateMissCount: pr.gateMissCount },
-        data,
-      });
-      if (count === 0) {
-        throw new ConflictError("pr gate state changed concurrently; retry");
-      }
-      const after = await tx.pullRequest.findUniqueOrThrow({ where: { id } });
+      const after = await tx.pullRequest.update({ where: { id }, data });
       for (const change of gateFieldChanges(pr, after, GATE_PR_FIELDS)) {
         await tx.pullRequestEvent.create({
           data: {
@@ -1752,7 +1756,7 @@ export class PullRequestService implements PullRequestServiceLike {
           },
         });
       }
-      return after;
+      return { ...after, gateMissCount };
     });
   }
 

@@ -20,6 +20,7 @@ import { createTaskStoreApp } from "./app.ts";
 import { createScopeResolver } from "./auth.ts";
 import { checkClaimTtlBuffer } from "./claim-ttl-buffer-check.ts";
 import { CoverageSnapshotService } from "./coverage-snapshot-service.ts";
+import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { DocumentService } from "./document-service.ts";
 import { createPrincipalLookup } from "./owner-sync.ts";
 import { PatrolFindingService } from "./patrol-finding-service.ts";
@@ -31,11 +32,11 @@ import { PullRequestService } from "./pull-request-service.ts";
 import { ReadinessSnapshotService } from "./readiness-snapshot-service.ts";
 import { ReadinessSummaryService } from "./readiness-summary-service.ts";
 import { RepoCronRunService } from "./repo-cron-run-service.ts";
+import { ReviewPassService } from "./review-pass-service.ts";
 import { SessionPlanService } from "./session-plan-service.ts";
 import { SessionRetentionReaper } from "./session-retention-reaper.ts";
 import { SessionService } from "./session-service.ts";
 import { StaleClaimReaper } from "./stale-claim-reaper.ts";
-import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { SystemCronService } from "./system-cron-service.ts";
 import { TaskService, WEBHOOK_TX_TIMEOUT_MS } from "./task-service.ts";
 import { TaskTokenService } from "./token-service.ts";
@@ -252,6 +253,7 @@ async function startServer(): Promise<void> {
   );
   const coverageSnapshotService = new CoverageSnapshotService(prisma);
   const readinessSnapshotService = new ReadinessSnapshotService(prisma);
+  const reviewPassService = new ReviewPassService(prisma);
   const repoCronRunService = new RepoCronRunService(prisma);
   const patrolFindingService = new PatrolFindingService(prisma);
   // multi-account-3.2: account lookup by repo for admin-created work (same
@@ -315,6 +317,7 @@ async function startServer(): Promise<void> {
     taskService,
     tokenService,
     pullRequestService,
+    reviewPassService,
     sessionService,
     sessionPlanService,
     verificationCheckService,

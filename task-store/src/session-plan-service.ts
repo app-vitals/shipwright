@@ -18,7 +18,8 @@
  *      same way POST /documents does;
  *   5. check the listed specs: each must be registered and referenced by a
  *      task (specNumber / specDocumentId), else a 400 — "planned" is derived
- *      from that reference, nothing is stamped on the spec;
+ *      from that reference, nothing is stamped on the spec. With exactly one
+ *      listed spec, a task naming neither defaults to it;
  *      `closes` closes/links an initiative/idea/prd task (task-close-out.ts);
  *   6. create the tasks stamped with planDocumentId, originKind=document and
  *      originRef=<plan document id> via TaskService.bulk() on the same
@@ -42,7 +43,7 @@ import type { Clock } from "./clock.ts";
 import { SystemClock } from "./clock.ts";
 import type { DocumentServiceLike } from "./document-service.ts";
 import { BadRequestError, ConflictError, ForbiddenError } from "./errors.ts";
-import type { Prisma, PrismaClient } from "./index.ts";
+import type { PlanDocumentRanBy, Prisma, PrismaClient } from "./index.ts";
 import type { SessionPrincipal } from "./owner-sync.ts";
 import type { OwnerType } from "./owner-types.ts";
 import {
@@ -74,6 +75,10 @@ export interface SessionPlanDocumentInput {
   ownerType?: OwnerType | null;
   /** Target repos. */
   repos?: string[];
+  /** quality-recording 4.1: the stamp of the run writing the plan (first wins). */
+  pluginVersion?: string | null;
+  model?: string | null;
+  ranBy?: PlanDocumentRanBy | null;
 }
 
 export interface SessionPlanInput {
@@ -220,6 +225,9 @@ export class SessionPlanService implements SessionPlanServiceLike {
             ownerId: input.plan.ownerId,
             ownerType: input.plan.ownerType,
             repos: input.plan.repos,
+            pluginVersion: input.plan.pluginVersion,
+            model: input.plan.model,
+            ranBy: input.plan.ranBy,
           },
           accountId,
           { repos: scope.repos, accountId },
@@ -263,6 +271,15 @@ export class SessionPlanService implements SessionPlanServiceLike {
               );
             }
             if (rest.specDocumentId == null) rest.specDocumentId = id;
+          }
+          // One-spec plan: a task naming neither a spec number nor a spec
+          // document id defaults to that spec. Several specs: only explicit.
+          if (
+            specIds.size === 1 &&
+            (specNumber === undefined || specNumber === null) &&
+            rest.specDocumentId == null
+          ) {
+            rest.specDocumentId = [...specIds.values()][0];
           }
           if (typeof rest.specDocumentId === "string") {
             referenced.add(rest.specDocumentId);

@@ -1498,8 +1498,8 @@
         "tags": [
           "tasks"
         ],
-        "summary": "Record a required-dispatch gate outcome for a dev-task run — report mode writes only an event; enforce mode also applies hold/block transitions",
-        "description": "Records one gate outcome `{ phase, outcome, missing, mode, reason? }` for the task as a `TaskEvent` row with `field: \"gate\"`, `method: \"recordGate\"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates state in the same transaction, with one extra event row per changed field: a `pass` resets `gateMissCount` on the task to 0 and clears `gateHold` on the PR of the task; an `exempt` changes nothing; the first `miss` bumps `gateMissCount` and, for a `dev-task` phase, sets `gateHold` to a reason on the task PullRequest (matched by `repo` + `pr`; the PR stays open and unblocked; a task with no PR yet only gets the count and events); a second consecutive `miss` sets the task to `status: blocked` with a `blockedReason` naming the phase and missing types (a closed task keeps its status). A concurrent gate call on the same task is a 409. The actor is the agent token's agentId, or `system` for an admin token. Returns the task.",
+        "summary": "Record a required-dispatch gate outcome for a dev-task run — report mode writes only an event; enforce mode also applies block transitions",
+        "description": "Records one gate outcome `{ phase, outcome, missing, mode, reason? }` for the task as a `TaskEvent` row with `field: \"gate\"`, `method: \"recordGate\"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates state in the same transaction, with one extra event row per changed field. The consecutive-miss count is derived from the own gate events of the task (trailing `miss` events since the last `pass`; `exempt` is ignored), so there is no counter column. A `pass` clears a block on the task PullRequest (matched by `repo` + `pr`) only when its `blockedReason` starts with `gate:`; an `exempt` changes nothing; the first `miss` for a `dev-task` phase sets `blocked=true`, `blockedReason` (`gate: dev-task missing <types>`) and `blockedAt` on the task PullRequest (a task with no PR yet only gets events); a second consecutive `miss` sets the task to `status: blocked` with a `blockedReason` naming the phase and missing types (a closed task keeps its status) and blocks the PR the same way. Concurrent gate calls on one task serialize on a row lock. In `enforce` mode the response carries the derived count after this call as `gateMissCount` (1 on a first miss, 0 after a pass). The actor is the agent token's agentId, or `system` for an admin token. Returns the task.",
         "parameters": [
           {
             "schema": {
@@ -2826,8 +2826,8 @@
         "tags": [
           "PRs"
         ],
-        "summary": "Record a required-dispatch gate outcome for a review run — report mode writes only an event; enforce mode also applies hold/withdraw/block transitions",
-        "description": "Records one gate outcome `{ phase, outcome, missing, mode, reason? }` for the PR as a `PullRequestEvent` row with `field: \"gate\"`, `method: \"recordGate\"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates the PR in the same transaction, writing one extra event row per changed field: a `pass` clears `gateHold` and resets `gateMissCount` to 0; an `exempt` changes nothing; the first `miss` (count 0) sets `reviewState` to `pending` for a `review` phase, or `gateHold` to a reason for a `dev-task` phase (the PR stays open and unblocked), and bumps the count; a second consecutive `miss` sets `blocked=true` with a `blockedReason` naming the phase and missing types (no third automatic attempt). A concurrent gate call on the same PR is a 409. The actor is the agent token's agentId, or `system` for an admin token. Returns the PR record.",
+        "summary": "Record a required-dispatch gate outcome for a review run — report mode writes only an event; enforce mode also applies withdraw/block transitions",
+        "description": "Records one gate outcome `{ phase, outcome, missing, mode, reason? }` for the PR as a `PullRequestEvent` row with `field: \"gate\"`, `method: \"recordGate\"` and the outcome as JSON in `newValue`. `outcome` is `pass`, `miss` or `exempt`; a `miss` must name at least one `missing` type and `pass`/`exempt` must name none (400 otherwise). `mode` is `report` (default) or `enforce`. In `report` mode the call changes no other state. In `enforce` mode it also updates the PR in the same transaction, writing one extra event row per changed field. The consecutive-miss count is derived from the own gate events of the PR (trailing `miss` events since the last `pass`; `exempt` is ignored), so there is no counter column. A `pass` clears `blocked` only when the `blockedReason` starts with `gate:`; an `exempt` changes nothing; the first `miss` sets `reviewState` to `pending` for a `review` phase, or `blocked=true` with `blockedReason` `gate: dev-task missing <types>` and `blockedAt` for a `dev-task` phase; a second consecutive `miss` sets `blocked=true` with a `blockedReason` naming the phase and missing types (no third automatic attempt). Concurrent gate calls on one PR serialize on a row lock. In `enforce` mode the response carries the derived count after this call as `gateMissCount` (1 on a first miss, 0 after a pass). The actor is the agent token's agentId, or `system` for an admin token. Returns the PR record.",
         "parameters": [
           {
             "schema": {
@@ -2929,6 +2929,150 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PrEventsResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found — the PR does not exist, or its repo is outside the token's scope (indistinguishable by design)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/prs/{id}/review-passes": {
+      "post": {
+        "tags": [
+          "PRs"
+        ],
+        "summary": "Record one review pass: an outcome row per reviewer and a row per finding, in one transaction",
+        "description": "Stores one review pass on the PR: one `ReviewerOutcome` row per entry in `outcomes` (reviewer type, model, and the `returnedCount` / `survivedCount` / `postedCount` counts, zero stored as zero) carrying the pass `verdict` and `totalFindings`, and one `ReviewFinding` row per entry in `findings` (the reviewers that raised it, `verification` of `verified`, `dropped` or `unverified`, `posted`, `file`, `line`, `title`, `commentId`). The pass is keyed by the PR plus `commitSha`, or `reviewCycle` when no commit is sent (one is required). The whole pass is written in one transaction: re-sending a pass replaces its rows and returns `200`; a new key returns `201`. Rows take the PR's account and repo. Does not touch the findings ledger (`POST /prs/:id/findings`). Not part of the public MCP tool surface. `400` on a malformed body, no key, no outcomes, a reviewer type listed twice, or a finding with no reviewers.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx0987654321"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordReviewPassBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Existing pass replaced",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewPass"
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "New pass recorded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewPass"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request — malformed or inconsistent pass",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found — the PR does not exist, or its repo is outside the token's scope (indistinguishable by design)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      },
+      "get": {
+        "tags": [
+          "PRs"
+        ],
+        "summary": "List a PR's recorded review passes, oldest first",
+        "description": "Returns `{ passes }`: each pass with its key, `verdict`, `totalFindings`, the per-reviewer `outcomes` and the `findings`. Optional `?commitSha=` or `?reviewCycle=` narrow to one pass. Not part of the public MCP tool surface.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx0987654321"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "9fceb02d",
+              "description": "Only the pass for this reviewed commit."
+            },
+            "required": false,
+            "description": "Only the pass for this reviewed commit.",
+            "name": "commitSha",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "1",
+              "description": "Only passes stored with this review cycle number."
+            },
+            "required": false,
+            "description": "Only passes stored with this review cycle number.",
+            "name": "reviewCycle",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The PR's review passes",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewPassListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request — `reviewCycle` is not a non-negative integer",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -3558,7 +3702,7 @@
           "sessions"
         ],
         "summary": "Write a session's plan document, tasks and planned specs atomically",
-        "description": "One transaction for what a planning pass used to do in three calls (POST /documents, POST /tasks/bulk, PATCH /documents/:id). Ensures the session row (setting `owner` and `homeRepo` as POST /documents does), registers the plan document (number 1, idempotent), creates the tasks (same shape and validation as POST /tasks/bulk) stamped with the session, `planDocumentId`, `originKind: document` and `originRef` (the plan document id); a listed spec is `planned` through those task references (derived, nothing is stamped on the spec). A `plan.title` from older plugins is ignored. Agent tokens: every repo involved — the plan's `repo` and `repos`, every task `repo`, and every repo the session already spans — must be in the token's scope, else `403`. Slug rules (STI-1.2): a NEW session's slug must match `^[a-z][a-z0-9-]{0,63}$` (`400` otherwise, asking for a different name); existing sessions are grandfathered under their legacy slug, and a slug that differs from an existing one only by case is a `409` naming the existing slug. A planning lock held (unexpired) by anyone other than `holder` is a `409` with the lock body; when `holder` is sent explicitly the lock is released on success (and kept on failure). Task-level `owner` fields are accepted and ignored (a task's owner is its session's). A listed spec that no task references (`specNumber` / `specDocumentId`) is a `400`. Optional `closes: { taskId }` closes an open initiative/idea/prd task (`done`, `source` = plan path, `planDocumentId` linked) or only links an already-closed one; anything else is left alone. A task id collision is a `409` (agent tokens get the generic `task id unavailable` body) and, like a webhook delivery failure (`502`) or an unregistered spec (`400`), rolls back everything — including the session row and the plan document. Re-sending the same plan is idempotent for the document and a `409` for task ids that already exist. Admin tokens may pass `?accountId=`; without it the plan goes to the deployment's only account, else to the one account every repo involved (plan `repo` and `repos`, every task `repo`) resolves to — repos spanning accounts are a `422` naming them, and a failed account lookup a `503` (never the default account).",
+        "description": "One transaction for what a planning pass used to do in three calls (POST /documents, POST /tasks/bulk, PATCH /documents/:id). Ensures the session row (setting `owner` and `homeRepo` as POST /documents does), registers the plan document (number 1, idempotent), creates the tasks (same shape and validation as POST /tasks/bulk) stamped with the session, `planDocumentId`, `originKind: document` and `originRef` (the plan document id); a listed spec is `planned` through those task references (derived, nothing is stamped on the spec). A `plan.title` from older plugins is ignored. Agent tokens: every repo involved — the plan's `repo` and `repos`, every task `repo`, and every repo the session already spans — must be in the token's scope, else `403`. Slug rules (STI-1.2): a NEW session's slug must match `^[a-z][a-z0-9-]{0,63}$` (`400` otherwise, asking for a different name); existing sessions are grandfathered under their legacy slug, and a slug that differs from an existing one only by case is a `409` naming the existing slug. A planning lock held (unexpired) by anyone other than `holder` is a `409` with the lock body; when `holder` is sent explicitly the lock is released on success (and kept on failure). Task-level `owner` fields are accepted and ignored (a task's owner is its session's). A listed spec that no task references (`specNumber` / `specDocumentId`) is a `400`. When the plan lists exactly one spec, a task that names neither `specNumber` nor `specDocumentId` is linked to that spec by default; with several specs only explicitly named tasks are linked, and an explicit link is kept. Optional `closes: { taskId }` closes an open initiative/idea/prd task (`done`, `source` = plan path, `planDocumentId` linked) or only links an already-closed one (a spec registered with `originTaskId` has already closed that task, so the later `closes` only adds the plan link); anything else is left alone. A task id collision is a `409` (agent tokens get the generic `task id unavailable` body) and, like a webhook delivery failure (`502`) or an unregistered spec (`400`), rolls back everything — including the session row and the plan document. Re-sending the same plan is idempotent for the document and a `409` for task ids that already exist. Admin tokens may pass `?accountId=`; without it the plan goes to the deployment's only account, else to the one account every repo involved (plan `repo` and `repos`, every task `repo`) resolves to — repos spanning accounts are a `422` naming them, and a failed account lookup a `503` (never the default account).",
         "parameters": [
           {
             "schema": {
@@ -3681,7 +3825,7 @@
           "documents"
         ],
         "summary": "Register a planning document",
-        "description": "Idempotent on `(accountId, session, kind, number)`: registering the same key again updates `repo`, `path`, `prUrl`, `repos` and `originTaskId` on the one row. Ensures the session row exists, sets the session's `owner` from the first document that carries one (never overwritten by later documents; the document itself stores no owner) and sets its `homeRepo` when empty. PR status and planned-ness are derived on read, never stored: `state`, `plannedAt`, `commitSha` and `title` sent by older plugins are accepted and ignored. Plans are always number 1. Optional `originTaskId` on a spec: when that task is an open initiative/idea/prd task it is closed (`done`, `source` = the spec path) and its `specDocumentId` linked; an already-closed one is only linked; any other task is left alone (never an error). Agent tokens: `repo` — and the repo of any existing document at that key — must be in the token's repo scope, else `403`. Admin tokens may pass `?accountId=`; without it the document goes to the deployment's only account, else to the one account its `repo` and `repos` resolve to — otherwise `422` listing the choices, or `503` when the account lookup fails (never the default account).",
+        "description": "Idempotent on `(accountId, session, kind, number)`: registering the same key again updates `repo`, `path`, `prUrl`, `repos` and `originTaskId` on the one row. Ensures the session row exists, sets the session's `owner` from the first document that carries one (never overwritten by later documents; the document itself stores no owner) and sets its `homeRepo` when empty. PR status and planned-ness are derived on read, never stored: `state`, `plannedAt`, `commitSha` and `title` sent by older plugins are accepted and ignored. The `pluginVersion`, `model` and `ranBy` stamp is optional and first-write-wins: a document that already has a stamp keeps it, and a request that omits it stores null (older plugins). Plans are always number 1. Optional `originTaskId` on a spec: when that task is an open initiative/idea/prd task it is closed (`done`, `source` = the spec path) and its `specDocumentId` linked; an already-closed one is only linked; any other task is left alone (never an error). Agent tokens: `repo` — and the repo of any existing document at that key — must be in the token's repo scope, else `403`. Admin tokens may pass `?accountId=`; without it the document goes to the deployment's only account, else to the one account its `repo` and `repos` resolve to — otherwise `422` listing the choices, or `503` when the account lookup fails (never the default account).",
         "parameters": [
           {
             "schema": {
@@ -6121,12 +6265,6 @@
             "example": "dev-task:deferred:unmet-hidden-requirement",
             "description": "The skip reason associated with the current skipCount streak. POST /tasks/:id/skip's optional `reason` field (default `\"unspecified\"`) is compared against this value: a match increments skipCount, a difference (including from null) resets skipCount to 1 and stores the new reason here."
           },
-          "gateMissCount": {
-            "type": "integer",
-            "default": 0,
-            "example": 0,
-            "description": "Consecutive required-dispatch gate misses on this task's dev-task runs. Defaults to 0. POST /tasks/:id/gate in report mode never changes it."
-          },
           "claimedBy": {
             "type": [
               "string",
@@ -7427,20 +7565,6 @@
             ],
             "description": "ISO timestamp of the most recent skip auto-block; preserved across POST /prs/:id/skip/reset (PSL-3.1)."
           },
-          "gateHold": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "example": null,
-            "description": "Reason the PR is held out of review and merge after a required-dispatch gate miss; null when not held. Distinct from `blocked`. POST /prs/:id/gate in report mode never changes it."
-          },
-          "gateMissCount": {
-            "type": "integer",
-            "default": 0,
-            "example": 0,
-            "description": "Consecutive required-dispatch gate misses on this PR. Defaults to 0. POST /prs/:id/gate in report mode never changes it."
-          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -7981,6 +8105,467 @@
           "nextCursor"
         ]
       },
+      "ReviewPass": {
+        "type": "object",
+        "properties": {
+          "prRecordId": {
+            "type": "string",
+            "example": "clx0987654321"
+          },
+          "passKey": {
+            "type": "string",
+            "example": "commit:9fceb02d",
+            "description": "`commit:<sha>` or `cycle:<n>`."
+          },
+          "commitSha": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "9fceb02d"
+          },
+          "reviewCycle": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "example": null
+          },
+          "verdict": {
+            "type": "string",
+            "example": "COMMENT"
+          },
+          "totalFindings": {
+            "type": "integer",
+            "example": 3
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-12T12:00:00.000Z"
+          },
+          "outcomes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewerOutcome"
+            }
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewFinding"
+            }
+          }
+        },
+        "required": [
+          "prRecordId",
+          "passKey",
+          "commitSha",
+          "reviewCycle",
+          "verdict",
+          "totalFindings",
+          "createdAt",
+          "outcomes",
+          "findings"
+        ]
+      },
+      "ReviewerOutcome": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "clxoutcome123456"
+          },
+          "accountId": {
+            "type": "string",
+            "example": "acct_123"
+          },
+          "prRecordId": {
+            "type": "string",
+            "example": "clx0987654321"
+          },
+          "repo": {
+            "type": "string",
+            "example": "org/repo"
+          },
+          "passKey": {
+            "type": "string",
+            "example": "commit:9fceb02d"
+          },
+          "commitSha": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "9fceb02d"
+          },
+          "reviewCycle": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "example": null
+          },
+          "reviewerType": {
+            "type": "string",
+            "example": "shipwright:code-reviewer"
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "opus"
+          },
+          "returnedCount": {
+            "type": "integer",
+            "example": 3
+          },
+          "survivedCount": {
+            "type": "integer",
+            "example": 2
+          },
+          "postedCount": {
+            "type": "integer",
+            "example": 2
+          },
+          "verdict": {
+            "type": "string",
+            "example": "COMMENT"
+          },
+          "totalFindings": {
+            "type": "integer",
+            "example": 3
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-12T12:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "accountId",
+          "prRecordId",
+          "repo",
+          "passKey",
+          "commitSha",
+          "reviewCycle",
+          "reviewerType",
+          "model",
+          "returnedCount",
+          "survivedCount",
+          "postedCount",
+          "verdict",
+          "totalFindings",
+          "createdAt"
+        ]
+      },
+      "ReviewFinding": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "clxrfinding123456"
+          },
+          "accountId": {
+            "type": "string",
+            "example": "acct_123"
+          },
+          "prRecordId": {
+            "type": "string",
+            "example": "clx0987654321"
+          },
+          "repo": {
+            "type": "string",
+            "example": "org/repo"
+          },
+          "passKey": {
+            "type": "string",
+            "example": "commit:9fceb02d"
+          },
+          "commitSha": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "9fceb02d"
+          },
+          "reviewCycle": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "example": null
+          },
+          "position": {
+            "type": "integer",
+            "example": 0
+          },
+          "reviewers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "shipwright:code-reviewer"
+            ]
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "verified",
+              "dropped",
+              "unverified"
+            ],
+            "example": "verified"
+          },
+          "posted": {
+            "type": "boolean",
+            "example": true
+          },
+          "file": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "src/auth.ts"
+          },
+          "line": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "example": 12
+          },
+          "title": {
+            "type": "string",
+            "example": "Token compared with =="
+          },
+          "commentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2400012345"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-12T12:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "accountId",
+          "prRecordId",
+          "repo",
+          "passKey",
+          "commitSha",
+          "reviewCycle",
+          "position",
+          "reviewers",
+          "verification",
+          "posted",
+          "file",
+          "line",
+          "title",
+          "commentId",
+          "createdAt"
+        ]
+      },
+      "RecordReviewPassBody": {
+        "type": "object",
+        "properties": {
+          "commitSha": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 100,
+            "example": "9fceb02d0ae598e95dc970b74767f19372d61af8",
+            "description": "The reviewed commit. With the PR it keys the pass: re-sending it replaces the pass, a new commit is a new pass. Wins over `reviewCycle` when both are sent."
+          },
+          "reviewCycle": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 1,
+            "description": "Review cycle number, used as the pass key when `commitSha` is not sent. One of the two is required."
+          },
+          "verdict": {
+            "type": "string",
+            "enum": [
+              "APPROVE",
+              "COMMENT",
+              "REQUEST_CHANGES"
+            ],
+            "example": "COMMENT",
+            "description": "The verdict the review posted."
+          },
+          "totalFindings": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 0,
+            "description": "Findings in the pass after merge and verification."
+          },
+          "outcomes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewerOutcomeInput"
+            },
+            "minItems": 1,
+            "maxItems": 50,
+            "description": "One entry per configured reviewer, including reviewers that returned nothing (all counts 0). A single-reviewer review sends one entry."
+          },
+          "findings": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewFindingInput"
+            },
+            "maxItems": 500,
+            "default": [],
+            "description": "One entry per merged finding, in posting order."
+          }
+        },
+        "required": [
+          "verdict",
+          "totalFindings",
+          "outcomes"
+        ]
+      },
+      "ReviewerOutcomeInput": {
+        "type": "object",
+        "properties": {
+          "reviewerType": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200,
+            "example": "shipwright:code-reviewer",
+            "description": "The reviewer subagent type. Unique within a pass."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 200,
+            "example": "opus",
+            "description": "The model the review command resolved for this reviewer's dispatch; omit or null when unknown."
+          },
+          "returnedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 0,
+            "description": "Findings this reviewer returned."
+          },
+          "survivedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 0,
+            "description": "Of those, findings that survived verification."
+          },
+          "postedCount": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 0,
+            "description": "Of those, findings posted after the confidence floor and cap."
+          }
+        },
+        "required": [
+          "reviewerType",
+          "returnedCount",
+          "survivedCount",
+          "postedCount"
+        ]
+      },
+      "ReviewFindingInput": {
+        "type": "object",
+        "properties": {
+          "reviewers": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "maxLength": 200
+            },
+            "minItems": 1,
+            "maxItems": 50,
+            "example": [
+              "shipwright:code-reviewer",
+              "example:security-reviewer"
+            ],
+            "description": "Every reviewer that raised this finding (a finding raised by two reviewers is one entry naming both)."
+          },
+          "verification": {
+            "type": "string",
+            "enum": [
+              "verified",
+              "dropped",
+              "unverified"
+            ],
+            "example": "verified",
+            "description": "`verified` (kept by the verifier), `dropped` (removed by the verifier) or `unverified` (the verifier did not run or failed)."
+          },
+          "posted": {
+            "type": "boolean",
+            "example": true
+          },
+          "file": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "maxLength": 1000,
+            "example": "src/auth.ts"
+          },
+          "line": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "minimum": 1,
+            "maximum": 2147483647,
+            "example": 12
+          },
+          "title": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "example": "Token compared with ==",
+            "description": "Short title of the finding."
+          },
+          "commentId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "maxLength": 100,
+            "example": "2400012345",
+            "description": "GitHub id of the posted review comment, when posted."
+          }
+        },
+        "required": [
+          "reviewers",
+          "verification",
+          "posted",
+          "title"
+        ]
+      },
+      "ReviewPassListResponse": {
+        "type": "object",
+        "properties": {
+          "passes": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewPass"
+            },
+            "description": "The PR's review passes, oldest first."
+          }
+        },
+        "required": [
+          "passes"
+        ]
+      },
       "SessionListResponse": {
         "type": "object",
         "properties": {
@@ -8343,6 +8928,36 @@
             ],
             "example": null
           },
+          "pluginVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "1.42.0",
+            "description": "Version of the Shipwright plugin that wrote the document. First stamp wins: once a document has any stamp, later registrations never change it. Null for documents from older plugins."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "claude-opus-5-5",
+            "description": "Model that wrote the document (see `pluginVersion` for the first-write-wins rule)."
+          },
+          "ranBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "person",
+              "agent_with_person",
+              "agent_autonomous",
+              null
+            ],
+            "example": "person",
+            "description": "Who ran the planning session: `person`, `agent_with_person` or `agent_autonomous` (see `pluginVersion` for the first-write-wins rule)."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -8661,6 +9276,38 @@
               "org/repo",
               "org/other"
             ]
+          },
+          "pluginVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "example": "1.42.0",
+            "description": "Version of the Shipwright plugin that wrote the document. First stamp wins: once a document has any stamp, later registrations never change it. Null for documents from older plugins."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "example": "claude-opus-5-5",
+            "description": "Model that wrote the document (see `pluginVersion` for the first-write-wins rule)."
+          },
+          "ranBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "person",
+              "agent_with_person",
+              "agent_autonomous",
+              null
+            ],
+            "example": "person",
+            "description": "Who ran the planning session: `person`, `agent_with_person` or `agent_autonomous` (see `pluginVersion` for the first-write-wins rule)."
           }
         },
         "required": [
@@ -8751,6 +9398,38 @@
             ],
             "example": null,
             "description": "Specs only: the initiative/idea/prd task this spec answers. When set, an open task is closed (`done`, `source` = the spec path) and gets `specDocumentId` linked; an already-closed one is only linked; a `dev` task or missing task is left alone."
+          },
+          "pluginVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "example": "1.42.0",
+            "description": "Version of the Shipwright plugin that wrote the document. First stamp wins: once a document has any stamp, later registrations never change it. Null for documents from older plugins."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "example": "claude-opus-5-5",
+            "description": "Model that wrote the document (see `pluginVersion` for the first-write-wins rule)."
+          },
+          "ranBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "person",
+              "agent_with_person",
+              "agent_autonomous",
+              null
+            ],
+            "example": "person",
+            "description": "Who ran the planning session: `person`, `agent_with_person` or `agent_autonomous` (see `pluginVersion` for the first-write-wins rule)."
           }
         },
         "required": [

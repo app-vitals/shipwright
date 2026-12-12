@@ -406,6 +406,8 @@ Tasks that are tightly coupled — where splitting into separate PRs would produ
 
 **Dependency semantics for bundles:** A downstream task that lists an upstream bundle-mate as a dependency only requires it to reach `pr_open` (code on the branch) — not `merged`. This allows the execution cron to queue bundle-mates sequentially on the same PR without waiting for a merge gate.
 
+**Unbundled branches:** A repo can list branches under `unbundled` in `.shipwright/branches.json` (`{"unbundled": ["branch", ...]}`). On a listed branch tasks are not a bundle: they serialize, one PR each. A same-branch `pr_open` dependency no longer satisfies a task (it must be merged), and the merge, patch and review gates check only the task that owns the PR, so a pending or blocked sibling does not hold it. Other branches keep the bundle gate. No branch is named in the plugin; it only reads the config.
+
 **Branch naming for bundles:** Use a shared branch that describes the whole bundle, not one task: `feat/{session-slug}-{short-feature-slug}` (e.g., `feat/billing-db-api-frontend`).
 
 **Deploy gate for bundles:** The merge phase holds until all tasks on the shared branch reach `pr_open` or beyond. A bundle PR will not be merged while any sibling task is still `pending`, `in_progress`, or `blocked`. This prevents shipping a PR that only contains half the bundle's work.

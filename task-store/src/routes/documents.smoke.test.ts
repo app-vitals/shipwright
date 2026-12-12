@@ -111,6 +111,41 @@ describe("/documents routes (smoke)", () => {
     expect((calls.register[0]?.[0] as { prUrl: string })?.prUrl).toBe("u");
   });
 
+  it("POST forwards the pluginVersion/model/ranBy stamp to the service", async () => {
+    const { app, calls } = build();
+    const stamp = { pluginVersion: "1.2.3", model: "m", ranBy: "person" };
+    const res = await app.request("/documents", {
+      method: "POST",
+      headers: auth(ADMIN),
+      body: JSON.stringify({ ...BODY, ...stamp }),
+    });
+    expect(res.status).toBe(200);
+    expect(calls.register[0]?.[0]).toMatchObject(stamp);
+  });
+
+  it("POST without a stamp succeeds and forwards none", async () => {
+    const { app, calls } = build();
+    const res = await app.request("/documents", {
+      method: "POST",
+      headers: auth(ADMIN),
+      body: JSON.stringify(BODY),
+    });
+    expect(res.status).toBe(200);
+    const input = calls.register[0]?.[0] as { ranBy?: unknown } | undefined;
+    expect(input?.ranBy).toBeUndefined();
+  });
+
+  it("POST rejects an unknown ranBy with 400", async () => {
+    const { app, calls } = build();
+    const res = await app.request("/documents", {
+      method: "POST",
+      headers: auth(ADMIN),
+      body: JSON.stringify({ ...BODY, ranBy: "robot" }),
+    });
+    expect(res.status).toBe(400);
+    expect(calls.register).toHaveLength(0);
+  });
+
   it("POST forwards originTaskId to the service", async () => {
     const { app, calls } = build();
     const res = await app.request("/documents", {

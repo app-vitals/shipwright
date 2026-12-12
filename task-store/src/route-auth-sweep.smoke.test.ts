@@ -47,6 +47,7 @@ function makeApp() {
     sessionService: unreachable(),
     sessionPlanService: unreachable(),
     pullRequestService: unreachable(),
+    reviewPassService: unreachable(),
     verificationCheckService: unreachable(),
     documentService: unreachable(),
     coverageSnapshotService: unreachable(),

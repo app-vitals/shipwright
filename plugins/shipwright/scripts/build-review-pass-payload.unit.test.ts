@@ -1,0 +1,223 @@
+// Unit tests for build-review-pass-payload.ts — pure logic, no I/O.
+
+import { describe, expect, it } from "bun:test";
+import {
+  buildReviewPassPayload,
+  type PassFinding,
+  type PassPayloadInput,
+} from "./build-review-pass-payload";
+
+const CR = "shipwright:code-reviewer";
+const SEC = "security:reviewer";
+
+const resp = (n: number) =>
+  JSON.stringify({
+    findings: Array.from({ length: n }, (_, i) => ({ title: `f${i}` })),
+  });
+
+const finding = (over: Partial<PassFinding> = {}): PassFinding => ({
+  title: "Token compared with ==",
+  file: "src/auth.ts",
+  line: 12,
+  sources: [CR],
+  posted: true,
+  substantiated: null,
+  ...over,
+});
+
+const base = (over: Partial<PassPayloadInput> = {}): PassPayloadInput => ({
+  commitSha: "abc123",
+  verdict: "COMMENT",
+  reviewers: [CR],
+  fallbackModel: "sonnet",
+  responses: { [CR]: resp(1) },
+  verifierRan: false,
+  findings: [finding()],
+  postedComments: [{ id: 2400012345, path: "src/auth.ts", line: 12 }],
+  ...over,
+});
+
+describe("buildReviewPassPayload", () => {
+  it("single reviewer: one outcome, one unverified posted finding with comment id", () => {
+    const p = buildReviewPassPayload(base());
+    expect(p).toEqual({
+      commitSha: "abc123",
+      verdict: "COMMENT",
+      totalFindings: 1,
+      outcomes: [
+        {
+          reviewerType: CR,
+          model: "sonnet",
+          returnedCount: 1,
+          survivedCount: 1,
+          postedCount: 1,
+        },
+      ],
+      findings: [
+        {
+          reviewers: [CR],
+          verification: "unverified",
+          posted: true,
+          file: "src/auth.ts",
+          line: 12,
+          title: "Token compared with ==",
+          commentId: "2400012345",
+        },
+      ],
+    });
+  });
+
+  it("multi-reviewer: per-reviewer outcomes with entry models, zero counts as 0", () => {
+    const p = buildReviewPassPayload(
+      base({
+        reviewers: [CR, `${SEC}@opus`],
+        responses: { [CR]: resp(0), [SEC]: resp(2) },
+        verifierRan: true,
+        findings: [
+          finding({ sources: [SEC], substantiated: true }),
+          finding({
+            title: "Other",
+            file: "b.ts",
+            line: 3,
+            sources: [SEC],
+            posted: false,
+            substantiated: true,
+          }),
+        ],
+        postedComments: [{ id: 7, path: "src/auth.ts", line: 12 }],
+      }),
+    );
+    expect(p.outcomes).toEqual([
+      {
+        reviewerType: CR,
+        model: "sonnet",
+        returnedCount: 0,
+        survivedCount: 0,
+        postedCount: 0,
+      },
+      {
+        reviewerType: SEC,
+        model: "opus",
+        returnedCount: 2,
+        survivedCount: 2,
+        postedCount: 1,
+      },
+    ]);
+    expect(p.totalFindings).toBe(2);
+    expect(p.findings.map((f) => f.verification)).toEqual([
+      "verified",
+      "verified",
+    ]);
+    expect(p.findings[1]?.commentId).toBeNull();
+    expect(p.findings[1]?.posted).toBe(false);
+  });
+
+  it("shared finding lists every reporting reviewer and counts for each", () => {
+    const p = buildReviewPassPayload(
+      base({
+        reviewers: [CR, SEC],
+        responses: { [CR]: resp(1), [SEC]: resp(1) },
+        verifierRan: true,
+        findings: [finding({ sources: [CR, SEC], substantiated: true })],
+      }),
+    );
+    expect(p.findings).toHaveLength(1);
+    expect(p.findings[0]?.reviewers).toEqual([CR, SEC]);
+    expect(p.outcomes.map((o) => o.postedCount)).toEqual([1, 1]);
+    expect(p.outcomes.map((o) => o.survivedCount)).toEqual([1, 1]);
+  });
+
+  it("verifier-dropped finding is recorded dropped, not counted as survived or total", () => {
+    const p = buildReviewPassPayload(
+      base({
+        reviewers: [CR, SEC],
+        responses: { [CR]: resp(2), [SEC]: resp(0) },
+        verifierRan: true,
+        findings: [
+          finding({ substantiated: true }),
+          finding({
+            title: "Bad",
+            file: "x.ts",
+            line: 1,
+            posted: true,
+            substantiated: false,
+          }),
+        ],
+        postedComments: [
+          { id: 1, path: "src/auth.ts", line: 12 },
+          { id: 2, path: "x.ts", line: 1 },
+        ],
+      }),
+    );
+    expect(p.totalFindings).toBe(1);
+    expect(p.outcomes[0]).toMatchObject({
+      returnedCount: 2,
+      survivedCount: 1,
+      postedCount: 1,
+    });
+    const dropped = p.findings.find((f) => f.title === "Bad");
+    expect(dropped).toMatchObject({
+      verification: "dropped",
+      posted: false,
+      commentId: null,
+    });
+  });
+
+  it("verifier skipped or failed yields unverified for every finding", () => {
+    const p = buildReviewPassPayload(
+      base({
+        reviewers: [CR, SEC],
+        responses: { [CR]: resp(1), [SEC]: resp(1) },
+        verifierRan: false,
+        findings: [finding({ sources: [CR, SEC], substantiated: false })],
+      }),
+    );
+    expect(p.findings[0]?.verification).toBe("unverified");
+    expect(p.totalFindings).toBe(1);
+  });
+
+  it("missing or malformed saved response counts as 0 returned", () => {
+    const p = buildReviewPassPayload(
+      base({
+        reviewers: [CR, SEC],
+        responses: { [CR]: "not json", [SEC]: null },
+        findings: [],
+        postedComments: [],
+      }),
+    );
+    expect(p.outcomes.map((o) => o.returnedCount)).toEqual([0, 0]);
+    expect(p.findings).toEqual([]);
+    expect(p.totalFindings).toBe(0);
+  });
+
+  it("uses reviewCycle only when no commitSha is given; null line stays null", () => {
+    const p = buildReviewPassPayload(
+      base({
+        commitSha: undefined,
+        reviewCycle: 2,
+        findings: [finding({ line: null, file: null })],
+      }),
+    );
+    expect(p.commitSha).toBeUndefined();
+    expect(p.reviewCycle).toBe(2);
+    expect(p.findings[0]?.commentId).toBeNull();
+    expect(p.findings[0]?.line).toBeNull();
+  });
+
+  it("does not reuse one posted comment for two findings", () => {
+    const p = buildReviewPassPayload(
+      base({
+        findings: [finding(), finding({ title: "Second" })],
+      }),
+    );
+    expect(p.findings.map((f) => f.commentId)).toEqual(["2400012345", null]);
+  });
+
+  it("dedupes configured reviewers and strips @model from types", () => {
+    const p = buildReviewPassPayload(
+      base({ reviewers: [`${CR}@opus`, CR], findings: [], postedComments: [] }),
+    );
+    expect(p.outcomes).toHaveLength(1);
+    expect(p.outcomes[0]).toMatchObject({ reviewerType: CR, model: "opus" });
+  });
+});

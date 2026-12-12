@@ -39,6 +39,8 @@ const STAYS = "example-org/stays-put";
 const MAPPING: MappingEntry[] = [{ repo: MOVED, toAccountId: TARGET }];
 
 const TABLES = [
+  "ReviewFinding",
+  "ReviewerOutcome",
   "PlanDocument",
   "PatrolFinding",
   "RepoCronRun",
@@ -96,6 +98,18 @@ async function seed(db: PrismaClient): Promise<void> {
     STAYS,
   );
   await db.$executeRawUnsafe(
+    `INSERT INTO "ReviewerOutcome" ("id","accountId","prRecordId","repo","passKey","commitSha","reviewerType","returnedCount","survivedCount","postedCount","verdict","totalFindings")
+     VALUES ('ro-one',$1,'pr-one',$2,'commit:abc123','abc123','example:reviewer',1,1,1,'COMMENT',1);`,
+    SOURCE,
+    MOVED,
+  );
+  await db.$executeRawUnsafe(
+    `INSERT INTO "ReviewFinding" ("id","accountId","prRecordId","repo","passKey","commitSha","position","reviewers","verification","posted","title")
+     VALUES ('rf-one',$1,'pr-one',$2,'commit:abc123','abc123',0,ARRAY['example:reviewer']::TEXT[],'verified',true,'Example finding');`,
+    SOURCE,
+    MOVED,
+  );
+  await db.$executeRawUnsafe(
     `INSERT INTO "VerificationCheck" ("id","accountId","taskId","prRecordId","repo","checkName","status","at")
      VALUES ('vc-one',$1,'T-ONE-1','pr-one',$2,'test','ran_passed','2026-01-01T00:00:00.000Z');`,
     SOURCE,
@@ -151,6 +165,8 @@ async function snapshot(db: PrismaClient): Promise<Record<string, unknown>> {
     "ReadinessSnapshot",
     "RepoCronRun",
     "PatrolFinding",
+    "ReviewerOutcome",
+    "ReviewFinding",
     "PlanDocument",
     "SystemCronDefinition",
   ]) {
@@ -209,6 +225,8 @@ describeOrSkip("task data move (integration)", () => {
       ReadinessSnapshot: 1,
       RepoCronRun: 1,
       PatrolFinding: 1,
+      ReviewerOutcome: 1,
+      ReviewFinding: 1,
       SystemCronDefinition: 0,
       SystemCronTrigger: 0,
     });
@@ -218,7 +236,7 @@ describeOrSkip("task data move (integration)", () => {
   it("apply moves exactly the repo's records and leaves everything else", async () => {
     const receipt = await applyMove(db, MAPPING);
 
-    expect(receipt.rows).toHaveLength(11);
+    expect(receipt.rows).toHaveLength(13);
     for (const [table, id] of [
       ["Task", "T-ONE-1"],
       ["Task", "T-ONE-2"],
@@ -229,6 +247,8 @@ describeOrSkip("task data move (integration)", () => {
       ["ReadinessSnapshot", "rdy-one"],
       ["RepoCronRun", "run-one"],
       ["PatrolFinding", "pf-one"],
+      ["ReviewerOutcome", "ro-one"],
+      ["ReviewFinding", "rf-one"],
       ["PlanDocument", "doc-one"],
     ] as const) {
       expect(await accountOf(db, table, "id", id)).toBe(TARGET);
@@ -349,7 +369,12 @@ describeOrSkip("task data move (integration)", () => {
     it("swaps repos moving in opposite directions within the same cron id", async () => {
       const INBOUND = "example-org/app-two";
       await insertCron(SOURCE, "example-cron", [MOVED, STAYS], true);
-      await insertCron(TARGET, "example-cron", [INBOUND, "example-org/other"], true);
+      await insertCron(
+        TARGET,
+        "example-cron",
+        [INBOUND, "example-org/other"],
+        true,
+      );
       const before = await crons();
       const swap: MappingEntry[] = [
         { repo: MOVED, toAccountId: TARGET },
@@ -576,7 +601,7 @@ describeOrSkip("task data move (integration)", () => {
       const receipt = JSON.parse(
         readFileSync(receiptPath, "utf8"),
       ) as MoveReceipt;
-      expect(receipt.rows).toHaveLength(11);
+      expect(receipt.rows).toHaveLength(13);
       expect(await accountOf(db, "Task", "id", "T-ONE-1")).toBe(TARGET);
 
       // An existing receipt is never overwritten.

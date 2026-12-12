@@ -99,6 +99,42 @@ describe("createGateReaction", () => {
     expect(r.takeRetryPrompt("t1")).toBeUndefined();
   });
 
+  test("first miss acts on the derived count even when the PR is gate-blocked", async () => {
+    // A first dev-task miss now blocks the PR with a `gate:` reason; the
+    // route's derived gateMissCount (1) is what marks it as the first miss.
+    const r = createGateReaction({});
+    await r.react({
+      phase: "dev-task",
+      recordId: "t2",
+      missing: ["shipwright:docs-refresher"],
+      record: record({
+        blocked: true,
+        blockedReason: "gate: dev-task missing shipwright:docs-refresher",
+      }),
+    });
+    expect(r.takeRetryPrompt("t2")).toContain("docs refresh");
+  });
+
+  test("dev-task first miss on a task record (no blocked field) queues a retry", async () => {
+    const r = createGateReaction({});
+    await r.react({
+      phase: "dev-task",
+      recordId: "t3",
+      missing: ["shipwright:spec-compliance-reviewer"],
+      record: { repo: "acme/x", prNumber: 7, gateMissCount: 1 },
+    });
+    expect(r.takeRetryPrompt("t3")).toContain("spec compliance check");
+  });
+
+  test("no derived count (e.g. a report-mode response) does nothing", async () => {
+    const gh = fakeGithub([
+      { id: 2, state: "APPROVED", login: "doc-bot", submittedAt: "2" },
+    ]);
+    const r = createGateReaction({ github: gh.client });
+    await r.react(miss({ record: { repo: "acme/x", prNumber: 7 } }));
+    expect(gh.calls).toEqual([]);
+  });
+
   test("dev-task first miss queues a one-shot retry prompt", async () => {
     const r = createGateReaction({});
     await r.react({
