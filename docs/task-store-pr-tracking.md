@@ -72,6 +72,13 @@ Historical backfill via a one-time script remains out of scope.
 - **Read:** `GET /prs` and `GET /prs/:id` (and the PATCH response) return both raw counts plus the derived, unstored `commitsAfterOpen`. It is `null` when either count is unknown (not `0`), otherwise `max(0, commitsAtMerge - commitsAtOpen)`, so a lower count at merge returns `0` and both raw counts are kept. With `?fields=`, `commitsAfterOpen` is returned only when both raw counts are requested.
 - **Separate from the commit split:** `commitCount` and the four `commits*` split columns written by the census sweep are unchanged. The pure calculation is `commitsAfterOpen()` in `task-store/src/commits-after-open.ts`.
 
+## Linked defects
+
+`Task.causedByPr` (quality recording) is a nullable string in `org/repo#number` form (for example `org/repo#12`): the PR a defect traces back to. It is **not** `Task.pr`, which is the PR the task itself produces; a defect-fix task has its own `pr` and a `causedByPr` naming the earlier PR. The column is added by an additive migration, so existing rows read back `null`. Nothing infers it and no command is required to set it; a task without it simply never counts.
+
+- **Write:** `POST /tasks`, `POST /tasks/bulk` and `PATCH /tasks/:id` accept `causedByPr`. A value that is not `org/repo#<positive integer>` is a `400` naming the expected format and nothing is written (a whole bulk batch is rejected). `null` is accepted. First write wins: once a task has a `causedByPr`, a later write to it (including `null`) is ignored and the stored value is returned unchanged, while the other fields in that PATCH still apply.
+- **Read:** `GET /prs` and `GET /prs/:id` return the derived, unstored `linkedDefects`: the number of non-cancelled tasks in the same account whose `causedByPr` names that PR. A task whose own `repo` and `pr` equal the PR it names is never counted (a PR is not a defect of itself). It is `0` when nothing links to the PR, and is not returned with `?fields=` or on the PATCH response.
+
 ## Quality verdict
 
 Each `origin=shipwright` PR gets a quality verdict when it is observed merged or closed (quality recording, Feature 3). `PullRequest` stores it in nullable columns added by an additive migration: `verdictOutcome` (`perfect` | `missed` | `closed_without_merge` | `blank`), three part results `verdictCommits` / `verdictCi` / `verdictReview` (`pass` | `miss` | `unknown`), `verdictMissedParts` (the parts that missed, in commits, ci, review order) and `verdictEvaluatedAt`. They are returned as plain columns on `GET /prs`, `GET /prs/:id` and the PATCH response (and are available to `?fields=`). Existing rows read back `null`; there is no backfill, and a PR that is not `origin=shipwright` never gets one.

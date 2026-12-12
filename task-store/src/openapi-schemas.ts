@@ -226,6 +226,11 @@ export const TaskSchema = z
       description:
         "Names the origin: a document id, skill name, cron name, etc.",
     }),
+    causedByPr: z.string().nullable().optional().openapi({
+      example: "org/repo#12",
+      description:
+        "The PR this task was filed to fix a defect from, as `org/repo#number`. Distinct from `pr`, which is the PR this task itself produces. Set by the filer, never inferred; first write wins (once set, later writes are ignored). A malformed value is a 400. Counted as `linkedDefects` on the named PR.",
+    }),
     kind: z
       .enum(["dev", "prd", "initiative", "idea", "command"])
       .default("dev")
@@ -568,6 +573,11 @@ export const PullRequestSchema = z
       example: 5,
       description:
         "The PR's total commit count when it was observed merged or closed. Null until recorded. Written via PATCH /prs/:id only when a value is supplied.",
+    }),
+    linkedDefects: z.number().int().nonnegative().optional().openapi({
+      example: 1,
+      description:
+        "Derived on read, not stored: the number of non-cancelled tasks whose `causedByPr` names this PR, never counting a task for this same PR (its own `pr`). Returned by GET /prs and GET /prs/:id (not under `?fields=`). Nothing is inferred - only tasks that set `causedByPr` count.",
     }),
     commitsAfterOpen: z.number().int().nullable().optional().openapi({
       example: 3,
@@ -1367,6 +1377,11 @@ export const CreateTaskBodySchema = z
     originRef: z.string().nullable().optional().openapi({
       example: "plan-session",
     }),
+    causedByPr: z.string().nullable().optional().openapi({
+      example: "org/repo#12",
+      description:
+        "The PR this task was filed to fix a defect from, as `org/repo#number`. Distinct from `pr`, which is the PR this task itself produces. Set by the filer, never inferred; first write wins (once set, later writes are ignored). A malformed value is a 400. Counted as `linkedDefects` on the named PR.",
+    }),
     kind: z
       .enum(["dev", "prd", "initiative", "idea", "command"])
       .optional()
@@ -1390,6 +1405,11 @@ export const UpdateTaskBodySchema = z
     priority: z.enum(PRIORITIES).nullable().optional().openapi({
       example: "high",
       description: "`low | medium | high`; other values are rejected with 400.",
+    }),
+    causedByPr: z.string().nullable().optional().openapi({
+      example: "org/repo#12",
+      description:
+        "The PR this task was filed to fix a defect from, as `org/repo#number`. Distinct from `pr`, which is the PR this task itself produces. Set by the filer, never inferred; first write wins (once set, later writes are ignored). A malformed value is a 400. Counted as `linkedDefects` on the named PR.",
     }),
     kind: z
       .enum(["dev", "prd", "initiative", "idea", "command"])
