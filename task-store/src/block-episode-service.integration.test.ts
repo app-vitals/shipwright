@@ -210,8 +210,8 @@ describeOrSkip("BlockEpisodeService (integration)", () => {
 
   it("the migration leaves existing tables readable and the new table empty", async () => {
     expect(await prisma.blockEpisode.count()).toBe(0);
-    await expect(prisma.task.count()).resolves.toBeGreaterThanOrEqual(0);
-    await expect(prisma.pullRequest.count()).resolves.toBeGreaterThanOrEqual(0);
+    expect(await prisma.task.count()).toBeGreaterThanOrEqual(0);
+    expect(await prisma.pullRequest.count()).toBeGreaterThanOrEqual(0);
   });
 
   it("is scoped by account", async () => {
@@ -227,10 +227,11 @@ describeOrSkip("BlockEpisodeService (integration)", () => {
 
   it("rejects an insert with no accountId (required, no default)", async () => {
     await expect(
-      prisma.$executeRawUnsafe(
-        `INSERT INTO "BlockEpisode" ("id","subjectKind","subjectId","repo","reasonCode","resolver","hitl","startTime")
+      (async () =>
+        prisma.$executeRawUnsafe(
+          `INSERT INTO "BlockEpisode" ("id","subjectKind","subjectId","repo","reasonCode","resolver","hitl","startTime")
          VALUES ('x','task','t','org/r','none','unknown',false, now())`,
-      ),
+        ))(),
     ).rejects.toThrow();
   });
 });
