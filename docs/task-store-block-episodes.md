@@ -46,7 +46,7 @@ The table lives in `task-store/src/reason-code.ts` and is the source of truth; `
 `reasonCode` is an optional string (or `null`) on the writes that set a block: `PATCH /tasks/:id`, `POST /tasks` and `/tasks/bulk`, `POST /tasks/:id/fail`, and `PATCH /prs/:id`. It is stored on the record as `blockedReasonCode` (a nullable column on `Task` and `PullRequest`, added by the additive migration `20261212040000_add_blocked_reason_code`) and returned wherever the record is read.
 
 - An explicit non-blank code wins over parsing the reason text. A code that is not in the table is stored as given, with resolver `unknown`.
-- Omitting it changes nothing, so an older plugin keeps working: the code is then parsed from the reason text. A non-string value is a `400`.
+- Omitting it changes nothing, so an older plugin keeps working: the code is then parsed from the reason text. On `PATCH /tasks/:id`, `POST /tasks`, `/tasks/bulk` and `PATCH /prs/:id` a non-string value is a `400`; `POST /tasks/:id/fail` ignores a non-string value and parses the reason text instead.
 - The code is dropped when the block lifts: `POST /tasks/:id/unblock`, a task `PATCH` that moves `status` off `blocked`, a PR `PATCH` with `blocked: false`, `POST /prs/:id/unblock`, `POST /prs/:id/skip/reset`, and a closed or merged PR clearing its block. A gate block never carries a code.
 - Auto-blocks (the skip threshold, the stale-claim reaper, the CI-failure streak) write no code; their code comes from parsing the reason text they write.
 
