@@ -1812,16 +1812,24 @@ describe("plan-session.md — autonomous spec registration sends originTaskId (o
     expect(reg).toContain("$SHIPWRIGHT_TASK_STORE_URL/documents{account-query}");
   });
 
-  it("explains that originTaskId links the spec to the originating task", () => {
+  it("explains that originTaskId closes the originating task and links the spec at registration", () => {
     const sub = extractAutonomousSubsection(content);
     expect(sub).toContain("`originTaskId` is the originating task id");
-    expect(sub).toMatch(/links the spec to it/);
+    expect(sub).toMatch(/links `specDocumentId` at registration/);
   });
 
-  it("keeps the Step 6b closes as the close-out for the originating task", () => {
+  it("documents that registration closes the originating task and Step 6b closes only links planDocumentId", () => {
     const sub = extractAutonomousSubsection(content);
-    expect(sub).toContain("Step 6b's `closes` is unchanged");
-    expect(sub).toContain("remains the close-out for the originating task");
+    expect(sub).toContain("the task is already `done` before Steps 2–6 run");
+    expect(sub).toContain("only links `planDocumentId`; it is no longer the close-out");
+    expect(sub).not.toContain("remains the close-out");
+  });
+
+  it("documents the failure path for a task already closed at registration", () => {
+    const sub = extractAutonomousSubsection(content);
+    expect(sub).toContain("leaves the task `done` with no plan");
+    expect(sub).toContain("PATCH-to-`blocked`");
+    expect(content).toContain("this guard no longer protects the task's status");
   });
 
   it("reminds that each planned task must name its spec via specNumber in the Step 6b tasks file", () => {
