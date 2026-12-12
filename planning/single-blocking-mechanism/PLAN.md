@@ -38,14 +38,14 @@ The required-dispatch gate's enforce mode (review-dispatch-gate 3.3–4.3) added
 
 ### Breaking Change Safety
 
-Add → migrate → remove: 1.1 and 1.2 stop all reads and writes of the columns, 1.3 drops them. A column removal with live readers is not deployed standalone, hence 1.3 depends on both. Consumers found by grep: `task-store/src/{gate,task-service,pull-request-service,openapi-schemas}.ts`, `routes/{tasks,prs}.ts`, `agent/src/coding/{check-merge,check-review,check-helpers,dispatch-gate-reaction}.ts`, `unblock.md`, `docs/{task-store,configuration-agent,agent-key-files}.md`, and tests. 1.1 and 1.2 are safe standalone (the columns simply go unused).
+Add → migrate → remove: 1.1 and 1.2 stop all reads and writes of the columns, 1.3 drops them. A column removal with live readers is not deployed standalone, hence 1.3 depends on both. Consumers found by grep: `task-store/src/{gate,task-service,pull-request-service,openapi-schemas}.ts`, `routes/{tasks,prs}.ts`, `agent/src/coding/{check-merge,check-review,check-helpers,dispatch-gate-reaction}.ts`, `unblock.md`, `docs/{task-store,configuration-agent,agent-key-files}.md`, and tests. 1.1 is safe standalone (the columns simply go unused). 1.2 depends on 1.1: until 1.1 lands, `pull-request-service.ts` still writes `gateHold`, so removing the loop filter first would open a review/merge gap for held PRs. The default dependency gate resolves on `merged`, but old task-store pods on the old Prisma client would query dropped columns, so 1.3's edges on 1.1 and 1.2 must resolve on those tasks being deployed (the per-edge `@deployed` gate), not merely merged, before the column-drop migration runs.
 
 ### Tasks
 
 | ID | Title | Deps | Layer | Cx | Model |
 |---|---|---|---|---|---|
 | single-blocking-mechanism-1.1 | refactor: gate misses use regular blocked state and event-derived count | — | API | 4 | sonnet |
-| single-blocking-mechanism-1.2 | refactor: remove gateHold filtering from the loop | — | Background | 3 | sonnet |
+| single-blocking-mechanism-1.2 | refactor: remove gateHold filtering from the loop | 1.1 | Background | 3 | sonnet |
 | single-blocking-mechanism-1.3 | chore: drop gateHold and gateMissCount columns | 1.1, 1.2 | Database | 3 | sonnet |
 | single-blocking-mechanism-1.4 | docs: document the single blocking mechanism rule | 1.1, 1.2 | CLI | 2 | haiku |
 
@@ -53,17 +53,15 @@ Add → migrate → remove: 1.1 and 1.2 stop all reads and writes of the columns
 
 ```
 [START]
-  ├─ 1.1 gate misses use regular blocked state (no deps)
-  │     ├─ 1.3 drop columns (needs 1.1, 1.2)
-  │     └─ 1.4 docs + reviewer rule (needs 1.1, 1.2)
-  └─ 1.2 remove gateHold filtering in loop (no deps)
-        ├─ 1.3
-        └─ 1.4
+  └─ 1.1 gate misses use regular blocked state (no deps)
+        └─ 1.2 remove gateHold filtering in loop (needs 1.1)
+              ├─ 1.3 drop columns (needs 1.1, 1.2)
+              └─ 1.4 docs + reviewer rule (needs 1.1, 1.2)
 ```
 
 | Task | Depends on | Blocks | HITL |
 |---|---|---|---|
-| 1.1 | — | 1.3, 1.4 | |
-| 1.2 | — | 1.3, 1.4 | |
+| 1.1 | — | 1.2, 1.3, 1.4 | |
+| 1.2 | 1.1 | 1.3, 1.4 | |
 | 1.3 | 1.1, 1.2 | — | |
 | 1.4 | 1.1, 1.2 | — | |
