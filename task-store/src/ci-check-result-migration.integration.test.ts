@@ -1,7 +1,7 @@
 /**
  * task-store/src/ci-check-result-migration.integration.test.ts
  *
- * Migration test for 20261212030000_add_ci_check_result (pipeline-friction
+ * Migration test for 20261212040000_add_ci_check_result (pipeline-friction
  * 2.2). Restores the pre-migration shape (table, enums and the two PullRequest
  * columns dropped), seeds a PullRequest, runs the exact shipped SQL, then
  * asserts the existing row reads back unchanged with null CI columns, new
@@ -23,7 +23,7 @@ const MIGRATION_SQL_PATH = join(
   "..",
   "prisma",
   "migrations",
-  "20261212030000_add_ci_check_result",
+  "20261212040000_add_ci_check_result",
   "migration.sql",
 );
 

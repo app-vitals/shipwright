@@ -40,6 +40,7 @@ const MAPPING: MappingEntry[] = [{ repo: MOVED, toAccountId: TARGET }];
 
 const TABLES = [
   "CiCheckResult",
+  "BlockEpisode",
   "ReviewFinding",
   "ReviewerOutcome",
   "PlanDocument",
@@ -146,6 +147,12 @@ async function seed(db: PrismaClient): Promise<void> {
     SOURCE,
     MOVED,
   );
+  await db.$executeRawUnsafe(
+    `INSERT INTO "BlockEpisode" ("id","accountId","subjectKind","subjectId","repo","reasonCode","resolver","hitl","startTime")
+     VALUES ('be-one',$1,'pull_request','pr-one',$2,'main_red','automation',false,now());`,
+    SOURCE,
+    MOVED,
+  );
 }
 
 async function accountOf(
@@ -175,6 +182,7 @@ async function snapshot(db: PrismaClient): Promise<Record<string, unknown>> {
     "ReviewerOutcome",
     "ReviewFinding",
     "CiCheckResult",
+    "BlockEpisode",
     "PlanDocument",
     "SystemCronDefinition",
   ]) {
@@ -236,6 +244,7 @@ describeOrSkip("task data move (integration)", () => {
       ReviewerOutcome: 1,
       ReviewFinding: 1,
       CiCheckResult: 1,
+      BlockEpisode: 1,
       SystemCronDefinition: 0,
       SystemCronTrigger: 0,
     });
@@ -259,6 +268,7 @@ describeOrSkip("task data move (integration)", () => {
       ["ReviewerOutcome", "ro-one"],
       ["ReviewFinding", "rf-one"],
       ["CiCheckResult", "ci-one"],
+      ["BlockEpisode", "be-one"],
       ["PlanDocument", "doc-one"],
     ] as const) {
       expect(await accountOf(db, table, "id", id)).toBe(TARGET);

@@ -41,6 +41,7 @@ export const MOVED_TABLES = [
   "ReviewerOutcome",
   "ReviewFinding",
   "CiCheckResult",
+  "BlockEpisode",
 ] as const;
 
 /**
@@ -357,6 +358,7 @@ export async function planMove(
     "ReviewFinding",
     // CI results carry the repo directly.
     "CiCheckResult",
+    "BlockEpisode",
   ] as const) {
     const rows = await db.$queryRawUnsafe<
       Array<{ id: string; accountId: string; repo: string }>
