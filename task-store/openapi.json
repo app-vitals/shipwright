@@ -3681,7 +3681,7 @@
           "documents"
         ],
         "summary": "Register a planning document",
-        "description": "Idempotent on `(accountId, session, kind, number)`: registering the same key again updates `repo`, `path`, `prUrl`, `repos` and `originTaskId` on the one row. Ensures the session row exists, sets the session's `owner` from the first document that carries one (never overwritten by later documents; the document itself stores no owner) and sets its `homeRepo` when empty. PR status and planned-ness are derived on read, never stored: `state`, `plannedAt`, `commitSha` and `title` sent by older plugins are accepted and ignored. Plans are always number 1. Optional `originTaskId` on a spec: when that task is an open initiative/idea/prd task it is closed (`done`, `source` = the spec path) and its `specDocumentId` linked; an already-closed one is only linked; any other task is left alone (never an error). Agent tokens: `repo` — and the repo of any existing document at that key — must be in the token's repo scope, else `403`. Admin tokens may pass `?accountId=`; without it the document goes to the deployment's only account, else to the one account its `repo` and `repos` resolve to — otherwise `422` listing the choices, or `503` when the account lookup fails (never the default account).",
+        "description": "Idempotent on `(accountId, session, kind, number)`: registering the same key again updates `repo`, `path`, `prUrl`, `repos` and `originTaskId` on the one row. Ensures the session row exists, sets the session's `owner` from the first document that carries one (never overwritten by later documents; the document itself stores no owner) and sets its `homeRepo` when empty. PR status and planned-ness are derived on read, never stored: `state`, `plannedAt`, `commitSha` and `title` sent by older plugins are accepted and ignored. The `pluginVersion`, `model` and `ranBy` stamp is optional and first-write-wins: a document that already has a stamp keeps it, and a request that omits it stores null (older plugins). Plans are always number 1. Optional `originTaskId` on a spec: when that task is an open initiative/idea/prd task it is closed (`done`, `source` = the spec path) and its `specDocumentId` linked; an already-closed one is only linked; any other task is left alone (never an error). Agent tokens: `repo` — and the repo of any existing document at that key — must be in the token's repo scope, else `403`. Admin tokens may pass `?accountId=`; without it the document goes to the deployment's only account, else to the one account its `repo` and `repos` resolve to — otherwise `422` listing the choices, or `503` when the account lookup fails (never the default account).",
         "parameters": [
           {
             "schema": {
@@ -8323,6 +8323,36 @@
             ],
             "example": null
           },
+          "pluginVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "1.42.0",
+            "description": "Version of the Shipwright plugin that wrote the document. First stamp wins: once a document has any stamp, later registrations never change it. Null for documents from older plugins."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "claude-opus-5-5",
+            "description": "Model that wrote the document (see `pluginVersion` for the first-write-wins rule)."
+          },
+          "ranBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "person",
+              "agent_with_person",
+              "agent_autonomous",
+              null
+            ],
+            "example": "person",
+            "description": "Who ran the planning session: `person`, `agent_with_person` or `agent_autonomous` (see `pluginVersion` for the first-write-wins rule)."
+          },
           "createdAt": {
             "type": "string",
             "format": "date-time",
@@ -8641,6 +8671,38 @@
               "org/repo",
               "org/other"
             ]
+          },
+          "pluginVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "example": "1.42.0",
+            "description": "Version of the Shipwright plugin that wrote the document. First stamp wins: once a document has any stamp, later registrations never change it. Null for documents from older plugins."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "example": "claude-opus-5-5",
+            "description": "Model that wrote the document (see `pluginVersion` for the first-write-wins rule)."
+          },
+          "ranBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "person",
+              "agent_with_person",
+              "agent_autonomous",
+              null
+            ],
+            "example": "person",
+            "description": "Who ran the planning session: `person`, `agent_with_person` or `agent_autonomous` (see `pluginVersion` for the first-write-wins rule)."
           }
         },
         "required": [
@@ -8731,6 +8793,38 @@
             ],
             "example": null,
             "description": "Specs only: the initiative/idea/prd task this spec answers. When set, an open task is closed (`done`, `source` = the spec path) and gets `specDocumentId` linked; an already-closed one is only linked; a `dev` task or missing task is left alone."
+          },
+          "pluginVersion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "example": "1.42.0",
+            "description": "Version of the Shipwright plugin that wrote the document. First stamp wins: once a document has any stamp, later registrations never change it. Null for documents from older plugins."
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "example": "claude-opus-5-5",
+            "description": "Model that wrote the document (see `pluginVersion` for the first-write-wins rule)."
+          },
+          "ranBy": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "person",
+              "agent_with_person",
+              "agent_autonomous",
+              null
+            ],
+            "example": "person",
+            "description": "Who ran the planning session: `person`, `agent_with_person` or `agent_autonomous` (see `pluginVersion` for the first-write-wins rule)."
           }
         },
         "required": [

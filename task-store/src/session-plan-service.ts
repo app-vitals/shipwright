@@ -43,7 +43,7 @@ import type { Clock } from "./clock.ts";
 import { SystemClock } from "./clock.ts";
 import type { DocumentServiceLike } from "./document-service.ts";
 import { BadRequestError, ConflictError, ForbiddenError } from "./errors.ts";
-import type { Prisma, PrismaClient } from "./index.ts";
+import type { PlanDocumentRanBy, Prisma, PrismaClient } from "./index.ts";
 import type { SessionPrincipal } from "./owner-sync.ts";
 import type { OwnerType } from "./owner-types.ts";
 import {
@@ -75,6 +75,10 @@ export interface SessionPlanDocumentInput {
   ownerType?: OwnerType | null;
   /** Target repos. */
   repos?: string[];
+  /** quality-recording 4.1: the stamp of the run writing the plan (first wins). */
+  pluginVersion?: string | null;
+  model?: string | null;
+  ranBy?: PlanDocumentRanBy | null;
 }
 
 export interface SessionPlanInput {
@@ -221,6 +225,9 @@ export class SessionPlanService implements SessionPlanServiceLike {
             ownerId: input.plan.ownerId,
             ownerType: input.plan.ownerType,
             repos: input.plan.repos,
+            pluginVersion: input.plan.pluginVersion,
+            model: input.plan.model,
+            ranBy: input.plan.ranBy,
           },
           accountId,
           { repos: scope.repos, accountId },

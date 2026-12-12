@@ -6,6 +6,7 @@
  * a file in the session's home repo, keyed by [accountId, session, kind,
  * number]. register() is idempotent on that key: re-registering updates the
  * mutable fields (repo, path, prUrl, repos, originTaskId, ...) on the one row.
+ * The pluginVersion/model/ranBy stamp is not mutable: the first stamp wins.
  * PR status and planned-ness are derived at read time (document-derived.ts),
  * never stored. The document carries no owner of its own: an `owner` on the
  * input is only resolved to a principal (never stored) that seeds the session's
@@ -33,6 +34,7 @@ import { BadRequestError, ForbiddenError, NotFoundError } from "./errors.ts";
 import type {
   PlanDocument,
   PlanDocumentKind,
+  PlanDocumentRanBy,
   Prisma,
   PrismaClient,
 } from "./index.ts";
@@ -70,6 +72,10 @@ export interface RegisterDocumentInput {
   repos?: string[];
   prUrl?: string | null;
   originTaskId?: string | null;
+  /** quality-recording 4.1: the stamp of the run writing the document. */
+  pluginVersion?: string | null;
+  model?: string | null;
+  ranBy?: PlanDocumentRanBy | null;
 }
 
 export interface PatchDocumentInput {
@@ -187,6 +193,13 @@ export class DocumentService implements DocumentServiceLike {
       prUrl: input.prUrl,
       originTaskId: input.originTaskId,
     });
+    // First stamp wins: the stamp is written on create, and on re-registration
+    // only into a row that has none yet (see below) — never via `update`.
+    const stamp = definedOnly({
+      pluginVersion: input.pluginVersion ?? undefined,
+      model: input.model ?? undefined,
+      ranBy: input.ranBy ?? undefined,
+    });
 
     const write = async (tx: DocumentTxClient): Promise<PlanDocument> => {
       // The upsert below rewrites `repo` on an existing row, so a scoped token
@@ -250,9 +263,30 @@ export class DocumentService implements DocumentServiceLike {
           kind: input.kind,
           number,
           ...mutable,
+          ...stamp,
         } as never,
         update: mutable,
       });
+      // Conditional on the row still being unstamped, so concurrent
+      // registrations cannot overwrite each other.
+      let stored = doc;
+      if (
+        Object.keys(stamp).length > 0 &&
+        !doc.pluginVersion &&
+        !doc.model &&
+        !doc.ranBy
+      ) {
+        const { count } = await tx.planDocument.updateMany({
+          where: {
+            id: doc.id,
+            pluginVersion: null,
+            model: null,
+            ranBy: null,
+          },
+          data: stamp,
+        });
+        if (count > 0) stored = { ...doc, ...stamp };
+      }
 
       // A spec written for an initiative/idea/prd task links and closes it
       // (source = the spec path). Already-closed: link only; other: untouched.
@@ -267,7 +301,7 @@ export class DocumentService implements DocumentServiceLike {
           now: new Date(),
         });
       }
-      return withSessionPrincipal(tx, doc);
+      return withSessionPrincipal(tx, stored);
     };
     return tx ? write(tx) : this.prisma.$transaction(write);
   }
