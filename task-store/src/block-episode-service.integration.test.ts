@@ -429,6 +429,22 @@ describeOrSkip("BlockEpisodeService reads (integration)", () => {
       {},
       { accountId: DEFAULT_ACCOUNT_ID, repos: [] },
     );
-    expect(none).toEqual({ episodes: [], total: 0 });
+    expect(none).toEqual({ episodes: [], total: 0, nextCursor: null });
+  });
+
+  it("list pages with a keyset cursor and ends with a null nextCursor", async () => {
+    const seen: string[] = [];
+    let cursor: string | undefined;
+    let pages = 0;
+    do {
+      const page = await svc.list({ limit: 4, cursor }, scope);
+      seen.push(...page.episodes.map((e) => e.id));
+      cursor = page.nextCursor ?? undefined;
+      pages++;
+    } while (cursor && pages < 10);
+    expect(pages).toBe(3);
+    expect(seen.length).toBe(10);
+    expect(new Set(seen).size).toBe(10);
+    await expect(svc.list({ cursor: "not-a-cursor" }, scope)).rejects.toThrow();
   });
 });

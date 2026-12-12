@@ -12,6 +12,7 @@
 
 import type { BlockEndedBy } from "./block-episode.ts";
 import { type Clock, SystemClock } from "./clock.ts";
+import { cursorWhere, decodeCursor, encodeCursor } from "./lib/cursor.ts";
 import type { PrismaClient } from "./prisma-client.ts";
 import {
   deriveReasonCode,
@@ -99,6 +100,8 @@ export interface ListEpisodesQuery extends BlockEpisodeFilter {
   resolver?: string;
   state?: "open" | "closed";
   limit?: number;
+  /** Opaque keyset cursor on (startTime, id), newest first. */
+  cursor?: string;
 }
 
 export type BlockEpisodeListItem = BlockEpisodeRow & {
@@ -126,7 +129,11 @@ export interface BlockEpisodeReadServiceLike {
   list(
     query: ListEpisodesQuery,
     scope: BlockEpisodeScope,
-  ): Promise<{ episodes: BlockEpisodeListItem[]; total: number }>;
+  ): Promise<{
+    episodes: BlockEpisodeListItem[];
+    total: number;
+    nextCursor: string | null;
+  }>;
   summary(
     query: BlockEpisodeFilter,
     scope: BlockEpisodeScope,
@@ -221,9 +228,13 @@ export class BlockEpisodeService implements BlockEpisodeReadServiceLike {
   async list(
     query: ListEpisodesQuery,
     scope: BlockEpisodeScope,
-  ): Promise<{ episodes: BlockEpisodeListItem[]; total: number }> {
+  ): Promise<{
+    episodes: BlockEpisodeListItem[];
+    total: number;
+    nextCursor: string | null;
+  }> {
     const base = this.scopeWhere(query, scope);
-    if (!base) return { episodes: [], total: 0 };
+    if (!base) return { episodes: [], total: 0, nextCursor: null };
     const where = {
       ...base,
       ...(query.reasonCode ? { reasonCode: query.reasonCode } : {}),
@@ -235,20 +246,34 @@ export class BlockEpisodeService implements BlockEpisodeReadServiceLike {
       Math.max(1, query.limit ?? DEFAULT_LIST_LIMIT),
       MAX_LIST_LIMIT,
     );
-    const [rows, total] = await Promise.all([
+    const pageWhere =
+      query.cursor !== undefined
+        ? {
+            AND: [
+              where,
+              cursorWhere(decodeCursor(query.cursor), "desc", "startTime"),
+            ],
+          }
+        : where;
+    // Fetch take+1 rows to learn whether another page exists.
+    const [fetched, total] = await Promise.all([
       this.prisma.blockEpisode.findMany({
-        where,
-        orderBy: [{ startTime: "desc" }, { id: "asc" }],
-        take,
+        where: pageWhere,
+        orderBy: [{ startTime: "desc" }, { id: "desc" }],
+        take: take + 1,
       }),
       this.prisma.blockEpisode.count({ where }),
     ]);
+    const rows = (fetched as BlockEpisodeRow[]).slice(0, take);
+    const last = rows[rows.length - 1];
+    const nextCursor =
+      fetched.length > take && last
+        ? encodeCursor({ createdAt: last.startTime, id: last.id })
+        : null;
     return {
-      episodes: (rows as BlockEpisodeRow[]).map((e) => ({
-        ...e,
-        durationMs: this.durationMs(e),
-      })),
+      episodes: rows.map((e) => ({ ...e, durationMs: this.durationMs(e) })),
       total,
+      nextCursor,
     };
   }
 

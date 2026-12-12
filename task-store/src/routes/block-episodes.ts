@@ -5,7 +5,7 @@
  * (mcp-server/src/tool-allowlist.ts).
  *
  * Routes (mounted at /block-episodes):
- *   GET /          ?repo=&reasonCode=&resolver=&state=open|closed&from=&to=&limit=
+ *   GET /          ?repo=&reasonCode=&resolver=&state=open|closed&from=&to=&limit=&cursor=
  *   GET /summary   ?repo=&from=&to= — grouped by reason code and by resolver
  */
 
@@ -31,7 +31,7 @@ const listRoute = createRoute({
   tags: ["Block Episodes"],
   summary: "List block episodes, newest first",
   description:
-    "Returns `{ episodes, total, limit }` ordered by start time descending. Filters: `repo`, `reasonCode`, `resolver`, `state` (`open` or `closed`), and a start-time window `from`/`to` (ISO timestamps). An open episode's `durationMs` is its elapsed time to now. Agent tokens only see their own account and in-scope repos; admin tokens may narrow with `?accountId=`. `400` on a bad timestamp, `state`, or `limit`.",
+    "Returns `{ episodes, total, limit, nextCursor }` ordered by start time descending; pass `nextCursor` back as `?cursor=` for the next page (`null` on the last; a malformed cursor is `400`). Filters: `repo`, `reasonCode`, `resolver`, `state` (`open` or `closed`), and a start-time window `from`/`to` (ISO timestamps). An open episode's `durationMs` is its elapsed time to now. Agent tokens only see their own account and in-scope repos; admin tokens may narrow with `?accountId=`. `400` on a bad timestamp, `state`, or `limit`.",
   request: { query: BlockEpisodeListQuerySchema },
   responses: {
     200: {
@@ -103,6 +103,7 @@ export function createBlockEpisodesRoutes(
         from: parseDate("from", q.from),
         to: parseDate("to", q.to),
         limit,
+        cursor: q.cursor,
       },
       { accountId: resolveAccountScope(c), repos: c.get("repos") },
     );
@@ -111,6 +112,7 @@ export function createBlockEpisodesRoutes(
         episodes: result.episodes,
         total: result.total,
         limit: Math.min(limit ?? DEFAULT_LIST_LIMIT, 500),
+        nextCursor: result.nextCursor,
       },
       200,
     );

@@ -4492,7 +4492,7 @@
           "Block Episodes"
         ],
         "summary": "List block episodes, newest first",
-        "description": "Returns `{ episodes, total, limit }` ordered by start time descending. Filters: `repo`, `reasonCode`, `resolver`, `state` (`open` or `closed`), and a start-time window `from`/`to` (ISO timestamps). An open episode's `durationMs` is its elapsed time to now. Agent tokens only see their own account and in-scope repos; admin tokens may narrow with `?accountId=`. `400` on a bad timestamp, `state`, or `limit`.",
+        "description": "Returns `{ episodes, total, limit, nextCursor }` ordered by start time descending; pass `nextCursor` back as `?cursor=` for the next page (`null` on the last; a malformed cursor is `400`). Filters: `repo`, `reasonCode`, `resolver`, `state` (`open` or `closed`), and a start-time window `from`/`to` (ISO timestamps). An open episode's `durationMs` is its elapsed time to now. Agent tokens only see their own account and in-scope repos; admin tokens may narrow with `?accountId=`. `400` on a bad timestamp, `state`, or `limit`.",
         "parameters": [
           {
             "schema": {
@@ -4578,6 +4578,16 @@
             "required": false,
             "description": "Max records (default 50, max 500).",
             "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Opaque cursor from a previous response's `nextCursor`. Returns the next page of block episodes. A malformed cursor is a 400."
+            },
+            "required": false,
+            "description": "Opaque cursor from a previous response's `nextCursor`. Returns the next page of block episodes. A malformed cursor is a 400.",
+            "name": "cursor",
             "in": "query"
           }
         ],
@@ -10364,12 +10374,21 @@
           "limit": {
             "type": "integer",
             "example": 50
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": null,
+            "description": "Opaque cursor for the next page (pass as `?cursor=`); null on the last page."
           }
         },
         "required": [
           "episodes",
           "total",
-          "limit"
+          "limit",
+          "nextCursor"
         ]
       },
       "BlockEpisode": {

@@ -3690,6 +3690,7 @@ export const BlockEpisodeListQuerySchema = z
       example: "50",
       description: "Max records (default 50, max 500).",
     }),
+    cursor: cursorQueryParam("block episodes"),
   })
   .openapi("BlockEpisodeListQuery");
 
@@ -3728,6 +3729,7 @@ export const BlockEpisodeListResponseSchema = z
       .openapi({ description: "Newest first by start time." }),
     total: z.number().int().openapi({ example: 1 }),
     limit: z.number().int().openapi({ example: 50 }),
+    nextCursor: nextCursorField,
   })
   .openapi("BlockEpisodeListResponse");
 
