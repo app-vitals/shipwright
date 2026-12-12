@@ -383,6 +383,20 @@ test.describe("Dashboard — page load", () => {
     await expect(panels).toHaveCount(4);
   });
 
+  test("clean first review KPI shows rate and clean-of-total meta", async ({
+    page,
+  }) => {
+    // Mock summary: cleanFirstReviewTotal 38, Clean 30, Rate 78.95.
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+
+    await expect(page.locator("#kpi-review-rate")).toHaveText("79%");
+    await expect(page.locator("#kpi-review-meta")).toHaveText(
+      "30 of 38 reviewed merged PRs",
+    );
+  });
+
   test("renders efficiency stats section", async ({ page }) => {
     await mockMetricsAPIs(page);
     await injectSessionCookie(page);
@@ -839,6 +853,47 @@ test.describe("Dashboard — MG-1.2 clickable metric graphs", () => {
     await expect(page.locator("#metric-modal-title")).toContainText(
       "Clean first review",
     );
+  });
+
+  test("clean-first-review drill-down plots clean / total per period", async ({
+    page,
+  }) => {
+    // Full-trends mock rows: cleanFirstReviewTotal 4, cleanFirstReviewClean 3
+    // → 75% per period. A swapped numerator/denominator would plot 133.33.
+    await mockMetricsAPIsWithFullTrends(page);
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+
+    // Record Chart instances so the modal chart's data can be inspected.
+    await page.evaluate(() => {
+      const Base = (window as unknown as { Chart: new (...a: unknown[]) => unknown })
+        .Chart;
+      const w = window as unknown as {
+        Chart: unknown;
+        __charts: Array<{ data: { datasets: Array<{ data: unknown[] }> } }>;
+      };
+      w.__charts = [];
+      w.Chart = class extends Base {
+        constructor(...args: unknown[]) {
+          super(...args);
+          w.__charts.push(this as never);
+        }
+      };
+    });
+
+    await page.locator('[data-metric="clean-first-review"]').first().click();
+    await expect(page.locator("#metric-modal")).not.toHaveAttribute("hidden");
+
+    const data = await page.evaluate(() => {
+      const charts = (
+        window as unknown as {
+          __charts: Array<{ data: { datasets: Array<{ data: unknown[] }> } }>;
+        }
+      ).__charts;
+      return charts[charts.length - 1]?.data.datasets[0]?.data ?? [];
+    });
+    expect(data.length).toBeGreaterThan(0);
+    for (const v of data) expect(v).toBe(75);
   });
 
   test("clicking ci-gates stat opens modal", async ({ page }) => {

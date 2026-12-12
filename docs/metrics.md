@@ -87,6 +87,8 @@ Rules and failures:
 
 **Clean first review.** `/metrics/summary` and `/public/metrics/summary` return `cleanFirstReviewTotal` (denominator), `cleanFirstReviewClean` (numerator) and `cleanFirstReviewRate` (percent, `null` when the denominator is 0). The denominator is merged, `origin: "shipwright"` PRs in the range with at least one review cycle (`reviewCycles >= 1`); the numerator is those with no patch cycle (`patchCycles = 0`). Open PRs, PRs of another origin and merged PRs that were never reviewed are excluded. `/metrics/trends` rows carry the same pair per period (`cleanFirstReviewTotal`, `cleanFirstReviewClean`, bucketed by merge date) so the drill-down matches the headline. This replaces the former Review SHIP IT Rate, total reviews, SHIP IT count, review iterations and the feature-table review column (`reviewShipItRate` is gone from `/metrics/features`).
 
+**Deploy order for this field change.** The dashboard ships inside the metrics service, so the API and dashboard change together. The marketing site (`site/src/pages/index.astro`) reads `cleanFirstReviewRate` from `/public/metrics/summary` at build time. Deploy the metrics service first, then rebuild the site. If the site is rebuilt against an older metrics service, the tile shows `—` until the next build; a site already built is static and is not affected by the API change. Any other client still reading `reviewShipItRate`, `reviewsShipIt`, `reviewsTotal`, `avgReviewIterations` or the trends `reviews` / `reviewsShipIt` fields must move to the new fields before the metrics service deploys.
+
 ### Public routes (`/public/*`)
 
 **No authentication required.** Read-only; narrowed to a configured repository scope.
