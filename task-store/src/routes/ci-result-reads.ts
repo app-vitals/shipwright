@@ -25,7 +25,10 @@ import type {
   CiResultVerdict,
   CiSummaryFilter,
 } from "../ci-result-read-service.ts";
-import { DEFAULT_CI_LIST_LIMIT } from "../ci-result-read-service.ts";
+import {
+  DEFAULT_CI_LIST_LIMIT,
+  MAX_CI_LIST_LIMIT,
+} from "../ci-result-read-service.ts";
 import { CI_PHASES } from "../ci-results.ts";
 import { BadRequestError } from "../errors.ts";
 import {
@@ -126,7 +129,10 @@ export function createCiResultReadRoutes(
       {
         results: result.results,
         total: result.total,
-        limit: filter.limit ?? DEFAULT_CI_LIST_LIMIT,
+        limit: Math.min(
+          Math.max(filter.limit ?? DEFAULT_CI_LIST_LIMIT, 1),
+          MAX_CI_LIST_LIMIT,
+        ),
         nextCursor: result.nextCursor,
       },
       200,
