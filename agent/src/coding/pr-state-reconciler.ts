@@ -163,6 +163,8 @@ export interface PrStateRecord {
   state: string;
   /** Merge commit SHA. */
   commitSha?: string | null;
+  /** Commit total recorded when the PR was observed merged/closed; null until fetched. */
+  commitsAtMerge?: number | null;
 }
 
 /** Result of `gh pr view <n> --json state,mergedAt`. */
@@ -242,6 +244,22 @@ export interface PrStateReconcilerDeps {
   ) => Promise<CursorPage<PrStateRecord>>;
   /** PATCH a task-store PR record's fields. */
   patchPrRecord: (id: string, fields: Record<string, unknown>) => Promise<void>;
+  /**
+   * GitHub's reported commit total for a PR (the PR's own `commits` count —
+   * NOT the length of a capped `commits` array). Throws on lookup failure.
+   */
+  ghPrCommitCount: (repo: string, prNumber: number) => Promise<number>;
+  /**
+   * List one page of state:"merged" PR records for a repo updated since
+   * `updatedSince` (ISO), projected to include `commitsAtMerge`. Used by the
+   * bounded count-backfill pass.
+   */
+  listMergedPrRecords: (
+    repo: string,
+    limit: number,
+    cursor: string | null,
+    updatedSince: string,
+  ) => Promise<CursorPage<PrStateRecord>>;
   /** Fetch live GitHub state for a single PR. Throws on lookup failure. */
   ghViewPr: (repo: string, prNumber: number) => Promise<GhPrView>;
   /**
@@ -731,9 +749,86 @@ async function reconcileRecord(
     fields.mergedAt = ghState.mergedAt;
   }
 
+  const commits = await fetchCommitCount(deps, record);
+  if (commits !== null) fields.commitsAtMerge = commits;
+
   await deps.patchPrRecord(record.id, fields);
 
   return "patched";
+}
+
+/**
+ * Fetch GitHub's commit total for a PR, or null on any failure — a failed
+ * fetch must leave `commitsAtMerge` unwritten (never 0) and must not fail
+ * the reconcile pass.
+ */
+async function fetchCommitCount(
+  deps: PrStateReconcilerDeps,
+  record: PrStateRecord,
+): Promise<number | null> {
+  try {
+    const n = await deps.ghPrCommitCount(record.repo, record.prNumber);
+    return Number.isInteger(n) && n >= 0 ? n : null;
+  } catch (err) {
+    console.error(
+      `[pr-state-reconciler] commit-count fetch failed for ${record.repo}#${record.prNumber}:`,
+      err instanceof Error ? err.message : String(err),
+    );
+    return null;
+  }
+}
+
+/** Max merged records examined per repo per tick by the count-backfill pass. */
+const MERGE_COUNT_BACKFILL_MAX_PAGES = Number(
+  process.env.SHIPWRIGHT_RECONCILER_MERGE_COUNT_MAX_PAGES ?? 4,
+);
+/** Recency window for the count-backfill pass (merged records updated within it). */
+const MERGE_COUNT_BACKFILL_WINDOW_MS = Number(
+  process.env.SHIPWRIGHT_RECONCILER_MERGE_COUNT_WINDOW_MS ??
+    48 * 60 * 60 * 1000,
+);
+
+/**
+ * Second pass: PRs merged by an agent are PATCHed to merged before the
+ * open-record scan sees them, so backfill `commitsAtMerge` for recently
+ * merged records where it is still null. Bounded (recency window + page cap)
+ * and paged; records that already carry a count are never re-fetched, and a
+ * record drops out of the pass once its count is written.
+ */
+async function backfillMergeCounts(
+  deps: PrStateReconcilerDeps,
+  repo: string,
+): Promise<void> {
+  const limit = deps.pageLimit ?? DEFAULT_PAGE_LIMIT;
+  const updatedSince = new Date(
+    Date.parse(deps.now()) - MERGE_COUNT_BACKFILL_WINDOW_MS,
+  ).toISOString();
+  let cursor: string | null = null;
+  for (let page = 0; page < MERGE_COUNT_BACKFILL_MAX_PAGES; page++) {
+    const result: CursorPage<PrStateRecord> = await deps.listMergedPrRecords(
+      repo,
+      limit,
+      cursor,
+      updatedSince,
+    );
+    for (const record of result.items) {
+      if (record.commitsAtMerge != null) continue;
+      try {
+        const commits = await fetchCommitCount(deps, record);
+        if (commits !== null) {
+          await deps.patchPrRecord(record.id, { commitsAtMerge: commits });
+        }
+      } catch (err) {
+        console.error(
+          `[pr-state-reconciler] failed to record merge count for ${repo}#${record.prNumber}:`,
+          err instanceof Error ? err.message : String(err),
+        );
+      }
+      await deps.delay(DEFAULT_RECONCILER_DELAY_MS);
+    }
+    cursor = result.nextCursor;
+    if (cursor === null) break;
+  }
 }
 
 /**
@@ -1005,6 +1100,17 @@ export async function reconcilePrState(
   }
 
   logPassSummary("[pr-state-reconciler]", "pass", summary);
+
+  for (const repo of scopedRepos) {
+    try {
+      await backfillMergeCounts(deps, repo);
+    } catch (err) {
+      console.error(
+        `[pr-state-reconciler] merge-count backfill failed for ${repo}:`,
+        err instanceof Error ? err.message : String(err),
+      );
+    }
+  }
 
   await reconcilePrOpenTasks(deps);
 }
@@ -1551,6 +1657,34 @@ export function buildProductionDeps(opts: {
       return { items: data.prs, nextCursor: data.nextCursor ?? null };
     },
     patchPrRecord: makePatchPrRecord({ baseUrl, headers, doFetch }),
+    listMergedPrRecords: async (
+      repo: string,
+      limit: number,
+      cursor: string | null,
+      updatedSince: string,
+    ) => {
+      const params = new URLSearchParams({
+        repo,
+        state: "merged",
+        limit: String(limit),
+        fields: "id,repo,prNumber,state,commitsAtMerge",
+        updatedSince,
+        ...(cursor !== null ? { cursor } : {}),
+      });
+      const res = await doFetch(`${baseUrl}/prs?${params}`, { headers });
+      if (!res.ok) {
+        throw new Error(`task-store GET /prs?${params} → ${res.status}`);
+      }
+      const data = (await res.json()) as PrListResponseJson;
+      return { items: data.prs, nextCursor: data.nextCursor ?? null };
+    },
+    ghPrCommitCount: async (repo: string, prNumber: number) => {
+      const pr = await ghJson<{ commits: number }>(
+        ["api", `repos/${repo}/pulls/${prNumber}`],
+        ownerOfRepo(repo),
+      );
+      return pr.commits;
+    },
     ghViewPr: async (repo: string, prNumber: number) => {
       return await ghJson<GhPrView>(
         [
