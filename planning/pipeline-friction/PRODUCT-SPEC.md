@@ -31,7 +31,7 @@ time goes:
   an automation wait.
 - A CI failure after merge is detected only by Shipwright's own merge step, watched for ten
   minutes. A PR merged by a person or by auto-merge is never watched, and a still-pending run at
-  ten minutes becomes a block (19 PRs) instead of an observation.
+  ten minutes is only a printed warning with no durable record, so slow runs cannot be observed.
 - Whether a failed workflow was a flake is not recorded. Reruns are rare and the listing of
   workflow runs shows only the latest attempt of a run, so a first-attempt failure that passed on
   rerun leaves no trace.
@@ -115,7 +115,6 @@ last column; the plan confirms each one against the writer's current text.
 | `ci_flaky` | automation | prefix `ci_flaky:` | patch.md, unblock.md |
 | `ci_needs_human` | human | prefix `ci_needs_human:` | patch.md, references/patch/guards-ci.md |
 | `post_merge_ci_failed` | human | substring `Post-merge CI failed` | merge.md, unblock.md |
-| `post_merge_ci_pending` | automation | substring `Post-merge CI still pending` | merge.md (the exact text is confirmed in the plan; no table row today) |
 | `squash_merge_failed` | either | substring `Squash merge failed` | merge.md, unblock.md |
 | `branch_protection` | human | substring `Merge blocked by branch protection` | merge.md, unblock.md |
 | `gate` | human | prefix `gate:` | unblock.md |
@@ -158,8 +157,7 @@ update path, which makes them the single place to trigger episodes. Several writ
 change, not field by field. The `hitl` flag is stored as it was at block time because it is
 unreliable as a "who acts" signal, which is why the resolver comes from the code. The unblock
 command's pattern table covers most of the seeded list but not `ci_needs_human` (patch.md and
-`references/patch/guards-ci.md`), `needs_review` (`learn-dream-tasks.ts`) or
-`post_merge_ci_pending` (merge.md), and it names no codes for the spin-detection rows. The seeded
+`references/patch/guards-ci.md`) or `needs_review` (`learn-dream-tasks.ts`), and it names no codes for the spin-detection rows. The seeded
 table above is therefore the starting list, built from those sources, and should be kept as one
 shared table so the command and the derivation do not drift.
 
@@ -369,7 +367,7 @@ data.
 - **Base-branch breakage counted once**: A group key of base commit and check is stored for `main_red`. — Rationale: one red base would otherwise inflate the count by every PR it blocks.
 - **Single writer for CI results**: The agent's background PR-state check, for every merge path; the merge step keeps its watch and may send its classifier result. — Rationale: one path for every merge; two writers risk disagreement.
 - **Flake means a rerun of the same commit passed**: `real` means a rerun also failed; `unknown` means no rerun. — Rationale: counting every failure as a flake would badly overstate it; most failures are real failures fixed by a new commit.
-- **Pending is not a block**: A run still pending at the time cap is stored as pending. — Rationale: the ten-minute cutoff produced 19 blocks that were only slow runs.
+- **Pending is not a block**: A run still pending at the time cap is stored as pending. — Rationale: today a run still pending at the ten-minute cutoff is only a printed warning and leaves no record, so a slow run is invisible; storing it as pending makes it observable without blocking anything.
 - **Duration is wall-clock, split by stored resolver**: How an episode ended is recorded alongside. — Rationale: the split by who is expected to act can be derived without recording waits separately.
 - **Reads stay off the MCP server**: Same as the quality recording work. — Rationale: no demand yet, and it keeps the tool surface small.
 - **Backfill**: None. — Rationale: the data needed was not stored; recording starts from the ship date.
