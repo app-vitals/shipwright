@@ -26,7 +26,6 @@ import {
   hasAnyReviewAtHead,
   isCleanApproveBody,
   isPrRecordBlockedForDispatch,
-  isPrRecordGateHeld,
   isTaskBlockedForDispatch,
   isTerminalReviewLabel,
   parseCandidateId,
@@ -2594,17 +2593,6 @@ describe("isPrRecordBlockedForDispatch", () => {
 
   test("returns false for an undefined record", () => {
     expect(isPrRecordBlockedForDispatch(undefined)).toBe(false);
-  });
-});
-
-describe("isPrRecordGateHeld", () => {
-  test("true only for a non-empty gateHold string", () => {
-    expect(isPrRecordGateHeld({ gateHold: "missed" })).toBe(true);
-    expect(isPrRecordGateHeld({ gateHold: "" })).toBe(false);
-    expect(isPrRecordGateHeld({ gateHold: null })).toBe(false);
-    expect(isPrRecordGateHeld({})).toBe(false);
-    expect(isPrRecordGateHeld(null)).toBe(false);
-    expect(isPrRecordGateHeld(undefined)).toBe(false);
   });
 });
 

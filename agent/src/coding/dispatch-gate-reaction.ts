@@ -13,8 +13,9 @@
  *   - second miss: the gate route has already blocked the record — nothing
  *     further happens here and the blocked item is not re-dispatched.
  *
- * The task-store gate route owns the state transitions (pending / gateHold /
- * blocked); this module owns only the side effects around them.
+ * The task-store gate route owns the state transitions (pending /
+ * blocked); a blocked record is skipped by the loop's candidate providers, so
+ * this module owns only the side effects around them.
  * Fail-soft: never throws into the loop.
  */
 

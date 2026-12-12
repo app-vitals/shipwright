@@ -232,11 +232,11 @@ describe("getMergeCandidates", () => {
     expect(await getMergeCandidates(deps)).toEqual([]);
   });
 
-  test("excludes PRs held by a gateHold and returns them once cleared", async () => {
-    const held = makeDeps({ record: { gateHold: "required dispatch missed" } });
-    expect(await getMergeCandidates(held)).toEqual([]);
-    const cleared = makeDeps({ record: { gateHold: null } });
-    expect(await getMergeCandidates(cleared)).toHaveLength(1);
+  test("excludes PRs blocked with a gate:-prefixed blockedReason", async () => {
+    const deps = makeDeps({
+      record: { blocked: true, blockedReason: "gate: dev-task missing spec" },
+    });
+    expect(await getMergeCandidates(deps)).toEqual([]);
   });
 
   test("excludes repos outside the configured scope", async () => {

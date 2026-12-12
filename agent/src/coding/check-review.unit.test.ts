@@ -141,23 +141,18 @@ describe("getReviewCandidates", () => {
     });
   });
 
-  test("excludes a PR whose record has gateHold set and returns it once cleared", async () => {
-    const held = await getReviewCandidates(
-      makeDeps([makePr()], async () => ({
-        commitSha: null,
-        reviewState: "pending",
-        gateHold: "required dispatch missed",
-      })),
-    );
-    expect(held).toEqual([]);
-    const cleared = await getReviewCandidates(
-      makeDeps([makePr()], async () => ({
-        commitSha: null,
-        reviewState: "pending",
-        gateHold: null,
-      })),
-    );
-    expect(cleared).toHaveLength(1);
+  test("excludes a PR whose record is blocked, including a gate: blockedReason", async () => {
+    for (const blockedReason of [null, "gate: review missing reviewers"]) {
+      const result = await getReviewCandidates(
+        makeDeps([makePr()], async () => ({
+          commitSha: null,
+          reviewState: "pending",
+          blocked: true,
+          blockedReason,
+        })),
+      );
+      expect(result).toEqual([]);
+    }
   });
 
   // POF-1.2: forwards authorIsBot/hasAutomatedLabel/hasShipwrightLabel from
@@ -2622,20 +2617,16 @@ describe("traceReviewCandidacyDecision", () => {
     expect(trace).toEqual({ check: "pr-record-blocked" });
   });
 
-  test("gate-hold: a record with gateHold set excludes until cleared", () => {
-    const held: PrRecord = {
+  test("pr-record-blocked: a gate:-prefixed blockedReason excludes", () => {
+    const record: PrRecord = {
       commitSha: null,
       reviewState: "pending",
-      gateHold: "required dispatch missed",
+      blocked: true,
+      blockedReason: "gate: review missing reviewers",
     };
-    expect(traceReviewCandidacyDecision(baseArgs({ record: held }))).toEqual({
-      check: "gate-hold",
-      gateHold: "required dispatch missed",
+    expect(traceReviewCandidacyDecision(baseArgs({ record }))).toEqual({
+      check: "pr-record-blocked",
     });
-    const cleared: PrRecord = { ...held, gateHold: null };
-    expect(
-      traceReviewCandidacyDecision(baseArgs({ record: cleared })).check,
-    ).toBe("eligible");
   });
 
   test("already-reviewed-terminal: matching reviewedCommitSha and non-pending reviewState excludes", () => {
