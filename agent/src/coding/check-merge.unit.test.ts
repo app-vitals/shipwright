@@ -222,6 +222,19 @@ describe("getMergeCandidates", () => {
     ).toHaveLength(1);
   });
 
+  test("passes the PR's branch, repo and number to isBundleComplete", async () => {
+    const calls: Array<[string, string, number | undefined]> = [];
+    const deps: CheckMergeDeps = {
+      ...makeDeps({ prs: [makeGhPr({ number: 77, headRefName: "feat/x" })] }),
+      isBundleComplete: async (branch, repo, prNumber) => {
+        calls.push([branch, repo, prNumber]);
+        return true;
+      },
+    };
+    await getMergeCandidates(deps);
+    expect(calls).toEqual([["feat/x", REPO, 77]]);
+  });
+
   test("excludes PRs with a claimedBy record", async () => {
     const deps = makeDeps({ record: { claimedBy: "agent-2" } });
     expect(await getMergeCandidates(deps)).toEqual([]);
