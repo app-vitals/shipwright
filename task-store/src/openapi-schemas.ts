@@ -2331,6 +2331,97 @@ export const CiCheckResultListResponseSchema = z
   })
   .openapi("CiCheckResultListResponse");
 
+// ─── CI result reads (pipeline-friction 3.2) ───────────────────────────────────
+
+export const CiResultSummaryQuerySchema = z
+  .object({
+    repo: z.string().optional().openapi({
+      example: "org/repo",
+      description: "Only results for this repo.",
+    }),
+    workflowName: z.string().optional().openapi({
+      example: "CI",
+      description: "Only results for this workflow name.",
+    }),
+    phase: z.enum(CI_PHASES).optional().openapi({
+      example: "post_merge",
+      description: "Only `pre_merge` or only `post_merge` results.",
+    }),
+    since: z.string().optional().openapi({
+      example: "2026-12-01T00:00:00.000Z",
+      description:
+        "ISO timestamp; only results first stored at or after it (`createdAt`).",
+    }),
+    until: z.string().optional().openapi({
+      example: "2026-12-10T00:00:00.000Z",
+      description:
+        "ISO timestamp; only results first stored before it (`createdAt`).",
+    }),
+    accountId: z.string().optional().openapi({
+      example: "acct_123",
+      description: "Admin tokens only: narrow to one account.",
+    }),
+  })
+  .openapi("CiResultSummaryQuery");
+
+export const CiResultListQuerySchema = CiResultSummaryQuerySchema.extend({
+  verdict: z.enum(["flake", "real", "unknown"]).optional().openapi({
+    example: "flake",
+    description: "Only results with this verdict.",
+  }),
+  limit: z.string().optional().openapi({
+    example: "50",
+    description: "Max results to return (default 50, at most 200).",
+  }),
+  cursor: cursorQueryParam("results"),
+}).openapi("CiResultListQuery");
+
+export const CiResultListResponseSchema = z
+  .object({
+    results: z.array(CiCheckResultSchema),
+    total: z.number().int().openapi({
+      example: 1,
+      description: "Matching results across all pages.",
+    }),
+    limit: z.number().int().openapi({ example: 50 }),
+    nextCursor: nextCursorField,
+  })
+  .openapi("CiResultListResponse");
+
+export const CiSummaryGroupSchema = z
+  .object({
+    workflowName: z.string().openapi({ example: "CI" }),
+    phase: z.enum(CI_PHASES).openapi({ example: "pre_merge" }),
+    failedFirstAttempt: z.number().int().openapi({
+      example: 5,
+      description:
+        "Results whose first attempt failed (those with a verdict): flake + real + unknown.",
+    }),
+    flake: z.number().int().openapi({ example: 3 }),
+    real: z.number().int().openapi({ example: 1 }),
+    unknown: z.number().int().openapi({ example: 1 }),
+    flakeRate: z.number().nullable().openapi({
+      example: 0.75,
+      description:
+        "flake / (flake + real); null when there are none of either.",
+    }),
+    denominator: z.number().int().openapi({
+      example: 4,
+      description:
+        "flake + real: the reruns the rate is built on. A small value means the rate is weak.",
+    }),
+    unknownShare: z.number().nullable().openapi({
+      example: 0.2,
+      description:
+        "unknown / failedFirstAttempt; null when no first attempt failed.",
+    }),
+  })
+  .openapi("CiSummaryGroup");
+
+export const CiResultSummaryResponseSchema = z
+  .object({ groups: z.array(CiSummaryGroupSchema) })
+  .openapi("CiResultSummaryResponse");
+
 // ─── Verification Check (LVB-5.1) ──────────────────────────────────────────────
 // Mirrored here rather than imported from the generated Prisma client so this
 // file stays a pure Zod-schema module (mirrors PR_ORIGIN_VALUES above).

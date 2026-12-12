@@ -139,3 +139,32 @@ describe("review-pass routes stay off the MCP surface (quality-recording-2.1)", 
     );
   });
 });
+
+describe("CI result reads stay off the MCP surface (pipeline-friction-3.2)", () => {
+  const readTools = [
+    { name: "ci-results_list", pathTemplate: "/ci-results" },
+    { name: "ci-results_summary", pathTemplate: "/ci-results/summary" },
+  ] as const;
+
+  it("excludes the list and summary tools from the allowlist", () => {
+    for (const { name, pathTemplate } of readTools) {
+      expect(EXCLUDED_TOOLS).toContain(name);
+      const tool = {
+        ...(generatedTools[0] as (typeof generatedTools)[number]),
+        name,
+        method: "GET",
+        pathTemplate,
+      };
+      expect(allowedTools([tool])).toEqual([]);
+    }
+  });
+
+  it("exposes no /ci-results route in the allowed tool list", () => {
+    const allowed = allowedTools(generatedTools);
+    expect(
+      allowed.filter((t) => t.pathTemplate.startsWith("/ci-results")),
+    ).toEqual([]);
+    expect(allowed.map((t) => t.name)).not.toContain("ci-results_list");
+    expect(allowed.map((t) => t.name)).not.toContain("ci-results_summary");
+  });
+});

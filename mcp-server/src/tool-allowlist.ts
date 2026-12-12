@@ -94,6 +94,11 @@ import type { GeneratedTool } from "./generated-tools.ts";
  * which already has a tool). Its derived tool name, `prs_ci_results`, is
  * excluded: the agent's PR-state pass writes them and the read is a quality
  * record kept off the public surface.
+ *
+ * pipeline-friction-3.2 added `GET /ci-results` and `GET /ci-results/summary`
+ * (the CI result list and the flake summary by workflow and phase). Their
+ * derived tool names, `ci-results_list` and `ci-results_summary`, are
+ * excluded: they are quality records kept off the public surface.
  */
 export const EXCLUDED_TOOLS: readonly string[] = [
   // tasks: pipeline-internal lifecycle
@@ -151,6 +156,9 @@ export const EXCLUDED_TOOLS: readonly string[] = [
   // generator names tools from the path, hyphen included.
   "block-episodes_list",
   "block-episodes_summary",
+  // ci-results: CI result list and summary reads (pipeline-friction-3.2).
+  "ci-results_list",
+  "ci-results_summary",
 ] as const;
 
 /**

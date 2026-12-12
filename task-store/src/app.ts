@@ -51,6 +51,7 @@ import {
   type TaskStoreAuthEnv,
 } from "./auth.ts";
 import type { BlockEpisodeReadServiceLike } from "./block-episode-service.ts";
+import type { CiResultReadServiceLike } from "./ci-result-read-service.ts";
 import type { CoverageSnapshotServiceLike } from "./coverage-snapshot-service.ts";
 import type { DocumentServiceLike } from "./document-service.ts";
 import {
@@ -65,6 +66,7 @@ import type { ReadinessSummaryServiceLike } from "./readiness-summary-service.ts
 import type { RepoCronRunServiceLike } from "./repo-cron-run-service.ts";
 import type { ReviewPassServiceLike } from "./review-pass-service.ts";
 import { createBlockEpisodesRoutes } from "./routes/block-episodes.ts";
+import { createCiResultReadRoutes } from "./routes/ci-result-reads.ts";
 import { createCoverageSnapshotsRoutes } from "./routes/coverage-snapshots.ts";
 import { createCronRunsRoutes } from "./routes/cron-runs.ts";
 import { createDocumentsRoutes } from "./routes/documents.ts";
@@ -240,6 +242,16 @@ const noopReadinessSnapshotService: ReadinessSnapshotServiceLike = {
   },
 };
 
+/** Empty CiResultReadService used when the feature is not wired up in a test context. */
+const noopCiResultReadService: CiResultReadServiceLike = {
+  async list() {
+    return { results: [], total: 0, nextCursor: null };
+  },
+  async summary() {
+    return { groups: [] };
+  },
+};
+
 /** Empty ReadinessSummaryService used when the feature is not wired up in a test context. */
 const noopReadinessSummaryService: ReadinessSummaryServiceLike = {
   async summary() {
@@ -307,6 +319,8 @@ export interface TaskStoreDeps {
   blockEpisodeService?: BlockEpisodeReadServiceLike;
   readinessSnapshotService?: ReadinessSnapshotServiceLike;
   readinessSummaryService?: ReadinessSummaryServiceLike;
+  /** pipeline-friction-3.2: GET /ci-results and /ci-results/summary. */
+  ciResultReadService?: CiResultReadServiceLike;
   repoCronRunService?: RepoCronRunServiceLike;
   patrolFindingService?: PatrolFindingServiceLike;
   systemCronService?: SystemCronServiceLike;
@@ -501,6 +515,12 @@ export function createTaskStoreApp(
     ),
   );
   app.route("/readiness", createReadinessCatalogueRoutes());
+  app.route(
+    "/ci-results",
+    createCiResultReadRoutes(
+      deps.ciResultReadService ?? noopCiResultReadService,
+    ),
+  );
   app.route(
     "/cron-runs",
     createCronRunsRoutes(deps.repoCronRunService ?? noopRepoCronRunService),
