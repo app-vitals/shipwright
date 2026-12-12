@@ -222,6 +222,7 @@ To load additional context into a session, add `@docs/filename.md` entries here 
 - **docs/task-store.md** — task store service (D): the sole HTTP-service backend — tasks, PR tracking, tokens — and troubleshooting
 - **docs/task-data-move.md** — moving task-store data for repos between accounts: the `move-task-data` admin tool in the task-store image (preview, apply with receipt, reverse), its refusals, the order with the admin account move script, pausing scheduled work, and recovery when only one side succeeds
 - **docs/task-store-pr-tracking.md** — task store PR origin metrics, commits after open, quality verdict, verification checks, skip tracking, same-branch exclusivity guard, and session archive sweep
+- **docs/task-store-ci-results.md** — task store CI workflow results: stored results, verdict and base-red, and the list and flake-summary reads — split out of docs/task-store-pr-tracking.md to stay under the docs line-count threshold
 - **docs/readiness.md** — the open agent-readiness model: five levels, the pass/fail check catalogue with one owning system cron per check, and how a repo's level is computed (mirrors `plugins/shipwright/scripts/readiness-catalogue.ts`)
 - **docs/mcp-tools.md** — generated MCP server tool reference (name, description, HTTP method/path, parameters, body) derived from task-store/openapi.json + the tool allowlist; regenerate with `bun run generate:mcp-docs`
 - **docs/chat.md** — pointer: the chat service now lives in the platform repo (`agent-chat` image); details in `docs/platform/chat-service.md`

@@ -4769,6 +4769,249 @@
         }
       }
     },
+    "/ci-results": {
+      "get": {
+        "tags": [
+          "CI Results"
+        ],
+        "summary": "List CI workflow results",
+        "description": "Returns `{ results, total, limit, nextCursor }`, newest first by `createdAt` (default `limit=50`, at most 200). Filters: `repo`, `workflowName`, `phase` (`pre_merge` | `post_merge`), `verdict` (`flake` | `real` | `unknown`) and a time window on `createdAt` (`since` inclusive, `until` exclusive, ISO timestamps). A bad `phase`, `verdict` or timestamp is a 400. Agent tokens only see their own account's results, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Not part of the public MCP tool surface.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "org/repo",
+              "description": "Only results for this repo."
+            },
+            "required": false,
+            "description": "Only results for this repo.",
+            "name": "repo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "CI",
+              "description": "Only results for this workflow name."
+            },
+            "required": false,
+            "description": "Only results for this workflow name.",
+            "name": "workflowName",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pre_merge",
+                "post_merge"
+              ],
+              "example": "post_merge",
+              "description": "Only `pre_merge` or only `post_merge` results."
+            },
+            "required": false,
+            "description": "Only `pre_merge` or only `post_merge` results.",
+            "name": "phase",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-12-01T00:00:00.000Z",
+              "description": "ISO timestamp; only results first stored at or after it (`createdAt`)."
+            },
+            "required": false,
+            "description": "ISO timestamp; only results first stored at or after it (`createdAt`).",
+            "name": "since",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-12-10T00:00:00.000Z",
+              "description": "ISO timestamp; only results first stored before it (`createdAt`)."
+            },
+            "required": false,
+            "description": "ISO timestamp; only results first stored before it (`createdAt`).",
+            "name": "until",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "acct_123",
+              "description": "Admin tokens only: narrow to one account."
+            },
+            "required": false,
+            "description": "Admin tokens only: narrow to one account.",
+            "name": "accountId",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "flake",
+                "real",
+                "unknown"
+              ],
+              "example": "flake",
+              "description": "Only results with this verdict."
+            },
+            "required": false,
+            "description": "Only results with this verdict.",
+            "name": "verdict",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "50",
+              "description": "Max results to return (default 50, at most 200)."
+            },
+            "required": false,
+            "description": "Max results to return (default 50, at most 200).",
+            "name": "limit",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "description": "Opaque cursor from a previous response's `nextCursor`. Returns the next page of results. A malformed cursor is a 400."
+            },
+            "required": false,
+            "description": "Opaque cursor from a previous response's `nextCursor`. Returns the next page of results. A malformed cursor is a 400.",
+            "name": "cursor",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CI workflow results",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CiResultListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/ci-results/summary": {
+      "get": {
+        "tags": [
+          "CI Results"
+        ],
+        "summary": "CI flake summary by workflow name and phase",
+        "description": "Returns `{ groups }`, one per workflow name and phase, ordered by name then phase. Each group has `failedFirstAttempt` (results whose first attempt failed), `flake`, `real` and `unknown` counts, `flakeRate` = flake / (flake + real) (null when there are none of either), `denominator` = flake + real (the reruns the rate rests on) and `unknownShare` = unknown / failedFirstAttempt (null when none failed). Accepts the list filters except `verdict`. Scoped like the list. Not part of the public MCP tool surface.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "org/repo",
+              "description": "Only results for this repo."
+            },
+            "required": false,
+            "description": "Only results for this repo.",
+            "name": "repo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "CI",
+              "description": "Only results for this workflow name."
+            },
+            "required": false,
+            "description": "Only results for this workflow name.",
+            "name": "workflowName",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "pre_merge",
+                "post_merge"
+              ],
+              "example": "post_merge",
+              "description": "Only `pre_merge` or only `post_merge` results."
+            },
+            "required": false,
+            "description": "Only `pre_merge` or only `post_merge` results.",
+            "name": "phase",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-12-01T00:00:00.000Z",
+              "description": "ISO timestamp; only results first stored at or after it (`createdAt`)."
+            },
+            "required": false,
+            "description": "ISO timestamp; only results first stored at or after it (`createdAt`).",
+            "name": "since",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-12-10T00:00:00.000Z",
+              "description": "ISO timestamp; only results first stored before it (`createdAt`)."
+            },
+            "required": false,
+            "description": "ISO timestamp; only results first stored before it (`createdAt`).",
+            "name": "until",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "acct_123",
+              "description": "Admin tokens only: narrow to one account."
+            },
+            "required": false,
+            "description": "Admin tokens only: narrow to one account.",
+            "name": "accountId",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "CI summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CiResultSummaryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/cron-runs": {
       "post": {
         "tags": [
@@ -10816,6 +11059,120 @@
           "checks",
           "systemCrons",
           "owners"
+        ]
+      },
+      "CiResultListResponse": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CiCheckResult"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "example": 1,
+            "description": "Matching results across all pages."
+          },
+          "limit": {
+            "type": "integer",
+            "example": 50
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": null,
+            "description": "Opaque cursor for the next page (pass as `?cursor=`); null on the last page."
+          }
+        },
+        "required": [
+          "results",
+          "total",
+          "limit",
+          "nextCursor"
+        ]
+      },
+      "CiResultSummaryResponse": {
+        "type": "object",
+        "properties": {
+          "groups": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CiSummaryGroup"
+            }
+          }
+        },
+        "required": [
+          "groups"
+        ]
+      },
+      "CiSummaryGroup": {
+        "type": "object",
+        "properties": {
+          "workflowName": {
+            "type": "string",
+            "example": "CI"
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "pre_merge",
+              "post_merge"
+            ],
+            "example": "pre_merge"
+          },
+          "failedFirstAttempt": {
+            "type": "integer",
+            "example": 5,
+            "description": "Results whose first attempt failed (those with a verdict): flake + real + unknown."
+          },
+          "flake": {
+            "type": "integer",
+            "example": 3
+          },
+          "real": {
+            "type": "integer",
+            "example": 1
+          },
+          "unknown": {
+            "type": "integer",
+            "example": 1
+          },
+          "flakeRate": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "example": 0.75,
+            "description": "flake / (flake + real); null when there are none of either."
+          },
+          "denominator": {
+            "type": "integer",
+            "example": 4,
+            "description": "flake + real: the reruns the rate is built on. A small value means the rate is weak."
+          },
+          "unknownShare": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "example": 0.2,
+            "description": "unknown / failedFirstAttempt; null when no first attempt failed."
+          }
+        },
+        "required": [
+          "workflowName",
+          "phase",
+          "failedFirstAttempt",
+          "flake",
+          "real",
+          "unknown",
+          "flakeRate",
+          "denominator",
+          "unknownShare"
         ]
       },
       "RepoCronRun": {

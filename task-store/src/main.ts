@@ -18,6 +18,7 @@ import * as Sentry from "@sentry/bun";
 import { resolveAccountLookupFromEnv } from "./account-lookup.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { createScopeResolver } from "./auth.ts";
+import { CiResultReadService } from "./ci-result-read-service.ts";
 import { checkClaimTtlBuffer } from "./claim-ttl-buffer-check.ts";
 import { CoverageSnapshotService } from "./coverage-snapshot-service.ts";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
@@ -276,6 +277,8 @@ async function startServer(): Promise<void> {
     accountConfig.accountId ?? DEFAULT_ACCOUNT_ID,
   );
 
+  const ciResultReadService = new CiResultReadService(prisma);
+
   const readinessSummaryService = new ReadinessSummaryService(
     prisma,
     systemCronService,
@@ -325,6 +328,7 @@ async function startServer(): Promise<void> {
     coverageSnapshotService,
     readinessSnapshotService,
     readinessSummaryService,
+    ciResultReadService,
     repoCronRunService,
     patrolFindingService,
     systemCronService,

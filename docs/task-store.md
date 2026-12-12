@@ -491,3 +491,4 @@ Agent tokens are repo-scoped — a write to a task or PR outside the token's con
 ## See also
 
 - [`task-store-pr-tracking.md`](./task-store-pr-tracking.md) — PR origin metrics, verification checks, skip tracking, same-branch guard, session archive sweep
+- [`task-store-ci-results.md`](./task-store-ci-results.md) — CI workflow results, verdicts, base-red and the list and summary reads
