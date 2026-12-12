@@ -13,8 +13,11 @@ Immediately after the PR is created or reused (before the CI gate), record it on
 the PATCH. This way a block or crash before Step 10 never leaves an open PR with `pr: null`. A non-2xx here is logged and does
 not stop the run; Step 10 PATCHes `pr` again.
 Then, still before the CI gate, record the PR's commit count at open. Read the total, not a listed `commits` array (it is capped):
-`COUNT=$(gh api repos/{org}/{repo}/pulls/N --jq .commits)`. Look up the record id with `GET /prs?repo={org}/{repo}&prNumber=N`
-(`jq -r '.prs[0].id // empty'`), then `PATCH /prs/{id}` `{"commitsAtOpen":COUNT}`. Commits pushed later by the CI fix loop are not
+`COUNT=$(gh api repos/{org}/{repo}/pulls/N --jq .commits)`. The PullRequest row may not exist yet (it is otherwise
+created by the Step 10 `pr_open` PATCH, `POST /prs/claim` or the census), so ensure it first with
+`POST /prs/census` body `[{"repo":"{org}/{repo}","prNumber":N,"state":"open"}]` (an idempotent upsert that never touches claim,
+review or phase fields) and take the id from `jq -r '.prs[0].id // empty'` on its response, then `PATCH /prs/{id}`
+`{"commitsAtOpen":COUNT}`. Commits pushed later by the CI fix loop are not
 part of this count. Skip the write when the id or count is empty; a missing record, empty count or failed write prints
 `⚠ commitsAtOpen not recorded` and never blocks PR creation or the CI gate.
 Do not create or pass any label: the agent PR reconciler applies the `shipwright` label from the task record and is the only cron (`cron:<id>`) labeler. No heredocs in

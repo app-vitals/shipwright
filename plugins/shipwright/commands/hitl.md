@@ -235,7 +235,8 @@ false positives to suppress), **skip suppression** and go straight to marking th
    ```
 
    Right after it opens, record the PR's commit total as `commitsAtOpen`: `gh api repos/{org}/{repo}/pulls/{N} --jq .commits`, then
-   `PATCH /prs/{id}` (id from `GET /prs?repo={org}/{repo}&prNumber={N}`). A failed write prints `⚠ commitsAtOpen not recorded` and never blocks.
+   ensure the row exists (hitl never reaches `pr_open`) with `POST /prs/census` body
+   `[{"repo":"{org}/{repo}","prNumber":{N},"state":"open"}]`, take the id from `.prs[0].id` on its response, then `PATCH /prs/{id}` `{"commitsAtOpen":COUNT}`. A failed write prints `⚠ commitsAtOpen not recorded` and never blocks.
 
 5. Then proceed to mark the task done as normal (below).
 

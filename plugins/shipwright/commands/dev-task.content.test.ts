@@ -940,6 +940,13 @@ describe("dev-task — commitsAtOpen recorded after PR creation, before the CI g
     expect(ref).toMatch(/never blocks PR creation/);
   });
 
+  it("ensures the PR row exists via census before writing commitsAtOpen", () => {
+    const ref = readFileSync(join(REFERENCES_DIR, "push-and-ci.md"), "utf-8");
+    expect(ref).toContain("POST /prs/census");
+    expect(ref.indexOf("POST /prs/census")).toBeLessThan(ref.indexOf("PATCH /prs/{id}"));
+    expect(ref).not.toContain("GET /prs?repo={org}/{repo}&prNumber=N");
+  });
+
   it("orders the Step 9 mention before Step 9b in the command", () => {
     const cmd = readFileSync(DEV_TASK_MD_PATH, "utf-8");
     expect(cmd.indexOf("commitsAtOpen")).toBeGreaterThan(cmd.indexOf("## Step 9: Push"));
@@ -950,5 +957,7 @@ describe("dev-task — commitsAtOpen recorded after PR creation, before the CI g
     const hitl = readFileSync(join(import.meta.dir, "hitl.md"), "utf-8");
     expect(hitl.indexOf("commitsAtOpen")).toBeGreaterThan(hitl.indexOf("gh pr create"));
     expect(hitl).toMatch(/commitsAtOpen not recorded/);
+    expect(hitl).toContain("POST /prs/census");
+    expect(hitl.indexOf("POST /prs/census")).toBeLessThan(hitl.indexOf("PATCH /prs/{id}"));
   });
 });
