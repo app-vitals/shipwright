@@ -228,8 +228,8 @@ evidence bullet: the phase and the missing dispatch types parsed from `blockedRe
 (`gate: {phase} missing {types} ...`), for example `review missing shipwright:code-reviewer`.
 Before retrying, tell the human the run twice finished without those dispatches, and that a
 retry gives the phase another attempt. Unblocking does not reset the miss count, so a single
-further miss re-blocks the item. A PR that is only held (`gateHold` set, not blocked) is not in this
-list: the first miss clears itself on the next passing run.
+further miss re-blocks the item. The first miss does not block the PR (the review is withdrawn or a retry prompt is
+sent), so only second-miss blocks appear in this list.
 
 **`main_red:` blocks (patch).** Before retrying, tell the human to confirm the base branch is
 green again (the sha and failing jobs are named in `blockedReason`), then refresh CI — re-run
