@@ -114,9 +114,17 @@ BRANCH_TASKS=$(curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" 
 if ! echo "$BRANCH_TASKS" | jq -e '.tasks | type == "array"' >/dev/null 2>&1; then
   BUNDLE_LOOKUP_FAILED=1
 fi
+# Unbundled branch (listed in the repo's .shipwright/branches.json): only the task that owns this PR gates it.
+UNBUNDLED=$(jq -r --arg b "$HEAD_BRANCH" '(.unbundled // []) | index($b) != null' "repos/{repo}/.shipwright/branches.json" 2>/dev/null || echo false)
+[ "$UNBUNDLED" = "true" ] && BRANCH_TASKS=$(echo "$BRANCH_TASKS" | jq --argjson pr {pr} '{tasks: [.tasks[] | select(.pr == $pr)]}')
 INCOMPLETE_TASKS=$(echo "$BRANCH_TASKS" | jq '[.tasks[] | select(.status == "pending" or .status == "in_progress" or .status == "blocked") | {id, status}]')
 INCOMPLETE=$(echo "$INCOMPLETE_TASKS" | jq 'length')
 ```
+
+**Unbundled branches.** A branch listed under `unbundled` in `.shipwright/branches.json` does not bundle: its
+tasks serialize with one PR each, so only the task whose `pr` is this PR is checked — a `pending`, `in_progress`
+or `blocked` sibling does not hold the merge. Every other branch keeps the gate above. The command names no
+branch; it only reads the config (missing or malformed file → every branch is gated as before).
 
 **If `BUNDLE_LOOKUP_FAILED=1`** (curl failed or the response has no `tasks` array): fail closed. Release any
 pre-claim, print `⏸ Bundle gate: cannot verify bundle completeness for branch {HEAD_BRANCH} (task-store lookup failed); will retry next tick.`,

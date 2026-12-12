@@ -132,6 +132,17 @@ describe("merge.md — Step 1: Resolve Target PR (own-PRs-only + bundle gate)", 
     expect(section).toContain("blocked");
   });
 
+  it("honors unbundled branches from .shipwright/branches.json without naming a branch", () => {
+    const section =
+      content.match(
+        /### 1b\. Bundle Completeness Gate[\s\S]*?(?=\n---|\n## )/,
+      )?.[0] ?? "";
+    expect(section).toContain(".shipwright/branches.json");
+    expect(section).toContain("unbundled");
+    expect(section).toContain("select(.pr == $pr)");
+    expect(section).not.toMatch(/feat\/release-flow/);
+  });
+
   it("fails closed when the bundle lookup fails, with the bundle-unverified skip reason", () => {
     const match = content.match(
       /### 1b\. Bundle Completeness Gate[\s\S]*?(?=\n---|\n## )/,
