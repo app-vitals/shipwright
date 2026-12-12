@@ -79,3 +79,23 @@ describe("createMcpServer lists only allowed tools", () => {
     await server.close();
   });
 });
+
+describe("review-pass routes stay off the MCP surface (quality-recording-2.1)", () => {
+  it("excludes both POST and GET /prs/{id}/review-passes", async () => {
+    const spec = (await Bun.file(
+      new URL("../../task-store/openapi.json", import.meta.url),
+    ).json()) as { paths: Record<string, Record<string, unknown>> };
+    const ops = spec.paths["/prs/{id}/review-passes"] ?? {};
+    expect(Object.keys(ops).sort()).toEqual(["get", "post"]);
+
+    // generate-mcp-tools names a trailing action segment <resource>_<slug>.
+    const tools = Object.keys(ops).map((method) => ({
+      ...(generatedTools[0] as (typeof generatedTools)[number]),
+      name: "prs_review_passes",
+      method: method.toUpperCase(),
+      pathTemplate: "/prs/{id}/review-passes",
+    }));
+    expect(EXCLUDED_TOOLS).toContain("prs_review_passes");
+    expect(allowedTools(tools)).toEqual([]);
+  });
+});

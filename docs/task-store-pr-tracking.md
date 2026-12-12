@@ -1,6 +1,6 @@
 # Task Store — PR Tracking & Dispatch Guards
 
-Companion to [`task-store.md`](./task-store.md). That page covers the HTTP service, task lifecycle, and dependency rules; this one covers PR origin metrics, verification checks, and the dispatch guards that keep the queue honest (skip tracking, the same-branch exclusivity guard, and the session archive sweep). Endpoint shapes live in [`task-store/openapi.json`](../task-store/openapi.json).
+Companion to [`task-store.md`](./task-store.md). That page covers the HTTP service, task lifecycle, and dependency rules; this one covers PR origin metrics, verification checks, review passes (per-reviewer review outcomes and findings), and the dispatch guards that keep the queue honest (skip tracking, the same-branch exclusivity guard, and the session archive sweep). Endpoint shapes live in [`task-store/openapi.json`](../task-store/openapi.json).
 
 ---
 
@@ -75,6 +75,19 @@ Historical backfill via a one-time script remains out of scope.
 **Scoping (SSP-6.10).** Agent tokens are restricted to their repos and account. `POST` requires `repo` in the token's repos (`403` otherwise) and a parent task/PR inside the token's repos and account (`404`, indistinguishable from missing); the row is stamped with the parent's `accountId`. `?taskId=`/`?prId=` reads `404` for out-of-scope parents; `?repo=`+`?checkName=` returns only the caller's account rows, and an out-of-scope `repo` returns an empty list. Admin tokens are unrestricted and may narrow the repo+check history with `?accountId=`.
 
 Full request/response shapes live in the OpenAPI spec, per this doc's existing pointer convention.
+
+## Review passes
+
+A review pass records what each reviewer returned on one review of a PR, including reviewers that returned nothing. Two tables hold it, both separate from the `PrFinding` findings ledger, which keeps deciding whether a PR needs another review and is never written by this path:
+
+- `ReviewerOutcome`: one row per configured reviewer per pass: `reviewerType`, `model` (null when unknown), and three counts: `returnedCount` (findings the reviewer returned), `survivedCount` (of those, findings that survived verification) and `postedCount` (of those, findings posted after the confidence floor and cap). Zero is stored as `0`. Each row also carries the pass `verdict` (`APPROVE`, `COMMENT` or `REQUEST_CHANGES`) and `totalFindings` (after merge and verification). A single-reviewer review writes one row.
+- `ReviewFinding`: one row per merged finding: `reviewers` (every reviewer that raised it, so a finding raised by two reviewers is one row naming both), `verification` (`verified`, `dropped`, or `unverified` when the verifier did not run or failed), `posted`, `file`, `line`, a short `title`, and `commentId` (the posted comment's GitHub id). `position` is its index in the pass.
+
+`POST /prs/:id/review-passes` writes a whole pass in one request and one transaction. The pass key is the PR record plus `commitSha` (the reviewed commit), or `reviewCycle` when no commit is sent. One of the two is required, and the commit wins when both are sent. Re-sending a pass replaces its rows and returns `200`, so a retried write creates no duplicates (concurrent sends are serialised by a lock on the PR row). A new key, such as a review at a new commit, is a new pass and returns `201`. Rows take the PR's `accountId` and `repo` and are deleted with their PR. `400` on a malformed body, no key, no outcomes, a reviewer type listed twice, or a finding with no reviewers.
+
+`GET /prs/:id/review-passes` returns `{ passes }`, oldest first. Each pass has its key, `verdict`, `totalFindings`, `outcomes` and `findings`. `?commitSha=` or `?reviewCycle=` narrow it to one pass.
+
+**Scoping.** Both routes use the same PR lookup as the other `/prs/:id/*` routes: an agent token gets `404` for a PR outside its repos or account; admin tokens are unrestricted. Neither route is on the public MCP tool surface (`prs_review_passes` is in `mcp-server/src/tool-allowlist.ts`'s exclusion list).
 
 ## Skip tracking (reason-aware auto-block)
 
