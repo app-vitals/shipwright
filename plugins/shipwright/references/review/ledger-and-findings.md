@@ -70,3 +70,27 @@ Each ledger entry is judged independently: a fresh, unrelated blocking finding e
 already-verified resolution from being excluded (that fresh finding still forces `COMMENT` via
 `currentPassHasBlockingFindings`). The gate is computed live from the Step 5.5 GraphQL data at post time; it is not
 persisted as a dedup field.
+
+## Review pass record (Step 11a)
+
+One `POST /prs/${PR_RECORD_ID}/review-passes` per pass (quality-recording-2.2). It runs once, after the review POST and
+every ledger POST (so the posted comment ids exist) and before Step 11b's `/complete`. Staged reviews (`auto_post_reviews`
+false) post nothing, so they write no pass. Re-sending the same commit replaces the pass (`200`), so a retry never
+duplicates rows. The record is observation only: it never re-scores adherence or changes the verdict.
+
+1. Fetch the posted comments: `gh api "/repos/{org}/{repo}/pulls/{pr}/reviews/$(jq -r .id /tmp/pr_post_{pr}.json)/comments"`
+   and keep `{id, path, line}` per comment (`[]` when the fetch fails; findings then record no `commentId`).
+2. Build the payload from main-thread data. Pass `workspaceRoot`, `pr`, `commitSha` (`headRefOid`), `verdict`
+   (`verdictLabel`), `reviewers` (configured entries, `type[@model]`), `fallbackModel` (the model the command resolved for
+   dispatch, per step7-dispatch.md), `verifierRan`, `findings[]` and `postedComments`. Each `findings[]` entry is
+   `{title, file, line, sources, posted, substantiated}`: every merged finding including those the verifier dropped, `sources`
+   from the merge `sources` side map (a single reviewer: its own type), `posted` true when Step 8 kept it, and
+   `substantiated` the verifier's verdict (`null` when none). `verifierRan` is true only when the verifier returned
+   verdicts; skipped (single reviewer, one surviving response) or failed means every finding records `unverified`.
+3. The script reads each reviewer's saved `pr_{pr}_reviewer_{type}.json` for `returnedCount`; a missing or malformed file
+   counts 0. It emits one outcome per configured reviewer (zero counts as `0`), the merged `totalFindings` (verifier drops
+   excluded), and one finding row each with `reviewers`, `verification` (`verified|dropped|unverified`), `posted` and
+   `commentId` (matched by `path` and `line`; null for findings folded into the body).
+4. `curl -s -o /dev/null -w '%{http_code}' -X POST ... "$SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/review-passes" -d "$PAYLOAD"`.
+   A script error, a non-2xx status (5xx included) or a missing `PR_RECORD_ID` prints
+   `Warning: review pass write failed — continuing (non-fatal)` and the review goes on to 11b.
