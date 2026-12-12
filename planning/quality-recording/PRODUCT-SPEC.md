@@ -68,8 +68,11 @@ commits added after opening; the target is zero.
 - Every commit counts, including a merge of the base branch into the PR and commits pushed by
   a person.
 - The count at merge is recorded by the agent's background PR-state check, which already
-  notices merges made by anyone. It must not depend on Shipwright's merge step, so that a PR
-  merged by a person or by auto-merge is recorded the same way as one merged by an agent.
+  notices merges made outside Shipwright. The check scans only open records today, and a merge
+  made by an agent PATCHes the record to merged before the check sees it, so the check must
+  also visit merged records whose count at merge is still empty. It must not depend on
+  Shipwright's merge step, so that a PR merged by a person, by auto-merge or by an agent is
+  recorded the same way.
 - A PR with no count at open (opened before this ships, or by a path that did not record it)
   has an unknown "commits after open". Unknown is never stored or reported as zero.
 - No backfill of PRs opened before this ships.
@@ -79,6 +82,7 @@ commits added after opening; the target is zero.
 - [ ] A PR created by dev-task has a commit count at open stored on its PR record before the CI gate step begins
 - [ ] A commit pushed by the dev-task CI fix loop after PR creation is included in the count at merge and not in the count at open
 - [ ] When the background PR-state check observes a merged Shipwright PR, the PR record gains a commit count at merge, whether the merge was made by an agent, a person or auto-merge
+- [ ] A PR merged by an agent, whose record is already `state:"merged"` when the check next runs, still gains a commit count at merge, and a record that already has one is not fetched again
 - [ ] A PR record with no count at open returns "commits after open" as null, not 0, from the PR read API
 - [ ] A PR whose count at merge is lower than its count at open returns 0 for "commits after open" and keeps both raw counts
 - [ ] A unit test covers the pure "commits after open" calculation for known, unknown and lower-at-merge inputs
@@ -87,8 +91,11 @@ commits added after opening; the target is zero.
 **Technical Considerations**: The agent, not the task store, talks to GitHub. The count at open
 belongs in dev-task immediately after PR creation (Step 9), and in any other command that
 creates a PR. The background PR-state check (`reconcilePrState`) already PATCHes `state` and
-`mergedAt` for PRs it finds merged and today fetches only those two fields; it is the hook for
-the count at merge. Use the PR's commit total as reported by GitHub rather than the length of
+`mergedAt` for open records it finds merged and today fetches only those two fields; it is the
+hook for the count at merge. It lists only `state:"open"` records, and an agent merge sets the
+record to merged first, so the check needs a second pass over recently merged records whose
+count at merge is null (a bounded window, paged like the open-record list); that pass fetches
+the commit total and PATCHes it, then drops out of the pass because the field is set. Use the PR's commit total as reported by GitHub rather than the length of
 a listed `commits` array, which is capped. The PR PATCH allowlist excludes commit fields today,
 so either extend it or add a narrow write. Writes must be unconditional only when the count
 was actually fetched: a missing field must not be stored as zero.
@@ -98,7 +105,7 @@ was actually fetched: a missing field must not be stored as zero.
 - `app-vitals/shipwright`: `task-store/src/pull-request-service.ts` — accept and return the counts
 - `app-vitals/shipwright`: `task-store/src/routes/prs.ts` — PATCH allowlist or new write; response shape
 - `app-vitals/shipwright`: `task-store/src/openapi-schemas.ts`, `task-store/openapi.json` — schema
-- `app-vitals/shipwright`: `agent/src/coding/pr-state-reconciler.ts` — fetch and send the count at merge or close
+- `app-vitals/shipwright`: `agent/src/coding/pr-state-reconciler.ts` — fetch and send the count at merge or close, including a pass over recently merged records with no count at merge (agent-merged PRs never reach the open-record scan)
 - `app-vitals/shipwright`: `plugins/shipwright/commands/dev-task.md`, `plugins/shipwright/references/dev-task/push-and-ci.md` — record the count at open
 - `app-vitals/shipwright`: `plugins/shipwright/commands/unblock.md` — same, where it opens a PR
 - `app-vitals/shipwright`: `docs/task-store-pr-tracking.md` — document the fields
@@ -349,8 +356,9 @@ it; that is accepted.
 - **Recording is always on.** Nothing in this spec is gated by a display setting. A deployment
   records the same facts whether or not any quality view is enabled.
 - **Works without an agent merge.** No requirement may depend on Shipwright's merge step
-  running. Merges and closes are observed by the agent's background PR-state check, which
-  quality recording requires.
+  running. Merges and closes are observed by the agent's background PR-state check (open
+  records it heals, plus merged records still missing a count at merge), which quality
+  recording requires.
 - **Unknown is not zero.** A fact that was not observed is stored as null and reported as
   unknown.
 - **Additive schema changes only**: new nullable columns and new tables, each with a migration
@@ -410,7 +418,7 @@ recovered.
 - **How commits after open are measured**: Record the commit count when the PR opens and again at merge, and subtract. — Rationale: Counting by commit timestamp gives wrong answers after a rebase or force-push; two counts and a subtraction is the simplest reliable method.
 - **Which commits count**: All of them, including merges of the base branch and commits pushed by a person. — Rationale: The simplest rule was chosen. Both raw counts are stored, so the rule can be tightened later without losing data.
 - **Lower count at merge than at open**: Reported as zero. — Rationale: A squash can reduce the count; a negative value has no meaning. Known limit: a fix squashed into an earlier commit is not seen.
-- **Who records the count at merge and triggers the verdict**: The agent's background PR-state check, for every PR, whoever merged it. — Rationale: In many deployments agents cannot merge, so Shipwright's merge step cannot be the path. One path for every merge avoids two writers.
+- **Who records the count at merge and triggers the verdict**: The agent's background PR-state check, for every PR, whoever merged it. — Rationale: In many deployments agents cannot merge, so Shipwright's merge step cannot be the path. One path for every merge avoids two writers. The check scans only open records, so it also visits recently merged records with no count at merge; that is how agent-merged PRs, already marked merged by the merge step, get a count.
 - **PRs closed without merging**: Stored as their own outcome. — Rationale: Where people decide what merges, a closed PR is rejected work and should not be mixed with merged PRs that missed a part.
 - **Unknown parts**: A part that could not be observed is unknown. A PR with any miss is "missed" even if another part is unknown; a PR with no miss and an unknown part has a blank outcome. — Rationale: A known miss is enough to say a PR was not perfect; an unknown must never be read as a pass.
 - **Name of the CI part**: "CI passed first time". — Rationale: Kept for continuity. It reflects the CI fix attempts recorded by the dev-task run; later CI fixes are caught by the commit part.
