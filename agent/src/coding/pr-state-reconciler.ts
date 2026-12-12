@@ -158,6 +158,7 @@ import {
   CI_RECENCY_WINDOW_MS,
   CI_SETTLE_WINDOW_MS,
   CI_TIME_CAP_MS,
+  type CiPhase,
   type CiResultPayload,
   type GhWorkflowRun,
   latestRunPerWorkflow,
@@ -895,7 +896,7 @@ async function collectCiResults(
   ci: CiResultsDeps,
   repo: string,
   sha: string,
-  phase: "pre_merge" | "post_merge",
+  phase: CiPhase,
 ): Promise<CiResultPayload[]> {
   const runs = latestRunPerWorkflow(await ci.ghListRuns(repo, sha));
   const results: CiResultPayload[] = [];
