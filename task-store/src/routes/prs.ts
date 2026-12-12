@@ -49,6 +49,7 @@ import {
   NO_ACCESS_ACCOUNT_ID,
   type TaskStoreAuthEnv,
 } from "../auth.ts";
+import { withCommitsAfterOpen } from "../commits-after-open.ts";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../errors.ts";
 import { gateInputError } from "../gate.ts";
 import type {
@@ -290,7 +291,7 @@ const updateRoute = createRoute({
   tags: ["PRs"],
   summary: "Update pull request fields",
   description:
-    "Writable fields: `staged`, `commitSha`, `reviewedCommitSha`, `agentId`, `state`, `mergedAt`, `reviewState`, `reviewedAt`, `phase`, `readyForReviewAt`, `readyForPatchAt`, `readyForMergeAt`, `blocked`, `blockedReason`, `blockedHeadSha` (string or null; null clears it, omitting leaves it unchanged; any other type returns `400`) — every other field is managed by a lifecycle endpoint instead. Returns `400` if no writable field is provided. Unlike the lifecycle endpoints, PATCH does not record a PullRequestEvent audit row; it's meant for late-stage corrections (e.g. force-setting `state=merged` after GitHub confirms it) that don't need transactional field-diff auditing. Setting `state` to `merged`/`closed`, or `reviewState` to `posted`/`approved`, clears the claim fields (`claimedBy`, `claimedAt`, `heartbeatAt`, `phase`) as a side effect so a completed PR isn't left held by a stale claim. Setting `reviewState=posted` together with `reviewedCommitSha` records the commit-level dedup marker the review phase's staged-review guard reads to decide whether re-review is needed.",
+    "Writable fields: `staged`, `commitSha`, `reviewedCommitSha`, `agentId`, `state`, `mergedAt`, `reviewState`, `reviewedAt`, `phase`, `readyForReviewAt`, `readyForPatchAt`, `readyForMergeAt`, `blocked`, `blockedReason`, `blockedHeadSha` (string or null; null clears it, omitting leaves it unchanged; any other type returns `400`), `commitsAtOpen`, `commitsAtMerge` (non-negative integers; written only when supplied — a null or omitted value changes nothing, and a non-integer or negative value returns `400`) — every other field is managed by a lifecycle endpoint instead. Returns `400` if no writable field is provided. Unlike the lifecycle endpoints, PATCH does not record a PullRequestEvent audit row; it's meant for late-stage corrections (e.g. force-setting `state=merged` after GitHub confirms it) that don't need transactional field-diff auditing. Setting `state` to `merged`/`closed`, or `reviewState` to `posted`/`approved`, clears the claim fields (`claimedBy`, `claimedAt`, `heartbeatAt`, `phase`) as a side effect so a completed PR isn't left held by a stale claim. Setting `reviewState=posted` together with `reviewedCommitSha` records the commit-level dedup marker the review phase's staged-review guard reads to decide whether re-review is needed.",
   request: {
     params: PrIdParamSchema,
     body: {
@@ -720,8 +721,15 @@ export function createPrsRoutes(
               ...projectRecord(p, fields),
               // Derived (not a column) so it survives ?fields projection.
               ...("priority" in p ? { priority: p.priority } : {}),
+              // Derived too; only computable when both raw counts are projected.
+              ...(fields.requested.includes("commitsAtOpen") &&
+              fields.requested.includes("commitsAtMerge")
+                ? {
+                    commitsAfterOpen: withCommitsAfterOpen(p).commitsAfterOpen,
+                  }
+                : {}),
             }))
-          : result.prs,
+          : result.prs.map(withCommitsAfterOpen),
         nextCursor: result.nextCursor ?? null,
       },
       200,
@@ -954,7 +962,7 @@ export function createPrsRoutes(
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(getOneRoute, async (c): Promise<any> => {
     const pr = await loadScopedPr(c);
-    return c.json(pr, 200);
+    return c.json(withCommitsAfterOpen(pr), 200);
   });
 
   // ─── Update ────────────────────────────────────────────────────────────────
@@ -993,6 +1001,9 @@ export function createPrsRoutes(
     "blocked",
     "blockedReason",
     "blockedHeadSha",
+    // Quality recording 1.1: commit totals at open and at merge/close.
+    "commitsAtOpen",
+    "commitsAtMerge",
   ];
 
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
@@ -1014,6 +1025,17 @@ export function createPrsRoutes(
     ) {
       throw new BadRequestError("blockedHeadSha must be a string or null");
     }
+    // A count is written only when actually supplied: null is "not supplied"
+    // (dropped, never stored), anything else must be a non-negative integer.
+    for (const key of ["commitsAtOpen", "commitsAtMerge"] as const) {
+      if (!(key in filtered)) continue;
+      const value = filtered[key] as unknown;
+      if (value === null || value === undefined) {
+        delete filtered[key];
+      } else if (!Number.isInteger(value) || (value as number) < 0) {
+        throw new BadRequestError(`${key} must be a non-negative integer`);
+      }
+    }
     if (
       "phase" in filtered &&
       filtered.phase !== null &&
@@ -1028,7 +1050,7 @@ export function createPrsRoutes(
     }
 
     const updated = await prService.update(c.req.param("id"), filtered);
-    return c.json(updated, 200);
+    return c.json(withCommitsAfterOpen(updated), 200);
   });
 
   // ─── Heartbeat ─────────────────────────────────────────────────────────────

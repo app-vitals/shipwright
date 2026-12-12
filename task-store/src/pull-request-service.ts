@@ -735,6 +735,12 @@ export class PullRequestService implements PullRequestServiceLike {
     try {
       const updateData: Prisma.PullRequestUpdateInput = { ...data };
 
+      // Quality recording 1.1: a commit count is written only when actually
+      // supplied. null/undefined means "not fetched" — never overwrite a
+      // stored count with it (and never coerce it to 0).
+      if (updateData.commitsAtOpen == null) delete updateData.commitsAtOpen;
+      if (updateData.commitsAtMerge == null) delete updateData.commitsAtMerge;
+
       // When a caller transitions reviewState to 'approved' and hasn't already
       // supplied readyForMergeAt, stamp it now rather than leaving it to be
       // set lazily on the next claim/claimNext. claimNext's
