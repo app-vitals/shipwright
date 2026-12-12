@@ -331,67 +331,9 @@ Every system cron (docs-freshness, test-readiness, entropy, environments, securi
 
 **Command tasks.** A system cron whose work is a command rather than code is filed as `kind: "command"`. It is never part of the `?ready=true` set. Its completion contract differs from a `dev` task: it is claimed, dispatched, and closed via `POST /tasks/{id}/complete` (or `POST /tasks/{id}/fail`), and it never goes through `pr_open`, since it opens no PR.
 
-### Coverage snapshots
+### Snapshots, runs, findings and block episodes
 
-`CoverageSnapshot` stores one measured test-coverage reading per commit: `id`, `accountId`, `repo`, `branch`, `commitSha`, `linesCovered` / `linesTotal` / `linesPct`, optional `branchesCovered` / `branchesTotal` / `branchesPct` and `functionsCovered` / `functionsTotal` / `functionsPct`, `tool`, optional `runUrl`, `measuredAt`, `createdAt`. It is unique on `(accountId, repo, commitSha)` and indexed on `(repo, measuredAt)`. A snapshot has no parent task or PR, so its account comes from the caller.
-
-- `POST /coverage-snapshots` takes counts only; the server computes each pct as `covered / total * 100` (a branches/functions pair with `total` 0 gets a `null` pct). It upserts on `(accountId, repo, commitSha)`: `201` when the row is new, `200` when a repeat POST for the same commit replaced it (still one row per commit). `measuredAt` defaults to now.
-- `400` when `linesTotal` is not > 0, any covered exceeds its total, a branches/functions pair is only half supplied, a count is negative or non-integer, `commitSha`/`branch`/`tool` is empty, or `repo` is not `owner/repo`.
-- `GET /coverage-snapshots?repo=&since=&limit=&cursor=` returns `{ snapshots, total, limit, nextCursor }`, newest `measuredAt` first (default `limit=50`); cursor paging follows the rules in "Cursor paging on the other list endpoints" above. `since` is an ISO timestamp (`400` if unparseable).
-- `GET /coverage-snapshots/latest` returns `{ snapshots }` with exactly one row per repo, the newest by `measuredAt`.
-- Scope: agent tokens may write only repos in their scope (`403` otherwise), always write to and read from their own account (a client-supplied `accountId` is ignored); admin tokens are unrestricted and must name the account on POST (body `accountId` or `?accountId=`; `422` without one, never `default`) and may narrow GET with `?accountId=`.
-
-### Readiness snapshots
-
-`ReadinessSnapshot` (RDY-1.2) stores one agent-readiness score per commit: `id`, `accountId`, `repo`, `commitSha`, `level` (integer 0-5; 0 means a Level 1 check fails), `passing`, `failing`, `checks` (JSON array of `{ id, level, result, owner }` with `level` 1-5 and `result` one of `pass`, `fail`, `n/a`, `unknown`; each entry may also carry a short `reason`, and an `unknown` entry carries `lastResult` and `unknownSince`, see [readiness](readiness.md#check-reasons-and-unknown-results)), `catalogueVersion`, `measuredAt`, `createdAt`. It is unique on `(accountId, repo, commitSha)` and indexed on `(repo, measuredAt)`. Like a coverage snapshot it has no parent task or PR, so its account comes from the caller.
-
-- `POST /readiness-snapshots` upserts on `(accountId, repo, commitSha)`: `201` when the row is new, `200` when a repeat POST for the same commit replaced it (still one row per commit). `measuredAt` defaults to now. The server stores `level`, `passing` and `failing` as given; it does not recompute them from `checks`.
-- `400` when `level` is not an integer 0-5, `passing`/`failing` is negative or non-integer, a `checks` entry is malformed (missing `id`/`owner`, `level` outside 1-5, unknown `result`), `commitSha`/`catalogueVersion` is empty, or `repo` is not `owner/repo`.
-- `GET /readiness-snapshots?repo=&since=&limit=&cursor=` returns `{ snapshots, total, limit, nextCursor }`, newest `measuredAt` first (default `limit=50`); cursor keyset is `(measuredAt desc, id desc)`. `since` is an ISO timestamp (`400` if unparseable).
-- `GET /readiness-snapshots/latest?repo=` returns `{ snapshots }`: one row per repo, the newest by `measuredAt`. With `?repo=` it holds just that repo's newest snapshot (an empty array when none exists, not a `404`).
-- Scope matches coverage snapshots: agent tokens may write only repos in their scope (`403` otherwise), and `latest?repo=` for an out-of-scope repo is `403`; they always read and write their own account (a client-supplied `accountId` is ignored). Admin tokens are unrestricted and must name the account on POST (body `accountId` or `?accountId=`; `422` without one, never `default`) and may narrow GET with `?accountId=`.
-
-`GET /readiness/summary` (RDY-4.1) rolls the latest snapshots up into the fleet view; it is read-only and accepts only `?accountId=` (admin). Each repo carries `cronLevels` (level per system cron id; `null` when stale). A snapshot recorded under catalogue version 1 is stale and excluded from levels, the percentage and the trend. In the scorer, a data-reading check whose owning cron is disabled or out of scope for the repo is `n/a` with reason "cron off"; that cron's `-self-maintaining` check fails instead.
-
-- `percentAtOrAboveFloor` is the percent (one decimal) of repos at Level 3+, and `repoCount` the repos it is computed over; `levelDistribution` is the count per level, keys `"0"`-`"5"` always present. A repo whose latest snapshot is more than 7 days old is `stale`: it stays in `repos` (with `stale: true`) but is excluded from the percentage, `repoCount` and `levelDistribution`, and counted in `staleCount`. The percentage is `null` when no repo is fresh.
-- `repos[]` holds, per repo, the latest `level`, `scoredAt`, `stale`, and `failingChecks[]` (`id`, `level`, `owner`, `ownerRunning`). `ownerRunning` is computed server-side from the system-cron table: false when the owner cron is disabled, missing, or its `repoScope` is `selected` without that repo (the cron must also be in the snapshot's account); the `operator` owner is always true.
-- `trend` is 12 weekly points, oldest first, in 7-day buckets ending now (`weekStart`, `weekEnd`, `percentAtOrAboveFloor`, `repoCount`). Each bucket uses every repo's latest snapshot measured inside it; a repo with no snapshot that week is not counted, and a week with none has a `null` percentage.
-- Scope matches the other read routes: agent tokens see only repos in their scope and their own account (an empty scope yields an empty summary); admin sees everything. There is no MCP tool for the readiness routes yet, so `docs/mcp-tools.md` is unchanged.
-
-### Repo cron runs
-
-`RepoCronRun` (PCR-1.1) is an append-only record of every per-repo system-cron run — one row per run, never updated (named to stay distinct from the platform's `AgentCronRun`). Fields: `id`, `accountId`, `cronId`, `repo`, optional `taskId` (the SC task that ran it) and `scheduledFor` (trigger slot), `startedAt`, `finishedAt`, `commitSha`, `outcome` (`ok` | `no_op` | `failed`), `metrics` (JSON object of numbers), optional `machineState` (JSON; small non-finding state only, e.g. a Sentry project-to-repo mapping or page anchors), `createdAt`. Indexed on `(accountId, cronId, repo, finishedAt)`. Like coverage snapshots, a run has no parent task or PR, so its account comes from the caller.
-
-- `POST /cron-runs` appends a run and returns `201`; two POSTs for the same `(cronId, repo)` create two rows.
-- `400` when `metrics` is not an object of finite numbers, the `auto` / `review` / `plan` routing counts inside `metrics` are present but not non-negative integers, `repo` is not `owner/repo`, `outcome` is not one of the three values, a timestamp is not valid ISO, or `cronId` / `commitSha` is empty.
-- `GET /cron-runs?cronId=&repo=&includeDetail=&limit=&cursor=` returns `{ runs, total, limit, nextCursor }`, newest `finishedAt` first (default `limit=50`). `machineState` is omitted from each run unless `includeDetail=true`.
-- `GET /cron-runs/latest?cronId=&repo=` returns the newest `ok` / `no_op` run (failed runs are skipped) including `machineState`, or `404` when there is none. Any in-scope token may read it, not only the one that wrote the run.
-- `GET /cron-runs/latest-by-repo?cronId=&repos=` returns `{ runs }`: the newest run (any outcome, like `GET /cron-runs`) for each repo that has one, computed in a single query. Repos with no runs are absent. `repos` is an optional comma-separated `owner/repo` filter (max 500); `machineState` is omitted. `400` when `cronId` is missing, `repos` is malformed, or more than 500 repos are listed. Scoping matches `GET /cron-runs`.
-- Scope: agent tokens may write only repos in their scope (`403` otherwise) and only ever read their own account's runs; admin tokens are unrestricted and must name the account on POST (body `accountId` or `?accountId=`; `422` without one, never `default`) and may narrow GET with `?accountId=`.
-
-### Patrol findings
-
-`PatrolFinding` (PCR-1.2) is the structured cross-run ledger of patrol scan findings, replacing the legacy per-agent JSON ledgers so any agent can read a repo's prior findings. One row per distinct finding, unique on `(accountId, cronId, repo, fingerprint)`. Fields: `id`, `accountId`, `cronId`, `repo`, `fingerprint`, `status` (`tracking` | `ready_to_propose` | `open` | `resolved` | `suppressed`), `firstSeen`, `lastSeen`, `occurrenceCount`, `history` (append-only JSON array of `{ at, status, occurrenceCount }`), `detail` (JSON object for patrol-specific fields), nullable `taskId` (set once a fix task is filed), `createdAt`, `updatedAt`. Entropy does not use this table. Like cron runs, a finding has no parent task or PR, so its account comes from the caller.
-
-- `POST /patrol-findings/batch` upserts `{ cronId, repo, observedAt?, findings: [{ fingerprint, status, detail?, taskId? }] }` for one `(cronId, repo)` and returns `{ findings }` in request order (`200`). New fingerprints are created with `occurrenceCount` 1; continued ones get `occurrenceCount + 1`, `lastSeen = observedAt`, the new `status`, and one new `history` entry appended — earlier entries are never rewritten. A finding whose `lastSeen` is already at or after `observedAt` is a replay and is returned unchanged, so a retried identical request does not inflate counts or duplicate history (pass the scan's timestamp as `observedAt`; it defaults to now). Omitted `detail` / `taskId` keep their existing values. Max 500 findings, unique fingerprints.
-- `400` when `repo` is not `owner/repo`, `cronId` or a `fingerprint` is empty, `status` is not one of the five values, `observedAt` is not valid ISO, `detail` is not an object, fingerprints repeat, or the batch is too large.
-- `GET /patrol-findings?cronId=&repo=&status=&limit=&cursor=` returns `{ findings, total, limit, nextCursor }`, most recently seen first (default `limit=50`).
-- Scope: same account and repo rules as cron runs — agent tokens read and write their own account only, so any in-scope agent sees findings another agent wrote; an out-of-scope repo is `403` on both the batch upsert and a `?repo=` read. Admin tokens are unrestricted and must name the account on POST (body `accountId` or `?accountId=`; `422` without one, never `default`) and may narrow GET with `?accountId=`.
-
-### Block episodes
-
-`BlockEpisode` (pipeline-friction 1.2) stores one row each time a task or PR record is blocked, added by the additive migration `20261212030000_add_block_episode`. Fields: `id`, `accountId` (required, no default), `subjectKind` (`task` | `pull_request`), `subjectId` (a plain string, not a foreign key, so the episode outlives its subject), `repo`, `reasonCode`, `reasonText` (raw text at open), `checkName` (when the text names one), `resolver` (`human` | `automation` | `either` | `unknown`, stored at open), `hitl` (the record's flag when it blocked), `groupKey`, `startTime`, `endTime` (`null` while open), `endedBy` (`auto` | `human` | `merged` | `cancelled`, `null` while open), `createdAt`. Duration is `endTime - startTime`, computed on read and never stored. Indexes: `(accountId, subjectKind, subjectId, endTime)`, `(groupKey)`, `(accountId, repo, startTime)`.
-
-- Code, resolver and group key come from `task-store/src/reason-code.ts`. A `main_red` block's `groupKey` is `main_red:{base commit}:{check}`, so two PRs blocked by the same base commit and check share it.
-- `episodeAction(before, after, method, actor)` (`block-episode.ts`, pure) returns `open`, `close` (with `endedBy`) or `nothing`. A PR is blocked when `blocked` is true, a task when `status` is `blocked`. Re-blocking opens a new episode; a reason-text change while blocked does nothing; a terminal new state (`merged`, `cancelled`, PR `closed`) closes with `merged` / `cancelled`; otherwise the close is `human` for an `unblock` or an email actor and `auto` for everything else.
-- `BlockEpisodeService` (`block-episode-service.ts`) opens (idempotent while one is open) and closes. Closing a subject with no open episode, such as a record blocked before the migration, is a no-op. No backfill. The services do not call it yet. Reads: see [Block episode reads](#block-episode-reads).
-
-#### Block episode reads
-
-Two read-only routes (pipeline-friction 3.1), scoped to the caller's account (agent tokens also to their in-scope repos; admin tokens may narrow with `?accountId=`) and using the existing read access. They are kept off the MCP surface (excluded in `mcp-server/src/tool-allowlist.ts`).
-
-- `GET /block-episodes?repo=&reasonCode=&resolver=&state=open|closed&from=&to=&limit=` returns `{ episodes, total, limit }`, newest start first (default `limit=50`, max 500). `from` and `to` are an inclusive start-time window (ISO). Each episode carries `durationMs`; for an open episode it is the elapsed time to now (the service's injected clock). `400` on a bad timestamp, `state` or `limit`.
-- `GET /block-episodes/summary?repo=&from=&to=` returns `{ byReasonCode, byResolver }`. Each group has `key`, `episodes`, `groupKeys` (distinct non-null group keys), `open`, and `totalDurationMs`, `medianDurationMs`, `p90DurationMs`. Open episodes count elapsed time to now. `either` and `unknown` resolvers are their own buckets. Percentiles are computed in process over the window's rows (p90 is nearest rank, the median averages the middle pair); groups are ordered by episode count.
+Coverage snapshots, readiness snapshots, repo cron runs, patrol findings and block episodes (including the `GET /block-episodes` reads) are documented in [`task-store-telemetry.md`](./task-store-telemetry.md).
 
 ### Planning documents (schema)
 
@@ -497,4 +439,5 @@ Agent tokens are repo-scoped — a write to a task or PR outside the token's con
 
 ## See also
 
+- [`task-store-telemetry.md`](./task-store-telemetry.md) — coverage and readiness snapshots, repo cron runs, patrol findings, block episodes and their reads
 - [`task-store-pr-tracking.md`](./task-store-pr-tracking.md) — PR origin metrics, verification checks, skip tracking, same-branch guard, session archive sweep

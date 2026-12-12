@@ -188,7 +188,7 @@ within them) — `SessionRetentionReaper` only ever sets `archivedAt`/`archivedB
 
 ## Block episode reads
 
-PR blocks are recorded as block episodes (see [Block episodes](./task-store.md#block-episodes)). `GET /block-episodes` lists them (filter by `repo`, `reasonCode`, `resolver`, `state=open|closed`, and a `from`/`to` start-time window) and `GET /block-episodes/summary` groups them by reason code and by resolver with episode, group-key and open counts plus total, median and p90 duration; open episodes count elapsed time to now. Both are scoped to the caller's account and are not exposed through MCP. Field and ordering details: [Block episode reads](./task-store.md#block-episode-reads).
+PR blocks are recorded as block episodes (see [Block episodes](./task-store-telemetry.md#block-episodes)). `GET /block-episodes` lists them (filter by `repo`, `reasonCode`, `resolver`, `state=open|closed`, and a `from`/`to` start-time window) and `GET /block-episodes/summary` groups them by reason code and by resolver with episode, group-key and open counts plus total, median and p90 duration; open episodes count elapsed time to now. Both are scoped to the caller's account and are not exposed through MCP. Field and ordering details: [Block episode reads](./task-store-telemetry.md#block-episode-reads).
 
 ## Unbundled branches (`.shipwright/branches.json`)
 
