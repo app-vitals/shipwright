@@ -1600,9 +1600,9 @@ describe("plan-session.md — short call set (session-documents-simplify-1.4)", 
     expect(content).toContain('"$SHIPWRIGHT_TASK_STORE_URL/tasks?state=open"');
   });
 
-  it("only the autonomous spec materialization registers a document, sending originTaskId and no owner", () => {
+  it("only the autonomous spec materialization registers a document, with no owner and no originTaskId at Step 1", () => {
     expect(content).toContain("SPEC-{NNNN}.md");
-    expect(content).toContain('{"session": "{session}", "kind": "spec", "number": {N}, "repo": "{home}", "path": "{spec path}", "originTaskId": "{task-id}"}');
+    expect(content).toContain('{"session": "{session}", "kind": "spec", "number": {N}, "repo": "{home}", "path": "{spec path}"}` (no `originTaskId` here)');
   });
 });
 
@@ -1805,31 +1805,46 @@ describe("plan-session.md — autonomous spec registration sends originTaskId (o
     return sub.slice(start, end);
   }
 
-  it("the spec registration body carries originTaskId set to the originating {task-id}", () => {
+  it("the Step 1 spec registration does not send originTaskId", () => {
     const reg = extractRegistrationItem(content);
-    expect(reg).toContain('"originTaskId": "{task-id}"');
     expect(reg).toContain('"kind": "spec"');
     expect(reg).toContain("$SHIPWRIGHT_TASK_STORE_URL/documents{account-query}");
+    expect(reg).not.toContain('"originTaskId": "{task-id}"');
+    expect(reg).toContain("`originTaskId` is deliberately not sent here");
   });
 
-  it("explains that originTaskId closes the originating task and links the spec at registration", () => {
+  it("explains why: closing at registration would leave a failed run's task done with no plan", () => {
     const sub = extractAutonomousSubsection(content);
-    expect(sub).toContain("`originTaskId` is the originating task id");
-    expect(sub).toMatch(/links `specDocumentId` at registration/);
+    expect(sub).toContain("would leave it `done` with a spec and no plan, which the loop never retries");
+    expect(sub).toContain("The task stays `pending` until Step 6b's `closes` closes it in the same transaction as the plan");
+    expect(sub).not.toContain("the task is already `done` before Steps 2–6 run");
+    expect(sub).not.toContain("it is no longer the close-out");
   });
 
-  it("documents that registration closes the originating task and Step 6b closes only links planDocumentId", () => {
-    const sub = extractAutonomousSubsection(content);
-    expect(sub).toContain("the task is already `done` before Steps 2–6 run");
-    expect(sub).toContain("only links `planDocumentId`; it is no longer the close-out");
-    expect(sub).not.toContain("remains the close-out");
+  it("Step 6b re-registers the spec with originTaskId only after a successful plan POST, linking specDocumentId", () => {
+    const step6b = content.slice(
+      content.indexOf("**Step 6b — Write the plan, tasks and close-out in one call:**"),
+      content.indexOf("**Step 6c — Persist the docs to the repo"),
+    );
+    const idx = step6b.indexOf("**Under `--autonomous`, after a successful plan POST:**");
+    expect(idx).toBeGreaterThan(-1);
+    // Comes after the plan POST's failure/stop semantics, so a failed POST never reaches it.
+    expect(idx).toBeGreaterThan(step6b.indexOf("On any of them print the response body and stop"));
+    const after = step6b.slice(idx);
+    expect(after).toContain('"originTaskId": "{task-id}"');
+    expect(after).toContain("only links `specDocumentId`");
+    expect(after).toContain("the task is never closed before the plan exists");
+    expect(after).toContain("never blocks Step 6c");
   });
 
-  it("documents the failure path for a task already closed at registration", () => {
-    const sub = extractAutonomousSubsection(content);
-    expect(sub).toContain("leaves the task `done` with no plan");
-    expect(sub).toContain("PATCH-to-`blocked`");
-    expect(content).toContain("this guard no longer protects the task's status");
+  it("the --autonomous flag doc names Step 6b closes as the close-out", () => {
+    expect(content).toContain("Step 6b's `closes` is the close-out: the task becomes `done` only when the plan POST succeeds");
+    expect(content).not.toContain("which already closes the task (`done`) at registration");
+  });
+
+  it("the empty-tasks guard again protects the PRD task from a premature close", () => {
+    expect(content).toContain("`closes` would then mark the originating PRD task `done`");
+    expect(content).not.toContain("this guard no longer protects the task's status");
   });
 
   it("reminds that each planned task must name its spec via specNumber in the Step 6b tasks file", () => {
