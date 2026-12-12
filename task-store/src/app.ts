@@ -90,6 +90,9 @@ const noopPrService: PullRequestServiceLike = {
   async get() {
     return null;
   },
+  async listCiResults() {
+    return [];
+  },
   async update(_id, _data) {
     return {} as never;
   },

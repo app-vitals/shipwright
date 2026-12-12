@@ -8,6 +8,7 @@
 
 import { z } from "@hono/zod-openapi";
 
+import { CI_CLASSIFICATIONS, CI_PHASES } from "./ci-results.ts";
 import { GATE_MODES, GATE_OUTCOMES, GATE_PHASES } from "./gate.ts";
 import { ORIGIN_KINDS } from "./origin-kinds.ts";
 import { PRIORITIES } from "./priority.ts";
@@ -623,6 +624,16 @@ export const PullRequestSchema = z
       example: "2026-12-12T10:00:00.000Z",
       description:
         "ISO timestamp of the evaluation that last wrote the verdict. Null when never evaluated.",
+    }),
+    ciCheckedAt: z.string().nullable().optional().openapi({
+      example: "2026-12-12T11:00:00.000Z",
+      description:
+        "ISO timestamp set when the PR's CI workflow results are complete (every run terminal, or finalized with `ciFinalize`). Null until then: a complete PR is not fetched again. Written via PATCH /prs/:id `ciResults`.",
+    }),
+    ciBaseRed: z.boolean().nullable().optional().openapi({
+      example: false,
+      description:
+        "Whether the base branch was red after the merge: true when a post-merge result failed with a verdict other than `flake`; false when green, flaky only, or no CI ran. Null while provisional (a post-merge run is pending) or never evaluated.",
     }),
     skipCount: z.number().int().default(0).openapi({
       example: 0,
@@ -1707,6 +1718,11 @@ export const PrListQuerySchema = z
       .string()
       .optional()
       .openapi({ example: "50", description: "Max records to return" }),
+    ciChecked: z.enum(["true", "false"]).optional().openapi({
+      example: "false",
+      description:
+        "CI completeness filter on `ciCheckedAt`: false returns only PRs whose CI results are not complete (ciCheckedAt is null), true only complete ones. Omit for no filter. Compose with `state=merged` to list merged PRs still needing a CI check.",
+    }),
     ready: z.enum(["true", "false"]).optional().openapi({
       example: "true",
       description:
@@ -2245,6 +2261,65 @@ export const ReviewPassListResponseSchema = z
     }),
   })
   .openapi("ReviewPassListResponse");
+
+export const CiCheckResultSchema = z
+  .object({
+    id: z.string().openapi({ example: "clx0000000001" }),
+    prRecordId: z.string().nullable().openapi({ example: "clx0987654321" }),
+    repo: z.string().openapi({ example: "org/repo" }),
+    commitSha: z.string().openapi({ example: "9fceb02d" }),
+    workflowName: z.string().openapi({ example: "CI" }),
+    phase: z.enum(CI_PHASES).openapi({
+      example: "post_merge",
+      description:
+        "`pre_merge` = the PR's final head commit; `post_merge` = its merge commit.",
+    }),
+    firstConclusion: z.string().nullable().openapi({
+      example: "failure",
+      description: "Attempt 1's conclusion; null while running or unread.",
+    }),
+    finalConclusion: z.string().nullable().openapi({
+      example: "success",
+      description:
+        "The latest attempt's conclusion. Null = the run is still pending.",
+    }),
+    attemptCount: z.number().int().openapi({ example: 2 }),
+    verdict: z.enum(["flake", "real", "unknown"]).nullable().openapi({
+      example: "flake",
+      description:
+        "Derived server-side for a result whose first attempt failed: `flake` when a later attempt passed, `real` when a later attempt failed, `unknown` when never rerun. Null when the first attempt did not fail.",
+    }),
+    classification: z.enum(CI_CLASSIFICATIONS).nullable().openapi({
+      example: null,
+      description: "The merge step's classifier result, when it sent one.",
+    }),
+    failedJobNames: z
+      .array(z.string())
+      .nullable()
+      .openapi({
+        example: ["unit-tests"],
+        description:
+          "Names of the failed jobs when the final conclusion is a failure; null when not read.",
+      }),
+    createdAt: z
+      .string()
+      .datetime()
+      .openapi({ example: "2026-12-12T12:00:00.000Z" }),
+    updatedAt: z
+      .string()
+      .datetime()
+      .openapi({ example: "2026-12-12T12:00:00.000Z" }),
+  })
+  .openapi("CiCheckResult");
+
+export const CiCheckResultListResponseSchema = z
+  .object({
+    results: z.array(CiCheckResultSchema).openapi({
+      description:
+        "The PR's CI workflow results, by commit then workflow name.",
+    }),
+  })
+  .openapi("CiCheckResultListResponse");
 
 // ─── Verification Check (LVB-5.1) ──────────────────────────────────────────────
 // Mirrored here rather than imported from the generated Prisma client so this

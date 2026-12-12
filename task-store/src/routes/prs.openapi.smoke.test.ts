@@ -60,6 +60,9 @@ function fakePrService(
   const store = opts.store ?? new Map<string, PullRequest>();
 
   return {
+    async listCiResults() {
+      return [];
+    },
     async list(
       filters?: PullRequestListFilters,
     ): Promise<PullRequestListResult> {

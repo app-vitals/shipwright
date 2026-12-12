@@ -1,7 +1,7 @@
 /**
  * task-store/src/add-task-caused-by-pr-migration.integration.test.ts
  *
- * Migration-safety test for 20261212040000_add_task_caused_by_pr
+ * Migration-safety test for 20261212050000_add_task_caused_by_pr
  * (quality-recording 7.1): one additive nullable column, so rows written
  * before the migration read back NULL and ordinary task writes are unchanged.
  *
@@ -23,7 +23,7 @@ const SQL = readFileSync(
     "..",
     "prisma",
     "migrations",
-    "20261212040000_add_task_caused_by_pr",
+    "20261212050000_add_task_caused_by_pr",
     "migration.sql",
   ),
   "utf8",
