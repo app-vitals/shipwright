@@ -582,7 +582,8 @@ describe("merge.md — Step 5: capped final summary (CSM-2.7)", () => {
 
 describe("merge.md — Step 4: sends the classifier result", () => {
   const step4 = () =>
-    content.match(/## Step 4: Post-Merge CI Watch[\s\S]*?\n## Step 5/)?.[0] ?? "";
+    content.match(/## Step 4: Post-Merge CI Watch[\s\S]*?\n## Step 5/)?.[0] ??
+    "";
 
   it("sends the classification after running the classifier, leaving block and rerun wording intact", () => {
     const s = step4();
@@ -600,10 +601,13 @@ describe("merge.md — Step 4: sends the classifier result", () => {
     expect(s).toContain("Post-merge CI failed (infra, rerun exhausted)");
   });
 
-  it("sends the failed run's final conclusion and failed job names so the row is not stored as pending", () => {
+  it("sends a final conclusion only for real failures or resolved reruns, and failed job names", () => {
     const s = step4();
-    expect(s).toContain('--arg fc "{conclusion}"');
-    expect(s).toContain("finalConclusion: $fc");
+    expect(s).toContain('--arg fc "$FC"');
+    expect(s).toContain(
+      '(if $fc == "" then {} else {finalConclusion: $fc} end)',
+    );
+    expect(s).toContain('FIRST="{conclusion}"; FC="{conclusion}"');
     expect(s).toContain('--argjson run "$' + '{RUN_JSON:-null}"');
     expect(s).toContain("failedJobNames: (if $run then");
     for (const field of [
@@ -618,14 +622,36 @@ describe("merge.md — Step 4: sends the classifier result", () => {
     }
   });
 
-  it("sources {run_attempt} from the RUNS_JSON projection and never lets a blank value empty the body", () => {
+  it("leaves a rerunnable infra-flake pending instead of sending its failed conclusion", () => {
+    const s = step4();
+    expect(s).toMatch(/elif \[ "\$CLS" = "infra-flake" \]; then\n\s+FC=""/);
+    expect(s).toContain("omit `finalConclusion`, so the\n  row stays pending");
+  });
+
+  it("skips the send when the classifier failed closed with an empty classification", () => {
     const s = step4();
     expect(s).toContain(
-      "{id, name, workflow_id, run_number, run_attempt, status, conclusion}",
+      "CLS=$(echo \"$CLASS\" | jq -r '.classification // empty' 2>/dev/null)",
     );
-    expect(s).toContain("`run_attempt` from `RUNS_JSON` as `{run_attempt}`");
-    expect(s).toContain('--arg attempt "{run_attempt}"');
-    expect(s).not.toContain('--argjson attempt "{run_attempt}"');
+    expect(s).toContain('if [ -n "$PR_RECORD_ID" ] && [ -n "$CLS" ]; then');
+    expect(s).toContain("Skip the send when the classifier failed closed");
+  });
+
+  it("re-sends a rerun run's row with its outcome, attempt count 2 and attemptConclusions", () => {
+    const s = step4();
+    expect(s).toContain('if [[ " $RERUN_IDS " == *" {id} "* ]]; then');
+    expect(s).toContain("repos/$REPO/actions/runs/{id}/attempts/1");
+    expect(s).toContain("ATTEMPT=2");
+    expect(s).toContain(
+      'ATTEMPTS=$(jq -nc --arg a "$FIRST" --arg b "{conclusion}" \'[$a, $b]\')',
+    );
+    expect(s).toContain(
+      "(if $attempts then {attemptConclusions: $attempts} else {} end)",
+    );
+    // a rerun that passes ends the watch on Green, which must re-send too
+    const green = s.slice(s.indexOf("**Green**"), s.indexOf("**Failed run**"));
+    expect(green).toContain("If `RERUN_IDS` is non-empty, first re-send");
+    expect(green).toContain("**Send the classification** block");
   });
 
   it("describes a failed send as a warning that never blocks the merge step", () => {
