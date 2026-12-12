@@ -207,7 +207,7 @@ const noopPatrolFindingService: PatrolFindingServiceLike = {
 /** No-op block-episode reads used when the feature is not wired up in a test context. */
 const noopBlockEpisodeService: BlockEpisodeReadServiceLike = {
   async list() {
-    return { episodes: [], total: 0 };
+    return { episodes: [], total: 0, nextCursor: null };
   },
   async summary() {
     return { byReasonCode: [], byResolver: [] };

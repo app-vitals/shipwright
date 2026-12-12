@@ -262,7 +262,7 @@ const stubCoverageSnapshotService: CoverageSnapshotServiceLike = {
 
 const stubBlockEpisodeService: BlockEpisodeReadServiceLike = {
   async list() {
-    return { episodes: [], total: 0 };
+    return { episodes: [], total: 0, nextCursor: null };
   },
   async summary() {
     return { byReasonCode: [], byResolver: [] };
