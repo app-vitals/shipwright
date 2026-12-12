@@ -175,6 +175,11 @@ function hashOf(name: string): string {
  * SessionAlertState tables. Safe: session follow and session alerts moved out
  * of the platform and no shipwright code reads or writes either table. The
  * retired UserPrefs follow columns are kept by the platform for one release.
+ * 20261212000000 (AENV-1.1) creates AccountRegistry and AccountImage and adds
+ * a nullable Agent.imageId column. Its foreign key from the existing Agent
+ * table to AccountImage is a separate ALTER TABLE ADD CONSTRAINT on a table the
+ * migration does not create, which the guard cannot tell from a destructive
+ * change. Reviewed: no data is changed or removed.
  */
 const REVIEWED_REMOVALS = new Set([
   "20261030000000_drop_agent_type_name",
@@ -189,6 +194,7 @@ const REVIEWED_REMOVALS = new Set([
   "20261208000200_require_slack_config_token_account",
   "20261208000300_require_github_enterprise_app_account",
   "20261210000000_drop_session_follow",
+  "20261212000000_add_account_registry_image",
 ]);
 
 const shipped = readdirSync(MIGRATIONS_DIR)
