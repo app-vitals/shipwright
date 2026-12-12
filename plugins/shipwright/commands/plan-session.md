@@ -181,7 +181,7 @@ When `--autonomous {task-id}` was passed, the spec arrives through the originati
    curl -sf -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
      "$SHIPWRIGHT_TASK_STORE_URL/tasks/{task-id}" | jq -r '.description // ""'
    ```
-   Submitters (e.g. an external `submit-prd` gateway) prefix the spec with the instruction line `Commit as PRODUCT-SPEC.md and run /shipwright:plan-session.` — strip that line and any blank lines that follow it. Write what remains as **the session's next spec file** in the docs worktree (Step 6c stages only what is already in `$DOCS_WT`): `$DOCS_WT/planning/{session}/PRODUCT-SPEC.md` when the session has no spec yet (spec 1), otherwise `$DOCS_WT/planning/{session}/SPEC-{NNNN}.md` where `NNNN` is the highest existing spec number plus one, zero-padded (create the directory if needed; never overwrite an existing spec). Register it with `POST $SHIPWRIGHT_TASK_STORE_URL/documents{account-query}` and `{"session": "{session}", "kind": "spec", "number": {N}, "repo": "{home}", "path": "{spec path}"}`, where `{spec path}` is the repo-relative `planning/{session}/…` path (no `$DOCS_WT` prefix, like the plan document's `path`); it is spec number `{N}` of this pass's `specs`. The originating task is closed later by the Step 6b `closes`, not here. From here on it is the primary input for Steps 2–5, exactly as if `/prd` had written it.
+   Submitters (e.g. an external `submit-prd` gateway) prefix the spec with the instruction line `Commit as PRODUCT-SPEC.md and run /shipwright:plan-session.` — strip that line and any blank lines that follow it. Write what remains as **the session's next spec file** in the docs worktree (Step 6c stages only what is already in `$DOCS_WT`): `$DOCS_WT/planning/{session}/PRODUCT-SPEC.md` when the session has no spec yet (spec 1), otherwise `$DOCS_WT/planning/{session}/SPEC-{NNNN}.md` where `NNNN` is the highest existing spec number plus one, zero-padded (create the directory if needed; never overwrite an existing spec). Register it with `POST $SHIPWRIGHT_TASK_STORE_URL/documents{account-query}` and `{"session": "{session}", "kind": "spec", "number": {N}, "repo": "{home}", "path": "{spec path}"}` plus the run stamp from `bun run "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.ts" --autonomous` (merge its `pluginVersion`, `model` and `ranBy` into the body; if the script fails, register without it), where `{spec path}` is the repo-relative `planning/{session}/…` path (no `$DOCS_WT` prefix, like the plan document's `path`); it is spec number `{N}` of this pass's `specs`. The originating task is closed later by the Step 6b `closes`, not here. From here on it is the primary input for Steps 2–5, exactly as if `/prd` had written it.
 
    **Owner.** Per Step 0.4 under `--autonomous`: the session's existing owner, else blank. Do not inherit from the originating task; a missing owner never blocks the run.
 3. If the description is missing, or blank after stripping, there is nothing to plan and no human to ask. Block the task and stop:
@@ -918,16 +918,18 @@ Set `"hitl": true` (and include the `## Human steps` section in `description`) f
 `POST /sessions/{session}/plan` is a single transaction and the only write: it ensures the session row, registers the plan document, creates the tasks, marks the listed specs planned, closes the `closes` task and — when `holder` is sent — releases the planning lock. The session's repos derive from its tasks and documents. Build the body with `jq`:
 
 - `plan`: `{"repo": "{home}", "path": "planning/{session}/PLAN.md", "repos": [{target repos}]}`, plus `"owner"` only for a **new** session (Step 0.4).
+- stamp: `STAMP_JSON` below, from `bun run "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.ts"` (add `--autonomous` under `--autonomous`), merged into `plan` as `pluginVersion`, `model` and `ranBy`. If the script fails, send the plan without it.
 - `tasks`: the file above. `specs`: the array of spec numbers this pass plans.
 - `holder`: `PLAN_LOCK_HOLDER` from Step 0.5 (omit when no lock was acquired).
 - `closes`: `{"taskId": "{task-id}"}` — the `--autonomous` task id, else the `--initiative` id (omit when neither was passed). The store closes an open `initiative`/`idea`/`prd` task (`done`, `source` = the plan path, `planDocumentId` linked), only links an already-closed one, and leaves anything else alone. There is no separate close-out call.
 
 ```bash
-jq -n --slurpfile tasks /tmp/new-tasks-{session}.json \
+STAMP_JSON=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/stamp.ts" 2>/dev/null || echo '{}')   # add --autonomous under --autonomous
+jq -n --argjson stamp "$STAMP_JSON" --slurpfile tasks /tmp/new-tasks-{session}.json \
   --arg home "{home}" --arg path "planning/{session}/PLAN.md" --arg owner "{owner}" \
   --arg holder "{PLAN_LOCK_HOLDER}" --arg closes "{task-id}" \
   --argjson repos '["{target-repo}"]' --argjson specs '[{spec numbers}]' \
-  '{plan: ({repo: $home, path: $path, repos: $repos} + (if $owner == "" then {} else {owner: $owner} end)),
+  '{plan: ({repo: $home, path: $path, repos: $repos} + $stamp + (if $owner == "" then {} else {owner: $owner} end)),
     tasks: $tasks[0], specs: $specs}
    + (if $holder == "" then {} else {holder: $holder} end)
    + (if $closes == "" then {} else {closes: {taskId: $closes}} end)' > /tmp/plan-body-{session}.json
