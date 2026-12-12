@@ -245,11 +245,18 @@ describe("getMergeCandidates", () => {
     expect(await getMergeCandidates(deps)).toEqual([]);
   });
 
-  test("excludes PRs held by a gateHold and returns them once cleared", async () => {
-    const held = makeDeps({ record: { gateHold: "required dispatch missed" } });
-    expect(await getMergeCandidates(held)).toEqual([]);
-    const cleared = makeDeps({ record: { gateHold: null } });
-    expect(await getMergeCandidates(cleared)).toHaveLength(1);
+  test("excludes PRs blocked with a gate:-prefixed blockedReason", async () => {
+    const deps = makeDeps({
+      record: { blocked: true, blockedReason: "gate: dev-task missing spec" },
+    });
+    expect(await getMergeCandidates(deps)).toEqual([]);
+  });
+
+  test("a record carrying only the legacy gateHold (blocked unset) is still a candidate", async () => {
+    const deps = makeDeps({
+      record: { gateHold: "gate: dev-task missing spec" } as PrRecord,
+    });
+    expect(await getMergeCandidates(deps)).toHaveLength(1);
   });
 
   test("excludes repos outside the configured scope", async () => {

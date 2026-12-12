@@ -1006,18 +1006,6 @@ export function isPrRecordBlockedForDispatch(
 }
 
 /**
- * True when the PR record carries a required-dispatch gate hold. A held PR is
- * kept out of the review and merge candidate providers until a passing run
- * clears `gateHold`; a null/absent hold changes nothing. Deliberately separate
- * from `blocked` (and not consulted by patch dispatch).
- */
-export function isPrRecordGateHeld(
-  pr: { gateHold?: string | null } | null | undefined,
-): boolean {
-  return typeof pr?.gateHold === "string" && pr.gateHold !== "";
-}
-
-/**
  * Reason prefix of the patch no-progress escalation block (built in
  * patch-outcome-check.ts). clearStaleSkipBlock recognizes it, alongside the
  * skip-streak reason, as a block that self-clears on a new head.
