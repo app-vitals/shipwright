@@ -58,7 +58,7 @@ export function parseQueueTasksBlocked(body: unknown): number {
     ?.tasksBlocked;
   if (typeof value !== "number") {
     throw new Error(
-      `metrics queue body has no numeric data.tasksBlocked: ${JSON.stringify(body)}`,
+      `metrics summary body has no numeric data.tasksBlocked: ${JSON.stringify(body)}`,
     );
   }
   return value;

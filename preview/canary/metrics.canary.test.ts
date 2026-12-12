@@ -29,7 +29,7 @@ afterAll(async () => {
 async function queueMetrics(
   cookie: string,
 ): Promise<{ status: number; tasksBlocked?: number }> {
-  const res = await fetch(`${t.metricsUrl}/metrics/queue?preset=7d`, {
+  const res = await fetch(`${t.metricsUrl}/metrics/summary?preset=7d`, {
     headers: { ...bearer(t.taskStoreToken), Cookie: cookie },
   });
   if (res.status !== 200) return { status: res.status };
@@ -64,7 +64,7 @@ describe("metrics canary", () => {
     const cookie = await adminSessionCookie(t.adminUrl);
     const read = await queueMetrics(cookie);
     expect(read.status).toBe(200);
-    const res = await fetch(`${t.metricsUrl}/metrics/queue?preset=7d`, {
+    const res = await fetch(`${t.metricsUrl}/metrics/summary?preset=7d`, {
       method: "POST",
       headers: { Cookie: cookie, "Content-Type": "application/json" },
       body: "{}",
