@@ -14,7 +14,7 @@
  * Admin tokens (agentId null) have no restrictions.
  *
  * Routes:
- *   GET    /prs               list (?repo, ?org, ?prNumber, ?state, ?reviewState, ?staged, ?ready, ?blocked, ?fields, ?sort)
+ *   GET    /prs               list (?repo, ?org, ?prNumber, ?state, ?reviewState, ?staged, ?ready, ?ciChecked, ?blocked, ?fields, ?sort)
  *                              — ?repo and ?org accept repeated query params (e.g. ?repo=a&repo=b)
  *   POST   /prs/claim         atomic claim (201 new, 200 update, 409 conflict)
  *   POST   /prs/claim-next    atomic find-and-claim oldest eligible PR (200+{pr,phase} or 204)
@@ -35,6 +35,7 @@
  *                              as a PullRequestEvent (field "gate"); report mode changes no other state
  *   GET    /prs/:id/events    fetch a PR's PullRequestEvent audit trail (?limit, ?cursor; returns nextCursor),
  *                              ordered by `at` ascending (oldest first)
+ *   GET    /prs/:id/ci-results  list the CI workflow results recorded for the PR (PATCH /prs/:id takes ciResults)
  *   POST   /prs/:id/review-passes  record one review pass (an outcome row per reviewer + a row per
  *                              finding) in one transaction, keyed by commitSha or reviewCycle;
  *                              a resend replaces the pass (200), a new key is 201. Separate from
@@ -54,6 +55,7 @@ import {
   NO_ACCESS_ACCOUNT_ID,
   type TaskStoreAuthEnv,
 } from "../auth.ts";
+import { type CiResultInput, ciResultsInputError } from "../ci-results.ts";
 import { withCommitsAfterOpen } from "../commits-after-open.ts";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../errors.ts";
 import { gateInputError } from "../gate.ts";
@@ -76,6 +78,7 @@ import {
   CensusCursorQuerySchema,
   CensusCursorResponseSchema,
   CensusResponseSchema,
+  CiCheckResultListResponseSchema,
   ClaimNextBodySchema,
   ClaimNextResponseSchema,
   ClaimPrBodySchema,
@@ -100,6 +103,7 @@ import {
   type CensusEntryInput,
   MAX_CENSUS_ENTRIES,
   type PullRequestServiceLike,
+  type PullRequestUpdate,
 } from "../pull-request-service.ts";
 import { reviewPassInputError } from "../review-pass.ts";
 import type { ReviewPassServiceLike } from "../review-pass-service.ts";
@@ -303,7 +307,7 @@ const updateRoute = createRoute({
   tags: ["PRs"],
   summary: "Update pull request fields",
   description:
-    "Writable fields: `staged`, `commitSha`, `reviewedCommitSha`, `agentId`, `state`, `mergedAt`, `reviewState`, `reviewedAt`, `phase`, `readyForReviewAt`, `readyForPatchAt`, `readyForMergeAt`, `blocked`, `blockedReason`, `reasonCode` (optional string or null; the block reason code, stored as `blockedReasonCode`, wins over parsing `blockedReason` when the block opens; an unseeded code is stored as given; omit it and the code is parsed from the text), `blockedHeadSha` (string or null; null clears it, omitting leaves it unchanged; any other type returns `400`), `commitsAtOpen`, `commitsAtMerge` (non-negative integers; written only when supplied — a null or omitted value changes nothing, and a non-integer or negative value returns `400`) — every other field is managed by a lifecycle endpoint instead. Returns `400` if no writable field is provided. Unlike the lifecycle endpoints, PATCH does not record a PullRequestEvent audit row; it's meant for late-stage corrections (e.g. force-setting `state=merged` after GitHub confirms it) that don't need transactional field-diff auditing. Setting `state` to `merged`/`closed`, or `reviewState` to `posted`/`approved`, clears the claim fields (`claimedBy`, `claimedAt`, `heartbeatAt`, `phase`) as a side effect so a completed PR isn't left held by a stale claim. Setting `reviewState=posted` together with `reviewedCommitSha` records the commit-level dedup marker the review phase's staged-review guard reads to decide whether re-review is needed.",
+    "Writable fields: `staged`, `commitSha`, `reviewedCommitSha`, `agentId`, `state`, `mergedAt`, `reviewState`, `reviewedAt`, `phase`, `readyForReviewAt`, `readyForPatchAt`, `readyForMergeAt`, `blocked`, `blockedReason`, `reasonCode` (optional string or null; the block reason code, stored as `blockedReasonCode`, wins over parsing `blockedReason` when the block opens; an unseeded code is stored as given; omit it and the code is parsed from the text), `blockedHeadSha` (string or null; null clears it, omitting leaves it unchanged; any other type returns `400`), `commitsAtOpen`, `commitsAtMerge` (non-negative integers; written only when supplied — a null or omitted value changes nothing, and a non-integer or negative value returns `400`) — `ciResults` (optional array of CI workflow results, at most 200 per call: `{commitSha, workflowName, phase: pre_merge|post_merge, firstConclusion?, finalConclusion?, attemptCount, attemptConclusions?, classification?: infra-flake|real-failure, failedJobNames?}` — one stored result per account, repo, commit and workflow name, upserted so a resend changes nothing; the verdict is derived server-side; a null `finalConclusion` is a pending run; the same call sets `ciCheckedAt` and `ciBaseRed`, which stay unset/null while a post-merge run is pending) and `ciFinalize` (boolean; with `ciResults`, completes the PR even though a run is still pending) — every other field is managed by a lifecycle endpoint instead. Returns `400` if no writable field is provided. Unlike the lifecycle endpoints, PATCH does not record a PullRequestEvent audit row; it's meant for late-stage corrections (e.g. force-setting `state=merged` after GitHub confirms it) that don't need transactional field-diff auditing. Setting `state` to `merged`/`closed`, or `reviewState` to `posted`/`approved`, clears the claim fields (`claimedBy`, `claimedAt`, `heartbeatAt`, `phase`) as a side effect so a completed PR isn't left held by a stale claim. Setting `reviewState=posted` together with `reviewedCommitSha` records the commit-level dedup marker the review phase's staged-review guard reads to decide whether re-review is needed.",
   request: {
     params: PrIdParamSchema,
     body: {
@@ -649,6 +653,29 @@ const censusCursorRoute = createRoute({
   },
 });
 
+const listCiResultsRoute = createRoute({
+  method: "get",
+  path: "/:id/ci-results",
+  tags: ["PRs"],
+  summary: "List the CI workflow results recorded for a PR",
+  description:
+    "Returns `{ results }`: every workflow result written for the PR through `PATCH /prs/:id` `ciResults` (phase, first and final conclusion, attempt count, verdict, classification, failed job names), ordered by commit then workflow name. Not part of the public MCP tool surface.",
+  request: { params: PrIdParamSchema },
+  responses: {
+    200: {
+      content: {
+        "application/json": { schema: CiCheckResultListResponseSchema },
+      },
+      description: "The PR's CI results",
+    },
+    404: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description:
+        "Not found — the PR does not exist, or its repo is outside the token's scope (indistinguishable by design)",
+    },
+  },
+});
+
 const recordReviewPassRoute = createRoute({
   method: "post",
   path: "/:id/review-passes",
@@ -770,6 +797,13 @@ export function createPrsRoutes(
     const ready = c.req.query("ready") === "true" ? true : undefined;
     const blocked = c.req.query("blocked") === "true" ? true : undefined;
     const sort = c.req.query("sort") === "desc" ? "desc" : undefined;
+    const ciCheckedRaw = c.req.query("ciChecked");
+    const ciChecked =
+      ciCheckedRaw === "true"
+        ? true
+        : ciCheckedRaw === "false"
+          ? false
+          : undefined;
     const originRaw = c.req.query("origin");
     const origin = originRaw
       ? (originRaw
@@ -791,6 +825,7 @@ export function createPrsRoutes(
       reviewState: c.req.query("reviewState"),
       staged,
       ready,
+      ciChecked,
       blocked,
       sort,
       origin,
@@ -1129,6 +1164,15 @@ export function createPrsRoutes(
         throw new BadRequestError(`${key} must be a non-negative integer`);
       }
     }
+    let ciUpdate: Pick<PullRequestUpdate, "ciResults" | "ciFinalize"> = {};
+    if (body.ciResults !== undefined) {
+      const error = ciResultsInputError(body.ciResults);
+      if (error) throw new BadRequestError(error);
+      ciUpdate = {
+        ciResults: body.ciResults as CiResultInput[],
+        ciFinalize: body.ciFinalize === true,
+      };
+    }
     if (
       "phase" in filtered &&
       filtered.phase !== null &&
@@ -1138,11 +1182,14 @@ export function createPrsRoutes(
         `invalid phase: '${String(filtered.phase)}' (expected one of ${[...PR_PHASE_VALUES].join(", ")} or null)`,
       );
     }
-    if (Object.keys(filtered).length === 0) {
+    if (Object.keys(filtered).length === 0 && !ciUpdate.ciResults) {
       throw new BadRequestError("no updatable fields provided");
     }
 
-    const updated = await prService.update(c.req.param("id"), filtered);
+    const updated = await prService.update(c.req.param("id"), {
+      ...filtered,
+      ...ciUpdate,
+    });
     return c.json(withCommitsAfterOpen(updated), 200);
   });
 
@@ -1305,6 +1352,14 @@ export function createPrsRoutes(
       },
       200,
     );
+  });
+
+  // ─── CI results ────────────────────────────────────────────────────────────
+  // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
+  app.openapi(listCiResultsRoute, async (c): Promise<any> => {
+    await loadScopedPr(c);
+    const results = await prService.listCiResults(c.req.param("id"));
+    return c.json({ results }, 200);
   });
 
   // ─── Review passes ─────────────────────────────────────────────────────────

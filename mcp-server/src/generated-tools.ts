@@ -718,6 +718,13 @@ export const generatedTools: GeneratedTool[] = [
           example: "50",
           description: "Max records to return",
         },
+        ciChecked: {
+          type: "string",
+          enum: ["true", "false"],
+          example: "false",
+          description:
+            "CI completeness filter on `ciCheckedAt`: false returns only PRs whose CI results are not complete (ciCheckedAt is null), true only complete ones. Omit for no filter. Compose with `state=merged` to list merged PRs still needing a CI check.",
+        },
         ready: {
           type: "string",
           enum: ["true", "false"],
@@ -777,6 +784,7 @@ export const generatedTools: GeneratedTool[] = [
       "reviewState",
       "staged",
       "limit",
+      "ciChecked",
       "ready",
       "blocked",
       "fields",

@@ -237,6 +237,17 @@ enum PrVerdictPart {
   unknown
 }
 
+enum CiPhase {
+  pre_merge
+  post_merge
+}
+
+enum CiVerdict {
+  flake
+  real
+  unknown
+}
+
 enum PrState {
   open
   merged
@@ -372,6 +383,16 @@ model PullRequest {
   verdictReview      PrVerdictPart?
   verdictMissedParts String[]         @default([])
   verdictEvaluatedAt String? // ISO timestamp of the evaluation that last wrote the verdict
+
+  // ─── CI results (pipeline-friction 2.2) ───
+  // Both nullable, purely additive. ciCheckedAt is stamped when the PR's CI
+  // workflow results are complete (every run terminal, or the agent
+  // finalized), so a complete PR is not fetched again. ciBaseRed is whether
+  // the base branch was red after merge: null = provisional (a post-merge run
+  // is pending) or never evaluated, false = green or no CI, true = red.
+  ciCheckedAt String?
+  ciBaseRed   Boolean?
+  ciResults   CiCheckResult[]
 
   // ─── Skip tracking (auto-block after repeated no-op dispatches) ───
   // Mirrors Task.skipCount/lastSkippedAt — see comment there for the
@@ -1039,6 +1060,43 @@ model TaskToken {
   createdAt DateTime  @default(now())
   revokedAt DateTime?
   readOnly  Boolean   @default(false) // true = GET/HEAD/OPTIONS only; every write gets 403
+}
+
+// ─── CiCheckResult ────────────────────────────────────────────────────────────
+// pipeline-friction 2.2: one result per (account, repo, commit, workflow name).
+// A workflow with several jobs or a matrix is one result. Written idempotently
+// (upsert on the unique key) through PATCH /prs/:id; prRecordId links the
+// latest writer's PR and is set null if that PR row is deleted. A pending run
+// has a null finalConclusion. `verdict` is derived server-side from the
+// attempts by ci-verdict.ts (null when the first attempt did not fail).
+// `classification` (infra-flake | real-failure) is stored as sent, validated
+// in the app (the hyphenated values cannot be Prisma enum identifiers).
+// failedJobNames is a JSON array of job names, set only when finalConclusion
+// is a failure and null when not read.
+
+model CiCheckResult {
+  id           String       @id @default(cuid())
+  accountId    String // tenant scope; required, no default (account-consistency-7.3)
+  prRecordId   String?
+  pullRequest  PullRequest? @relation(fields: [prRecordId], references: [id], onDelete: SetNull)
+  repo         String
+  commitSha    String
+  workflowName String
+
+  phase           CiPhase
+  firstConclusion String?
+  finalConclusion String?
+  attemptCount    Int
+  verdict         CiVerdict?
+  classification  String?
+  failedJobNames  Json?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([accountId, repo, commitSha, workflowName])
+  @@index([prRecordId])
+  @@index([repo, commitSha])
 }
 
 // ─── Block Episode ────────────────────────────────────────────────────────────

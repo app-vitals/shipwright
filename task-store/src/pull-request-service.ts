@@ -26,6 +26,8 @@
 
 import { isAccountScoped } from "./account-scope.ts";
 import { isUnbundledBranch, type UnbundledLookup } from "./branches-config.ts";
+import { type CiResultInput, normalizeCiResult } from "./ci-results.ts";
+import { baseRedAfterMerge, type WorkflowResult } from "./ci-verdict.ts";
 import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
@@ -43,6 +45,7 @@ import {
   gatePrBlockChange,
 } from "./gate.ts";
 import {
+  type CiCheckResult,
   type PrFinding,
   type PrFindingDisposition,
   type PrFindingSource,
@@ -298,6 +301,11 @@ export interface PullRequestListFilters {
    */
   ready?: boolean;
   /**
+   * CI completeness: false = only PRs whose CI results are not complete
+   * (ciCheckedAt IS NULL), true = only complete ones. Unset = no filter.
+   */
+  ciChecked?: boolean;
+  /**
    * When true, only return PRs considered "blocked" — mirroring the combined
    * dispatch-gating signal agent/src/coding/check-helpers.ts uses (
    * isTaskBlockedForDispatch(linkedTask) || isPrRecordBlockedForDispatch(pr)),
@@ -459,11 +467,22 @@ interface AppendFindingInput {
   agentId?: string;
 }
 
+/**
+ * What update() accepts: PullRequest columns plus the CI results to record
+ * (pipeline-friction 2.2). ciFinalize completes the PR even while a run is
+ * still pending (the agent's time cap passed).
+ */
+export type PullRequestUpdate = Partial<PullRequest> & {
+  ciResults?: CiResultInput[];
+  ciFinalize?: boolean;
+};
+
 /** The subset of PullRequestService the routes depend on. */
 export interface PullRequestServiceLike {
   list(filters?: PullRequestListFilters): Promise<PullRequestListResult>;
   get(id: string): Promise<PullRequest | null>;
-  update(id: string, data: Partial<PullRequest>): Promise<PullRequest>;
+  update(id: string, data: PullRequestUpdate): Promise<PullRequest>;
+  listCiResults(id: string): Promise<CiCheckResult[]>;
   claim(
     repo: string,
     prNumber: number,
@@ -599,6 +618,9 @@ export class PullRequestService implements PullRequestServiceLike {
         filters.reviewState as PullRequest["reviewState"];
     if (filters.staged !== undefined) callerWhere.staged = filters.staged;
     if (filters.ready) callerWhere.claimedBy = null;
+    if (filters.ciChecked !== undefined) {
+      callerWhere.ciCheckedAt = filters.ciChecked ? { not: null } : null;
+    }
     if (filters.origin && filters.origin.length > 0) {
       callerWhere.origin = { in: filters.origin };
     }
@@ -785,13 +807,125 @@ export class PullRequestService implements PullRequestServiceLike {
 
   // ─── Writes ────────────────────────────────────────────────────────────────
 
-  async update(id: string, data: Partial<PullRequest>): Promise<PullRequest> {
+  async listCiResults(id: string): Promise<CiCheckResult[]> {
+    return this.prisma.ciCheckResult.findMany({
+      where: { prRecordId: id },
+      orderBy: [{ commitSha: "asc" }, { workflowName: "asc" }],
+    });
+  }
+
+  async update(id: string, input: PullRequestUpdate): Promise<PullRequest> {
+    const { ciResults, ciFinalize, ...data } = input;
     try {
       // Pipeline-friction 1.3: the pre-write snapshot the after-commit callback
       // needs. Skipped without a callback so the default path is unchanged.
       const before = this.onTransition
         ? await this.prisma.pullRequest.findUnique({ where: { id } })
         : null;
+      const after =
+        ciResults !== undefined
+          ? // Results and the PR's own columns commit together.
+            await this.prisma.$transaction((tx) =>
+              this.applyUpdate(tx, id, data, {
+                results: ciResults,
+                finalize: ciFinalize === true,
+              }),
+            )
+          : await this.applyUpdate(this.prisma, id, data);
+      // Fired after the write (and any CI-results transaction) has committed.
+      if (before) {
+        await fireTransition(
+          this.onTransition,
+          before,
+          after,
+          "update",
+          before.claimedBy ?? "system",
+        );
+      }
+      return after;
+    } catch (err: unknown) {
+      throw this.translateNotFound(err, "pr not found");
+    }
+  }
+
+  /**
+   * Upserts the batch (one row per account, repo, commit and workflow name),
+   * then derives the PR-level result from every result stored for the PR:
+   * base-red per baseRedAfterMerge, and checked-at once none is pending (or
+   * the caller finalizes). While a post-merge run is pending and the caller
+   * has not finalized, base-red stays null and checked-at is left unset.
+   */
+  private async ciFields(
+    db: Prisma.TransactionClient,
+    id: string,
+    results: CiResultInput[],
+    finalize: boolean,
+  ): Promise<Prisma.PullRequestUpdateInput> {
+    const pr = await db.pullRequest.findUnique({
+      where: { id },
+      select: { accountId: true, repo: true },
+    });
+    if (!pr) throw new NotFoundError("pr not found");
+    for (const input of results) {
+      const r = normalizeCiResult(input);
+      const key = {
+        accountId_repo_commitSha_workflowName: {
+          accountId: pr.accountId,
+          repo: pr.repo,
+          commitSha: r.commitSha,
+          workflowName: r.workflowName,
+        },
+      };
+      const fields = {
+        prRecordId: id,
+        phase: r.phase,
+        firstConclusion: r.firstConclusion,
+        finalConclusion: r.finalConclusion,
+        attemptCount: r.attemptCount,
+        verdict: r.verdict,
+        classification: r.classification,
+        failedJobNames: r.failedJobNames ?? Prisma.DbNull,
+      };
+      await db.ciCheckResult.upsert({
+        where: key,
+        create: {
+          accountId: pr.accountId,
+          repo: pr.repo,
+          commitSha: r.commitSha,
+          workflowName: r.workflowName,
+          ...fields,
+        },
+        update: fields,
+      });
+    }
+
+    const stored = await db.ciCheckResult.findMany({
+      where: { prRecordId: id },
+    });
+    const pending = stored.some((r) => r.finalConclusion === null);
+    const provisional = pending && !finalize;
+    // A finalized PR judges only the runs that finished: a pending run is
+    // stored as pending and is not a block.
+    const judged: WorkflowResult[] = stored
+      .filter((r) => !finalize || r.finalConclusion !== null)
+      .map((r) => ({
+        phase: r.phase,
+        finalConclusion: r.finalConclusion,
+        verdict: r.verdict,
+      }));
+    return {
+      ciBaseRed: provisional ? null : baseRedAfterMerge(judged),
+      ...(provisional ? {} : { ciCheckedAt: this.clock.now().toISOString() }),
+    };
+  }
+
+  private async applyUpdate(
+    db: Prisma.TransactionClient,
+    id: string,
+    data: Partial<PullRequest>,
+    ci?: { results: CiResultInput[]; finalize: boolean },
+  ): Promise<PullRequest> {
+    {
       const updateData: Prisma.PullRequestUpdateInput = { ...data };
 
       // Lifting a block drops its code unless the caller sets one in the same write.
@@ -815,7 +949,7 @@ export class PullRequestService implements PullRequestServiceLike {
         data.reviewState === "approved" &&
         data.readyForMergeAt === undefined
       ) {
-        const existing = await this.prisma.pullRequest.findUnique({
+        const existing = await db.pullRequest.findUnique({
           where: { id },
           select: { readyForMergeAt: true },
         });
@@ -861,7 +995,7 @@ export class PullRequestService implements PullRequestServiceLike {
           if (data.state === "closed") {
             Object.assign(updateData, CLEARED_BLOCK_FIELDS);
           } else {
-            const existing = await this.prisma.pullRequest.findUnique({
+            const existing = await db.pullRequest.findUnique({
               where: { id },
               select: { blocked: true, blockedReason: true },
             });
@@ -879,22 +1013,17 @@ export class PullRequestService implements PullRequestServiceLike {
       // transition (or the late commit count) that triggers it.
       Object.assign(updateData, await this.verdictFields(id, data));
 
-      const after = await this.prisma.pullRequest.update({
+      if (ci) {
+        Object.assign(
+          updateData,
+          await this.ciFields(db, id, ci.results, ci.finalize),
+        );
+      }
+
+      return await db.pullRequest.update({
         where: { id },
         data: updateData,
       });
-      if (before) {
-        await fireTransition(
-          this.onTransition,
-          before,
-          after,
-          "update",
-          before.claimedBy ?? "system",
-        );
-      }
-      return after;
-    } catch (err: unknown) {
-      throw this.translateNotFound(err, "pr not found");
     }
   }
 

@@ -22,7 +22,7 @@ const FAILURE_CONCLUSIONS: ReadonlySet<string> = new Set([
 
 const PASS_CONCLUSION = "success";
 
-function isFailure(conclusion: CiConclusion): boolean {
+export function isFailure(conclusion: CiConclusion): boolean {
   return conclusion !== null && FAILURE_CONCLUSIONS.has(conclusion);
 }
 
