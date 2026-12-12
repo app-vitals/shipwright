@@ -61,6 +61,6 @@ describe("withCommitsAfterOpen", () => {
 
   it("leaves a record with neither count key untouched", () => {
     const partial: { id: string; commitsAtOpen?: number } = { id: "a" };
-    expect(withCommitsAfterOpen(partial)).toBe(partial);
+    expect(withCommitsAfterOpen(partial) as unknown).toBe(partial);
   });
 });
