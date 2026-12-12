@@ -74,7 +74,7 @@ Rules and failures:
 |---|---|---|
 | GET | `/metrics/summary` | Headline totals + average cycle time over the window. |
 | GET | `/metrics/trends` | Time-series trends; supports `groupBy`. |
-| GET | `/metrics/features` | Per-feature task / CI / review breakdown. |
+| GET | `/metrics/features` | Per-feature task / CI breakdown. |
 | GET | `/metrics/merged-prs` | Merged PRs grouped by repo, origin, and time bucket. Requires `groupBy` (`day` \| `week`). |
 | GET | `/metrics/coverage` | Latest test coverage per repo plus a line-coverage trend over the selected date range (CVT-3.1). Accepts `preset` / `from` / `to` like the other endpoints (defaults to `today`); the per-repo latest rows do not depend on the range. See the response shape below. |
 | GET | `/metrics/readiness` | Fleet agent-readiness roll-up (RDY-5.1): the task store's `GET /readiness/summary`, scoped by `?accountId=` when one account is selected. With all accounts, a repo that appears in more than one account is collapsed to its newest score and the counts and percentage are recomputed from the merged rows. Accepts `?changeWindowDays=` (1, 7, 30 default, or 90; anything else is a `400`), forwarded to the task store and echoed in the response; per-repo `levelChange`, `anyOwnerRunning`, per-cron `crons` entries and failing-check `title`/`reason` pass through unchanged. Not date-range scoped. Authenticated only — no `/public/metrics/readiness` (404). See the response shape below. |
@@ -85,6 +85,8 @@ Rules and failures:
 | GET | `/dashboard/*` | Static dashboard assets (`styles.css`, `app.js`, and `chart.js`, the pinned Chart.js bundle). |
 | GET | `/dashboard/chart.js` | Pinned Chart.js 4.6.3 UMD bundle, served from the installed `chart.js` package (1-day `Cache-Control`). The shells load it from here, not from a CDN. Session-gated like the rest of `/dashboard`. |
 
+**Clean first review.** `/metrics/summary` and `/public/metrics/summary` return `cleanFirstReviewTotal` (denominator), `cleanFirstReviewClean` (numerator) and `cleanFirstReviewRate` (percent, `null` when the denominator is 0). The denominator is merged, `origin: "shipwright"` PRs in the range with at least one review cycle (`reviewCycles >= 1`); the numerator is those with no patch cycle (`patchCycles = 0`). Open PRs, PRs of another origin and merged PRs that were never reviewed are excluded. `/metrics/trends` rows carry the same pair per period (`cleanFirstReviewTotal`, `cleanFirstReviewClean`, bucketed by merge date) so the drill-down matches the headline. This replaces the former Review SHIP IT Rate, total reviews, SHIP IT count, review iterations and the feature-table review column (`reviewShipItRate` is gone from `/metrics/features`).
+
 ### Public routes (`/public/*`)
 
 **No authentication required.** Read-only; narrowed to a configured repository scope.
@@ -93,7 +95,7 @@ Rules and failures:
 |---|---|---|
 | GET | `/public/metrics/summary` | Headline totals + average cycle time over the window. |
 | GET | `/public/metrics/trends` | Time-series trends; supports `groupBy`. |
-| GET | `/public/metrics/features` | Per-feature task / CI / review breakdown. |
+| GET | `/public/metrics/features` | Per-feature task / CI breakdown. |
 | GET | `/public/metrics/merged-prs` | Merged PRs grouped by repo, origin, and time bucket, scoped to the configured public repo. Requires `groupBy` (`day` \| `week`). |
 | GET | `/public/dashboard` | Server-rendered dashboard HTML (no session required). |
 | GET | `/public/dashboard/chart.js` | Same pinned Chart.js 4.6.3 bundle as `/dashboard/chart.js`, unauthenticated (1-day `Cache-Control`). |
@@ -361,7 +363,7 @@ The `/public/*` endpoints require **no authentication**. Access is controlled by
 | `metrics/src/api.ts` | App factory `createMetricsApp()`, route + auth middleware registration, dashboard handler. |
 | `metrics/src/metrics-provider.ts` | `MetricsProvider` interface + `MetricQuery` / `MetricTable` types — the backend-agnostic read seam. |
 | `metrics/src/select-provider.ts` | Pure env-to-mode selector (`selectProviderMode()`) — maps env vars to `"fixtures" \| "taskstore"` based on `METRICS_OFFLINE` and task-store URL configuration. |
-| `metrics/src/providers/task-store-provider.ts` | `TaskStoreProvider` — implements `MetricsProvider` over a `TaskStoreClient` (tasks + PRs + coverage snapshots) and an `AdminMetricsClient` (cron-run stats); the live read backend for taskstore mode. When a window has completed tasks but zero PRs (typically a task-store token scoped so `GET /prs` returns nothing, which renders the SHIP IT KPI as `--%`), `summary()` logs a structured `summary_zero_prs_with_tasks` warning with counts and the window only (STB-1.1). Includes graceful degradation: when admin stats endpoints fail, returns zero aggregates for that stream instead of erroring, allowing partial metrics to remain available. |
+| `metrics/src/providers/task-store-provider.ts` | `TaskStoreProvider` — implements `MetricsProvider` over a `TaskStoreClient` (tasks + PRs + coverage snapshots) and an `AdminMetricsClient` (cron-run stats); the live read backend for taskstore mode. When a window has completed tasks but zero PRs (typically a task-store token scoped so `GET /prs` returns nothing, which renders the Clean first review KPI as `--%`), `summary()` logs a structured `summary_zero_prs_with_tasks` warning with counts and the window only (STB-1.1). Includes graceful degradation: when admin stats endpoints fail, returns zero aggregates for that stream instead of erroring, allowing partial metrics to remain available. |
 | `metrics/src/lib/task-store-client.ts` | `TaskStoreClient` interface + `HttpTaskStoreClient` impl (and `TaskStoreClientError`) — reads tasks, PRs, coverage snapshots, and the readiness summary from the task-store HTTP API. |
 | `metrics/src/lib/admin-metrics-client.ts` | `AdminMetricsClient` interface + `HttpAdminMetricsClient` impl (and `AdminMetricsClientError`) — reads cron-run aggregate stats from the admin service. |
 | `metrics/src/providers/task-store-recorded.ts` | `RecordedTaskStoreClient` + `RecordedAdminMetricsClient` — replay cassette data offline; back the fixtures provider and integration tests. Also includes faulting doubles (`FaultingCronAdminMetricsClient`, `FaultingChatAdminMetricsClient`, `FaultingBothAdminMetricsClient`) for testing graceful degradation when admin stats endpoints fail. |

@@ -45,7 +45,6 @@ type MetricQueryKind =
   | { kind: "trends"; range: QueryDateRange; groupBy: TrendsGroupBy }
   | { kind: "featuresTasks"; range: QueryDateRange }
   | { kind: "featuresCi"; range: QueryDateRange }
-  | { kind: "featuresReviews"; range: QueryDateRange }
   | {
       kind: "mergedPrsByRepo";
       range: QueryDateRange;

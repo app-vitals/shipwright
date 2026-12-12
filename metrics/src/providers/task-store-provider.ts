@@ -72,9 +72,29 @@ const COVERAGE_STALE_DAYS = 14;
 const COMPLETED_STATUSES = new Set(["merged", "done", "deployed", "released"]);
 const BLOCKED_STATUS = "blocked";
 
-// Task-store PR review-state that denotes an approved ("ship it") review. The
-// live task store records `reviewState` as one of `approved | posted | pending`.
-const SHIP_IT_REVIEW_STATE = "approved";
+/**
+ * Clean first review: the PR is merged, Shipwright-authored and was reviewed
+ * at least once. A merged PR's history is final, so the count does not drift;
+ * an open PR would count as clean until it is patched.
+ */
+function isReviewedShipwrightMerge(p: PrRecord): boolean {
+  return (
+    p.state === "merged" &&
+    p.origin === "shipwright" &&
+    (num(p.reviewCycles) ?? 0) >= 1
+  );
+}
+
+/** Of the reviewed merges, those that never needed a patch cycle. */
+function isCleanFirstReview(p: PrRecord): boolean {
+  return (num(p.patchCycles) ?? 0) === 0;
+}
+
+/** [denominator, numerator] of clean first review over `prs`. */
+function cleanFirstReviewCounts(prs: PrRecord[]): [number, number] {
+  const reviewed = prs.filter(isReviewedShipwrightMerge);
+  return [reviewed.length, reviewed.filter(isCleanFirstReview).length];
+}
 
 // Zero aggregates for graceful degradation when admin stats endpoints fail.
 const ZERO_AGG: TokenAggregate = {
@@ -325,8 +345,6 @@ export class TaskStoreProvider implements MetricsProvider {
         return this.featuresTasks(win);
       case "featuresCi":
         return this.featuresCi(win);
-      case "featuresReviews":
-        return this.featuresReviews(win);
       case "mergedPrsByRepo":
         return this.mergedPrsByRepo(win, q.groupBy);
       case "prOutcomes":
@@ -618,16 +636,7 @@ export class TaskStoreProvider implements MetricsProvider {
     const complexityCount = (n: number) =>
       completed.filter((t) => num(t.complexity) === n).length;
 
-    const shipIt = prs.filter(
-      (p) => p.reviewState === SHIP_IT_REVIEW_STATE,
-    ).length;
-
-    // Interim proxy for true review-findings tracking (deferred — needs a
-    // schema decision): reviewCycles + patchCycles per PR, averaged. This is
-    // an iteration count, not a findings count.
-    const avgReviewIterations = avg(
-      prs.map((p) => (num(p.reviewCycles) ?? 0) + (num(p.patchCycles) ?? 0)),
-    );
+    const [cleanReviewTotal, cleanReviewClean] = cleanFirstReviewCounts(prs);
 
     // Shipwright-authored PRs merged in the period (POM-1.1/1.2/4.1 origin
     // tracking) — same origin/state predicate mergedPrsByRepo uses, just
@@ -653,9 +662,8 @@ export class TaskStoreProvider implements MetricsProvider {
       "simplify_avg_naming",
       "simplify_avg_complexity",
       "simplify_avg_consistency",
-      "reviews_total",
-      "reviews_ship_it",
-      "avg_review_iterations",
+      "clean_first_review_total",
+      "clean_first_review_clean",
       "shipwright_prs_merged",
       "complexity_1",
       "complexity_2",
@@ -684,9 +692,8 @@ export class TaskStoreProvider implements MetricsProvider {
       avg(completed.map((t) => num(t.simplifyNaming))),
       avg(completed.map((t) => num(t.simplifyComplexity))),
       avg(completed.map((t) => num(t.simplifyConsistency))),
-      prs.length,
-      shipIt,
-      avgReviewIterations,
+      cleanReviewTotal,
+      cleanReviewClean,
       shipwrightPrsMerged,
       complexityCount(1),
       complexityCount(2),
@@ -704,7 +711,7 @@ export class TaskStoreProvider implements MetricsProvider {
   /**
    * Structured diagnostic (STB-1.1): the window has completed tasks but the
    * PR read came back empty — the usual cause is a task-store token that is
-   * scoped such that GET /prs returns nothing, which renders the SHIP IT KPI
+   * scoped such that GET /prs returns nothing, which renders the clean-first-review KPI
    * as "--%". `prsPreWindow` is the raw updatedSince pre-filter count (before
    * client-side repo/window filtering); `prsPostWindow` is what summary() saw.
    * Logs only counts and the window — never tokens or URLs. Best-effort: a
@@ -800,9 +807,9 @@ export class TaskStoreProvider implements MetricsProvider {
       "simplify_passes",
       "simplify_fixes",
       "tasks_blocked",
-      "reviews",
+      "clean_first_review_total",
       "tasks_started",
-      "reviews_ship_it",
+      "clean_first_review_clean",
       "avg_actual_hours",
       "avg_estimated_hours",
       "avg_retries",
@@ -839,7 +846,9 @@ export class TaskStoreProvider implements MetricsProvider {
         : null;
 
       // Shipwright-authored PRs merged in this period — bucketed the same
-      // way reviews_ship_it is (over dayPrs, keyed by mergedAt ?? createdAt).
+      // way clean_first_review is (over dayPrs, keyed by mergedAt ?? createdAt).
+      const [cleanTotalInPeriod, cleanInPeriod] =
+        cleanFirstReviewCounts(dayPrs);
       const shipwrightPrsMergedInPeriod = dayPrs.filter(
         (pr) => pr.state === "merged" && pr.origin === "shipwright",
       ).length;
@@ -853,9 +862,9 @@ export class TaskStoreProvider implements MetricsProvider {
         c.filter((t) => num(t.simplifyTotal) !== null).length,
         sum(c.map((t) => num(t.simplifyTotal))),
         blockedOn(p).length,
-        dayPrs.length,
+        cleanTotalInPeriod,
         startedOn(p).length,
-        dayPrs.filter((pr) => pr.reviewState === SHIP_IT_REVIEW_STATE).length,
+        cleanInPeriod,
         avg(c.map(cycleHours)), // avg_actual_hours ≈ cycle time
         avg(c.map((t) => num(t.hours))),
         null, // avg_retries — no source
@@ -887,43 +896,6 @@ export class TaskStoreProvider implements MetricsProvider {
       const arr = map.get(p) ?? [];
       arr.push(t);
       map.set(p, arr);
-    }
-    return map;
-  }
-
-  /**
-   * Groups PR records by feature prefix, originating from `tasks` rather than
-   * the since-removed stored `PullRequest.taskId` column — that field was
-   * populated only ~10% of the time (0% in several repos), so grouping from
-   * it silently dropped the large majority of PRs. Each task supplies its own id-derived prefix and its `.pr`
-   * field is matched against the fetched PR list by (repo, prNumber) to find
-   * the PR record to attach. Because the loop is per-task, a PR shared by
-   * multiple tasks (the bundle case) is attached under each of those tasks'
-   * own feature buckets rather than only one.
-   */
-  private groupPrsByPrefix(
-    tasks: TaskRecord[],
-    prs: PrRecord[],
-  ): Map<string, PrRecord[]> {
-    const map = new Map<string, PrRecord[]>();
-    for (const t of tasks) {
-      const prefix = featurePrefix(t.id);
-      if (!prefix) continue;
-      if (t.pr == null) continue;
-      // `Task.repo` is nullable (a legal state for unscoped tasks; see
-      // docs/task-store.md), whereas `PullRequest.repo` is always a non-null
-      // string. A strict `p.repo === t.repo` therefore silently drops every
-      // null-repo task's PR — the same silent-drop class this method exists to
-      // fix. Treat a null/undefined `t.repo` as unscoped and match on prNumber
-      // alone; otherwise require the repo to match so two PRs sharing a number
-      // across repos can't be confused.
-      const pr = prs.find(
-        (p) => (t.repo == null || p.repo === t.repo) && p.prNumber === t.pr,
-      );
-      if (!pr) continue;
-      const arr = map.get(prefix) ?? [];
-      arr.push(pr);
-      map.set(prefix, arr);
     }
     return map;
   }
@@ -965,21 +937,6 @@ export class TaskStoreProvider implements MetricsProvider {
       prefix,
       group.length,
       group.filter((t) => num(t.ciFixAttempts) === 0).length,
-    ]);
-    return table(columns, rows);
-  }
-
-  private async featuresReviews(win: {
-    from: string;
-    to: string;
-  }): Promise<MetricTable> {
-    const [tasks, prs] = await Promise.all([this.tasks(win), this.prs(win)]);
-    const groups = this.groupPrsByPrefix(tasks, prs);
-    const columns = ["feature_prefix", "reviews_total", "reviews_ship_it"];
-    const rows = [...groups.entries()].map(([prefix, group]) => [
-      prefix,
-      group.length,
-      group.filter((p) => p.reviewState === SHIP_IT_REVIEW_STATE).length,
     ]);
     return table(columns, rows);
   }

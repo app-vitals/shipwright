@@ -150,8 +150,8 @@ describe("all accounts", () => {
       "tasks_blocked",
       "ci_gates_total",
       "ci_first_pass",
-      "reviews_total",
-      "reviews_ship_it",
+      "clean_first_review_total",
+      "clean_first_review_clean",
     ]) {
       expect(Number(all[k])).toBe(Number(a[k]) + Number(b[k]));
     }

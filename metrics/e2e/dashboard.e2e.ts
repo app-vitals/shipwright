@@ -148,9 +148,9 @@ function makeSummaryResponse(overrides: Record<string, unknown> = {}) {
       simplifyAvgNaming: 3.2,
       simplifyAvgComplexity: 0.9,
       simplifyAvgConsistency: 1.5,
-      reviewsTotal: 38,
-      reviewsShipIt: 30,
-      reviewShipItRate: 78.95,
+      cleanFirstReviewTotal: 38,
+      cleanFirstReviewClean: 30,
+      cleanFirstReviewRate: 78.95,
       shipwrightPrsMerged: 12,
       complexityDist: { c1: 10, c2: 15, c3: 12, c4: 4, c5: 1 },
       avgFixCascadeDepth: null,
@@ -174,9 +174,9 @@ function makeTrendsResponse(rowCount = 3) {
     simplifyPasses: 2,
     simplifyFixes: 3,
     tasksBlocked: 0,
-    reviews: 4,
+    cleanFirstReviewTotal: 4,
     tasksStarted: 6 + i,
-    reviewsShipIt: 3,
+    cleanFirstReviewClean: 3,
     avgActualHours: 3.5,
     avgEstimatedHours: 4.0,
     avgRetries: 1.0,
@@ -267,9 +267,9 @@ function makeTrendsResponseWithFullFields(rowCount = 7) {
     simplifyPasses: 2,
     simplifyFixes: 3,
     tasksBlocked: 1,
-    reviews: 4,
+    cleanFirstReviewTotal: 4,
     tasksStarted: 6 + i,
-    reviewsShipIt: 3,
+    cleanFirstReviewClean: 3,
     avgActualHours: 3.5,
     avgEstimatedHours: 4.0,
     avgRetries: 1.0,
@@ -507,14 +507,12 @@ test.describe("Dashboard — feature breakdown panel", () => {
         tasksCompleted: 10,
         avgActualH: 3.5,
         ciFirstPassRate: 85.0,
-        reviewShipItRate: 90.0,
       },
       {
         prefix: "MQ",
         tasksCompleted: 8,
         avgActualH: 4.2,
         ciFirstPassRate: 75.0,
-        reviewShipItRate: 80.0,
       },
     ];
     await mockMetricsAPIs(page, { featureRows });
@@ -545,7 +543,6 @@ test.describe("Dashboard — feature breakdown panel", () => {
         tasksCompleted: 10,
         avgActualH: 3.5,
         ciFirstPassRate: 85.0,
-        reviewShipItRate: 90.0,
       },
     ];
     await mockMetricsAPIs(page, { featureRows });
@@ -557,7 +554,7 @@ test.describe("Dashboard — feature breakdown panel", () => {
     const firstRow = rows.nth(0);
     // CI pass rate cell should contain "%"
     const cells = firstRow.locator("td");
-    const ciCell = cells.nth(3); // Feature, Tasks, Avg Hrs, CI Pass, Review
+    const ciCell = cells.nth(3); // Feature, Tasks, Avg Hrs, CI Pass
     await expect(ciCell).toContainText("%");
   });
 });
@@ -829,18 +826,18 @@ test.describe("Dashboard — MG-1.2 clickable metric graphs", () => {
     );
   });
 
-  test("clicking review-ship-it KPI card opens modal", async ({ page }) => {
+  test("clicking clean-first-review KPI card opens modal", async ({ page }) => {
     await mockMetricsAPIsWithFullTrends(page);
     await injectSessionCookie(page);
     await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
 
-    const card = page.locator('[data-metric="review-ship-it"]').first();
+    const card = page.locator('[data-metric="clean-first-review"]').first();
     await card.click();
 
     const modal = page.locator("#metric-modal");
     await expect(modal).not.toHaveAttribute("hidden");
     await expect(page.locator("#metric-modal-title")).toContainText(
-      "Review SHIP IT Rate",
+      "Clean first review",
     );
   });
 
@@ -1791,7 +1788,6 @@ test.describe("Dashboard — staged section loading", () => {
               tasksCompleted: 10,
               avgActualH: 3.5,
               ciFirstPassRate: 85.0,
-              reviewShipItRate: 90.0,
             },
           ]),
         ),

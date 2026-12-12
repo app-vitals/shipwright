@@ -242,10 +242,10 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
             <div class="kpi-value" id="kpi-shipwright-prs"><span class="skeleton">&nbsp;</span></div>
             <div class="kpi-meta">origin=shipwright, state=merged</div>
           </div>
-          <div class="kpi-card" data-metric="review-ship-it">
-            <div class="kpi-label">Review SHIP IT Rate${infoIcon("% of code reviews that received an immediate ship-it verdict")}</div>
+          <div class="kpi-card" data-metric="clean-first-review">
+            <div class="kpi-label">Clean first review${infoIcon("Share of merged Shipwright PRs that Shipwright reviewed and that needed no patch cycle")}</div>
             <div class="kpi-value" id="kpi-review-rate"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta">SHIP IT / total reviews</div>
+            <div class="kpi-meta" id="kpi-review-meta">clean / reviewed merged PRs</div>
           </div>
         </div>
       </section>
@@ -319,23 +319,6 @@ ${systemCronsSection}
             </div>
           </div>
 
-          <!-- Reviews -->
-          <div class="quality-panel">
-            <h3 class="panel-title">Reviews</h3>
-            <div class="stat-row" data-metric="reviews-total">
-              <span class="stat-label">Total reviews${infoIcon("Code reviews run by the shipwright review agent")}</span>
-              <span class="stat-value" id="review-total">--</span>
-            </div>
-            <div class="stat-row" data-metric="reviews-ship-it">
-              <span class="stat-label">SHIP IT${infoIcon("Reviews where no blocking issues were found")}</span>
-              <span class="stat-value good" id="review-ship-it">--</span>
-            </div>
-            <div class="stat-row" data-metric="review-iterations">
-              <span class="stat-label">Review Iterations${infoIcon("Avg review + patch cycles per PR — an iteration-count proxy, not a findings count")}</span>
-              <span class="stat-value" id="review-iterations">--</span>
-            </div>
-          </div>
-
           <!-- Coverage -->
           <div class="quality-panel">
             <h3 class="panel-title">Coverage</h3>
@@ -383,7 +366,6 @@ ${systemCronsSection}
                 <th>Tasks${infoIcon("Number of tasks shipped in this feature")}</th>
                 <th>Avg Hrs${infoIcon("Mean actual hours per task")}</th>
                 <th>CI Pass${infoIcon("CI first-pass rate for this feature's tasks")}</th>
-                <th>Review${infoIcon("SHIP IT rate for this feature's tasks")}</th>
               </tr>
             </thead>
             <tbody id="features-tbody"></tbody>

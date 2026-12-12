@@ -60,10 +60,10 @@
             <div class="kpi-value" id="kpi-shipwright-prs"><span class="skeleton">&nbsp;</span></div>
             <div class="kpi-meta">origin=shipwright, state=merged</div>
           </div>
-          <div class="kpi-card" data-metric="review-ship-it">
-            <div class="kpi-label">Review SHIP IT Rate</div>
+          <div class="kpi-card" data-metric="clean-first-review">
+            <div class="kpi-label">Clean first review</div>
             <div class="kpi-value" id="kpi-review-rate"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta">SHIP IT / total reviews</div>
+            <div class="kpi-meta" id="kpi-review-meta">clean / reviewed merged PRs</div>
           </div>
         </div>
       </section>
@@ -127,19 +127,6 @@
               <div class="bar-item"><span class="bar-label">Naming</span><div class="bar-track"><div class="bar-fill" id="bar-naming"></div></div><span class="bar-val" id="val-naming">--</span></div>
               <div class="bar-item"><span class="bar-label">Complexity</span><div class="bar-track"><div class="bar-fill" id="bar-complexity"></div></div><span class="bar-val" id="val-complexity">--</span></div>
               <div class="bar-item"><span class="bar-label">Consistency</span><div class="bar-track"><div class="bar-fill" id="bar-consistency"></div></div><span class="bar-val" id="val-consistency">--</span></div>
-            </div>
-          </div>
-
-          <!-- Reviews -->
-          <div class="quality-panel">
-            <h3 class="panel-title">Reviews</h3>
-            <div class="stat-row">
-              <span class="stat-label">Total reviews</span>
-              <span class="stat-value" id="review-total">--</span>
-            </div>
-            <div class="stat-row">
-              <span class="stat-label">SHIP IT</span>
-              <span class="stat-value good" id="review-ship-it">--</span>
             </div>
           </div>
 

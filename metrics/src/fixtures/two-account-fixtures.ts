@@ -6,10 +6,10 @@
  * recomputed from summed counts differs from the mean of the per-account
  * ratios:
  *
- *            ci first pass   ship-it reviews
- *   acc-a    1 / 1  = 1.000   1 / 2 = 0.500
- *   acc-b    1 / 3  = 0.333   3 / 4 = 0.750
- *   all      2 / 4  = 0.500   4 / 6 = 0.667   (mean of ratios: 0.667 / 0.625)
+ *            ci first pass   clean first review
+ *   acc-a    1 / 1  = 1.000   1 / 1 = 1.000
+ *   acc-b    1 / 3  = 0.333   1 / 3 = 0.333
+ *   all      2 / 4  = 0.500   2 / 4 = 0.500   (mean of ratios: 0.667 / 0.667)
  *
  * Additive: the default single-account fixtures and stand-in data set are
  * untouched. Dates are offsets from `anchor`, so everything sits inside 7d.
@@ -140,6 +140,9 @@ export function twoAccountDataset(anchor: string): TwoAccountDataset {
       state: "open",
       mergedAt: null,
     }),
+    // Reviewed Shipwright merges that needed a patch cycle (not clean).
+    pr(ACC_B, 15, "org/only-b", { reviewCycles: 2, patchCycles: 1 }),
+    pr(ACC_B, 16, "org/only-b", { reviewCycles: 1, patchCycles: 2 }),
   ];
 
   const systemCrons: TwoAccountCron[] = [
