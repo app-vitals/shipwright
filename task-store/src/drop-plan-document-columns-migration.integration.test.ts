@@ -102,6 +102,9 @@ async function runMigration(prisma: PrismaClient): Promise<void> {
 /** ACM-5.2 (20261130000000) later drops ownerId/ownerType from PlanDocument. */
 const LATER_DROPPED_COLUMNS = ["ownerId", "ownerType"] as const;
 
+/** quality-recording 4.1 (20261212020000) later adds these to PlanDocument. */
+const LATER_ADDED_COLUMNS = ["pluginVersion", "model", "ranBy"] as const;
+
 async function runLaterMigrations(prisma: PrismaClient): Promise<void> {
   await prisma.$executeRawUnsafe(
     `ALTER TABLE "PlanDocument" ${LATER_DROPPED_COLUMNS.map((c) => `DROP COLUMN IF EXISTS "${c}"`).join(", ")};`,
@@ -195,9 +198,12 @@ describeOrSkip(
         },
       });
       expect(Object.keys(doc).sort()).toEqual(
-        KEPT_COLUMNS.filter(
-          (c) => !(LATER_DROPPED_COLUMNS as readonly string[]).includes(c),
-        ).sort(),
+        [
+          ...KEPT_COLUMNS.filter(
+            (c) => !(LATER_DROPPED_COLUMNS as readonly string[]).includes(c),
+          ),
+          ...LATER_ADDED_COLUMNS,
+        ].sort(),
       );
     });
   },

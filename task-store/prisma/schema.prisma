@@ -915,6 +915,13 @@ model Session {
 // tasks carrying specDocumentId (session-documents-simplify). The owner lives
 // on the Session only.
 
+// quality-recording 4.1: who ran the planning session that wrote a document.
+enum PlanDocumentRanBy {
+  person
+  agent_with_person
+  agent_autonomous
+}
+
 enum PlanDocumentKind {
   spec
   plan
@@ -933,6 +940,13 @@ model PlanDocument {
 
   prUrl        String? // docs PR carrying the file; its PR status is derived (document-derived.ts)
   originTaskId String? // the prd/initiative task this document came from
+
+  // quality-recording 4.1: the stamp of the run that wrote the document. All
+  // three are NULL for documents registered by older plugins. First stamp wins:
+  // re-registering never overwrites (document-service.ts).
+  pluginVersion String?
+  model         String?
+  ranBy         PlanDocumentRanBy?
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

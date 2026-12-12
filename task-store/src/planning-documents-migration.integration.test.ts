@@ -56,6 +56,16 @@ const DROP_ACCOUNT_ID_DEFAULTS_SQL_PATH = join(
   "migration.sql",
 );
 
+/** quality-recording 4.1: the later migration that adds the stamp columns and their enum. */
+const ADD_STAMP_SQL_PATH = join(
+  import.meta.dir,
+  "..",
+  "prisma",
+  "migrations",
+  "20261212020000_add_plan_document_stamp",
+  "migration.sql",
+);
+
 /** Columns this migration adds to existing tables — all must be nullable. */
 const NEW_SESSION_COLUMNS = [
   "owner",
@@ -96,6 +106,7 @@ async function revert(prisma: PrismaClient): Promise<void> {
   await prisma.$executeRawUnsafe('DROP TABLE IF EXISTS "PlanDocument";');
   await prisma.$executeRawUnsafe('DROP TYPE IF EXISTS "PlanDocumentKind";');
   await prisma.$executeRawUnsafe('DROP TYPE IF EXISTS "PlanDocumentState";');
+  await prisma.$executeRawUnsafe('DROP TYPE IF EXISTS "PlanDocumentRanBy";');
   for (const column of NEW_SESSION_COLUMNS) {
     await prisma.$executeRawUnsafe(
       `ALTER TABLE "Session" DROP COLUMN IF EXISTS "${column}";`,
@@ -135,6 +146,10 @@ async function runLaterPlanDocumentMigrations(
   for (const statement of migrationStatements(
     DROP_ACCOUNT_ID_DEFAULTS_SQL_PATH,
   ).filter((statement) => /"PlanDocument"/.test(statement))) {
+    await prisma.$executeRawUnsafe(statement);
+  }
+  // quality-recording 4.1: the stamp columns.
+  for (const statement of migrationStatements(ADD_STAMP_SQL_PATH)) {
     await prisma.$executeRawUnsafe(statement);
   }
 }

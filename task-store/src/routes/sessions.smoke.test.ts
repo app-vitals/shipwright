@@ -1247,6 +1247,34 @@ describe("POST /sessions/:slug/plan request/response shapes (smoke)", () => {
     });
   });
 
+  it("forwards the plan's pluginVersion/model/ranBy stamp to the planner", async () => {
+    const { app, inputs } = recordingApp();
+    const stamp = {
+      pluginVersion: "1.2.3",
+      model: "m",
+      ranBy: "agent_with_person",
+    };
+    const res = await app.request("/s/plan", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        plan: { repo: "org/home", path: "planning/s/PLAN.md", ...stamp },
+        tasks: [],
+      }),
+    });
+    expect(res.status).toBe(200);
+    expect((inputs[0] as { plan: object }).plan).toMatchObject(stamp);
+  });
+
+  it("an unknown plan ranBy is 400", async () => {
+    const { app, inputs } = recordingApp();
+    const res = await post(app, {
+      plan: { repo: "org/home", path: "planning/s/PLAN.md", ranBy: "robot" },
+    });
+    expect(res.status).toBe(400);
+    expect(inputs).toHaveLength(0);
+  });
+
   it("a malformed closes is 400", async () => {
     const { app, inputs } = recordingApp();
     const res = await post(app, { closes: { taskId: 3 } });

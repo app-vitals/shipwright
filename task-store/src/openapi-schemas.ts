@@ -685,6 +685,17 @@ export type PullRequest = z.infer<typeof PullRequestSchema>;
 // PlanDocument is declared here (ahead of its own section below) because
 // SessionSchema embeds it.
 const PLAN_DOCUMENT_KIND_VALUES = ["spec", "plan"] as const;
+const PLAN_DOCUMENT_RAN_BY_VALUES = [
+  "person",
+  "agent_with_person",
+  "agent_autonomous",
+] as const;
+const STAMP_PLUGIN_VERSION_DESC =
+  "Version of the Shipwright plugin that wrote the document. First stamp wins: once a document has any stamp, later registrations never change it. Null for documents from older plugins.";
+const STAMP_MODEL_DESC =
+  "Model that wrote the document (see `pluginVersion` for the first-write-wins rule).";
+const STAMP_RAN_BY_DESC =
+  "Who ran the planning session: `person`, `agent_with_person` or `agent_autonomous` (see `pluginVersion` for the first-write-wins rule).";
 export const PlanDocumentSchema = z
   .object({
     id: z.string().openapi({ example: "clxdoc1234567890" }),
@@ -714,6 +725,21 @@ export const PlanDocumentSchema = z
       .nullable()
       .openapi({ example: "https://github.com/org/repo/pull/12" }),
     originTaskId: z.string().nullable().openapi({ example: null }),
+    pluginVersion: z
+      .string()
+      .nullable()
+      .optional()
+      .openapi({ example: "1.42.0", description: STAMP_PLUGIN_VERSION_DESC }),
+    model: z
+      .string()
+      .nullable()
+      .optional()
+      .openapi({ example: "claude-opus-5-5", description: STAMP_MODEL_DESC }),
+    ranBy: z
+      .enum(PLAN_DOCUMENT_RAN_BY_VALUES)
+      .nullable()
+      .optional()
+      .openapi({ example: "person", description: STAMP_RAN_BY_DESC }),
     createdAt: z
       .string()
       .datetime()
@@ -1422,6 +1448,23 @@ const SessionPlanDocumentSchema = z
       .array(z.string().min(1))
       .optional()
       .openapi({ example: ["org/repo", "org/other"] }),
+    pluginVersion: z
+      .string()
+      .min(1)
+      .nullable()
+      .optional()
+      .openapi({ example: "1.42.0", description: STAMP_PLUGIN_VERSION_DESC }),
+    model: z
+      .string()
+      .min(1)
+      .nullable()
+      .optional()
+      .openapi({ example: "claude-opus-5-5", description: STAMP_MODEL_DESC }),
+    ranBy: z
+      .enum(PLAN_DOCUMENT_RAN_BY_VALUES)
+      .nullable()
+      .optional()
+      .openapi({ example: "person", description: STAMP_RAN_BY_DESC }),
   })
   .openapi("SessionPlanDocument");
 
@@ -3461,6 +3504,23 @@ export const RegisterPlanDocumentBodySchema = z
       description:
         "Specs only: the initiative/idea/prd task this spec answers. When set, an open task is closed (`done`, `source` = the spec path) and gets `specDocumentId` linked; an already-closed one is only linked; a `dev` task or missing task is left alone.",
     }),
+    pluginVersion: z
+      .string()
+      .min(1)
+      .nullable()
+      .optional()
+      .openapi({ example: "1.42.0", description: STAMP_PLUGIN_VERSION_DESC }),
+    model: z
+      .string()
+      .min(1)
+      .nullable()
+      .optional()
+      .openapi({ example: "claude-opus-5-5", description: STAMP_MODEL_DESC }),
+    ranBy: z
+      .enum(PLAN_DOCUMENT_RAN_BY_VALUES)
+      .nullable()
+      .optional()
+      .openapi({ example: "person", description: STAMP_RAN_BY_DESC }),
   })
   .openapi("RegisterPlanDocumentBody");
 
