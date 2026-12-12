@@ -41,6 +41,8 @@
  *                              a resend replaces the pass (200), a new key is 201. Separate from
  *                              the findings ledger; off the MCP surface.
  *   GET    /prs/:id/review-passes  list the PR's passes, oldest first (?commitSha, ?reviewCycle)
+ *   PUT    /prs/:id/review-passes/:passKey/github-review-id  set the posted GitHub review id on an existing
+ *                              pass (idempotent; an id already set is kept; 404 when the pass is missing)
  */
 
 import { readJson } from "@app-vitals/agent-lib/http";
@@ -94,9 +96,11 @@ import {
   PrListResponseSchema,
   PullRequestSchema,
   RecordReviewPassBodySchema,
+  ReviewPassKeyParamSchema,
   ReviewPassListQuerySchema,
   ReviewPassListResponseSchema,
   ReviewPassSchema,
+  SetReviewPassGithubReviewIdBodySchema,
   UpdatePrBodySchema,
 } from "../openapi-schemas.ts";
 import {
@@ -742,6 +746,39 @@ const listReviewPassesRoute = createRoute({
   },
 });
 
+const setReviewPassGithubReviewIdRoute = createRoute({
+  method: "put",
+  path: "/:id/review-passes/:passKey/github-review-id",
+  tags: ["PRs"],
+  summary: "Set the posted GitHub review id on an existing review pass",
+  description:
+    "Sets `githubReviewId` on every outcome row of the pass identified by the PR and `passKey` (`commit:<sha>` or `cycle:<n>`, URL-encoded). The review pass is written before the review is posted, so the id is added by this second write. Accepts only the id. Idempotent: re-sending the same id changes nothing, and a different id for a pass that already has one is ignored (the stored id is returned). Returns the pass. Not part of the public MCP tool surface. `400` on a malformed body; `404` when the PR or the pass does not exist (nothing is written).",
+  request: {
+    params: ReviewPassKeyParamSchema,
+    body: {
+      content: {
+        "application/json": { schema: SetReviewPassGithubReviewIdBodySchema },
+      },
+      required: true,
+    },
+  },
+  responses: {
+    200: {
+      content: { "application/json": { schema: ReviewPassSchema } },
+      description: "The pass, carrying its stored review id",
+    },
+    400: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description: "Bad request — malformed body",
+    },
+    404: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description:
+        "Not found — the PR or the pass does not exist, or the PR's repo is outside the token's scope",
+    },
+  },
+});
+
 // ─── Factory ──────────────────────────────────────────────────────────────────
 
 /** Default when no review-pass service is wired: every call fails loudly. */
@@ -750,6 +787,9 @@ const unwiredReviewPassService: ReviewPassServiceLike = {
     throw new Error("review passes are not configured");
   },
   async list() {
+    throw new Error("review passes are not configured");
+  },
+  async setGithubReviewId() {
     throw new Error("review passes are not configured");
   },
 };
@@ -1393,6 +1433,18 @@ export function createPrsRoutes(
       reviewCycle,
     });
     return c.json({ passes }, 200);
+  });
+
+  // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
+  app.openapi(setReviewPassGithubReviewIdRoute, async (c): Promise<any> => {
+    await loadScopedPr(c);
+    const { githubReviewId } = c.req.valid("json");
+    const pass = await reviewPassService.setGithubReviewId(
+      c.req.param("id"),
+      c.req.valid("param").passKey,
+      githubReviewId,
+    );
+    return c.json(pass, 200);
   });
 
   return app;

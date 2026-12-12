@@ -2194,6 +2194,7 @@ export const ReviewerOutcomeSchema = z
     postedCount: z.number().int().openapi({ example: 2 }),
     verdict: z.string().openapi({ example: "COMMENT" }),
     totalFindings: z.number().int().openapi({ example: 3 }),
+    githubReviewId: z.string().nullable().openapi({ example: "2500012345" }),
     createdAt: z
       .string()
       .datetime()
@@ -2240,6 +2241,11 @@ export const ReviewPassSchema = z
     reviewCycle: z.number().int().nullable().openapi({ example: null }),
     verdict: z.string().openapi({ example: "COMMENT" }),
     totalFindings: z.number().int().openapi({ example: 3 }),
+    githubReviewId: z.string().nullable().openapi({
+      example: "2500012345",
+      description:
+        "GitHub id of the posted review; null until set by `PUT /prs/:id/review-passes/:passKey/github-review-id`.",
+    }),
     createdAt: z
       .string()
       .datetime()
@@ -2248,6 +2254,30 @@ export const ReviewPassSchema = z
     findings: z.array(ReviewFindingSchema),
   })
   .openapi("ReviewPass");
+
+/** Path params for PUT /prs/:id/review-passes/:passKey/github-review-id */
+export const ReviewPassKeyParamSchema = z.object({
+  id: z.string().openapi({ param: { name: "id", in: "path" } }),
+  passKey: z
+    .string()
+    .min(1)
+    .openapi({
+      param: { name: "passKey", in: "path" },
+      example: "commit:9fceb02d",
+      description: "The pass key (`commit:<sha>` or `cycle:<n>`), URL-encoded.",
+    }),
+});
+
+/** Body for PUT /prs/:id/review-passes/:passKey/github-review-id */
+export const SetReviewPassGithubReviewIdBodySchema = z
+  .object({
+    githubReviewId: z
+      .string()
+      .min(1)
+      .openapi({ example: "2500012345", description: "GitHub review id." }),
+  })
+  .strict()
+  .openapi("SetReviewPassGithubReviewIdBody");
 
 /** Query params for GET /prs/:id/review-passes */
 export const ReviewPassListQuerySchema = z

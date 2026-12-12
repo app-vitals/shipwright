@@ -85,6 +85,11 @@ import type { GeneratedTool } from "./generated-tools.ts";
  * review command, not by ad hoc MCP callers, and the read is a quality
  * record kept off the public surface with it.
  *
+ * quality-recording-6.1 added `PUT /prs/{id}/review-passes/{passKey}/github-review-id`
+ * (set the posted review id on a pass). Its derived tool name,
+ * `prs_github_review_id`, is excluded: the review command writes it after
+ * posting, not ad hoc MCP callers.
+ *
  * pipeline-friction-2.2 added `GET /prs/{id}/ci-results` (the CI workflow
  * results recorded for a PR; they are written through `PATCH /prs/{id}`,
  * which already has a tool). Its derived tool name, `prs_ci_results`, is
@@ -142,6 +147,9 @@ export const EXCLUDED_TOOLS: readonly string[] = [
   "prs_review_passes",
   // prs: CI workflow results (pipeline-friction-2.2, GET /prs/{id}/ci-results).
   "prs_ci_results",
+  // prs: posted GitHub review id on a review pass (quality-recording-6.1,
+  // PUT /prs/{id}/review-passes/{passKey}/github-review-id).
+  "prs_github_review_id",
 ] as const;
 
 /**

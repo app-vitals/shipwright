@@ -99,6 +99,17 @@ describe("review-pass routes stay off the MCP surface (quality-recording-2.1)", 
     expect(allowedTools(tools)).toEqual([]);
   });
 
+  it("excludes the review-id write (quality-recording-6.1)", async () => {
+    const spec = (await Bun.file(
+      new URL("../../task-store/openapi.json", import.meta.url),
+    ).json()) as { paths: Record<string, Record<string, unknown>> };
+    const ops =
+      spec.paths["/prs/{id}/review-passes/{passKey}/github-review-id"] ?? {};
+    expect(Object.keys(ops)).toEqual(["put"]);
+    // generate-mcp-tools names a trailing action segment <resource>_<slug>.
+    expect(EXCLUDED_TOOLS).toContain("prs_github_review_id");
+  });
+
   it("excludes the CI results read (pipeline-friction-2.2)", () => {
     expect(EXCLUDED_TOOLS).toContain("prs_ci_results");
     const tool = {

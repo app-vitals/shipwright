@@ -105,7 +105,9 @@ A review pass records what each reviewer returned on one review of a PR, includi
 
 `GET /prs/:id/review-passes` returns `{ passes }`, oldest first. Each pass has its key, `verdict`, `totalFindings`, `outcomes` and `findings`. `?commitSha=` or `?reviewCycle=` narrow it to one pass.
 
-**Scoping.** Both routes use the same PR lookup as the other `/prs/:id/*` routes: an agent token gets `404` for a PR outside its repos or account; admin tokens are unrestricted. Neither route is on the public MCP tool surface (`prs_review_passes` is in `mcp-server/src/tool-allowlist.ts`'s exclusion list).
+`PUT /prs/:id/review-passes/:passKey/github-review-id` sets the posted review's GitHub id on an existing pass. The pass is written before the review is posted, so the id arrives in this second write. The pass is identified by the PR record and its key (`commit:<sha>` or `cycle:<n>`, URL-encoded); the body is only `{ "githubReviewId": "<id>" }` (`400` on anything else). The id is stored in the nullable `ReviewerOutcome.githubReviewId` column on every outcome row of the pass, and the pass read returns it as `githubReviewId` (`null` until set). The write is idempotent: re-sending the same id changes nothing, and a different id for a pass that already has one is ignored (the stored id is returned). `404` when the PR or the pass does not exist, with nothing written. Re-sending the whole pass with `POST` replaces its rows, which clears the id until it is set again.
+
+**Scoping.** All three routes use the same PR lookup as the other `/prs/:id/*` routes: an agent token gets `404` for a PR outside its repos or account; admin tokens are unrestricted. None of the routes is on the public MCP tool surface (`prs_review_passes` and `prs_github_review_id` are in `mcp-server/src/tool-allowlist.ts`'s exclusion list).
 
 ## CI workflow results
 
