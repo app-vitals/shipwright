@@ -131,9 +131,8 @@ describe("/documents routes (smoke)", () => {
       body: JSON.stringify(BODY),
     });
     expect(res.status).toBe(200);
-    expect(
-      (calls.register[0]?.[0] as { ranBy?: unknown }).ranBy,
-    ).toBeUndefined();
+    const input = calls.register[0]?.[0] as { ranBy?: unknown } | undefined;
+    expect(input?.ranBy).toBeUndefined();
   });
 
   it("POST rejects an unknown ranBy with 400", async () => {
