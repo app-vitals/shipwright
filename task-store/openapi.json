@@ -6231,6 +6231,14 @@
             "example": "plan-session",
             "description": "Names the origin: a document id, skill name, cron name, etc."
           },
+          "causedByPr": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "org/repo#12",
+            "description": "The PR this task was filed to fix a defect from, as `org/repo#number`. Distinct from `pr`, which is the PR this task itself produces. Set by the filer, never inferred; first write wins (once set, later writes are ignored). A malformed value is a 400. Counted as `linkedDefects` on the named PR."
+          },
           "kind": {
             "type": "string",
             "enum": [
@@ -6609,6 +6617,14 @@
             ],
             "example": "plan-session"
           },
+          "causedByPr": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "org/repo#12",
+            "description": "The PR this task was filed to fix a defect from, as `org/repo#number`. Distinct from `pr`, which is the PR this task itself produces. Set by the filer, never inferred; first write wins (once set, later writes are ignored). A malformed value is a 400. Counted as `linkedDefects` on the named PR."
+          },
           "kind": {
             "type": "string",
             "enum": [
@@ -6825,6 +6841,14 @@
             ],
             "example": "high",
             "description": "`low | medium | high`; other values are rejected with 400."
+          },
+          "causedByPr": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "org/repo#12",
+            "description": "The PR this task was filed to fix a defect from, as `org/repo#number`. Distinct from `pr`, which is the PR this task itself produces. Set by the filer, never inferred; first write wins (once set, later writes are ignored). A malformed value is a 400. Counted as `linkedDefects` on the named PR."
           },
           "kind": {
             "type": "string",
@@ -7416,6 +7440,12 @@
             ],
             "example": 5,
             "description": "The PR's total commit count when it was observed merged or closed. Null until recorded. Written via PATCH /prs/:id only when a value is supplied."
+          },
+          "linkedDefects": {
+            "type": "integer",
+            "minimum": 0,
+            "example": 1,
+            "description": "Derived on read, not stored: the number of non-cancelled tasks whose `causedByPr` names this PR, never counting a task for this same PR (its own `pr`). Returned by GET /prs and GET /prs/:id (not under `?fields=`). Nothing is inferred - only tasks that set `causedByPr` count."
           },
           "commitsAfterOpen": {
             "type": [

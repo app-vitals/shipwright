@@ -139,7 +139,7 @@ import {
   UNBLOCK_TARGETS,
   type UnblockTarget,
 } from "../task-service.ts";
-import { isOrgRepo, normalizePr } from "../validate.ts";
+import { causedByPrError, isOrgRepo, normalizePr } from "../validate.ts";
 
 // Fields that gate task claim ownership. Agent tokens must go through the
 // dedicated /claim and /release routes to change these — never generic PATCH.
@@ -256,6 +256,7 @@ export const TASK_PATCH_FIELDS: ReadonlySet<string> = new Set([
   "specDocumentId",
   "originKind",
   "originRef",
+  "causedByPr",
   "skipCount",
   "lastSkippedAt",
   "lastSkipReason",
@@ -367,6 +368,11 @@ export function assertTaskFieldTypes(body: Record<string, unknown>): void {
     throw new BadRequestError(
       `invalid originKind: '${String(body.originKind)}' (accepted: ${ORIGIN_KINDS.join(", ")})`,
     );
+  }
+  // quality-recording 7.1: the defect-source PR, `org/repo#number` (or null).
+  if (body.causedByPr != null) {
+    const err = causedByPrError(body.causedByPr);
+    if (err) throw new BadRequestError(err);
   }
   for (const f of TASK_STRING_ARRAY_FIELDS) {
     const v = body[f];

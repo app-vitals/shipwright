@@ -272,6 +272,11 @@ export interface PullRequestListFilters {
   state?: string;
   reviewState?: string;
   staged?: boolean;
+  /**
+   * Attach the derived `linkedDefects` count to each returned PR. Ignored
+   * when `fields` projects the record.
+   */
+  withLinkedDefects?: boolean;
   limit?: number;
   /**
    * Opaque keyset cursor (see lib/cursor.ts): return PRs strictly after the
@@ -346,8 +351,16 @@ export interface PullRequestListFilters {
 }
 
 /** Paginated list result from PullRequestService.list. */
+/**
+ * A PR record plus the derived `linkedDefects` count (quality-recording 7.1),
+ * present only when the read asked for it.
+ */
+export type PullRequestWithLinkedDefects = PullRequest & {
+  linkedDefects?: number;
+};
+
 export interface PullRequestListResult {
-  prs: PullRequest[];
+  prs: PullRequestWithLinkedDefects[];
   total: number;
   limit: number;
   /** Cursor for the next page; null on the last page. Route coerces undefined to null. */
@@ -457,7 +470,10 @@ interface AppendFindingInput {
 /** The subset of PullRequestService the routes depend on. */
 export interface PullRequestServiceLike {
   list(filters?: PullRequestListFilters): Promise<PullRequestListResult>;
-  get(id: string): Promise<PullRequest | null>;
+  get(
+    id: string,
+    opts?: { withLinkedDefects?: boolean },
+  ): Promise<PullRequestWithLinkedDefects | null>;
   update(id: string, data: Partial<PullRequest>): Promise<PullRequest>;
   claim(
     repo: string,
@@ -556,6 +572,51 @@ export class PullRequestService implements PullRequestServiceLike {
 
   async list(
     filters: PullRequestListFilters = {},
+  ): Promise<PullRequestListResult> {
+    const result = await this.listRows(filters);
+    if (!filters.withLinkedDefects || filters.fields) return result;
+    return { ...result, prs: await this.withLinkedDefects(result.prs) };
+  }
+
+  /**
+   * quality-recording 7.1: attach `linkedDefects` - the number of non-cancelled
+   * tasks (same account) whose `causedByPr` names the PR, never counting a task
+   * for that same PR (its own repo + pr). Derived on read, one batched query.
+   */
+  private async withLinkedDefects<T extends PullRequest>(
+    rows: T[],
+  ): Promise<(T & { linkedDefects: number })[]> {
+    if (rows.length === 0) return [];
+    const refs = rows.map((r) => `${r.repo}#${r.prNumber}`);
+    const tasks = await this.prisma.task.findMany({
+      where: {
+        accountId: { in: [...new Set(rows.map((r) => r.accountId))] },
+        causedByPr: { in: refs },
+        status: { not: "cancelled" },
+      },
+      select: { accountId: true, causedByPr: true, repo: true, pr: true },
+    });
+    const counts = new Map<string, number>();
+    for (const t of tasks) {
+      if (t.causedByPr === null) continue;
+      // A task never counts as a defect of the PR it itself produces.
+      if (
+        t.pr !== null &&
+        t.repo !== null &&
+        t.causedByPr === `${t.repo}#${t.pr}`
+      )
+        continue;
+      const key = `${t.accountId}|${t.causedByPr}`;
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return rows.map((r) => ({
+      ...r,
+      linkedDefects: counts.get(`${r.accountId}|${r.repo}#${r.prNumber}`) ?? 0,
+    }));
+  }
+
+  private async listRows(
+    filters: PullRequestListFilters,
   ): Promise<PullRequestListResult> {
     const callerWhere: Prisma.PullRequestWhereInput = {};
     if (typeof filters.repo === "string" && filters.org === undefined) {
@@ -755,11 +816,16 @@ export class PullRequestService implements PullRequestServiceLike {
     })) as unknown as PullRequest[];
   }
 
-  async get(id: string): Promise<PullRequest | null> {
-    return this.prisma.pullRequest.findUnique({
+  async get(
+    id: string,
+    opts: { withLinkedDefects?: boolean } = {},
+  ): Promise<PullRequestWithLinkedDefects | null> {
+    const row = await this.prisma.pullRequest.findUnique({
       where: { id },
       include: { findings: true, events: true },
     });
+    if (!row || !opts.withLinkedDefects) return row;
+    return (await this.withLinkedDefects([row]))[0] ?? row;
   }
 
   // ─── Writes ────────────────────────────────────────────────────────────────

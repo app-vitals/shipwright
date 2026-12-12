@@ -100,6 +100,7 @@ import {
   type CensusEntryInput,
   MAX_CENSUS_ENTRIES,
   type PullRequestServiceLike,
+  type PullRequestWithLinkedDefects,
 } from "../pull-request-service.ts";
 import { reviewPassInputError } from "../review-pass.ts";
 import type { ReviewPassServiceLike } from "../review-pass-service.ts";
@@ -740,8 +741,9 @@ export function createPrsRoutes(
   // its resolved account; admin: only when narrowed via ?accountId=).
   async function loadScopedPr(
     c: Context<TaskStoreAuthEnv>,
-  ): Promise<PullRequest> {
-    const pr = await prService.get(c.req.param("id") ?? "");
+    opts?: { withLinkedDefects?: boolean },
+  ): Promise<PullRequestWithLinkedDefects> {
+    const pr = await prService.get(c.req.param("id") ?? "", opts);
     const repos = c.get("repos");
     const accountScope = resolveAccountScope(c);
     if (
@@ -800,6 +802,7 @@ export function createPrsRoutes(
           ? Number.parseInt(limitRaw, 10) || undefined
           : undefined,
       updatedSince: c.req.query("updatedSince"),
+      withLinkedDefects: true,
     });
     return c.json(
       {
@@ -1049,7 +1052,7 @@ export function createPrsRoutes(
   // ─── Get one ───────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(getOneRoute, async (c): Promise<any> => {
-    const pr = await loadScopedPr(c);
+    const pr = await loadScopedPr(c, { withLinkedDefects: true });
     return c.json(withCommitsAfterOpen(pr), 200);
   });
 

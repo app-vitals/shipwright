@@ -109,6 +109,14 @@ model Task {
   hitl               Boolean?
   kind               TaskKind @default(dev)
 
+  // ─── Defect source (quality-recording 7.1) ───
+  // Nullable `org/repo#number` naming the PR this task was filed to fix a
+  // defect from. NOT the same as `pr`, which is the PR this task itself
+  // produces. Written by the filer (never inferred); first write wins - once
+  // set it is not changed. Additive, no default. Counted on the named PR's
+  // read as `linkedDefects` (non-cancelled tasks, never a task for its own PR).
+  causedByPr String?
+
   // ─── Planning provenance (PLU-2.1) ───
   // All nullable and default-free so existing rows are untouched. A task has no
   // owner of its own (ACM-5.2): the owner is its session's. planDocumentId /

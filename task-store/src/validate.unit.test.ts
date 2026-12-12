@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { normalizePr } from "./validate.ts";
+import { causedByPrError, normalizePr, parseCausedByPr } from "./validate.ts";
 
 describe("normalizePr", () => {
   it("passes undefined and null through", () => {
@@ -35,5 +35,29 @@ describe("normalizePr", () => {
       Array.isArray(v) && v.length === 1 && Array.isArray(v[0]) ? [] : v,
     );
     expect(r.ok).toBe(false);
+  });
+});
+
+describe("causedByPrError / parseCausedByPr", () => {
+  it("accepts org/repo#number", () => {
+    expect(causedByPrError("org/repo#12")).toBeNull();
+    expect(parseCausedByPr("org/re.po-x#7")).toEqual({
+      repo: "org/re.po-x",
+      prNumber: 7,
+    });
+  });
+
+  it("rejects malformed values with a message naming the format", () => {
+    for (const bad of [
+      "org/repo",
+      "org/repo#0",
+      "x#1",
+      "org/repo#1a",
+      5,
+      null,
+    ]) {
+      expect(causedByPrError(bad)).toContain("org/repo#number");
+    }
+    expect(parseCausedByPr("nope")).toBeNull();
   });
 });
