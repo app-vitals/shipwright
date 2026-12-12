@@ -83,9 +83,10 @@ describeOrSkip("add_plan_document_stamp migration (integration)", () => {
       expect(d.ranBy).toBe(ranBy as never);
     }
     await expect(
-      prisma.$executeRawUnsafe(
-        `UPDATE "PlanDocument" SET "ranBy" = 'robot' WHERE "session" = 's'`,
-      ),
+      (async () =>
+        prisma.$executeRawUnsafe(
+          `UPDATE "PlanDocument" SET "ranBy" = 'robot' WHERE "session" = 's'`,
+        ))(),
     ).rejects.toThrow();
   });
 });
