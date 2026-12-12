@@ -64,6 +64,19 @@ describe("ciResultsInputError", () => {
     expect(ciResultsInputError([base, base])).toMatch(/duplicate/);
   });
 
+  it("caps one batch at 200 results", () => {
+    const batch = (n: number) =>
+      Array.from({ length: n }, (_, i) => ({ ...base, commitSha: `sha${i}` }));
+    expect(ciResultsInputError(batch(200))).toBeNull();
+    expect(ciResultsInputError(batch(201))).toMatch(/at most 200/);
+  });
+
+  it("rejects attemptConclusions that is not an array", () => {
+    expect(
+      ciResultsInputError([{ ...base, attemptConclusions: "failure" }]),
+    ).toMatch(/attemptConclusions/);
+  });
+
   it("rejects non-string failed job names", () => {
     expect(ciResultsInputError([{ ...base, failedJobNames: [1] }])).toMatch(
       /failedJobNames/,
