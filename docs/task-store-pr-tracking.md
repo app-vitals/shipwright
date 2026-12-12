@@ -194,6 +194,10 @@ A PR record that becomes blocked opens a block episode, and one that stops being
 
 Episodes are written by `PullRequestService` through an optional `onTransition(before, after, method, actor)` callback, called after the update commits and never inside the transaction. An error it throws is logged as a warning and the update stays committed. With no callback the service is unchanged. The skip-threshold auto-block (`recordSkip`), the CI-failure-streak auto-block (`patch`), unblock, skip reset, gate enforcement and `PATCH` all fire it; a PR that merges or closes while blocked closes its episode as `merged` or `cancelled`.
 
+## Block episode reads
+
+PR blocks are recorded as block episodes (see [Block episodes](./task-store-telemetry.md#block-episodes)). `GET /block-episodes` lists them (filter by `repo`, `reasonCode`, `resolver`, `state=open|closed`, and a `from`/`to` start-time window) and `GET /block-episodes/summary` groups them by reason code and by resolver with episode, group-key and open counts plus total, median and p90 duration; open episodes count elapsed time to now. Both are scoped to the caller's account and are not exposed through MCP. Field and ordering details: [Block episode reads](./task-store-telemetry.md#block-episode-reads).
+
 ## Unbundled branches (`.shipwright/branches.json`)
 
 A repo can list branches that do not bundle their tasks: `{"unbundled": ["branch", ...]}`. For a listed branch, a same-branch `pr_open` or `approved` dependency no longer satisfies a task (the dependency must be merged, as for a cross-branch edge) in both the ready set and `blockedBy`, and the PR blocked rollup (`GET /prs?blocked=true`) looks only at the task that owns the PR (the most recently created task linked to it) instead of every linked task. The same-branch exclusivity guard still serializes tasks on the branch.

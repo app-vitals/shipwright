@@ -8,7 +8,7 @@ A block episode is one row recording one stretch of time a task or PR record was
 
 - Code, resolver and group key come from `task-store/src/reason-code.ts`. A `main_red` block's `groupKey` is `main_red:{base commit}:{check}`, so two PRs blocked by the same base commit and check share it.
 - `episodeAction(before, after, method, actor)` (`block-episode.ts`, pure) returns `open`, `close` (with `endedBy`) or `nothing`. A PR is blocked when `blocked` is true, a task when `status` is `blocked`. Re-blocking opens a new episode; a reason-text change while blocked does nothing; a terminal new state (`merged`, `cancelled`, PR `closed`) closes with `merged` / `cancelled`; otherwise the close is `human` for an `unblock` or an email actor and `auto` for everything else.
-- `BlockEpisodeService` (`block-episode-service.ts`) opens (idempotent while one is open) and closes. Closing a subject with no open episode, such as a record blocked before the migration, is a no-op. No backfill: only blocks that open after deploy get an episode. No API route exposes episodes yet.
+- `BlockEpisodeService` (`block-episode-service.ts`) opens (idempotent while one is open) and closes. Closing a subject with no open episode, such as a record blocked before the migration, is a no-op. No backfill: only blocks that open after deploy get an episode. Episodes are read through `GET /block-episodes` and `GET /block-episodes/summary` (see [Block episode reads](./task-store-telemetry.md#block-episode-reads)).
 
 ## Reason codes and resolvers
 

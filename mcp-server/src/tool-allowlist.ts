@@ -78,6 +78,10 @@ import type { GeneratedTool } from "./generated-tools.ts";
  * as `sessions_update` / `prs_census` — document registration is driven by
  * the planning skills over HTTP, not by ad hoc MCP callers.
  *
+ * pipeline-friction-3.1 added `GET /block-episodes` and
+ * `GET /block-episodes/summary` (block-episode list and summary reads); both
+ * are excluded, so regenerating the tool set never exposes them.
+ *
  * quality-recording-2.1 added `POST /prs/{id}/review-passes` (record one
  * review pass: per-reviewer outcomes and per-finding rows) and its read,
  * `GET /prs/{id}/review-passes`. Both derive the same tool name,
@@ -150,6 +154,11 @@ export const EXCLUDED_TOOLS: readonly string[] = [
   // prs: posted GitHub review id on a review pass (quality-recording-6.1,
   // PUT /prs/{id}/review-passes/{passKey}/github-review-id).
   "prs_github_review_id",
+  // block-episodes: read-only list and summary (pipeline-friction-3.1) —
+  // pipeline-friction analytics, not part of the agreed public surface. The
+  // generator names tools from the path, hyphen included.
+  "block-episodes_list",
+  "block-episodes_summary",
 ] as const;
 
 /**
