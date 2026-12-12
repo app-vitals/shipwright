@@ -38,6 +38,20 @@ export const EXCLUDED: {
     path: "/system-crons/{}/fire",
     reason: "System-cron fire is scheduler-only; agents never call it.",
   },
+  // Known gaps: script calls the policy does not allow yet. Each should be
+  // added to TASK_STORE_POLICY (then removed here) or the script changed.
+  ...[
+    ["scripts/check-site-docs-freshness.ts", "GET", "/cron-runs/latest"],
+    ["scripts/coverage-summary.ts", "GET", "/coverage-snapshots"],
+    ["scripts/coverage-summary.ts", "POST", "/coverage-snapshots"],
+    ["scripts/agent-readiness-scorer.ts", "GET", "/readiness-snapshots/latest"],
+    ["scripts/agent-readiness-scorer.ts", "POST", "/readiness-snapshots"],
+  ].map(([file, method, path]) => ({
+    file,
+    method,
+    path,
+    reason: "Known gap: not in TASK_STORE_POLICY yet; agent tokens get 403.",
+  })),
 ];
 
 /** Where the policy lives, named in every failure message. */
@@ -70,6 +84,109 @@ export function extractCalls(file: string, text: string): Call[] {
       calls.push({ file, method, path: path || "/" });
     }
   }
+  if (file.endsWith(".ts")) calls.push(...extractScriptCalls(file, text));
+  return calls;
+}
+
+/**
+ * Names that hold the task-store base URL when they reach a script by
+ * parameter or property (`deps.baseUrl`, `cfg.url`), where no local
+ * declaration says where the value came from.
+ */
+export const STORE_URL_NAMES = ["baseUrl", "storeUrl", "taskStoreUrl"];
+
+/**
+ * Scripts that read the task-store URL but build every request through a
+ * helper taking the path as an argument (`${base}${path}`), so no call can be
+ * extracted. Their paths are not checked by this guard.
+ */
+export const HELPER_ROUTED: { file: string; reason: string }[] = [
+  {
+    file: "scripts/learn-dream-tasks.ts",
+    reason: "getJson(path) appends the path to o.baseUrl.",
+  },
+  {
+    file: "scripts/cron-run-recorder.ts",
+    reason: "call(deps, method, path) appends the path to deps.baseUrl.",
+  },
+  {
+    file: "scripts/leak-scan/rotate.ts",
+    reason: "Requests append a taskPath variable to storeUrl.",
+  },
+];
+
+const TS_CALL_RE =
+  /`\$\{((?:[A-Za-z_$][\w$]*\.)*[A-Za-z_$][\w$]*)\}(\/(?:[A-Za-z0-9_\-/.:%]|\$\{[^}`]*\})*)/g;
+const TS_METHOD_RE = /method:\s*["'](GET|POST|PATCH|PUT|DELETE)["']/;
+const ENV_RE = /SHIPWRIGHT_TASK_STORE_URL/;
+
+/**
+ * Task-store calls a TypeScript script builds as `${ident}/path`, where
+ * `ident` holds the task-store URL. A bare identifier is resolved through its
+ * nearest earlier `const`/`let` declaration; with no such declaration (a
+ * parameter or a property), the name must be bound from the env var in the
+ * same file or be in STORE_URL_NAMES. The method comes from a `method:` option
+ * in the request (default GET).
+ */
+export function extractScriptCalls(file: string, text: string): Call[] {
+  if (!ENV_RE.test(text)) return [];
+  const lines = text.split("\n");
+  const bound = new Set(STORE_URL_NAMES);
+  for (const ln of lines) {
+    const m =
+      /\b([A-Za-z_$][\w$]*)\s*(?::|=(?!=))[^:=]*SHIPWRIGHT_TASK_STORE_URL/.exec(
+        ln,
+      );
+    if (m) bound.add(m[1]);
+  }
+
+  const isStore = (expr: string, line: number, depth = 0): boolean => {
+    if (depth > 5) return false;
+    const parts = expr.split(".");
+    const name = parts[parts.length - 1];
+    if (parts.length === 1) {
+      const declRe = new RegExp(`\\b(?:const|let|var)\\s+${name}\\s*=`);
+      for (let i = line - 1; i >= 0; i--) {
+        if (!declRe.test(lines[i])) continue;
+        const rhs = lines
+          .slice(i, i + 3)
+          .join("\n")
+          .split(declRe)[1]
+          .split(";")[0];
+        if (ENV_RE.test(rhs)) return true;
+        const refs = rhs.match(/(?:[A-Za-z_$][\w$]*\.)*[A-Za-z_$][\w$]*/g);
+        // `deps.storeUrl.replace(...)`: try each prefix of the chain.
+        return (refs ?? []).some((r) =>
+          r
+            .split(".")
+            .map((_, k, a) => a.slice(0, k + 1).join("."))
+            .some((c) => c !== name && isStore(c, i, depth + 1)),
+        );
+      }
+    }
+    return bound.has(name);
+  };
+
+  const calls: Call[] = [];
+  lines.forEach((ln, i) => {
+    for (const m of ln.matchAll(TS_CALL_RE)) {
+      if (!isStore(m[1], i)) continue;
+      const after = lines
+        .slice(i, i + 4)
+        .join("\n")
+        .slice((m.index ?? 0) + m[0].length)
+        .split(/\);/)[0];
+      const method =
+        TS_METHOD_RE.exec(after)?.[1] ??
+        TS_METHOD_RE.exec(lines[i - 1] ?? "")?.[1] ??
+        "GET";
+      const path = m[2]
+        .replace(/\/+$/, "")
+        .replace(/(?<=[A-Za-z0-9_-])\$\{[^}]*\}/g, "")
+        .replace(/\$\{[^}]*\}/g, "{}");
+      calls.push({ file, method, path: path || "/" });
+    }
+  });
   return calls;
 }
 
