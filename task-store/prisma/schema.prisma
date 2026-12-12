@@ -92,6 +92,7 @@ model Task {
   mergedAt           String?
   blockedAt          String?
   blockedReason      String?
+  blockedReasonCode  String? // optional explicit block reason code (open string); set with blockedReason, cleared on unblock
   note               String?
   type               String?
   priority           String?
@@ -321,6 +322,7 @@ model PullRequest {
   readyForMergeAt   String? // MPD-1.1: stamped on first phase=merge claim
   blocked           Boolean       @default(false)
   blockedReason     String?
+  blockedReasonCode String? // optional explicit block reason code (open string); set with blockedReason, cleared on unblock
 
   // ─── Origin metrics (POM-1.1) ───
   // All four nullable, purely additive columns. `origin` is written exactly
