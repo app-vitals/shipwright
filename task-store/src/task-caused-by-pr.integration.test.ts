@@ -12,6 +12,7 @@ import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { DEFAULT_ACCOUNT_ID } from "./default-account.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import { PullRequestService } from "./pull-request-service.ts";
+import { assertTaskFieldTypes } from "./routes/tasks.ts";
 import { TaskService } from "./task-service.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
@@ -159,5 +160,19 @@ describeOrSkip("task causedByPr / PR linkedDefects (integration)", () => {
     expect(
       (await prisma.task.findUniqueOrThrow({ where: { id: "b1" } })).causedByPr,
     ).toBe("org/repo#12");
+  });
+
+  it("a malformed causedByPr is rejected before any write, leaving the DB untouched", async () => {
+    await mk("d1", { causedByPr: "org/repo#12" });
+    for (const bad of ["org/repo", "org/repo#0", "x#1", "org/repo#1a", 5]) {
+      const body = { id: "d2", title: "d2", causedByPr: bad };
+      expect(() => assertTaskFieldTypes(body)).toThrow("org/repo#number");
+      // The route validates before it calls the service, so nothing is written.
+    }
+    expect(await prisma.task.findUnique({ where: { id: "d2" } })).toBeNull();
+    expect(
+      (await prisma.task.findUniqueOrThrow({ where: { id: "d1" } })).causedByPr,
+    ).toBe("org/repo#12");
+    expect(await prisma.task.count()).toBe(1);
   });
 });
