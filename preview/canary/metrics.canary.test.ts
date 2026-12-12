@@ -26,10 +26,10 @@ afterAll(async () => {
  * dev-login is the credential; the task-store token is also sent in case a key
  * registry is configured with it.
  */
-async function queueMetrics(
+async function summaryMetrics(
   cookie: string,
 ): Promise<{ status: number; tasksBlocked?: number }> {
-  const res = await fetch(`${t.metricsUrl}/metrics/queue?preset=7d`, {
+  const res = await fetch(`${t.metricsUrl}/metrics/summary?preset=7d`, {
     headers: { ...bearer(t.taskStoreToken), Cookie: cookie },
   });
   if (res.status !== 200) return { status: res.status };
@@ -42,7 +42,7 @@ async function queueMetrics(
 describe("metrics canary", () => {
   it("reflects a task created in the task-store", async () => {
     const cookie = await adminSessionCookie(t.adminUrl);
-    const before = await queueMetrics(cookie);
+    const before = await summaryMetrics(cookie);
     expect(before.status).toBe(200);
     const baseline = before.tasksBlocked as number;
 
@@ -50,7 +50,7 @@ describe("metrics canary", () => {
     created.push(task.id);
 
     const reflected = await poll(async () => {
-      const now = await queueMetrics(cookie);
+      const now = await summaryMetrics(cookie);
       return now.tasksBlocked !== undefined && now.tasksBlocked > baseline
         ? now.tasksBlocked
         : undefined;
@@ -62,9 +62,9 @@ describe("metrics canary", () => {
 
   it("exposes read routes only", async () => {
     const cookie = await adminSessionCookie(t.adminUrl);
-    const read = await queueMetrics(cookie);
+    const read = await summaryMetrics(cookie);
     expect(read.status).toBe(200);
-    const res = await fetch(`${t.metricsUrl}/metrics/queue?preset=7d`, {
+    const res = await fetch(`${t.metricsUrl}/metrics/summary?preset=7d`, {
       method: "POST",
       headers: { Cookie: cookie, "Content-Type": "application/json" },
       body: "{}",
