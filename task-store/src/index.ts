@@ -7,6 +7,7 @@
  */
 
 export type {
+  CiCheckResult,
   CoverageSnapshot,
   PatrolFinding,
   PlanDocument,

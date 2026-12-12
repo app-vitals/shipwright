@@ -2007,6 +2007,21 @@
                 "true",
                 "false"
               ],
+              "example": "false",
+              "description": "CI completeness filter on `ciCheckedAt`: false returns only PRs whose CI results are not complete (ciCheckedAt is null), true only complete ones. Omit for no filter. Compose with `state=merged` to list merged PRs still needing a CI check."
+            },
+            "required": false,
+            "description": "CI completeness filter on `ciCheckedAt`: false returns only PRs whose CI results are not complete (ciCheckedAt is null), true only complete ones. Omit for no filter. Compose with `state=merged` to list merged PRs still needing a CI check.",
+            "name": "ciChecked",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "enum": [
+                "true",
+                "false"
+              ],
               "example": "true",
               "description": "When true, return only unclaimed PRs (claimedBy IS NULL) — mirrors /tasks?ready=true. Composable with other filters (repo, state, reviewState); does not itself apply state/reviewState eligibility rules the way claim-next does."
             },
@@ -2389,7 +2404,7 @@
           "PRs"
         ],
         "summary": "Update pull request fields",
-        "description": "Writable fields: `staged`, `commitSha`, `reviewedCommitSha`, `agentId`, `state`, `mergedAt`, `reviewState`, `reviewedAt`, `phase`, `readyForReviewAt`, `readyForPatchAt`, `readyForMergeAt`, `blocked`, `blockedReason`, `blockedHeadSha` (string or null; null clears it, omitting leaves it unchanged; any other type returns `400`), `commitsAtOpen`, `commitsAtMerge` (non-negative integers; written only when supplied — a null or omitted value changes nothing, and a non-integer or negative value returns `400`) — every other field is managed by a lifecycle endpoint instead. Returns `400` if no writable field is provided. Unlike the lifecycle endpoints, PATCH does not record a PullRequestEvent audit row; it's meant for late-stage corrections (e.g. force-setting `state=merged` after GitHub confirms it) that don't need transactional field-diff auditing. Setting `state` to `merged`/`closed`, or `reviewState` to `posted`/`approved`, clears the claim fields (`claimedBy`, `claimedAt`, `heartbeatAt`, `phase`) as a side effect so a completed PR isn't left held by a stale claim. Setting `reviewState=posted` together with `reviewedCommitSha` records the commit-level dedup marker the review phase's staged-review guard reads to decide whether re-review is needed.",
+        "description": "Writable fields: `staged`, `commitSha`, `reviewedCommitSha`, `agentId`, `state`, `mergedAt`, `reviewState`, `reviewedAt`, `phase`, `readyForReviewAt`, `readyForPatchAt`, `readyForMergeAt`, `blocked`, `blockedReason`, `blockedHeadSha` (string or null; null clears it, omitting leaves it unchanged; any other type returns `400`), `commitsAtOpen`, `commitsAtMerge` (non-negative integers; written only when supplied — a null or omitted value changes nothing, and a non-integer or negative value returns `400`) — `ciResults` (optional array of CI workflow results, at most 200 per call: `{commitSha, workflowName, phase: pre_merge|post_merge, firstConclusion?, finalConclusion?, attemptCount, attemptConclusions?, classification?: infra-flake|real-failure, failedJobNames?}` — one stored result per account, repo, commit and workflow name, upserted so a resend changes nothing; the verdict is derived server-side; a null `finalConclusion` is a pending run; the same call sets `ciCheckedAt` and `ciBaseRed`, which stay unset/null while a post-merge run is pending) and `ciFinalize` (boolean; with `ciResults`, completes the PR even though a run is still pending) — every other field is managed by a lifecycle endpoint instead. Returns `400` if no writable field is provided. Unlike the lifecycle endpoints, PATCH does not record a PullRequestEvent audit row; it's meant for late-stage corrections (e.g. force-setting `state=merged` after GitHub confirms it) that don't need transactional field-diff auditing. Setting `state` to `merged`/`closed`, or `reviewState` to `posted`/`approved`, clears the claim fields (`claimedBy`, `claimedAt`, `heartbeatAt`, `phase`) as a side effect so a completed PR isn't left held by a stale claim. Setting `reviewState=posted` together with `reviewedCommitSha` records the commit-level dedup marker the review phase's staged-review guard reads to decide whether re-review is needed.",
         "parameters": [
           {
             "schema": {
@@ -2929,6 +2944,48 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/PrEventsResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found — the PR does not exist, or its repo is outside the token's scope (indistinguishable by design)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/prs/{id}/ci-results": {
+      "get": {
+        "tags": [
+          "PRs"
+        ],
+        "summary": "List the CI workflow results recorded for a PR",
+        "description": "Returns `{ results }`: every workflow result written for the PR through `PATCH /prs/:id` `ciResults` (phase, first and final conclusion, attempt count, verdict, classification, failed job names), ordered by commit then workflow name. Not part of the public MCP tool surface.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx0987654321"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "The PR's CI results",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CiCheckResultListResponse"
                 }
               }
             }
@@ -7503,6 +7560,22 @@
             "example": "2026-12-12T10:00:00.000Z",
             "description": "ISO timestamp of the evaluation that last wrote the verdict. Null when never evaluated."
           },
+          "ciCheckedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2026-12-12T11:00:00.000Z",
+            "description": "ISO timestamp set when the PR's CI workflow results are complete (every run terminal, or finalized with `ciFinalize`). Null until then: a complete PR is not fetched again. Written via PATCH /prs/:id `ciResults`."
+          },
+          "ciBaseRed": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "example": false,
+            "description": "Whether the base branch was red after the merge: true when a post-merge result failed with a verdict other than `flake`; false when green, flaky only, or no CI ran. Null while provisional (a post-merge run is pending) or never evaluated."
+          },
           "skipCount": {
             "type": "integer",
             "default": 0,
@@ -8103,6 +8176,144 @@
           "total",
           "limit",
           "nextCursor"
+        ]
+      },
+      "CiCheckResultListResponse": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CiCheckResult"
+            },
+            "description": "The PR's CI workflow results, by commit then workflow name."
+          }
+        },
+        "required": [
+          "results"
+        ]
+      },
+      "CiCheckResult": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "clx0000000001"
+          },
+          "prRecordId": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "clx0987654321"
+          },
+          "repo": {
+            "type": "string",
+            "example": "org/repo"
+          },
+          "commitSha": {
+            "type": "string",
+            "example": "9fceb02d"
+          },
+          "workflowName": {
+            "type": "string",
+            "example": "CI"
+          },
+          "phase": {
+            "type": "string",
+            "enum": [
+              "pre_merge",
+              "post_merge"
+            ],
+            "example": "post_merge",
+            "description": "`pre_merge` = the PR's final head commit; `post_merge` = its merge commit."
+          },
+          "firstConclusion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "failure",
+            "description": "Attempt 1's conclusion; null while running or unread."
+          },
+          "finalConclusion": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "success",
+            "description": "The latest attempt's conclusion. Null = the run is still pending."
+          },
+          "attemptCount": {
+            "type": "integer",
+            "example": 2
+          },
+          "verdict": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "flake",
+              "real",
+              "unknown",
+              null
+            ],
+            "example": "flake",
+            "description": "Derived server-side for a result whose first attempt failed: `flake` when a later attempt passed, `real` when a later attempt failed, `unknown` when never rerun. Null when the first attempt did not fail."
+          },
+          "classification": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "infra-flake",
+              "real-failure",
+              null
+            ],
+            "example": null,
+            "description": "The merge step's classifier result, when it sent one."
+          },
+          "failedJobNames": {
+            "type": [
+              "array",
+              "null"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "example": [
+              "unit-tests"
+            ],
+            "description": "Names of the failed jobs when the final conclusion is a failure; null when not read."
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-12T12:00:00.000Z"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-12-12T12:00:00.000Z"
+          }
+        },
+        "required": [
+          "id",
+          "prRecordId",
+          "repo",
+          "commitSha",
+          "workflowName",
+          "phase",
+          "firstConclusion",
+          "finalConclusion",
+          "attemptCount",
+          "verdict",
+          "classification",
+          "failedJobNames",
+          "createdAt",
+          "updatedAt"
         ]
       },
       "ReviewPass": {

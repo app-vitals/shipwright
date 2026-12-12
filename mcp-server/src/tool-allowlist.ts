@@ -84,6 +84,12 @@ import type { GeneratedTool } from "./generated-tools.ts";
  * `prs_review_passes`, which is excluded: the write is recorded by the
  * review command, not by ad hoc MCP callers, and the read is a quality
  * record kept off the public surface with it.
+ *
+ * pipeline-friction-2.2 added `GET /prs/{id}/ci-results` (the CI workflow
+ * results recorded for a PR; they are written through `PATCH /prs/{id}`,
+ * which already has a tool). Its derived tool name, `prs_ci_results`, is
+ * excluded: the agent's PR-state pass writes them and the read is a quality
+ * record kept off the public surface.
  */
 export const EXCLUDED_TOOLS: readonly string[] = [
   // tasks: pipeline-internal lifecycle
@@ -134,6 +140,8 @@ export const EXCLUDED_TOOLS: readonly string[] = [
   // prs: review-pass records (quality-recording-2.1, POST and GET
   // /prs/{id}/review-passes — one tool name for both).
   "prs_review_passes",
+  // prs: CI workflow results (pipeline-friction-2.2, GET /prs/{id}/ci-results).
+  "prs_ci_results",
 ] as const;
 
 /**

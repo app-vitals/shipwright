@@ -98,4 +98,15 @@ describe("review-pass routes stay off the MCP surface (quality-recording-2.1)", 
     expect(EXCLUDED_TOOLS).toContain("prs_review_passes");
     expect(allowedTools(tools)).toEqual([]);
   });
+
+  it("excludes the CI results read (pipeline-friction-2.2)", () => {
+    expect(EXCLUDED_TOOLS).toContain("prs_ci_results");
+    const tool = {
+      ...(generatedTools[0] as (typeof generatedTools)[number]),
+      name: "prs_ci_results",
+      method: "GET",
+      pathTemplate: "/prs/{id}/ci-results",
+    };
+    expect(allowedTools([tool])).toEqual([]);
+  });
 });

@@ -124,6 +124,9 @@ const stubPrService: PullRequestServiceLike = {
   async list() {
     return { prs: [], total: 0, limit: 50 };
   },
+  async listCiResults() {
+    return [];
+  },
   async get() {
     return null;
   },
