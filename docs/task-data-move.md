@@ -26,6 +26,7 @@ listed repo the tool moves, from whatever account it is in now:
 | `CoverageSnapshot`, `ReadinessSnapshot` | snapshots for the repo |
 | `RepoCronRun`, `PatrolFinding` | cron runs and patrol findings for the repo |
 | `ReviewerOutcome`, `ReviewFinding` | review-pass records for the repo (they carry their PR's repo, so they move with it) |
+| `BlockEpisode` | block episodes for the repo (they carry the repo, so they move with it) |
 | `SystemCronDefinition`, `SystemCronTrigger` | never moved (they belong to an account, not a repo); only the `repos` list of a selected-scope definition is edited, see below |
 
 `TaskEvent`, `PrFinding` and `PullRequestEvent` have no `accountId`. They keep

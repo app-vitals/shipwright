@@ -227,6 +227,7 @@ describeOrSkip("task data move (integration)", () => {
       PatrolFinding: 1,
       ReviewerOutcome: 1,
       ReviewFinding: 1,
+      BlockEpisode: 0,
       SystemCronDefinition: 0,
       SystemCronTrigger: 0,
     });
