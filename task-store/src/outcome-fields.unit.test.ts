@@ -217,3 +217,63 @@ describe("deriveOutcomeFields", () => {
     }
   });
 });
+
+describe("truth tables", () => {
+  const defects = [0, 2, null] as const;
+  const greens = ["pass", "miss", "unknown"] as const;
+
+  it("held: full grid after the window", () => {
+    for (const d of defects) {
+      for (const g of greens) {
+        const expected = g === "miss" ? false : d === null ? null : d === 0;
+        expect(
+          held({ mergedAt, linkedDefects: d, mainGreen: g, now: atWindow }),
+        ).toBe(expected);
+      }
+    }
+  });
+
+  it("held: null for every combination one ms before the window", () => {
+    const before = new Date(atWindow.getTime() - 1);
+    for (const d of defects) {
+      for (const g of greens) {
+        expect(
+          held({ mergedAt, linkedDefects: d, mainGreen: g, now: before }),
+        ).toBeNull();
+      }
+    }
+  });
+
+  it("strictPerfect: full grid over outcome, green, held and friction", () => {
+    const outcomes = ["perfect", "missed", "closed_without_merge"] as const;
+    const heldVals = [true, false, null] as const;
+    const counts = [0, 1, null] as const;
+    for (const verdictOutcome of outcomes) {
+      for (const g of greens) {
+        for (const h of heldVals) {
+          for (const ci of counts) {
+            for (const cr of counts) {
+              const fails =
+                verdictOutcome !== "perfect" ||
+                g === "miss" ||
+                h === false ||
+                ci === 1 ||
+                cr === 1;
+              const allKnownGood =
+                g === "pass" && h === true && ci === 0 && cr === 0;
+              const expected = fails ? false : allKnownGood ? true : null;
+              expect(
+                strictPerfect({
+                  verdictOutcome,
+                  mainGreen: g,
+                  held: h,
+                  frictionCounts: { ciFailures: ci, changeRequests: cr },
+                }),
+              ).toBe(expected);
+            }
+          }
+        }
+      }
+    }
+  });
+});
