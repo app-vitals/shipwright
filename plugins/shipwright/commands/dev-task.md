@@ -101,7 +101,7 @@ Confirm verification outcomes were recorded (record them if not; never block the
 the branch's open PR or create one via `gh pr create --body-file ...` (task id in the temp path; the `shipwright` label is applied by the agent PR reconciler from the task record). Failure
 cleanup: [push-and-ci.md](../references/dev-task/push-and-ci.md). The PR body is bottom-line-first with
 reviewer-relevant bullets and no narrative of your process (layout in push-and-ci.md). Right after the PR is created or
-reused, PATCH `pr` and `prCreatedAt` onto the task without changing `status` (it stays `in_progress` until Step 10).
+reused, PATCH `pr` and `prCreatedAt` onto the task without changing `status` (it stays `in_progress` until Step 10). Then, before Step 9b, record `commitsAtOpen` on the PR record (warn-only on failure; see push-and-ci.md).
 
 **Proof:** PR number and URL printed.
 

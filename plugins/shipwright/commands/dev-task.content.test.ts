@@ -920,3 +920,35 @@ describe("dev-task — PR is recorded on the task at creation", () => {
     );
   });
 });
+
+describe("dev-task — commitsAtOpen recorded after PR creation, before the CI gate", () => {
+  it("records the count after PR creation and before the CI gate", () => {
+    const ref = readFileSync(join(REFERENCES_DIR, "push-and-ci.md"), "utf-8");
+    const create = ref.indexOf("gh pr create");
+    const record = ref.indexOf("commitsAtOpen");
+    const gate = ref.indexOf("## CI gate");
+    expect(create).toBeGreaterThan(-1);
+    expect(record).toBeGreaterThan(create);
+    expect(record).toBeLessThan(gate);
+    expect(ref.slice(gate)).not.toContain("commitsAtOpen");
+  });
+
+  it("states that CI fix loop commits are not in the count and that failures only warn", () => {
+    const ref = readFileSync(join(REFERENCES_DIR, "push-and-ci.md"), "utf-8");
+    expect(ref).toMatch(/CI fix loop are not\s+part of this count/);
+    expect(ref).toMatch(/commitsAtOpen not recorded/);
+    expect(ref).toMatch(/never blocks PR creation/);
+  });
+
+  it("orders the Step 9 mention before Step 9b in the command", () => {
+    const cmd = readFileSync(DEV_TASK_MD_PATH, "utf-8");
+    expect(cmd.indexOf("commitsAtOpen")).toBeGreaterThan(cmd.indexOf("## Step 9: Push"));
+    expect(cmd.indexOf("commitsAtOpen")).toBeLessThan(cmd.indexOf("## Step 9b"));
+  });
+
+  it("hitl records the count warn-only after opening its PR", () => {
+    const hitl = readFileSync(join(import.meta.dir, "hitl.md"), "utf-8");
+    expect(hitl.indexOf("commitsAtOpen")).toBeGreaterThan(hitl.indexOf("gh pr create"));
+    expect(hitl).toMatch(/commitsAtOpen not recorded/);
+  });
+});

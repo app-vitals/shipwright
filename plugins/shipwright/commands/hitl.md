@@ -234,6 +234,9 @@ false positives to suppress), **skip suppression** and go straight to marking th
      --label shipwright
    ```
 
+   Right after it opens, record the PR's commit total as `commitsAtOpen`: `gh api repos/{org}/{repo}/pulls/{N} --jq .commits`, then
+   `PATCH /prs/{id}` (id from `GET /prs?repo={org}/{repo}&prNumber={N}`). A failed write prints `⚠ commitsAtOpen not recorded` and never blocks.
+
 5. Then proceed to mark the task done as normal (below).
 
 **If the human declines suppression** (still deciding, or all findings were rotated rather
