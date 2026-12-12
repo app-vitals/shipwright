@@ -387,6 +387,20 @@ The same migration adds nullable, default-free columns to existing tables, so ro
 
 `metadata` in a `PATCH /tasks/:id` body is merged, not replaced (RFC 7396 JSON Merge Patch, `task-store/src/merge-patch.ts`): objects merge recursively, a `null` value deletes that key, arrays replace. A `metadata` that is not a JSON object (including `null`) is a `400`. The row is locked while the merge runs, so concurrent writers do not clobber each other; each writer should own one top-level key and send only that key.
 
+### Spec and task trace links
+
+Two links tie a spec to the work it came from and the work it produced. Both reuse the provenance columns above; neither adds a table.
+
+- **Spec to originating task.** A spec registered with `originTaskId` (`POST /documents`, `kind: spec`) links that task: the task's `specDocumentId` is set to the spec, and an open `initiative`, `idea` or `prd` task is closed (`done`, `source` = the spec path). An already-closed task is only linked. A `dev` task, a task of another account, a missing task or one outside an agent's repo scope is left alone. Shared close-out code: `task-store/src/task-close-out.ts`.
+- **Task to spec.** `POST /sessions/:slug/plan` sets `specDocumentId` on each created task. One-spec default: when the plan lists exactly one spec, a task naming neither `specNumber` nor `specDocumentId` is linked to it. Multi-spec plans link only tasks that name their spec explicitly, and an explicit link is always kept.
+
+Rules that apply to both:
+
+- **No backfill.** Only writes made after the link logic shipped are linked; existing tasks and specs keep `null`, and a pre-existing task is never relinked by a later plan.
+- **Links never block writes.** A bad or unlinkable target is skipped without an error. The close-out runs in the caller's transaction, so a failed write leaves the task untouched.
+- **Ordering.** Registering a spec with `originTaskId` and then sending a plan with `closes` for the same task closes it once; the plan only adds `planDocumentId`.
+- **Planned-derivation caveat.** A spec is `planned` when some task references it through `specDocumentId`, derived on read and never stamped on the spec. The one-spec default therefore marks a spec planned even for a task only loosely related to it. This is accepted; name `specNumber` per task in a multi-spec plan when precision matters.
+
 ### Owner principal (`ownerId` / `ownerType`)
 
 Session is the only owner (ACM-8.6, ACM-5.2). `Session` carries `ownerId` and `ownerType` (`user` | `agent`; ACM-3.1). A `user` principal is `AccountMember.id`, an `agent` principal is `Agent.id`; the allowed types live in `task-store/src/owner-types.ts`. No email owner is stored anywhere: migration `20261130000000_drop_email_owner_columns` dropped `Task.owner`/`ownerId`/`ownerType`, `Session.owner` and `PlanDocument.ownerId`/`ownerType`. Tasks and documents store no owner: every read resolves the owner of the row's session in the same account (`session-owner.ts`, one batched lookup per page). Task responses keep `ownerId`/`ownerType` filled from the session and document responses keep `ownerId`/`ownerType`; a row with no session (or an unknown one) has `null`. The `owner` email field is kept in task and session response shapes for compatibility but is always `null`; the admin UI shows the email by looking up `ownerId`.
