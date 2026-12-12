@@ -54,8 +54,7 @@ type MetricQueryKind =
   // Latest coverage per repo (always "now") + a trend over `range`
   // (defaults to "today", like the other endpoints).
   | { kind: "coverage"; range?: QueryDateRange }
-  | { kind: "prOutcomes"; range: QueryDateRange }
-  | { kind: "costEfficiency"; range: QueryDateRange };
+  | { kind: "prOutcomes"; range: QueryDateRange };
 
 // ─── System-cron work metrics (SCM-8.3) ─────────────────────────────────────
 

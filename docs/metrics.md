@@ -81,7 +81,6 @@ Rules and failures:
 | GET | `/metrics/readiness/catalogue` | The task store's static `GET /readiness/catalogue` (levels, checks, owning crons, per-level descriptions) passed through (RDY-15.2). Authenticated only, absent from the public surface; `501` when the provider lacks it. |
 | GET | `/metrics/pr-outcomes` | Read-only PR outcomes per context fingerprint (PAU-1.8): `reviewState` mix, avg `reviewCycles`/`patchCycles`, median time-to-merge over the window between the fingerprint's first and last seen. Response carries `attribution: "window-correlation"` — a time-window correlation, not per-PR attribution. |
 | GET | `/metrics/system-crons` | System-cron work (SCM-8.3), one row per registered cron per account (0 when nothing was created in range). Each row carries `accountId`; crons are per account, so the same cron id in two accounts is two rows with separate counts, and `?accountId=` narrows the rows to that account. Honors `preset`/`from`/`to`. Per cron: `fires` (distinct slots), `tasksCreated` (SC- tasks), `buckets` derived from task status + linked PR state only (`shipped` = PR merged or task merged/deployed/released; `inFlight` = PR open <24h; `stuck` = PR open >=24h or task blocked; `failed` = task cancelled; `noOp` = task done with no PR; `pending` = the rest), and `followOn.created`/`shipped` (originKind=cron, same originRef, source != system-cron). Each count is `{ count, filter }` where `filter` holds the task-store `GET /tasks` drill-down params. `meta` has `generatedAt`, `repoCount`, `accountId`. Read with the service's own account-wide `METRICS_TASK_STORE_TOKEN` (agent tokens see only a slice). |
-| GET | `/metrics/cost-efficiency` | Fleet-wide and per-cron cost efficiency: routed cost vs. all-Opus counterfactual. Run/cron-centric. |
 | GET | `/dashboard` | Server-rendered dashboard HTML (session-gated). |
 | GET | `/dashboard/*` | Static dashboard assets (`styles.css`, `app.js`, and `chart.js`, the pinned Chart.js bundle). |
 | GET | `/dashboard/chart.js` | Pinned Chart.js 4.6.3 UMD bundle, served from the installed `chart.js` package (1-day `Cache-Control`). The shells load it from here, not from a CDN. Session-gated like the rest of `/dashboard`. |
@@ -96,7 +95,6 @@ Rules and failures:
 | GET | `/public/metrics/trends` | Time-series trends; supports `groupBy`. |
 | GET | `/public/metrics/features` | Per-feature task / CI / review breakdown. |
 | GET | `/public/metrics/merged-prs` | Merged PRs grouped by repo, origin, and time bucket, scoped to the configured public repo. Requires `groupBy` (`day` \| `week`). |
-| GET | `/public/metrics/cost-efficiency` | Fleet-wide and per-cron cost efficiency: routed cost vs. all-Opus counterfactual. Run/cron-centric. |
 | GET | `/public/dashboard` | Server-rendered dashboard HTML (no session required). |
 | GET | `/public/dashboard/chart.js` | Same pinned Chart.js 4.6.3 bundle as `/dashboard/chart.js`, unauthenticated (1-day `Cache-Control`). |
 
@@ -284,7 +282,6 @@ staged through the `SECTION_REGISTRY` in `metrics/src/dashboard/app.js`:
 |---|---|
 | Merged PRs by repo (also feeds the commits-per-PR stats in Pipeline Quality) | `merged-prs` |
 | Coverage by repo, Readiness by repo, System crons (authenticated only) | `coverage`, `readiness`, `system-crons` |
-| Cost efficiency (public only) | `cost-efficiency` |
 | Feature breakdown | `features` |
 
 - **First load on proximity.** An `IntersectionObserver` with

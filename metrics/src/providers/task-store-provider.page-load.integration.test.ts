@@ -146,7 +146,6 @@ const DASHBOARD_KINDS: MetricQuery[] = [
   { kind: "featuresCi", range: RANGE },
   { kind: "featuresReviews", range: RANGE },
   { kind: "mergedPrsByRepo", range: RANGE, groupBy: "day" },
-  { kind: "costEfficiency", range: RANGE },
   { kind: "coverage", range: RANGE },
 ];
 

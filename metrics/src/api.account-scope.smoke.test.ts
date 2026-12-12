@@ -19,7 +19,6 @@ const ROUTES = [
   "summary",
   "trends",
   "features",
-  "cost-efficiency",
   "merged-prs",
   "coverage",
   "pr-outcomes",

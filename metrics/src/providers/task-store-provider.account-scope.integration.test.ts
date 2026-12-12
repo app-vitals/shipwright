@@ -100,7 +100,7 @@ describe("single account", () => {
   test("platform cron-run stats read passes accountId", async () => {
     const { provider, admin } = build();
     await provider.query({
-      kind: "costEfficiency",
+      kind: "prOutcomes",
       range: "7d",
       account: "acc-b",
     });
@@ -113,7 +113,7 @@ describe("single account", () => {
 
   test("the constructor account scopes queries that name none", async () => {
     const { provider, admin } = build("acc-a");
-    await provider.query({ kind: "costEfficiency", range: "7d" });
+    await provider.query({ kind: "prOutcomes", range: "7d" });
     for (const c of admin.calls) {
       expect((c.params as { accountId?: string }).accountId).toBe("acc-a");
     }
@@ -126,7 +126,7 @@ describe("all accounts", () => {
     standIn.resetRequestCounts();
     await provider.query({ kind: "summary", range: "30d", account: null });
     await provider.query({
-      kind: "costEfficiency",
+      kind: "prOutcomes",
       range: "30d",
       account: null,
     });

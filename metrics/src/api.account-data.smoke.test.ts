@@ -137,12 +137,12 @@ describe("pinned member", () => {
     expect(other.status).toBe(403);
   });
 
-  test("cost-efficiency: platform stats carry the account", async () => {
+  test("pr-outcomes: platform stats carry the account", async () => {
     const { app, platformCalls } = build({
       accountId: "acc-a",
       role: "member",
     });
-    const res = await app.request("/metrics/cost-efficiency?preset=7d", {
+    const res = await app.request("/metrics/pr-outcomes?preset=7d", {
       headers: await memberHeaders(),
     });
     expect(res.status).toBe(200);
@@ -158,7 +158,7 @@ describe("admin", () => {
       role: "owner",
     });
     standIn.resetRequestCounts();
-    const all = await app.request("/metrics/cost-efficiency?preset=7d", {
+    const all = await app.request("/metrics/pr-outcomes?preset=7d", {
       headers: bearer,
     });
     expect(all.status).toBe(200);
@@ -172,7 +172,7 @@ describe("admin", () => {
     await app.request("/metrics/summary?preset=30d&accountId=acc-b", {
       headers: bearer,
     });
-    await app.request("/metrics/cost-efficiency?preset=7d&accountId=acc-b", {
+    await app.request("/metrics/pr-outcomes?preset=7d&accountId=acc-b", {
       headers: bearer,
     });
     expect(accountIdsSeen().every((a) => a === "acc-b")).toBe(true);
