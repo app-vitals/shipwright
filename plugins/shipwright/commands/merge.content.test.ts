@@ -579,3 +579,30 @@ describe("merge.md — Step 5: capped final summary (CSM-2.7)", () => {
     expect(content).toContain("respond `[silent]` and stop");
   });
 });
+
+describe("merge.md — Step 4: sends the classifier result", () => {
+  const step4 = () =>
+    content.match(/## Step 4: Post-Merge CI Watch[\s\S]*?\n## Step 5/)?.[0] ?? "";
+
+  it("sends the classification after running the classifier, leaving block and rerun wording intact", () => {
+    const s = step4();
+    const classify = s.indexOf("classify-ci-failure.ts");
+    const send = s.indexOf("**Send the classification.**");
+    const rerun = s.indexOf("**4b. Rerun an infra flake once.**");
+    expect(classify).toBeGreaterThan(-1);
+    expect(send).toBeGreaterThan(classify);
+    expect(rerun).toBeGreaterThan(send);
+    expect(s).toContain("ciResults");
+    expect(s).toContain("classification: $cls");
+    expect(s).toContain("writes only the failed workflow's result");
+    expect(s).toContain("There is at most one rerun per run ID.");
+    expect(s).toContain("**4c. Block.**");
+    expect(s).toContain("Post-merge CI failed (infra, rerun exhausted)");
+  });
+
+  it("describes a failed send as a warning that never blocks the merge step", () => {
+    const s = step4();
+    expect(s).toContain("⚠ Could not send the CI classification — continuing");
+    expect(s).toMatch(/failed send[\s\S]*never blocks the merge step/);
+  });
+});

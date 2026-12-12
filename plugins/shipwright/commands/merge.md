@@ -536,6 +536,26 @@ CLASS=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/classify-ci-failure.ts" "$CLASS_I
 ```
 If any of these commands fails, treat the run as a real failure (fail closed).
 
+**Send the classification.** Right after the classifier returns, send its result as the optional
+`classification` on this workflow's CI result with `PATCH /prs/$PR_RECORD_ID` `ciResults` (see
+[task-store-pr-tracking.md](../../../docs/task-store-pr-tracking.md#ci-workflow-results)). This
+writes only the failed workflow's result (`phase: post_merge`); no other result is written, and the
+watch, block and single rerun below are unchanged:
+```bash
+if [ -n "$PR_RECORD_ID" ]; then
+  curl -sf -X PATCH \
+    -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
+    -H "Content-Type: application/json" \
+    "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID" \
+    -d "$(jq -nc --arg sha "$SQUASH_SHA" --arg wf "{name}" --arg c "{conclusion}" \
+      --argjson attempt "{run_attempt}" --arg cls "$(echo "$CLASS" | jq -r .classification)" \
+      '{ciResults: [{commitSha: $sha, workflowName: $wf, phase: "post_merge", firstConclusion: $c, attemptCount: $attempt, classification: $cls}]}')" >/dev/null \
+    || echo "⚠ Could not send the CI classification — continuing"
+fi
+```
+A failed send (or no `PR_RECORD_ID`) prints a warning and never blocks the merge step: continue to
+4b either way.
+
 **4b. Rerun an infra flake once.** Keep a `RERUN_IDS` list (empty at the start of the watch).
 There is at most one rerun per run ID. If `classification` is `infra-flake` and `{id}` is not
 in `RERUN_IDS`:
