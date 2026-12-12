@@ -687,7 +687,7 @@ agent:
       # -- Image for the hook Job. Needs `sh` and `curl`.
       image:
         repository: curlimages/curl
-        tag: 8.11.1
+        tag: 8.24.0
       # -- Seconds to wait for admin /health before failing the Job.
       readinessTimeoutSeconds: 300
       # -- How the hook Job reacts to a failed reconcile. `fail` (default) exits
