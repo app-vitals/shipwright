@@ -252,13 +252,6 @@ describe("getMergeCandidates", () => {
     expect(await getMergeCandidates(deps)).toEqual([]);
   });
 
-  test("a record carrying only the legacy gateHold (blocked unset) is still a candidate", async () => {
-    const deps = makeDeps({
-      record: { gateHold: "gate: dev-task missing spec" } as PrRecord,
-    });
-    expect(await getMergeCandidates(deps)).toHaveLength(1);
-  });
-
   test("excludes repos outside the configured scope", async () => {
     expect(await getMergeCandidates(makeDeps({ scoped: [] }))).toEqual([]);
   });

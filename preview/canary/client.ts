@@ -49,7 +49,7 @@ export async function adminSessionCookie(adminUrl: string): Promise<string> {
 
 /**
  * Metrics read routes answer with a `{ data, meta }` envelope (`wrapResponse`
- * in metrics/src/formatters.ts), so the queue count lives at
+ * in metrics/src/formatters.ts), so the summary count lives at
  * `data.tasksBlocked`. Throws on any other shape so a contract drift fails
  * loudly instead of reading as "count never rose".
  */
