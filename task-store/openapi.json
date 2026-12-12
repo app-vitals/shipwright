@@ -2404,7 +2404,7 @@
           "PRs"
         ],
         "summary": "Update pull request fields",
-        "description": "Writable fields: `staged`, `commitSha`, `reviewedCommitSha`, `agentId`, `state`, `mergedAt`, `reviewState`, `reviewedAt`, `phase`, `readyForReviewAt`, `readyForPatchAt`, `readyForMergeAt`, `blocked`, `blockedReason`, `blockedHeadSha` (string or null; null clears it, omitting leaves it unchanged; any other type returns `400`), `commitsAtOpen`, `commitsAtMerge` (non-negative integers; written only when supplied — a null or omitted value changes nothing, and a non-integer or negative value returns `400`) — `ciResults` (optional array of CI workflow results, at most 200 per call: `{commitSha, workflowName, phase: pre_merge|post_merge, firstConclusion?, finalConclusion?, attemptCount, attemptConclusions?, classification?: infra-flake|real-failure, failedJobNames?}` — one stored result per account, repo, commit and workflow name, upserted so a resend changes nothing; the verdict is derived server-side; a null `finalConclusion` is a pending run; the same call sets `ciCheckedAt` and `ciBaseRed`, which stay unset/null while a post-merge run is pending) and `ciFinalize` (boolean; with `ciResults`, completes the PR even though a run is still pending) — every other field is managed by a lifecycle endpoint instead. Returns `400` if no writable field is provided. Unlike the lifecycle endpoints, PATCH does not record a PullRequestEvent audit row; it's meant for late-stage corrections (e.g. force-setting `state=merged` after GitHub confirms it) that don't need transactional field-diff auditing. Setting `state` to `merged`/`closed`, or `reviewState` to `posted`/`approved`, clears the claim fields (`claimedBy`, `claimedAt`, `heartbeatAt`, `phase`) as a side effect so a completed PR isn't left held by a stale claim. Setting `reviewState=posted` together with `reviewedCommitSha` records the commit-level dedup marker the review phase's staged-review guard reads to decide whether re-review is needed.",
+        "description": "Writable fields: `staged`, `commitSha`, `reviewedCommitSha`, `agentId`, `state`, `mergedAt`, `reviewState`, `reviewedAt`, `phase`, `readyForReviewAt`, `readyForPatchAt`, `readyForMergeAt`, `blocked`, `blockedReason`, `reasonCode` (optional string or null; the block reason code, stored as `blockedReasonCode`, wins over parsing `blockedReason` when the block opens; an unseeded code is stored as given; omit it and the code is parsed from the text), `blockedHeadSha` (string or null; null clears it, omitting leaves it unchanged; any other type returns `400`), `commitsAtOpen`, `commitsAtMerge` (non-negative integers; written only when supplied — a null or omitted value changes nothing, and a non-integer or negative value returns `400`) — `ciResults` (optional array of CI workflow results, at most 200 per call: `{commitSha, workflowName, phase: pre_merge|post_merge, firstConclusion?, finalConclusion?, attemptCount, attemptConclusions?, classification?: infra-flake|real-failure, failedJobNames?}` — one stored result per account, repo, commit and workflow name, upserted so a resend changes nothing; the verdict is derived server-side; a null `finalConclusion` is a pending run; the same call sets `ciCheckedAt` and `ciBaseRed`, which stay unset/null while a post-merge run is pending) and `ciFinalize` (boolean; with `ciResults`, completes the PR even though a run is still pending) — every other field is managed by a lifecycle endpoint instead. Returns `400` if no writable field is provided. Unlike the lifecycle endpoints, PATCH does not record a PullRequestEvent audit row; it's meant for late-stage corrections (e.g. force-setting `state=merged` after GitHub confirms it) that don't need transactional field-diff auditing. Setting `state` to `merged`/`closed`, or `reviewState` to `posted`/`approved`, clears the claim fields (`claimedBy`, `claimedAt`, `heartbeatAt`, `phase`) as a side effect so a completed PR isn't left held by a stale claim. Setting `reviewState=posted` together with `reviewedCommitSha` records the commit-level dedup marker the review phase's staged-review guard reads to decide whether re-review is needed.",
         "parameters": [
           {
             "schema": {
@@ -6114,6 +6114,14 @@
             ],
             "example": "Waiting on dependency"
           },
+          "blockedReasonCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "needs_decision",
+            "description": "The explicit reason code written with the block, if any."
+          },
           "note": {
             "type": [
               "string",
@@ -6543,6 +6551,14 @@
       "CreateTaskBody": {
         "type": "object",
         "properties": {
+          "reasonCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "needs_decision",
+            "description": "Optional block reason code (open string, e.g. `main_red`, `gate`, or any new code). When given with a write that sets a block it wins over parsing `blockedReason` and is stored as `blockedReasonCode`; a code outside the seeded table is stored as given with resolver `unknown`. Omit it and the code is parsed from the reason text. Older clients that never send it keep working."
+          },
           "title": {
             "type": "string",
             "minLength": 1,
@@ -6865,6 +6881,14 @@
       "UpdateTaskBody": {
         "type": "object",
         "properties": {
+          "reasonCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "needs_decision",
+            "description": "Optional block reason code (open string, e.g. `main_red`, `gate`, or any new code). When given with a write that sets a block it wins over parsing `blockedReason` and is stored as `blockedReasonCode`; a code outside the seeded table is stored as given with resolver `unknown`. Omit it and the code is parsed from the reason text. Older clients that never send it keep working."
+          },
           "pr": {
             "example": 42,
             "description": "PR number. Accepts a positive integer, an integer string (`\"42\"`), or a github.com pull-request URL (`https://github.com/<owner>/<repo>/pull/<n>`); stored as the integer. Any other value is rejected with 400 by the handler (not the schema, so the error message names the accepted forms)."
@@ -6913,6 +6937,14 @@
           "reason": {
             "type": "string",
             "example": "build failed"
+          },
+          "reasonCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "ci_needs_human",
+            "description": "Optional block reason code (open string, e.g. `main_red`, `gate`, or any new code). When given with a write that sets a block it wins over parsing `blockedReason` and is stored as `blockedReasonCode`; a code outside the seeded table is stored as given with resolver `unknown`. Omit it and the code is parsed from the reason text. Older clients that never send it keep working."
           }
         }
       },
@@ -7380,6 +7412,14 @@
               "null"
             ],
             "example": "no linked task"
+          },
+          "blockedReasonCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "main_red",
+            "description": "The explicit reason code written with the block, if any."
           },
           "origin": {
             "type": [
@@ -8078,6 +8118,16 @@
       },
       "UpdatePrBody": {
         "type": "object",
+        "properties": {
+          "reasonCode": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "main_red",
+            "description": "Optional block reason code (open string). When given with a write that sets `blocked: true` it wins over parsing `blockedReason` and is stored as `blockedReasonCode`; a code outside the seeded table is stored as given with resolver `unknown`. Omit it and the code is parsed from the reason text. Older clients that never send it keep working."
+          }
+        },
         "additionalProperties": {}
       },
       "PatchPrBody": {

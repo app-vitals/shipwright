@@ -140,6 +140,7 @@ import {
   type UnblockTarget,
 } from "../task-service.ts";
 import { isOrgRepo, normalizePr } from "../validate.ts";
+import { moveReasonCode } from "./reason-code-field.ts";
 
 // Fields that gate task claim ownership. Agent tokens must go through the
 // dedicated /claim and /release routes to change these — never generic PATCH.
@@ -208,6 +209,7 @@ function stripRemovedFields(body: Record<string, unknown>): void {
   for (const key of ["owner", "ownerId", "ownerType"]) {
     delete body[key];
   }
+  moveReasonCode(body);
 }
 
 // Every Task scalar column a PATCH body may carry. Any other key (e.g. `notes`
@@ -236,6 +238,7 @@ export const TASK_PATCH_FIELDS: ReadonlySet<string> = new Set([
   "mergedAt",
   "blockedAt",
   "blockedReason",
+  "blockedReasonCode",
   "note",
   "type",
   "priority",
@@ -1653,7 +1656,11 @@ export function createTasksRoutes(
     );
     const body = await readJson(c);
     const reason = typeof body.reason === "string" ? body.reason : undefined;
-    const task = await taskService.fail(owned.id, reason);
+    const reasonCode =
+      typeof body.reasonCode === "string" && body.reasonCode.trim() !== ""
+        ? body.reasonCode.trim()
+        : undefined;
+    const task = await taskService.fail(owned.id, reason, reasonCode);
     return c.json(task, 200);
   });
 

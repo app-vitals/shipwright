@@ -147,6 +147,10 @@ export const TaskSchema = z
       .nullable()
       .optional()
       .openapi({ example: "Waiting on dependency" }),
+    blockedReasonCode: z.string().nullable().optional().openapi({
+      example: "needs_decision",
+      description: "The explicit reason code written with the block, if any.",
+    }),
     note: z.string().nullable().optional().openapi({ example: "Some notes" }),
     type: z.string().nullable().optional().openapi({ example: "feature" }),
     priority: z.string().nullable().optional().openapi({
@@ -508,6 +512,10 @@ export const PullRequestSchema = z
       .nullable()
       .optional()
       .openapi({ example: "no linked task" }),
+    blockedReasonCode: z.string().nullable().optional().openapi({
+      example: "main_red",
+      description: "The explicit reason code written with the block, if any.",
+    }),
     origin: z.enum(PR_ORIGIN_VALUES).nullable().optional().openapi({
       example: "shipwright",
       description:
@@ -1306,6 +1314,11 @@ const PrInputSchema = z.unknown().optional().openapi({
  */
 export const CreateTaskBodySchema = z
   .object({
+    reasonCode: z.string().nullable().optional().openapi({
+      example: "needs_decision",
+      description:
+        "Optional block reason code (open string, e.g. `main_red`, `gate`, or any new code). When given with a write that sets a block it wins over parsing `blockedReason` and is stored as `blockedReasonCode`; a code outside the seeded table is stored as given with resolver `unknown`. Omit it and the code is parsed from the reason text. Older clients that never send it keep working.",
+    }),
     title: z
       .string()
       .min(1)
@@ -1368,6 +1381,11 @@ export const CreateTaskBodySchema = z
 /** Request body for PATCH /tasks/:id */
 export const UpdateTaskBodySchema = z
   .object({
+    reasonCode: z.string().nullable().optional().openapi({
+      example: "needs_decision",
+      description:
+        "Optional block reason code (open string, e.g. `main_red`, `gate`, or any new code). When given with a write that sets a block it wins over parsing `blockedReason` and is stored as `blockedReasonCode`; a code outside the seeded table is stored as given with resolver `unknown`. Omit it and the code is parsed from the reason text. Older clients that never send it keep working.",
+    }),
     pr: PrInputSchema,
     priority: z.enum(PRIORITIES).nullable().optional().openapi({
       example: "high",
@@ -1582,6 +1600,11 @@ export const ClaimBodySchema = z
 export const FailBodySchema = z
   .object({
     reason: z.string().optional().openapi({ example: "build failed" }),
+    reasonCode: z.string().nullable().optional().openapi({
+      example: "ci_needs_human",
+      description:
+        "Optional block reason code (open string, e.g. `main_red`, `gate`, or any new code). When given with a write that sets a block it wins over parsing `blockedReason` and is stored as `blockedReasonCode`; a code outside the seeded table is stored as given with resolver `unknown`. Omit it and the code is parsed from the reason text. Older clients that never send it keep working.",
+    }),
   })
   .openapi("FailBody");
 
@@ -1986,7 +2009,14 @@ export const ClaimNextBodySchema = z
   .openapi("ClaimNextBody");
 
 export const UpdatePrBodySchema = z
-  .record(z.string(), z.unknown())
+  .object({
+    reasonCode: z.string().nullable().optional().openapi({
+      example: "main_red",
+      description:
+        "Optional block reason code (open string). When given with a write that sets `blocked: true` it wins over parsing `blockedReason` and is stored as `blockedReasonCode`; a code outside the seeded table is stored as given with resolver `unknown`. Omit it and the code is parsed from the reason text. Older clients that never send it keep working.",
+    }),
+  })
+  .catchall(z.unknown())
   .openapi("UpdatePrBody");
 
 export const PatchPrBodySchema = z

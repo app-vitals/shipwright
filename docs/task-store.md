@@ -380,11 +380,7 @@ Every system cron (docs-freshness, test-readiness, entropy, environments, securi
 
 ### Block episodes
 
-`BlockEpisode` (pipeline-friction 1.2) stores one row each time a task or PR record is blocked, added by the additive migration `20261212030000_add_block_episode`. Fields: `id`, `accountId` (required, no default), `subjectKind` (`task` | `pull_request`), `subjectId` (a plain string, not a foreign key, so the episode outlives its subject), `repo`, `reasonCode`, `reasonText` (raw text at open), `checkName` (when the text names one), `resolver` (`human` | `automation` | `either` | `unknown`, stored at open), `hitl` (the record's flag when it blocked), `groupKey`, `startTime`, `endTime` (`null` while open), `endedBy` (`auto` | `human` | `merged` | `cancelled`, `null` while open), `createdAt`. Duration is `endTime - startTime`, computed on read and never stored. Indexes: `(accountId, subjectKind, subjectId, endTime)`, `(groupKey)`, `(accountId, repo, startTime)`.
-
-- Code, resolver and group key come from `task-store/src/reason-code.ts`. A `main_red` block's `groupKey` is `main_red:{base commit}:{check}`, so two PRs blocked by the same base commit and check share it.
-- `episodeAction(before, after, method, actor)` (`block-episode.ts`, pure) returns `open`, `close` (with `endedBy`) or `nothing`. A PR is blocked when `blocked` is true, a task when `status` is `blocked`. Re-blocking opens a new episode; a reason-text change while blocked does nothing; a terminal new state (`merged`, `cancelled`, PR `closed`) closes with `merged` / `cancelled`; otherwise the close is `human` for an `unblock` or an email actor and `auto` for everything else.
-- `BlockEpisodeService` (`block-episode-service.ts`) opens (idempotent while one is open) and closes. Closing a subject with no open episode, such as a record blocked before the migration, is a no-op. No backfill. The services do not call it yet and no API route exposes it.
+Each block that opens writes one `BlockEpisode` row (migration `20261212030000_add_block_episode`), recorded by an optional after-commit `onTransition` callback on `TaskService`, `PullRequestService` and `StaleClaimReaper`. Writes that set a block accept an optional `reasonCode` (stored as `blockedReasonCode`, wins over parsing the reason text, an unseeded code gets resolver `unknown`); older plugins that omit it keep working. The seeded reason codes, their resolvers, the field and the callback contract are in [`task-store-block-episodes.md`](./task-store-block-episodes.md).
 
 ### Planning documents (schema)
 
