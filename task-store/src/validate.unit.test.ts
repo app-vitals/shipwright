@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { causedByPrError, normalizePr, parseCausedByPr } from "./validate.ts";
+import { causedByPrError, normalizePr } from "./validate.ts";
 
 describe("normalizePr", () => {
   it("passes undefined and null through", () => {
@@ -38,13 +38,10 @@ describe("normalizePr", () => {
   });
 });
 
-describe("causedByPrError / parseCausedByPr", () => {
+describe("causedByPrError", () => {
   it("accepts org/repo#number", () => {
     expect(causedByPrError("org/repo#12")).toBeNull();
-    expect(parseCausedByPr("org/re.po-x#7")).toEqual({
-      repo: "org/re.po-x",
-      prNumber: 7,
-    });
+    expect(causedByPrError("org/re.po-x#7")).toBeNull();
   });
 
   it("rejects malformed values with a message naming the format", () => {
@@ -58,6 +55,5 @@ describe("causedByPrError / parseCausedByPr", () => {
     ]) {
       expect(causedByPrError(bad)).toContain("org/repo#number");
     }
-    expect(parseCausedByPr("nope")).toBeNull();
   });
 });

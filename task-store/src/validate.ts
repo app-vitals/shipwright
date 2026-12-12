@@ -53,12 +53,3 @@ export function causedByPrError(value: unknown): string | null {
   }
   return null;
 }
-
-/** Parse a valid `org/repo#number` into its parts. */
-export function parseCausedByPr(
-  value: string,
-): { repo: string; prNumber: number } | null {
-  if (causedByPrError(value) !== null) return null;
-  const i = value.indexOf("#");
-  return { repo: value.slice(0, i), prNumber: Number(value.slice(i + 1)) };
-}
