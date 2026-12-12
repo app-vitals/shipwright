@@ -42,12 +42,6 @@ const EMPTY_CRON_STATS = {
   byCronModel: [],
   byPhase: [],
 };
-const EMPTY_CHAT_STATS = {
-  totals: ZERO_AGG,
-  byAgent: [],
-  byModel: [],
-  daily: [],
-};
 
 function colIndex(t: { columns: string[] }, name: string): number {
   return t.columns.indexOf(name);
@@ -55,10 +49,7 @@ function colIndex(t: { columns: string[] }, name: string): number {
 
 function buildProvider(tasks: TaskRecord[], prs: PrRecord[]) {
   const taskStore = new RecordedTaskStoreClient(tasks, prs);
-  const admin = new RecordedAdminMetricsClient(
-    EMPTY_CRON_STATS,
-    EMPTY_CHAT_STATS,
-  );
+  const admin = new RecordedAdminMetricsClient(EMPTY_CRON_STATS);
   return new TaskStoreProvider(taskStore, admin, CLOCK);
 }
 

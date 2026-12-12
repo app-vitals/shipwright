@@ -3,15 +3,12 @@
  * Integration: drive TaskStoreProvider over Recorded task-store + admin doubles
  * with a FixedClock, asserting it emits sql-provider-identical MetricTables for
  * the headline kinds, that token totals = cron + chat (no double-counting), that
- * a custom {from,to} range filters cassette rows, and that all 17 kinds return a
+ * a custom {from,to} range filters cassette rows, and that every kind return a
  * table without throwing.
  */
 
 import { describe, expect, test } from "bun:test";
-import type {
-  ChatTokenStats,
-  CronRunTokenStats,
-} from "../lib/admin-metrics-client.ts";
+import type { CronRunTokenStats } from "../lib/admin-metrics-client.ts";
 import type {
   PrRecord,
   TaskRecord,
@@ -22,9 +19,6 @@ import type { MetricQuery } from "../metrics-provider.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
 import {
   CallCountingTaskStoreClient,
-  FaultingBothAdminMetricsClient,
-  FaultingChatAdminMetricsClient,
-  FaultingCronAdminMetricsClient,
   RecordedAdminMetricsClient,
   RecordedTaskStoreClient,
 } from "./task-store-recorded.ts";
@@ -278,68 +272,13 @@ const CRON_STATS: CronRunTokenStats = {
   byPhase: [],
 };
 
-// Phase-aware cron stats (mirrors CRON_STATS but with `phase` set on byCron /
-// byCronModel rows) — used to exercise the WL-3.5 grouping/pass-through path.
-const CRON_STATS_WITH_PHASE: CronRunTokenStats = {
-  ...CRON_STATS,
-  byCron: [
-    {
-      key1: "agent-a",
-      key2: "shipwright-loop",
-      phase: "dev-task",
-      ...agg(700, 350, 140, 70, 1.0),
-    },
-    {
-      key1: "agent-a",
-      key2: "shipwright-loop",
-      phase: "review",
-      ...agg(300, 150, 60, 30, 0.5),
-    },
-    // Legacy row on a different cron — no phase set, must fall back to
-    // cronId-only display (phase omitted/null).
-    { key1: "agent-a", key2: "patrol", ...agg(100, 50, 20, 10, 0.2) },
-  ],
-  byCronModel: [
-    {
-      key1: "agent-a:shipwright-loop",
-      key2: "opus",
-      phase: "dev-task",
-      ...agg(700, 350, 140, 70, 1.0),
-    },
-    {
-      key1: "agent-a:shipwright-loop",
-      key2: "opus",
-      phase: "review",
-      ...agg(300, 150, 60, 30, 0.5),
-    },
-    {
-      key1: "agent-a:patrol",
-      key2: "opus",
-      ...agg(100, 50, 20, 10, 0.2),
-    },
-  ],
-};
-
-const CHAT_STATS: ChatTokenStats = {
-  totals: agg(400, 200, 80, 40, 0.6),
-  byAgent: [{ key: "agent-a", ...agg(400, 200, 80, 40, 0.6) }],
-  byModel: [
-    {
-      key1: "agent-a",
-      key2: "claude-sonnet-4-5",
-      ...agg(400, 200, 80, 40, 0.6),
-    },
-  ],
-  daily: [{ period: "2026-06-03", ...agg(400, 200, 80, 40, 0.6) }],
-};
-
 // ─── Harness ──────────────────────────────────────────────────────────────────
 
 const CLOCK = FixedClock("2026-06-10T12:00:00.000Z");
 
 function buildProvider(prs: PrRecord[] = PRS) {
   const taskStore = new RecordedTaskStoreClient(TASKS, prs);
-  const admin = new RecordedAdminMetricsClient(CRON_STATS, CHAT_STATS);
+  const admin = new RecordedAdminMetricsClient(CRON_STATS);
   return new TaskStoreProvider(taskStore, admin, CLOCK);
 }
 
@@ -488,7 +427,7 @@ describe("TaskStoreProvider (integration)", () => {
       },
     ];
     const taskStore = new RecordedTaskStoreClient(tasks, []);
-    const admin = new RecordedAdminMetricsClient(CRON_STATS, CHAT_STATS);
+    const admin = new RecordedAdminMetricsClient(CRON_STATS);
     const provider = new TaskStoreProvider(taskStore, admin, CLOCK);
 
     const t = await provider.query({ kind: "summary", range: RANGE });
@@ -539,7 +478,7 @@ describe("TaskStoreProvider (integration)", () => {
       },
     ];
     const taskStore = new RecordedTaskStoreClient(tasks, []);
-    const admin = new RecordedAdminMetricsClient(CRON_STATS, CHAT_STATS);
+    const admin = new RecordedAdminMetricsClient(CRON_STATS);
     const provider = new TaskStoreProvider(taskStore, admin, CLOCK);
 
     const t = await provider.query({ kind: "summary", range: RANGE });
@@ -565,7 +504,7 @@ describe("TaskStoreProvider (integration)", () => {
       },
     ];
     const taskStore = new RecordedTaskStoreClient(tasks, []);
-    const admin = new RecordedAdminMetricsClient(CRON_STATS, CHAT_STATS);
+    const admin = new RecordedAdminMetricsClient(CRON_STATS);
     const provider = new TaskStoreProvider(taskStore, admin, CLOCK);
 
     const t = await provider.query({ kind: "summary", range: RANGE });
@@ -589,32 +528,13 @@ describe("TaskStoreProvider (integration)", () => {
       },
     ];
     const taskStore = new RecordedTaskStoreClient(tasks, []);
-    const admin = new RecordedAdminMetricsClient(CRON_STATS, CHAT_STATS);
+    const admin = new RecordedAdminMetricsClient(CRON_STATS);
     const provider = new TaskStoreProvider(taskStore, admin, CLOCK);
 
     const t = await provider.query({ kind: "summary", range: RANGE });
     const row = t.results[0];
     expect(row[colIndex(t, "coverage_reports")]).toBe(0);
     expect(row[colIndex(t, "avg_coverage_delta")]).toBeNull();
-  });
-
-  test("queueFunnel counts started/approved/merged/blocked", async () => {
-    const provider = buildProvider();
-    const t = await provider.query({ kind: "queueFunnel", range: RANGE });
-    expect(t.columns).toEqual([
-      "tasks_started",
-      "tasks_approved",
-      "tasks_merged",
-      "tasks_blocked",
-      "avg_review_findings",
-    ]);
-    const row = t.results[0];
-    expect(row[colIndex(t, "tasks_merged")]).toBe(2);
-    expect(row[colIndex(t, "tasks_blocked")]).toBe(1);
-    // approved derives from PRs whose reviewState === "approved"
-    expect(row[colIndex(t, "tasks_approved")]).toBe(1);
-    // task-store PR records carry no findings count → always null
-    expect(row[colIndex(t, "avg_review_findings")]).toBeNull();
   });
 
   test("featuresReviews groups PRs by feature prefix via task.pr", async () => {
@@ -698,151 +618,6 @@ describe("TaskStoreProvider (integration)", () => {
     expect(day2?.[colIndex(t, "simplify_avg_consistency")]).toBe(1);
   });
 
-  test("tokensTotals = cron + chat summed field-wise (no double counting)", async () => {
-    const provider = buildProvider();
-    const t = await provider.query({ kind: "tokensTotals", range: RANGE });
-    expect(t.columns).toEqual([
-      "input_tokens",
-      "output_tokens",
-      "cache_read_input_tokens",
-      "cache_creation_input_tokens",
-      "total_tokens",
-      "cost_usd",
-    ]);
-    const row = t.results[0];
-    const c = CRON_STATS.totals;
-    const h = CHAT_STATS.totals;
-    expect(row[0]).toBe(c.input + h.input);
-    expect(row[1]).toBe(c.output + h.output);
-    expect(row[2]).toBe(c.cacheRead + h.cacheRead);
-    expect(row[3]).toBe(c.cacheCreation + h.cacheCreation);
-    expect(row[4]).toBe(c.total + h.total);
-    expect(row[5]).toBe((c.costUsd ?? 0) + (h.costUsd ?? 0));
-  });
-
-  test("tokensByAgentByCron is cron-only with cost_usd and a phase column", async () => {
-    const provider = buildProvider();
-    const t = await provider.query({
-      kind: "tokensByAgentByCron",
-      range: RANGE,
-    });
-    expect(t.columns).toEqual([
-      "agent_id",
-      "cron_name",
-      "phase",
-      "input_tokens",
-      "output_tokens",
-      "cache_read_input_tokens",
-      "cache_creation_input_tokens",
-      "total_tokens",
-      "cost_usd",
-    ]);
-    expect(t.results.length).toBe(2);
-    // sorted by total desc → ship-loop first
-    expect(t.results[0][1]).toBe("ship-loop");
-    expect(t.results[0][0]).toBe("agent-a");
-    expect(t.results[0][8]).toBe(1.0);
-    // legacy (no-phase) rows carry a null phase — no fabricated bucket.
-    expect(t.results[0][2]).toBeNull();
-    expect(t.results[1][2]).toBeNull();
-  });
-
-  test("tokensByAgentByCron groups (cronId, phase): a phase-tagged cron yields one row per phase", async () => {
-    const taskStore = new RecordedTaskStoreClient(TASKS, PRS);
-    const admin = new RecordedAdminMetricsClient(
-      CRON_STATS_WITH_PHASE,
-      CHAT_STATS,
-    );
-    const provider = new TaskStoreProvider(taskStore, admin, CLOCK);
-
-    const t = await provider.query({
-      kind: "tokensByAgentByCron",
-      range: RANGE,
-    });
-
-    expect(t.results.length).toBe(3);
-    const devTaskRow = t.results.find(
-      (r) => r[1] === "shipwright-loop" && r[2] === "dev-task",
-    );
-    const reviewRow = t.results.find(
-      (r) => r[1] === "shipwright-loop" && r[2] === "review",
-    );
-    const legacyRow = t.results.find((r) => r[1] === "patrol");
-
-    expect(devTaskRow).toBeDefined();
-    expect(devTaskRow?.[0]).toBe("agent-a");
-    expect(devTaskRow?.[8]).toBe(1.0);
-
-    expect(reviewRow).toBeDefined();
-    expect(reviewRow?.[8]).toBe(0.5);
-
-    // Legacy no-phase cron still collapses to a single row (fallback path).
-    expect(legacyRow).toBeDefined();
-    expect(legacyRow?.[2]).toBeNull();
-  });
-
-  test("tokensByAgentByCronModel is cron-only with cost_usd, split from key1, and a phase column", async () => {
-    const provider = buildProvider();
-    const t = await provider.query({
-      kind: "tokensByAgentByCronModel",
-      range: RANGE,
-    });
-    expect(t.columns).toEqual([
-      "agent_id",
-      "cron_name",
-      "model",
-      "phase",
-      "input_tokens",
-      "output_tokens",
-      "cache_read_input_tokens",
-      "cache_creation_input_tokens",
-      "total_tokens",
-      "cost_usd",
-    ]);
-    expect(t.results.length).toBe(2);
-    // sorted by total desc → ship-loop first
-    expect(t.results[0][0]).toBe("agent-a");
-    expect(t.results[0][1]).toBe("ship-loop");
-    expect(t.results[0][2]).toBe("opus");
-    expect(t.results[0][9]).toBe(1.0);
-    expect(t.results[0][3]).toBeNull();
-    expect(t.results[1][1]).toBe("patrol");
-    expect(t.results[1][9]).toBe(0.5);
-  });
-
-  test("tokensByAgentByCronModel groups (cronId, phase, model): a phase-tagged cron yields one row per phase", async () => {
-    const taskStore = new RecordedTaskStoreClient(TASKS, PRS);
-    const admin = new RecordedAdminMetricsClient(
-      CRON_STATS_WITH_PHASE,
-      CHAT_STATS,
-    );
-    const provider = new TaskStoreProvider(taskStore, admin, CLOCK);
-
-    const t = await provider.query({
-      kind: "tokensByAgentByCronModel",
-      range: RANGE,
-    });
-
-    expect(t.results.length).toBe(3);
-    const devTaskRow = t.results.find(
-      (r) => r[1] === "shipwright-loop" && r[3] === "dev-task",
-    );
-    const reviewRow = t.results.find(
-      (r) => r[1] === "shipwright-loop" && r[3] === "review",
-    );
-    const legacyRow = t.results.find((r) => r[1] === "patrol");
-
-    expect(devTaskRow).toBeDefined();
-    expect(devTaskRow?.[2]).toBe("opus");
-    expect(devTaskRow?.[9]).toBe(1.0);
-
-    expect(reviewRow).toBeDefined();
-    expect(reviewRow?.[9]).toBe(0.5);
-
-    expect(legacyRow).toBeDefined();
-    expect(legacyRow?.[3]).toBeNull();
-  });
-
   test("custom {from,to} range filters out-of-window tasks", async () => {
     const provider = buildProvider();
     // Window covering only July → only PV-9.9 completes
@@ -872,7 +647,7 @@ describe("TaskStoreProvider (integration)", () => {
       },
     ];
     const taskStore = new RecordedTaskStoreClient(tasks, []);
-    const admin = new RecordedAdminMetricsClient(CRON_STATS, CHAT_STATS);
+    const admin = new RecordedAdminMetricsClient(CRON_STATS);
     const provider = new TaskStoreProvider(taskStore, admin, CLOCK);
 
     const t = await provider.query({
@@ -885,7 +660,7 @@ describe("TaskStoreProvider (integration)", () => {
     expect(row[colIndex(t, "tasks_blocked")]).toBe(1);
   });
 
-  test("all 17 kinds return a non-throwing MetricTable", async () => {
+  test("every kind return a non-throwing MetricTable", async () => {
     const provider = buildProvider();
     const kinds: MetricQuery[] = [
       { kind: "summary", range: RANGE },
@@ -894,17 +669,6 @@ describe("TaskStoreProvider (integration)", () => {
       { kind: "featuresTasks", range: RANGE },
       { kind: "featuresCi", range: RANGE },
       { kind: "featuresReviews", range: RANGE },
-      { kind: "queueFunnel", range: RANGE },
-      { kind: "queueCycleStarted", range: RANGE },
-      { kind: "queueCycleMerged", range: RANGE },
-      { kind: "tokensTotals", range: RANGE },
-      { kind: "tokensBySessionType", range: RANGE },
-      { kind: "tokensByAgent", range: RANGE },
-      { kind: "tokensTrends", range: RANGE },
-      { kind: "tokensByAgentBySessionType", range: RANGE },
-      { kind: "tokensByAgentByCron", range: RANGE },
-      { kind: "tokensByAgentByModel", range: RANGE },
-      { kind: "tokensByAgentByCronModel", range: RANGE },
     ];
     for (const q of kinds) {
       const t = await provider.query(q);
@@ -957,7 +721,7 @@ describe("TaskStoreProvider (integration)", () => {
       },
     ];
     const taskStore = new RecordedTaskStoreClient(repoTasks, repoPrs);
-    const admin = new RecordedAdminMetricsClient(CRON_STATS, CHAT_STATS);
+    const admin = new RecordedAdminMetricsClient(CRON_STATS);
     const provider = new TaskStoreProvider(
       taskStore,
       admin,
@@ -995,126 +759,11 @@ describe("TaskStoreProvider (integration)", () => {
       },
     ];
     const taskStore = new RecordedTaskStoreClient(repoTasks, []);
-    const admin = new RecordedAdminMetricsClient(CRON_STATS, CHAT_STATS);
+    const admin = new RecordedAdminMetricsClient(CRON_STATS);
     const provider = new TaskStoreProvider(taskStore, admin, CLOCK);
 
     const t = await provider.query({ kind: "summary", range: RANGE });
     expect(t.results[0][colIndex(t, "tasks_completed")]).toBe(2);
-  });
-
-  test("tokensBySessionType yields a cron row and a chat row", async () => {
-    const provider = buildProvider();
-    const t = await provider.query({
-      kind: "tokensBySessionType",
-      range: RANGE,
-    });
-    expect(t.columns).toEqual([
-      "session_type",
-      "input_tokens",
-      "output_tokens",
-      "cache_read_input_tokens",
-      "cache_creation_input_tokens",
-      "total_tokens",
-      "cost_usd",
-    ]);
-    const byType = new Map(t.results.map((r) => [r[0], r]));
-    expect(byType.has("cron")).toBe(true);
-    expect(byType.has("chat")).toBe(true);
-    expect(byType.get("cron")?.[1]).toBe(CRON_STATS.totals.input);
-    expect(byType.get("chat")?.[1]).toBe(CHAT_STATS.totals.input);
-    expect(byType.get("cron")?.[6]).toBe(CRON_STATS.totals.costUsd ?? 0);
-    expect(byType.get("chat")?.[6]).toBe(CHAT_STATS.totals.costUsd ?? 0);
-  });
-
-  test("graceful degradation: cronRunTokenStats throws, returns 200 with zero cron + chat data", async () => {
-    const taskStore = new RecordedTaskStoreClient(TASKS, PRS);
-    const admin = new FaultingCronAdminMetricsClient(CRON_STATS, CHAT_STATS);
-    const provider = new TaskStoreProvider(taskStore, admin, CLOCK);
-
-    const t = await provider.query({ kind: "tokensTotals", range: RANGE });
-    // Should return 200 (not throw) with only chat data
-    expect(t.columns).toEqual([
-      "input_tokens",
-      "output_tokens",
-      "cache_read_input_tokens",
-      "cache_creation_input_tokens",
-      "total_tokens",
-      "cost_usd",
-    ]);
-    const row = t.results[0];
-    // Cron should be zero; chat should still be present
-    expect(row[0]).toBe(CHAT_STATS.totals.input);
-    expect(row[1]).toBe(CHAT_STATS.totals.output);
-  });
-
-  test("graceful degradation: chatTokenStats throws, returns 200 with cron data + zero chat", async () => {
-    const taskStore = new RecordedTaskStoreClient(TASKS, PRS);
-    const admin = new FaultingChatAdminMetricsClient(CRON_STATS, CHAT_STATS);
-    const provider = new TaskStoreProvider(taskStore, admin, CLOCK);
-
-    const t = await provider.query({ kind: "tokensTotals", range: RANGE });
-    // Should return 200 (not throw) with only cron data
-    expect(t.columns).toEqual([
-      "input_tokens",
-      "output_tokens",
-      "cache_read_input_tokens",
-      "cache_creation_input_tokens",
-      "total_tokens",
-      "cost_usd",
-    ]);
-    const row = t.results[0];
-    // Chat should be zero; cron should still be present
-    expect(row[0]).toBe(CRON_STATS.totals.input);
-    expect(row[1]).toBe(CRON_STATS.totals.output);
-  });
-
-  test("graceful degradation: both throw, returns 200 with all-zero aggregates", async () => {
-    const taskStore = new RecordedTaskStoreClient(TASKS, PRS);
-    const admin = new FaultingBothAdminMetricsClient();
-    const provider = new TaskStoreProvider(taskStore, admin, CLOCK);
-
-    const t = await provider.query({ kind: "tokensTotals", range: RANGE });
-    // Should return 200 (not throw) with zero aggregates
-    expect(t.columns).toEqual([
-      "input_tokens",
-      "output_tokens",
-      "cache_read_input_tokens",
-      "cache_creation_input_tokens",
-      "total_tokens",
-      "cost_usd",
-    ]);
-    const row = t.results[0];
-    // All zeros
-    expect(row[0]).toBe(0);
-    expect(row[1]).toBe(0);
-    expect(row[2]).toBe(0);
-    expect(row[3]).toBe(0);
-    expect(row[4]).toBe(0);
-  });
-
-  test("graceful degradation: all 8 token methods handle cron failure", async () => {
-    const taskStore = new RecordedTaskStoreClient(TASKS, PRS);
-    const admin = new FaultingCronAdminMetricsClient(CRON_STATS, CHAT_STATS);
-    const provider = new TaskStoreProvider(taskStore, admin, CLOCK);
-
-    const kinds: MetricQuery[] = [
-      { kind: "tokensTotals", range: RANGE },
-      { kind: "tokensBySessionType", range: RANGE },
-      { kind: "tokensByAgent", range: RANGE },
-      { kind: "tokensTrends", range: RANGE },
-      { kind: "tokensByAgentBySessionType", range: RANGE },
-      { kind: "tokensByAgentByCron", range: RANGE },
-      { kind: "tokensByAgentByModel", range: RANGE },
-      { kind: "tokensByAgentByCronModel", range: RANGE },
-    ];
-
-    for (const q of kinds) {
-      const t = await provider.query(q);
-      // Should not throw and should return valid table
-      expect(Array.isArray(t.columns)).toBe(true);
-      expect(t.columns.length).toBeGreaterThan(0);
-      expect(Array.isArray(t.results)).toBe(true);
-    }
   });
 
   test("readiness: forwards the change window, caches per window, passes the catalogue through", async () => {
@@ -1139,7 +788,7 @@ describe("TaskStoreProvider (integration)", () => {
     );
     const provider = new TaskStoreProvider(
       counting,
-      new RecordedAdminMetricsClient(CRON_STATS, CHAT_STATS),
+      new RecordedAdminMetricsClient(CRON_STATS),
       CLOCK,
     );
     expect((await provider.readiness(undefined, 7)).changeWindowDays).toBe(7);
@@ -1161,7 +810,7 @@ describe("TaskStoreProvider (integration)", () => {
     const counting = new CountingTaskStoreClient(
       new RecordedTaskStoreClient(TASKS, PRS),
     );
-    const admin = new RecordedAdminMetricsClient(CRON_STATS, CHAT_STATS);
+    const admin = new RecordedAdminMetricsClient(CRON_STATS);
     const provider = new TaskStoreProvider(counting, admin, CLOCK);
 
     // Both kinds resolve the same default range → same window → their

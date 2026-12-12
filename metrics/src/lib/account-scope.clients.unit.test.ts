@@ -23,15 +23,13 @@ function recorder(body: unknown) {
 }
 
 describe("HttpAdminMetricsClient", () => {
-  test("cron and chat stats send accountId only when given", async () => {
+  test("cron stats send accountId only when given", async () => {
     const { urls, fetchImpl } = recorder({});
     const c = new HttpAdminMetricsClient("http://admin", "k", fetchImpl);
     await c.cronRunTokenStats({ from: "2026-06-01", accountId: "acc-a" });
-    await c.chatTokenStats({ from: "2026-06-01", accountId: "acc-a" });
     await c.cronRunTokenStats({ from: "2026-06-01" });
-    await c.chatTokenStats({ from: "2026-06-01" });
     const ids = urls.map((u) => new URL(u).searchParams.get("accountId"));
-    expect(ids).toEqual(["acc-a", "acc-a", null, null]);
+    expect(ids).toEqual(["acc-a", null]);
   });
 });
 

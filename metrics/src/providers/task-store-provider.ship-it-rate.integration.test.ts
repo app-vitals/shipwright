@@ -26,18 +26,15 @@ const ZERO = { input: 0, output: 0, cacheRead: 0, cacheCreation: 0, total: 0 };
 function makeProvider(pages: Record<string, RecordedPrsPage>) {
   const fetchImpl = createRecordedPrsFetch(pages);
   const client = new HttpTaskStoreClient("http://store.test", "k", fetchImpl);
-  const admin = new RecordedAdminMetricsClient(
-    {
-      totals: ZERO,
-      byAgent: [],
-      byCron: [],
-      byModel: [],
-      daily: [],
-      byCronModel: [],
-      byPhase: [],
-    },
-    { totals: ZERO, byAgent: [], byModel: [], daily: [] },
-  );
+  const admin = new RecordedAdminMetricsClient({
+    totals: ZERO,
+    byAgent: [],
+    byCron: [],
+    byModel: [],
+    daily: [],
+    byCronModel: [],
+    byPhase: [],
+  });
   return {
     provider: new TaskStoreProvider(client, admin, CLOCK),
     fetchImpl,

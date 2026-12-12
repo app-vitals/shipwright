@@ -38,9 +38,9 @@ export METRICS_INTERNAL_API_KEY=<admin-internal-key>
 bun metrics/src/server.ts          # serves on :3460 (override with METRICS_API_PORT)
 ```
 
-In taskstore mode, `server.ts` wires a `TaskStoreProvider` over an `HttpTaskStoreClient` (tasks + PRs + coverage snapshots) and an `HttpAdminMetricsClient` (token-aggregation stats). Env can also be loaded from a dotenv file (`SHIPWRIGHT_ENV_FILE`, default `~/.shipwright/.env`) — set vars are never overwritten.
+In taskstore mode, `server.ts` wires a `TaskStoreProvider` over an `HttpTaskStoreClient` (tasks + PRs + coverage snapshots) and an `HttpAdminMetricsClient` (cron-run stats). Env can also be loaded from a dotenv file (`SHIPWRIGHT_ENV_FILE`, default `~/.shipwright/.env`) — set vars are never overwritten.
 
-**Service key scope.** `METRICS_INTERNAL_API_KEY` is sent to the admin service for exactly these routes (grepped from `metrics/src/lib/admin-metrics-client.ts` and the accounts client): `GET /accounts` (account list), `POST /principals/lookup` (viewer principal and role), `GET /agents` (agent name resolution), `GET /agents/{id}/crons`, `GET /agents/chat-tokens/daily/stats` and `GET /agents/all/cron-runs/stats` (token aggregates). A `platform.read` key is sufficient from platform release 1.207.0; no `*` key is needed. The `*` key still works, so this is not a breaking change. Platform handler gates: `GET /accounts`, `POST /principals/lookup` and the two stats routes call `requireAdminOrPlatformReader` (the stats routes since 1.207.0; the lookup and account routes since 1.195.5); `POST /principals/lookup` is on `PLATFORM_READ_POST_ROUTES`; `GET /agents` passes platform callers via `isAdminOrSessionMember`; `GET /agents/{id}/crons` has no handler gate and is a plain GET, which `platform.read` may call.
+**Service key scope.** `METRICS_INTERNAL_API_KEY` is sent to the admin service for exactly these routes (grepped from `metrics/src/lib/admin-metrics-client.ts` and the accounts client): `GET /accounts` (account list), `POST /principals/lookup` (viewer principal and role), `GET /agents` (agent name resolution), `GET /agents/{id}/crons`, and `GET /agents/all/cron-runs/stats` (cron-run aggregates). A `platform.read` key is sufficient from platform release 1.207.0; no `*` key is needed. The `*` key still works, so this is not a breaking change. Platform handler gates: `GET /accounts`, `POST /principals/lookup` and the stats route calls `requireAdminOrPlatformReader` (the stats route since 1.207.0; the lookup and account routes since 1.195.5); `POST /principals/lookup` is on `PLATFORM_READ_POST_ROUTES`; `GET /agents` passes platform callers via `isAdminOrSessionMember`; `GET /agents/{id}/crons` has no handler gate and is a plain GET, which `platform.read` may call.
 
 ## API Endpoints
 
@@ -75,7 +75,6 @@ Rules and failures:
 | GET | `/metrics/summary` | Headline totals + average cycle time over the window. |
 | GET | `/metrics/trends` | Time-series trends; supports `groupBy`. |
 | GET | `/metrics/features` | Per-feature task / CI / review breakdown. |
-| GET | `/metrics/queue` | Shipwright v3 queue metrics: funnel counts, block rate, avg cycle time (days), avg review findings. |
 | GET | `/metrics/merged-prs` | Merged PRs grouped by repo, origin, and time bucket. Requires `groupBy` (`day` \| `week`). |
 | GET | `/metrics/coverage` | Latest test coverage per repo plus a line-coverage trend over the selected date range (CVT-3.1). Accepts `preset` / `from` / `to` like the other endpoints (defaults to `today`); the per-repo latest rows do not depend on the range. See the response shape below. |
 | GET | `/metrics/readiness` | Fleet agent-readiness roll-up (RDY-5.1): the task store's `GET /readiness/summary`, scoped by `?accountId=` when one account is selected. With all accounts, a repo that appears in more than one account is collapsed to its newest score and the counts and percentage are recomputed from the merged rows. Accepts `?changeWindowDays=` (1, 7, 30 default, or 90; anything else is a `400`), forwarded to the task store and echoed in the response; per-repo `levelChange`, `anyOwnerRunning`, per-cron `crons` entries and failing-check `title`/`reason` pass through unchanged. Not date-range scoped. Authenticated only — no `/public/metrics/readiness` (404). See the response shape below. |
@@ -83,26 +82,23 @@ Rules and failures:
 | GET | `/metrics/pr-outcomes` | Read-only PR outcomes per context fingerprint (PAU-1.8): `reviewState` mix, avg `reviewCycles`/`patchCycles`, median time-to-merge over the window between the fingerprint's first and last seen. Response carries `attribution: "window-correlation"` — a time-window correlation, not per-PR attribution. |
 | GET | `/metrics/system-crons` | System-cron work (SCM-8.3), one row per registered cron per account (0 when nothing was created in range). Each row carries `accountId`; crons are per account, so the same cron id in two accounts is two rows with separate counts, and `?accountId=` narrows the rows to that account. Honors `preset`/`from`/`to`. Per cron: `fires` (distinct slots), `tasksCreated` (SC- tasks), `buckets` derived from task status + linked PR state only (`shipped` = PR merged or task merged/deployed/released; `inFlight` = PR open <24h; `stuck` = PR open >=24h or task blocked; `failed` = task cancelled; `noOp` = task done with no PR; `pending` = the rest), and `followOn.created`/`shipped` (originKind=cron, same originRef, source != system-cron). Each count is `{ count, filter }` where `filter` holds the task-store `GET /tasks` drill-down params. `meta` has `generatedAt`, `repoCount`, `accountId`. Read with the service's own account-wide `METRICS_TASK_STORE_TOKEN` (agent tokens see only a slice). |
 | GET | `/metrics/cost-efficiency` | Fleet-wide and per-cron cost efficiency: routed cost vs. all-Opus counterfactual. Run/cron-centric. |
-| GET | `/metrics/tokens` | Token usage — totals, by agent, by session type, by agent + session type, by agent + cron, by agent + model, by agent + cron + model, and trends; each group includes a `cost` field (USD). |
 | GET | `/dashboard` | Server-rendered dashboard HTML (session-gated). |
 | GET | `/dashboard/*` | Static dashboard assets (`styles.css`, `app.js`, and `chart.js`, the pinned Chart.js bundle). |
 | GET | `/dashboard/chart.js` | Pinned Chart.js 4.6.3 UMD bundle, served from the installed `chart.js` package (1-day `Cache-Control`). The shells load it from here, not from a CDN. Session-gated like the rest of `/dashboard`. |
 
 ### Public routes (`/public/*`)
 
-**No authentication required.** Read-only; narrowed to a configured repository scope. Omits token usage.
+**No authentication required.** Read-only; narrowed to a configured repository scope.
 
 | Method | Path | Description |
 |---|---|---|
 | GET | `/public/metrics/summary` | Headline totals + average cycle time over the window. |
 | GET | `/public/metrics/trends` | Time-series trends; supports `groupBy`. |
 | GET | `/public/metrics/features` | Per-feature task / CI / review breakdown. |
-| GET | `/public/metrics/queue` | Shipwright v3 queue metrics: funnel counts, block rate, avg cycle time (days), avg review findings. |
 | GET | `/public/metrics/merged-prs` | Merged PRs grouped by repo, origin, and time bucket, scoped to the configured public repo. Requires `groupBy` (`day` \| `week`). |
 | GET | `/public/metrics/cost-efficiency` | Fleet-wide and per-cron cost efficiency: routed cost vs. all-Opus counterfactual. Run/cron-centric. |
 | GET | `/public/dashboard` | Server-rendered dashboard HTML (no session required). |
 | GET | `/public/dashboard/chart.js` | Same pinned Chart.js 4.6.3 bundle as `/dashboard/chart.js`, unauthenticated (1-day `Cache-Control`). |
-| GET | `/public/metrics/tokens` | Not available on public routes — returns `404`. |
 
 ### `/metrics/coverage` response shape
 
@@ -288,7 +284,6 @@ staged through the `SECTION_REGISTRY` in `metrics/src/dashboard/app.js`:
 |---|---|
 | Merged PRs by repo (also feeds the commits-per-PR stats in Pipeline Quality) | `merged-prs` |
 | Coverage by repo, Readiness by repo, System crons (authenticated only) | `coverage`, `readiness`, `system-crons` |
-| Token usage (authenticated only) | `tokens` |
 | Cost efficiency (public only) | `cost-efficiency` |
 | Feature breakdown | `features` |
 
@@ -329,7 +324,7 @@ The **dashboard** is protected by the session cookie middleware; an invalid/abse
 
 ### Public routes (`/public/*`)
 
-The `/public/*` endpoints require **no authentication**. Access is controlled by mounting the public app at a separate HTTP listener or reverse-proxy path. All public endpoints return data scoped to a pre-configured repository (set at app creation time). The `/public/metrics/tokens` endpoint is omitted entirely and returns `404`.
+The `/public/*` endpoints require **no authentication**. Access is controlled by mounting the public app at a separate HTTP listener or reverse-proxy path. All public endpoints return data scoped to a pre-configured repository (set at app creation time). The removed `/public/metrics/tokens` and `/public/metrics/queue` endpoints return `404`.
 
 ### Utility routes
 

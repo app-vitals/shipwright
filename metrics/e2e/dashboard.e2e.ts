@@ -212,26 +212,6 @@ function makeFeaturesResponse(features: Array<Record<string, unknown>> = []) {
   };
 }
 
-function makeQueueResponse(overrides: Record<string, unknown> = {}) {
-  return {
-    data: {
-      tasksStarted: 50,
-      tasksMerged: 42,
-      tasksBlocked: 3,
-      tasksApproved: 40,
-      blockRate: 6.0,
-      avgCycleTimeDays: 1.8,
-      avgReviewFindings: 2.5,
-      ...overrides,
-    },
-    meta: {
-      dateRange: "today",
-      generatedAt: new Date().toISOString(),
-      queryTimeMs: 30,
-    },
-  };
-}
-
 /**
  * Set up Playwright route mocking for all metrics API endpoints.
  * Intercepts API calls so tests run without live data services.
@@ -241,7 +221,6 @@ async function mockMetricsAPIs(
   options: {
     summaryOverrides?: Record<string, unknown>;
     featureRows?: Array<Record<string, unknown>>;
-    queueOverrides?: Record<string, unknown>;
   } = {},
 ): Promise<void> {
   await page.route("**/metrics/summary**", (route) => {
@@ -265,40 +244,6 @@ async function mockMetricsAPIs(
       status: 200,
       contentType: "application/json",
       body: JSON.stringify(makeFeaturesResponse(options.featureRows)),
-    });
-  });
-
-  await page.route("**/metrics/queue**", (route) => {
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(makeQueueResponse(options.queueOverrides)),
-    });
-  });
-
-  await page.route("**/metrics/tokens**", (route) => {
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        data: {
-          totals: {
-            input: 1_000_000,
-            output: 200_000,
-            cacheRead: 50_000,
-            cacheCreation: 10_000,
-            total: 1_260_000,
-          },
-          bySessionType: [],
-          byAgent: [],
-          trends: [],
-        },
-        meta: {
-          dateRange: "today",
-          generatedAt: new Date().toISOString(),
-          queryTimeMs: 20,
-        },
-      }),
     });
   });
 
@@ -371,47 +316,6 @@ async function mockMetricsAPIsWithFullTrends(page: Page): Promise<void> {
       status: 200,
       contentType: "application/json",
       body: JSON.stringify(makeFeaturesResponse()),
-    });
-  });
-
-  await page.route("**/metrics/queue**", (route) => {
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(makeQueueResponse()),
-    });
-  });
-
-  await page.route("**/metrics/tokens**", (route) => {
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        data: {
-          totals: {
-            input: 500_000,
-            output: 100_000,
-            cacheRead: 0,
-            cacheCreation: 0,
-            total: 600_000,
-          },
-          bySessionType: [],
-          byAgent: [],
-          trends: makeTrendsResponseWithFullFields().data.rows.map((r) => ({
-            date: r.period,
-            input: 10000 + r.tasksCompleted * 1000,
-            output: 2000,
-            cacheRead: 500,
-            cacheCreation: 100,
-            total: 12600,
-          })),
-        },
-        meta: {
-          dateRange: "today",
-          generatedAt: new Date().toISOString(),
-          queryTimeMs: 20,
-        },
-      }),
     });
   });
 
@@ -692,34 +596,6 @@ test.describe("Dashboard — error handling", () => {
         body: JSON.stringify(makeFeaturesResponse()),
       }),
     );
-    await page.route("**/metrics/queue**", (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(makeQueueResponse()),
-      }),
-    );
-    await page.route("**/metrics/tokens**", (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          data: {
-            totals: {
-              input: 0,
-              output: 0,
-              cacheRead: 0,
-              cacheCreation: 0,
-              total: 0,
-            },
-            bySessionType: [],
-            byAgent: [],
-            trends: [],
-          },
-          meta: {},
-        }),
-      }),
-    );
     await page.route("**/chart.js**", (route) =>
       route.fulfill({
         status: 200,
@@ -744,34 +620,6 @@ test.describe("Dashboard — error handling", () => {
         status: 200,
         contentType: "application/json",
         body: JSON.stringify(makeFeaturesResponse()),
-      }),
-    );
-    await page.route("**/metrics/queue**", (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(makeQueueResponse()),
-      }),
-    );
-    await page.route("**/metrics/tokens**", (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          data: {
-            totals: {
-              input: 0,
-              output: 0,
-              cacheRead: 0,
-              cacheCreation: 0,
-              total: 0,
-            },
-            bySessionType: [],
-            byAgent: [],
-            trends: [],
-          },
-          meta: {},
-        }),
       }),
     );
     await page.route("**/chart.js**", (route) =>
@@ -1836,7 +1684,6 @@ test.describe("Dashboard — staged section loading", () => {
   const DEFERRED = [
     "features",
     "merged-prs",
-    "tokens",
     "coverage",
     "readiness",
     "system-crons",
@@ -1916,7 +1763,7 @@ test.describe("Dashboard — staged section loading", () => {
 
     expect(seen.filter((e) => e === "features")).toHaveLength(1);
     // Sections the page never scrolled near stay untouched.
-    for (const endpoint of ["tokens", "readiness", "system-crons"]) {
+    for (const endpoint of ["readiness", "system-crons"]) {
       expect(seen).not.toContain(endpoint);
     }
   });

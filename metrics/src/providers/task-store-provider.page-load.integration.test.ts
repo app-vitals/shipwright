@@ -10,10 +10,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import type {
-  ChatTokenStats,
-  CronRunTokenStats,
-} from "../lib/admin-metrics-client.ts";
+import type { CronRunTokenStats } from "../lib/admin-metrics-client.ts";
 import type {
   CoverageSnapshotRecord,
   PrRecord,
@@ -140,13 +137,6 @@ const CRON_STATS: CronRunTokenStats = {
     },
   ],
 };
-const CHAT_STATS: ChatTokenStats = {
-  totals: ZERO,
-  byAgent: [],
-  byModel: [],
-  daily: [],
-};
-
 /** Every MetricQuery kind the dashboard requests on one page load. */
 const DASHBOARD_KINDS: MetricQuery[] = [
   { kind: "summary", range: RANGE },
@@ -155,14 +145,6 @@ const DASHBOARD_KINDS: MetricQuery[] = [
   { kind: "featuresTasks", range: RANGE },
   { kind: "featuresCi", range: RANGE },
   { kind: "featuresReviews", range: RANGE },
-  { kind: "tokensTotals", range: RANGE },
-  { kind: "tokensBySessionType", range: RANGE },
-  { kind: "tokensByAgent", range: RANGE },
-  { kind: "tokensTrends", range: RANGE },
-  { kind: "tokensByAgentBySessionType", range: RANGE },
-  { kind: "tokensByAgentByCron", range: RANGE },
-  { kind: "tokensByAgentByModel", range: RANGE },
-  { kind: "tokensByAgentByCronModel", range: RANGE },
   { kind: "mergedPrsByRepo", range: RANGE, groupBy: "day" },
   { kind: "costEfficiency", range: RANGE },
   { kind: "coverage", range: RANGE },
@@ -175,7 +157,7 @@ function setup(repo?: string, tasks = TASKS, prs = PRS) {
   );
   const provider = new TaskStoreProvider(
     store,
-    new RecordedAdminMetricsClient(CRON_STATS, CHAT_STATS),
+    new RecordedAdminMetricsClient(CRON_STATS),
     clock,
     repo,
   );
@@ -280,7 +262,7 @@ describe("TaskStoreProvider scope isolation", () => {
     const store = new CallCountingTaskStoreClient(
       new RecordedTaskStoreClient(TASKS, PRS),
     );
-    const admin = new RecordedAdminMetricsClient(CRON_STATS, CHAT_STATS);
+    const admin = new RecordedAdminMetricsClient(CRON_STATS);
     const authed = new TaskStoreProvider(store, admin, clock);
     const pub = new TaskStoreProvider(store, admin, clock, "org/alpha");
 
@@ -381,7 +363,7 @@ describe("TaskStoreProvider — projected vs full records", () => {
     );
     return new TaskStoreProvider(
       store,
-      new RecordedAdminMetricsClient(CRON_STATS, CHAT_STATS),
+      new RecordedAdminMetricsClient(CRON_STATS),
       FixedClock(NOW),
     );
   };
@@ -404,9 +386,6 @@ describe("TaskStoreProvider — projected vs full records", () => {
     const projected = build(true);
     const allKinds: MetricQuery[] = [
       ...DASHBOARD_KINDS,
-      { kind: "queueFunnel", range: RANGE },
-      { kind: "queueCycleStarted", range: RANGE },
-      { kind: "queueCycleMerged", range: RANGE },
       { kind: "prOutcomes", range: RANGE },
     ];
     // Every MetricQuery kind is covered (a new kind must be added above).

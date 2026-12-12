@@ -36,15 +36,9 @@ const PUBLIC_APP_ROUTES: PublicRoute[] = [
     "/public/metrics/summary",
     "/public/metrics/trends",
     "/public/metrics/features",
-    "/public/metrics/queue",
     "/public/metrics/cost-efficiency",
     "/public/metrics/merged-prs",
   ].map((path) => ({ method: "GET", path, reason: PUBLIC_REASON })),
-  {
-    method: "GET",
-    path: "/public/metrics/tokens",
-    reason: "token usage is hidden; always answers 404",
-  },
   ...["/public/dashboard", "/public/dashboard/"].map((path) => ({
     method: "GET",
     path,

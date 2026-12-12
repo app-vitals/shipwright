@@ -13,9 +13,6 @@
   let currentAccount = null;
   let trendsChart = null;
   let lastTrendsRows = [];
-  let lastTokensTrends = [];
-  let tokenTrendsChart = null;
-  let activeTokenSeries = "input";
   let modalChart = null;
   let mergedPrsBarChart = null;
   let mergedPrsTrendChart = null;
@@ -72,7 +69,6 @@
     if (btn) btn.setAttribute("aria-pressed", String(theme === "dark"));
     for (const chart of [
       trendsChart,
-      tokenTrendsChart,
       modalChart,
       mergedPrsBarChart,
       mergedPrsTrendChart,
@@ -533,15 +529,6 @@
       path: (q) => `/features?${q}`,
       render: (res) => updateFeatures(res.data?.features ?? []),
     },
-    tokens: {
-      elId: "token-section",
-      path: (q) => `/tokens?${q}`,
-      render: (res) => {
-        if (res.data) lastTokensTrends = res.data.trends ?? [];
-        updateTokens(res);
-        renderTokenTrendsChart(lastTokensTrends, activeTokenSeries);
-      },
-    },
     mergedPrs: {
       elId: "merged-prs-section",
       // The Pipeline Quality "commits per PR" stats derive from this feed.
@@ -681,14 +668,6 @@
 
   function fmtHours(v) {
     return v != null ? `${fmtNum(v)}h` : "--";
-  }
-
-  function fmtTokens(v) {
-    if (v === null || v === undefined) return "--";
-    const n = Math.round(Number(v));
-    if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1)}M`;
-    if (n >= 1_000) return `${(n / 1_000).toFixed(1)}K`;
-    return String(n);
   }
 
   function fmtCost(v) {
@@ -913,143 +892,6 @@
       }
       return tr;
     });
-  }
-
-  // ─── Update Token Usage ──────────────────────────────────────────────────
-
-  function updateTokens(res) {
-    const $ = (id) => document.getElementById(id);
-    // Read-only/public dashboard omits the token-usage section entirely, so its
-    // elements don't exist — skip rather than crash on a null textContent set.
-    if (!$("token-input")) return;
-    if (!res || res.error || !res.data) {
-      $("token-input").textContent = "--";
-      $("token-output").textContent = "--";
-      $("token-cache").textContent = "--";
-      $("token-cost").textContent = "$0.00";
-      return;
-    }
-    const {
-      totals,
-      byAgent,
-      byAgentCron,
-      byAgentCronModel,
-      byAgentSessionType,
-    } = res.data;
-    $("token-input").textContent = fmtTokens(totals.input);
-    $("token-output").textContent = fmtTokens(totals.output);
-    $("token-cache").textContent = fmtTokens(
-      (totals.cacheRead || 0) + (totals.cacheCreation || 0),
-    );
-    $("token-cost").textContent = fmtCost(totals.cost);
-
-    const agentTbody = $("token-agent-tbody");
-    const agentEmpty = $("token-agent-empty");
-    if (agentTbody) {
-      agentTbody.innerHTML = "";
-      if (!byAgent || byAgent.length === 0) {
-        if (agentEmpty) agentEmpty.style.display = "";
-      } else {
-        if (agentEmpty) agentEmpty.style.display = "none";
-        for (const agent of byAgent) {
-          const agentCronRows = (byAgentCron || []).filter(
-            (r) => r.agentId === agent.agentId,
-          );
-          const agentSessionRows = (byAgentSessionType || []).filter(
-            (r) => r.agentId === agent.agentId,
-          );
-
-          const cronTotal = agentCronRows.reduce(
-            (sum, r) => sum + (r.total || 0),
-            0,
-          );
-          let dmTotal;
-          if (agentSessionRows.length > 0) {
-            dmTotal = agentSessionRows
-              .filter((r) => r.sessionType !== "cron")
-              .reduce((sum, r) => sum + (r.total || 0), 0);
-          } else {
-            dmTotal = (agent.total || 0) - cronTotal;
-          }
-
-          const agentLabel = agent.agentName ?? agent.agentId.slice(0, 8);
-
-          // Agent header row
-          const headerTr = document.createElement("tr");
-          headerTr.className = "agent-header-row";
-          const cells = [
-            agentLabel,
-            fmtTokens(cronTotal),
-            fmtTokens(dmTotal),
-            fmtTokens(agent.total),
-            fmtCost(agent.cost),
-          ];
-          for (const text of cells) {
-            const td = document.createElement("td");
-            td.textContent = text;
-            headerTr.appendChild(td);
-          }
-          agentTbody.appendChild(headerTr);
-
-          // Cron sub-rows. byAgentCron is grouped by (agentId, cronId, phase)
-          // server-side: a legacy (no-phase) cron yields exactly one row here,
-          // identical to before WL-3.5; a phase-tagged cron (e.g. the unified
-          // shipwright-loop) yields one row per phase, so the per-phase
-          // breakdown falls out of this same loop with no extra grouping.
-          for (const cronRow of agentCronRows) {
-            const tr = document.createElement("tr");
-            tr.className = "agent-cron-row";
-            const cronLabel = cronRow.phase
-              ? `› ${cronRow.cronName} — ${cronRow.phase}`
-              : `› ${cronRow.cronName}`;
-            const cronCells = [
-              cronLabel,
-              fmtTokens(cronRow.total),
-              "--",
-              fmtTokens(cronRow.total),
-              fmtCost(cronRow.cost),
-            ];
-            for (const text of cronCells) {
-              const td = document.createElement("td");
-              td.textContent = text;
-              tr.appendChild(td);
-            }
-            agentTbody.appendChild(tr);
-
-            // Model sub-rows nested under this cron (+ phase) sub-row. Both
-            // byAgentCronModel and byAgentCron are mapped through
-            // cronDisplayNameMap in api.ts before reaching the client, so
-            // comparing cronName here is safe — keep both sides mapped
-            // consistently if this logic changes. Phase must also match so a
-            // phase-tagged cron's model rows aren't double-counted under
-            // every one of its phase sub-rows.
-            const cronModelRows = (byAgentCronModel || []).filter(
-              (r) =>
-                r.agentId === agent.agentId &&
-                r.cronName === cronRow.cronName &&
-                (r.phase ?? null) === (cronRow.phase ?? null),
-            );
-            for (const modelRow of cronModelRows) {
-              const modelTr = document.createElement("tr");
-              modelTr.className = "agent-cron-model-row";
-              const modelCells = [
-                `  ◦ ${modelRow.model}`,
-                "--",
-                "--",
-                fmtTokens(modelRow.total),
-                fmtCost(modelRow.cost),
-              ];
-              for (const text of modelCells) {
-                const td = document.createElement("td");
-                td.textContent = text;
-                modelTr.appendChild(td);
-              }
-              agentTbody.appendChild(modelTr);
-            }
-          }
-        }
-      }
-    }
   }
 
   // ─── Update Cost Efficiency ──────────────────────────────────────────────
@@ -2111,110 +1953,6 @@
     }
   }
 
-  // ─── Token Trends Chart ───────────────────────────────────────────────────
-
-  function renderTokenTrendsChart(rows, series) {
-    const canvas = document.getElementById("token-trends-chart");
-    if (!canvas) return;
-
-    const ctx = canvas.getContext("2d");
-
-    if (tokenTrendsChart) {
-      tokenTrendsChart.destroy();
-      tokenTrendsChart = window.tokenTrendsChart = null;
-    }
-
-    if (!rows || rows.length === 0) {
-      ctx.font = "14px var(--mono)";
-      ctx.fillStyle = themeColor("--text-dim");
-      ctx.textAlign = "center";
-      ctx.fillText(
-        "No data for this period",
-        canvas.width / 2,
-        canvas.height / 2,
-      );
-      return;
-    }
-
-    const labels = rows.map((r) => r.date ?? "");
-    const SERIES_CONFIG = {
-      input: {
-        label: "Input",
-        color: "#00ccaa",
-        getValue: (r) => r.input ?? 0,
-      },
-      output: {
-        label: "Output",
-        color: "#4488ff",
-        getValue: (r) => r.output ?? 0,
-      },
-      total: {
-        label: "Total",
-        color: "#cc44aa",
-        getValue: (r) => r.total ?? (r.input ?? 0) + (r.output ?? 0),
-      },
-    };
-    const seriesKeys =
-      series === "all" ? ["input", "output", "total"] : [series];
-    const datasets = seriesKeys.map((key) => {
-      const { label, color, getValue } = SERIES_CONFIG[key];
-      return makeDataset(label, rows.map(getValue), color);
-    });
-
-    try {
-      tokenTrendsChart = window.tokenTrendsChart = new Chart(ctx, {
-        type: "line",
-        data: { labels, datasets },
-        options: {
-          responsive: true,
-          maintainAspectRatio: false,
-          plugins: {
-            legend: {
-              labels: {
-                color: themeColor("--text"),
-                font: { family: "'JetBrains Mono', monospace", size: 11 },
-                boxWidth: 12,
-              },
-            },
-          },
-          scales: {
-            x: {
-              ticks: {
-                color: themeColor("--text-dim"),
-                font: { family: "'JetBrains Mono', monospace", size: 10 },
-                maxRotation: 45,
-              },
-              grid: { color: themeColor("--surface-raised") },
-            },
-            y: {
-              ticks: {
-                color: themeColor("--text-dim"),
-                font: { family: "'JetBrains Mono', monospace", size: 10 },
-              },
-              grid: { color: themeColor("--surface-raised") },
-            },
-          },
-        },
-      });
-    } catch (_err) {
-      showError("Failed to render token trends chart");
-    }
-  }
-
-  function initTokenTrendsToggles() {
-    const group = document.querySelector(".token-trends-toggles");
-    if (!group) return;
-    group.addEventListener("click", (e) => {
-      const btn = e.target.closest(".token-series-btn");
-      if (!btn) return;
-      for (const b of group.querySelectorAll(".token-series-btn"))
-        b.classList.remove("active");
-      btn.classList.add("active");
-      activeTokenSeries = btn.dataset.tokenSeries;
-      renderTokenTrendsChart(lastTokensTrends, activeTokenSeries);
-    });
-  }
-
   // ─── Metric Registry ─────────────────────────────────────────────────────
 
   const METRIC_REGISTRY = {
@@ -2311,24 +2049,6 @@
       series: (r) => r.avgFilesChanged,
       fmt: fmtNum,
     },
-    "token-input": {
-      label: "Input Tokens",
-      source: "tokens",
-      series: (r) => r.input,
-      fmt: fmtTokens,
-    },
-    "token-output": {
-      label: "Output Tokens",
-      source: "tokens",
-      series: (r) => r.output,
-      fmt: fmtTokens,
-    },
-    "token-cache": {
-      label: "Cache Tokens",
-      source: "tokens",
-      series: (r) => (r.cacheRead || 0) + (r.cacheCreation || 0),
-      fmt: fmtTokens,
-    },
   };
 
   // ─── Metric Modal ─────────────────────────────────────────────────────────
@@ -2336,7 +2056,7 @@
   function getSeriesData(metricKey) {
     const entry = METRIC_REGISTRY[metricKey];
     if (!entry) return { labels: [], data: [] };
-    const rows = entry.source === "tokens" ? lastTokensTrends : lastTrendsRows;
+    const rows = lastTrendsRows;
     const labels = rows.map((r) => r.period ?? r.date ?? "");
     let data;
     if (entry.numerator && entry.denominator) {
@@ -2729,7 +2449,6 @@
       initThemeToggle();
       initDateRangePicker();
       initMetricClicks();
-      initTokenTrendsToggles();
       initMergedPrsRepoSelect();
       initCoverageRepoSelect();
       initSections();

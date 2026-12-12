@@ -22,10 +22,7 @@
  *   });
  */
 
-import type {
-  ChatTokenStats,
-  CronRunTokenStats,
-} from "../lib/admin-metrics-client.ts";
+import type { CronRunTokenStats } from "../lib/admin-metrics-client.ts";
 import type { Clock } from "../lib/clock.ts";
 import type {
   CoverageSnapshotRecord,
@@ -227,19 +224,6 @@ export function createFixtureTaskStoreProvider(
       },
     ],
     byPhase: [],
-  };
-
-  const CHAT_STATS: ChatTokenStats = {
-    totals: agg(400, 200, 80, 40, 0.6),
-    byAgent: [{ key: "agent-a", ...agg(400, 200, 80, 40, 0.6) }],
-    byModel: [
-      {
-        key1: "agent-a",
-        key2: "claude-sonnet-4-5",
-        ...agg(400, 200, 80, 40, 0.6),
-      },
-    ],
-    daily: [{ period: ds(1), ...agg(400, 200, 80, 40, 0.6) }],
   };
 
   // ─── Coverage cassette (CVT-3.1) ────────────────────────────────────────────
@@ -476,7 +460,7 @@ export function createFixtureTaskStoreProvider(
       owned(CRON_TASKS),
       READINESS,
     ),
-    new RecordedAdminMetricsClient(CRON_STATS, CHAT_STATS),
+    new RecordedAdminMetricsClient(CRON_STATS),
     clock,
     repo,
   );
