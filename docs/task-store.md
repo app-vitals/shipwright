@@ -212,7 +212,8 @@ Request body: `{ "phase": "review" | "dev-task", "outcome": "pass" | "miss" | "e
   - A pass on `/tasks/:id/gate` also clears a `gate:` block on the task's PR. A dev-task pass on `/prs/:id/gate` clears a `gate:` block on that PR.
   - History: besides the `gate` event (its JSON `mode` is `enforce`), each changed column gets its own event row with `method: "recordGate"` and the old and new value, for example `reviewState` `posted` to `pending`, `blocked`, `blockedReason`, `blockedAt` (and `status` for a task). `GET /prs/:id/events` therefore shows why a review was withdrawn.
   - Concurrent enforce calls on one record serialize on a row lock (`SELECT ... FOR UPDATE`), so each sees the earlier call's event and no miss is lost.
-  - Enforce mode needs no migration; it only drives columns that already exist. The legacy `gateHold` and `gateMissCount` columns are no longer read or written.
+  - Response: the record, with `gateMissCount` set to the derived consecutive-miss count after this call (`1` on a first miss, `2`+ on later misses, `0` after a `pass`; an `exempt` keeps the prior count). The agent's first-miss reaction (review dismiss/comment, dev-task retry prompt) acts only when it is `1`.
+  - Enforce mode needs no migration; it only drives columns that already exist. The legacy `gateHold` and `gateMissCount` columns are no longer read or written (an enforce-mode gate response overrides `gateMissCount` with the derived count, as above).
 
 ### Gate modes and miss handling (operator notes)
 

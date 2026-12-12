@@ -33,6 +33,7 @@ import {
   type GateOutcomeInput,
   gateEventValue,
   gateFieldChanges,
+  gateMissCountAfter,
   gatePrBlockChange,
 } from "./gate.ts";
 import type {
@@ -1391,13 +1392,18 @@ export class TaskService implements TaskServiceLike {
       });
       if (!enforce) return found;
 
+      // The response carries the derived count as `gateMissCount` (the
+      // column is no longer written); the agent's reaction reads it.
+      const gateMissCount = gateMissCountAfter(input.outcome, priorMisses);
       const t = computeGateTransition({
         phase: input.phase,
         outcome: input.outcome,
         missing: input.missing,
         consecutiveMisses: priorMisses,
       });
-      if (t.action === "none" || t.action === "withdraw-review") return found;
+      if (t.action === "none" || t.action === "withdraw-review") {
+        return { ...found, gateMissCount };
+      }
 
       let after = found;
       if (
@@ -1458,7 +1464,7 @@ export class TaskService implements TaskServiceLike {
           }
         }
       }
-      return after;
+      return { ...after, gateMissCount };
     });
     return withSessionOwner(this.prisma, task);
   }

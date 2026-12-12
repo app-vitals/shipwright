@@ -288,6 +288,10 @@ describeOrSkip("required-dispatch gate enforce mode (integration)", () => {
     const pr = await makePr(201, "posted");
     const res = await post(`/prs/${pr.id}/gate`, reviewMiss);
     expect(res.status).toBe(200);
+    // The response carries the derived count the agent's reaction reads.
+    const body = (await res.json()) as Record<string, unknown>;
+    expect(body.gateMissCount).toBe(1);
+    expect(body.reviewState).toBe("pending");
 
     const after = await prisma.pullRequest.findUniqueOrThrow({
       where: { id: pr.id },
@@ -312,6 +316,9 @@ describeOrSkip("required-dispatch gate enforce mode (integration)", () => {
     await post(`/prs/${pr.id}/gate`, reviewMiss);
     const res = await post(`/prs/${pr.id}/gate`, reviewMiss);
     expect(res.status).toBe(200);
+    expect(((await res.json()) as Record<string, unknown>).gateMissCount).toBe(
+      2,
+    );
 
     const after = await prisma.pullRequest.findUniqueOrThrow({
       where: { id: pr.id },
@@ -394,7 +401,12 @@ describeOrSkip("required-dispatch gate enforce mode (integration)", () => {
       },
     });
 
-    expect((await post(`/tasks/${task.id}/gate`, devMiss)).status).toBe(200);
+    const first = await post(`/tasks/${task.id}/gate`, devMiss);
+    expect(first.status).toBe(200);
+    // Derived count on the response: 1 marks the first miss for the agent.
+    expect(
+      ((await first.json()) as Record<string, unknown>).gateMissCount,
+    ).toBe(1);
     let t = await prisma.task.findUniqueOrThrow({ where: { id: task.id } });
     let p = await prisma.pullRequest.findUniqueOrThrow({
       where: { id: pr.id },
@@ -411,7 +423,10 @@ describeOrSkip("required-dispatch gate enforce mode (integration)", () => {
       }),
     ).toBe(1);
 
-    await post(`/tasks/${task.id}/gate`, devMiss);
+    const second = await post(`/tasks/${task.id}/gate`, devMiss);
+    expect(
+      ((await second.json()) as Record<string, unknown>).gateMissCount,
+    ).toBe(2);
     t = await prisma.task.findUniqueOrThrow({ where: { id: task.id } });
     p = await prisma.pullRequest.findUniqueOrThrow({ where: { id: pr.id } });
     expect(t.status).toBe("blocked");

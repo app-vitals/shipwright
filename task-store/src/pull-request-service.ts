@@ -39,6 +39,7 @@ import {
   type GateOutcomeInput,
   gateEventValue,
   gateFieldChanges,
+  gateMissCountAfter,
   gatePrBlockChange,
 } from "./gate.ts";
 import {
@@ -1728,6 +1729,9 @@ export class PullRequestService implements PullRequestServiceLike {
       });
       if (!enforce) return pr;
 
+      // The response carries the derived count as `gateMissCount` (the
+      // column is no longer written); the agent's reaction reads it.
+      const gateMissCount = gateMissCountAfter(input.outcome, priorMisses);
       const t = computeGateTransition({
         phase: input.phase,
         outcome: input.outcome,
@@ -1738,7 +1742,7 @@ export class PullRequestService implements PullRequestServiceLike {
         t.action === "withdraw-review"
           ? { reviewState: "pending" }
           : (gatePrBlockChange(pr, t, at) ?? {});
-      if (Object.keys(data).length === 0) return pr;
+      if (Object.keys(data).length === 0) return { ...pr, gateMissCount };
 
       const after = await tx.pullRequest.update({ where: { id }, data });
       for (const change of gateFieldChanges(pr, after, GATE_PR_FIELDS)) {
@@ -1752,7 +1756,7 @@ export class PullRequestService implements PullRequestServiceLike {
           },
         });
       }
-      return after;
+      return { ...after, gateMissCount };
     });
   }
 

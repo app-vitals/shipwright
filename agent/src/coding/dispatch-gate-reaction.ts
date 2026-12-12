@@ -13,8 +13,11 @@
  *   - second miss: the gate route has already blocked the record — nothing
  *     further happens here and the blocked item is not re-dispatched.
  *
- * The task-store gate route owns the state transitions (pending / gateHold /
- * blocked); this module owns only the side effects around them.
+ * The task-store gate route owns the state transitions (pending / blocked with
+ * a `gate:` reason); this module owns only the side effects around them. The
+ * route's enforce-mode response carries `gateMissCount`, the consecutive-miss
+ * count derived from the record's gate events (there is no counter column);
+ * only a count of 1 (first miss) acts here.
  * Fail-soft: never throws into the loop.
  */
 
@@ -50,7 +53,9 @@ export interface GateGithubClient {
 export interface GatedRecord {
   repo?: string | null;
   prNumber?: number | null;
+  /** Derived count after this call, as the enforce-mode gate response sets it. */
   gateMissCount?: number | null;
+  /** PR block flag (a task record has none; it uses `status`). */
   blocked?: boolean | null;
 }
 
@@ -136,8 +141,9 @@ export function createGateReaction(deps: GateReactionDeps): GateReaction {
   return {
     async react(miss) {
       try {
-        // Only the first miss acts: a blocked record (second miss) is final.
-        if (miss.record?.blocked === true) return;
+        // Only the first miss acts; a second miss (count >= 2) is final. Keyed
+        // on the derived count alone: a first dev-task miss now blocks the PR
+        // with a `gate:` reason, so `blocked` no longer separates the two.
         if ((miss.record?.gateMissCount ?? 0) !== 1) return;
         if (miss.phase === "review") await reactReview(miss);
         else

@@ -17,6 +17,7 @@ import {
   gateEventValue,
   gateFieldChanges,
   gateInputError,
+  gateMissCountAfter,
   isGateBlockReason,
 } from "./gate.ts";
 
@@ -218,6 +219,15 @@ describe("computeGateTransition (enforce)", () => {
       consecutiveMisses: 1,
     });
     expect(t).toEqual({ action: "none" });
+  });
+});
+
+describe("gateMissCountAfter", () => {
+  it("adds one on a miss, resets on a pass, keeps the count on an exempt", () => {
+    expect(gateMissCountAfter("miss", 0)).toBe(1);
+    expect(gateMissCountAfter("miss", 1)).toBe(2);
+    expect(gateMissCountAfter("pass", 3)).toBe(0);
+    expect(gateMissCountAfter("exempt", 1)).toBe(1);
   });
 });
 

@@ -110,6 +110,22 @@ export function consecutiveGateMisses(
 }
 
 /**
+ * The consecutive-miss count after recording `outcome`, given the misses
+ * before it (consecutiveGateMisses()). An enforce-mode gate response carries
+ * it as `gateMissCount` so the agent's first-miss reaction (which acts only
+ * when it is 1) can tell a first miss from a later one without a counter
+ * column: a miss adds one, a pass resets to 0, an exempt leaves it.
+ */
+export function gateMissCountAfter(
+  outcome: GateOutcome,
+  priorMisses: number,
+): number {
+  if (outcome === "miss") return priorMisses + 1;
+  if (outcome === "pass") return 0;
+  return priorMisses;
+}
+
+/**
  * Enforce-mode transition for one outcome, given the record's consecutive
  * misses before this one (consecutiveGateMisses()). Pure; the services apply
  * the result through the regular blocking columns.
