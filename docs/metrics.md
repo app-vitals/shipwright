@@ -321,7 +321,7 @@ The **dashboard** is protected by the session cookie middleware; an invalid/abse
 
 ### Public routes (`/public/*`)
 
-The `/public/*` endpoints require **no authentication**. Access is controlled by mounting the public app at a separate HTTP listener or reverse-proxy path. All public endpoints return data scoped to a pre-configured repository (set at app creation time). The removed `/public/metrics/tokens` and `/public/metrics/queue` endpoints return `404`.
+The `/public/*` endpoints require **no authentication**. Access is controlled by mounting the public app at a separate HTTP listener or reverse-proxy path. All public endpoints return data scoped to a pre-configured repository (set at app creation time). The removed `/public/metrics/tokens`, `/public/metrics/queue` and `/public/metrics/cost-efficiency` endpoints return `404`.
 
 ### Utility routes
 
