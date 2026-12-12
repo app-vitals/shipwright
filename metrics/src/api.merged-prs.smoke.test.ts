@@ -5,7 +5,7 @@
  *
  * Drives the authenticated app via app.request() (no real server, no
  * network). Uses the dashboardDevAuth bypass (matches
- * api.tokens-phase.smoke.test.ts's pattern) plus a hand-built MetricsProvider
+ * api.pr-outcomes.smoke.test.ts's pattern) plus a hand-built MetricsProvider
  * double injected via MetricsDeps — no mock.module(), no global overrides.
  * Covers:
  *   - 200 + zod-schema-shaped body on a valid request

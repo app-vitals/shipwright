@@ -57,12 +57,6 @@ const admin: AdminMetricsClient = {
     byCronModel: [],
     byPhase: [],
   }),
-  chatTokenStats: async () => ({
-    totals: stats(0),
-    byAgent: [],
-    byModel: [],
-    daily: [],
-  }),
 };
 
 function buildApp(
@@ -176,27 +170,11 @@ const SUMMARY = {
     reviewShipItRate: 66.67,
   },
 } as const;
-const QUEUE = {
-  [ACC_A]: {
-    tasksStarted: 2,
-    tasksMerged: 1,
-    tasksBlocked: 1,
-    tasksApproved: 1,
-  },
-  [ACC_B]: {
-    tasksStarted: 4,
-    tasksMerged: 3,
-    tasksBlocked: 1,
-    tasksApproved: 3,
-  },
-  all: { tasksStarted: 6, tasksMerged: 4, tasksBlocked: 2, tasksApproved: 4 },
-} as const;
 const FEATURES = {
   [ACC_A]: { tasksCompleted: 1, ciFirstPassRate: 100, reviewShipItRate: 100 },
   [ACC_B]: { tasksCompleted: 3, ciFirstPassRate: 33.33, reviewShipItRate: 75 },
   all: { tasksCompleted: 4, ciFirstPassRate: 50, reviewShipItRate: 80 },
 } as const;
-const TOKEN_TOTAL = { [ACC_A]: 10, [ACC_B]: 30, all: 40 } as const;
 
 type Scope = typeof ACC_A | typeof ACC_B | "all";
 /** The scope each caller lands on for a given `accountId` query. */
@@ -212,14 +190,7 @@ const SCOPES: Array<{ caller: Caller; query: string; scope: Scope }> = [
   { caller: "bearer", query: `accountId=${ACC_B}`, scope: ACC_B },
 ];
 
-const ROUTES = [
-  "summary",
-  "features",
-  "queue",
-  "tokens",
-  "merged-prs",
-  "system-crons",
-] as const;
+const ROUTES = ["summary", "features", "merged-prs", "system-crons"] as const;
 
 describe("fixture shape", () => {
   test("two accounts share a repo name and have unequal counts", () => {
@@ -245,12 +216,6 @@ describe("scoping per caller", () => {
       expect(r.body.data).toMatchObject(SUMMARY[scope]);
     });
 
-    test(`queue: ${label}`, async () => {
-      const r = await get(buildApp(recorded()), "queue", caller, query);
-      expect(r.status).toBe(200);
-      expect(r.body.data).toMatchObject(QUEUE[scope]);
-    });
-
     test(`features: ${label}`, async () => {
       const r = await get(buildApp(recorded()), "features", caller, query);
       expect(r.status).toBe(200);
@@ -259,12 +224,6 @@ describe("scoping per caller", () => {
         prefix: "TA",
         ...FEATURES[scope],
       });
-    });
-
-    test(`tokens: ${label}`, async () => {
-      const r = await get(buildApp(recorded()), "tokens", caller, query);
-      expect(r.status).toBe(200);
-      expect(r.body.data.totals.total).toBe(TOKEN_TOTAL[scope]);
     });
 
     test(`merged-prs: ${label}`, async () => {
@@ -431,13 +390,11 @@ describe("over the task-store stand-in (HTTP)", () => {
   const http = () => new HttpTaskStoreClient(standIn.url, standIn.token);
 
   for (const { caller, query, scope } of SCOPES) {
-    test(`summary + queue: ${caller} ${query || "(none)"} -> ${scope}`, async () => {
+    test(`summary: ${caller} ${query || "(none)"} -> ${scope}`, async () => {
       const app = buildApp(http());
       const s = await get(app, "summary", caller, query);
-      const q = await get(app, "queue", caller, query);
       expect(s.status).toBe(200);
       expect(s.body.data).toMatchObject(SUMMARY[scope]);
-      expect(q.body.data).toMatchObject(QUEUE[scope]);
     });
   }
 });

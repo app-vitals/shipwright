@@ -15,7 +15,6 @@
 import {
   type AdminMetricsClient,
   AdminMetricsClientError,
-  type ChatTokenStats,
   type CronRunTokenStats,
 } from "../lib/admin-metrics-client.ts";
 import {
@@ -304,59 +303,18 @@ export class CallCountingTaskStoreClient implements TaskStoreClient {
 // ─── Admin metrics double ─────────────────────────────────────────────────────
 
 export class RecordedAdminMetricsClient implements AdminMetricsClient {
-  constructor(
-    private readonly cron: CronRunTokenStats,
-    private readonly chat: ChatTokenStats,
-  ) {}
+  constructor(private readonly cron: CronRunTokenStats) {}
 
   async cronRunTokenStats(): Promise<CronRunTokenStats> {
     return this.cron;
   }
-
-  async chatTokenStats(): Promise<ChatTokenStats> {
-    return this.chat;
-  }
 }
 
-// ─── Faulting doubles for graceful degradation tests ────────────────────────
+// ─── Faulting double for graceful degradation tests ─────────────────────────
 
 export class FaultingCronAdminMetricsClient implements AdminMetricsClient {
-  constructor(
-    _cron: CronRunTokenStats,
-    private readonly chat: ChatTokenStats,
-  ) {}
-
   async cronRunTokenStats(): Promise<CronRunTokenStats> {
     throw new AdminMetricsClientError(500, "cron stats endpoint failed");
-  }
-
-  async chatTokenStats(): Promise<ChatTokenStats> {
-    return this.chat;
-  }
-}
-
-export class FaultingChatAdminMetricsClient implements AdminMetricsClient {
-  constructor(
-    private readonly cron: CronRunTokenStats,
-    _chat: ChatTokenStats,
-  ) {}
-
-  async cronRunTokenStats(): Promise<CronRunTokenStats> {
-    return this.cron;
-  }
-
-  async chatTokenStats(): Promise<ChatTokenStats> {
-    throw new AdminMetricsClientError(500, "chat stats endpoint failed");
-  }
-}
-
-export class FaultingBothAdminMetricsClient implements AdminMetricsClient {
-  async cronRunTokenStats(): Promise<CronRunTokenStats> {
-    throw new AdminMetricsClientError(500, "cron stats endpoint failed");
-  }
-
-  async chatTokenStats(): Promise<ChatTokenStats> {
-    throw new AdminMetricsClientError(500, "chat stats endpoint failed");
   }
 }
 

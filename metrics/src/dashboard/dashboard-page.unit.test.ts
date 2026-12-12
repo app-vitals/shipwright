@@ -104,29 +104,29 @@ describe("renderDashboardPage — structural invariants", () => {
   });
 });
 
-describe("renderDashboardPage — Token Usage section", () => {
-  test("includes Token Usage section heading", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain("Token Usage");
-  });
+describe("renderDashboardPage — token usage removed", () => {
+  for (const [label, opts] of [
+    ["signed-in", BASE_OPTS],
+    ["owner", { ...BASE_OPTS, isOwner: true }],
+    ["public", { userName: "Public", isOwner: false, readOnly: true }],
+  ] as const) {
+    test(`${label} page has no Token Usage section or token metric element`, () => {
+      const html = renderDashboardPage(opts);
+      expect(html).not.toContain("Token Usage");
+      expect(html).not.toContain('aria-label="Token usage"');
+      expect(html).not.toContain('id="token-section"');
+      expect(html).not.toMatch(/data-metric="token-/);
+      expect(html).not.toMatch(/id="token-(input|output|cache|cost)"/);
+      expect(html).not.toContain("token-trends");
+      expect(html).not.toContain("data-token-series");
+      expect(html).not.toContain('data-section="tokens"');
+    });
+  }
 
-  test("includes token KPI card elements", () => {
+  test("table markup shared by other sections keeps its token-table class", () => {
     const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain('id="token-input"');
-    expect(html).toContain('id="token-output"');
-    expect(html).toContain('id="token-cache"');
-  });
-
-  test("does not include session type breakdown table", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).not.toContain('id="token-session-table"');
-    expect(html).not.toContain('id="token-session-tbody"');
-  });
-
-  test("includes agent breakdown table", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain('id="token-agent-table"');
-    expect(html).toContain('id="token-agent-tbody"');
+    expect(html).toContain('class="token-table" id="coverage-repo-table"');
+    expect(html).toContain('class="token-table" id="system-crons-table"');
   });
 });
 
@@ -290,34 +290,6 @@ describe("renderDashboardPage — info icons: approved copy", () => {
   });
 });
 
-describe("renderDashboardPage — TK-1.1 token table columns", () => {
-  test("agent table does not have Input or Output column headers (replaced by Cron/DM)", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    const tokenSection = html.slice(
-      html.indexOf('aria-label="Token usage"'),
-      html.indexOf('aria-label="Feature breakdown"'),
-    );
-    const agentTable = tokenSection.slice(
-      tokenSection.indexOf('id="token-agent-table"'),
-    );
-    expect(agentTable).not.toContain("<th>Input</th>");
-    expect(agentTable).not.toContain("<th>Output</th>");
-  });
-
-  test("agent table Total column is labeled 'Total' not 'Total Tokens'", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    const tokenSection = html.slice(
-      html.indexOf('aria-label="Token usage"'),
-      html.indexOf('aria-label="Feature breakdown"'),
-    );
-    const agentTable = tokenSection.slice(
-      tokenSection.indexOf('id="token-agent-table"'),
-    );
-    expect(agentTable).not.toContain("<th>Total Tokens</th>");
-    expect(agentTable).toContain("<th>Total</th>");
-  });
-});
-
 describe("renderDashboardPage — MG-1.2 clickable metric graphs", () => {
   test("includes modal container markup", () => {
     const html = renderDashboardPage(BASE_OPTS);
@@ -367,13 +339,6 @@ describe("renderDashboardPage — MG-1.2 clickable metric graphs", () => {
     expect(html).toContain('data-metric="avg-files-changed"');
   });
 
-  test("token KPI cards have data-metric attributes", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain('data-metric="token-input"');
-    expect(html).toContain('data-metric="token-output"');
-    expect(html).toContain('data-metric="token-cache"');
-  });
-
   test("simplify category bar-vals have data-metric attributes", () => {
     const html = renderDashboardPage(BASE_OPTS);
     expect(html).toContain('data-metric="simplify-dry"');
@@ -392,34 +357,6 @@ describe("renderDashboardPage — MG-1.2 clickable metric graphs", () => {
   test("snapshot matches after MG-1.2 changes", () => {
     const html = renderDashboardPage(BASE_OPTS);
     expect(html).toMatchSnapshot();
-  });
-});
-
-describe("renderDashboardPage — CCT-2.2 cost KPI and table columns", () => {
-  test("Total Cost KPI card heading is present", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain("Total Cost");
-  });
-
-  test("session type table is absent (removed in ATB-2.2)", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).not.toContain('id="token-session-table"');
-  });
-
-  test("agent table has Cost ($) column header", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    const tokenStart = html.indexOf('aria-label="Token usage"');
-    const tokenEnd = html.indexOf("</section>", tokenStart);
-    const tokenSection = html.slice(tokenStart, tokenEnd);
-    const agentTable = tokenSection.slice(
-      tokenSection.indexOf('id="token-agent-table"'),
-    );
-    expect(agentTable).toContain("<th>Cost ($)</th>");
-  });
-
-  test("Total Cost KPI card has id token-cost", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain('id="token-cost"');
   });
 });
 
@@ -468,79 +405,6 @@ describe("renderDashboardPage — basePath", () => {
   });
 });
 
-describe("renderDashboardPage — ATB-2.2 hierarchical token breakdown", () => {
-  test("By Session Type panel is removed", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).not.toContain("By Session Type");
-  });
-
-  test("agent table has Agent Cron DM/Mention Total Cost columns", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    const tokenStart = html.indexOf('aria-label="Token usage"');
-    const tokenEnd = html.indexOf("</section>", tokenStart);
-    const tokenSection = html.slice(tokenStart, tokenEnd);
-    const agentTable = tokenSection.slice(
-      tokenSection.indexOf('id="token-agent-table"'),
-    );
-    expect(agentTable).toContain("<th>Agent</th>");
-    expect(agentTable).toContain("<th>Cron</th>");
-    expect(agentTable).toContain("<th>DM/Mention</th>");
-    expect(agentTable).toContain("<th>Total</th>");
-    expect(agentTable).toContain("<th>Cost ($)</th>");
-  });
-});
-
-describe("renderDashboardPage — TK-1.2 token trends chart", () => {
-  test("includes token trends chart canvas in Token Usage section", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain('id="token-trends-chart"');
-  });
-
-  test("includes token trends toggle button for Input", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain('data-token-series="input"');
-  });
-
-  test("includes token trends toggle button for Output", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain('data-token-series="output"');
-  });
-
-  test("includes token trends toggle button for Total", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain('data-token-series="total"');
-  });
-
-  test("includes token trends toggle button for All", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain('data-token-series="all"');
-  });
-
-  test("token trends chart container is inside the Token Usage section", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    const tokenStart = html.indexOf('aria-label="Token usage"');
-    const tokenEnd = html.indexOf("</section>", tokenStart);
-    const tokenSection = html.slice(tokenStart, tokenEnd);
-    expect(tokenSection).toContain('id="token-trends-chart"');
-  });
-
-  test("token trends toggle buttons are inside the Token Usage section", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    const tokenStart = html.indexOf('aria-label="Token usage"');
-    const tokenEnd = html.indexOf("</section>", tokenStart);
-    const tokenSection = html.slice(tokenStart, tokenEnd);
-    expect(tokenSection).toContain('data-token-series="input"');
-    expect(tokenSection).toContain('data-token-series="output"');
-    expect(tokenSection).toContain('data-token-series="total"');
-    expect(tokenSection).toContain('data-token-series="all"');
-  });
-
-  test("snapshot matches after TK-1.2 changes", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toMatchSnapshot();
-  });
-});
-
 describe("renderDashboardPage — PCE-1.4 Cost Efficiency card", () => {
   test("renders Cost Efficiency section when readOnly: true", () => {
     const html = renderDashboardPage({ userName: "Public", readOnly: true });
@@ -586,10 +450,9 @@ describe("renderDashboardPage — PPL-1.2 readOnly variant", () => {
     readOnly: true,
   });
 
-  test("omits the Token Usage section and by-agent table", () => {
+  test("renders no Token Usage section", () => {
     expect(html).not.toContain("Token Usage");
     expect(html).not.toContain('id="token-agent-table"');
-    expect(html).not.toContain('id="token-input"');
   });
 
   test("keeps the pipeline KPI cards", () => {
@@ -604,12 +467,6 @@ describe("renderDashboardPage — PPL-1.2 readOnly variant", () => {
     expect(html).toContain("Pipeline Quality");
     expect(html).toContain("Feature Breakdown");
     expect(html).toContain("Trends");
-  });
-
-  test("default (readOnly unset) still renders the Token Usage section", () => {
-    const full = renderDashboardPage(BASE_OPTS);
-    expect(full).toContain("Token Usage");
-    expect(full).toContain('id="token-agent-table"');
   });
 });
 
@@ -808,17 +665,10 @@ describe("renderDashboardPage — staged section markers", () => {
   test("authenticated page stages every below-the-fold section with a placeholder and retry button", () => {
     const html = renderDashboardPage({ userName: "Alice" });
     expect(stagedKeys(html).sort()).toEqual(
-      [
-        "coverage",
-        "features",
-        "mergedPrs",
-        "readiness",
-        "systemCrons",
-        "tokens",
-      ].sort(),
+      ["coverage", "features", "mergedPrs", "readiness", "systemCrons"].sort(),
     );
     const retries = html.match(/<button type="button" class="section-retry"/g);
-    expect(retries?.length).toBe(6);
+    expect(retries?.length).toBe(5);
     expect(html).toContain("--section-min-height:");
   });
 

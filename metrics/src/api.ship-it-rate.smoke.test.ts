@@ -28,18 +28,15 @@ function makeApp() {
   );
   const provider = new TaskStoreProvider(
     client,
-    new RecordedAdminMetricsClient(
-      {
-        totals: ZERO,
-        byAgent: [],
-        byCron: [],
-        byModel: [],
-        daily: [],
-        byCronModel: [],
-        byPhase: [],
-      },
-      { totals: ZERO, byAgent: [], byModel: [], daily: [] },
-    ),
+    new RecordedAdminMetricsClient({
+      totals: ZERO,
+      byAgent: [],
+      byCron: [],
+      byModel: [],
+      daily: [],
+      byCronModel: [],
+      byPhase: [],
+    }),
     FixedClock("2026-06-10T12:00:00.000Z"),
   );
   return createMetricsApp(

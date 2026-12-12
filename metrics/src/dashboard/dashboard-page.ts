@@ -27,9 +27,8 @@ export interface DashboardPageOptions {
    */
   adminBaseUrl?: string;
   /**
-   * Read-only public variant. When true, the dashboard hides the token-usage
-   * section (KPI cards + by-agent table + trends) and any auth-gated admin
-   * controls. All pipeline metric panels remain visible. Default false.
+   * Read-only public variant. When true, the dashboard hides any auth-gated
+   * admin controls. All pipeline metric panels remain visible. Default false.
    */
   readOnly?: boolean;
   /**
@@ -105,61 +104,6 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
     !readOnly && opts.accounts
       ? `${renderAccountSelector({ accounts: [...opts.accounts] })}${renderResolvedAccountMarker(opts.resolvedAccount ?? null)}<span hidden id="dashboard-account" data-account="${escapeHtml(opts.resolvedAccount ?? "all")}"></span>`
       : undefined;
-
-  // Token usage is owner-only telemetry — omitted entirely in the read-only
-  // public variant. Pipeline panels above/below are unaffected.
-  const tokenSection = readOnly
-    ? ""
-    : `      <!-- Token Usage -->
-      <section id="token-section" class="section" aria-label="Token usage" ${stagedAttrs("tokens", 520)}>
-        <div class="section-header">
-          <h2 class="section-title">Token Usage</h2>
-        </div>
-        ${stagedStatus("token usage")}
-        <div class="token-kpi-row">
-          <div class="kpi-card" data-metric="token-input">
-            <div class="kpi-label">Input Tokens</div>
-            <div class="kpi-value" id="token-input"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta">total input tokens</div>
-          </div>
-          <div class="kpi-card" data-metric="token-output">
-            <div class="kpi-label">Output Tokens</div>
-            <div class="kpi-value" id="token-output"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta">total output tokens</div>
-          </div>
-          <div class="kpi-card" data-metric="token-cache">
-            <div class="kpi-label">Cache Tokens</div>
-            <div class="kpi-value" id="token-cache"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta">cache read + creation</div>
-          </div>
-          <div class="kpi-card" data-metric="token-cost">
-            <div class="kpi-label">Total Cost</div>
-            <div class="kpi-value" id="token-cost"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta">total cost (USD)</div>
-          </div>
-        </div>
-        <div class="quality-panel">
-          <h3 class="panel-title">By Agent</h3>
-          <table class="token-table" id="token-agent-table">
-            <thead>
-              <tr><th>Agent</th><th>Cron</th><th>DM/Mention</th><th>Total</th><th>Cost ($)</th></tr>
-            </thead>
-            <tbody id="token-agent-tbody"></tbody>
-          </table>
-          <p id="token-agent-empty" class="empty-state" style="display:none">No data</p>
-        </div>
-        <div class="token-trends-section">
-          <div class="token-trends-toggles" role="group" aria-label="Token series">
-            <button class="token-series-btn active" data-token-series="input" type="button">Input</button>
-            <button class="token-series-btn" data-token-series="output" type="button">Output</button>
-            <button class="token-series-btn" data-token-series="total" type="button">Total</button>
-            <button class="token-series-btn" data-token-series="all" type="button">All</button>
-          </div>
-          <div class="chart-container token-trends-chart-container">
-            <canvas id="token-trends-chart" aria-label="Token usage trends chart"></canvas>
-          </div>
-        </div>
-      </section>`;
 
   // Coverage by repo reads the authenticated-only /metrics/coverage endpoint
   // (there is no public variant), so the section is omitted when readOnly.
@@ -465,7 +409,6 @@ ${systemCronsSection}
         </div>
       </section>
 
-${tokenSection}
 
 ${costEfficiencySection}
 

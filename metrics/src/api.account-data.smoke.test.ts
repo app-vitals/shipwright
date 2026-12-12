@@ -61,10 +61,6 @@ function build(principal: { accountId: string; role: "owner" | "member" }) {
         byPhase: [],
       };
     },
-    chatTokenStats: async (p) => {
-      platformCalls.push({ method: "chat", accountId: p.accountId });
-      return { totals: ZERO, byAgent: [], byModel: [], daily: [] };
-    },
   };
   const lookups: Array<{ method: string; accountId?: string }> = [];
   const accounts = {
@@ -141,33 +137,17 @@ describe("pinned member", () => {
     expect(other.status).toBe(403);
   });
 
-  test("tokens: platform stats and name lookups carry the account", async () => {
-    const { app, platformCalls, lookups } = build({
+  test("cost-efficiency: platform stats carry the account", async () => {
+    const { app, platformCalls } = build({
       accountId: "acc-a",
       role: "member",
     });
-    const res = await app.request("/metrics/tokens?preset=7d", {
+    const res = await app.request("/metrics/cost-efficiency?preset=7d", {
       headers: await memberHeaders(),
     });
     expect(res.status).toBe(200);
-    expect(platformCalls.length).toBe(2);
+    expect(platformCalls.length).toBe(1);
     expect(platformCalls.every((c) => c.accountId === "acc-a")).toBe(true);
-    expect(lookups.length).toBeGreaterThan(0);
-    expect(lookups.every((l) => l.accountId === "acc-a")).toBe(true);
-
-    const { data } = (await res.json()) as {
-      data: {
-        byAgent: Array<{ agentId: string; agentName?: string }>;
-        byAgentCron: Array<{ cronName: string }>;
-      };
-    };
-    const names = Object.fromEntries(
-      data.byAgent.map((a) => [a.agentId, a.agentName]),
-    );
-    expect(names["agent-a"]).toBe("Alpha Agent");
-    // Another account's agent never resolves a name.
-    expect(names["agent-b"]).toBeUndefined();
-    expect(data.byAgentCron[0].cronName).toBe("Alpha Cron");
   });
 });
 
@@ -178,7 +158,7 @@ describe("admin", () => {
       role: "owner",
     });
     standIn.resetRequestCounts();
-    const all = await app.request("/metrics/tokens?preset=7d", {
+    const all = await app.request("/metrics/cost-efficiency?preset=7d", {
       headers: bearer,
     });
     expect(all.status).toBe(200);
@@ -192,7 +172,7 @@ describe("admin", () => {
     await app.request("/metrics/summary?preset=30d&accountId=acc-b", {
       headers: bearer,
     });
-    await app.request("/metrics/tokens?preset=7d&accountId=acc-b", {
+    await app.request("/metrics/cost-efficiency?preset=7d&accountId=acc-b", {
       headers: bearer,
     });
     expect(accountIdsSeen().every((a) => a === "acc-b")).toBe(true);

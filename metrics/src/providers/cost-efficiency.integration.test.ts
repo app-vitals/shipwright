@@ -7,10 +7,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import type {
-  ChatTokenStats,
-  CronRunTokenStats,
-} from "../lib/admin-metrics-client.ts";
+import type { CronRunTokenStats } from "../lib/admin-metrics-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
 import {
@@ -100,20 +97,13 @@ const CRON_STATS: CronRunTokenStats = {
   byPhase: [],
 };
 
-const CHAT_STATS: ChatTokenStats = {
-  totals: agg(0, 0, 0, 0),
-  byAgent: [],
-  byModel: [],
-  daily: [],
-};
-
 const CLOCK = FixedClock("2026-06-10T12:00:00.000Z");
 const RANGE = { from: "2026-06-01", to: "2026-06-07" } as const;
 
 function buildProvider(): TaskStoreProvider {
   // No tasks — costEfficiency() must not depend on TaskRecord.
   const taskStore = new RecordedTaskStoreClient([], []);
-  const admin = new RecordedAdminMetricsClient(CRON_STATS, CHAT_STATS);
+  const admin = new RecordedAdminMetricsClient(CRON_STATS);
   return new TaskStoreProvider(taskStore, admin, CLOCK);
 }
 
@@ -157,8 +147,8 @@ describe("TaskStoreProvider.costEfficiency() (run-level)", () => {
     const t = await provider.query({ kind: "costEfficiency", range: RANGE });
 
     const scopeIdx = t.columns.indexOf("scope");
-    const cronRows = t.results.filter(
-      (r) => (r[scopeIdx] as string).startsWith("cron:"),
+    const cronRows = t.results.filter((r) =>
+      (r[scopeIdx] as string).startsWith("cron:"),
     );
 
     // Three byCronModel entries

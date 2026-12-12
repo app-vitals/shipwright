@@ -153,18 +153,15 @@ function makeProvider(
 ): TaskStoreProvider {
   return new TaskStoreProvider(
     store,
-    new RecordedAdminMetricsClient(
-      {
-        totals: ZERO_AGG,
-        byAgent: [],
-        byCron: [],
-        byModel: [],
-        daily: [],
-        byCronModel: [],
-        byPhase: [],
-      },
-      { totals: ZERO_AGG, byAgent: [], byModel: [], daily: [] },
-    ),
+    new RecordedAdminMetricsClient({
+      totals: ZERO_AGG,
+      byAgent: [],
+      byCron: [],
+      byModel: [],
+      daily: [],
+      byCronModel: [],
+      byPhase: [],
+    }),
     FixedClock("2026-06-20T12:00:00.000Z"),
   );
 }

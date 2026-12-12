@@ -16,18 +16,15 @@ import {
 
 const CLOCK = FixedClock("2026-06-10T12:00:00.000Z");
 const ZERO = { input: 0, output: 0, cacheRead: 0, cacheCreation: 0, total: 0 };
-const admin = new RecordedAdminMetricsClient(
-  {
-    totals: ZERO,
-    byAgent: [],
-    byCron: [],
-    byModel: [],
-    daily: [],
-    byCronModel: [],
-    byPhase: [],
-  },
-  { totals: ZERO, byAgent: [], byModel: [], daily: [] },
-);
+const admin = new RecordedAdminMetricsClient({
+  totals: ZERO,
+  byAgent: [],
+  byCron: [],
+  byModel: [],
+  daily: [],
+  byCronModel: [],
+  byPhase: [],
+});
 
 const doneTask: TaskRecord = {
   id: "T-1",

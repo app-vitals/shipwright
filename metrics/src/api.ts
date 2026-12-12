@@ -1,8 +1,8 @@
 /**
  * metrics/src/api.ts
  * Metrics Hono sub-app factory.
- * Five endpoints: /metrics/summary, /metrics/trends, /metrics/features,
- * /metrics/queue, /metrics/tokens.
+ * Endpoints: /metrics/summary, /metrics/trends, /metrics/features, and the
+ * cost-efficiency, merged-PR, coverage, PR-outcome and readiness reads.
  */
 
 import { dirname, join } from "node:path";
@@ -59,13 +59,11 @@ import {
   MergedPrsQuerySchema,
   MergedPrsResultSchema,
   PrOutcomesResultSchema,
-  QueueResultSchema,
   ReadinessCatalogueSchema,
   ReadinessQuerySchema,
   ReadinessResultSchema,
   SummaryResultSchema,
   SystemCronsResultSchema,
-  TokensResultSchema,
   TrendsQuerySchema,
   TrendsResultSchema,
 } from "./schemas.ts";
@@ -178,60 +176,6 @@ const featuresRoute = createRoute({
     200: {
       description: "Feature breakdown metrics",
       content: { "application/json": { schema: FeaturesResultSchema } },
-    },
-    400: {
-      description: "Invalid parameters",
-      content: { "application/json": { schema: ErrorSchema } },
-    },
-    401: {
-      description: "Unauthorized",
-      content: { "application/json": { schema: ErrorSchema } },
-    },
-    500: {
-      description: "Query error",
-      content: { "application/json": { schema: ErrorSchema } },
-    },
-  },
-});
-
-const queueRoute = createRoute({
-  method: "get",
-  path: "/metrics/queue",
-  summary: "Queue throughput metrics",
-  description:
-    "Returns Shipwright v3 queue metrics: funnel counts, block rate, avg cycle time in days, and avg review findings.",
-  request: { query: DateRangeQuerySchema },
-  responses: {
-    200: {
-      description: "Queue metrics",
-      content: { "application/json": { schema: QueueResultSchema } },
-    },
-    400: {
-      description: "Invalid parameters",
-      content: { "application/json": { schema: ErrorSchema } },
-    },
-    401: {
-      description: "Unauthorized",
-      content: { "application/json": { schema: ErrorSchema } },
-    },
-    500: {
-      description: "Query error",
-      content: { "application/json": { schema: ErrorSchema } },
-    },
-  },
-});
-
-const tokensRoute = createRoute({
-  method: "get",
-  path: "/metrics/tokens",
-  summary: "Agent token usage metrics",
-  description:
-    "Returns agent_token_usage token totals, per session_type breakdown, per agent_id breakdown, and daily trends.",
-  request: { query: DateRangeQuerySchema },
-  responses: {
-    200: {
-      description: "Token usage metrics",
-      content: { "application/json": { schema: TokensResultSchema } },
     },
     400: {
       description: "Invalid parameters",
@@ -491,11 +435,6 @@ function toNumOrNull(v: unknown): number | null {
   return Number.isNaN(n) ? null : n;
 }
 
-function toNullableString(v: unknown): string | null {
-  if (v === null || v === undefined) return null;
-  return String(v);
-}
-
 function handleQueryError(
   c: { json: (v: unknown, s: number) => Response },
   err: unknown,
@@ -506,7 +445,7 @@ function handleQueryError(
 
 // ─── Provider-bound handler factories ────────────────────────────────────────
 //
-// The summary/trends/features/queue handlers depend only on a MetricsProvider,
+// The summary/trends/features handlers depend only on a MetricsProvider,
 // so they are extracted into factories that close over the provider. Both the
 // authenticated app (createMetricsApp) and the public app
 // (createPublicMetricsApp) register the same handler logic against their own
@@ -952,115 +891,6 @@ function makeFeaturesHandler(
   };
 }
 
-function makeQueueHandler(
-  provider: MetricsProvider,
-): AppHandler<typeof queueRoute> {
-  return async (c) => {
-    const { preset, from, to } = c.req.valid("query");
-
-    if ((from && !to) || (!from && to)) {
-      return c.json({ error: "custom range requires both from and to" }, 400);
-    }
-    if (from && to) {
-      const rangeError = validateCustomRange(from, to);
-      if (rangeError) return c.json({ error: rangeError }, 400);
-    }
-
-    const dateRange = resolveDateRange(preset, from, to);
-    const dateRangeMeta = resolveDateRangeForMeta(preset, from, to);
-    const startMs = Date.now();
-
-    try {
-      const [funnelResult, cycleStartedResult, cycleMergedResult] =
-        await Promise.all([
-          scoped(provider, c).query({ kind: "queueFunnel", range: dateRange }),
-          scoped(provider, c).query({
-            kind: "queueCycleStarted",
-            range: dateRange,
-          }),
-          scoped(provider, c).query({
-            kind: "queueCycleMerged",
-            range: dateRange,
-          }),
-        ]);
-
-      const funnelRow = rowToObject(funnelResult) ?? {};
-
-      const tasksStarted = toNum(funnelRow.tasks_started);
-      const tasksApproved = toNum(funnelRow.tasks_approved);
-      const tasksMerged = toNum(funnelRow.tasks_merged);
-      const tasksBlocked = toNum(funnelRow.tasks_blocked);
-
-      const blockRate =
-        tasksStarted > 0
-          ? Math.round((tasksBlocked / tasksStarted) * 10000) / 100
-          : null;
-
-      const avgReviewFindingsRaw = toNumOrNull(funnelRow.avg_review_findings);
-      const avgReviewFindings =
-        avgReviewFindingsRaw === 0 ? null : avgReviewFindingsRaw;
-
-      const startedMap = new Map<string, number>();
-      for (const raw of cycleStartedResult.results) {
-        const row = Object.fromEntries(
-          cycleStartedResult.columns.map((col, i) => [
-            col,
-            (raw as unknown[])[i],
-          ]),
-        );
-        const taskId = String(row.task_id ?? "");
-        if (taskId) {
-          startedMap.set(taskId, new Date(String(row.timestamp)).getTime());
-        }
-      }
-
-      let totalDays = 0;
-      let matchCount = 0;
-      for (const raw of cycleMergedResult.results) {
-        const row = Object.fromEntries(
-          cycleMergedResult.columns.map((col, i) => [
-            col,
-            (raw as unknown[])[i],
-          ]),
-        );
-        const taskId = String(row.task_id ?? "");
-        const startedMs = startedMap.get(taskId);
-        if (startedMs !== undefined) {
-          const mergedMs = new Date(String(row.timestamp)).getTime();
-          const diffDays = (mergedMs - startedMs) / (1000 * 60 * 60 * 24);
-          totalDays += diffDays;
-          matchCount++;
-        }
-      }
-
-      const avgCycleTimeDays = matchCount > 0 ? totalDays / matchCount : null;
-
-      return c.json(
-        wrapResponse(
-          {
-            tasksStarted,
-            tasksMerged,
-            tasksBlocked,
-            tasksApproved,
-            blockRate,
-            avgCycleTimeDays,
-            avgReviewFindings,
-          },
-          {
-            dateRange: dateRangeMeta,
-            generatedAt: new Date().toISOString(),
-            queryTimeMs: Date.now() - startMs,
-            ...accountMeta(c),
-          },
-        ),
-        200,
-      );
-    } catch (err) {
-      return handleQueryError(c, err);
-    }
-  };
-}
-
 // ─── /metrics/pr-outcomes (PAU-1.8) ───────────────────────────────────────
 
 function makePrOutcomesHandler(
@@ -1490,14 +1320,6 @@ function scoped(
   };
 }
 
-/** `{ accountId }` for a single selected account; empty for all accounts. */
-function accountScope(c: {
-  get: (key: "accountId") => string | null | undefined;
-}): { accountId?: string } {
-  const accountId = c.get("accountId");
-  return accountId ? { accountId } : {};
-}
-
 /**
  * Echo of the account the request was scoped to. Empty on routes without the
  * /metrics/* account middleware (the public surface), so public envelopes are
@@ -1632,261 +1454,16 @@ export function createMetricsApp(
       "Mixed auth: admin bearer token OR OWNER session cookie (enforced by createCombinedAuthMiddleware on /metrics/*)",
   };
 
-  // ─── /metrics/summary, /trends, /features, /queue ─────────────────────────
+  // ─── /metrics/summary, /trends, /features ─────────────────────────
   // Provider-bound handlers (shared with the public app via the make* factories).
 
   const handleSummary = makeSummaryHandler(provider);
   const handleTrends = makeTrendsHandler(provider);
   const handleFeatures = makeFeaturesHandler(provider);
-  const handleQueue = makeQueueHandler(provider);
-
-  // ─── /metrics/tokens ──────────────────────────────────────────────────────
-
-  const handleTokens: AppHandler<typeof tokensRoute> = async (c) => {
-    const { preset, from, to } = c.req.valid("query");
-
-    if ((from && !to) || (!from && to)) {
-      return c.json({ error: "custom range requires both from and to" }, 400);
-    }
-    if (from && to) {
-      const rangeError = validateCustomRange(from, to);
-      if (rangeError) return c.json({ error: rangeError }, 400);
-    }
-
-    const dateRange = resolveDateRange(preset, from, to);
-    const dateRangeMeta = resolveDateRangeForMeta(preset, from, to);
-    const startMs = Date.now();
-
-    try {
-      const [
-        totalsResult,
-        bySessionTypeResult,
-        byAgentResult,
-        trendsResult,
-        byAgentBySessionTypeResult,
-        byAgentByCronResult,
-        byAgentByModelResult,
-        byAgentByCronModelResult,
-      ] = await Promise.all([
-        scoped(provider, c).query({ kind: "tokensTotals", range: dateRange }),
-        scoped(provider, c).query({
-          kind: "tokensBySessionType",
-          range: dateRange,
-        }),
-        scoped(provider, c).query({ kind: "tokensByAgent", range: dateRange }),
-        scoped(provider, c).query({ kind: "tokensTrends", range: dateRange }),
-        scoped(provider, c).query({
-          kind: "tokensByAgentBySessionType",
-          range: dateRange,
-        }),
-        scoped(provider, c).query({
-          kind: "tokensByAgentByCron",
-          range: dateRange,
-        }),
-        scoped(provider, c).query({
-          kind: "tokensByAgentByModel",
-          range: dateRange,
-        }),
-        scoped(provider, c).query({
-          kind: "tokensByAgentByCronModel",
-          range: dateRange,
-        }),
-      ]);
-
-      const totalsRow = rowToObject(totalsResult) ?? {};
-      const totals = {
-        input: toNum(totalsRow.input_tokens),
-        output: toNum(totalsRow.output_tokens),
-        cacheRead: toNum(totalsRow.cache_read_input_tokens),
-        cacheCreation: toNum(totalsRow.cache_creation_input_tokens),
-        total: toNum(totalsRow.total_tokens),
-        cost: toNum(totalsRow.cost_usd),
-      };
-
-      const bySessionType = resultToRows(bySessionTypeResult).map((row) => ({
-        sessionType: String(row.session_type ?? ""),
-        input: toNum(row.input_tokens),
-        output: toNum(row.output_tokens),
-        cacheRead: toNum(row.cache_read_input_tokens),
-        cacheCreation: toNum(row.cache_creation_input_tokens),
-        total: toNum(row.total_tokens),
-        cost: toNum(row.cost_usd),
-      }));
-
-      const byAgentRaw = resultToRows(byAgentResult).map((row) => ({
-        agentId: String(row.agent_id ?? ""),
-        input: toNum(row.input_tokens),
-        output: toNum(row.output_tokens),
-        cacheRead: toNum(row.cache_read_input_tokens),
-        cacheCreation: toNum(row.cache_creation_input_tokens),
-        total: toNum(row.total_tokens),
-        cost: toNum(row.cost_usd),
-      }));
-
-      const agentNameMap = new Map<string, string>();
-      if (byAgentRaw.length > 0) {
-        try {
-          const scope = accountScope(c);
-          const agents = await accountsClient.listAgents(scope);
-          for (const agent of agents) {
-            // Defensive: with one account selected, drop agents the platform
-            // reports as belonging to a different account.
-            if (
-              scope.accountId &&
-              agent.accountId &&
-              agent.accountId !== scope.accountId
-            ) {
-              continue;
-            }
-            agentNameMap.set(agent.id, agent.name);
-          }
-        } catch (e) {
-          process.stderr.write(
-            `[metrics-api] listAgents failed — agentName resolution skipped: ${String(e)}\n`,
-          );
-        }
-      }
-
-      const byAgent = byAgentRaw.map((row) => ({
-        ...row,
-        agentName: agentNameMap.get(row.agentId),
-      }));
-
-      const trends = resultToRows(trendsResult).map((row) => ({
-        date: String(row.period ?? ""),
-        input: toNum(row.input_tokens),
-        output: toNum(row.output_tokens),
-        cacheRead: toNum(row.cache_read_input_tokens),
-        cacheCreation: toNum(row.cache_creation_input_tokens),
-        total: toNum(row.total_tokens),
-        cost: toNum(row.cost_usd),
-      }));
-
-      const byAgentSessionType = resultToRows(byAgentBySessionTypeResult).map(
-        (row) => ({
-          agentId: String(row.agent_id ?? ""),
-          sessionType: String(row.session_type ?? ""),
-          input: toNum(row.input_tokens),
-          output: toNum(row.output_tokens),
-          cacheRead: toNum(row.cache_read_input_tokens),
-          cacheCreation: toNum(row.cache_creation_input_tokens),
-          total: toNum(row.total_tokens),
-          cost: toNum(row.cost_usd),
-        }),
-      );
-
-      const byAgentCronRaw = resultToRows(byAgentByCronResult).map((row) => ({
-        agentId: String(row.agent_id ?? ""),
-        cronName: String(row.cron_name ?? ""),
-        // Pipeline phase this row's runs served (dev-task/review/patch/
-        // deploy). null for legacy runs — falls back to today's
-        // cronId-only grouping/display (WL-3.5 AC#1).
-        phase: toNullableString(row.phase),
-        input: toNum(row.input_tokens),
-        output: toNum(row.output_tokens),
-        cacheRead: toNum(row.cache_read_input_tokens),
-        cacheCreation: toNum(row.cache_creation_input_tokens),
-        total: toNum(row.total_tokens),
-        cost: toNum(row.cost_usd),
-      }));
-
-      const cronDisplayNameMap = new Map<string, string>();
-      if (byAgentCronRaw.length > 0) {
-        const uniqueAgentIds = [
-          ...new Set(byAgentCronRaw.map((r) => r.agentId)),
-        ];
-        await Promise.all(
-          uniqueAgentIds.map(async (agentId) => {
-            try {
-              const jobs = await accountsClient.listAgentCronJobs(
-                agentId,
-                accountScope(c),
-              );
-              for (const job of jobs) {
-                const displayName =
-                  job.name ??
-                  (job.prompt.length > 40
-                    ? `${job.prompt.slice(0, 40).trim()}…`
-                    : job.prompt);
-                cronDisplayNameMap.set(job.id, displayName);
-              }
-            } catch (e) {
-              process.stderr.write(
-                `[metrics-api] listAgentCronJobs(${agentId}) failed — cronName resolution skipped: ${String(e)}\n`,
-              );
-            }
-          }),
-        );
-      }
-
-      const byAgentCron = byAgentCronRaw.map((row) => ({
-        ...row,
-        cronName: cronDisplayNameMap.get(row.cronName) ?? row.cronName,
-      }));
-
-      const byAgentCronModelRaw = resultToRows(byAgentByCronModelResult).map(
-        (row) => ({
-          agentId: String(row.agent_id ?? ""),
-          cronName: String(row.cron_name ?? ""),
-          model: String(row.model ?? ""),
-          // See byAgentCronRaw above — null for legacy (no-phase) runs.
-          phase: toNullableString(row.phase),
-          input: toNum(row.input_tokens),
-          output: toNum(row.output_tokens),
-          cacheRead: toNum(row.cache_read_input_tokens),
-          cacheCreation: toNum(row.cache_creation_input_tokens),
-          total: toNum(row.total_tokens),
-          cost: toNum(row.cost_usd),
-        }),
-      );
-
-      const byAgentCronModel = byAgentCronModelRaw.map((row) => ({
-        ...row,
-        cronName: cronDisplayNameMap.get(row.cronName) ?? row.cronName,
-      }));
-
-      const byAgentModel = resultToRows(byAgentByModelResult).map((row) => ({
-        agentId: String(row.agent_id ?? ""),
-        model: String(row.model ?? ""),
-        input: toNum(row.input_tokens),
-        output: toNum(row.output_tokens),
-        cacheRead: toNum(row.cache_read_input_tokens),
-        cacheCreation: toNum(row.cache_creation_input_tokens),
-        total: toNum(row.total_tokens),
-        cost: toNum(row.cost_usd),
-      }));
-
-      return c.json(
-        wrapResponse(
-          {
-            totals,
-            bySessionType,
-            byAgent,
-            trends,
-            byAgentSessionType,
-            byAgentCron,
-            byAgentModel,
-            byAgentCronModel,
-          },
-          {
-            dateRange: dateRangeMeta,
-            generatedAt: new Date().toISOString(),
-            queryTimeMs: Date.now() - startMs,
-            ...accountMeta(c),
-          },
-        ),
-        200,
-      );
-    } catch (err) {
-      return handleQueryError(c, err);
-    }
-  };
 
   registerWithAuthz(app, summaryRoute, metricsPolicy, handleSummary);
   registerWithAuthz(app, trendsRoute, metricsPolicy, handleTrends);
   registerWithAuthz(app, featuresRoute, metricsPolicy, handleFeatures);
-  registerWithAuthz(app, queueRoute, metricsPolicy, handleQueue);
-  registerWithAuthz(app, tokensRoute, metricsPolicy, handleTokens);
   registerWithAuthz(
     app,
     costEfficiencyRoute,
@@ -2168,7 +1745,7 @@ function createCombinedAuthMiddleware(
 //   - requires NO auth (every route uses the {kind:"public"} AuthzPolicy)
 //   - serves data scoped to a single repo (the injected provider is repo-scoped
 //     at construction time — see TaskStoreProvider's `repo` param)
-//   - omits token-usage entirely: GET /public/metrics/tokens → 404
+//   - serves no token-usage or queue routes (both 404)
 //   - is read-only: no POST/PUT/DELETE routes exist (mutations → 404/405)
 //   - serves a read-only dashboard at /public/dashboard
 
@@ -2183,10 +1760,6 @@ const publicTrendsRoute = createRoute({
 const publicFeaturesRoute = createRoute({
   ...featuresRoute,
   path: "/public/metrics/features",
-});
-const publicQueueRoute = createRoute({
-  ...queueRoute,
-  path: "/public/metrics/queue",
 });
 const publicCostEfficiencyRoute = createRoute({
   ...costEfficiencyRoute,
@@ -2295,15 +1868,6 @@ export function createPublicMetricsApp(
   );
   registerWithAuthz(
     app,
-    publicQueueRoute,
-    PUBLIC_POLICY,
-    makeQueueHandler(provider) as unknown as AppHandler<
-      typeof publicQueueRoute
-    >,
-  );
-
-  registerWithAuthz(
-    app,
     publicCostEfficiencyRoute,
     PUBLIC_POLICY,
     makeCostEfficiencyHandler(provider) as unknown as AppHandler<
@@ -2320,10 +1884,7 @@ export function createPublicMetricsApp(
     >,
   );
 
-  // Token usage is owner-only telemetry — not exposed publicly.
-  app.get("/public/metrics/tokens", (c) => c.json({ error: "Not found" }, 404));
-
-  // Read-only dashboard variant — pipeline panels only, no token usage.
+  // Read-only dashboard variant — pipeline panels only.
   // Rendered with basePath=publicBase so the client fetches /public/metrics/*.
   // Registered for both the bare and trailing-slash paths: a proof-host root
   // redirect lands on "/public/dashboard/" (GKE's ReplacePrefixMatch on "/"

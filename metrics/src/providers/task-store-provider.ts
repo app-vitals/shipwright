@@ -2,13 +2,11 @@
  * metrics/src/providers/task-store-provider.ts
  *
  * MetricsProvider backed by the Shipwright task store (tasks + PRs) and the
- * admin token-aggregation endpoints. Answers all 17 MetricQuery kinds by
+ * admin token-aggregation endpoints. Answers every MetricQuery kind by
  * aggregating client-side in TypeScript, emitting MetricTables. api.ts parses
  * the result positionally, so column shapes must remain stable across providers.
  *
- * Two token sources are combined with no double-counting (AC#2): cron-run
- * tokens (the "cron" session source) and chat-daily tokens (the "chat" session
- * source) are disjoint, so summing them field-wise is the correct total.
+ * Cron-run token aggregates feed the cost-efficiency and PR-outcome reads.
  *
  * Where a metric genuinely has no task-store equivalent (e.g. files-changed,
  * retries, fix-cascade depth — those lived only in the now-removed PostHog
@@ -25,7 +23,6 @@ import { resolveQueryRange } from "../formatters.ts";
 import {
   type AdminMetricsClient,
   AdminMetricsClientError,
-  type ChatTokenStats,
   type CronRunTokenStats,
   type TokenAggregate,
 } from "../lib/admin-metrics-client.ts";
@@ -101,13 +98,6 @@ const ZERO_CRON_STATS: CronRunTokenStats = {
   daily: [],
   byCronModel: [],
   byPhase: [],
-};
-
-const ZERO_CHAT_STATS: ChatTokenStats = {
-  totals: ZERO_AGG,
-  byAgent: [],
-  byModel: [],
-  daily: [],
 };
 
 // ─── Value helpers ────────────────────────────────────────────────────────────
@@ -204,35 +194,6 @@ function cycleHours(t: TaskRecord): number | null {
 /** When a completed task lands, for day-bucketing. */
 function completionTs(t: TaskRecord): string | null {
   return t.completedAt ?? t.mergedAt ?? null;
-}
-
-// ─── Token column helpers ─────────────────────────────────────────────────────
-
-const TOKEN_BASE_COLUMNS = [
-  "input_tokens",
-  "output_tokens",
-  "cache_read_input_tokens",
-  "cache_creation_input_tokens",
-  "total_tokens",
-];
-
-function tokenColumns(groupCol?: string): string[] {
-  return groupCol ? [groupCol, ...TOKEN_BASE_COLUMNS] : TOKEN_BASE_COLUMNS;
-}
-
-function tokenCells(a: TokenAggregate): number[] {
-  return [a.input, a.output, a.cacheRead, a.cacheCreation, a.total];
-}
-
-function addAggregates(a: TokenAggregate, b: TokenAggregate): TokenAggregate {
-  return {
-    input: a.input + b.input,
-    output: a.output + b.output,
-    cacheRead: a.cacheRead + b.cacheRead,
-    cacheCreation: a.cacheCreation + b.cacheCreation,
-    total: a.total + b.total,
-    costUsd: (a.costUsd ?? 0) + (b.costUsd ?? 0),
-  };
 }
 
 // ─── Cross-account merge ──────────────────────────────────────────────────────
@@ -371,32 +332,10 @@ export class TaskStoreProvider implements MetricsProvider {
         return this.featuresCi(win);
       case "featuresReviews":
         return this.featuresReviews(win);
-      case "queueFunnel":
-        return this.queueFunnel(win);
-      case "queueCycleStarted":
-        return this.cycleRows(win, "started");
-      case "queueCycleMerged":
-        return this.cycleRows(win, "merged");
       case "mergedPrsByRepo":
         return this.mergedPrsByRepo(win, q.groupBy);
       case "prOutcomes":
         return this.prOutcomes(win);
-      case "tokensTotals":
-        return this.tokensTotals(win);
-      case "tokensBySessionType":
-        return this.tokensBySessionType(win);
-      case "tokensByAgent":
-        return this.tokensByAgent(win);
-      case "tokensTrends":
-        return this.tokensTrends(win);
-      case "tokensByAgentBySessionType":
-        return this.tokensByAgentBySessionType(win);
-      case "tokensByAgentByCron":
-        return this.tokensByAgentByCron(win);
-      case "tokensByAgentByModel":
-        return this.tokensByAgentByModel(win);
-      case "tokensByAgentByCronModel":
-        return this.tokensByAgentByCronModel(win);
       case "costEfficiency":
         return this.costEfficiency(win);
     }
@@ -1052,35 +991,6 @@ export class TaskStoreProvider implements MetricsProvider {
     return table(columns, rows);
   }
 
-  // ─ Queue ─
-
-  private async queueFunnel(win: {
-    from: string;
-    to: string;
-  }): Promise<MetricTable> {
-    const [tasks, prs] = await Promise.all([this.tasks(win), this.prs(win)]);
-    const started = tasks.filter((t) => t.startedAt != null);
-    const merged = tasks.filter(isCompleted);
-    const blocked = tasks.filter((t) => t.status === BLOCKED_STATUS);
-    const approved = prs.filter((p) => p.reviewState === SHIP_IT_REVIEW_STATE);
-
-    const columns = [
-      "tasks_started",
-      "tasks_approved",
-      "tasks_merged",
-      "tasks_blocked",
-      "avg_review_findings",
-    ];
-    const row = [
-      started.length,
-      approved.length,
-      merged.length,
-      blocked.length,
-      null, // avg_review_findings — task-store PR records carry no findings count
-    ];
-    return table(columns, [row]);
-  }
-
   /**
    * Coverage (CVT-3.1) — the newest snapshot per repo plus a
    * history over the requested range. Emits a flat table with a `kind`
@@ -1325,245 +1235,6 @@ export class TaskStoreProvider implements MetricsProvider {
     return table(columns, rows);
   }
 
-  private async cycleRows(
-    win: { from: string; to: string },
-    which: "started" | "merged",
-  ): Promise<MetricTable> {
-    const tasks = await this.tasks(win);
-    const columns = ["task_id", "timestamp"];
-    const rows: unknown[][] = [];
-    for (const t of tasks) {
-      if (which === "started") {
-        if (t.startedAt) rows.push([t.id, t.startedAt]);
-      } else {
-        const ts = completionTs(t);
-        if (isCompleted(t) && ts) rows.push([t.id, ts]);
-      }
-    }
-    return table(columns, rows);
-  }
-
-  // ─ Tokens ─
-
-  private async tokensTotals(win: {
-    from: string;
-    to: string;
-  }): Promise<MetricTable> {
-    const [cron, chat] = await Promise.all([
-      this.safeCronStats(win),
-      this.safeChatStats(win),
-    ]);
-    // Disjoint sources — summing field-wise is correct, no double count.
-    const total = addAggregates(cron.totals, chat.totals);
-    return table(
-      [...tokenColumns(), "cost_usd"],
-      [[...tokenCells(total), total.costUsd ?? 0]],
-    );
-  }
-
-  private async tokensBySessionType(win: {
-    from: string;
-    to: string;
-  }): Promise<MetricTable> {
-    const [cron, chat] = await Promise.all([
-      this.safeCronStats(win),
-      this.safeChatStats(win),
-    ]);
-    const rows = [
-      ["cron", ...tokenCells(cron.totals), cron.totals.costUsd ?? 0],
-      ["chat", ...tokenCells(chat.totals), chat.totals.costUsd ?? 0],
-    ].sort((a, b) => Number(b[5]) - Number(a[5]));
-    return table([...tokenColumns("session_type"), "cost_usd"], rows);
-  }
-
-  private async tokensByAgent(win: {
-    from: string;
-    to: string;
-  }): Promise<MetricTable> {
-    const [cron, chat] = await Promise.all([
-      this.safeCronStats(win),
-      this.safeChatStats(win),
-    ]);
-    const byAgent = new Map<string, TokenAggregate>();
-    for (const a of [...cron.byAgent, ...chat.byAgent]) {
-      const prev = byAgent.get(a.key);
-      byAgent.set(a.key, prev ? addAggregates(prev, a) : a);
-    }
-    const rows = [...byAgent.entries()]
-      .map(([key, a]) => [key, ...tokenCells(a), a.costUsd ?? 0])
-      .sort((x, y) => Number(y[5]) - Number(x[5]));
-    return table([...tokenColumns("agent_id"), "cost_usd"], rows);
-  }
-
-  private async tokensTrends(win: {
-    from: string;
-    to: string;
-  }): Promise<MetricTable> {
-    const [cron, chat] = await Promise.all([
-      this.safeCronStats(win),
-      this.safeChatStats(win),
-    ]);
-    const byDay = new Map<string, TokenAggregate>();
-    for (const d of [...cron.daily, ...chat.daily]) {
-      const prev = byDay.get(d.period);
-      byDay.set(d.period, prev ? addAggregates(prev, d) : d);
-    }
-    const rows = [...byDay.entries()]
-      .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([period, a]) => [period, ...tokenCells(a)]);
-    return table(tokenColumns("period"), rows);
-  }
-
-  private async tokensByAgentBySessionType(win: {
-    from: string;
-    to: string;
-  }): Promise<MetricTable> {
-    const [cron, chat] = await Promise.all([
-      this.safeCronStats(win),
-      this.safeChatStats(win),
-    ]);
-    const rows: unknown[][] = [];
-    for (const a of cron.byAgent) {
-      rows.push([a.key, "cron", ...tokenCells(a), a.costUsd ?? 0]);
-    }
-    for (const a of chat.byAgent) {
-      rows.push([a.key, "chat", ...tokenCells(a), a.costUsd ?? 0]);
-    }
-    rows.sort((a, b) => Number(b[6]) - Number(a[6]));
-    return table(
-      ["agent_id", "session_type", ...tokenColumns(), "cost_usd"],
-      rows,
-    );
-  }
-
-  private async tokensByAgentByCron(win: {
-    from: string;
-    to: string;
-  }): Promise<MetricTable> {
-    // Cron-only: chat has no cron name. Grouped by (cronId, phase) at the
-    // admin layer (WL-3.5) — a row's `phase` is null for legacy runs, so
-    // this is a straight pass-through, not a re-group.
-    const cron = await this.safeCronStats(win);
-    const rows = cron.byCron
-      .map((a) => [
-        a.key1,
-        a.key2,
-        a.phase ?? null,
-        ...tokenCells(a),
-        a.costUsd ?? 0,
-      ])
-      .sort((a, b) => Number(b[7]) - Number(a[7]));
-    return table(
-      ["agent_id", "cron_name", "phase", ...tokenColumns(), "cost_usd"],
-      rows,
-    );
-  }
-
-  private async tokensByAgentByModel(win: {
-    from: string;
-    to: string;
-  }): Promise<MetricTable> {
-    const [cron, chat] = await Promise.all([
-      this.safeCronStats(win),
-      this.safeChatStats(win),
-    ]);
-
-    // Merge cron byModel + chat byModel into a single (agentId, model) map,
-    // summing token counts across the two disjoint session sources.
-    type Cells = {
-      input: number;
-      output: number;
-      cacheRead: number;
-      cacheCreation: number;
-      costUsd: number;
-    };
-    const merged = new Map<string, Cells>();
-    const add = (
-      key1: string,
-      key2: string,
-      a: {
-        input: number;
-        output: number;
-        cacheRead: number;
-        cacheCreation: number;
-        costUsd?: number;
-      },
-    ) => {
-      const k = `${key1}\0${key2}`;
-      const existing = merged.get(k) ?? {
-        input: 0,
-        output: 0,
-        cacheRead: 0,
-        cacheCreation: 0,
-        costUsd: 0,
-      };
-      merged.set(k, {
-        input: existing.input + a.input,
-        output: existing.output + a.output,
-        cacheRead: existing.cacheRead + a.cacheRead,
-        cacheCreation: existing.cacheCreation + a.cacheCreation,
-        costUsd: existing.costUsd + (a.costUsd ?? 0),
-      });
-    };
-
-    for (const a of cron.byModel) add(a.key1, a.key2, a);
-    for (const a of chat.byModel) add(a.key1, a.key2, a);
-
-    const rows = [...merged.entries()]
-      .map(([k, v]) => {
-        const [key1, key2] = k.split("\0") as [string, string];
-        return [
-          key1,
-          key2,
-          v.input,
-          v.output,
-          v.cacheRead,
-          v.cacheCreation,
-          v.input + v.output + v.cacheRead + v.cacheCreation,
-          v.costUsd,
-        ];
-      })
-      .sort((a, b) => Number(b[7]) - Number(a[7]));
-
-    return table(["agent_id", "model", ...tokenColumns(), "cost_usd"], rows);
-  }
-
-  private async tokensByAgentByCronModel(win: {
-    from: string;
-    to: string;
-  }): Promise<MetricTable> {
-    // Cron-only: chat has no cron dimension (same reasoning as
-    // tokensByAgentByCron). Grouped by (cronId, phase, model) at the admin
-    // layer (WL-3.5) — a straight pass-through of the `phase` field.
-    const cron = await this.safeCronStats(win);
-    const rows = cron.byCronModel
-      .map((a) => {
-        const sepIdx = a.key1.indexOf(":");
-        const agentId = sepIdx === -1 ? a.key1 : a.key1.slice(0, sepIdx);
-        const cronName = sepIdx === -1 ? "" : a.key1.slice(sepIdx + 1);
-        return [
-          agentId,
-          cronName,
-          a.key2,
-          a.phase ?? null,
-          ...tokenCells(a),
-          a.costUsd ?? 0,
-        ];
-      })
-      .sort((a, b) => Number(b[8]) - Number(a[8]));
-    return table(
-      [
-        "agent_id",
-        "cron_name",
-        "model",
-        "phase",
-        ...tokenColumns(),
-        "cost_usd",
-      ],
-      rows,
-    );
-  }
-
   /**
    * prOutcomes (PAU-1.8) — read-only PR outcome aggregates per context
    * fingerprint, derived from existing PullRequest fields. Each fingerprint's
@@ -1677,31 +1348,6 @@ export class TaskStoreProvider implements MetricsProvider {
             `[metrics] cronRunTokenStats failed: ${e.message}; falling back to zero aggregates`,
           );
           return ZERO_CRON_STATS;
-        }
-        throw e;
-      });
-  }
-
-  private async safeChatStats(win: {
-    from: string;
-    to: string;
-  }): Promise<ChatTokenStats> {
-    return this.cache
-      .get(
-        readKey({
-          kind: "chatTokenStats",
-          from: win.from,
-          to: win.to,
-          scope: this.accountScope,
-        }),
-        () => this.admin.chatTokenStats({ ...win, ...this.scope() }),
-      )
-      .catch((e) => {
-        if (e instanceof AdminMetricsClientError) {
-          console.error(
-            `[metrics] chatTokenStats failed: ${e.message}; falling back to zero aggregates`,
-          );
-          return ZERO_CHAT_STATS;
         }
         throw e;
       });

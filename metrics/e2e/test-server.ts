@@ -89,12 +89,6 @@ const emptyAdmin: AdminMetricsClient = {
     byCronModel: [],
     byPhase: [],
   }),
-  chatTokenStats: async () => ({
-    totals: zero,
-    byAgent: [],
-    byModel: [],
-    daily: [],
-  }),
 };
 const budgetApp = createMetricsApp(apiKeys, noopAccountsClient, {
   sessionSecret,

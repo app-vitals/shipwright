@@ -1,8 +1,7 @@
 /**
  * metrics/src/lib/admin-metrics-client.integration.test.ts
- * Integration: HttpAdminMetricsClient builds correct URLs/headers for the two
- * admin token-stats endpoints, slices ISO datetimes to date-only for the
- * chat-tokens endpoint, and throws a typed error on non-2xx. Exercises the
+ * Integration: HttpAdminMetricsClient builds correct URLs/headers for the
+ * admin cron-run stats endpoint and throws a typed error on non-2xx. Exercises the
  * real external-HTTP-client boundary via an injected `FetchLike` double
  * (recorded-response fixture, not a mock) — no global override (Bun shares
  * the test process), mirroring task-store-client.unit.test.ts's FetchLike
@@ -16,7 +15,6 @@
 import { describe, expect, test } from "bun:test";
 import {
   AdminMetricsClientError,
-  type ChatTokenStats,
   type CronRunTokenStats,
   type FetchLike,
   HttpAdminMetricsClient,
@@ -63,13 +61,6 @@ const emptyCronStats: CronRunTokenStats = {
   daily: [],
   byCronModel: [],
   byPhase: [],
-};
-
-const emptyChatStats: ChatTokenStats = {
-  totals: { input: 0, output: 0, cacheRead: 0, cacheCreation: 0, total: 0 },
-  byAgent: [],
-  byModel: [],
-  daily: [],
 };
 
 describe("HttpAdminMetricsClient construction", () => {
@@ -129,51 +120,6 @@ describe("HttpAdminMetricsClient cronRunTokenStats", () => {
   });
 });
 
-describe("HttpAdminMetricsClient chatTokenStats", () => {
-  test("hits the chat-tokens daily stats endpoint", async () => {
-    const { fetch, calls } = jsonFetch(emptyChatStats);
-    const client = new HttpAdminMetricsClient("http://admin", "tok", fetch);
-
-    const got = await client.chatTokenStats({});
-    expect(got).toEqual(emptyChatStats);
-    expect(calls[0]).toBe("http://admin/agents/chat-tokens/daily/stats");
-  });
-
-  test("slices ISO datetime from/to down to the date portion (YYYY-MM-DD)", async () => {
-    const { fetch, calls } = jsonFetch(emptyChatStats);
-    const client = new HttpAdminMetricsClient("http://admin", "tok", fetch);
-
-    await client.chatTokenStats({
-      from: "2026-06-01T12:34:56.000Z",
-      to: "2026-06-30T23:59:59.000Z",
-    });
-
-    const url = new URL(calls[0] as string);
-    expect(url.searchParams.get("from")).toBe("2026-06-01");
-    expect(url.searchParams.get("to")).toBe("2026-06-30");
-  });
-
-  test("passes already date-only from/to through unchanged", async () => {
-    const { fetch, calls } = jsonFetch(emptyChatStats);
-    const client = new HttpAdminMetricsClient("http://admin", "tok", fetch);
-
-    await client.chatTokenStats({ from: "2026-06-01", to: "2026-06-30" });
-
-    const url = new URL(calls[0] as string);
-    expect(url.searchParams.get("from")).toBe("2026-06-01");
-    expect(url.searchParams.get("to")).toBe("2026-06-30");
-  });
-
-  test("omits from/to entirely when both are undefined", async () => {
-    const { fetch, calls } = jsonFetch(emptyChatStats);
-    const client = new HttpAdminMetricsClient("http://admin", "tok", fetch);
-
-    await client.chatTokenStats({});
-
-    expect(calls[0]).toBe("http://admin/agents/chat-tokens/daily/stats");
-  });
-});
-
 describe("HttpAdminMetricsClient error handling", () => {
   test("throws a typed AdminMetricsClientError on non-2xx with the response body as message", async () => {
     const { fetch } = failingFetch(503, "admin service unavailable");
@@ -183,8 +129,8 @@ describe("HttpAdminMetricsClient error handling", () => {
       AdminMetricsClientError,
     );
     try {
-      await client.chatTokenStats({});
-      throw new Error("expected chatTokenStats to reject");
+      await client.cronRunTokenStats({});
+      throw new Error("expected cronRunTokenStats to reject");
     } catch (err) {
       expect(err).toBeInstanceOf(AdminMetricsClientError);
       expect((err as AdminMetricsClientError).statusCode).toBe(503);
@@ -203,9 +149,7 @@ describe("HttpAdminMetricsClient error handling", () => {
     });
     const client = new HttpAdminMetricsClient("http://admin", "tok", fetch);
 
-    await expect(client.cronRunTokenStats({})).rejects.toThrow(
-      "unknown error",
-    );
+    await expect(client.cronRunTokenStats({})).rejects.toThrow("unknown error");
   });
 });
 

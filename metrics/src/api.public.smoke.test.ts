@@ -4,8 +4,8 @@
  *
  * Drives the public sub-app via app.request() — no real server, no network.
  * Covers:
- *   - 200 unauth on /public/metrics/summary (+ trends/features/queue)
- *   - 404 on /public/metrics/tokens (token usage is not public)
+ *   - 200 unauth on /public/metrics/summary (+ trends/features)
+ *   - 404 on /public/metrics/tokens and /public/metrics/queue (routes removed)
  *   - 404/405 on any mutation (POST/PUT/DELETE) under /public/*
  *   - read-only dashboard render omits the token-usage section
  *
@@ -39,7 +39,6 @@ describe("public metrics surface — unauthenticated reads", () => {
     "/public/metrics/summary",
     "/public/metrics/trends",
     "/public/metrics/features",
-    "/public/metrics/queue",
   ]) {
     test(`GET ${path} → 200 with no auth header`, async () => {
       const app = buildApp();
@@ -51,10 +50,16 @@ describe("public metrics surface — unauthenticated reads", () => {
   }
 });
 
-describe("public metrics surface — token usage hidden", () => {
+describe("public metrics surface — removed routes", () => {
   test("GET /public/metrics/tokens → 404", async () => {
     const app = buildApp();
     const res = await app.request("/public/metrics/tokens");
+    expect(res.status).toBe(404);
+  });
+
+  test("GET /public/metrics/queue → 404", async () => {
+    const app = buildApp();
+    const res = await app.request("/public/metrics/queue");
     expect(res.status).toBe(404);
   });
 });

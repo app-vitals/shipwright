@@ -47,18 +47,15 @@ function buildProvider(
 ) {
   return new TaskStoreProvider(
     new RecordedTaskStoreClient([], [], snaps),
-    new RecordedAdminMetricsClient(
-      {
-        totals: ZERO_AGG,
-        byAgent: [],
-        byCron: [],
-        byModel: [],
-        daily: [],
-        byCronModel: [],
-        byPhase: [],
-      },
-      { totals: ZERO_AGG, byAgent: [], byModel: [], daily: [] },
-    ),
+    new RecordedAdminMetricsClient({
+      totals: ZERO_AGG,
+      byAgent: [],
+      byCron: [],
+      byModel: [],
+      daily: [],
+      byCronModel: [],
+      byPhase: [],
+    }),
     FixedClock(now),
     repo,
   );
