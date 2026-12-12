@@ -1,6 +1,6 @@
 # Task Store — PR Tracking & Dispatch Guards
 
-Companion to [`task-store.md`](./task-store.md). That page covers the HTTP service, task lifecycle, and dependency rules; this one covers PR origin metrics, verification checks, review passes (per-reviewer review outcomes and findings), and the dispatch guards that keep the queue honest (skip tracking, the same-branch exclusivity guard, and the session archive sweep). Endpoint shapes live in [`task-store/openapi.json`](../task-store/openapi.json).
+Companion to [`task-store.md`](./task-store.md). That page covers the HTTP service, task lifecycle, and dependency rules; this one covers PR origin metrics, verification checks, review passes (per-reviewer review outcomes and findings), CI workflow results and the base-red verdict, and the dispatch guards that keep the queue honest (skip tracking, the same-branch exclusivity guard, and the session archive sweep). Endpoint shapes live in [`task-store/openapi.json`](../task-store/openapi.json).
 
 ---
 
@@ -106,6 +106,32 @@ A review pass records what each reviewer returned on one review of a PR, includi
 `GET /prs/:id/review-passes` returns `{ passes }`, oldest first. Each pass has its key, `verdict`, `totalFindings`, `outcomes` and `findings`. `?commitSha=` or `?reviewCycle=` narrow it to one pass.
 
 **Scoping.** Both routes use the same PR lookup as the other `/prs/:id/*` routes: an agent token gets `404` for a PR outside its repos or account; admin tokens are unrestricted. Neither route is on the public MCP tool surface (`prs_review_passes` is in `mcp-server/src/tool-allowlist.ts`'s exclusion list).
+
+## CI workflow results
+
+`CiCheckResult` stores one row per account, repo, commit and workflow name (a multi-job or matrix
+workflow is one result). The agent's PR-state pass sends them with `PATCH /prs/:id` `ciResults`
+(at most 200 per call); a resend upserts the same row, so it never duplicates. Each result carries
+`phase` (`pre_merge` = final head commit, `post_merge` = merge commit), `firstConclusion`,
+`finalConclusion` (null = the run is still pending), `attemptCount`, optional `classification`
+(`infra-flake` | `real-failure`, stored as sent), and `failedJobNames` (kept only when the final
+conclusion is a failure; null when not read). Optional `attemptConclusions` gives every attempt
+for the verdict. Every field is optional on the request: a caller sending none of them is
+unaffected. `GET /prs/:id/ci-results` lists a PR's rows.
+
+The verdict is derived server-side by `workflowVerdict` (`task-store/src/ci-verdict.ts`): none
+when attempt 1 did not fail; `flake` when a later attempt passed; `real` when a later attempt
+failed; `unknown` when never rerun (cancelled/skipped/pending reruns do not count).
+
+The same write sets two PR columns from the PR's stored results via `baseRedAfterMerge`:
+`ciBaseRed` is `true` when a `post_merge` result failed with a verdict other than `flake`, `false`
+when green, flaky only, or no runs (`ciResults: []` records no CI), and `null` (provisional) while
+a `post_merge` run is pending. `ciCheckedAt` is stamped once no result is pending, or when the
+caller sends `ciFinalize: true` (the time cap passed: pending runs stay stored as pending and do
+not count toward red). `GET /prs?state=merged&ciChecked=false` lists merged PRs still needing a
+check; a complete PR drops out of it.
+
+---
 
 ## Skip tracking (reason-aware auto-block)
 
