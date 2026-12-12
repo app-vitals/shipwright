@@ -9,6 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { episodeAction } from "./block-episode.ts";
 import {
   BlockEpisodeService,
   episodeDurationMs,
@@ -184,6 +185,33 @@ describeOrSkip("BlockEpisodeService (integration)", () => {
       svc.close(base.accountId, "task", "T-old", "auto"),
     ).resolves.toBe(0);
     expect(await prisma.blockEpisode.count()).toBe(0);
+  });
+
+  it("a later update to a record blocked before the migration does not fail", async () => {
+    const act = episodeAction(
+      { status: "blocked" },
+      { status: "pending" },
+      "unblock",
+      "someone@example.com",
+    );
+    expect(act).toEqual({ action: "close", endedBy: "human" });
+    if (act.action !== "close") throw new Error("expected close");
+    await expect(
+      svc.close(base.accountId, "task", "T-pre", act.endedBy),
+    ).resolves.toBe(0);
+    const e = await svc.open({
+      ...base,
+      subjectKind: "task",
+      subjectId: "T-pre",
+      reasonText: "x",
+    });
+    expect(e.endTime).toBeNull();
+  });
+
+  it("the migration leaves existing tables readable and the new table empty", async () => {
+    expect(await prisma.blockEpisode.count()).toBe(0);
+    await expect(prisma.task.count()).resolves.toBeGreaterThanOrEqual(0);
+    await expect(prisma.pullRequest.count()).resolves.toBeGreaterThanOrEqual(0);
   });
 
   it("is scoped by account", async () => {
