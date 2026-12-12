@@ -384,7 +384,14 @@ Every system cron (docs-freshness, test-readiness, entropy, environments, securi
 
 - Code, resolver and group key come from `task-store/src/reason-code.ts`. A `main_red` block's `groupKey` is `main_red:{base commit}:{check}`, so two PRs blocked by the same base commit and check share it.
 - `episodeAction(before, after, method, actor)` (`block-episode.ts`, pure) returns `open`, `close` (with `endedBy`) or `nothing`. A PR is blocked when `blocked` is true, a task when `status` is `blocked`. Re-blocking opens a new episode; a reason-text change while blocked does nothing; a terminal new state (`merged`, `cancelled`, PR `closed`) closes with `merged` / `cancelled`; otherwise the close is `human` for an `unblock` or an email actor and `auto` for everything else.
-- `BlockEpisodeService` (`block-episode-service.ts`) opens (idempotent while one is open) and closes. Closing a subject with no open episode, such as a record blocked before the migration, is a no-op. No backfill. The services do not call it yet and no API route exposes it.
+- `BlockEpisodeService` (`block-episode-service.ts`) opens (idempotent while one is open) and closes. Closing a subject with no open episode, such as a record blocked before the migration, is a no-op. No backfill. The services do not call it yet. Reads: see [Block episode reads](#block-episode-reads).
+
+#### Block episode reads
+
+Two read-only routes (pipeline-friction 3.1), scoped to the caller's account (agent tokens also to their in-scope repos; admin tokens may narrow with `?accountId=`) and using the existing read access. They are kept off the MCP surface (excluded in `mcp-server/src/tool-allowlist.ts`).
+
+- `GET /block-episodes?repo=&reasonCode=&resolver=&state=open|closed&from=&to=&limit=` returns `{ episodes, total, limit }`, newest start first (default `limit=50`, max 500). `from` and `to` are an inclusive start-time window (ISO). Each episode carries `durationMs`; for an open episode it is the elapsed time to now (the service's injected clock). `400` on a bad timestamp, `state` or `limit`.
+- `GET /block-episodes/summary?repo=&from=&to=` returns `{ byReasonCode, byResolver }`. Each group has `key`, `episodes`, `groupKeys` (distinct non-null group keys), `open`, and `totalDurationMs`, `medianDurationMs`, `p90DurationMs`. Open episodes count elapsed time to now. `either` and `unknown` resolvers are their own buckets. Percentiles are computed in process over the window's rows (p90 is nearest rank, the median averages the middle pair); groups are ordered by episode count.
 
 ### Planning documents (schema)
 

@@ -235,3 +235,200 @@ describeOrSkip("BlockEpisodeService (integration)", () => {
     ).rejects.toThrow();
   });
 });
+
+// ─── Reads: list + summary (pipeline-friction 3.1) ────────────────────────────
+
+const T0 = new Date("2026-02-01T00:00:00Z");
+const MIN = 60_000;
+const ACCT_B = "acct-other";
+
+describeOrSkip("BlockEpisodeService reads (integration)", () => {
+  let prisma: PrismaClient;
+  let svc: BlockEpisodeService;
+  const now = new Date(T0.getTime() + 100 * MIN);
+
+  /** Seed one episode; `mins` closes it after that many minutes, null leaves it open. */
+  async function seed(o: {
+    subjectId: string;
+    reasonText: string;
+    mins: number | null;
+    accountId?: string;
+    repo?: string;
+    hitl?: boolean;
+    startMin?: number;
+    reasonCode?: string;
+  }) {
+    const accountId = o.accountId ?? DEFAULT_ACCOUNT_ID;
+    const at = new Date(T0.getTime() + (o.startMin ?? 0) * MIN);
+    const writer = new BlockEpisodeService(prisma);
+    await writer.open({
+      accountId,
+      subjectKind: "task",
+      subjectId: o.subjectId,
+      repo: o.repo ?? "org/r",
+      reasonText: o.reasonText,
+      reasonCode: o.reasonCode,
+      hitl: o.hitl ?? false,
+      at,
+    });
+    if (o.mins !== null) {
+      await writer.close(
+        accountId,
+        "task",
+        o.subjectId,
+        "auto",
+        new Date(at.getTime() + o.mins * MIN),
+      );
+    }
+  }
+
+  beforeEach(async () => {
+    prisma = createPrismaClient(TEST_DB as string);
+    svc = new BlockEpisodeService(prisma, { now: () => new Date(now) });
+    await prisma.blockEpisode.deleteMany();
+    // gate (human): 10, 20, 30, open since start (elapsed 100)
+    await seed({ subjectId: "g1", reasonText: "gate: a", mins: 10 });
+    await seed({ subjectId: "g2", reasonText: "gate: b", mins: 20 });
+    await seed({ subjectId: "g3", reasonText: "gate: c", mins: 30 });
+    await seed({ subjectId: "g4", reasonText: "gate: d", mins: null });
+    // main_red (either): two share a group key, one other key
+    await seed({ subjectId: "m1", reasonText: MAIN_RED_A, mins: 5 });
+    await seed({ subjectId: "m2", reasonText: MAIN_RED_A, mins: 15 });
+    await seed({
+      subjectId: "m3",
+      reasonText: "main_red: main @ def5678 is failing lint",
+      mins: 25,
+    });
+    // explicit codes: automation / unknown buckets
+    await seed({
+      subjectId: "e1",
+      reasonText: "x",
+      reasonCode: "superseded",
+      mins: 8,
+    });
+    await seed({
+      subjectId: "u1",
+      reasonText: "x",
+      reasonCode: "weird",
+      mins: 2,
+    });
+    // another account and another repo
+    await seed({
+      subjectId: "o1",
+      reasonText: "gate: z",
+      mins: 99,
+      accountId: ACCT_B,
+    });
+    await seed({
+      subjectId: "r1",
+      reasonText: "gate: other repo",
+      mins: 40,
+      repo: "org/other",
+      startMin: 200,
+    });
+  });
+  afterEach(async () => {
+    await prisma.blockEpisode.deleteMany();
+    await prisma.$disconnect();
+  });
+
+  const scope = { accountId: DEFAULT_ACCOUNT_ID, repos: null };
+
+  it("summary groups by reason code with counts, open count and durations", async () => {
+    const s = await svc.summary({ repo: "org/r" }, scope);
+    const gate = s.byReasonCode.find((g) => g.key === "gate");
+    // durations: 10, 20, 30 min and open 100 min elapsed (injected clock)
+    expect(gate).toEqual({
+      key: "gate",
+      episodes: 4,
+      groupKeys: 0,
+      open: 1,
+      totalDurationMs: 160 * MIN,
+      medianDurationMs: 25 * MIN,
+      p90DurationMs: 100 * MIN,
+    });
+    const mr = s.byReasonCode.find((g) => g.key === "main_red");
+    expect(mr).toEqual({
+      key: "main_red",
+      episodes: 3,
+      groupKeys: 2,
+      open: 0,
+      totalDurationMs: 45 * MIN,
+      medianDurationMs: 15 * MIN,
+      p90DurationMs: 25 * MIN,
+    });
+  });
+
+  it("summary by resolver reports either and unknown as their own buckets", async () => {
+    const s = await svc.summary({ repo: "org/r" }, scope);
+    const keys = s.byResolver.map((g) => g.key).sort();
+    expect(keys).toEqual(["automation", "either", "human", "unknown"]);
+    const by = Object.fromEntries(s.byResolver.map((g) => [g.key, g]));
+    expect(by.human?.episodes).toBe(4);
+    expect(by.automation?.episodes).toBe(1);
+    expect(by.either?.episodes).toBe(3);
+    expect(by.unknown?.episodes).toBe(1);
+    expect(by.unknown?.totalDurationMs).toBe(2 * MIN);
+  });
+
+  it("open episodes use the injected clock", async () => {
+    const later = new BlockEpisodeService(prisma, {
+      now: () => new Date(now.getTime() + 10 * MIN),
+    });
+    const s = await later.summary({ repo: "org/r" }, scope);
+    const gate = s.byReasonCode.find((g) => g.key === "gate");
+    expect(gate?.totalDurationMs).toBe(170 * MIN);
+    expect(gate?.p90DurationMs).toBe(110 * MIN);
+  });
+
+  it("summary honours the start-time window", async () => {
+    const s = await svc.summary(
+      { from: new Date(T0.getTime() + 150 * MIN) },
+      scope,
+    );
+    expect(s.byReasonCode.map((g) => g.key)).toEqual(["gate"]);
+    expect(s.byReasonCode[0]?.episodes).toBe(1);
+  });
+
+  it("list returns only the caller's account and honours each filter", async () => {
+    const all = await svc.list({}, scope);
+    expect(all.total).toBe(10);
+    expect(all.episodes.every((e) => e.accountId === DEFAULT_ACCOUNT_ID)).toBe(
+      true,
+    );
+    const other = await svc.list({}, { accountId: ACCT_B, repos: null });
+    expect(other.episodes.map((e) => e.subjectId)).toEqual(["o1"]);
+
+    const ids = async (q: Parameters<BlockEpisodeService["list"]>[0]) =>
+      (await svc.list(q, scope)).episodes.map((e) => e.subjectId).sort();
+    expect(await ids({ repo: "org/other" })).toEqual(["r1"]);
+    expect(await ids({ reasonCode: "main_red" })).toEqual(["m1", "m2", "m3"]);
+    expect(await ids({ resolver: "unknown" })).toEqual(["u1"]);
+    expect(await ids({ state: "open" })).toEqual(["g4"]);
+    expect((await ids({ state: "closed" })).length).toBe(9);
+    expect(
+      await ids({
+        from: new Date(T0.getTime() + 100 * MIN),
+        to: new Date(T0.getTime() + 300 * MIN),
+      }),
+    ).toEqual(["r1"]);
+  });
+
+  it("list reports elapsed duration for open rows and respects repo scope and limit", async () => {
+    const open = (await svc.list({ state: "open" }, scope)).episodes[0];
+    expect(open?.durationMs).toBe(100 * MIN);
+    const limited = await svc.list({ limit: 2 }, scope);
+    expect(limited.episodes.length).toBe(2);
+    expect(limited.total).toBe(10);
+    const scoped = await svc.list(
+      {},
+      { accountId: DEFAULT_ACCOUNT_ID, repos: ["org/other"] },
+    );
+    expect(scoped.episodes.map((e) => e.subjectId)).toEqual(["r1"]);
+    const none = await svc.list(
+      {},
+      { accountId: DEFAULT_ACCOUNT_ID, repos: [] },
+    );
+    expect(none).toEqual({ episodes: [], total: 0 });
+  });
+});
