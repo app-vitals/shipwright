@@ -77,6 +77,12 @@ describe("ciResultsInputError", () => {
     ).toMatch(/attemptConclusions/);
   });
 
+  it("rejects attemptConclusions with a non-string element", () => {
+    expect(ciResultsInputError([{ ...base, attemptConclusions: [1] }])).toMatch(
+      /attemptConclusions/,
+    );
+  });
+
   it("rejects non-string failed job names", () => {
     expect(ciResultsInputError([{ ...base, failedJobNames: [1] }])).toMatch(
       /failedJobNames/,
