@@ -148,9 +148,9 @@ function makeSummaryResponse(overrides: Record<string, unknown> = {}) {
       simplifyAvgNaming: 3.2,
       simplifyAvgComplexity: 0.9,
       simplifyAvgConsistency: 1.5,
-      reviewsTotal: 38,
-      reviewsShipIt: 30,
-      reviewShipItRate: 78.95,
+      cleanFirstReviewTotal: 38,
+      cleanFirstReviewClean: 30,
+      cleanFirstReviewRate: 78.95,
       shipwrightPrsMerged: 12,
       complexityDist: { c1: 10, c2: 15, c3: 12, c4: 4, c5: 1 },
       avgFixCascadeDepth: null,
@@ -174,9 +174,9 @@ function makeTrendsResponse(rowCount = 3) {
     simplifyPasses: 2,
     simplifyFixes: 3,
     tasksBlocked: 0,
-    reviews: 4,
+    cleanFirstReviewTotal: 4,
     tasksStarted: 6 + i,
-    reviewsShipIt: 3,
+    cleanFirstReviewClean: 3,
     avgActualHours: 3.5,
     avgEstimatedHours: 4.0,
     avgRetries: 1.0,
@@ -267,9 +267,9 @@ function makeTrendsResponseWithFullFields(rowCount = 7) {
     simplifyPasses: 2,
     simplifyFixes: 3,
     tasksBlocked: 1,
-    reviews: 4,
+    cleanFirstReviewTotal: 4,
     tasksStarted: 6 + i,
-    reviewsShipIt: 3,
+    cleanFirstReviewClean: 3,
     avgActualHours: 3.5,
     avgEstimatedHours: 4.0,
     avgRetries: 1.0,
@@ -380,7 +380,21 @@ test.describe("Dashboard — page load", () => {
     const panels = page.locator(
       '[aria-label="Pipeline quality"] .quality-panel',
     );
-    await expect(panels).toHaveCount(5);
+    await expect(panels).toHaveCount(4);
+  });
+
+  test("clean first review KPI shows rate and clean-of-total meta", async ({
+    page,
+  }) => {
+    // Mock summary: cleanFirstReviewTotal 38, Clean 30, Rate 78.95.
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+
+    await expect(page.locator("#kpi-review-rate")).toHaveText("79%");
+    await expect(page.locator("#kpi-review-meta")).toHaveText(
+      "30 of 38 reviewed merged PRs",
+    );
   });
 
   test("renders efficiency stats section", async ({ page }) => {
@@ -507,14 +521,12 @@ test.describe("Dashboard — feature breakdown panel", () => {
         tasksCompleted: 10,
         avgActualH: 3.5,
         ciFirstPassRate: 85.0,
-        reviewShipItRate: 90.0,
       },
       {
         prefix: "MQ",
         tasksCompleted: 8,
         avgActualH: 4.2,
         ciFirstPassRate: 75.0,
-        reviewShipItRate: 80.0,
       },
     ];
     await mockMetricsAPIs(page, { featureRows });
@@ -545,7 +557,6 @@ test.describe("Dashboard — feature breakdown panel", () => {
         tasksCompleted: 10,
         avgActualH: 3.5,
         ciFirstPassRate: 85.0,
-        reviewShipItRate: 90.0,
       },
     ];
     await mockMetricsAPIs(page, { featureRows });
@@ -557,7 +568,7 @@ test.describe("Dashboard — feature breakdown panel", () => {
     const firstRow = rows.nth(0);
     // CI pass rate cell should contain "%"
     const cells = firstRow.locator("td");
-    const ciCell = cells.nth(3); // Feature, Tasks, Avg Hrs, CI Pass, Review
+    const ciCell = cells.nth(3); // Feature, Tasks, Avg Hrs, CI Pass
     await expect(ciCell).toContainText("%");
   });
 });
@@ -829,19 +840,60 @@ test.describe("Dashboard — MG-1.2 clickable metric graphs", () => {
     );
   });
 
-  test("clicking review-ship-it KPI card opens modal", async ({ page }) => {
+  test("clicking clean-first-review KPI card opens modal", async ({ page }) => {
     await mockMetricsAPIsWithFullTrends(page);
     await injectSessionCookie(page);
     await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
 
-    const card = page.locator('[data-metric="review-ship-it"]').first();
+    const card = page.locator('[data-metric="clean-first-review"]').first();
     await card.click();
 
     const modal = page.locator("#metric-modal");
     await expect(modal).not.toHaveAttribute("hidden");
     await expect(page.locator("#metric-modal-title")).toContainText(
-      "Review SHIP IT Rate",
+      "Clean first review",
     );
+  });
+
+  test("clean-first-review drill-down plots clean / total per period", async ({
+    page,
+  }) => {
+    // Full-trends mock rows: cleanFirstReviewTotal 4, cleanFirstReviewClean 3
+    // → 75% per period. A swapped numerator/denominator would plot 133.33.
+    await mockMetricsAPIsWithFullTrends(page);
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+
+    // Record Chart instances so the modal chart's data can be inspected.
+    await page.evaluate(() => {
+      const Base = (window as unknown as { Chart: new (...a: unknown[]) => unknown })
+        .Chart;
+      const w = window as unknown as {
+        Chart: unknown;
+        __charts: Array<{ data: { datasets: Array<{ data: unknown[] }> } }>;
+      };
+      w.__charts = [];
+      w.Chart = class extends Base {
+        constructor(...args: unknown[]) {
+          super(...args);
+          w.__charts.push(this as never);
+        }
+      };
+    });
+
+    await page.locator('[data-metric="clean-first-review"]').first().click();
+    await expect(page.locator("#metric-modal")).not.toHaveAttribute("hidden");
+
+    const data = await page.evaluate(() => {
+      const charts = (
+        window as unknown as {
+          __charts: Array<{ data: { datasets: Array<{ data: unknown[] }> } }>;
+        }
+      ).__charts;
+      return charts[charts.length - 1]?.data.datasets[0]?.data ?? [];
+    });
+    expect(data.length).toBeGreaterThan(0);
+    for (const v of data) expect(v).toBe(75);
   });
 
   test("clicking ci-gates stat opens modal", async ({ page }) => {
@@ -1791,7 +1843,6 @@ test.describe("Dashboard — staged section loading", () => {
               tasksCompleted: 10,
               avgActualH: 3.5,
               ciFirstPassRate: 85.0,
-              reviewShipItRate: 90.0,
             },
           ]),
         ),

@@ -169,7 +169,7 @@ const featuresRoute = createRoute({
   path: "/metrics/features",
   summary: "Per-feature-prefix pipeline metrics",
   description:
-    "Returns per-feature-prefix aggregates: task count, avg hours, CI first-pass rate, review SHIP IT rate. Features are grouped by task ID prefix (e.g., MQ, DR).",
+    "Returns per-feature-prefix aggregates: task count, avg hours, CI first-pass rate. Features are grouped by task ID prefix (e.g., MQ, DR).",
   request: { query: DateRangeQuerySchema },
   responses: {
     200: {
@@ -454,8 +454,8 @@ function makeSummaryHandler(
 
       const ciTotal = toNum(row.ci_gates_total);
       const ciFirst = toNum(row.ci_first_pass);
-      const reviewsTotal = toNum(row.reviews_total);
-      const reviewsShipIt = toNum(row.reviews_ship_it);
+      const cleanFirstReviewTotal = toNum(row.clean_first_review_total);
+      const cleanFirstReviewClean = toNum(row.clean_first_review_clean);
       const avgActual = toNumOrNull(row.avg_actual_hours);
       const avgEstimated = toNumOrNull(row.avg_estimated_hours);
       const tasksCompleted = toNum(row.tasks_completed);
@@ -463,9 +463,11 @@ function makeSummaryHandler(
 
       const ciFirstPassRate =
         ciTotal > 0 ? Math.round((ciFirst / ciTotal) * 10000) / 100 : null;
-      const reviewShipItRate =
-        reviewsTotal > 0
-          ? Math.round((reviewsShipIt / reviewsTotal) * 10000) / 100
+      const cleanFirstReviewRate =
+        cleanFirstReviewTotal > 0
+          ? Math.round(
+              (cleanFirstReviewClean / cleanFirstReviewTotal) * 10000,
+            ) / 100
           : null;
       const taskBlockedRate =
         tasksCompleted + tasksBlocked > 0
@@ -503,10 +505,9 @@ function makeSummaryHandler(
             simplifyAvgNaming: toNumOrNull(row.simplify_avg_naming),
             simplifyAvgComplexity: toNumOrNull(row.simplify_avg_complexity),
             simplifyAvgConsistency: toNumOrNull(row.simplify_avg_consistency),
-            reviewsTotal,
-            reviewsShipIt,
-            reviewShipItRate,
-            avgReviewIterations: toNumOrNull(row.avg_review_iterations),
+            cleanFirstReviewTotal,
+            cleanFirstReviewClean,
+            cleanFirstReviewRate,
             shipwrightPrsMerged: toNum(row.shipwright_prs_merged),
             complexityDist: {
               c1: toNum(row.complexity_1),
@@ -573,9 +574,9 @@ function makeTrendsHandler(
           simplifyPasses: toNum(row.simplify_passes),
           simplifyFixes: toNum(row.simplify_fixes),
           tasksBlocked: toNum(row.tasks_blocked),
-          reviews: toNum(row.reviews),
+          cleanFirstReviewTotal: toNum(row.clean_first_review_total),
           tasksStarted: toNum(row.tasks_started),
-          reviewsShipIt: toNum(row.reviews_ship_it),
+          cleanFirstReviewClean: toNum(row.clean_first_review_clean),
           avgActualHours: toNumOrNull(row.avg_actual_hours),
           avgEstimatedHours: toNumOrNull(row.avg_estimated_hours),
           avgRetries: toNumOrNull(row.avg_retries),
@@ -631,13 +632,9 @@ function makeFeaturesHandler(
     const startMs = Date.now();
 
     try {
-      const [tasksResult, ciResult, reviewsResult] = await Promise.all([
+      const [tasksResult, ciResult] = await Promise.all([
         scoped(provider, c).query({ kind: "featuresTasks", range: dateRange }),
         scoped(provider, c).query({ kind: "featuresCi", range: dateRange }),
-        scoped(provider, c).query({
-          kind: "featuresReviews",
-          range: dateRange,
-        }),
       ]);
 
       const ciByPrefix = new Map<
@@ -657,23 +654,6 @@ function makeFeaturesHandler(
         }
       }
 
-      const reviewsByPrefix = new Map<
-        string,
-        { total: number; shipIt: number }
-      >();
-      for (const raw of reviewsResult.results) {
-        const row = Object.fromEntries(
-          reviewsResult.columns.map((col, i) => [col, (raw as unknown[])[i]]),
-        );
-        const prefix = String(row.feature_prefix ?? "");
-        if (prefix) {
-          reviewsByPrefix.set(prefix, {
-            total: toNum(row.reviews_total),
-            shipIt: toNum(row.reviews_ship_it),
-          });
-        }
-      }
-
       const features = tasksResult.results.map((raw) => {
         const row = Object.fromEntries(
           tasksResult.columns.map((col, i) => [col, (raw as unknown[])[i]]),
@@ -688,19 +668,12 @@ function makeFeaturesHandler(
             ? Math.round((ci.firstPass / ci.total) * 10000) / 100
             : null;
 
-        const reviews = reviewsByPrefix.get(prefix);
-        const reviewShipItRate =
-          reviews && reviews.total > 0
-            ? Math.round((reviews.shipIt / reviews.total) * 10000) / 100
-            : null;
-
         return {
           prefix,
           tasksCompleted: toNum(row.tasks_completed),
           avgActualH,
           avgEstimatedH,
           ciFirstPassRate,
-          reviewShipItRate,
         };
       });
 

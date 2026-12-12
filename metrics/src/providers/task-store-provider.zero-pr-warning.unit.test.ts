@@ -102,7 +102,7 @@ describe("summary() zero-PR warning (STB-1.1)", () => {
       kind: "summary",
       range: "7d",
     });
-    expect(t.results[0][t.columns.indexOf("reviews_total")]).toBe(0);
+    expect(t.results[0][t.columns.indexOf("clean_first_review_total")]).toBe(0);
     expect(warn).toHaveBeenCalledTimes(1);
   });
 });

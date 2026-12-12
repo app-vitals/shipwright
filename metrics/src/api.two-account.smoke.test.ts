@@ -145,9 +145,9 @@ const SUMMARY = {
     ciGatesTotal: 1,
     ciFirstPass: 1,
     ciFirstPassRate: 100,
-    reviewsTotal: 2,
-    reviewsShipIt: 1,
-    reviewShipItRate: 50,
+    cleanFirstReviewTotal: 1,
+    cleanFirstReviewClean: 1,
+    cleanFirstReviewRate: 100,
   },
   [ACC_B]: {
     tasksCompleted: 3,
@@ -155,9 +155,9 @@ const SUMMARY = {
     ciGatesTotal: 3,
     ciFirstPass: 1,
     ciFirstPassRate: 33.33,
-    reviewsTotal: 4,
-    reviewsShipIt: 3,
-    reviewShipItRate: 75,
+    cleanFirstReviewTotal: 3,
+    cleanFirstReviewClean: 1,
+    cleanFirstReviewRate: 33.33,
   },
   all: {
     tasksCompleted: 4,
@@ -165,15 +165,15 @@ const SUMMARY = {
     ciGatesTotal: 4,
     ciFirstPass: 2,
     ciFirstPassRate: 50,
-    reviewsTotal: 6,
-    reviewsShipIt: 4,
-    reviewShipItRate: 66.67,
+    cleanFirstReviewTotal: 4,
+    cleanFirstReviewClean: 2,
+    cleanFirstReviewRate: 50,
   },
 } as const;
 const FEATURES = {
-  [ACC_A]: { tasksCompleted: 1, ciFirstPassRate: 100, reviewShipItRate: 100 },
-  [ACC_B]: { tasksCompleted: 3, ciFirstPassRate: 33.33, reviewShipItRate: 75 },
-  all: { tasksCompleted: 4, ciFirstPassRate: 50, reviewShipItRate: 80 },
+  [ACC_A]: { tasksCompleted: 1, ciFirstPassRate: 100 },
+  [ACC_B]: { tasksCompleted: 3, ciFirstPassRate: 33.33 },
+  all: { tasksCompleted: 4, ciFirstPassRate: 50 },
 } as const;
 
 type Scope = typeof ACC_A | typeof ACC_B | "all";
@@ -234,8 +234,8 @@ describe("scoping per caller", () => {
       );
       const expected = {
         [ACC_A]: { [SHARED_REPO]: 1 },
-        [ACC_B]: { [SHARED_REPO]: 2, "org/only-b": 1 },
-        all: { [SHARED_REPO]: 3, "org/only-b": 1 },
+        [ACC_B]: { [SHARED_REPO]: 2, "org/only-b": 3 },
+        all: { [SHARED_REPO]: 3, "org/only-b": 3 },
       }[scope];
       expect(totals).toEqual(expected);
     });
@@ -343,7 +343,11 @@ describe("aggregation in all accounts", () => {
     ]);
     for (const [rate, num, den] of [
       ["ciFirstPassRate", "ciFirstPass", "ciGatesTotal"],
-      ["reviewShipItRate", "reviewsShipIt", "reviewsTotal"],
+      [
+        "cleanFirstReviewRate",
+        "cleanFirstReviewClean",
+        "cleanFirstReviewTotal",
+      ],
     ] as const) {
       const mean = (a.body.data[rate] + b.body.data[rate]) / 2;
       const fromSums =
@@ -355,19 +359,6 @@ describe("aggregation in all accounts", () => {
       expect(all.body.data[rate]).toBe(fromSums);
       expect(Math.abs(all.body.data[rate] - mean)).toBeGreaterThan(1);
     }
-  });
-
-  test("the same ratio on features is recomputed from merged counts", async () => {
-    const app = buildApp(recorded());
-    const all = await get(app, "features", "bearer");
-    const a = await get(app, "features", "bearer", `accountId=${ACC_A}`);
-    const b = await get(app, "features", "bearer", `accountId=${ACC_B}`);
-    const mean =
-      (a.body.data.features[0].reviewShipItRate +
-        b.body.data.features[0].reviewShipItRate) /
-      2;
-    expect(all.body.data.features[0].reviewShipItRate).toBe(80);
-    expect(mean).toBe(87.5);
   });
 
   test("a repo present in both accounts is one merged-prs row", async () => {
