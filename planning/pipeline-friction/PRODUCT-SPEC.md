@@ -12,7 +12,7 @@ Work in the Shipwright pipeline gets blocked, and CI fails after merge or flakes
 none of that is stored as a fact. A block is a single free-text reason that is overwritten, and
 a post-merge failure lives only in that text. This spec records the facts: one record per block
 episode, with a coded reason, who is expected to clear it and how long it lasted, and one record
-per CI check on a merged PR, with every attempt and a verdict on whether a failure was a flake.
+per CI workflow on a merged PR, with every attempt and a verdict on whether a failure was a flake.
 It is recording and a minimal read, for operators who want to find what to automate or fix first.
 It comes first because history that is not recorded cannot be rebuilt.
 
@@ -25,14 +25,14 @@ time goes:
   blocked, why each time and for how long cannot be recovered. The PR event log holds 73
   blocked-related events across 24 PRs, mostly skip bookkeeping.
 - Reasons are free text. Existing writers use informal prefixes (`main_red:`, `ci_needs_human:`
-  and others, listed in the unblock command), and about a third of recorded reasons match none.
+  and others, spread across the unblock, patch and merge command docs), and about a third of recorded reasons match none.
 - The `hitl` flag does not say who is expected to act. Of 109 tasks blocked at the time of
   writing, 103 have `hitl: false`, yet most wait on a person. A human wait cannot be told from
   an automation wait.
 - A CI failure after merge is detected only by Shipwright's own merge step, watched for ten
   minutes. A PR merged by a person or by auto-merge is never watched, and a still-pending run at
   ten minutes becomes a block (19 PRs) instead of an observation.
-- Whether a failed check was a flake is not recorded. Reruns are rare and the listing of
+- Whether a failed workflow was a flake is not recorded. Reruns are rare and the listing of
   workflow runs shows only the latest attempt of a run, so a first-attempt failure that passed on
   rerun leaves no trace.
 
@@ -40,7 +40,7 @@ time goes:
 
 - **Operators and command authors** who decide what to automate or fix next. They need block
   minutes by reason, the split between waiting on a person and waiting on automation, and flake
-  rate by check.
+  rate by workflow.
 - **Later specs** (an auto-unblock or preflight action, a rerun policy, a "main stayed green"
   part of the PR quality verdict) read what this spec records. Nothing here is user-facing apart
   from the read endpoints in Feature 3.
@@ -67,6 +67,13 @@ ended. Duration, count and the human-or-automation split follow from the episode
 **Requirements**:
 - An episode opens when a task or PR record moves to blocked, and closes when it is no longer
   blocked. Re-blocking opens a new episode, so "how many times" is a count of episodes.
+- **Blocked predicate.** A PR is blocked when its `blocked` boolean is true. A task has no
+  `blocked` field; it is blocked when its `status` is `blocked` (the task audit already tracks
+  `status`, `blockedReason` and `blockedAt`). A task episode opens when `status` enters `blocked`
+  and closes when it leaves it. A single PATCH that moves a task from `blocked` straight to
+  `cancelled` closes the episode with `endedBy` `cancelled`: the new status decides `endedBy` when
+  it is terminal (`merged`, `cancelled`), otherwise the actor and method decide between `auto` and
+  `human`.
 - Episodes are opened and closed inside the task store, from the same code that already sees
   every change to `blocked` and `blockedReason` on tasks and PRs, so every writer (merge, patch,
   dev-task, the stale-claim reaper, the skip threshold and any future writer) is covered without
@@ -94,21 +101,46 @@ ended. Duration, count and the human-or-automation split follow from the episode
 - A failure to write an episode logs a warning and never fails or delays the task or PR update.
 - No backfill: records already blocked when this ships get no episode.
 
-**Seeded reason codes** (resolver in brackets). Existing writers: `main_red` [either],
-`external_ci` [human], `ci_flaky` [automation], `ci_needs_human` [human],
-`post_merge_ci_failed` [human], `post_merge_ci_pending` [automation], `squash_merge_failed`
-[either], `branch_protection` [human], `gate` [human], `skip_spin` [either], `ci_streak` [human],
-`needs_review` [human], `implementation_blocked` [human], `requirements_not_met` [human],
-`pr_creation_failed` [either], `ci_max_retries_exhausted` [human], `merge_conflict` [either],
-`review_disagreement` [human], `structurally_unfixable` [human], `review_finding_fix_blocked`
-[either], `ci_fix_blocked` [either]. New generic codes: `superseded` [automation],
-`contract_change_gate` [human], `patch_no_progress` [either], `needs_decision` [human],
-`precondition_missing` [either], `access_required` [human], `invalid_task` [either],
-`quality_gate_failed` [human], `policy_guard` [human], `waiting_on_dependency` [either],
-`human_in_progress` [human], `orphaned` [automation]. Code names and rules are repo-agnostic.
+**Seeded reason codes.** Each row gives the code, its expected resolver, and the match
+pattern. Matching is a case-sensitive substring test on the raw text, except where the pattern is
+marked as a prefix (text must start with it). The first row that matches wins, in the order
+listed, so the specific `main_red:`, `external_ci:`, `ci_flaky:` and `ci_needs_human:` prefixes are
+tested before the looser substrings. The pattern text is taken from the sources named in the
+last column; the plan confirms each one against the writer's current text.
+
+| Code | Resolver | Pattern | Source |
+|------|----------|---------|--------|
+| `main_red` | either | prefix `main_red:` | patch.md, unblock.md |
+| `external_ci` | human | prefix `external_ci:` | patch.md, unblock.md |
+| `ci_flaky` | automation | prefix `ci_flaky:` | patch.md, unblock.md |
+| `ci_needs_human` | human | prefix `ci_needs_human:` | patch.md, references/patch/guards-ci.md |
+| `post_merge_ci_failed` | human | substring `Post-merge CI failed` | merge.md, unblock.md |
+| `post_merge_ci_pending` | automation | substring `Post-merge CI still pending` | merge.md (the exact text is confirmed in the plan; no table row today) |
+| `squash_merge_failed` | either | substring `Squash merge failed` | merge.md, unblock.md |
+| `branch_protection` | human | substring `Merge blocked by branch protection` | merge.md, unblock.md |
+| `gate` | human | prefix `gate:` | unblock.md |
+| `skip_spin` | either | prefix `Auto-blocked after` and substring `consecutive skips` | unblock.md (spin detection) |
+| `ci_streak` | human | prefix `Auto-blocked after` and substring `consecutive patch cycles hitting the same CI failure` | unblock.md (spin detection) |
+| `needs_review` | human | prefix `needs-review:` | learn-dream-tasks.ts |
+| `implementation_blocked` | human | substring `implementation_blocked_after_model_escalation` | unblock.md |
+| `requirements_not_met` | human | substring `requirements_not_met` | unblock.md |
+| `pr_creation_failed` | either | substring `pr_creation_failed` | unblock.md |
+| `ci_max_retries_exhausted` | human | substring `ci_max_retries_exhausted` | unblock.md |
+| `merge_conflict` | either | substring `merge-conflict` | unblock.md |
+| `review_disagreement` | human | substring `second-round disagreement` | unblock.md |
+| `structurally_unfixable` | human | substring `structurally unfixable` | unblock.md |
+| `review_finding_fix_blocked` | either | substring `review-finding fix blocked` | unblock.md |
+| `ci_fix_blocked` | either | substring `CI-fix blocked` | unblock.md |
+
+New generic codes have no pattern; they are written explicitly through `reasonCode`:
+`superseded` [automation], `contract_change_gate` [human], `patch_no_progress` [either],
+`needs_decision` [human], `precondition_missing` [either], `access_required` [human],
+`invalid_task` [either], `quality_gate_failed` [human], `policy_guard` [human],
+`waiting_on_dependency` [either], `human_in_progress` [human], `orphaned` [automation]. Code
+names and rules are repo-agnostic.
 
 **Acceptance Criteria**:
-- [ ] A unit test covers `deriveReasonCode` as a table: each seeded prefix or substring maps to its code; unmatched text maps to `unclassified`; blank maps to `none`; an explicit code wins over parsing
+- [ ] A unit test covers `deriveReasonCode` as a table: each seeded pattern row maps its sample text to its code, a text matching two rows takes the first, matching is case-sensitive; unmatched text maps to `unclassified`; blank maps to `none`; an explicit code wins over parsing
 - [ ] A unit test covers the resolver lookup for a seeded code, an unseeded code and `unclassified`
 - [ ] Blocking a task, then clearing it, leaves one closed episode with a start, an end and `endedBy` set from the change's actor and method
 - [ ] Blocking, clearing and blocking the same PR again leaves two episodes for that PR
@@ -125,12 +157,15 @@ update path, which makes them the single place to trigger episodes. Several writ
 `blocked` and `blockedReason` in one PATCH, so open and close are decided from the combined
 change, not field by field. The `hitl` flag is stored as it was at block time because it is
 unreliable as a "who acts" signal, which is why the resolver comes from the code. The unblock
-command's pattern table is the starting list; it should be kept as one shared table so the
-command and the derivation do not drift.
+command's pattern table covers most of the seeded list but not `ci_needs_human` (patch.md and
+`references/patch/guards-ci.md`), `needs_review` (`learn-dream-tasks.ts`) or
+`post_merge_ci_pending` (merge.md), and it names no codes for the spin-detection rows. The seeded
+table above is therefore the starting list, built from those sources, and should be kept as one
+shared table so the command and the derivation do not drift.
 
 **Source Map**:
 - `app-vitals/shipwright`: `task-store/prisma/schema.prisma` — new `BlockEpisode` model
-- `app-vitals/shipwright`: `task-store/src/task-transition-diff.ts`, `task-store/src/pr-transition-diff.ts` — detect block open and close
+- `app-vitals/shipwright`: `task-store/src/task-transition-diff.ts` (task `status` and `blockedReason`), `task-store/src/pr-transition-diff.ts` (PR `blocked` and `blockedReason`) — detect block open and close
 - `app-vitals/shipwright`: `task-store/src/task-service.ts`, `task-store/src/pull-request-service.ts` — write episodes with the update
 - `app-vitals/shipwright`: `task-store/src/` — new pure reason-code module and seeded table
 - `app-vitals/shipwright`: `task-store/src/routes/tasks.ts`, `task-store/src/routes/prs.ts` — accept optional `reasonCode`
@@ -145,12 +180,12 @@ command and the derivation do not drift.
 ### Feature 2: CI attempt records and flake verdicts for merged PRs
 
 **Priority**: High
-**Description**: For every merged PR, whoever merged it, record each CI check on the PR's final
-head commit and on its merge commit with every attempt's outcome, and give each failed check a
+**Description**: For every merged PR, whoever merged it, record each CI workflow on the PR's final
+head commit and on its merge commit with every attempt's outcome, and give each failed workflow a
 verdict: flake, real or unknown. Mark the PR when the base branch failed after the merge.
 
 **User Stories**:
-- As an operator, I want a failed check to be marked a flake only when a rerun of the same
+- As an operator, I want a failed workflow to be marked a flake only when a rerun of the same
   commit passed, so that flake rate is not inflated by real failures that a later commit fixed.
 - As an operator, I want to know when a merge left the base branch red, whoever merged it.
 
@@ -160,10 +195,15 @@ verdict: flake, real or unknown. Mark the PR when the base branch failed after t
   infra rerun, and does not write these records.
 - For each merged PR whose records are not yet complete, after a settle window following the
   merge, the check lists the workflow runs on the PR's final head commit (phase `pre_merge`) and
-  on its merge commit (phase `post_merge`), and for each run that failed on any attempt reads
-  every attempt's conclusion.
-- One result per repo, commit and workflow name is stored: phase, the first-attempt conclusion,
-  the final conclusion, the attempt count and the verdict.
+  on its merge commit (phase `post_merge`), and reads every attempt's conclusion for each run whose
+  latest conclusion is not `success` or whose `run_attempt` is greater than 1. The listing shows
+  only the latest attempt, so a run that failed and then passed on rerun is found by
+  `run_attempt` greater than 1, not by its conclusion.
+- **Unit: the workflow.** One result per repo, commit and workflow name is stored: phase, the
+  first-attempt conclusion, the final conclusion, the attempt count and the verdict. A workflow
+  with several jobs or a matrix is one result. When its final conclusion is a failure, the names
+  of the failed jobs are stored on the result (null when not read) so the failing job is not
+  lost. Everything that says "check" in this spec means a workflow in this sense.
 - **Verdict** for a result whose first attempt failed: `flake` when a later attempt on the same
   commit passed; `real` when a later attempt also failed; `unknown` when it was never rerun.
   A result whose first attempt passed has no verdict. A cancelled or skipped attempt is not a
@@ -175,6 +215,8 @@ verdict: flake, real or unknown. Mark the PR when the base branch failed after t
   has a final failure and a verdict other than `flake`. It is provisional until every run on the
   merge commit is terminal or a time cap passes, and is then final. A PR with no runs at all
   records "no CI" and is not red.
+- Defaults: the settle window is 10 minutes after the merge, and the time cap is 60 minutes
+  after the merge; both are named constants in the agent pass.
 - A run still pending when the cap passes is stored as pending and is not a block. The PR record
   keeps a checked-at time so a complete PR is not fetched again.
 - Reads are by commit and workflow name through GitHub's run and attempt endpoints; a missing
@@ -187,14 +229,17 @@ verdict: flake, real or unknown. Mark the PR when the base branch failed after t
 - [ ] A check that failed on attempt 1 and passed on attempt 2 of the same commit is stored with both attempt outcomes and verdict `flake`
 - [ ] A merged PR whose merge commit has a failed workflow with verdict `real` or `unknown` is marked red after merge
 - [ ] A merged PR whose only failed workflow is a `flake` is not marked red after merge
-- [ ] A run still pending at the time cap is stored as pending and the PR is not blocked
+- [ ] A run still pending at the 60-minute time cap is stored as pending and the PR is not blocked; a run pending before the cap leaves the PR result provisional
+- [ ] A run whose latest attempt passed but whose `run_attempt` is 2 has its attempts read and, when attempt 1 failed, is stored with verdict `flake`
+- [ ] A multi-job workflow with one failed job is one result carrying the failed job name
 - [ ] A complete PR record is not fetched again on the next pass
 - [ ] A failed GitHub fetch leaves the PR record unchanged and the check moves on to the next PR
 - [ ] The new table and columns are added by an additive migration with a migration integration test
 
 **Technical Considerations**: The listing of workflow runs returns only the latest attempt of
 each run, so first-attempt failures are visible only through the per-run attempts endpoint; the
-check reads attempts for runs that did not succeed on their first attempt, not for every run.
+check reads attempts for runs whose latest conclusion is not `success` or whose `run_attempt` is
+above 1, not for every run.
 The task store has no GitHub access, so the agent fetches and sends. The existing PR-state check
 already heals open records and, per spec 1 of the quality recording work, visits merged records
 whose counts are missing; this adds the same kind of bounded, paged pass over merged records
@@ -219,23 +264,27 @@ step keeps working.
 
 **Priority**: Medium
 **Description**: Minimal read endpoints so the recorded data can be ranked without reading the
-database: block time by reason and by resolver, and flake rate by check.
+database: block time by reason and by resolver, and flake rate by workflow.
 
 **User Stories**:
 - As an operator, I want block minutes grouped by reason code and by who is expected to act, so
   that I can pick what to automate first.
-- As an operator, I want flake rate by check, so that I can pick which check to fix first.
+- As an operator, I want flake rate by workflow, so that I can pick which check to fix first.
 
 **Requirements**:
 - A list read of block episodes, filterable by repo, reason code, resolver, open or closed, and
-  a start time window; and a list read of CI check results, filterable by repo, workflow name,
+  a start time window; and a list read of CI workflow results, filterable by repo, workflow name,
   phase, verdict and a time window.
 - A block summary grouped by reason code and by resolver: episode count, distinct group-key
-  count, open count, and total, median and 90th-percentile duration. Open episodes count their
+  count, open count, and total, median and 90th-percentile duration. The by-resolver summary
+  reports `either` and `unknown` as their own buckets and does not fold them into `human` or
+  `automation`. Open episodes count their
   duration so far.
 - A CI summary grouped by workflow name and phase: failed-first-attempt count, and counts of
   `flake`, `real` and `unknown`; flake rate is flakes divided by flakes plus real, and null when
-  that denominator is zero.
+  that denominator is zero. The summary returns that denominator (flakes plus real) and the
+  `unknown` share (unknown over failed-first-attempt) next to the rate, so a rate built on few
+  reruns is visible as such.
 - The routes are scoped to the caller's account, require the existing read access and are not
   exposed through the MCP server.
 - No dashboard, chart or export.
@@ -243,7 +292,8 @@ database: block time by reason and by resolver, and flake rate by check.
 **Acceptance Criteria**:
 - [ ] The block summary returns, for seeded fixture episodes, the expected counts, open count and total, median and 90th-percentile duration per reason code and per resolver
 - [ ] Open episodes contribute their elapsed duration using an injected clock
-- [ ] The CI summary returns flake rate as flakes over flakes plus real, and null when there are none of either
+- [ ] The CI summary returns flake rate as flakes over flakes plus real, and null when there are none of either, with the denominator and the `unknown` share alongside
+- [ ] The by-resolver block summary reports `either` and `unknown` as separate buckets
 - [ ] Each list read returns only episodes or results for the caller's account and honours each filter
 - [ ] The new routes are absent from the MCP tool list
 - [ ] A smoke test covers the response shape of each new route
@@ -288,7 +338,7 @@ later dashboard spec can reuse it.
 **Out of Scope**:
 - Any dashboard, tab, chart, report or export.
 - Any action on the data: auto-unblock, preflight checks for missing configuration, or changing the ten-minute merge watch.
-- A deliberate rerun policy for failed checks. Flake verdicts are `unknown` where no rerun happens.
+- A deliberate rerun policy for failed workflows. Flake verdicts are `unknown` where no rerun happens.
 - A "main stayed green" part of the PR quality verdict, which belongs to the quality recording work.
 - Backfilling blocks, results or verdicts for anything that already exists.
 - Changing the existing `blockedReason` text, the unblock command's behaviour or the patch and merge decisions.
@@ -329,7 +379,7 @@ data.
 
 - For any task or PR blocked after this ships, the task store can answer how many times it was blocked, the reason code each time, whether a person or automation was expected to clear it, and how long each block lasted.
 - Block minutes can be summed by reason code and by expected resolver for any time window.
-- For any PR merged after this ships by anyone, the task store can answer whether each CI check failed on its first attempt, whether a rerun of the same commit passed, and whether the base branch was left red.
-- Flake rate by check can be read from stored verdicts without recomputing from GitHub.
+- For any PR merged after this ships by anyone, the task store can answer whether each CI workflow failed on its first attempt, whether a rerun of the same commit passed, and whether the base branch was left red.
+- Flake rate by workflow can be read from stored verdicts without recomputing from GitHub.
 - A custom reason code written by a new command is stored and appears in the summaries with no schema change.
 - Existing merge, patch, dev-task and unblock behaviour is unchanged: existing test suites pass without modification other than added cases, and `task ci` passes.
