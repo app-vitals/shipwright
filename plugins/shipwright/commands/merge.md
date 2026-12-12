@@ -496,7 +496,7 @@ REPO="{org}/{repo}"
 ALL_GREEN=false
 for i in $(seq 1 20); do
   RUNS_JSON=$(gh api "repos/$REPO/actions/runs?per_page=50" \
-    --jq "[.workflow_runs[] | select(.head_sha == \"$SQUASH_SHA\") | {id, name, workflow_id, run_number, status, conclusion}]")
+    --jq "[.workflow_runs[] | select(.head_sha == \"$SQUASH_SHA\") | {id, name, workflow_id, run_number, run_attempt, status, conclusion}]")
   ALL_GREEN=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/is-ci-green.ts" "$RUNS_JSON")
   [ "$ALL_GREEN" = "true" ] && break
   sleep 30
@@ -542,7 +542,9 @@ If any of these commands fails, treat the run as a real failure (fail closed).
 writes only the failed workflow's result (`phase: post_merge`); no other result is written, and the
 watch, block and single rerun below are unchanged. The run has already failed, so send its known
 `{conclusion}` as `finalConclusion` too (an omitted one is stored as `null` = pending, which keeps
-`ciBaseRed` provisional) and the failed job names from `RUN_JSON` (`null` when it was not read),
+`ciBaseRed` provisional), the failed job names from `RUN_JSON` (`null` when it was not read), and
+the failed run's `run_attempt` from `RUNS_JSON` as `{run_attempt}` (the same entry that gave `{name}`,
+`{conclusion}` and `{id}`; a blank or non-numeric value is sent as `1`, so it never empties the body),
 because the send upserts the whole row:
 ```bash
 if [ -n "$PR_RECORD_ID" ]; then
@@ -551,9 +553,9 @@ if [ -n "$PR_RECORD_ID" ]; then
     -H "Content-Type: application/json" \
     "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID" \
     -d "$(jq -nc --arg sha "$SQUASH_SHA" --arg wf "{name}" --arg c "{conclusion}" --arg fc "{conclusion}" \
-      --argjson attempt "{run_attempt}" --arg cls "$(echo "$CLASS" | jq -r .classification)" \
+      --arg attempt "{run_attempt}" --arg cls "$(echo "$CLASS" | jq -r .classification)" \
       --argjson run "${RUN_JSON:-null}" \
-      '{ciResults: [{commitSha: $sha, workflowName: $wf, phase: "post_merge", firstConclusion: $c, finalConclusion: $fc, attemptCount: $attempt, classification: $cls, failedJobNames: (if $run then [$run.jobs[]? | select(.conclusion == "failure") | .name] else null end)}]}')" >/dev/null \
+      '{ciResults: [{commitSha: $sha, workflowName: $wf, phase: "post_merge", firstConclusion: $c, finalConclusion: $fc, attemptCount: (($attempt | tonumber?) // 1), classification: $cls, failedJobNames: (if $run then [$run.jobs[]? | select(.conclusion == "failure") | .name] else null end)}]}')" >/dev/null \
     || echo "⚠ Could not send the CI classification — continuing"
 fi
 ```

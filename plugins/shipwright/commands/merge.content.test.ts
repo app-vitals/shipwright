@@ -611,11 +611,21 @@ describe("merge.md — Step 4: sends the classifier result", () => {
       "workflowName: $wf",
       'phase: "post_merge"',
       "firstConclusion: $c",
-      "attemptCount: $attempt",
+      "attemptCount: (($attempt | tonumber?) // 1)",
       "classification: $cls",
     ]) {
       expect(s).toContain(field);
     }
+  });
+
+  it("sources {run_attempt} from the RUNS_JSON projection and never lets a blank value empty the body", () => {
+    const s = step4();
+    expect(s).toContain(
+      "{id, name, workflow_id, run_number, run_attempt, status, conclusion}",
+    );
+    expect(s).toContain("`run_attempt` from `RUNS_JSON` as `{run_attempt}`");
+    expect(s).toContain('--arg attempt "{run_attempt}"');
+    expect(s).not.toContain('--argjson attempt "{run_attempt}"');
   });
 
   it("describes a failed send as a warning that never blocks the merge step", () => {
