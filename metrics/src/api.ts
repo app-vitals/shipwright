@@ -442,21 +442,16 @@ function makeSummaryHandler(
     const startMs = Date.now();
 
     try {
-      const [result, cycleTimeResult] = await Promise.all([
-        scoped(provider, c).query({ kind: "summary", range: dateRange }),
-        scoped(provider, c).query({
-          kind: "summaryCycleTime",
-          range: dateRange,
-        }),
-      ]);
+      const result = await scoped(provider, c).query({
+        kind: "summary",
+        range: dateRange,
+      });
       const row = rowToObject(result) ?? {};
-      const cycleTimeRow = rowToObject(cycleTimeResult) ?? {};
 
       const ciTotal = toNum(row.ci_gates_total);
       const ciFirst = toNum(row.ci_first_pass);
       const cleanFirstReviewTotal = toNum(row.clean_first_review_total);
       const cleanFirstReviewClean = toNum(row.clean_first_review_clean);
-      const avgActual = toNumOrNull(row.avg_actual_hours);
       const avgEstimated = toNumOrNull(row.avg_estimated_hours);
       const tasksCompleted = toNum(row.tasks_completed);
       const tasksBlocked = toNum(row.tasks_blocked);
@@ -476,11 +471,7 @@ function makeSummaryHandler(
             ) / 100
           : null;
 
-      const avgFixCascadeDepthRaw = toNumOrNull(row.avg_fix_cascade_depth);
-      const avgFixCascadeDepth =
-        avgFixCascadeDepthRaw === 0 ? null : avgFixCascadeDepthRaw;
-
-      const avgCycleTimeRaw = toNumOrNull(cycleTimeRow.avg_cycle_time_hours);
+      const avgCycleTimeRaw = toNumOrNull(row.avg_cycle_time_hours);
       const avgCycleTimeHours = avgCycleTimeRaw === 0 ? null : avgCycleTimeRaw;
 
       return c.json(
@@ -490,21 +481,18 @@ function makeSummaryHandler(
             tasksBlocked,
             taskBlockedRate,
             avgCycleTimeHours,
-            avgActualHours: avgActual,
             avgEstimatedHours: avgEstimated,
-            avgRetries: toNumOrNull(row.avg_retries),
-            avgFilesChanged: toNumOrNull(row.avg_files_changed),
             ciGatesTotal: ciTotal,
             ciFirstPass: ciFirst,
             ciFirstPassRate,
             avgFixAttempts: toNumOrNull(row.avg_fix_attempts),
             simplifyTotal: toNum(row.simplify_total),
             simplifyTotalFixes: toNum(row.simplify_total_fixes),
-            simplifyAvgDry: toNumOrNull(row.simplify_avg_dry),
-            simplifyAvgDeadCode: toNumOrNull(row.simplify_avg_dead_code),
-            simplifyAvgNaming: toNumOrNull(row.simplify_avg_naming),
-            simplifyAvgComplexity: toNumOrNull(row.simplify_avg_complexity),
-            simplifyAvgConsistency: toNumOrNull(row.simplify_avg_consistency),
+            simplifyTotalDry: toNum(row.simplify_total_dry),
+            simplifyTotalDeadCode: toNum(row.simplify_total_dead_code),
+            simplifyTotalNaming: toNum(row.simplify_total_naming),
+            simplifyTotalComplexity: toNum(row.simplify_total_complexity),
+            simplifyTotalConsistency: toNum(row.simplify_total_consistency),
             cleanFirstReviewTotal,
             cleanFirstReviewClean,
             cleanFirstReviewRate,
@@ -516,9 +504,6 @@ function makeSummaryHandler(
               c4: toNum(row.complexity_4),
               c5: toNum(row.complexity_5),
             },
-            avgFixCascadeDepth,
-            coverageReports: toNum(row.coverage_reports),
-            avgCoverageDelta: toNumOrNull(row.avg_coverage_delta),
           },
           {
             dateRange: dateRangeMeta,
@@ -577,21 +562,15 @@ function makeTrendsHandler(
           cleanFirstReviewTotal: toNum(row.clean_first_review_total),
           tasksStarted: toNum(row.tasks_started),
           cleanFirstReviewClean: toNum(row.clean_first_review_clean),
-          avgActualHours: toNumOrNull(row.avg_actual_hours),
           avgEstimatedHours: toNumOrNull(row.avg_estimated_hours),
-          avgRetries: toNumOrNull(row.avg_retries),
-          avgFilesChanged: toNumOrNull(row.avg_files_changed),
           avgFixAttempts: toNumOrNull(row.avg_fix_attempts),
           avgCycleTimeHours: toNumOrNull(row.avg_cycle_time_hours),
           shipwrightPrsMerged: toNum(row.shipwright_prs_merged),
-          simplifyAvgDry: toNumOrNull(row.simplify_avg_dry),
-          simplifyAvgDeadCode: toNumOrNull(row.simplify_avg_dead_code),
-          simplifyAvgNaming: toNumOrNull(row.simplify_avg_naming),
-          simplifyAvgComplexity: toNumOrNull(row.simplify_avg_complexity),
-          simplifyAvgConsistency: toNumOrNull(row.simplify_avg_consistency),
-          avgReviewFindings: toNumOrNull(row.avg_review_findings),
-          coverageReports: toNum(row.coverage_reports),
-          avgCoverageDelta: toNumOrNull(row.avg_coverage_delta),
+          simplifyTotalDry: toNum(row.simplify_total_dry),
+          simplifyTotalDeadCode: toNum(row.simplify_total_dead_code),
+          simplifyTotalNaming: toNum(row.simplify_total_naming),
+          simplifyTotalComplexity: toNum(row.simplify_total_complexity),
+          simplifyTotalConsistency: toNum(row.simplify_total_consistency),
         };
       });
 

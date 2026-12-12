@@ -7,7 +7,11 @@
 import { describe, expect, test } from "bun:test";
 import type { PrRecord, TaskRecord } from "../lib/task-store-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
-import { TaskStoreProvider } from "./task-store-provider.ts";
+import {
+  avgPositiveCycleHours,
+  simplifyCategoryTotals,
+  TaskStoreProvider,
+} from "./task-store-provider.ts";
 import {
   RecordedAdminMetricsClient,
   RecordedTaskStoreClient,
@@ -368,5 +372,96 @@ describe("TaskStoreProvider.summary (unit) — released counts as shipped (MPD-1
     const provider = buildProvider(tasks, []);
     const t = await provider.query({ kind: "summary", range: RANGE });
     expect(t.results[0][colIndex(t, "tasks_completed")]).toBe(2);
+  });
+});
+
+describe("avgPositiveCycleHours (unit) — the single cycle-time function", () => {
+  const base = {
+    createdAt: "2026-06-01T00:00:00.000Z",
+    status: "merged" as const,
+  };
+  const task = (id: string, start: string, end: string): TaskRecord => ({
+    ...base,
+    id,
+    startedAt: start,
+    completedAt: end,
+  });
+
+  test("averages start-to-merge hours", () => {
+    const tasks = [
+      task("A-1.1", "2026-06-02T08:00:00.000Z", "2026-06-02T10:00:00.000Z"),
+      task("A-1.2", "2026-06-03T08:00:00.000Z", "2026-06-03T12:00:00.000Z"),
+    ];
+    expect(avgPositiveCycleHours(tasks)).toBe(3);
+  });
+
+  test("ignores zero, negative and unstarted durations", () => {
+    const tasks = [
+      task("A-1.1", "2026-06-02T08:00:00.000Z", "2026-06-02T10:00:00.000Z"),
+      task("A-1.2", "2026-06-03T08:00:00.000Z", "2026-06-03T08:00:00.000Z"),
+      task("A-1.3", "2026-06-04T12:00:00.000Z", "2026-06-04T08:00:00.000Z"),
+      { ...base, id: "A-1.4" },
+    ];
+    expect(avgPositiveCycleHours(tasks)).toBe(2);
+  });
+
+  test("is null when no task has a positive duration", () => {
+    expect(avgPositiveCycleHours([])).toBeNull();
+  });
+
+  test("speed-row cycle time and feature-table hours column come from the same function", async () => {
+    const tasks = [
+      task("FT-1.1", "2026-06-02T08:00:00.000Z", "2026-06-02T10:00:00.000Z"),
+      task("FT-1.2", "2026-06-03T08:00:00.000Z", "2026-06-03T12:00:00.000Z"),
+      task("FT-1.3", "2026-06-04T08:00:00.000Z", "2026-06-04T08:00:00.000Z"),
+      task("FT-1.4", "2026-06-05T12:00:00.000Z", "2026-06-05T08:00:00.000Z"),
+    ];
+    const provider = buildProvider(tasks, []);
+    const summary = await provider.query({ kind: "summary", range: RANGE });
+    const features = await provider.query({
+      kind: "featuresTasks",
+      range: RANGE,
+    });
+    const speedRow =
+      summary.results[0][colIndex(summary, "avg_cycle_time_hours")];
+    const featureHours =
+      features.results[0][colIndex(features, "avg_actual_h")];
+    expect(speedRow).toBe(3);
+    expect(featureHours).toBe(speedRow);
+    expect(speedRow).toBe(avgPositiveCycleHours(tasks));
+  });
+});
+
+describe("simplifyCategoryTotals (unit)", () => {
+  test("category totals sum to the headline total", () => {
+    const tasks = [
+      {
+        id: "S-1.1",
+        status: "merged",
+        simplifyDry: 2,
+        simplifyDeadCode: 1,
+        simplifyNaming: 0,
+        simplifyComplexity: 3,
+        simplifyConsistency: 1,
+      },
+      {
+        id: "S-1.2",
+        status: "merged",
+        simplifyDry: null,
+        simplifyDeadCode: 4,
+      },
+    ] as TaskRecord[];
+    const t = simplifyCategoryTotals(tasks);
+    expect(t).toEqual({
+      dry: 2,
+      deadCode: 5,
+      naming: 0,
+      complexity: 3,
+      consistency: 1,
+      total: 11,
+    });
+    expect(t.dry + t.deadCode + t.naming + t.complexity + t.consistency).toBe(
+      t.total,
+    );
   });
 });

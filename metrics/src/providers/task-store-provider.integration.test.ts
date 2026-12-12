@@ -16,7 +16,10 @@ import type {
 } from "../lib/task-store-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
 import type { MetricQuery } from "../metrics-provider.ts";
-import { TaskStoreProvider } from "./task-store-provider.ts";
+import {
+  avgPositiveCycleHours,
+  TaskStoreProvider,
+} from "./task-store-provider.ts";
 import {
   CallCountingTaskStoreClient,
   RecordedAdminMetricsClient,
@@ -299,20 +302,18 @@ describe("TaskStoreProvider (integration)", () => {
     expect(t.columns).toEqual([
       "tasks_completed",
       "tasks_blocked",
-      "avg_actual_hours",
+      "avg_cycle_time_hours",
       "avg_estimated_hours",
-      "avg_retries",
-      "avg_files_changed",
       "ci_gates_total",
       "ci_first_pass",
       "avg_fix_attempts",
       "simplify_total",
       "simplify_total_fixes",
-      "simplify_avg_dry",
-      "simplify_avg_dead_code",
-      "simplify_avg_naming",
-      "simplify_avg_complexity",
-      "simplify_avg_consistency",
+      "simplify_total_dry",
+      "simplify_total_dead_code",
+      "simplify_total_naming",
+      "simplify_total_complexity",
+      "simplify_total_consistency",
       "clean_first_review_total",
       "clean_first_review_clean",
       "shipwright_prs_merged",
@@ -321,9 +322,6 @@ describe("TaskStoreProvider (integration)", () => {
       "complexity_3",
       "complexity_4",
       "complexity_5",
-      "avg_fix_cascade_depth",
-      "coverage_reports",
-      "avg_coverage_delta",
     ]);
     const row = t.results[0];
     // QS-1.1 + QS-1.2 completed; PV-9.9 out of window.
@@ -339,19 +337,96 @@ describe("TaskStoreProvider (integration)", () => {
     // merge: clean-first-review is 0 of 0 (covered by ORIGIN_PRS below).
     expect(row[colIndex(t, "clean_first_review_total")]).toBe(0);
     expect(row[colIndex(t, "clean_first_review_clean")]).toBe(0);
-    // coverage: QS-1.1 has coverageDelta=2.5, QS-1.2 has null → excluded, not
-    // treated as zero.
-    expect(row[colIndex(t, "coverage_reports")]).toBe(1);
-    expect(row[colIndex(t, "avg_coverage_delta")]).toBe(2.5);
+    // cycle time: QS-1.1 4h + QS-1.2 6h
+    expect(row[colIndex(t, "avg_cycle_time_hours")]).toBe(5);
     // Neither fixture PR has origin "shipwright" — shipwright_prs_merged is 0.
     // The true-match branch is covered by the ORIGIN_PRS tests below.
     expect(row[colIndex(t, "shipwright_prs_merged")]).toBe(0);
-    // simplify category averages: QS-1.1 (4,2,6,1,3) + QS-1.2 (2,0,4,3,1)
-    expect(row[colIndex(t, "simplify_avg_dry")]).toBe(3);
-    expect(row[colIndex(t, "simplify_avg_dead_code")]).toBe(1);
-    expect(row[colIndex(t, "simplify_avg_naming")]).toBe(5);
-    expect(row[colIndex(t, "simplify_avg_complexity")]).toBe(2);
-    expect(row[colIndex(t, "simplify_avg_consistency")]).toBe(2);
+    // simplify category totals: QS-1.1 (4,2,6,1,3) + QS-1.2 (2,0,4,3,1)
+    expect(row[colIndex(t, "simplify_total_dry")]).toBe(6);
+    expect(row[colIndex(t, "simplify_total_dead_code")]).toBe(2);
+    expect(row[colIndex(t, "simplify_total_naming")]).toBe(10);
+    expect(row[colIndex(t, "simplify_total_complexity")]).toBe(4);
+    expect(row[colIndex(t, "simplify_total_consistency")]).toBe(4);
+  });
+
+  test("summary simplify category totals sum to the headline total fixes", async () => {
+    const provider = buildProvider();
+    const t = await provider.query({ kind: "summary", range: RANGE });
+    const row = t.results[0];
+    const categories = [
+      "simplify_total_dry",
+      "simplify_total_dead_code",
+      "simplify_total_naming",
+      "simplify_total_complexity",
+      "simplify_total_consistency",
+    ].reduce((acc, c) => acc + Number(row[colIndex(t, c)]), 0);
+    expect(categories).toBe(26);
+    expect(row[colIndex(t, "simplify_total_fixes")]).toBe(categories);
+  });
+
+  test("summary and trends carry no always-null or removed columns", async () => {
+    const provider = buildProvider();
+    const removed = [
+      "avg_actual_hours",
+      "avg_retries",
+      "avg_files_changed",
+      "avg_fix_cascade_depth",
+      "avg_review_findings",
+      "coverage_reports",
+      "avg_coverage_delta",
+    ];
+    const summary = await provider.query({ kind: "summary", range: RANGE });
+    const trends = await provider.query({
+      kind: "trends",
+      range: RANGE,
+      groupBy: "day",
+    });
+    for (const col of removed) {
+      expect(summary.columns).not.toContain(col);
+      expect(trends.columns).not.toContain(col);
+    }
+  });
+
+  test("summary cycle time and feature-table hours share one calculation", async () => {
+    const tasks: TaskRecord[] = [
+      {
+        id: "CT-1.1",
+        status: "merged",
+        startedAt: "2026-06-02T08:00:00.000Z",
+        completedAt: "2026-06-02T10:00:00.000Z",
+        createdAt: "2026-06-01T08:00:00.000Z",
+      },
+      {
+        id: "CT-1.2",
+        status: "merged",
+        startedAt: "2026-06-03T08:00:00.000Z",
+        completedAt: "2026-06-03T12:00:00.000Z",
+        createdAt: "2026-06-02T08:00:00.000Z",
+      },
+      {
+        // zero-duration task must be ignored by both
+        id: "CT-1.3",
+        status: "merged",
+        startedAt: "2026-06-04T08:00:00.000Z",
+        completedAt: "2026-06-04T08:00:00.000Z",
+        createdAt: "2026-06-03T08:00:00.000Z",
+      },
+    ];
+    const provider = new TaskStoreProvider(
+      new RecordedTaskStoreClient(tasks, []),
+      new RecordedAdminMetricsClient(CRON_STATS),
+      CLOCK,
+    );
+    const summary = await provider.query({ kind: "summary", range: RANGE });
+    const features = await provider.query({
+      kind: "featuresTasks",
+      range: RANGE,
+    });
+    const cycle = summary.results[0][colIndex(summary, "avg_cycle_time_hours")];
+    expect(cycle).toBe(3);
+    expect(features.results[0][colIndex(features, "avg_actual_h")]).toBe(cycle);
+    expect(cycle).toBe(avgPositiveCycleHours(tasks));
   });
 
   test("summary shipwright_prs_merged counts only merged shipwright-origin PRs", async () => {
@@ -395,59 +470,7 @@ describe("TaskStoreProvider (integration)", () => {
     expect(day("2026-06-04")?.[colIndex(t, "shipwright_prs_merged")]).toBe(0);
   });
 
-  test("summary coverage aggregation excludes null coverageDelta tasks from the average", async () => {
-    const tasks: TaskRecord[] = [
-      {
-        id: "CV-1.1",
-        status: "merged",
-        startedAt: "2026-06-02T08:00:00.000Z",
-        completedAt: "2026-06-02T12:00:00.000Z",
-        mergedAt: "2026-06-02T12:00:00.000Z",
-        createdAt: "2026-06-01T08:00:00.000Z",
-        coverageDelta: 4,
-      },
-      {
-        id: "CV-1.2",
-        status: "merged",
-        startedAt: "2026-06-03T08:00:00.000Z",
-        completedAt: "2026-06-03T12:00:00.000Z",
-        mergedAt: "2026-06-03T12:00:00.000Z",
-        createdAt: "2026-06-02T08:00:00.000Z",
-        coverageDelta: -2,
-      },
-      {
-        id: "CV-1.3",
-        status: "merged",
-        startedAt: "2026-06-04T08:00:00.000Z",
-        completedAt: "2026-06-04T12:00:00.000Z",
-        mergedAt: "2026-06-04T12:00:00.000Z",
-        createdAt: "2026-06-03T08:00:00.000Z",
-        coverageDelta: null,
-      },
-      {
-        id: "CV-1.4",
-        status: "merged",
-        startedAt: "2026-06-05T08:00:00.000Z",
-        completedAt: "2026-06-05T12:00:00.000Z",
-        mergedAt: "2026-06-05T12:00:00.000Z",
-        createdAt: "2026-06-04T08:00:00.000Z",
-        // coverageDelta intentionally omitted (undefined)
-      },
-    ];
-    const taskStore = new RecordedTaskStoreClient(tasks, []);
-    const admin = new RecordedAdminMetricsClient(CRON_STATS);
-    const provider = new TaskStoreProvider(taskStore, admin, CLOCK);
-
-    const t = await provider.query({ kind: "summary", range: RANGE });
-    const row = t.results[0];
-    expect(row[colIndex(t, "tasks_completed")]).toBe(4);
-    // Only CV-1.1 and CV-1.2 have a non-null coverageDelta.
-    expect(row[colIndex(t, "coverage_reports")]).toBe(2);
-    // Average of 4 and -2 = 1, not diluted by the two null/undefined tasks.
-    expect(row[colIndex(t, "avg_coverage_delta")]).toBe(1);
-  });
-
-  test("summary simplify category averages exclude tasks with null/undefined values", async () => {
+  test("summary simplify category totals ignore tasks with null/undefined values", async () => {
     const tasks: TaskRecord[] = [
       {
         id: "SX-1.1",
@@ -491,16 +514,17 @@ describe("TaskStoreProvider (integration)", () => {
 
     const t = await provider.query({ kind: "summary", range: RANGE });
     const row = t.results[0];
-    // Only SX-1.1 has non-null simplify category values → average equals its
-    // own values, not diluted by the null/undefined tasks.
-    expect(row[colIndex(t, "simplify_avg_dry")]).toBe(6);
-    expect(row[colIndex(t, "simplify_avg_dead_code")]).toBe(4);
-    expect(row[colIndex(t, "simplify_avg_naming")]).toBe(8);
-    expect(row[colIndex(t, "simplify_avg_complexity")]).toBe(2);
-    expect(row[colIndex(t, "simplify_avg_consistency")]).toBe(5);
+    // Only SX-1.1 has non-null simplify category values → totals equal its
+    // own values; null/undefined tasks contribute nothing.
+    expect(row[colIndex(t, "simplify_total_dry")]).toBe(6);
+    expect(row[colIndex(t, "simplify_total_dead_code")]).toBe(4);
+    expect(row[colIndex(t, "simplify_total_naming")]).toBe(8);
+    expect(row[colIndex(t, "simplify_total_complexity")]).toBe(2);
+    expect(row[colIndex(t, "simplify_total_consistency")]).toBe(5);
+    expect(row[colIndex(t, "simplify_total_fixes")]).toBe(25);
   });
 
-  test("summary simplify category averages are null when no tasks have simplify data", async () => {
+  test("summary simplify category totals are 0 when no tasks have simplify data", async () => {
     const tasks: TaskRecord[] = [
       {
         id: "SX-2.1",
@@ -517,64 +541,14 @@ describe("TaskStoreProvider (integration)", () => {
 
     const t = await provider.query({ kind: "summary", range: RANGE });
     const row = t.results[0];
-    expect(row[colIndex(t, "simplify_avg_dry")]).toBeNull();
-    expect(row[colIndex(t, "simplify_avg_dead_code")]).toBeNull();
-    expect(row[colIndex(t, "simplify_avg_naming")]).toBeNull();
-    expect(row[colIndex(t, "simplify_avg_complexity")]).toBeNull();
-    expect(row[colIndex(t, "simplify_avg_consistency")]).toBeNull();
+    expect(row[colIndex(t, "simplify_total_dry")]).toBe(0);
+    expect(row[colIndex(t, "simplify_total_dead_code")]).toBe(0);
+    expect(row[colIndex(t, "simplify_total_naming")]).toBe(0);
+    expect(row[colIndex(t, "simplify_total_complexity")]).toBe(0);
+    expect(row[colIndex(t, "simplify_total_consistency")]).toBe(0);
   });
 
-  test("summary coverage aggregation returns 0/null when no tasks have coverageDelta", async () => {
-    const tasks: TaskRecord[] = [
-      {
-        id: "CV-2.1",
-        status: "merged",
-        startedAt: "2026-06-02T08:00:00.000Z",
-        completedAt: "2026-06-02T12:00:00.000Z",
-        mergedAt: "2026-06-02T12:00:00.000Z",
-        createdAt: "2026-06-01T08:00:00.000Z",
-      },
-    ];
-    const taskStore = new RecordedTaskStoreClient(tasks, []);
-    const admin = new RecordedAdminMetricsClient(CRON_STATS);
-    const provider = new TaskStoreProvider(taskStore, admin, CLOCK);
-
-    const t = await provider.query({ kind: "summary", range: RANGE });
-    const row = t.results[0];
-    expect(row[colIndex(t, "coverage_reports")]).toBe(0);
-    expect(row[colIndex(t, "avg_coverage_delta")]).toBeNull();
-  });
-
-  test("trends includes coverage_reports and avg_coverage_delta columns computed per period", async () => {
-    const provider = buildProvider();
-    const t = await provider.query({
-      kind: "trends",
-      range: RANGE,
-      groupBy: "day",
-    });
-
-    expect(t.columns).toContain("coverage_reports");
-    expect(t.columns).toContain("avg_coverage_delta");
-
-    // QS-1.1 completes on 2026-06-02 with coverageDelta=2.5.
-    const day1 = t.results.find(
-      (r) => r[colIndex(t, "period")] === "2026-06-02",
-    );
-    expect(day1).toBeDefined();
-    expect(day1?.[colIndex(t, "coverage_reports")]).toBe(1);
-    expect(day1?.[colIndex(t, "avg_coverage_delta")]).toBe(2.5);
-
-    // QS-1.2 completes on 2026-06-03 with coverageDelta=null → excluded, not
-    // treated as zero.
-    const day2 = t.results.find(
-      (r) => r[colIndex(t, "period")] === "2026-06-03",
-    );
-    expect(day2).toBeDefined();
-    expect(day2?.[colIndex(t, "coverage_reports")]).toBe(0);
-    expect(day2?.[colIndex(t, "avg_coverage_delta")]).toBeNull();
-  });
-
-  test("trends per-period simplify_avg_* columns are non-null when simplify data exists", async () => {
+  test("trends per-period simplify_total_* columns carry per-period totals", async () => {
     const provider = buildProvider();
     const t = await provider.query({
       kind: "trends",
@@ -588,11 +562,11 @@ describe("TaskStoreProvider (integration)", () => {
       (r) => r[colIndex(t, "period")] === "2026-06-02",
     );
     expect(day1).toBeDefined();
-    expect(day1?.[colIndex(t, "simplify_avg_dry")]).toBe(4);
-    expect(day1?.[colIndex(t, "simplify_avg_dead_code")]).toBe(2);
-    expect(day1?.[colIndex(t, "simplify_avg_naming")]).toBe(6);
-    expect(day1?.[colIndex(t, "simplify_avg_complexity")]).toBe(1);
-    expect(day1?.[colIndex(t, "simplify_avg_consistency")]).toBe(3);
+    expect(day1?.[colIndex(t, "simplify_total_dry")]).toBe(4);
+    expect(day1?.[colIndex(t, "simplify_total_dead_code")]).toBe(2);
+    expect(day1?.[colIndex(t, "simplify_total_naming")]).toBe(6);
+    expect(day1?.[colIndex(t, "simplify_total_complexity")]).toBe(1);
+    expect(day1?.[colIndex(t, "simplify_total_consistency")]).toBe(3);
 
     // QS-1.2 completes on 2026-06-03 with simplifyDry=2, simplifyDeadCode=0,
     // simplifyNaming=4, simplifyComplexity=3, simplifyConsistency=1.
@@ -600,11 +574,11 @@ describe("TaskStoreProvider (integration)", () => {
       (r) => r[colIndex(t, "period")] === "2026-06-03",
     );
     expect(day2).toBeDefined();
-    expect(day2?.[colIndex(t, "simplify_avg_dry")]).toBe(2);
-    expect(day2?.[colIndex(t, "simplify_avg_dead_code")]).toBe(0);
-    expect(day2?.[colIndex(t, "simplify_avg_naming")]).toBe(4);
-    expect(day2?.[colIndex(t, "simplify_avg_complexity")]).toBe(3);
-    expect(day2?.[colIndex(t, "simplify_avg_consistency")]).toBe(1);
+    expect(day2?.[colIndex(t, "simplify_total_dry")]).toBe(2);
+    expect(day2?.[colIndex(t, "simplify_total_dead_code")]).toBe(0);
+    expect(day2?.[colIndex(t, "simplify_total_naming")]).toBe(4);
+    expect(day2?.[colIndex(t, "simplify_total_complexity")]).toBe(3);
+    expect(day2?.[colIndex(t, "simplify_total_consistency")]).toBe(1);
   });
 
   test("custom {from,to} range filters out-of-window tasks", async () => {
@@ -653,7 +627,6 @@ describe("TaskStoreProvider (integration)", () => {
     const provider = buildProvider();
     const kinds: MetricQuery[] = [
       { kind: "summary", range: RANGE },
-      { kind: "summaryCycleTime", range: RANGE },
       { kind: "trends", range: RANGE, groupBy: "day" },
       { kind: "featuresTasks", range: RANGE },
       { kind: "featuresCi", range: RANGE },
@@ -802,7 +775,7 @@ describe("TaskStoreProvider (integration)", () => {
     expect(counting.count("getReadinessCatalogue")).toBe(1);
   });
 
-  test("coalescing cache: summary + summaryCycleTime in the same request share one listTasks() call", async () => {
+  test("coalescing cache: summary + trends in the same request share one listTasks() call", async () => {
     const counting = new CountingTaskStoreClient(
       new RecordedTaskStoreClient(TASKS, PRS),
     );
@@ -812,9 +785,9 @@ describe("TaskStoreProvider (integration)", () => {
     // Both kinds resolve the same default range → same window → their
     // concurrent tasks(win) calls should coalesce into a single listTasks()
     // call against the underlying client.
-    const [summaryTable, cycleTimeTable] = await Promise.all([
+    const [summaryTable] = await Promise.all([
       provider.query({ kind: "summary", range: RANGE }),
-      provider.query({ kind: "summaryCycleTime", range: RANGE }),
+      provider.query({ kind: "trends", range: RANGE, groupBy: "day" }),
     ]);
 
     expect(counting.listTasksCallCount).toBe(1);
@@ -824,7 +797,5 @@ describe("TaskStoreProvider (integration)", () => {
     expect(
       summaryTable.results[0][colIndex(summaryTable, "tasks_completed")],
     ).toBe(2);
-    expect(cycleTimeTable.columns).toEqual(["avg_cycle_time_hours"]);
-    expect(cycleTimeTable.results[0][0]).not.toBeNull();
   });
 });

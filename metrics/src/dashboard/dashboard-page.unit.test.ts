@@ -179,9 +179,9 @@ describe("renderDashboardPage — MG-1.2 clickable metrics: data-metric attribut
     expect(html).toContain('data-metric="simplify-total"');
   });
 
-  test("avg-actual-hours efficiency stat-block has data-metric attribute", () => {
+  test("cycle-time efficiency stat-block has data-metric attribute", () => {
     const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain('data-metric="avg-actual-hours"');
+    expect(html).toContain('data-metric="cycle-time"');
   });
 
   test("ci-first-pass-count stat-row has data-metric attribute", () => {
@@ -234,8 +234,6 @@ describe("renderDashboardPage — MG-1.2 clickable metrics: data-metric attribut
   test("efficiency stat-blocks have data-metric attributes", () => {
     const html = renderDashboardPage(BASE_OPTS);
     expect(html).toContain('data-metric="avg-estimated-hours"');
-    expect(html).toContain('data-metric="avg-retries"');
-    expect(html).toContain('data-metric="avg-files-changed"');
   });
 });
 
@@ -283,21 +281,31 @@ describe("renderDashboardPage — info icons: approved copy", () => {
   test("Tasks Completed has the approved tooltip text", () => {
     const html = renderDashboardPage(BASE_OPTS);
     expect(html).toContain(
-      'data-tooltip="Total tasks shipped as merged PRs in the selected period"',
+      'data-tooltip="Tasks that reached merged, done, deployed or released status in the selected period"',
     );
   });
 
   test("Total fixes has the approved tooltip text", () => {
     const html = renderDashboardPage(BASE_OPTS);
     expect(html).toContain(
-      'data-tooltip="Code simplifications applied automatically after implementation"',
+      'data-tooltip="Total simplifications applied automatically after implementation in the selected period; the five categories below add up to this"',
     );
   });
 
-  test("Avg actual hours has the approved tooltip text", () => {
+  test("Cycle time has the approved tooltip text", () => {
     const html = renderDashboardPage(BASE_OPTS);
     expect(html).toContain(
-      'data-tooltip="Mean wall-clock hours per task from start to PR merge"',
+      'data-tooltip="Mean wall-clock hours per task from start to merge, over tasks with a positive duration"',
+    );
+  });
+
+  test("ratio tiles state what is counted out of what", () => {
+    const html = renderDashboardPage(BASE_OPTS);
+    expect(html).toContain(
+      'data-tooltip="Tasks that passed CI on the first try, out of tasks with a CI result in the selected period"',
+    );
+    expect(html).toContain(
+      'data-tooltip="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed"',
     );
   });
 });
@@ -322,7 +330,7 @@ describe("renderDashboardPage — MG-1.2 clickable metric graphs", () => {
 
   test("stat-row values have data-metric attributes", () => {
     const html = renderDashboardPage(BASE_OPTS);
-    // CI Gates
+    // Tasks with a CI result
     expect(html).toContain('data-metric="ci-gates"');
     expect(html).toContain('data-metric="ci-first-pass-count"');
     expect(html).toContain('data-metric="avg-fix-attempts"');
@@ -342,10 +350,11 @@ describe("renderDashboardPage — MG-1.2 clickable metric graphs", () => {
 
   test("efficiency stat-blocks have data-metric attributes", () => {
     const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain('data-metric="avg-actual-hours"');
+    expect(html).toContain('data-metric="cycle-time"');
     expect(html).toContain('data-metric="avg-estimated-hours"');
-    expect(html).toContain('data-metric="avg-retries"');
-    expect(html).toContain('data-metric="avg-files-changed"');
+    expect(html).not.toContain('data-metric="avg-actual-hours"');
+    expect(html).not.toContain('data-metric="avg-retries"');
+    expect(html).not.toContain('data-metric="avg-files-changed"');
   });
 
   test("simplify category bar-vals have data-metric attributes", () => {
@@ -495,15 +504,15 @@ describe("renderDashboardPage — CPP-1.4 PR Commits panel", () => {
     expect(html).toContain('data-metric="pr-commits-implementation"');
   });
 
-  test("PR Commits panel is peer to CI Gates, Simplify, Coverage in quality grid", () => {
+  test("PR Commits panel is peer to the CI result and Simplify panels in quality grid", () => {
     const html = renderDashboardPage(BASE_OPTS);
     const qualitySection = html.slice(
       html.indexOf('aria-label="Pipeline quality"'),
       html.indexOf('aria-label="Feature breakdown"'),
     );
-    expect(qualitySection).toContain("CI Gates");
+    expect(qualitySection).toContain("Tasks with a CI result");
     expect(qualitySection).toContain("Simplify Fixes");
-    expect(qualitySection).toContain("Coverage");
+    expect(qualitySection).not.toContain("Coverage");
     expect(qualitySection).toContain("PR Commits");
   });
 });
@@ -533,11 +542,11 @@ describe("renderDashboardPage — CVT-3.2 Coverage by repo section", () => {
     expect(html).not.toContain('id="coverage-repo-select"');
   });
 
-  test("keeps the existing per-task Coverage delta panel in both variants", () => {
+  test("drops the per-task Coverage delta panel in both variants", () => {
     for (const readOnly of [false, true]) {
       const html = renderDashboardPage({ userName: "X", readOnly });
-      expect(html).toContain('id="coverage-reports"');
-      expect(html).toContain('id="coverage-delta"');
+      expect(html).not.toContain('id="coverage-reports"');
+      expect(html).not.toContain('id="coverage-delta"');
     }
   });
 });
@@ -734,5 +743,42 @@ describe("renderDashboardPage — navbar account selector", () => {
     const html = renderDashboardPage({ ...ADMIN, resolvedAccount: null });
     expect(html).not.toContain("data-resolved-account=");
     expect(html).toContain('id="dashboard-account" data-account="all"');
+  });
+});
+
+describe("renderDashboardPage — corrected metric labels", () => {
+  const RETIRED = [
+    "Total gates",
+    "Avg actual hours",
+    "Avg retries",
+    "Avg files changed",
+    "shipwright_task_completed events",
+    "CI Gates",
+  ];
+
+  test("retired labels do not appear in either variant", () => {
+    for (const readOnly of [false, true]) {
+      const html = renderDashboardPage({ userName: "X", readOnly });
+      for (const label of RETIRED) {
+        expect(html).not.toContain(label);
+      }
+    }
+  });
+
+  test("renders the corrected labels", () => {
+    const html = renderDashboardPage(BASE_OPTS);
+    expect(html).toContain("Tasks with a CI result");
+    expect(html).toContain("Cycle time (start to merge)");
+  });
+
+  test("ratio tiles render numerator and denominator slots", () => {
+    const html = renderDashboardPage(BASE_OPTS);
+    expect(html).toContain('id="kpi-ci-meta"');
+    expect(html).toContain('id="kpi-review-meta"');
+  });
+
+  test("Tasks Completed caption describes the real definition", () => {
+    const html = renderDashboardPage(BASE_OPTS);
+    expect(html).toContain("merged, done, deployed or released in the period");
   });
 });
