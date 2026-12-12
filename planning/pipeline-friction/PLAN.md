@@ -16,7 +16,7 @@ Home repo: `app-vitals/shipwright` (sole target). Spec: `PRODUCT-SPEC.md` (spec 
 
 **Agent.** A new pass on the shared PR-state reconciler tick (`agent/src/coding/pr-state-reconciler.ts`), next to `backfillMergeCounts`: bounded and paged over recently merged PRs with no checked-at time. Named constants: settle window 10 minutes after merge, time cap 60 minutes after merge, recency window 3 days. It lists runs on the PR's final head commit and merge commit, reads attempts for runs whose latest conclusion is not `success` or whose `run_attempt` is above 1, and sends results. It has a kill-switch env var and optional throttle like the census pass, documented in `docs/configuration-agent.md`. It is not a system cron: system crons are Claude-turn prompts.
 
-**Plugin.** `merge.md` Step 4 sends the classifier result it already computes (optional field). `unblock.md` is unchanged; a content test fails if it stops listing any seeded pattern, so the two do not drift.
+**Plugin.** `merge.md` Step 4 sends the classifier result it already computes (optional field). `unblock.md` is unchanged. Task 1.1 adds a subset content test: for each seeded table row whose pattern `unblock.md` already lists, the test fails if `unblock.md` stops listing it, so the two do not drift. Rows sourced elsewhere (`ci_needs_human` from `patch.md`, `needs-review` from `learn-dream-tasks.ts`) are not checked, and the test itself satisfies the spec's "point at the shared code table".
 
 **Testing.** Per spec: unit for the pure modules, integration (real database) for episodes, results, idempotency and migrations, smoke for route contracts, content tests for command wording. Time through an injected clock, GitHub through recorded fixtures, no module mocks.
 
@@ -77,7 +77,7 @@ Not carried: "`task ci` passes" and "existing suites pass unmodified" (the merge
 
 ### Decision Log
 
-- Shared reason-code table: the TypeScript table is the source and a content test fails when `unblock.md` stops listing any seeded pattern; the table is not generated — chosen by Dan.
+- Shared reason-code table: the TypeScript table is the source and a subset content test (owned by task 1.1) fails when `unblock.md` stops listing any seeded pattern it currently lists (not `ci_needs_human` or `needs-review`, which come from `patch.md` and `learn-dream-tasks.ts`); `unblock.md` stays unchanged and the table is not generated — chosen by Dan.
 - Pass timing: settle window 10 minutes, time cap 60 minutes, recency window 3 days, all named constants — cap value left to the planner; 60 matches the spec.
 - Episode writes happen after the update commits, best-effort, because an error inside the database transaction would abort it and break the "never fails the update" rule — chosen by Dan.
 - One injected `onTransition` callback on the PR and task services; no registry or event bus until a second consumer exists — chosen by Dan.
