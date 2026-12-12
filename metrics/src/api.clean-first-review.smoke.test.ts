@@ -18,6 +18,7 @@ import {
   PAGE_2,
   RecordedAdminMetricsClient,
 } from "./providers/task-store-recorded.ts";
+import { SummaryResultSchema } from "./schemas.ts";
 
 const ZERO = { input: 0, output: 0, cacheRead: 0, cacheCreation: 0, total: 0 };
 
@@ -54,6 +55,11 @@ async function get(path: string) {
 }
 
 describe("GET /metrics/summary clean first review", () => {
+  test("response body matches SummaryResultSchema", async () => {
+    const d = await get("/metrics/summary?preset=30d");
+    expect(() => SummaryResultSchema.parse(d)).not.toThrow();
+  });
+
   test.each([
     ["?preset=today", 1, 1, 100],
     ["?preset=7d", 2, 1, 50],
