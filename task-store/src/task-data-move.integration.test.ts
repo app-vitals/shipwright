@@ -39,6 +39,7 @@ const STAYS = "example-org/stays-put";
 const MAPPING: MappingEntry[] = [{ repo: MOVED, toAccountId: TARGET }];
 
 const TABLES = [
+  "BlockEpisode",
   "ReviewFinding",
   "ReviewerOutcome",
   "PlanDocument",
@@ -139,6 +140,12 @@ async function seed(db: PrismaClient): Promise<void> {
     SOURCE,
     MOVED,
   );
+  await db.$executeRawUnsafe(
+    `INSERT INTO "BlockEpisode" ("id","accountId","subjectKind","subjectId","repo","reasonCode","resolver","hitl","startTime")
+     VALUES ('be-one',$1,'pull_request','pr-one',$2,'main_red','automation',false,now());`,
+    SOURCE,
+    MOVED,
+  );
 }
 
 async function accountOf(
@@ -167,6 +174,7 @@ async function snapshot(db: PrismaClient): Promise<Record<string, unknown>> {
     "PatrolFinding",
     "ReviewerOutcome",
     "ReviewFinding",
+    "BlockEpisode",
     "PlanDocument",
     "SystemCronDefinition",
   ]) {
@@ -227,6 +235,7 @@ describeOrSkip("task data move (integration)", () => {
       PatrolFinding: 1,
       ReviewerOutcome: 1,
       ReviewFinding: 1,
+      BlockEpisode: 1,
       SystemCronDefinition: 0,
       SystemCronTrigger: 0,
     });
@@ -236,7 +245,7 @@ describeOrSkip("task data move (integration)", () => {
   it("apply moves exactly the repo's records and leaves everything else", async () => {
     const receipt = await applyMove(db, MAPPING);
 
-    expect(receipt.rows).toHaveLength(13);
+    expect(receipt.rows).toHaveLength(14);
     for (const [table, id] of [
       ["Task", "T-ONE-1"],
       ["Task", "T-ONE-2"],
@@ -249,6 +258,7 @@ describeOrSkip("task data move (integration)", () => {
       ["PatrolFinding", "pf-one"],
       ["ReviewerOutcome", "ro-one"],
       ["ReviewFinding", "rf-one"],
+      ["BlockEpisode", "be-one"],
       ["PlanDocument", "doc-one"],
     ] as const) {
       expect(await accountOf(db, table, "id", id)).toBe(TARGET);
@@ -601,7 +611,7 @@ describeOrSkip("task data move (integration)", () => {
       const receipt = JSON.parse(
         readFileSync(receiptPath, "utf8"),
       ) as MoveReceipt;
-      expect(receipt.rows).toHaveLength(13);
+      expect(receipt.rows).toHaveLength(14);
       expect(await accountOf(db, "Task", "id", "T-ONE-1")).toBe(TARGET);
 
       // An existing receipt is never overwritten.

@@ -1038,3 +1038,49 @@ model TaskToken {
   revokedAt DateTime?
   readOnly  Boolean   @default(false) // true = GET/HEAD/OPTIONS only; every write gets 403
 }
+
+// ─── Block Episode ────────────────────────────────────────────────────────────
+// pipeline-friction 1.2: one row per time a task or PR record was blocked. Opens
+// when the record becomes blocked, closes (endTime + endedBy) when it stops being
+// blocked; re-blocking opens a new row. Duration is endTime - startTime, computed
+// on read, never stored. subjectId is a plain string (task id or PullRequest id),
+// not a foreign key, so an episode outlives its subject. Records already blocked
+// before the migration have no episode (no backfill).
+
+enum BlockSubjectKind {
+  task
+  pull_request
+}
+
+enum BlockEpisodeEndedBy {
+  auto
+  human
+  merged
+  cancelled
+}
+
+model BlockEpisode {
+  id        String @id @default(cuid())
+  accountId String // tenant scope; required, no default
+
+  subjectKind BlockSubjectKind
+  subjectId   String
+  repo        String // org/repo
+
+  reasonCode String // open string; "none" / "unclassified" are valid
+  reasonText String? // raw reason at open
+  checkName  String? // failing check when the text names one
+  resolver   String // human | automation | either | unknown, as derived at open
+  hitl       Boolean // the record's hitl flag when it blocked
+  groupKey   String? // main_red: base commit + check, shared by every PR it blocks
+
+  startTime DateTime
+  endTime   DateTime? // null while open
+  endedBy   BlockEpisodeEndedBy? // null while open
+
+  createdAt DateTime @default(now())
+
+  @@index([accountId, subjectKind, subjectId, endTime])
+  @@index([groupKey])
+  @@index([accountId, repo, startTime])
+}
