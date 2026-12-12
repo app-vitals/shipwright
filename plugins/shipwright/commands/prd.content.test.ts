@@ -540,3 +540,37 @@ describe("prd.md — first-token session slug and flag parsing (explicit-docs-wo
     expect(plan).toContain(msg);
   });
 });
+
+describe("prd.md — step 4a originTaskId only with --initiative (originating-task-send)", () => {
+  const step4a = () => {
+    const start = content.indexOf("4a. **Register the document and close the initiative (one call).**");
+    expect(start).toBeGreaterThan(-1);
+    const end = content.indexOf("\n5. ", start);
+    return content.slice(start, end > start ? end : undefined);
+  };
+
+  it("sends originTaskId only when --initiative {task-id} was passed", () => {
+    const s = step4a();
+    expect(s).toContain('Add `"originTaskId": "{task-id}"` when `--initiative {task-id}` was passed');
+  });
+
+  it("when --initiative is passed, the initiative task is the one sent as originTaskId", () => {
+    const s = step4a();
+    expect(s).toContain('"originTaskId": "{task-id}"');
+    expect(s).toMatch(/closes that open `initiative`\/`idea`\/`prd` task/);
+    expect(s).toMatch(/there is no separate close-out call/);
+  });
+
+  it("without --initiative, the registration body has no originTaskId and still runs", () => {
+    const s = step4a();
+    expect(s).toContain('{"session": "{session}", "kind": "spec", "number": {N}, "repo": "{repo}", "path": "{SPEC_PATH}", "repos": [{repos}]}');
+    expect(s).not.toMatch(/originTaskId[^.]*always/);
+    expect(s).toMatch(/A failure prints a warning and continues/);
+    expect(s).toMatch(/Keep the returned `id` as `SPEC_DOC_ID`/);
+  });
+
+  it("the --initiative flag is documented as the only source of the originTaskId", () => {
+    expect(content).toContain("it is sent as `originTaskId` in step 4a");
+    expect(content).toContain("--initiative {task-id}");
+  });
+});
