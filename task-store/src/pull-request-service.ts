@@ -26,6 +26,7 @@
 
 import { isAccountScoped } from "./account-scope.ts";
 import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
+import { isUnbundledBranch, type UnbundledLookup } from "./branches-config.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
 import {
@@ -121,6 +122,27 @@ function toArray(value: string | string[] | undefined): string[] | undefined {
 /** Minimal shape of a joined Task row needed to evaluate the blocked signal. */
 interface LinkedTaskBlockedInfo {
   status: string;
+  branch?: string | null;
+  createdAt?: Date | string | null;
+}
+
+/**
+ * The tasks whose status feeds a PR's block rollup. Normally every task
+ * linked to the PR (a bundle). When the PR's branch is listed as unbundled in
+ * the repo's .shipwright/branches.json, only the task that owns the PR counts
+ * — the most recently created linked task — so a blocked sibling does not
+ * block another task's PR.
+ */
+function rollupTasks(
+  repo: string,
+  tasks: readonly LinkedTaskBlockedInfo[],
+  isUnbundled: UnbundledLookup,
+): readonly LinkedTaskBlockedInfo[] {
+  if (tasks.length < 2) return tasks;
+  if (!tasks.some((t) => isUnbundled(repo, t.branch))) return tasks;
+  const time = (t: LinkedTaskBlockedInfo) =>
+    t.createdAt ? new Date(t.createdAt).getTime() : 0;
+  return [tasks.reduce((a, b) => (time(b) >= time(a) ? b : a))];
 }
 
 /**
@@ -528,6 +550,7 @@ export class PullRequestService implements PullRequestServiceLike {
   constructor(
     private prisma: PrismaClient,
     private clock: Clock = SystemClock(),
+    private isUnbundled: UnbundledLookup = isUnbundledBranch,
   ) {}
 
   // ─── Reads ─────────────────────────────────────────────────────────────────
@@ -618,7 +641,14 @@ export class PullRequestService implements PullRequestServiceLike {
               repo: { in: repos },
               pr: { in: prNumbers },
             },
-            select: { accountId: true, repo: true, pr: true, status: true },
+            select: {
+              accountId: true,
+              repo: true,
+              pr: true,
+              status: true,
+              branch: true,
+              createdAt: true,
+            },
           })
         : [];
 
@@ -634,7 +664,11 @@ export class PullRequestService implements PullRequestServiceLike {
       const blockedPrs = candidates.filter((pr) =>
         isPrBlocked(
           pr,
-          tasksByPr.get(prKey(pr.accountId, pr.repo, pr.prNumber)) ?? [],
+          rollupTasks(
+            pr.repo,
+            tasksByPr.get(prKey(pr.accountId, pr.repo, pr.prNumber)) ?? [],
+            this.isUnbundled,
+          ),
         ),
       );
 

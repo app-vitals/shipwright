@@ -110,7 +110,7 @@ A pending task is excluded from the ready set if another task in the same repo s
 - The first task completes, fails, or is released (no longer `in_progress`)
 - The first task's claim becomes stale (more than 65 minutes without heartbeat) and is reaped
 
-This rule only applies when `branch` is set. Tasks with `branch=null` or `branch=""` are not subject to the exclusivity check. The same repo-scoping applies to the dependency rule in [`task-store.md`](./task-store.md#dependency-satisfaction-rules) that treats a `pr_open` or `approved` dependency on the same branch as satisfied.
+This rule only applies when `branch` is set. Tasks with `branch=null` or `branch=""` are not subject to the exclusivity check. The same repo-scoping applies to the dependency rule in [`task-store.md`](./task-store.md#dependency-satisfaction-rules) that treats a `pr_open` or `approved` dependency on the same branch as satisfied (except on branches listed as unbundled; see [Unbundled branches](#unbundled-branches-shipwrightbranchesjson)).
 
 ## Session archive sweep
 
@@ -128,3 +128,9 @@ Archiving is **non-destructive and reversible**: it only removes the session fro
 **Retention is archive-only.** There is no purge/delete endpoint for sessions (or for the tasks
 within them) — `SessionRetentionReaper` only ever sets `archivedAt`/`archivedBy`, and no route under
 `/sessions` accepts a `DELETE`. A session's rows, and every task that ever belonged to it, persist
+
+## Unbundled branches (`.shipwright/branches.json`)
+
+A repo can list branches that do not bundle their tasks: `{"unbundled": ["branch", ...]}`. For a listed branch, a same-branch `pr_open` or `approved` dependency no longer satisfies a task (the dependency must be merged, as for a cross-branch edge) in both the ready set and `blockedBy`, and the PR blocked rollup (`GET /prs?blocked=true`) looks only at the task that owns the PR (the most recently created task linked to it) instead of every linked task. The same-branch exclusivity guard still serializes tasks on the branch.
+
+The task store has no GitHub access, so it reads the file from `$SHIPWRIGHT_TASK_STORE_REPO_CONFIG_DIR/<org>/<repo>/.shipwright/branches.json` (cached 60s per repo). With the variable unset or the file missing or empty, behavior is unchanged; a malformed file is ignored with a logged warning. Loader: `task-store/src/branches-config.ts`.
