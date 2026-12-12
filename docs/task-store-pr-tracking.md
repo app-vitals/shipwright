@@ -64,6 +64,14 @@ Older canary-revert PRs that merged before POF-3.1 shipped may have `origin=null
 though the census sweep will eventually backfill them as `human` (via author login) once it runs.
 Historical backfill via a one-time script remains out of scope.
 
+## Commits after open
+
+`PullRequest` stores two nullable `Int` columns (quality recording): `commitsAtOpen`, the PR's total commit count right after it was opened, and `commitsAtMerge`, its total when observed merged or closed. Use the commit total GitHub reports, not the length of a listed `commits` array (that list is capped). Every commit counts, including a base-branch merge and commits pushed by a person. Both columns are added by an additive migration; existing rows read back `null` and there is no backfill.
+
+- **Write:** `PATCH /prs/:id` accepts `commitsAtOpen` and `commitsAtMerge` as non-negative integers (anything else is `400`). A count is written only when actually supplied: a `null` or omitted value changes nothing and a stored count is never overwritten with `null`. A missing count is never stored as `0`. The census sweep does not write these fields.
+- **Read:** `GET /prs` and `GET /prs/:id` (and the PATCH response) return both raw counts plus the derived, unstored `commitsAfterOpen`. It is `null` when either count is unknown (not `0`), otherwise `max(0, commitsAtMerge - commitsAtOpen)`, so a lower count at merge returns `0` and both raw counts are kept. With `?fields=`, `commitsAfterOpen` is returned only when both raw counts are requested.
+- **Separate from the commit split:** `commitCount` and the four `commits*` split columns written by the census sweep are unchanged. The pure calculation is `commitsAfterOpen()` in `task-store/src/commits-after-open.ts`.
+
 ## Verification checks
 
 `VerificationCheck` is an append-only per-check outcome record (mirrors `PrFinding`/`TaskEvent` — a race-safe `INSERT`, not a JSON blob) belonging to exactly one parent: a `Task` (recorded while still in progress, before a PR exists) or a `PullRequest` (recorded once a PR is open). Prisma has no schema-level XOR constraint across the two nullable FK columns, so "exactly one of `taskId`/`prId`" is enforced by `VerificationCheckService.record()` — supplying neither or both is `400`.

@@ -337,6 +337,15 @@ model PullRequest {
   commitsCiFix          Int?
   commitsImplementation Int?
 
+  // ─── Commits after open (quality-recording 1.1) ───
+  // Both nullable, purely additive. commitsAtOpen is the PR's commit total
+  // right after creation; commitsAtMerge is its total when observed merged or
+  // closed. Written only via PATCH /prs/:id and only when a value is actually
+  // supplied — a missing count is never stored as 0. "Commits after open" is
+  // derived on read (commitsAfterOpen), not stored.
+  commitsAtOpen  Int?
+  commitsAtMerge Int?
+
   // ─── Skip tracking (auto-block after repeated no-op dispatches) ───
   // Mirrors Task.skipCount/lastSkippedAt — see comment there for the
   // threshold rationale (3, matching SPIN_DETECTION_THRESHOLD in

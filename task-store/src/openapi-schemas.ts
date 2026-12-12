@@ -549,6 +549,21 @@ export const PullRequestSchema = z
       description:
         "Commits attributed to the initial implementation (CPP-1.1).",
     }),
+    commitsAtOpen: z.number().int().nullable().optional().openapi({
+      example: 2,
+      description:
+        "The PR's total commit count right after it was opened (quality recording). Null when unknown (opened before this was recorded, or by a path that did not record it) — never 0 for unknown. Written via PATCH /prs/:id only when a value is supplied.",
+    }),
+    commitsAtMerge: z.number().int().nullable().optional().openapi({
+      example: 5,
+      description:
+        "The PR's total commit count when it was observed merged or closed. Null until recorded. Written via PATCH /prs/:id only when a value is supplied.",
+    }),
+    commitsAfterOpen: z.number().int().nullable().optional().openapi({
+      example: 3,
+      description:
+        "Derived on read, not stored: max(0, commitsAtMerge - commitsAtOpen). Null (not 0) when either count is unknown.",
+    }),
     skipCount: z.number().int().default(0).openapi({
       example: 0,
       description:
