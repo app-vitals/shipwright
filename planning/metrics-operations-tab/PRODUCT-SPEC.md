@@ -39,8 +39,10 @@ quality is added by a later spec; this one leaves the place for it.
   ready, and what is waiting on them. Account owners and members see their own account; a
   platform admin can view one account or all.
 - **Anyone analysing the data** in a spreadsheet, who needs the underlying rows.
-- The same page template, script and API handlers also serve the public read-only dashboard,
-  which a separate spec removes. Until then it inherits the label and panel changes made here.
+- **Visitors to the public read-only dashboard**, which shows one repo's results as evidence
+  of what the agents deliver. It is served by the same page template, script and API handlers,
+  and it stays. It gets the corrected metrics, keeps its own headline row, loses its cost
+  section, and gains none of the operator sections.
 
 ---
 
@@ -158,8 +160,8 @@ cycles and patch cycles.
 ### Feature 3: Remove cost and token usage
 
 **Priority**: High
-**Description**: The signed-in dashboard shows no cost and no token figures, and the code that
-served them is deleted.
+**Description**: Neither the signed-in dashboard nor the public dashboard shows cost or token
+figures, and the code that served them is deleted.
 
 **User Stories**:
 - As an operator, I do not want to see figures that cannot be trusted.
@@ -170,32 +172,39 @@ served them is deleted.
 - Remove the tokens API route, its response schema, its query kinds, and the client call that
   reads chat token usage, with their fixtures and tests.
 - Remove the queue API route, which no page uses.
+- Remove the public dashboard's Cost Efficiency section, the cost-efficiency API route on
+  both the signed-in and public surfaces, its query kind, and the pricing import it alone
+  uses.
 - Keep the PR outcomes route and the cron-run statistics read it depends on.
-- Leave the public dashboard's cost section and its code as they are; the spec that removes
-  the public dashboard removes them.
-- Documentation no longer describes token or cost metrics for the signed-in dashboard.
+- Documentation no longer describes token or cost metrics for either dashboard.
 
 **Acceptance Criteria**:
 - [ ] The rendered signed-in dashboard contains no Token Usage section, no cost tile and no element with a token or cost metric key
 - [ ] A request to the tokens route returns 404
 - [ ] A request to the queue route returns 404, on both the signed-in and public surfaces
+- [ ] The rendered public dashboard contains no Cost Efficiency section and no cost figure
+- [ ] A request to the cost-efficiency route returns 404, on both the signed-in and public surfaces
+- [ ] No file under `metrics/src` imports the pricing helpers
 - [ ] The PR outcomes route returns the same response as before for the same recorded data
 - [ ] The metrics service makes no request to the chat token usage endpoint (asserted against the recorded client)
 - [ ] The route authorisation sweep test passes with the removed routes dropped from its list
-- [ ] `docs/metrics.md` lists neither the tokens route nor the queue route
+- [ ] `docs/metrics.md` lists none of the tokens, queue and cost-efficiency routes
 
 **Technical Considerations**: The cron-run statistics read has three consumers: the token
-kinds (removed here), PR outcomes (kept) and the public cost section (kept until the public
-dashboard is removed). The pricing helpers come from a package and are imported only by the
-public cost code, so they stay with it. The internal API key and the chart values that pass it
-are still needed by the accounts client. Some formatting helpers and styles are shared with
-the public cost section and with other tables and must not be deleted with the token code.
+kinds and the cost-efficiency kind (both removed here) and PR outcomes (kept), so the read and
+its client stay, serving PR outcomes only. The pricing helpers come from a package and are
+imported only by the cost-efficiency code, so the import goes with it. The cost section is the
+only public section that is not narrowed to the public repo. The internal API key and the
+chart values that pass it are still needed by the accounts client. Some table styles carry a
+token-related name but are reused by other tables and must not be deleted with the token code.
 
 **Source Map**:
-- `app-vitals/shipwright`: `metrics/src/dashboard/dashboard-page.ts` — token section removed
-- `app-vitals/shipwright`: `metrics/src/dashboard/app.js` — token render, chart, toggles and registry entries removed
-- `app-vitals/shipwright`: `metrics/src/api.ts`, `metrics/src/schemas.ts` — tokens and queue routes and schemas removed
-- `app-vitals/shipwright`: `metrics/src/metrics-provider.ts`, `metrics/src/providers/task-store-provider.ts` — token and queue query kinds removed
+- `app-vitals/shipwright`: `metrics/src/dashboard/dashboard-page.ts` — token section and public cost section removed
+- `app-vitals/shipwright`: `metrics/src/dashboard/app.js` — token and cost render, charts, toggles and registry entries removed
+- `app-vitals/shipwright`: `metrics/src/dashboard/styles.css` — cost-section styles removed
+- `app-vitals/shipwright`: `metrics/src/api.ts`, `metrics/src/schemas.ts` — tokens, queue and cost-efficiency routes and schemas removed on both surfaces
+- `app-vitals/shipwright`: `metrics/src/metrics-provider.ts`, `metrics/src/providers/task-store-provider.ts` — token, queue and cost-efficiency query kinds removed; pricing import removed
+- `app-vitals/shipwright`: `metrics/src/providers/cost-efficiency.integration.test.ts` — deleted
 - `app-vitals/shipwright`: `metrics/src/lib/admin-metrics-client.ts` — chat token usage call removed
 - `app-vitals/shipwright`: `metrics/src/providers/task-store-recorded.ts`, `metrics/src/fixtures/`, `metrics/e2e/test-server.ts` — doubles and fixtures
 - `app-vitals/shipwright`: `metrics/src/api.tokens-phase.smoke.test.ts` — deleted; other token assertions trimmed
@@ -235,6 +244,8 @@ the system crons produced, and how fast work moves and what it is waiting on.
 - The headline number for tasks created by system crons equals the sum of the table's "tasks
   created" column for the same range and account.
 - The headline row does not break the page-load budget.
+- The public dashboard keeps its own headline row of four, corrected: tasks completed, CI
+  first-pass rate, Shipwright PRs merged, and clean first review, all for the public repo.
 - None of the sections added here appear on the public dashboard.
 - Page order: headline row, merged PRs, repo health, system crons, speed and waiting, then the
   retained Pipeline Quality, feature table and trends.
@@ -248,6 +259,7 @@ the system crons produced, and how fast work moves and what it is waiting on.
 - [ ] A repo with merged PRs in range and no coverage snapshot is named in the no-coverage line; a repo with a snapshot is not
 - [ ] Merge-to-deployed is computed only from tasks with both timestamps, and the tile shows how many tasks that is; with none, the tile shows no value rather than zero
 - [ ] The waiting-on-a-person count equals the number of waiting tasks returned by the sessions waiting list for the same account (integration test)
+- [ ] The rendered public dashboard's headline row has exactly four tiles: tasks completed, CI first-pass rate, Shipwright PRs merged and clean first review
 - [ ] The rendered public dashboard contains none of the sections added by this feature
 - [ ] The page-load budget tests pass
 
@@ -401,9 +413,10 @@ the same wrong field and should use the same fix.
   scrolling must keep passing, or be updated with a stated reason.
 - No hard-coded colours outside the palette blocks; charts read colours from the theme so dark
   mode works.
-- The page template, script and handlers are shared with the public dashboard. It inherits
-  label and panel changes; it gains no new section, no tab bar and no export; its cost section
-  keeps working.
+- The page template, script and handlers are shared with the public dashboard, which stays.
+  It gets the corrected labels and loses the same removed panels; it keeps its own headline
+  row; it gains no operator section, no tab bar and no export; and it shows no cost figure.
+  Everything it shows remains narrowed to the public repo.
 - Account scoping applies to every new value and every export exactly as it does to existing
   reads.
 - This repository is public: labels, fixtures and test data use made-up names.
@@ -416,7 +429,8 @@ the same wrong field and should use the same fix.
 **In Scope**:
 - The tab structure, with Operations as the only tab.
 - Corrections to existing metrics and removal of those that cannot be computed.
-- Removal of cost and token usage from the signed-in dashboard, and of the unused queue route.
+- Removal of cost and token usage from both dashboards, including the public Cost Efficiency
+  section, and of the unused queue route.
 - New Operations content: headline row, no-coverage line, cron columns and outcome bar, speed
   and waiting.
 - Five CSV exports.
@@ -424,7 +438,7 @@ the same wrong field and should use the same fix.
 
 **Out of Scope**:
 - The quality tab and the setting that enables it.
-- Removing the public dashboard or its cost section.
+- Removing or redesigning the public dashboard beyond the changes stated here.
 - Removing or changing the PR outcomes route.
 - Fixing the stored cost and token data.
 - A blocked-rate metric.
@@ -458,8 +472,9 @@ the final sections, though its routes and CSV helper can be built in parallel.
 - **Tab bar with one tab**: Hidden. — Rationale: A single tab gives the reader nothing to choose and looks unfinished.
 - **How tabs are selected**: A query parameter read by the server, which renders only the active tab. — Rationale: Matches the account selector and avoids lazy-loading and chart-sizing problems with hidden panels.
 - **Date range in the URL**: Added. — Rationale: A tab change reloads the page; without it the range would reset.
-- **The public dashboard**: Inherits the corrected labels and removed panels until its own spec removes it; gains nothing new; its cost section is untouched. — Rationale: Guarding every change is work spent on a page that is going away, and sequencing its removal first would delay this spec.
-- **Cost and token removal boundary**: Everything the signed-in dashboard shows or serves for tokens and cost is deleted; the public cost code and the PR outcomes route stay. — Rationale: PR outcomes compares results across versions of the agents' instructions and is needed by the later quality work.
+- **The public dashboard**: Kept. It gets the corrected labels and removed panels, keeps its own headline row (tasks completed, CI first-pass rate, Shipwright PRs merged, clean first review), and gains no operator section, tab bar or export. — Rationale: Its purpose is to show evidence of what the agents deliver, and first-pass CI and clean first review are that evidence; the operator headline includes a system-cron number that is not narrowed to one repo.
+- **The public Cost Efficiency section**: Removed, with its route and code. — Rationale: Cost is shown nowhere; this section was built on figures that are not trusted and was the only public section not narrowed to the public repo.
+- **Cost and token removal boundary**: Everything either dashboard shows or serves for tokens and cost is deleted; the PR outcomes route and the cron-run statistics read behind it stay. — Rationale: PR outcomes compares results across versions of the agents' instructions and is needed by the later quality work.
 - **Queue route**: Removed. — Rationale: No page has used it since its section was removed.
 - **Clean first review**: Merged Shipwright-origin PRs that Shipwright reviewed, with no patch cycle. — Rationale: A merged PR's history is final, so the number does not drift; an open PR would count as clean until it is patched.
 - **Simplify Fixes unit**: Totals everywhere. — Rationale: Chosen as the default because the headline is already a total. _(Can be revisited before plan-session.)_
@@ -481,8 +496,10 @@ the final sections, though its routes and CSV helper can be built in parallel.
   merged PRs.
 - Every number on the page has a label and tooltip that match its calculation, and every ratio
   shows what it is out of.
-- No cost or token figure appears anywhere on the signed-in dashboard, and the routes that
-  served them are gone.
+- No cost or token figure appears anywhere on the signed-in or public dashboard, and the
+  routes that served them are gone.
+- The public dashboard still shows its repo's results with corrected metrics and its own four
+  headline numbers.
 - An operator can see how often each system cron fired, how many tasks it created and what
   became of them, how long merged work takes to deploy, and what is waiting on a person.
 - From each chart or group an operator can download the rows behind it, limited to the
