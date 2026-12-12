@@ -203,20 +203,32 @@ describe("renderDashboardPage — MG-1.2 clickable metrics: data-metric attribut
     expect(html).toContain('data-metric="simplify-consistency"');
   });
 
-  test("reviews-total and reviews-ship-it stat-rows have data-metric attributes", () => {
+  test("review labels: Clean first review replaces the SHIP IT metrics", () => {
     const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain('data-metric="reviews-total"');
-    expect(html).toContain('data-metric="reviews-ship-it"');
+    expect(html).toContain("Clean first review");
+    expect(html).toContain('data-metric="clean-first-review"');
+    expect(html).toContain('id="kpi-review-meta"');
+    for (const removed of [
+      "SHIP IT",
+      "Review Iterations",
+      "Total reviews",
+      'data-metric="reviews-total"',
+      'data-metric="reviews-ship-it"',
+      'data-metric="review-iterations"',
+      'data-metric="review-ship-it"',
+    ]) {
+      expect(html).not.toContain(removed);
+    }
   });
 
-  test("review-iterations stat-row is labeled honestly as an iteration proxy", () => {
+  test("feature table has no review column", () => {
     const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain('data-metric="review-iterations"');
-    expect(html).toContain("Review Iterations");
-    const iterationsRow = html
-      .split('data-metric="review-iterations"')[1]
-      ?.split("</div>")[0];
-    expect(iterationsRow).not.toContain("Findings");
+    const table = html.slice(
+      html.indexOf('class="features-table"'),
+      html.indexOf('id="features-tbody"'),
+    );
+    expect(table).toContain("CI Pass");
+    expect(table).not.toContain("Review");
   });
 
   test("efficiency stat-blocks have data-metric attributes", () => {
@@ -305,7 +317,7 @@ describe("renderDashboardPage — MG-1.2 clickable metric graphs", () => {
     expect(html).toContain('data-metric="tasks-completed"');
     expect(html).toContain('data-metric="ci-first-pass"');
     expect(html).toContain('data-metric="shipwright-prs-merged"');
-    expect(html).toContain('data-metric="review-ship-it"');
+    expect(html).toContain('data-metric="clean-first-review"');
   });
 
   test("stat-row values have data-metric attributes", () => {
@@ -314,9 +326,6 @@ describe("renderDashboardPage — MG-1.2 clickable metric graphs", () => {
     expect(html).toContain('data-metric="ci-gates"');
     expect(html).toContain('data-metric="ci-first-pass-count"');
     expect(html).toContain('data-metric="avg-fix-attempts"');
-    // Reviews
-    expect(html).toContain('data-metric="reviews-total"');
-    expect(html).toContain('data-metric="reviews-ship-it"');
     // Simplify
     expect(html).toContain('data-metric="simplify-total"');
     // Removed with the Pipeline Queue section
@@ -440,7 +449,7 @@ describe("renderDashboardPage — PPL-1.2 readOnly variant", () => {
     expect(html).toContain("Tasks Completed");
     expect(html).toContain("CI First-Pass Rate");
     expect(html).toContain("Shipwright PRs Merged");
-    expect(html).toContain("Review SHIP IT Rate");
+    expect(html).toContain("Clean first review");
   });
 
   test("keeps the pipeline metric panels", () => {
@@ -486,7 +495,7 @@ describe("renderDashboardPage — CPP-1.4 PR Commits panel", () => {
     expect(html).toContain('data-metric="pr-commits-implementation"');
   });
 
-  test("PR Commits panel is peer to CI Gates, Simplify, Reviews, Coverage in quality grid", () => {
+  test("PR Commits panel is peer to CI Gates, Simplify, Coverage in quality grid", () => {
     const html = renderDashboardPage(BASE_OPTS);
     const qualitySection = html.slice(
       html.indexOf('aria-label="Pipeline quality"'),
@@ -494,7 +503,6 @@ describe("renderDashboardPage — CPP-1.4 PR Commits panel", () => {
     );
     expect(qualitySection).toContain("CI Gates");
     expect(qualitySection).toContain("Simplify Fixes");
-    expect(qualitySection).toContain("Reviews");
     expect(qualitySection).toContain("Coverage");
     expect(qualitySection).toContain("PR Commits");
   });

@@ -60,6 +60,8 @@ const PRS: PrRecord[] = [
     createdAt: "2026-06-05T10:00:00.000Z",
     mergedAt: "2026-06-05T12:00:00.000Z",
     commitCount: 3,
+    reviewCycles: 1,
+    patchCycles: 0,
   },
   {
     id: "pr-2",
@@ -80,6 +82,19 @@ const PRS: PrRecord[] = [
     origin: "dependency_bot",
     createdAt: "2026-06-08T10:00:00.000Z",
     mergedAt: "2026-06-08T11:00:00.000Z",
+  },
+  // Reviewed Shipwright merge in the other repo (clean-first-review scoping).
+  {
+    id: "pr-4",
+    repo: "org/beta",
+    prNumber: 4,
+    reviewState: "approved",
+    state: "merged",
+    origin: "shipwright",
+    createdAt: "2026-06-08T12:00:00.000Z",
+    mergedAt: "2026-06-08T13:00:00.000Z",
+    reviewCycles: 2,
+    patchCycles: 1,
   },
 ];
 
@@ -144,7 +159,6 @@ const DASHBOARD_KINDS: MetricQuery[] = [
   { kind: "trends", range: RANGE, groupBy: "day" },
   { kind: "featuresTasks", range: RANGE },
   { kind: "featuresCi", range: RANGE },
-  { kind: "featuresReviews", range: RANGE },
   { kind: "mergedPrsByRepo", range: RANGE, groupBy: "day" },
   { kind: "coverage", range: RANGE },
 ];
@@ -236,7 +250,7 @@ describe("TaskStoreProvider merged PRs — derived from the window read", () => 
       0,
     );
     expect(count).toBe(direct.length);
-    expect(direct.length).toBe(2);
+    expect(direct.length).toBe(3);
   });
 
   test("day and week groupings share the same cached window read", async () => {
@@ -278,8 +292,8 @@ describe("TaskStoreProvider scope isolation", () => {
     expect(blocked(a)).toBe(1);
     expect(blocked(p)).toBe(0);
     const reviews = (t: typeof a) =>
-      t.results[0][t.columns.indexOf("reviews_total")];
-    expect(reviews(a)).toBe(3);
+      t.results[0][t.columns.indexOf("clean_first_review_total")];
+    expect(reviews(a)).toBe(2);
     expect(reviews(p)).toBe(1);
   });
 });

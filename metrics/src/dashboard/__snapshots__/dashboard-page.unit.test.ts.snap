@@ -245,10 +245,10 @@ exports[`renderDashboardPage — snapshot renders full page for a regular user 1
             <div class="kpi-value" id="kpi-shipwright-prs"><span class="skeleton">&nbsp;</span></div>
             <div class="kpi-meta">origin=shipwright, state=merged</div>
           </div>
-          <div class="kpi-card" data-metric="review-ship-it">
-            <div class="kpi-label">Review SHIP IT Rate<span class="info-icon" data-tooltip="% of code reviews that received an immediate ship-it verdict" tabindex="0" aria-label="% of code reviews that received an immediate ship-it verdict">i</span></div>
+          <div class="kpi-card" data-metric="clean-first-review">
+            <div class="kpi-label">Clean first review<span class="info-icon" data-tooltip="Share of merged Shipwright PRs that Shipwright reviewed and that needed no patch cycle" tabindex="0" aria-label="Share of merged Shipwright PRs that Shipwright reviewed and that needed no patch cycle">i</span></div>
             <div class="kpi-value" id="kpi-review-rate"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta">SHIP IT / total reviews</div>
+            <div class="kpi-meta" id="kpi-review-meta">clean / reviewed merged PRs</div>
           </div>
         </div>
       </section>
@@ -402,23 +402,6 @@ exports[`renderDashboardPage — snapshot renders full page for a regular user 1
             </div>
           </div>
 
-          <!-- Reviews -->
-          <div class="quality-panel">
-            <h3 class="panel-title">Reviews</h3>
-            <div class="stat-row" data-metric="reviews-total">
-              <span class="stat-label">Total reviews<span class="info-icon" data-tooltip="Code reviews run by the shipwright review agent" tabindex="0" aria-label="Code reviews run by the shipwright review agent">i</span></span>
-              <span class="stat-value" id="review-total">--</span>
-            </div>
-            <div class="stat-row" data-metric="reviews-ship-it">
-              <span class="stat-label">SHIP IT<span class="info-icon" data-tooltip="Reviews where no blocking issues were found" tabindex="0" aria-label="Reviews where no blocking issues were found">i</span></span>
-              <span class="stat-value good" id="review-ship-it">--</span>
-            </div>
-            <div class="stat-row" data-metric="review-iterations">
-              <span class="stat-label">Review Iterations<span class="info-icon" data-tooltip="Avg review + patch cycles per PR — an iteration-count proxy, not a findings count" tabindex="0" aria-label="Avg review + patch cycles per PR — an iteration-count proxy, not a findings count">i</span></span>
-              <span class="stat-value" id="review-iterations">--</span>
-            </div>
-          </div>
-
           <!-- Coverage -->
           <div class="quality-panel">
             <h3 class="panel-title">Coverage</h3>
@@ -470,7 +453,6 @@ exports[`renderDashboardPage — snapshot renders full page for a regular user 1
                 <th>Tasks<span class="info-icon" data-tooltip="Number of tasks shipped in this feature" tabindex="0" aria-label="Number of tasks shipped in this feature">i</span></th>
                 <th>Avg Hrs<span class="info-icon" data-tooltip="Mean actual hours per task" tabindex="0" aria-label="Mean actual hours per task">i</span></th>
                 <th>CI Pass<span class="info-icon" data-tooltip="CI first-pass rate for this feature's tasks" tabindex="0" aria-label="CI first-pass rate for this feature's tasks">i</span></th>
-                <th>Review<span class="info-icon" data-tooltip="SHIP IT rate for this feature's tasks" tabindex="0" aria-label="SHIP IT rate for this feature's tasks">i</span></th>
               </tr>
             </thead>
             <tbody id="features-tbody"></tbody>
@@ -784,10 +766,10 @@ exports[`renderDashboardPage — snapshot renders full page for an owner 1`] = `
             <div class="kpi-value" id="kpi-shipwright-prs"><span class="skeleton">&nbsp;</span></div>
             <div class="kpi-meta">origin=shipwright, state=merged</div>
           </div>
-          <div class="kpi-card" data-metric="review-ship-it">
-            <div class="kpi-label">Review SHIP IT Rate<span class="info-icon" data-tooltip="% of code reviews that received an immediate ship-it verdict" tabindex="0" aria-label="% of code reviews that received an immediate ship-it verdict">i</span></div>
+          <div class="kpi-card" data-metric="clean-first-review">
+            <div class="kpi-label">Clean first review<span class="info-icon" data-tooltip="Share of merged Shipwright PRs that Shipwright reviewed and that needed no patch cycle" tabindex="0" aria-label="Share of merged Shipwright PRs that Shipwright reviewed and that needed no patch cycle">i</span></div>
             <div class="kpi-value" id="kpi-review-rate"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta">SHIP IT / total reviews</div>
+            <div class="kpi-meta" id="kpi-review-meta">clean / reviewed merged PRs</div>
           </div>
         </div>
       </section>
@@ -941,23 +923,6 @@ exports[`renderDashboardPage — snapshot renders full page for an owner 1`] = `
             </div>
           </div>
 
-          <!-- Reviews -->
-          <div class="quality-panel">
-            <h3 class="panel-title">Reviews</h3>
-            <div class="stat-row" data-metric="reviews-total">
-              <span class="stat-label">Total reviews<span class="info-icon" data-tooltip="Code reviews run by the shipwright review agent" tabindex="0" aria-label="Code reviews run by the shipwright review agent">i</span></span>
-              <span class="stat-value" id="review-total">--</span>
-            </div>
-            <div class="stat-row" data-metric="reviews-ship-it">
-              <span class="stat-label">SHIP IT<span class="info-icon" data-tooltip="Reviews where no blocking issues were found" tabindex="0" aria-label="Reviews where no blocking issues were found">i</span></span>
-              <span class="stat-value good" id="review-ship-it">--</span>
-            </div>
-            <div class="stat-row" data-metric="review-iterations">
-              <span class="stat-label">Review Iterations<span class="info-icon" data-tooltip="Avg review + patch cycles per PR — an iteration-count proxy, not a findings count" tabindex="0" aria-label="Avg review + patch cycles per PR — an iteration-count proxy, not a findings count">i</span></span>
-              <span class="stat-value" id="review-iterations">--</span>
-            </div>
-          </div>
-
           <!-- Coverage -->
           <div class="quality-panel">
             <h3 class="panel-title">Coverage</h3>
@@ -1009,7 +974,6 @@ exports[`renderDashboardPage — snapshot renders full page for an owner 1`] = `
                 <th>Tasks<span class="info-icon" data-tooltip="Number of tasks shipped in this feature" tabindex="0" aria-label="Number of tasks shipped in this feature">i</span></th>
                 <th>Avg Hrs<span class="info-icon" data-tooltip="Mean actual hours per task" tabindex="0" aria-label="Mean actual hours per task">i</span></th>
                 <th>CI Pass<span class="info-icon" data-tooltip="CI first-pass rate for this feature's tasks" tabindex="0" aria-label="CI first-pass rate for this feature's tasks">i</span></th>
-                <th>Review<span class="info-icon" data-tooltip="SHIP IT rate for this feature's tasks" tabindex="0" aria-label="SHIP IT rate for this feature's tasks">i</span></th>
               </tr>
             </thead>
             <tbody id="features-tbody"></tbody>
@@ -1323,10 +1287,10 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs snapshot matches
             <div class="kpi-value" id="kpi-shipwright-prs"><span class="skeleton">&nbsp;</span></div>
             <div class="kpi-meta">origin=shipwright, state=merged</div>
           </div>
-          <div class="kpi-card" data-metric="review-ship-it">
-            <div class="kpi-label">Review SHIP IT Rate<span class="info-icon" data-tooltip="% of code reviews that received an immediate ship-it verdict" tabindex="0" aria-label="% of code reviews that received an immediate ship-it verdict">i</span></div>
+          <div class="kpi-card" data-metric="clean-first-review">
+            <div class="kpi-label">Clean first review<span class="info-icon" data-tooltip="Share of merged Shipwright PRs that Shipwright reviewed and that needed no patch cycle" tabindex="0" aria-label="Share of merged Shipwright PRs that Shipwright reviewed and that needed no patch cycle">i</span></div>
             <div class="kpi-value" id="kpi-review-rate"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta">SHIP IT / total reviews</div>
+            <div class="kpi-meta" id="kpi-review-meta">clean / reviewed merged PRs</div>
           </div>
         </div>
       </section>
@@ -1480,23 +1444,6 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs snapshot matches
             </div>
           </div>
 
-          <!-- Reviews -->
-          <div class="quality-panel">
-            <h3 class="panel-title">Reviews</h3>
-            <div class="stat-row" data-metric="reviews-total">
-              <span class="stat-label">Total reviews<span class="info-icon" data-tooltip="Code reviews run by the shipwright review agent" tabindex="0" aria-label="Code reviews run by the shipwright review agent">i</span></span>
-              <span class="stat-value" id="review-total">--</span>
-            </div>
-            <div class="stat-row" data-metric="reviews-ship-it">
-              <span class="stat-label">SHIP IT<span class="info-icon" data-tooltip="Reviews where no blocking issues were found" tabindex="0" aria-label="Reviews where no blocking issues were found">i</span></span>
-              <span class="stat-value good" id="review-ship-it">--</span>
-            </div>
-            <div class="stat-row" data-metric="review-iterations">
-              <span class="stat-label">Review Iterations<span class="info-icon" data-tooltip="Avg review + patch cycles per PR — an iteration-count proxy, not a findings count" tabindex="0" aria-label="Avg review + patch cycles per PR — an iteration-count proxy, not a findings count">i</span></span>
-              <span class="stat-value" id="review-iterations">--</span>
-            </div>
-          </div>
-
           <!-- Coverage -->
           <div class="quality-panel">
             <h3 class="panel-title">Coverage</h3>
@@ -1548,7 +1495,6 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs snapshot matches
                 <th>Tasks<span class="info-icon" data-tooltip="Number of tasks shipped in this feature" tabindex="0" aria-label="Number of tasks shipped in this feature">i</span></th>
                 <th>Avg Hrs<span class="info-icon" data-tooltip="Mean actual hours per task" tabindex="0" aria-label="Mean actual hours per task">i</span></th>
                 <th>CI Pass<span class="info-icon" data-tooltip="CI first-pass rate for this feature's tasks" tabindex="0" aria-label="CI first-pass rate for this feature's tasks">i</span></th>
-                <th>Review<span class="info-icon" data-tooltip="SHIP IT rate for this feature's tasks" tabindex="0" aria-label="SHIP IT rate for this feature's tasks">i</span></th>
               </tr>
             </thead>
             <tbody id="features-tbody"></tbody>
@@ -1853,10 +1799,10 @@ exports[`renderDashboardPage — cost efficiency removed readOnly page snapshot 
             <div class="kpi-value" id="kpi-shipwright-prs"><span class="skeleton">&nbsp;</span></div>
             <div class="kpi-meta">origin=shipwright, state=merged</div>
           </div>
-          <div class="kpi-card" data-metric="review-ship-it">
-            <div class="kpi-label">Review SHIP IT Rate<span class="info-icon" data-tooltip="% of code reviews that received an immediate ship-it verdict" tabindex="0" aria-label="% of code reviews that received an immediate ship-it verdict">i</span></div>
+          <div class="kpi-card" data-metric="clean-first-review">
+            <div class="kpi-label">Clean first review<span class="info-icon" data-tooltip="Share of merged Shipwright PRs that Shipwright reviewed and that needed no patch cycle" tabindex="0" aria-label="Share of merged Shipwright PRs that Shipwright reviewed and that needed no patch cycle">i</span></div>
             <div class="kpi-value" id="kpi-review-rate"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta">SHIP IT / total reviews</div>
+            <div class="kpi-meta" id="kpi-review-meta">clean / reviewed merged PRs</div>
           </div>
         </div>
       </section>
@@ -1934,23 +1880,6 @@ exports[`renderDashboardPage — cost efficiency removed readOnly page snapshot 
             </div>
           </div>
 
-          <!-- Reviews -->
-          <div class="quality-panel">
-            <h3 class="panel-title">Reviews</h3>
-            <div class="stat-row" data-metric="reviews-total">
-              <span class="stat-label">Total reviews<span class="info-icon" data-tooltip="Code reviews run by the shipwright review agent" tabindex="0" aria-label="Code reviews run by the shipwright review agent">i</span></span>
-              <span class="stat-value" id="review-total">--</span>
-            </div>
-            <div class="stat-row" data-metric="reviews-ship-it">
-              <span class="stat-label">SHIP IT<span class="info-icon" data-tooltip="Reviews where no blocking issues were found" tabindex="0" aria-label="Reviews where no blocking issues were found">i</span></span>
-              <span class="stat-value good" id="review-ship-it">--</span>
-            </div>
-            <div class="stat-row" data-metric="review-iterations">
-              <span class="stat-label">Review Iterations<span class="info-icon" data-tooltip="Avg review + patch cycles per PR — an iteration-count proxy, not a findings count" tabindex="0" aria-label="Avg review + patch cycles per PR — an iteration-count proxy, not a findings count">i</span></span>
-              <span class="stat-value" id="review-iterations">--</span>
-            </div>
-          </div>
-
           <!-- Coverage -->
           <div class="quality-panel">
             <h3 class="panel-title">Coverage</h3>
@@ -2002,7 +1931,6 @@ exports[`renderDashboardPage — cost efficiency removed readOnly page snapshot 
                 <th>Tasks<span class="info-icon" data-tooltip="Number of tasks shipped in this feature" tabindex="0" aria-label="Number of tasks shipped in this feature">i</span></th>
                 <th>Avg Hrs<span class="info-icon" data-tooltip="Mean actual hours per task" tabindex="0" aria-label="Mean actual hours per task">i</span></th>
                 <th>CI Pass<span class="info-icon" data-tooltip="CI first-pass rate for this feature's tasks" tabindex="0" aria-label="CI first-pass rate for this feature's tasks">i</span></th>
-                <th>Review<span class="info-icon" data-tooltip="SHIP IT rate for this feature's tasks" tabindex="0" aria-label="SHIP IT rate for this feature's tasks">i</span></th>
               </tr>
             </thead>
             <tbody id="features-tbody"></tbody>

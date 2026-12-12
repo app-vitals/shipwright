@@ -156,9 +156,6 @@ const TASKS: TaskRecord[] = [
 
 // Neither fixture carries a stored task link — PullRequest.taskId was
 // dropped in PTL-3.1 after proving unreliable (~10% populated).
-// featuresReviews() groups from `tasks` (via task.id-derived prefix +
-// task.pr matched against `prNumber`); see the "featuresReviews groups by
-// feature prefix" test below.
 const PRS: PrRecord[] = [
   {
     id: "pr-1",
@@ -195,6 +192,8 @@ const ORIGIN_PRS: PrRecord[] = [
     origin: "shipwright",
     createdAt: "2026-06-02T09:00:00.000Z",
     mergedAt: "2026-06-02T10:00:00.000Z",
+    reviewCycles: 1,
+    patchCycles: 0,
   },
   // Matches: merged + shipwright, on 2026-06-03 (separate trends bucket).
   {
@@ -205,6 +204,8 @@ const ORIGIN_PRS: PrRecord[] = [
     origin: "shipwright",
     createdAt: "2026-06-03T09:00:00.000Z",
     mergedAt: "2026-06-03T10:00:00.000Z",
+    reviewCycles: 1,
+    patchCycles: 1,
   },
   // Near-miss on `origin`: merged, but human-authored. Shares 2026-06-03
   // with pr-sw-2 so an origin-blind count would report 2 for that day.
@@ -216,6 +217,8 @@ const ORIGIN_PRS: PrRecord[] = [
     origin: "human",
     createdAt: "2026-06-03T11:00:00.000Z",
     mergedAt: "2026-06-03T12:00:00.000Z",
+    reviewCycles: 1,
+    patchCycles: 0,
   },
   // Near-miss on `state`: shipwright-authored, but still open. Anchors to
   // createdAt (2026-06-04) since mergedAt is null.
@@ -227,6 +230,8 @@ const ORIGIN_PRS: PrRecord[] = [
     origin: "shipwright",
     createdAt: "2026-06-04T09:00:00.000Z",
     mergedAt: null,
+    reviewCycles: 1,
+    patchCycles: 0,
   },
 ];
 
@@ -308,9 +313,8 @@ describe("TaskStoreProvider (integration)", () => {
       "simplify_avg_naming",
       "simplify_avg_complexity",
       "simplify_avg_consistency",
-      "reviews_total",
-      "reviews_ship_it",
-      "avg_review_iterations",
+      "clean_first_review_total",
+      "clean_first_review_clean",
       "shipwright_prs_merged",
       "complexity_1",
       "complexity_2",
@@ -331,15 +335,14 @@ describe("TaskStoreProvider (integration)", () => {
     expect(row[colIndex(t, "ci_first_pass")]).toBe(1);
     expect(row[colIndex(t, "complexity_3")]).toBe(1);
     expect(row[colIndex(t, "complexity_2")]).toBe(1);
-    // reviews from PR records
-    expect(row[colIndex(t, "reviews_total")]).toBe(2);
-    expect(row[colIndex(t, "reviews_ship_it")]).toBe(1);
+    // The shared PRS fixtures carry no origin, so none is a Shipwright-origin
+    // merge: clean-first-review is 0 of 0 (covered by ORIGIN_PRS below).
+    expect(row[colIndex(t, "clean_first_review_total")]).toBe(0);
+    expect(row[colIndex(t, "clean_first_review_clean")]).toBe(0);
     // coverage: QS-1.1 has coverageDelta=2.5, QS-1.2 has null → excluded, not
     // treated as zero.
     expect(row[colIndex(t, "coverage_reports")]).toBe(1);
     expect(row[colIndex(t, "avg_coverage_delta")]).toBe(2.5);
-    // avg_review_iterations = avg(reviewCycles + patchCycles) = avg(2, 3) = 2.5
-    expect(row[colIndex(t, "avg_review_iterations")]).toBe(2.5);
     // Neither fixture PR has origin "shipwright" — shipwright_prs_merged is 0.
     // The true-match branch is covered by the ORIGIN_PRS tests below.
     expect(row[colIndex(t, "shipwright_prs_merged")]).toBe(0);
@@ -356,8 +359,10 @@ describe("TaskStoreProvider (integration)", () => {
     const t = await provider.query({ kind: "summary", range: RANGE });
     const row = t.results[0];
 
-    // All four ORIGIN_PRS land in the window…
-    expect(row[colIndex(t, "reviews_total")]).toBe(4);
+    // Clean first review: pr-sw-1 (clean) and pr-sw-2 (patched) are reviewed
+    // Shipwright merges; the human merge and the open PR are excluded.
+    expect(row[colIndex(t, "clean_first_review_total")]).toBe(2);
+    expect(row[colIndex(t, "clean_first_review_clean")]).toBe(1);
     // …but only pr-sw-1 and pr-sw-2 are merged AND shipwright-authored.
     // pr-human-1 fails the origin half; pr-sw-open fails the state half.
     expect(row[colIndex(t, "shipwright_prs_merged")]).toBe(2);
@@ -376,10 +381,17 @@ describe("TaskStoreProvider (integration)", () => {
     // pr-sw-1 merges on 2026-06-02.
     expect(day("2026-06-02")?.[colIndex(t, "shipwright_prs_merged")]).toBe(1);
     // pr-sw-2 and pr-human-1 both merge on 2026-06-03; only the former counts.
-    expect(day("2026-06-03")?.[colIndex(t, "reviews")]).toBe(2);
+    expect(day("2026-06-03")?.[colIndex(t, "clean_first_review_total")]).toBe(
+      1,
+    );
+    expect(day("2026-06-03")?.[colIndex(t, "clean_first_review_clean")]).toBe(
+      0,
+    );
     expect(day("2026-06-03")?.[colIndex(t, "shipwright_prs_merged")]).toBe(1);
     // pr-sw-open anchors to 2026-06-04 but is not merged → 0.
-    expect(day("2026-06-04")?.[colIndex(t, "reviews")]).toBe(1);
+    expect(day("2026-06-04")?.[colIndex(t, "clean_first_review_total")]).toBe(
+      0,
+    );
     expect(day("2026-06-04")?.[colIndex(t, "shipwright_prs_merged")]).toBe(0);
   });
 
@@ -533,25 +545,6 @@ describe("TaskStoreProvider (integration)", () => {
     expect(row[colIndex(t, "avg_coverage_delta")]).toBeNull();
   });
 
-  test("featuresReviews groups PRs by feature prefix via task.pr", async () => {
-    // Neither PRS fixture carries a stored task link, but each has a
-    // matching TASKS[i].pr → prNumber. Grouping must originate from tasks.
-    const provider = buildProvider();
-    const t = await provider.query({ kind: "featuresReviews", range: RANGE });
-    expect(t.columns).toEqual([
-      "feature_prefix",
-      "reviews_total",
-      "reviews_ship_it",
-    ]);
-    const qsRow = t.results.find(
-      (r) => r[colIndex(t, "feature_prefix")] === "QS",
-    );
-    expect(qsRow).toBeDefined();
-    // pr-1 (approved, QS-1.1) + pr-2 (posted, QS-1.2) both group under "QS".
-    expect(qsRow?.[colIndex(t, "reviews_total")]).toBe(2);
-    expect(qsRow?.[colIndex(t, "reviews_ship_it")]).toBe(1);
-  });
-
   test("trends includes coverage_reports and avg_coverage_delta columns computed per period", async () => {
     const provider = buildProvider();
     const t = await provider.query({
@@ -664,7 +657,6 @@ describe("TaskStoreProvider (integration)", () => {
       { kind: "trends", range: RANGE, groupBy: "day" },
       { kind: "featuresTasks", range: RANGE },
       { kind: "featuresCi", range: RANGE },
-      { kind: "featuresReviews", range: RANGE },
     ];
     for (const q of kinds) {
       const t = await provider.query(q);
@@ -706,12 +698,20 @@ describe("TaskStoreProvider (integration)", () => {
       {
         id: "pr-a",
         reviewState: "approved",
+        state: "merged",
+        origin: "shipwright",
+        reviewCycles: 1,
+        patchCycles: 0,
         mergedAt: "2026-06-02T12:00:00.000Z",
         repo: "org/alpha",
       },
       {
         id: "pr-b",
         reviewState: "approved",
+        state: "merged",
+        origin: "shipwright",
+        reviewCycles: 1,
+        patchCycles: 0,
         mergedAt: "2026-06-03T12:00:00.000Z",
         repo: "org/beta",
       },
@@ -728,9 +728,9 @@ describe("TaskStoreProvider (integration)", () => {
     const t = await provider.query({ kind: "summary", range: RANGE });
     const row = t.results[0];
     expect(row[colIndex(t, "tasks_completed")]).toBe(1);
-    // Only org/alpha's approved PR counts.
-    expect(row[colIndex(t, "reviews_total")]).toBe(1);
-    expect(row[colIndex(t, "reviews_ship_it")]).toBe(1);
+    // Only org/alpha's reviewed Shipwright merge counts.
+    expect(row[colIndex(t, "clean_first_review_total")]).toBe(1);
+    expect(row[colIndex(t, "clean_first_review_clean")]).toBe(1);
   });
 
   test("unscoped provider counts both repos' tasks", async () => {

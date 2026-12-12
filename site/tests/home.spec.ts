@@ -342,7 +342,7 @@ test("metrics section renders real proof-dashboard figures", async ({
   ).toBeVisible();
   // Headline metric names appear.
   await expect(section.getByText(/cycle time/i).first()).toBeVisible();
-  await expect(section.getByText(/ship-it rate/i).first()).toBeVisible();
+  await expect(section.getByText(/clean first review/i).first()).toBeVisible();
   await expect(
     section.getByText(/shipwright prs merged/i).first(),
   ).toBeVisible();

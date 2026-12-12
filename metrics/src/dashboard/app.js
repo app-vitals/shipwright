@@ -673,7 +673,9 @@
     $("kpi-tasks").textContent = fmtInt(data.tasksCompleted);
     $("kpi-ci-rate").textContent = fmtPct(data.ciFirstPassRate);
     $("kpi-shipwright-prs").textContent = fmtInt(data.shipwrightPrsMerged);
-    $("kpi-review-rate").textContent = fmtPct(data.reviewShipItRate);
+    $("kpi-review-rate").textContent = fmtPct(data.cleanFirstReviewRate);
+    $("kpi-review-meta").textContent =
+      `${fmtInt(data.cleanFirstReviewClean)} of ${fmtInt(data.cleanFirstReviewTotal)} reviewed merged PRs`;
     $("task-count-badge").textContent = `${fmtInt(data.tasksCompleted)} tasks`;
   }
 
@@ -702,11 +704,6 @@
       $(`val-${key}`).textContent = fmtNum(val);
       $(`bar-${key}`).style.width = `${Math.round((n / maxCat) * 100)}%`;
     }
-
-    // Reviews
-    $("review-total").textContent = fmtInt(data.reviewsTotal);
-    $("review-ship-it").textContent = fmtInt(data.reviewsShipIt);
-    $("review-iterations").textContent = fmtNum(data.avgReviewIterations);
 
     // Coverage
     $("coverage-reports").textContent = fmtInt(data.coverageReports);
@@ -865,12 +862,6 @@
           text:
             f.ciFirstPassRate !== null && f.ciFirstPassRate !== undefined
               ? fmtPct(f.ciFirstPassRate)
-              : "--",
-        },
-        {
-          text:
-            f.reviewShipItRate !== null && f.reviewShipItRate !== undefined
-              ? fmtPct(f.reviewShipItRate)
               : "--",
         },
       ];
@@ -1881,10 +1872,10 @@
       series: (r) => r.shipwrightPrsMerged,
       fmt: fmtInt,
     },
-    "review-ship-it": {
-      label: "Review SHIP IT Rate",
-      numerator: (r) => r.reviewsShipIt,
-      denominator: (r) => r.reviews,
+    "clean-first-review": {
+      label: "Clean first review",
+      numerator: (r) => r.cleanFirstReviewClean,
+      denominator: (r) => r.cleanFirstReviewTotal,
       fmt: fmtPct,
     },
     "ci-gates": { label: "CI Gates", series: (r) => r.ciGates, fmt: fmtInt },
@@ -1927,16 +1918,6 @@
       label: "Simplify: Consistency",
       series: (r) => r.simplifyAvgConsistency,
       fmt: fmtNum,
-    },
-    "reviews-total": {
-      label: "Total Reviews",
-      series: (r) => r.reviews,
-      fmt: fmtInt,
-    },
-    "reviews-ship-it": {
-      label: "Reviews SHIP IT",
-      series: (r) => r.reviewsShipIt,
-      fmt: fmtInt,
     },
     "avg-actual-hours": {
       label: "Avg Actual Hours",

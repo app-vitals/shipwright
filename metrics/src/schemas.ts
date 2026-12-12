@@ -68,10 +68,9 @@ export const SummaryResultSchema = z
     simplifyAvgNaming: z.number().nullable(),
     simplifyAvgComplexity: z.number().nullable(),
     simplifyAvgConsistency: z.number().nullable(),
-    reviewsTotal: z.number().int(),
-    reviewsShipIt: z.number().int(),
-    reviewShipItRate: z.number().nullable(),
-    avgReviewIterations: z.number().nullable(),
+    cleanFirstReviewTotal: z.number().int(),
+    cleanFirstReviewClean: z.number().int(),
+    cleanFirstReviewRate: z.number().nullable(),
     shipwrightPrsMerged: z.number().int(),
     complexityDist: z.object({
       c1: z.number().int(),
@@ -95,9 +94,9 @@ const TrendsPeriodSchema = z.object({
   simplifyPasses: z.number().int(),
   simplifyFixes: z.number(),
   tasksBlocked: z.number().int(),
-  reviews: z.number().int(),
+  cleanFirstReviewTotal: z.number().int(),
   tasksStarted: z.number().int(),
-  reviewsShipIt: z.number().int(),
+  cleanFirstReviewClean: z.number().int(),
   avgActualHours: z.number().nullable(),
   avgEstimatedHours: z.number().nullable(),
   avgRetries: z.number().nullable(),
@@ -128,7 +127,6 @@ const FeatureMetricSchema = z
     avgActualH: z.number().nullable().openapi({ example: 2.5 }),
     avgEstimatedH: z.number().nullable().openapi({ example: 3.0 }),
     ciFirstPassRate: z.number().nullable().openapi({ example: 75 }),
-    reviewShipItRate: z.number().nullable().openapi({ example: 100 }),
   })
   .openapi("FeatureMetric");
 
