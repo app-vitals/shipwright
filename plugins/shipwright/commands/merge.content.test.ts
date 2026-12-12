@@ -600,6 +600,24 @@ describe("merge.md — Step 4: sends the classifier result", () => {
     expect(s).toContain("Post-merge CI failed (infra, rerun exhausted)");
   });
 
+  it("sends the failed run's final conclusion and failed job names so the row is not stored as pending", () => {
+    const s = step4();
+    expect(s).toContain('--arg fc "{conclusion}"');
+    expect(s).toContain("finalConclusion: $fc");
+    expect(s).toContain('--argjson run "$' + '{RUN_JSON:-null}"');
+    expect(s).toContain("failedJobNames: (if $run then");
+    for (const field of [
+      "commitSha: $sha",
+      "workflowName: $wf",
+      'phase: "post_merge"',
+      "firstConclusion: $c",
+      "attemptCount: $attempt",
+      "classification: $cls",
+    ]) {
+      expect(s).toContain(field);
+    }
+  });
+
   it("describes a failed send as a warning that never blocks the merge step", () => {
     const s = step4();
     expect(s).toContain("⚠ Could not send the CI classification — continuing");

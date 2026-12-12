@@ -540,16 +540,20 @@ If any of these commands fails, treat the run as a real failure (fail closed).
 `classification` on this workflow's CI result with `PATCH /prs/$PR_RECORD_ID` `ciResults` (see
 [task-store-pr-tracking.md](../../../docs/task-store-pr-tracking.md#ci-workflow-results)). This
 writes only the failed workflow's result (`phase: post_merge`); no other result is written, and the
-watch, block and single rerun below are unchanged:
+watch, block and single rerun below are unchanged. The run has already failed, so send its known
+`{conclusion}` as `finalConclusion` too (an omitted one is stored as `null` = pending, which keeps
+`ciBaseRed` provisional) and the failed job names from `RUN_JSON` (`null` when it was not read),
+because the send upserts the whole row:
 ```bash
 if [ -n "$PR_RECORD_ID" ]; then
   curl -sf -X PATCH \
     -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
     -H "Content-Type: application/json" \
     "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID" \
-    -d "$(jq -nc --arg sha "$SQUASH_SHA" --arg wf "{name}" --arg c "{conclusion}" \
+    -d "$(jq -nc --arg sha "$SQUASH_SHA" --arg wf "{name}" --arg c "{conclusion}" --arg fc "{conclusion}" \
       --argjson attempt "{run_attempt}" --arg cls "$(echo "$CLASS" | jq -r .classification)" \
-      '{ciResults: [{commitSha: $sha, workflowName: $wf, phase: "post_merge", firstConclusion: $c, attemptCount: $attempt, classification: $cls}]}')" >/dev/null \
+      --argjson run "${RUN_JSON:-null}" \
+      '{ciResults: [{commitSha: $sha, workflowName: $wf, phase: "post_merge", firstConclusion: $c, finalConclusion: $fc, attemptCount: $attempt, classification: $cls, failedJobNames: (if $run then [$run.jobs[]? | select(.conclusion == "failure") | .name] else null end)}]}')" >/dev/null \
     || echo "⚠ Could not send the CI classification — continuing"
 fi
 ```
