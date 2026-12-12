@@ -3,21 +3,20 @@
  * Slim read-only HTTP client for the admin token-aggregation endpoints.
  *
  * The metrics TaskStoreProvider reads cron-run aggregates (AgentCronRun) for
- * cost efficiency and PR outcomes. The admin server returns already-grouped
+ * PR outcomes. The admin server returns already-grouped
  * aggregates; this client just shuttles them. Mirrors accounts-client.ts (Bearer auth, trailing-
  * slash strip, typed error).
  */
 
 // ─── Token aggregate shapes ───────────────────────────────────────────────────
 
-/** A single rolled-up token aggregate. `costUsd` present where the source has it. */
+/** A single rolled-up token aggregate. */
 export interface TokenAggregate {
   input: number;
   output: number;
   cacheRead: number;
   cacheCreation: number;
   total: number;
-  costUsd?: number;
 }
 
 /** A token aggregate keyed by a grouping value (agent id, cron name, model, …). */

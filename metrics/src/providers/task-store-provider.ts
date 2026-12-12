@@ -6,7 +6,7 @@
  * aggregating client-side in TypeScript, emitting MetricTables. api.ts parses
  * the result positionally, so column shapes must remain stable across providers.
  *
- * Cron-run token aggregates feed the cost-efficiency and PR-outcome reads.
+ * Cron-run token aggregates feed the PR-outcome read.
  *
  * Where a metric genuinely has no task-store equivalent (e.g. files-changed,
  * retries, fix-cascade depth — those lived only in the now-removed PostHog
@@ -14,11 +14,6 @@
  * (null/0) rather than dropped: every kind must return a valid table (AC#1).
  */
 
-import {
-  calculateCost,
-  normalizeModelToRateKey,
-  OPUS_MODEL,
-} from "@app-vitals/agent-lib/pricing";
 import { resolveQueryRange } from "../formatters.ts";
 import {
   type AdminMetricsClient,
@@ -336,8 +331,6 @@ export class TaskStoreProvider implements MetricsProvider {
         return this.mergedPrsByRepo(win, q.groupBy);
       case "prOutcomes":
         return this.prOutcomes(win);
-      case "costEfficiency":
-        return this.costEfficiency(win);
     }
   }
 
@@ -1351,133 +1344,6 @@ export class TaskStoreProvider implements MetricsProvider {
         }
         throw e;
       });
-  }
-
-  // ─ Cost efficiency ─
-
-  /**
-   * costEfficiency() — reads run-level cost data from admin cronRunTokenStats.
-   *
-   * Computes routedUsd (actual cost from admin aggregate) and opusUsd (all-Opus
-   * counterfactual via calculateCost) for each model family at three scopes.
-   * No Task or TaskRecord dependency.
-   *
-   * Columns: scope, model_family, routed_usd, opus_usd, savings_usd
-   *   - scope="fleet"          → fleet-wide totals from byModel (summed across agents)
-   *   - scope="agent:<agentId>"→ per-agent/per-model from byModel (individual agent rows)
-   *   - scope="cron:<key1>"   → per-cron×model from byCronModel
-   */
-  private async costEfficiency(win: {
-    from: string;
-    to: string;
-  }): Promise<MetricTable> {
-    const columns = [
-      "scope",
-      "model_family",
-      "routed_usd",
-      "opus_usd",
-      "savings_usd",
-    ];
-
-    const cronStats = await this.safeCronStats(win);
-
-    const rows: unknown[][] = [];
-
-    // ── Fleet-wide rows (byModel aggregated across all agents) ────────────────
-    // Collapse multiple agents' byModel rows into a single per-model-family total.
-    const fleetByModel = new Map<
-      string,
-      {
-        input: number;
-        output: number;
-        cacheRead: number;
-        cacheCreation: number;
-        costUsd: number;
-      }
-    >();
-
-    for (const entry of cronStats.byModel) {
-      const modelFamily = normalizeModelToRateKey(entry.key2) ?? entry.key2;
-      const existing = fleetByModel.get(modelFamily);
-      if (existing) {
-        existing.input += entry.input;
-        existing.output += entry.output;
-        existing.cacheRead += entry.cacheRead;
-        existing.cacheCreation += entry.cacheCreation;
-        existing.costUsd += entry.costUsd ?? 0;
-      } else {
-        fleetByModel.set(modelFamily, {
-          input: entry.input,
-          output: entry.output,
-          cacheRead: entry.cacheRead,
-          cacheCreation: entry.cacheCreation,
-          costUsd: entry.costUsd ?? 0,
-        });
-      }
-    }
-
-    for (const [modelFamily, agg] of fleetByModel) {
-      const routedUsd = agg.costUsd;
-      const opusUsd = calculateCost(
-        {
-          input_tokens: agg.input,
-          output_tokens: agg.output,
-          cache_read_input_tokens: agg.cacheRead,
-          cache_creation_input_tokens: agg.cacheCreation,
-        },
-        OPUS_MODEL,
-      );
-      const savingsUsd = opusUsd - routedUsd;
-      rows.push(["fleet", modelFamily, routedUsd, opusUsd, savingsUsd]);
-    }
-
-    // ── Per-agent/per-model rows (byModel, individual agent entries) ─────────
-    for (const entry of cronStats.byModel) {
-      const modelFamily = normalizeModelToRateKey(entry.key2) ?? entry.key2;
-      const routedUsd = entry.costUsd ?? 0;
-      const opusUsd = calculateCost(
-        {
-          input_tokens: entry.input,
-          output_tokens: entry.output,
-          cache_read_input_tokens: entry.cacheRead,
-          cache_creation_input_tokens: entry.cacheCreation,
-        },
-        OPUS_MODEL,
-      );
-      const savingsUsd = opusUsd - routedUsd;
-      rows.push([
-        `agent:${entry.key1}`,
-        modelFamily,
-        routedUsd,
-        opusUsd,
-        savingsUsd,
-      ]);
-    }
-
-    // ── Per-cron×model rows (byCronModel) ────────────────────────────────────
-    for (const entry of cronStats.byCronModel) {
-      const modelFamily = normalizeModelToRateKey(entry.key2) ?? entry.key2;
-      const routedUsd = entry.costUsd ?? 0;
-      const opusUsd = calculateCost(
-        {
-          input_tokens: entry.input,
-          output_tokens: entry.output,
-          cache_read_input_tokens: entry.cacheRead,
-          cache_creation_input_tokens: entry.cacheCreation,
-        },
-        OPUS_MODEL,
-      );
-      const savingsUsd = opusUsd - routedUsd;
-      rows.push([
-        `cron:${entry.key1}`,
-        modelFamily,
-        routedUsd,
-        opusUsd,
-        savingsUsd,
-      ]);
-    }
-
-    return table(columns, rows);
   }
 }
 

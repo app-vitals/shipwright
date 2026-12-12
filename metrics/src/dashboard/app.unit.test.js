@@ -1193,7 +1193,6 @@ describe("account param handling", () => {
       "coverage",
       "readiness",
       "systemCrons",
-      "costEfficiency",
     ]) {
       expect(buildSectionPath(key, "7d", all)).toContain("accountId=all");
     }
@@ -1204,14 +1203,13 @@ describe("account param handling", () => {
     expect(buildAdminTasksHref("", {}, all)).not.toContain("account=");
   });
 
-  test("all six staged sections carry accountId", () => {
+  test("all five staged sections carry accountId", () => {
     const keys = [
       "features",
       "mergedPrs",
       "coverage",
       "readiness",
       "systemCrons",
-      "costEfficiency",
     ];
     for (const key of keys) {
       expect(buildSectionPath(key, "7d", "acct_1")).toContain(

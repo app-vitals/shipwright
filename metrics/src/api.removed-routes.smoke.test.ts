@@ -1,6 +1,6 @@
 /**
  * metrics/src/api.removed-routes.smoke.test.ts
- * Smoke: the token-usage and queue routes are gone on both surfaces, the
+ * Smoke: the token-usage, queue and cost-efficiency routes are gone on both surfaces, the
  * retained PR outcomes route still answers, and the metrics service never
  * calls the chat token usage endpoint.
  */
@@ -40,13 +40,21 @@ const signedIn = () =>
   );
 
 describe("removed routes answer 404", () => {
-  for (const path of ["/metrics/tokens", "/metrics/queue"]) {
+  for (const path of [
+    "/metrics/tokens",
+    "/metrics/queue",
+    "/metrics/cost-efficiency",
+  ]) {
     test(`signed-in GET ${path} -> 404`, async () => {
       const res = await signedIn().request(`${path}?preset=7d`);
       expect(res.status).toBe(404);
     });
   }
-  for (const path of ["/public/metrics/tokens", "/public/metrics/queue"]) {
+  for (const path of [
+    "/public/metrics/tokens",
+    "/public/metrics/queue",
+    "/public/metrics/cost-efficiency",
+  ]) {
     test(`public GET ${path} -> 404`, async () => {
       const res = await createPublicMetricsApp(emptyProvider).request(path);
       expect(res.status).toBe(404);

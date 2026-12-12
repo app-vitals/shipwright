@@ -1687,7 +1687,6 @@ test.describe("Dashboard — staged section loading", () => {
     "coverage",
     "readiness",
     "system-crons",
-    "cost-efficiency",
   ];
 
   test("before scrolling only summary and trends are requested; scrolling a section requests its endpoint once", async ({
@@ -1846,12 +1845,12 @@ test.describe("Dashboard — staged section loading", () => {
     expect(seen).toContain("summary");
     expect(seen).toContain("trends");
 
-    await scrollToSection(page, "#cost-efficiency-section");
-    await expect(page.locator("#cost-efficiency-section")).toHaveAttribute(
+    await scrollToSection(page, "#merged-prs-section");
+    await expect(page.locator("#merged-prs-section")).toHaveAttribute(
       "data-state",
       "loaded",
     );
-    expect(seen.filter((e) => e === "cost-efficiency")).toHaveLength(1);
+    expect(seen.filter((e) => e === "merged-prs")).toHaveLength(1);
   });
 });
 

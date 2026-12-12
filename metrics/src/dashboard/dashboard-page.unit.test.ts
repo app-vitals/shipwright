@@ -405,37 +405,18 @@ describe("renderDashboardPage — basePath", () => {
   });
 });
 
-describe("renderDashboardPage — PCE-1.4 Cost Efficiency card", () => {
-  test("renders Cost Efficiency section when readOnly: true", () => {
-    const html = renderDashboardPage({ userName: "Public", readOnly: true });
-    expect(html).toContain('id="cost-efficiency-section"');
-    expect(html).toContain("Cost Efficiency");
-  });
-
-  test("does NOT render Cost Efficiency section when readOnly: false (default)", () => {
-    const html = renderDashboardPage({ userName: "Alice" });
-    expect(html).not.toContain('id="cost-efficiency-section"');
-  });
-
-  test("does NOT render Cost Efficiency section when readOnly is explicitly false", () => {
-    const html = renderDashboardPage({ userName: "Alice", readOnly: false });
-    expect(html).not.toContain('id="cost-efficiency-section"');
-  });
-
-  test("Cost Efficiency section contains model-mix bar", () => {
-    const html = renderDashboardPage({ userName: "Public", readOnly: true });
-    expect(html).toContain('class="model-mix-bar"');
-  });
-
-  test("Cost Efficiency section contains savings line elements", () => {
-    const html = renderDashboardPage({ userName: "Public", readOnly: true });
-    expect(html).toContain('id="ce-savings-line"');
-  });
-
-  test("Cost Efficiency section contains the static caveat", () => {
-    const html = renderDashboardPage({ userName: "Public", readOnly: true });
-    expect(html).toContain("all-Opus assumes identical token counts");
-  });
+describe("renderDashboardPage — cost efficiency removed", () => {
+  for (const readOnly of [true, false]) {
+    test(`readOnly: ${readOnly} renders no Cost Efficiency section or cost figure`, () => {
+      const html = renderDashboardPage({ userName: "Alice", readOnly });
+      expect(html).not.toContain("cost-efficiency");
+      expect(html).not.toContain("Cost Efficiency");
+      expect(html).not.toContain("model-mix");
+      expect(html).not.toContain("Routed Cost");
+      expect(html).not.toContain("All-Opus");
+      expect(html).not.toMatch(/id="ce-/);
+    });
+  }
 
   test("readOnly page snapshot matches", () => {
     const html = renderDashboardPage({ userName: "Public", readOnly: true });
@@ -672,11 +653,9 @@ describe("renderDashboardPage — staged section markers", () => {
     expect(html).toContain("--section-min-height:");
   });
 
-  test("public page stages the same sections it renders (cost efficiency, no admin-only ones)", () => {
+  test("public page stages the same sections it renders (no admin-only ones)", () => {
     const html = renderDashboardPage({ userName: "Public", readOnly: true });
-    expect(stagedKeys(html).sort()).toEqual(
-      ["costEfficiency", "features", "mergedPrs"].sort(),
-    );
+    expect(stagedKeys(html).sort()).toEqual(["features", "mergedPrs"].sort());
   });
 
   test("summary KPIs, trends and summary-derived panels are not staged", () => {
