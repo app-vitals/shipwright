@@ -1270,12 +1270,15 @@ export function createBundleCompleteQuery(opts?: {
   fetchFn?: FetchFn;
   /** Override for the `.shipwright/branches.json` lookup (tests). */
   isUnbundled?: UnbundledBranchLookup;
+  /** Workspace root for the default lookup (tests); defaults to resolveWorkspacePath(). */
+  workspacePath?: string;
 }): (branch: string, repo: string, prNumber?: number) => Promise<boolean> {
   const taskStoreUrl = (process.env.SHIPWRIGHT_TASK_STORE_URL ?? "").trim();
   const taskStoreToken = (process.env.SHIPWRIGHT_TASK_STORE_TOKEN ?? "").trim();
   const doFetch: FetchFn = opts?.fetchFn ?? fetch;
 
-  const isUnbundled = opts?.isUnbundled ?? defaultUnbundledLookup;
+  const isUnbundled =
+    opts?.isUnbundled ?? defaultUnbundledLookup(opts?.workspacePath);
 
   return async (
     branch: string,
@@ -1357,8 +1360,12 @@ export function readUnbundledBranches(
   }
 }
 
-const defaultUnbundledLookup: UnbundledBranchLookup = (repo, branch) =>
-  readUnbundledBranches(resolveWorkspacePath(), repo).has(branch);
+const defaultUnbundledLookup =
+  (workspacePath?: string): UnbundledBranchLookup =>
+  (repo, branch) =>
+    readUnbundledBranches(workspacePath ?? resolveWorkspacePath(), repo).has(
+      branch,
+    );
 
 // ─── Repo-tolerant candidate collection ───────────────────────────────────────
 

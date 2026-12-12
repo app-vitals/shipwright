@@ -1936,6 +1936,36 @@ describe("createBundleCompleteQuery", () => {
     expect(readUnbundledBranches(ws, "org/repo").size).toBe(0);
   });
 
+  test("default lookup reads branches.json under the injected workspace root", async () => {
+    const ws = mkdtempSync(join(tmpdir(), "ub-default-"));
+    const dir = join(ws, "repos", "repo", ".shipwright");
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(join(dir, "branches.json"), '{"unbundled":["feat/listed"]}');
+    const fakeFetch = (async (u: string) => {
+      const branch = new URL(String(u)).searchParams.get("branch");
+      return {
+        ok: true,
+        json: async () => ({
+          tasks: [
+            { id: "A", branch, status: "pr_open", pr: 7 },
+            { id: "B", branch, status: "pending", pr: null },
+          ],
+        }),
+      } as Response;
+    }) as unknown as typeof fetch;
+    const query = createBundleCompleteQuery({
+      fetchFn: fakeFetch,
+      workspacePath: ws,
+    });
+    // Listed branch: unbundled, so only the PR-owning task gates.
+    expect(await query("feat/listed", "org/repo", 7)).toBe(true);
+    // Unlisted branch: bundled, so the pending sibling still holds the PR.
+    expect(await query("feat/unlisted", "org/repo", 7)).toBe(false);
+    // Same branch name in a repo with no config: bundled.
+    expect(await query("feat/listed", "org/other", 7)).toBe(false);
+    rmSync(ws, { recursive: true, force: true });
+  });
+
   test("returns true when the branch has zero tasks", async () => {
     const fakeFetch = (async () =>
       ({
