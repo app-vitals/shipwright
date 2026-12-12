@@ -557,8 +557,26 @@ describe("review.md — kept guards (DTA-10.4 'keep in spine')", () => {
     // biome-ignore lint/suspicious/noTemplateCurlyInString: literal shell placeholder in asserted prompt text, not JS interpolation
     expect(block).toContain('`REF="${headRefOid}@${SUBMITTED_AT}"`');
     const pfl = indexOfOrFail(block, "**PFL-5.2**");
-    const complete = indexOfOrFail(block, "6. Step 11b.");
+    const complete = indexOfOrFail(block, "7. Step 11b.");
     expect(pfl).toBeLessThan(complete);
+  });
+
+  it("Step 11: review pass write runs after the ledger POSTs and the post, before 11b, and is non-fatal", () => {
+    const block = norm(stepBlock("11"));
+    const post = indexOfOrFail(
+      block,
+      "gh api -X POST /repos/{org}/{repo}/pulls/{pr}/reviews",
+    );
+    const pfl = indexOfOrFail(block, "**PFL-5.2**");
+    const pass = indexOfOrFail(block, "**Review pass (11a)**");
+    const complete = indexOfOrFail(block, "7. Step 11b.");
+    expect(post).toBeLessThan(pass);
+    expect(pfl).toBeLessThan(pass);
+    expect(pass).toBeLessThan(complete);
+    expect(block).toContain("scripts/build-review-pass-payload.ts");
+    expect(block).toContain("POST /prs/${PR_RECORD_ID}/review-passes");
+    expect(block).toContain("(5xx included)");
+    expect(block).toContain("never blocks 11b");
   });
 
   it("Step 11: staged path is one PATCH that clears the claim, no 11b", () => {

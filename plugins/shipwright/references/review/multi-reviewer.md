@@ -102,3 +102,10 @@ and omits all of this.
 - **Wording.** Attribution text states only who reported what. It must not contain the word `verdict`, never reports a
   reviewer's own recommendation, and never mentions config paths. Staged reviews (`auto_post_reviews` false) carry the
   attribution through the same review JSON, so nothing extra is stored.
+
+## Review pass record (Step 11a)
+
+The pass payload reads the data this file defines: the configured roster (each entry's resolved `model`), the saved
+`pr_{pr}_reviewer_{type}.json` responses for per-reviewer returned counts, and the merged `sources` side map for each
+finding's `reviewers`. Keep verifier-dropped findings long enough to hand to the builder with `substantiated: false`.
+Mechanics: [ledger-and-findings.md](ledger-and-findings.md).
