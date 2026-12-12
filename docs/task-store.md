@@ -335,6 +335,8 @@ Every system cron (docs-freshness, test-readiness, entropy, environments, securi
 
 Coverage snapshots, readiness snapshots, repo cron runs, patrol findings and block episodes (including the `GET /block-episodes` reads) are documented in [`task-store-telemetry.md`](./task-store-telemetry.md).
 
+Each block that opens writes one `BlockEpisode` row, recorded by an optional after-commit `onTransition` callback on `TaskService`, `PullRequestService` and `StaleClaimReaper`. Writes that set a block accept an optional `reasonCode` (stored as `blockedReasonCode`); the seeded reason codes, their resolvers, the field and the callback contract are in [`task-store-block-episodes.md`](./task-store-block-episodes.md).
+
 ### Planning documents (schema)
 
 `PlanDocument` (PLU-2.1) records one planning file per row: `id`, `accountId`, `session` (slug), `kind` (`spec` | `plan`), `number` (specs 1, 2, 3… per session; plans always 1), `repo` (home repo), `path`, `repos` (target `org/repo` list, default empty), optional `prUrl` and `originTaskId`, the optional stamp `pluginVersion`, `model` and `ranBy` (quality-recording 4.1: nullable columns, `NULL` on rows written before migration `20261212020000_add_plan_document_stamp`; first write wins), `createdAt`, `updatedAt`. It is unique on `(accountId, session, kind, number)`. Migration `20261129010000_drop_plan_document_legacy_columns` (session-documents-simplify-2.3) dropped the original `title`, `owner`, `state`, `commitSha` and `plannedAt` columns and the state enum: PR status and planned-ness are derived on read, and the session's owner is the only owner (and ACM-5.2 later dropped the document `ownerId` / `ownerType` too).
