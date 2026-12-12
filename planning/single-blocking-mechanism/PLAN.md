@@ -46,7 +46,7 @@ Add → migrate → remove: 1.1 and 1.2 stop all reads and writes of the columns
 |---|---|---|---|---|---|
 | single-blocking-mechanism-1.1 | refactor: gate misses use regular blocked state and event-derived count | — | API | 4 | sonnet |
 | single-blocking-mechanism-1.2 | refactor: remove gateHold filtering from the loop | 1.1 | Background | 3 | sonnet |
-| single-blocking-mechanism-1.3 | chore: drop gateHold and gateMissCount columns | 1.1, 1.2 | Database | 3 | sonnet |
+| single-blocking-mechanism-1.3 | chore: drop gateHold and gateMissCount columns | single-blocking-mechanism-1.1@deployed, single-blocking-mechanism-1.2@deployed | Database | 3 | sonnet |
 | single-blocking-mechanism-1.4 | docs: document the single blocking mechanism rule | 1.1, 1.2 | CLI | 2 | haiku |
 
 ### Dependency Map
@@ -55,7 +55,7 @@ Add → migrate → remove: 1.1 and 1.2 stop all reads and writes of the columns
 [START]
   └─ 1.1 gate misses use regular blocked state (no deps)
         └─ 1.2 remove gateHold filtering in loop (needs 1.1)
-              ├─ 1.3 drop columns (needs 1.1, 1.2)
+              ├─ 1.3 drop columns (needs 1.1@deployed, 1.2@deployed)
               └─ 1.4 docs + reviewer rule (needs 1.1, 1.2)
 ```
 
@@ -63,5 +63,5 @@ Add → migrate → remove: 1.1 and 1.2 stop all reads and writes of the columns
 |---|---|---|---|
 | 1.1 | — | 1.2, 1.3, 1.4 | |
 | 1.2 | 1.1 | 1.3, 1.4 | |
-| 1.3 | 1.1, 1.2 | — | |
+| 1.3 | 1.1@deployed, 1.2@deployed | — | |
 | 1.4 | 1.1, 1.2 | — | |
