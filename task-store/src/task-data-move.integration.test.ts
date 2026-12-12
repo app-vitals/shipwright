@@ -254,7 +254,7 @@ describeOrSkip("task data move (integration)", () => {
   it("apply moves exactly the repo's records and leaves everything else", async () => {
     const receipt = await applyMove(db, MAPPING);
 
-    expect(receipt.rows).toHaveLength(14);
+    expect(receipt.rows).toHaveLength(15);
     for (const [table, id] of [
       ["Task", "T-ONE-1"],
       ["Task", "T-ONE-2"],
@@ -621,7 +621,7 @@ describeOrSkip("task data move (integration)", () => {
       const receipt = JSON.parse(
         readFileSync(receiptPath, "utf8"),
       ) as MoveReceipt;
-      expect(receipt.rows).toHaveLength(14);
+      expect(receipt.rows).toHaveLength(15);
       expect(await accountOf(db, "Task", "id", "T-ONE-1")).toBe(TARGET);
 
       // An existing receipt is never overwritten.
