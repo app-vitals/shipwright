@@ -304,18 +304,18 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
   // Speed and waiting row (SPEC Feature 4): operator only. The public surface
   // has a null waitingOnPersonCount and no sessions list, so it gets no row.
   const sessionsHref = escapeHtml(`${opts.adminBaseUrl ?? ""}/admin/sessions`);
-  const speedRow = `        <div class="kpi-grid kpi-grid--speed" data-row="speed">
-          <div class="kpi-card kpi-card--speed" data-tile="cycle-time">
+  const speedRow = `        <div class="speed-grid" data-row="speed">
+          <div class="speed-card" data-tile="cycle-time">
             <div class="kpi-label">Cycle time${infoIcon("Mean hours from task start to merge, over tasks completed in the selected range that have a positive duration")}</div>
             <div class="kpi-value" id="kpi-cycle-time"><span class="skeleton">&nbsp;</span></div>
             <div class="kpi-meta">start to merge</div>
           </div>
-          <div class="kpi-card kpi-card--speed" data-tile="merge-to-deployed">
+          <div class="speed-card" data-tile="merge-to-deployed">
             <div class="kpi-label">Merge to deployed${infoIcon("Mean hours from merge to deploy, over tasks in the selected range that have both timestamps. Shows no value when no task has both")}</div>
             <div class="kpi-value" id="kpi-merge-to-deployed"><span class="skeleton">&nbsp;</span></div>
             <div class="kpi-meta" id="kpi-merge-to-deployed-meta">based on -- tasks</div>
           </div>
-          <div class="kpi-card kpi-card--speed" data-tile="waiting-on-person">
+          <div class="speed-card" data-tile="waiting-on-person">
             <div class="kpi-label">Waiting on a person${infoIcon("Tasks waiting on a person right now, as shown on the sessions list. Session-scoped: a waiting task with no session is not counted on the sessions list and is not visible there")}</div>
             <div class="kpi-value" id="kpi-waiting"><span class="skeleton">&nbsp;</span></div>
             <div class="kpi-meta"><a id="kpi-waiting-link" href="${sessionsHref}">View sessions</a> (session-scoped; tasks with no session are not listed)</div>

@@ -311,12 +311,15 @@ body {
   gap: 12px;
 }
 
-.kpi-grid--speed {
+.speed-grid {
   margin-top: 12px;
+  display: grid;
   grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 12px;
 }
 
-.kpi-card {
+.kpi-card,
+.speed-card {
   background: var(--surface);
   padding: 1.25rem 1rem;
   display: flex;
@@ -965,7 +968,8 @@ body {
 /* ─── Responsive ────────────────────────────────────────────────────────── */
 
 @media (max-width: 1024px) {
-  .kpi-grid {
+  .kpi-grid,
+  .speed-grid {
     grid-template-columns: repeat(3, 1fr);
   }
   .quality-grid {
@@ -980,7 +984,8 @@ body {
   .app {
     padding: 20px 1rem 2rem;
   }
-  .kpi-grid {
+  .kpi-grid,
+  .speed-grid {
     grid-template-columns: 1fr 1fr;
   }
   .quality-grid {

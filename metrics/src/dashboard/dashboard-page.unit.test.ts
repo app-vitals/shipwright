@@ -936,7 +936,7 @@ describe("renderDashboardPage — speed and waiting row", () => {
   test("operations renders three tiles with tooltips after the headline", () => {
     const html = renderDashboardPage(BASE_OPTS);
     const r = row(html);
-    expect((r.match(/class="kpi-card kpi-card--speed"/g) ?? []).length).toBe(3);
+    expect((r.match(/class="speed-card"/g) ?? []).length).toBe(3);
     for (const id of [
       "kpi-cycle-time",
       "kpi-merge-to-deployed",
