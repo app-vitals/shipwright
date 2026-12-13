@@ -174,6 +174,54 @@ const PR_RECORD_KEYS = {
   commitsImplementation: true,
 } satisfies Record<keyof PrRecord, true>;
 
+// Export reads carry their own field list so the dashboard projections above
+// do not grow: exports need the human-readable `title`, which no metric reads.
+export type ExportTaskRecord = Pick<
+  TaskSchema,
+  | "id"
+  | "title"
+  | "status"
+  | "repo"
+  | "session"
+  | "layer"
+  | "hours"
+  | "complexity"
+  | "pr"
+  | "model"
+  | "createdAt"
+  | "startedAt"
+  | "completedAt"
+  | "mergedAt"
+  | "deployedAt"
+  | "prCreatedAt"
+  | "ciFixAttempts"
+>;
+
+const EXPORT_TASK_KEYS = {
+  id: true,
+  title: true,
+  status: true,
+  repo: true,
+  session: true,
+  layer: true,
+  hours: true,
+  complexity: true,
+  pr: true,
+  model: true,
+  createdAt: true,
+  startedAt: true,
+  completedAt: true,
+  mergedAt: true,
+  deployedAt: true,
+  prCreatedAt: true,
+  ciFixAttempts: true,
+} satisfies Record<keyof ExportTaskRecord, true>;
+
+/** Every ExportTaskRecord key — the `fields` for export task reads. */
+export const EXPORT_TASK_FIELDS = Object.keys(
+  EXPORT_TASK_KEYS,
+) as (keyof typeof EXPORT_TASK_KEYS)[];
+
 /** Every TaskRecord key, in declaration order — the `fields` for task reads. */
 export const TASK_RECORD_FIELDS = Object.keys(
   TASK_RECORD_KEYS,
@@ -549,9 +597,12 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     };
   }
 
-  private async fetch<T>(path: string): Promise<T> {
+  private async fetch<T>(
+    path: string,
+    extraHeaders?: Record<string, string>,
+  ): Promise<T> {
     const res = await this.fetchImpl(`${this.baseUrl}${path}`, {
-      headers: this.headers(),
+      headers: { ...this.headers(), ...extraHeaders },
     });
     if (!res.ok) {
       throw new TaskStoreClientError(
@@ -610,6 +661,43 @@ export class HttpTaskStoreClient implements TaskStoreClient {
       if (cursor === null) break;
     }
     return all;
+  }
+
+  /**
+   * Export read: yields one store page of tasks at a time (cursor-walked), so
+   * a caller can stream rows without holding the whole result. Uses the export
+   * field list and always goes to the store (`no-cache`) — never a cached
+   * dashboard read — so an export reflects the store as of the request.
+   */
+  async *exportTaskPages(
+    params: { status?: string; repo?: string; accountId?: string } = {},
+  ): AsyncGenerator<ExportTaskRecord[], void, undefined> {
+    let cursor: string | null = null;
+    for (let guard = 0; guard < 10_000; guard++) {
+      const qs = HttpTaskStoreClient.query({
+        status: params.status,
+        repo: params.repo,
+        accountId: this.account(params.accountId),
+        limit: String(PAGE_LIMIT),
+        fields: EXPORT_TASK_FIELDS.join(","),
+        cursor: cursor ?? undefined,
+      });
+      const res: PageEnvelope<ExportTaskRecord> = await this.fetch(
+        `/tasks${qs}`,
+        { "Cache-Control": "no-cache" },
+      );
+      const page = res.tasks ?? [];
+      if (page.length > 0) yield page;
+      cursor = res.nextCursor ?? null;
+      if (cursor === null) return;
+    }
+  }
+
+  /** Flattened rows of {@link exportTaskPages}, each exactly once. */
+  async *exportTasks(
+    params: { status?: string; repo?: string; accountId?: string } = {},
+  ): AsyncGenerator<ExportTaskRecord, void, undefined> {
+    for await (const page of this.exportTaskPages(params)) yield* page;
   }
 
   async listTasks(params: {
