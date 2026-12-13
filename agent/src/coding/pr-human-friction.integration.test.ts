@@ -34,6 +34,7 @@ interface StoredPr {
   prNumber: number;
   state: string;
   mergedAt: string;
+  updatedAt: string;
   commitsAtMerge: number;
   humanReviewComments: number | null;
   humanChangeRequests: number | null;
@@ -47,13 +48,18 @@ interface Scenario {
   passes?: string;
 }
 
-function makeHarness(scenarios: Record<number, Scenario>, prNumbers: number[]) {
+function makeHarness(
+  scenarios: Record<number, Scenario>,
+  prNumbers: number[],
+  updatedAt: Record<number, string> = {},
+) {
   const prs: StoredPr[] = prNumbers.map((n) => ({
     id: `pr-${n}`,
     repo,
     prNumber: n,
     state: "merged",
     mergedAt: "2026-07-15T00:00:00.000Z",
+    updatedAt: updatedAt[n] ?? "2026-07-15T00:00:00.000Z",
     commitsAtMerge: 1,
     humanReviewComments: null,
     humanChangeRequests: null,
@@ -91,8 +97,14 @@ function makeHarness(scenarios: Record<number, Scenario>, prNumbers: number[]) {
         headers: { "Content-Type": "application/json" },
       });
     if (u.pathname === "/prs" && method === "GET") {
+      // Honor updatedSince like the real store: a wrong cutoff must drop records.
+      const since = u.searchParams.get("updatedSince");
       return json({
-        prs: prs.filter((p) => p.state === u.searchParams.get("state")),
+        prs: prs.filter(
+          (p) =>
+            p.state === u.searchParams.get("state") &&
+            (since === null || Date.parse(p.updatedAt) >= Date.parse(since)),
+        ),
         nextCursor: null,
       });
     }
@@ -224,6 +236,22 @@ describe("human-friction pass", () => {
     await reconcilePrState(h.deps);
     expect(h.ghCalls.filter((c) => c.includes("/pulls/"))).toEqual([]);
     expect(frictionPatches(h)).toHaveLength(2);
+  });
+
+  test("only merged PRs updated within the last 48h are listed and recorded", async () => {
+    const h = makeHarness({ 1: {}, 2: {} }, [1, 2], {
+      1: "2026-07-14T00:00:00.000Z", // exactly NOW - 48h: inside the window
+      2: "2026-07-13T23:59:59.999Z", // just outside the window
+    });
+    await reconcilePrState(h.deps);
+    const frictionList = h.fetchCalls.filter(
+      (c) => c.startsWith("GET /prs?") && c.includes("humanFrictionRecordedAt"),
+    );
+    expect(frictionList).toHaveLength(1);
+    const params = new URL(`https://x${frictionList[0].slice(4)}`).searchParams;
+    expect(params.get("updatedSince")).toBe("2026-07-14T00:00:00.000Z");
+    expect(frictionPatches(h).map((p) => p.id)).toEqual(["pr-1"]);
+    expect(h.ghCalls.some((c) => c.includes("pulls/2/"))).toBe(false);
   });
 
   test("kill switch false makes no GitHub or task-store calls for the pass", async () => {
