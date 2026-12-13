@@ -109,6 +109,7 @@ import {
 } from "../openapi-schemas.ts";
 import {
   type CensusEntryInput,
+  type GetPullRequestOptions,
   MAX_CENSUS_ENTRIES,
   type PullRequestServiceLike,
   type PullRequestUpdate,
@@ -208,7 +209,7 @@ const listRoute = createRoute({
   tags: ["PRs"],
   summary: "List pull requests",
   description:
-    "Returns `{ prs, total, limit, nextCursor }`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400. Keyset order is (createdAt, id); `?blocked=true` wraps an internal offset in the cursor. `?fields=a,b` projects each record to exactly `id` plus the named fields (unknown field: 400; `limit` up to 1000 only with `fields`) — see the `fields` parameter; it composes with `?ready` and `?blocked` and leaves cursors unchanged. `?ready=true` returns only unclaimed PRs (`claimedBy IS NULL`); `?blocked=true` returns PRs where `pr.blocked===true` OR a linked task has `status='blocked'` (resolved live via `(Task.repo, Task.pr)`, so a PR shared by several bundled tasks is blocked if any one of them is). `repo`/`org` are repeatable query params combined via AND; `sort` orders by `createdAt` (`asc` default). Agent tokens only see PRs in their configured repos (ANDed with `repo`/`org`); `repos: []` means zero access and returns an empty list (`total: 0`), never all PRs. Admin tokens see all.",
+    "Returns `{ prs, total, limit, nextCursor }`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400. Keyset order is (createdAt, id); `?blocked=true` wraps an internal offset in the cursor. `?fields=a,b` projects each record to exactly `id` plus the named fields (unknown field: 400; `limit` up to 1000 only with `fields`) — see the `fields` parameter; it composes with `?ready` and `?blocked` and leaves cursors unchanged. `?ready=true` returns only unclaimed PRs (`claimedBy IS NULL`); `?blocked=true` returns PRs where `pr.blocked===true` OR a linked task has `status='blocked'` (resolved live via `(Task.repo, Task.pr)`, so a PR shared by several bundled tasks is blocked if any one of them is). `repo`/`org` are repeatable query params combined via AND; `sort` orders by `createdAt` (`asc` default). Agent tokens only see PRs in their configured repos (ANDed with `repo`/`org`); `repos: []` means zero access and returns an empty list (`total: 0`), never all PRs. Admin tokens see all. Each record also carries the derived `mainGreen`, `held` and `strictPerfect` (not under `?fields=`); `coverageLinesDelta` is always `null` on a list - read `GET /prs/:id` for it.",
   request: {
     query: PrListQuerySchema,
   },
@@ -293,7 +294,7 @@ const getOneRoute = createRoute({
   tags: ["PRs"],
   summary: "Fetch a single pull request",
   description:
-    "Fetches a single PR record by its ID. Returns `404` if not found or out of the token's repo scope. Agent tokens with `repos: []` have zero access.",
+    "Fetches a single PR record by its ID. Returns `404` if not found or out of the token's repo scope. Agent tokens with `repos: []` have zero access. Also returns the derived outcome fields `mainGreen`, `held`, `strictPerfect` and `coverageLinesDelta` (the only read that computes the coverage delta, from the merge commit's snapshot and the latest earlier snapshot on the same branch).",
   request: {
     params: PrIdParamSchema,
   },
@@ -813,7 +814,7 @@ export function createPrsRoutes(
   // its resolved account; admin: only when narrowed via ?accountId=).
   async function loadScopedPr(
     c: Context<TaskStoreAuthEnv>,
-    opts?: { withLinkedDefects?: boolean },
+    opts?: GetPullRequestOptions,
   ): Promise<PullRequestWithLinkedDefects> {
     const pr = await prService.get(c.req.param("id") ?? "", opts);
     const repos = c.get("repos");
@@ -883,6 +884,7 @@ export function createPrsRoutes(
           : undefined,
       updatedSince: c.req.query("updatedSince"),
       withLinkedDefects: true,
+      withOutcomeFields: true,
     });
     return c.json(
       {
@@ -1132,7 +1134,11 @@ export function createPrsRoutes(
   // ─── Get one ───────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
   app.openapi(getOneRoute, async (c): Promise<any> => {
-    const pr = await loadScopedPr(c, { withLinkedDefects: true });
+    const pr = await loadScopedPr(c, {
+      withLinkedDefects: true,
+      withOutcomeFields: true,
+      withCoverage: true,
+    });
     return c.json(withCommitsAfterOpen(pr), 200);
   });
 

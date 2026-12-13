@@ -1879,7 +1879,7 @@
           "PRs"
         ],
         "summary": "List pull requests",
-        "description": "Returns `{ prs, total, limit, nextCursor }`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400. Keyset order is (createdAt, id); `?blocked=true` wraps an internal offset in the cursor. `?fields=a,b` projects each record to exactly `id` plus the named fields (unknown field: 400; `limit` up to 1000 only with `fields`) — see the `fields` parameter; it composes with `?ready` and `?blocked` and leaves cursors unchanged. `?ready=true` returns only unclaimed PRs (`claimedBy IS NULL`); `?blocked=true` returns PRs where `pr.blocked===true` OR a linked task has `status='blocked'` (resolved live via `(Task.repo, Task.pr)`, so a PR shared by several bundled tasks is blocked if any one of them is). `repo`/`org` are repeatable query params combined via AND; `sort` orders by `createdAt` (`asc` default). Agent tokens only see PRs in their configured repos (ANDed with `repo`/`org`); `repos: []` means zero access and returns an empty list (`total: 0`), never all PRs. Admin tokens see all.",
+        "description": "Returns `{ prs, total, limit, nextCursor }`. `nextCursor` is an opaque cursor — pass it back as `?cursor=` to fetch the next page; it is `null` on the last page. A malformed cursor is a 400. Keyset order is (createdAt, id); `?blocked=true` wraps an internal offset in the cursor. `?fields=a,b` projects each record to exactly `id` plus the named fields (unknown field: 400; `limit` up to 1000 only with `fields`) — see the `fields` parameter; it composes with `?ready` and `?blocked` and leaves cursors unchanged. `?ready=true` returns only unclaimed PRs (`claimedBy IS NULL`); `?blocked=true` returns PRs where `pr.blocked===true` OR a linked task has `status='blocked'` (resolved live via `(Task.repo, Task.pr)`, so a PR shared by several bundled tasks is blocked if any one of them is). `repo`/`org` are repeatable query params combined via AND; `sort` orders by `createdAt` (`asc` default). Agent tokens only see PRs in their configured repos (ANDed with `repo`/`org`); `repos: []` means zero access and returns an empty list (`total: 0`), never all PRs. Admin tokens see all. Each record also carries the derived `mainGreen`, `held` and `strictPerfect` (not under `?fields=`); `coverageLinesDelta` is always `null` on a list - read `GET /prs/:id` for it.",
         "parameters": [
           {
             "schema": {
@@ -2364,7 +2364,7 @@
           "PRs"
         ],
         "summary": "Fetch a single pull request",
-        "description": "Fetches a single PR record by its ID. Returns `404` if not found or out of the token's repo scope. Agent tokens with `repos: []` have zero access.",
+        "description": "Fetches a single PR record by its ID. Returns `404` if not found or out of the token's repo scope. Agent tokens with `repos: []` have zero access. Also returns the derived outcome fields `mainGreen`, `held`, `strictPerfect` and `coverageLinesDelta` (the only read that computes the coverage delta, from the merge commit's snapshot and the latest earlier snapshot on the same branch).",
         "parameters": [
           {
             "schema": {
@@ -8105,6 +8105,44 @@
             ],
             "example": 3,
             "description": "Derived on read, not stored: max(0, commitsAtMerge - commitsAtOpen). Null (not 0) when either count is unknown."
+          },
+          "mainGreen": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "enum": [
+              "pass",
+              "miss",
+              "unknown",
+              null
+            ],
+            "example": "pass",
+            "description": "Derived on read, not stored: whether the default branch was green when the PR merged, from the recorded post-merge CI result (pass = not red, miss = red, unknown = not recorded). Null when the PR has no quality verdict (a non-Shipwright PR, or not yet evaluated). Returned by GET /prs and GET /prs/:id (not under `?fields=`)."
+          },
+          "held": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "example": true,
+            "description": "Derived on read, not stored: whether the PR held. Null until 30 days after merge, when unmerged, with no quality verdict, or when linked defects are unknown. False when mainGreen is miss or linkedDefects is above 0; true when linkedDefects is 0. Returned by GET /prs and GET /prs/:id."
+          },
+          "strictPerfect": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "example": true,
+            "description": "Derived on read, not stored: true only when the verdict is perfect, mainGreen is pass, held is true and there was no friction (no pre-merge CI first-attempt failures, no human change requests). False as soon as any of those is a known failure; null when nothing failed but something is unknown, or with no verdict. Returned by GET /prs and GET /prs/:id."
+          },
+          "coverageLinesDelta": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "example": 0.4,
+            "description": "Derived on read, not stored: lines coverage percent at the PR's merge commit minus the latest earlier snapshot on the same (default) branch; may be negative. Computed only by GET /prs/:id. GET /prs always returns null for it (no per-row snapshot lookups on a list). Null too when either snapshot is missing or the PR has no quality verdict."
           },
           "verdictOutcome": {
             "type": [
