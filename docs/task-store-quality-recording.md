@@ -38,7 +38,7 @@ Each `origin=shipwright` PR gets a quality verdict when it is observed merged or
 
 `GET /prs` and `GET /prs/:id` return four derived, unstored outcome fields (quality recording, Feature 8), computed on read by `deriveOutcomeFields` (`task-store/src/outcome-fields.ts`) with the service clock. None is returned under `?fields=`, and none is on the PATCH response.
 
-- **No verdict, no outcome:** a PR with no quality verdict (a non-Shipwright PR, or one not yet evaluated) reads all four as `null`.
+- **No verdict, no outcome:** a PR with no quality verdict (a non-Shipwright PR, or one not yet evaluated) or a `blank` verdict reads all four as `null`.
 - **`mainGreen`:** `pass` when the recorded post-merge CI result says the default branch was not red (`ciBaseRed` false), `miss` when red, `unknown` when not recorded.
 - **`held`:** `null` until 30 days after merge (and while unmerged). Then `false` when `mainGreen` is `miss` or `linkedDefects` is above 0, `true` when `linkedDefects` is 0, `null` when it is unknown.
 - **`strictPerfect`:** `true` only for a `perfect` verdict with `mainGreen` `pass`, `held` true and no friction. Friction is the pre-merge workflow results whose first attempt failed (unknown until the PR's CI has been checked) plus `humanChangeRequests`. Any known failure reads `false`; otherwise unknowns read `null`.
