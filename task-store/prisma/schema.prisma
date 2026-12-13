@@ -374,6 +374,15 @@ model PullRequest {
   commitsAtOpen  Int?
   commitsAtMerge Int?
 
+  // ─── Human friction (quality-recording 6.3) ───
+  // All four nullable, purely additive, and written together or not at all
+  // (PATCH /prs/:id rejects a partial set with 400; see human-friction.ts).
+  // A PR with none recorded reads all four as null, never 0.
+  humanReviewComments     Int?
+  humanChangeRequests     Int?
+  approvalsDismissed      Int?
+  humanFrictionRecordedAt String? // ISO timestamp of when the counts were recorded
+
   // ─── Quality verdict (quality-recording 3.1) ───
   // Computed by PullRequestService.update() on the merged/closed transition
   // (and again when commitsAtMerge arrives while the outcome is blank); only

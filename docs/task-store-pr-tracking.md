@@ -72,6 +72,13 @@ Historical backfill via a one-time script remains out of scope.
 - **Read:** `GET /prs` and `GET /prs/:id` (and the PATCH response) return both raw counts plus the derived, unstored `commitsAfterOpen`. It is `null` when either count is unknown (not `0`), otherwise `max(0, commitsAtMerge - commitsAtOpen)`, so a lower count at merge returns `0` and both raw counts are kept. With `?fields=`, `commitsAfterOpen` is returned only when both raw counts are requested.
 - **Separate from the commit split:** `commitCount` and the four `commits*` split columns written by the census sweep are unchanged. The pure calculation is `commitsAfterOpen()` in `task-store/src/commits-after-open.ts`.
 
+## Human friction
+
+`PullRequest` stores four nullable columns (quality recording): `humanReviewComments`, `humanChangeRequests` and `approvalsDismissed` (integers), and `humanFrictionRecordedAt` (ISO 8601 time the counts were recorded). They are added by an additive migration; existing rows read back `null` and there is no backfill.
+
+- **Write:** `PATCH /prs/:id` accepts all four together or none. A PATCH carrying some but not all of them (a count without the time, or the time without every count) returns `400` naming the missing fields, and nothing is written. Counts must be non-negative integers and the time an ISO 8601 string. A `null` value counts as not supplied and never overwrites a stored value.
+- **Read:** `GET /prs`, `GET /prs/:id` and the PATCH response return all four. A PR that never had them recorded reads all four as `null`, never `0`, so a record with a time but null counts cannot exist through the API.
+
 ## Linked defects
 
 `Task.causedByPr` (quality recording) is a nullable string in `org/repo#number` form (for example `org/repo#12`): the PR a defect traces back to. It is **not** `Task.pr`, which is the PR the task itself produces; a defect-fix task has its own `pr` and a `causedByPr` naming the earlier PR. The column is added by an additive migration, so existing rows read back `null`. Nothing infers it and no command is required to set it; a task without it simply never counts.
