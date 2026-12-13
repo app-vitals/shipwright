@@ -6431,6 +6431,22 @@
           "host"
         ]
       },
+      "UpdateAccountRegistryCredentialBody": {
+        "type": "object",
+        "properties": {
+          "credential": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "minLength": 1,
+            "description": "The new read-only pull credential, or null to clear it. Write-only."
+          }
+        },
+        "required": [
+          "credential"
+        ]
+      },
       "AccountImage": {
         "type": "object",
         "properties": {
@@ -13808,6 +13824,98 @@
           },
           "409": {
             "description": "Registry still has images",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/accounts/{accountId}/registries/{registryId}/credential": {
+      "put": {
+        "tags": [
+          "accounts"
+        ],
+        "summary": "Replace or clear a registry's pull credential",
+        "description": "Admin-only. The credential is encrypted at rest and never returned; null clears it. Agents pick up the change on their next reconcile.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "example": "clx1abc"
+            },
+            "required": true,
+            "name": "accountId",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "minLength": 1,
+              "example": "clx2def"
+            },
+            "required": true,
+            "name": "registryId",
+            "in": "path"
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAccountRegistryCredentialBody"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Registry with its updated credential flag",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountRegistry"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Unauthorized",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden (not an admin or platform reader)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found",
             "content": {
               "application/json": {
                 "schema": {
