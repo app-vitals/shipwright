@@ -126,6 +126,17 @@ describeOrSkip("PR human-friction fields (integration)", () => {
     expect(await read(pr.id)).toMatchObject({ ...FULL, state: "closed" });
   });
 
+  it("explicit null friction fields are stripped and never overwrite stored values", async () => {
+    const pr = await seed(6, { ...FULL });
+    const nulls = Object.fromEntries(FIELDS.map((k) => [k, null]));
+    const res = await patch(pr.id, { state: "closed", ...nulls });
+    expect(res.status).toBe(200);
+    expect(await read(pr.id)).toMatchObject({ ...FULL, state: "closed" });
+    const row = await service.get(pr.id);
+    expect(row?.humanReviewComments).toBe(FULL.humanReviewComments);
+    expect(row?.humanFrictionRecordedAt).toBe(FULL.humanFrictionRecordedAt);
+  });
+
   it("a later complete PATCH replaces the stored values", async () => {
     const pr = await seed(5, { ...FULL });
     const next = {

@@ -122,6 +122,20 @@ describe("human-friction fields (smoke)", () => {
     expect(updates).toEqual([{ state: "merged" }]);
   });
 
+  it("PATCH with explicit nulls strips them from the write", async () => {
+    const updates: Row[] = [];
+    const res = await patch(makeApp(updates), { state: "merged", ...NULLS });
+    expect(res.status).toBe(200);
+    expect(updates).toEqual([{ state: "merged" }]);
+  });
+
+  it("PATCH with only null friction fields is 400 (nothing writable) and writes nothing", async () => {
+    const updates: Row[] = [];
+    const res = await patch(makeApp(updates), NULLS);
+    expect(res.status).toBe(400);
+    expect(updates).toEqual([]);
+  });
+
   it("GET /prs/:id reads all four as null (never 0) when none were recorded", async () => {
     const res = await makeApp().request("/prs/p1", { headers: HEADERS });
     expect(res.status).toBe(200);
