@@ -165,6 +165,10 @@ Additive only (optional parameter, new implementation, rendering fixes). No rena
 - Saving a services block applies immediately and may restart the agent mid-task — chosen by the requester over waiting for the next deploy or sync.
 - No feature flag — approved with the task list.
 
+### Amendment to Pass 2
+
+Task 6.2 (the release gate) is cancelled. Task 4.5 depends on `agent-environments-6.1@released` instead: the Shipwright version bump is automatic, and the person running the pilot checks that it has rolled out.
+
 ## Pass 3 — 2026-12-12 — specs none (more defects found running the pilot, task 4.5)
 
 ### Design
