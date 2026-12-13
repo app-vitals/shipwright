@@ -31,20 +31,18 @@ const noopAccountsClient = makeAccountsClientMock(async () => []);
 const summaryColumns = [
   "tasks_completed",
   "tasks_blocked",
-  "avg_actual_hours",
+  "avg_cycle_time_hours",
   "avg_estimated_hours",
-  "avg_retries",
-  "avg_files_changed",
   "ci_gates_total",
   "ci_first_pass",
   "avg_fix_attempts",
   "simplify_total",
   "simplify_total_fixes",
-  "simplify_avg_dry",
-  "simplify_avg_dead_code",
-  "simplify_avg_naming",
-  "simplify_avg_complexity",
-  "simplify_avg_consistency",
+  "simplify_total_dry",
+  "simplify_total_dead_code",
+  "simplify_total_naming",
+  "simplify_total_complexity",
+  "simplify_total_consistency",
   "clean_first_review_total",
   "clean_first_review_clean",
   "complexity_1",
@@ -52,7 +50,6 @@ const summaryColumns = [
   "complexity_3",
   "complexity_4",
   "complexity_5",
-  "avg_fix_cascade_depth",
 ];
 
 function makeResult(columns: string[], rows: unknown[][]): HogQLResult {
@@ -66,20 +63,16 @@ function makeResult(columns: string[], rows: unknown[][]): HogQLResult {
 }
 
 const mockSummaryResult = makeResult(summaryColumns, [
-  [
-    10, 2, 2.5, 3.0, 1.2, 5.0, 8, 6, 0.5, 4, 12, 3.1, 2.0, 1.5, 0.8, 1.0, 5, 4,
-    2, 3, 4, 1, 0, 1.5,
-  ],
+  [10, 2, 2.5, 3.0, 8, 6, 0.5, 4, 12, 4, 3, 2, 2, 1, 5, 4, 2, 3, 4, 1, 0],
 ]);
 
 const emptyResult: HogQLResult = { columns: [], results: [], types: [] };
 
-/** Minimal MetricsProvider that returns mockSummaryResult for summary/summaryCycleTime and empty for the rest. */
+/** Minimal MetricsProvider that returns mockSummaryResult for summary and empty for the rest. */
 function makeMockProvider(): MetricsProvider {
   return {
     query: async (q) => {
-      if (q.kind === "summary" || q.kind === "summaryCycleTime")
-        return mockSummaryResult;
+      if (q.kind === "summary") return mockSummaryResult;
       return emptyResult;
     },
   };

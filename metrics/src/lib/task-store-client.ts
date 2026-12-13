@@ -90,8 +90,7 @@ type PrOptionalOverrides = Pick<
  * Slim PR record — drives review-derived metrics. `reviewState` takes the live
  * task-store values `approved | posted | pending`. `reviewCycles`/`patchCycles` drive the
  * clean-first-review metric (merged shipwright PRs with `reviewCycles >= 1`;
- * clean means `patchCycles = 0`). The store records no per-PR findings count,
- * so `avg_review_findings` is emitted as null by this provider. `state`
+ * clean means `patchCycles = 0`). `state`
  * (`open | merged | closed`) and `origin` (POM-1.1's `shipwright | ci |
  * dependency_bot | human | unknown | null`) drive the merged-PRs-by-repo
  * metric (POM-2.1); `authorLogin`/`headRef`/`title` are carried through for

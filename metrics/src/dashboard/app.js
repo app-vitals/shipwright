@@ -674,6 +674,8 @@
     $("kpi-ci-rate").textContent = fmtPct(data.ciFirstPassRate);
     $("kpi-shipwright-prs").textContent = fmtInt(data.shipwrightPrsMerged);
     $("kpi-review-rate").textContent = fmtPct(data.cleanFirstReviewRate);
+    $("kpi-ci-meta").textContent =
+      `${fmtInt(data.ciFirstPass)} of ${fmtInt(data.ciGatesTotal)} tasks with a CI result`;
     $("kpi-review-meta").textContent =
       `${fmtInt(data.cleanFirstReviewClean)} of ${fmtInt(data.cleanFirstReviewTotal)} reviewed merged PRs`;
     $("task-count-badge").textContent = `${fmtInt(data.tasksCompleted)} tasks`;
@@ -692,29 +694,17 @@
     // Simplify
     $("simplify-total").textContent = fmtInt(data.simplifyTotalFixes);
     const cats = [
-      ["dry", data.simplifyAvgDry],
-      ["dead", data.simplifyAvgDeadCode],
-      ["naming", data.simplifyAvgNaming],
-      ["complexity", data.simplifyAvgComplexity],
-      ["consistency", data.simplifyAvgConsistency],
+      ["dry", data.simplifyTotalDry],
+      ["dead", data.simplifyTotalDeadCode],
+      ["naming", data.simplifyTotalNaming],
+      ["complexity", data.simplifyTotalComplexity],
+      ["consistency", data.simplifyTotalConsistency],
     ];
     const maxCat = Math.max(...cats.map(([, v]) => Number(v) || 0), 0.01);
     for (const [key, val] of cats) {
       const n = Number(val) || 0;
-      $(`val-${key}`).textContent = fmtNum(val);
+      $(`val-${key}`).textContent = fmtInt(val);
       $(`bar-${key}`).style.width = `${Math.round((n / maxCat) * 100)}%`;
-    }
-
-    // Coverage
-    $("coverage-reports").textContent = fmtInt(data.coverageReports);
-    const delta = data.avgCoverageDelta;
-    const deltaEl = $("coverage-delta");
-    if (delta !== null && delta !== undefined) {
-      const sign = delta > 0 ? "+" : "";
-      deltaEl.textContent = `${sign}${fmtNum(delta)}%`;
-      deltaEl.className = `stat-value ${delta > 0 ? "good" : delta < 0 ? "critical" : ""}`;
-    } else {
-      deltaEl.textContent = "--";
     }
   }
 
@@ -769,14 +759,11 @@
 
   function updateEfficiency(data) {
     const $ = (id) => document.getElementById(id);
-    $("eff-avg-hours").textContent =
-      data.avgActualHours !== null ? `${fmtNum(data.avgActualHours)}h` : "--";
+    $("eff-avg-hours").textContent = fmtHours(data.avgCycleTimeHours);
     $("eff-est-hours").textContent =
       data.avgEstimatedHours !== null
         ? `${fmtNum(data.avgEstimatedHours)}h`
         : "--";
-    $("eff-retries").textContent = fmtNum(data.avgRetries);
-    $("eff-files").textContent = fmtNum(data.avgFilesChanged);
   }
 
   // ─── Table paging ────────────────────────────────────────────────────────
@@ -1806,7 +1793,7 @@
               "#00ccaa",
             ),
             makeDataset(
-              "CI Gates",
+              "Tasks with a CI result",
               rows.map((r) => r.ciGates),
               "#4488ff",
             ),
@@ -1878,9 +1865,13 @@
       denominator: (r) => r.cleanFirstReviewTotal,
       fmt: fmtPct,
     },
-    "ci-gates": { label: "CI Gates", series: (r) => r.ciGates, fmt: fmtInt },
+    "ci-gates": {
+      label: "Tasks with a CI result",
+      series: (r) => r.ciGates,
+      fmt: fmtInt,
+    },
     "ci-first-pass-count": {
-      label: "CI First-Pass Count",
+      label: "CI First-Pass Tasks",
       series: (r) => r.ciFirstPassCount,
       fmt: fmtInt,
     },
@@ -1896,48 +1887,38 @@
     },
     "simplify-dry": {
       label: "Simplify: DRY",
-      series: (r) => r.simplifyAvgDry,
+      series: (r) => r.simplifyTotalDry,
       fmt: fmtNum,
     },
     "simplify-dead": {
       label: "Simplify: Dead Code",
-      series: (r) => r.simplifyAvgDeadCode,
+      series: (r) => r.simplifyTotalDeadCode,
       fmt: fmtNum,
     },
     "simplify-naming": {
       label: "Simplify: Naming",
-      series: (r) => r.simplifyAvgNaming,
+      series: (r) => r.simplifyTotalNaming,
       fmt: fmtNum,
     },
     "simplify-complexity": {
       label: "Simplify: Complexity",
-      series: (r) => r.simplifyAvgComplexity,
+      series: (r) => r.simplifyTotalComplexity,
       fmt: fmtNum,
     },
     "simplify-consistency": {
       label: "Simplify: Consistency",
-      series: (r) => r.simplifyAvgConsistency,
+      series: (r) => r.simplifyTotalConsistency,
       fmt: fmtNum,
     },
-    "avg-actual-hours": {
-      label: "Avg Actual Hours",
-      series: (r) => r.avgActualHours,
+    "cycle-time": {
+      label: "Cycle time (start to merge)",
+      series: (r) => r.avgCycleTimeHours,
       fmt: fmtHours,
     },
     "avg-estimated-hours": {
       label: "Avg Estimated Hours",
       series: (r) => r.avgEstimatedHours,
       fmt: fmtHours,
-    },
-    "avg-retries": {
-      label: "Avg Retries",
-      series: (r) => r.avgRetries,
-      fmt: fmtNum,
-    },
-    "avg-files-changed": {
-      label: "Avg Files Changed",
-      series: (r) => r.avgFilesChanged,
-      fmt: fmtNum,
     },
   };
 

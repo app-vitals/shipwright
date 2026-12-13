@@ -228,14 +228,14 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
         </div>
         <div class="kpi-grid">
           <div class="kpi-card" data-metric="tasks-completed">
-            <div class="kpi-label">Tasks Completed${infoIcon("Total tasks shipped as merged PRs in the selected period")}</div>
+            <div class="kpi-label">Tasks Completed${infoIcon("Tasks that reached merged, done, deployed or released status in the selected period")}</div>
             <div class="kpi-value" id="kpi-tasks"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta">shipwright_task_completed events</div>
+            <div class="kpi-meta">merged, done, deployed or released in the period</div>
           </div>
           <div class="kpi-card" data-metric="ci-first-pass">
-            <div class="kpi-label">CI First-Pass Rate${infoIcon("% of CI gate runs that passed without any fix attempts")}</div>
+            <div class="kpi-label">CI First-Pass Rate${infoIcon("Tasks that passed CI on the first try, out of tasks with a CI result in the selected period")}</div>
             <div class="kpi-value" id="kpi-ci-rate"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta">passed_first_try / total gates</div>
+            <div class="kpi-meta" id="kpi-ci-meta">passed first try / tasks with a CI result</div>
           </div>
           <div class="kpi-card" data-metric="shipwright-prs-merged">
             <div class="kpi-label">Shipwright PRs Merged${infoIcon("PRs authored by Shipwright that were merged in the selected period")}</div>
@@ -243,7 +243,7 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
             <div class="kpi-meta">origin=shipwright, state=merged</div>
           </div>
           <div class="kpi-card" data-metric="clean-first-review">
-            <div class="kpi-label">Clean first review${infoIcon("Share of merged Shipwright PRs that Shipwright reviewed and that needed no patch cycle")}</div>
+            <div class="kpi-label">Clean first review${infoIcon("Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed")}</div>
             <div class="kpi-value" id="kpi-review-rate"><span class="skeleton">&nbsp;</span></div>
             <div class="kpi-meta" id="kpi-review-meta">clean / reviewed merged PRs</div>
           </div>
@@ -286,19 +286,19 @@ ${systemCronsSection}
         </div>
         <div class="quality-grid">
 
-          <!-- CI Gates -->
+          <!-- Tasks with a CI result -->
           <div class="quality-panel">
-            <h3 class="panel-title">CI Gates</h3>
+            <h3 class="panel-title">Tasks with a CI result</h3>
             <div class="stat-row" data-metric="ci-gates">
-              <span class="stat-label">Total gates${infoIcon("Total CI runs triggered by PRs in the period")}</span>
+              <span class="stat-label">Tasks with a CI result${infoIcon("Completed tasks in the period that recorded a CI outcome")}</span>
               <span class="stat-value" id="ci-total">--</span>
             </div>
             <div class="stat-row" data-metric="ci-first-pass-count">
-              <span class="stat-label">First-pass${infoIcon("CI runs that passed without any fix commits")}</span>
+              <span class="stat-label">First-pass${infoIcon("Tasks with a CI result that passed without any fix attempts")}</span>
               <span class="stat-value" id="ci-first">--</span>
             </div>
             <div class="stat-row" data-metric="avg-fix-attempts">
-              <span class="stat-label">Avg fix attempts${infoIcon("Mean number of fix commits needed before CI passed")}</span>
+              <span class="stat-label">Avg fix attempts${infoIcon("Mean number of fix attempts per task with a CI result")}</span>
               <span class="stat-value" id="ci-fix-avg">--</span>
             </div>
           </div>
@@ -307,7 +307,7 @@ ${systemCronsSection}
           <div class="quality-panel">
             <h3 class="panel-title">Simplify Fixes</h3>
             <div class="stat-row" data-metric="simplify-total">
-              <span class="stat-label">Total fixes${infoIcon("Code simplifications applied automatically after implementation")}</span>
+              <span class="stat-label">Total fixes${infoIcon("Total simplifications applied automatically after implementation in the selected period; the five categories below add up to this")}</span>
               <span class="stat-value" id="simplify-total">--</span>
             </div>
             <div class="simplify-breakdown" id="simplify-breakdown">
@@ -316,19 +316,6 @@ ${systemCronsSection}
               <div class="bar-item" data-metric="simplify-naming"><span class="bar-label">Naming${infoIcon("Variable and function name improvements applied")}</span><div class="bar-track"><div class="bar-fill" id="bar-naming"></div></div><span class="bar-val" id="val-naming">--</span></div>
               <div class="bar-item" data-metric="simplify-complexity"><span class="bar-label">Complexity${infoIcon("Over-engineered patterns simplified")}</span><div class="bar-track"><div class="bar-fill" id="bar-complexity"></div></div><span class="bar-val" id="val-complexity">--</span></div>
               <div class="bar-item" data-metric="simplify-consistency"><span class="bar-label">Consistency${infoIcon("Style or pattern inconsistencies corrected")}</span><div class="bar-track"><div class="bar-fill" id="bar-consistency"></div></div><span class="bar-val" id="val-consistency">--</span></div>
-            </div>
-          </div>
-
-          <!-- Coverage -->
-          <div class="quality-panel">
-            <h3 class="panel-title">Coverage</h3>
-            <div class="stat-row">
-              <span class="stat-label">Reports${infoIcon("Tasks with a measured coverage delta")}</span>
-              <span class="stat-value" id="coverage-reports">--</span>
-            </div>
-            <div class="stat-row">
-              <span class="stat-label">Avg delta${infoIcon("Mean change in line coverage % across all reports")}</span>
-              <span class="stat-value" id="coverage-delta">--</span>
             </div>
           </div>
 
@@ -364,7 +351,7 @@ ${systemCronsSection}
               <tr>
                 <th>Feature${infoIcon("Planning session or feature group name")}</th>
                 <th>Tasks${infoIcon("Number of tasks shipped in this feature")}</th>
-                <th>Avg Hrs${infoIcon("Mean actual hours per task")}</th>
+                <th>Avg Hrs${infoIcon("Mean cycle time (start to merge) per task")}</th>
                 <th>CI Pass${infoIcon("CI first-pass rate for this feature's tasks")}</th>
               </tr>
             </thead>
@@ -380,21 +367,13 @@ ${systemCronsSection}
           <h2 class="section-title">Efficiency</h2>
         </div>
         <div class="efficiency-grid">
-          <div class="stat-block" data-metric="avg-actual-hours">
+          <div class="stat-block" data-metric="cycle-time">
             <span class="stat-block-value" id="eff-avg-hours">--</span>
-            <span class="stat-block-label">Avg actual hours${infoIcon("Mean wall-clock hours per task from start to PR merge")}</span>
+            <span class="stat-block-label">Cycle time (start to merge)${infoIcon("Mean wall-clock hours per task from start to merge, over tasks with a positive duration")}</span>
           </div>
           <div class="stat-block" data-metric="avg-estimated-hours">
             <span class="stat-block-value" id="eff-est-hours">--</span>
             <span class="stat-block-label">Avg estimated hours${infoIcon("Mean planned hours per task from the planning doc")}</span>
-          </div>
-          <div class="stat-block" data-metric="avg-retries">
-            <span class="stat-block-value" id="eff-retries">--</span>
-            <span class="stat-block-label">Avg retries${infoIcon("Mean CI fix attempts needed before the CI gate passed")}</span>
-          </div>
-          <div class="stat-block" data-metric="avg-files-changed">
-            <span class="stat-block-value" id="eff-files">--</span>
-            <span class="stat-block-label">Avg files changed${infoIcon("Mean files modified per task")}</span>
           </div>
         </div>
       </section>

@@ -41,7 +41,6 @@ export type MetricQuery = MetricQueryKind & {
 
 type MetricQueryKind =
   | { kind: "summary"; range: QueryDateRange }
-  | { kind: "summaryCycleTime"; range: QueryDateRange }
   | { kind: "trends"; range: QueryDateRange; groupBy: TrendsGroupBy }
   | { kind: "featuresTasks"; range: QueryDateRange }
   | { kind: "featuresCi"; range: QueryDateRange }

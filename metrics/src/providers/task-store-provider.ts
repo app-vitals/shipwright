@@ -206,6 +206,48 @@ function cycleHours(t: TaskRecord): number | null {
   return ms / (1000 * 60 * 60);
 }
 
+/**
+ * The single cycle-time calculation: mean of start-to-merge hours over tasks
+ * with a positive duration (null when none). Used by the summary cycle-time
+ * tile, the trends cycle-time series and the feature table hours column so
+ * they can never disagree.
+ */
+export function avgPositiveCycleHours(tasks: TaskRecord[]): number | null {
+  const positive = tasks
+    .map(cycleHours)
+    .filter((h): h is number => h !== null && h > 0);
+  return positive.length
+    ? positive.reduce((a, b) => a + b, 0) / positive.length
+    : null;
+}
+
+type SimplifyCategory = {
+  dry: number;
+  deadCode: number;
+  naming: number;
+  complexity: number;
+  consistency: number;
+  /** Sum of the five categories — the headline "fixes" total. */
+  total: number;
+};
+
+/** Per-category simplify fix totals (sums, not averages) for a task set. */
+export function simplifyCategoryTotals(tasks: TaskRecord[]): SimplifyCategory {
+  const dry = sum(tasks.map((t) => num(t.simplifyDry)));
+  const deadCode = sum(tasks.map((t) => num(t.simplifyDeadCode)));
+  const naming = sum(tasks.map((t) => num(t.simplifyNaming)));
+  const complexity = sum(tasks.map((t) => num(t.simplifyComplexity)));
+  const consistency = sum(tasks.map((t) => num(t.simplifyConsistency)));
+  return {
+    dry,
+    deadCode,
+    naming,
+    complexity,
+    consistency,
+    total: dry + deadCode + naming + complexity + consistency,
+  };
+}
+
 /** When a completed task lands, for day-bucketing. */
 function completionTs(t: TaskRecord): string | null {
   return t.completedAt ?? t.mergedAt ?? null;
@@ -337,8 +379,6 @@ export class TaskStoreProvider implements MetricsProvider {
     switch (q.kind) {
       case "summary":
         return this.summary(win);
-      case "summaryCycleTime":
-        return this.summaryCycleTime(win);
       case "trends":
         return this.trends(win);
       case "featuresTasks":
@@ -645,23 +685,23 @@ export class TaskStoreProvider implements MetricsProvider {
       (p) => p.state === "merged" && p.origin === "shipwright",
     ).length;
 
+    const simplifyTotals = simplifyCategoryTotals(completed);
+
     const columns = [
       "tasks_completed",
       "tasks_blocked",
-      "avg_actual_hours",
+      "avg_cycle_time_hours",
       "avg_estimated_hours",
-      "avg_retries",
-      "avg_files_changed",
       "ci_gates_total",
       "ci_first_pass",
       "avg_fix_attempts",
       "simplify_total",
       "simplify_total_fixes",
-      "simplify_avg_dry",
-      "simplify_avg_dead_code",
-      "simplify_avg_naming",
-      "simplify_avg_complexity",
-      "simplify_avg_consistency",
+      "simplify_total_dry",
+      "simplify_total_dead_code",
+      "simplify_total_naming",
+      "simplify_total_complexity",
+      "simplify_total_consistency",
       "clean_first_review_total",
       "clean_first_review_clean",
       "shipwright_prs_merged",
@@ -670,28 +710,23 @@ export class TaskStoreProvider implements MetricsProvider {
       "complexity_3",
       "complexity_4",
       "complexity_5",
-      "avg_fix_cascade_depth",
-      "coverage_reports",
-      "avg_coverage_delta",
     ];
 
     const row = [
       completed.length,
       blocked.length,
-      avg(completed.map(cycleHours)), // actual hours ≈ cycle time
+      avgPositiveCycleHours(completed), // shared cycle-time function
       avg(completed.map((t) => num(t.hours))), // estimated hours
-      null, // avg_retries — no task-store source
-      null, // avg_files_changed — no task-store source
       ciTasks.length,
       ciFirst,
       avg(ciTasks.map((t) => num(t.ciFixAttempts))),
       completed.filter((t) => num(t.simplifyTotal) !== null).length, // simplify_total = tasks with a simplify pass
-      sum(completed.map((t) => num(t.simplifyTotal))), // simplify_total_fixes
-      avg(completed.map((t) => num(t.simplifyDry))),
-      avg(completed.map((t) => num(t.simplifyDeadCode))),
-      avg(completed.map((t) => num(t.simplifyNaming))),
-      avg(completed.map((t) => num(t.simplifyComplexity))),
-      avg(completed.map((t) => num(t.simplifyConsistency))),
+      simplifyTotals.total, // simplify_total_fixes = sum of the categories
+      simplifyTotals.dry,
+      simplifyTotals.deadCode,
+      simplifyTotals.naming,
+      simplifyTotals.complexity,
+      simplifyTotals.consistency,
       cleanReviewTotal,
       cleanReviewClean,
       shipwrightPrsMerged,
@@ -700,9 +735,6 @@ export class TaskStoreProvider implements MetricsProvider {
       complexityCount(3),
       complexityCount(4),
       complexityCount(5),
-      null, // avg_fix_cascade_depth — no task-store source
-      completed.filter((t) => num(t.coverageDelta) !== null).length, // coverage_reports
-      avg(completed.map((t) => num(t.coverageDelta))), // avg_coverage_delta
     ];
 
     return table(columns, [row]);
@@ -738,23 +770,6 @@ export class TaskStoreProvider implements MetricsProvider {
       prsPreWindow,
       prsPostWindow,
     });
-  }
-
-  // ─ Summary cycle time ─
-
-  private async summaryCycleTime(win: {
-    from: string;
-    to: string;
-  }): Promise<MetricTable> {
-    const tasks = await this.tasks(win);
-    const positive = tasks
-      .filter(isCompleted)
-      .map(cycleHours)
-      .filter((h): h is number => h !== null && h > 0);
-    const avgHours = positive.length
-      ? positive.reduce((a, b) => a + b, 0) / positive.length
-      : null;
-    return table(["avg_cycle_time_hours"], [[avgHours]]);
   }
 
   // ─ Trends ─
@@ -810,21 +825,15 @@ export class TaskStoreProvider implements MetricsProvider {
       "clean_first_review_total",
       "tasks_started",
       "clean_first_review_clean",
-      "avg_actual_hours",
       "avg_estimated_hours",
-      "avg_retries",
-      "avg_files_changed",
       "avg_fix_attempts",
       "avg_cycle_time_hours",
       "shipwright_prs_merged",
-      "simplify_avg_dry",
-      "simplify_avg_dead_code",
-      "simplify_avg_naming",
-      "simplify_avg_complexity",
-      "simplify_avg_consistency",
-      "avg_review_findings",
-      "coverage_reports",
-      "avg_coverage_delta",
+      "simplify_total_dry",
+      "simplify_total_dead_code",
+      "simplify_total_naming",
+      "simplify_total_complexity",
+      "simplify_total_consistency",
     ];
 
     const completedOn = (p: string) => completedByDay.get(p) ?? [];
@@ -838,12 +847,7 @@ export class TaskStoreProvider implements MetricsProvider {
       const ciFirst = ciTasks.filter((t) => num(t.ciFixAttempts) === 0).length;
       const dayPrs = prsOn(p);
 
-      const positiveCycle = c
-        .map(cycleHours)
-        .filter((h): h is number => h !== null && h > 0);
-      const avgCycle = positiveCycle.length
-        ? positiveCycle.reduce((a, b) => a + b, 0) / positiveCycle.length
-        : null;
+      const simplifyTotals = simplifyCategoryTotals(c);
 
       // Shipwright-authored PRs merged in this period — bucketed the same
       // way clean_first_review is (over dayPrs, keyed by mergedAt ?? createdAt).
@@ -860,26 +864,20 @@ export class TaskStoreProvider implements MetricsProvider {
         ciFirst, // ci_first_pass (count of first-pass)
         ciFirst, // ci_first_pass_count
         c.filter((t) => num(t.simplifyTotal) !== null).length,
-        sum(c.map((t) => num(t.simplifyTotal))),
+        simplifyTotals.total,
         blockedOn(p).length,
         cleanTotalInPeriod,
         startedOn(p).length,
         cleanInPeriod,
-        avg(c.map(cycleHours)), // avg_actual_hours ≈ cycle time
         avg(c.map((t) => num(t.hours))),
-        null, // avg_retries — no source
-        null, // avg_files_changed — no source
         avg(ciTasks.map((t) => num(t.ciFixAttempts))),
-        avgCycle,
+        avgPositiveCycleHours(c),
         shipwrightPrsMergedInPeriod,
-        avg(c.map((t) => num(t.simplifyDry))),
-        avg(c.map((t) => num(t.simplifyDeadCode))),
-        avg(c.map((t) => num(t.simplifyNaming))),
-        avg(c.map((t) => num(t.simplifyComplexity))),
-        avg(c.map((t) => num(t.simplifyConsistency))),
-        null, // avg_review_findings — task-store PR records carry no findings count
-        c.filter((t) => num(t.coverageDelta) !== null).length, // coverage_reports
-        avg(c.map((t) => num(t.coverageDelta))), // avg_coverage_delta
+        simplifyTotals.dry,
+        simplifyTotals.deadCode,
+        simplifyTotals.naming,
+        simplifyTotals.complexity,
+        simplifyTotals.consistency,
       ];
     });
 
@@ -916,7 +914,7 @@ export class TaskStoreProvider implements MetricsProvider {
       .map(([prefix, group]) => [
         prefix,
         group.length,
-        avg(group.map(cycleHours)),
+        avgPositiveCycleHours(group),
         avg(group.map((t) => num(t.hours))),
       ])
       .sort((a, b) => Number(b[1]) - Number(a[1]));

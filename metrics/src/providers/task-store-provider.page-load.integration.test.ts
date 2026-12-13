@@ -155,7 +155,6 @@ const CRON_STATS: CronRunTokenStats = {
 /** Every MetricQuery kind the dashboard requests on one page load. */
 const DASHBOARD_KINDS: MetricQuery[] = [
   { kind: "summary", range: RANGE },
-  { kind: "summaryCycleTime", range: RANGE },
   { kind: "trends", range: RANGE, groupBy: "day" },
   { kind: "featuresTasks", range: RANGE },
   { kind: "featuresCi", range: RANGE },

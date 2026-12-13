@@ -73,21 +73,47 @@ describe("server.ts fixture-branch — METRICS_OFFLINE=true + METRICS_DASHBOARD_
     expect(typeof body.data.tasksCompleted).toBe("number");
   });
 
-  test("/metrics/summary?preset=7d returns coverageReports and avgCoverageDelta end to end", async () => {
+  const REMOVED_FIELDS = [
+    "avgActualHours",
+    "avgRetries",
+    "avgFilesChanged",
+    "avgFixCascadeDepth",
+    "avgReviewFindings",
+    "coverageReports",
+    "avgCoverageDelta",
+    "simplifyAvgDry",
+    "simplifyAvgDeadCode",
+    "simplifyAvgNaming",
+    "simplifyAvgComplexity",
+    "simplifyAvgConsistency",
+  ];
+
+  test("/metrics/summary?preset=7d response contract: no removed or always-null fields, simplify categories sum to the total", async () => {
     const deps = buildFixtureDeps();
     const app = createMetricsApp(new Map(), noopAccountsClient, deps);
     const res = await app.request("/metrics/summary?preset=7d");
     expect(res.status).toBe(200);
     const body = await res.json();
-    // Fixture cassette: QS-1.1 (coverageDelta=5), QS-1.2 (coverageDelta=3),
-    // MQ-2.1 (coverageDelta=8) are all completed within the 7d window.
-    expect(typeof body.data.coverageReports).toBe("number");
-    expect(body.data.coverageReports).toBe(3);
-    expect(typeof body.data.avgCoverageDelta).toBe("number");
-    expect(body.data.avgCoverageDelta).toBeCloseTo((5 + 3 + 8) / 3, 5);
+    for (const field of REMOVED_FIELDS) {
+      expect(body.data).not.toHaveProperty(field);
+    }
+    expect(typeof body.data.avgCycleTimeHours).toBe("number");
+    const categories = [
+      "simplifyTotalDry",
+      "simplifyTotalDeadCode",
+      "simplifyTotalNaming",
+      "simplifyTotalComplexity",
+      "simplifyTotalConsistency",
+    ];
+    let categorySum = 0;
+    for (const c of categories) {
+      expect(typeof body.data[c]).toBe("number");
+      categorySum += body.data[c];
+    }
+    expect(categorySum).toBe(body.data.simplifyTotalFixes);
   });
 
-  test("/metrics/trends?preset=7d&groupBy=day returns coverageReports and avgCoverageDelta per row", async () => {
+  test("/metrics/trends?preset=7d&groupBy=day rows carry no removed fields and simplify totals add up to the summary", async () => {
     const deps = buildFixtureDeps();
     const app = createMetricsApp(new Map(), noopAccountsClient, deps);
     const res = await app.request("/metrics/trends?preset=7d&groupBy=day");
@@ -95,19 +121,17 @@ describe("server.ts fixture-branch — METRICS_OFFLINE=true + METRICS_DASHBOARD_
     const body = await res.json();
     expect(Array.isArray(body.data.rows)).toBe(true);
     expect(body.data.rows.length).toBeGreaterThan(0);
+    let fixes = 0;
     for (const row of body.data.rows) {
-      expect(typeof row.coverageReports).toBe("number");
-      expect(
-        row.avgCoverageDelta === null || typeof row.avgCoverageDelta === "number",
-      ).toBe(true);
+      for (const field of REMOVED_FIELDS) {
+        expect(row).not.toHaveProperty(field);
+      }
+      fixes += row.simplifyFixes;
     }
-    // Same fixture cassette as the summary test above: QS-1.1, QS-1.2, MQ-2.1
-    // collectively report 3 coverage deltas across the 7d window's per-day rows.
-    const totalCoverageReports = body.data.rows.reduce(
-      (sum: number, r: { coverageReports: number }) => sum + r.coverageReports,
-      0,
-    );
-    expect(totalCoverageReports).toBe(3);
+    const summary = await (
+      await app.request("/metrics/summary?preset=7d")
+    ).json();
+    expect(fixes).toBe(summary.data.simplifyTotalFixes);
   });
 
   test("/dashboard returns 200 server-rendered HTML without credentials", async () => {

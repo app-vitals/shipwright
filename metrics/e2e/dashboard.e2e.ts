@@ -133,27 +133,23 @@ function makeSummaryResponse(overrides: Record<string, unknown> = {}) {
       tasksBlocked: 3,
       taskBlockedRate: 6.67,
       avgCycleTimeHours: 4.5,
-      avgActualHours: 3.8,
       avgEstimatedHours: 4.0,
-      avgRetries: 1.2,
-      avgFilesChanged: 8.5,
       ciGatesTotal: 120,
       ciFirstPass: 96,
       ciFirstPassRate: 80.0,
       avgFixAttempts: 1.1,
       simplifyTotal: 15,
       simplifyTotalFixes: 15,
-      simplifyAvgDry: 2.1,
-      simplifyAvgDeadCode: 1.8,
-      simplifyAvgNaming: 3.2,
-      simplifyAvgComplexity: 0.9,
-      simplifyAvgConsistency: 1.5,
+      simplifyTotalDry: 4,
+      simplifyTotalDeadCode: 3,
+      simplifyTotalNaming: 5,
+      simplifyTotalComplexity: 1,
+      simplifyTotalConsistency: 2,
       cleanFirstReviewTotal: 38,
       cleanFirstReviewClean: 30,
       cleanFirstReviewRate: 78.95,
       shipwrightPrsMerged: 12,
       complexityDist: { c1: 10, c2: 15, c3: 12, c4: 4, c5: 1 },
-      avgFixCascadeDepth: null,
       ...overrides,
     },
     meta: {
@@ -177,19 +173,15 @@ function makeTrendsResponse(rowCount = 3) {
     cleanFirstReviewTotal: 4,
     tasksStarted: 6 + i,
     cleanFirstReviewClean: 3,
-    avgActualHours: 3.5,
     avgEstimatedHours: 4.0,
-    avgRetries: 1.0,
-    avgFilesChanged: 7.0,
     avgFixAttempts: 1.1,
     avgCycleTimeHours: 4.2,
     shipwrightPrsMerged: 1 + i,
-    simplifyAvgDry: 1.0,
-    simplifyAvgDeadCode: 1.0,
-    simplifyAvgNaming: 1.0,
-    simplifyAvgComplexity: 1.0,
-    simplifyAvgConsistency: 1.0,
-    avgReviewFindings: 2.0,
+    simplifyTotalDry: 1,
+    simplifyTotalDeadCode: 1,
+    simplifyTotalNaming: 1,
+    simplifyTotalComplexity: 1,
+    simplifyTotalConsistency: 1,
   }));
   return {
     data: { rows },
@@ -270,19 +262,15 @@ function makeTrendsResponseWithFullFields(rowCount = 7) {
     cleanFirstReviewTotal: 4,
     tasksStarted: 6 + i,
     cleanFirstReviewClean: 3,
-    avgActualHours: 3.5,
     avgEstimatedHours: 4.0,
-    avgRetries: 1.0,
-    avgFilesChanged: 7.0,
     avgFixAttempts: 1.1,
     avgCycleTimeHours: 4.2,
     shipwrightPrsMerged: 1 + i,
-    simplifyAvgDry: 1.0,
-    simplifyAvgDeadCode: 1.0,
-    simplifyAvgNaming: 1.0,
-    simplifyAvgComplexity: 1.0,
-    simplifyAvgConsistency: 1.0,
-    avgReviewFindings: 2.0,
+    simplifyTotalDry: 1,
+    simplifyTotalDeadCode: 1,
+    simplifyTotalNaming: 1,
+    simplifyTotalComplexity: 1,
+    simplifyTotalConsistency: 1,
   }));
   return {
     data: { rows },
@@ -380,7 +368,7 @@ test.describe("Dashboard — page load", () => {
     const panels = page.locator(
       '[aria-label="Pipeline quality"] .quality-panel',
     );
-    await expect(panels).toHaveCount(4);
+    await expect(panels).toHaveCount(3);
   });
 
   test("clean first review KPI shows rate and clean-of-total meta", async ({
@@ -404,7 +392,7 @@ test.describe("Dashboard — page load", () => {
 
     await expect(page.locator('[aria-label="Efficiency"]')).toBeVisible();
     const blocks = page.locator(".efficiency-grid .stat-block");
-    await expect(blocks).toHaveCount(4);
+    await expect(blocks).toHaveCount(2);
   });
 
   test("renders trends chart canvas", async ({ page }) => {
@@ -866,8 +854,9 @@ test.describe("Dashboard — MG-1.2 clickable metric graphs", () => {
 
     // Record Chart instances so the modal chart's data can be inspected.
     await page.evaluate(() => {
-      const Base = (window as unknown as { Chart: new (...a: unknown[]) => unknown })
-        .Chart;
+      const Base = (
+        window as unknown as { Chart: new (...a: unknown[]) => unknown }
+      ).Chart;
       const w = window as unknown as {
         Chart: unknown;
         __charts: Array<{ data: { datasets: Array<{ data: unknown[] }> } }>;
@@ -1183,7 +1172,7 @@ test.describe("Dashboard — Coverage by repo section", () => {
     expect(consoleErrors.filter((e) => /coverage|chart/i.test(e))).toEqual([]);
   });
 
-  test("public dashboard omits the section and keeps the Coverage delta panel", async ({
+  test("public dashboard omits the section and has no per-task Coverage panel", async ({
     page,
   }) => {
     await mockMetricsAPIs(page);
@@ -1193,11 +1182,11 @@ test.describe("Dashboard — Coverage by repo section", () => {
 
     await expect(page.locator("#coverage-section")).toHaveCount(0);
     await expect(page.locator("#coverage-trend-chart")).toHaveCount(0);
-    await expect(page.locator("#coverage-reports")).toHaveCount(1);
-    await expect(page.locator("#coverage-delta")).toHaveCount(1);
+    await expect(page.locator("#coverage-reports")).toHaveCount(0);
+    await expect(page.locator("#coverage-delta")).toHaveCount(0);
   });
 
-  test("existing per-task Coverage delta panel is unchanged on /dashboard", async ({
+  test("per-task Coverage delta panel is gone and corrected labels render on /dashboard", async ({
     page,
   }) => {
     await mockMetricsAPIs(page);
@@ -1206,9 +1195,25 @@ test.describe("Dashboard — Coverage by repo section", () => {
 
     await expect(
       page.locator(".quality-panel .panel-title", { hasText: /^Coverage$/ }),
-    ).toHaveCount(1);
-    await expect(page.locator("#coverage-reports")).toBeVisible();
-    await expect(page.locator("#coverage-delta")).toBeVisible();
+    ).toHaveCount(0);
+    await expect(page.locator("#coverage-reports")).toHaveCount(0);
+    await expect(page.locator("#coverage-delta")).toHaveCount(0);
+    const text = await page.locator("body").innerText();
+    for (const retired of [
+      "Total gates",
+      "Avg actual hours",
+      "Avg retries",
+      "Avg files changed",
+      "shipwright_task_completed events",
+    ]) {
+      expect(text).not.toContain(retired);
+    }
+    await expect(page.locator("#kpi-ci-meta")).toHaveText(
+      "96 of 120 tasks with a CI result",
+    );
+    await expect(
+      page.locator('[data-metric="cycle-time"] .stat-block-value'),
+    ).toHaveText("4.5h");
   });
 });
 
