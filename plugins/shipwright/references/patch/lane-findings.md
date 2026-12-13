@@ -180,7 +180,7 @@ INSTRUCTIONS — follow in order:
     maps any `file:line` finding to an inline comment), also resolve the inline threads for
     the REJECTed findings now, right after posting the rebuttal comment:
     ```bash
-    SHIPWRIGHT_GH_OWNER={org} gh api graphql -f query='
+    gh api graphql -f query='
     mutation {
       resolveReviewThread(input: {threadId: "{thread.id}"}) {
         thread { isResolved }
@@ -198,7 +198,7 @@ INSTRUCTIONS — follow in order:
   threads" above) whose finding was ACCEPTED or MODIFIED and fixed in [B], mark it
   resolved:
   ```bash
-  SHIPWRIGHT_GH_OWNER={org} gh api graphql -f query='
+  gh api graphql -f query='
   mutation {
     resolveReviewThread(input: {threadId: "{thread.id}"}) {
       thread { isResolved }

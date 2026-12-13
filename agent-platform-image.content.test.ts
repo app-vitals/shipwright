@@ -94,7 +94,6 @@ describe("platform-based shipwright-agent image (AGR-4.3b)", () => {
       "SHIPWRIGHT_CONTRACT_BASE_IMAGE=shipwright-agent:ci",
       "base-image-contract.smoke.test.ts",
       "platform-real-boot.smoke.test.ts",
-      "SHIPWRIGHT_GH_OWNER",
     ]) {
       expect(job).toContain(needle);
     }
