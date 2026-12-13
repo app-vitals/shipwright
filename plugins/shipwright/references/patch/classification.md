@@ -105,7 +105,7 @@ The PR may land in several lists; all applicable fixes run in step order (C → 
 ### 3a: Unaddressed review findings (List A)
 
 ```bash
-SHIPWRIGHT_GH_OWNER={org} gh api graphql -f query='
+gh api graphql -f query='
 {
   repository(owner: "{org}", name: "{repo}") {
     pullRequest(number: {pr}) {

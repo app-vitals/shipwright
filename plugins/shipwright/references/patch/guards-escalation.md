@@ -17,7 +17,7 @@ cycle and re-fire the same escalation forever. The escalation comment already te
 everything was escalated, so there is no silent-dismissal risk. None unresolved → nothing to do.
 
 ```bash
-SHIPWRIGHT_GH_OWNER={org} gh api graphql -f query='
+gh api graphql -f query='
 mutation {
   resolveReviewThread(input: {threadId: "{thread.id}"}) {
     thread { isResolved }
