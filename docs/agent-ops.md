@@ -45,7 +45,7 @@ The `resolveScopedRepos` helper (defined in `plugins/shipwright/scripts/check-he
 
 `resolveScopedRepos` resolves this intersection by:
 
-1. Fetching the agent's config via `GET /agents/{id}/config` (requires `SHIPWRIGHT_API_URL`, `SHIPWRIGHT_AGENT_ID`, `SHIPWRIGHT_AGENT_API_KEY` env vars).
+1. Fetching the agent's config via `GET /agents/{id}/config` (requires `SHIPWRIGHT_API_URL`, `SHIPWRIGHT_AGENT_ID`, `SHIPWRIGHT_AGENT_API_KEY` env vars; on a managed agent the key is a broker placeholder and the runtime substitutes the real token on the outbound request).
 2. Reading the `repos[]` field from the response.
 3. Intersecting it with the filesystem-scanned repo list (local clones in `repos/` or `SHIPWRIGHT_REPOS_DIR`).
 4. Returning only repos present in both lists.
