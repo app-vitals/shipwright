@@ -81,9 +81,25 @@ Rules and failures:
 | GET | `/metrics/readiness/catalogue` | The task store's static `GET /readiness/catalogue` (levels, checks, owning crons, per-level descriptions) passed through (RDY-15.2). Authenticated only, absent from the public surface; `501` when the provider lacks it. |
 | GET | `/metrics/pr-outcomes` | Read-only PR outcomes per context fingerprint (PAU-1.8): `reviewState` mix, avg `reviewCycles`/`patchCycles`, median time-to-merge over the window between the fingerprint's first and last seen (time-to-merge runs from the PR's GitHub creation time, `prCreatedAt`, falling back to the record's `createdAt`). Response carries `attribution: "window-correlation"` — a time-window correlation, not per-PR attribution. |
 | GET | `/metrics/system-crons` | System-cron work (SCM-8.3), one row per registered cron per account (0 when nothing was created in range). Each row carries `accountId`; crons are per account, so the same cron id in two accounts is two rows with separate counts, and `?accountId=` narrows the rows to that account. Honors `preset`/`from`/`to`. Per cron: `fires` (distinct slots), `tasksCreated` (SC- tasks), `buckets` derived from task status + linked PR state only (`shipped` = PR merged or task merged/deployed/released; `inFlight` = PR open <24h; `stuck` = PR open >=24h or task blocked; `failed` = task cancelled; `noOp` = task done with no PR; `pending` = the rest), and `followOn.created`/`shipped` (originKind=cron, same originRef, source != system-cron). Each count is `{ count, filter }` where `filter` holds the task-store `GET /tasks` drill-down params. `meta` has `generatedAt`, `repoCount`, `accountId`. Read with the service's own account-wide `METRICS_TASK_STORE_TOKEN` (agent tokens see only a slice). |
+| GET | `/metrics/export/<group>` | CSV export of the rows behind one chart or group; see "CSV exports" below. Session-only. |
 | GET | `/dashboard` | Server-rendered dashboard HTML (session-gated). |
 | GET | `/dashboard/*` | Static dashboard assets (`styles.css`, `app.js`, and `chart.js`, the pinned Chart.js bundle). |
 | GET | `/dashboard/chart.js` | Pinned Chart.js 4.6.3 UMD bundle, served from the installed `chart.js` package (1-day `Cache-Control`). The shells load it from here, not from a CDN. Session-gated like the rest of `/dashboard`. |
+
+**CSV exports.** Five session-only routes stream the rows behind each group as `text/csv` with `Content-Disposition: attachment`. They honor `preset`/`from`/`to` and the account selection like the other `/metrics/*` reads.
+
+| Route | One line per | Columns |
+|---|---|---|
+| `/metrics/export/merged-prs` | Merged PR | `repo, number, title, opened_by, author, merged_at, task` |
+| `/metrics/export/headline` | Completed task (`merged`, `done`, `deployed`, `released`) | `id, title, session, repo, source, status, model, complexity, started_at, pr_opened_at, merged_at, deployed_at, pr_number` |
+| `/metrics/export/system-crons` | Cron-created task (`source = system-cron`, created in range) | `cron, repo, outcome, pr_number, created_at` (`outcome` is the same bucket as `/metrics/system-crons`) |
+| `/metrics/export/coverage` | Coverage snapshot measured in range | `repo, commit, lines_covered, lines_total, branches_covered, branches_total, functions_covered, functions_total, measured_at` |
+| `/metrics/export/readiness` | Repo and failing check (a repo with none has one line with its level) | `repo, level, check, owning_cron` |
+
+- The file name is `shipwright-<group>-<account|all>-<from>_to_<to>.csv`.
+- A bearer-only API key is refused (`401`/`403`); a member naming another account is `403`. A platform admin's all-accounts export reads each account in turn and prepends an `account` column; a single-account export has none.
+- Reads bypass the read cache and are written as rows are read, with no row cap. Text cells are CSV-escaped and formula-neutralised (`lib/csv.ts`). The last line of a complete file is `# end,<rows>`; a file without it was truncated. An empty export is the header row plus that line.
+- Not served on the public surface (`/public/metrics/export/*` is `404`).
 
 **Clean first review.** `/metrics/summary` and `/public/metrics/summary` return `cleanFirstReviewTotal` (denominator), `cleanFirstReviewClean` (numerator) and `cleanFirstReviewRate` (percent, `null` when the denominator is 0). The denominator is merged, `origin: "shipwright"` PRs in the range with at least one review cycle (`reviewCycles >= 1`); the numerator is those with no patch cycle (`patchCycles = 0`). Open PRs, PRs of another origin and merged PRs that were never reviewed are excluded. `/metrics/trends` rows carry the same pair per period (`cleanFirstReviewTotal`, `cleanFirstReviewClean`, bucketed by merge date) so the drill-down matches the headline. This replaces the former Review SHIP IT Rate, total reviews, SHIP IT count, review iterations and the feature-table review column (`reviewShipItRate` is gone from `/metrics/features`).
 
