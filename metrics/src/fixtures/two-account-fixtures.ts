@@ -96,6 +96,7 @@ export function twoAccountDataset(anchor: string): TwoAccountDataset {
       headRef: `feat/${prNumber}`,
       title: `Change ${prNumber}`,
       createdAt: at(26),
+      prCreatedAt: at(26),
       mergedAt: at(24),
       reviewCycles: 1,
       patchCycles: 0,
