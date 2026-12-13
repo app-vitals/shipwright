@@ -19,7 +19,8 @@
     "generate:admin-types": "bunx openapi-typescript@7.13.0 ./admin/src/coding/openapi.coding.json --output ./admin/src/coding/admin-types.ts",
     "generate:task-store-spec": "bun run scripts/generate-task-store-spec.ts",
     "generate:mcp-tools": "bun run scripts/generate-mcp-tools.ts",
-    "generate:mcp-docs": "bun run scripts/generate-mcp-docs.ts"
+    "generate:mcp-docs": "bun run scripts/generate-mcp-docs.ts",
+    "test:integration:env": "bun run scripts/test-integration-env.ts"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.5.13",
