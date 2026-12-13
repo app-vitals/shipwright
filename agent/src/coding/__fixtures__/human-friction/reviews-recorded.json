@@ -1,0 +1,4 @@
+[
+  { "id": 701, "state": "CHANGES_REQUESTED", "body": "posted by shipwright", "user": { "login": "alice", "type": "User" } },
+  { "id": 702, "state": "COMMENTED", "body": "", "user": { "login": "bob", "type": "User" } }
+]

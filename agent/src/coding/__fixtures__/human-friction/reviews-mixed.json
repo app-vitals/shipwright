@@ -1,0 +1,8 @@
+[
+  { "id": 501, "state": "CHANGES_REQUESTED", "body": "", "user": { "login": "alice", "type": "User" } },
+  { "id": 502, "state": "DISMISSED", "body": "", "user": { "login": "bob", "type": "User" } },
+  { "id": 503, "state": "APPROVED", "body": "", "user": { "login": "carol", "type": "User" } },
+  { "id": 504, "state": "COMMENTED", "body": "automated summary", "user": { "login": "lint-helper[bot]", "type": "Bot" } },
+  { "id": 505, "state": "COMMENTED", "body": "app review", "user": { "login": "review-app", "type": "Bot" } },
+  { "id": 506, "state": "COMMENTED", "body": "from the agent", "user": { "login": "the-agent", "type": "User" } }
+]
