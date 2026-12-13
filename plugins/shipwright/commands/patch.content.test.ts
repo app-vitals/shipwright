@@ -702,3 +702,32 @@ describe("patch.md — external text is data", () => {
     );
   });
 });
+
+describe("patch — environment-integration check (AEP-4.3)", () => {
+  it("spine names the check and stays within the line budget", () => {
+    expect(spine).toContain("environment-integration");
+    expect(spine.split("\n").length).toBeLessThanOrEqual(150);
+  });
+
+  it("lane-shared [C] reuses the dev-task helper and reference, recording against the PR", () => {
+    const r = refs["lane-shared.md"];
+    expect(r).toContain("**Environment integration.**");
+    expect(r).toContain("environment-check.ts");
+    expect(r).toContain("../dev-task/pre-ship-checks.md");
+    expect(r).toMatch(/`prId`[^.]*in place of `taskId`/);
+    expect(r).toContain("DROP DATABASE");
+    expect(r).toMatch(/including when tests fail/i);
+  });
+
+  it("never blocks or escalates on a skipped, failed or timed-out check", () => {
+    expect(norm(refs["lane-shared.md"])).toMatch(
+      /never blocks, escalates, or sets BLOCKED/,
+    );
+  });
+
+  it("does not fork the script and the shared helper exists", () => {
+    const scripts = join(import.meta.dir, "..", "scripts");
+    expect(existsSync(join(scripts, "environment-check.ts"))).toBe(true);
+    expect(existsSync(join(scripts, "patch-environment-check.ts"))).toBe(false);
+  });
+});
