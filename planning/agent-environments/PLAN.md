@@ -47,7 +47,7 @@ Approach: the platform repo (`app-vitals/agent`) gains account images, an allowl
 | 4.2 | shipwright | feat: add environment-integration pre-ship check to dev-task | 4.1 | | 3 | sonnet |
 | 4.3 | shipwright | feat: add environment-integration check to patch | 4.2 | | 3 | sonnet |
 | 4.4 | shipwright | docs: add agent environments guide and reason-code mapping | 4.2 | | 2 | haiku |
-| 4.5 | shipwright | chore: enable and verify agent environments on a pilot agent | 4.3 | ⚠ HITL | 2 | haiku |
+| 4.5 | shipwright | chore: enable and verify agent environments on a pilot agent | 4.3, 6.2 | ⚠ HITL | 2 | haiku |
 | 5.1 | shipwright | chore: move existing agents onto account images carrying their runtimes | 4.5 | ⚠ HITL | 2 | haiku |
 | 5.2 | agent | feat!: remove mise from agent startup, the base image and the startup probe budget | 5.1 | | 5 | opus |
 | 5.3 | shipwright | chore: adopt the mise-free platform release and drop the mise smoke checks | 5.2@released | | 2 | haiku |
@@ -143,9 +143,9 @@ Found while running task 4.5 (tasks 3.x were deployed, but no service pod could 
 | Id | Repo | Title | Depends on | HITL | Complexity | Model |
 |----|------|-------|-----------|------|-----------|-------|
 | 6.1 | agent | fix: create agent service pods from the running admin | — | | 4 | sonnet |
-| 6.2 | shipwright | chore: wait for the fixed @app-vitals/agent release in shipwright | 6.1 | | 1 | haiku |
+| 6.2 | shipwright | chore: wait for the fixed @app-vitals/agent release in shipwright | 6.1@released | | 1 | haiku |
 
-Task 4.5 now also depends on 6.2.
+Task 4.5 now also depends on 6.2 (its Depends on column lists `4.3, 6.2`).
 
 ### Dependency map
 
@@ -153,7 +153,7 @@ Task 4.5 now also depends on 6.2.
 [PRIOR PASS]
   └─ 4.3 (deployed) ──────────────┐
 [START]                           ├─ 4.5 pilot (HITL)
-  └─ 6.1 fix ── 6.2 release gate ─┘
+  └─ 6.1 fix ─@released─ 6.2 release gate ─┘
 ```
 
 ### Breaking change safety
