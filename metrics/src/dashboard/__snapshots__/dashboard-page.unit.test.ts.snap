@@ -229,26 +229,26 @@ exports[`renderDashboardPage — snapshot renders full page for a regular user 1
           <h2 class="section-title">Overview</h2>
           <span class="section-badge" id="task-count-badge">0 tasks</span>
         </div>
-        <div class="kpi-grid">
+        <div class="kpi-grid" data-headline="operations">
+          <div class="kpi-card" data-metric="shipwright-prs-merged">
+            <div class="kpi-label">Shipwright PRs Merged<span class="info-icon" data-tooltip="PRs authored by Shipwright that were merged in the selected range. The 7-day figure always covers the last 7 days, whatever range is selected" tabindex="0" aria-label="PRs authored by Shipwright that were merged in the selected range. The 7-day figure always covers the last 7 days, whatever range is selected">i</span></div>
+            <div class="kpi-value" id="kpi-shipwright-prs"><span class="skeleton">&nbsp;</span></div>
+            <div class="kpi-meta" id="kpi-merged-7d">-- in the last 7 days</div>
+          </div>
           <div class="kpi-card" data-metric="tasks-completed">
             <div class="kpi-label">Tasks Completed<span class="info-icon" data-tooltip="Tasks that reached merged, done, deployed or released status in the selected period" tabindex="0" aria-label="Tasks that reached merged, done, deployed or released status in the selected period">i</span></div>
             <div class="kpi-value" id="kpi-tasks"><span class="skeleton">&nbsp;</span></div>
             <div class="kpi-meta">merged, done, deployed or released in the period</div>
           </div>
-          <div class="kpi-card" data-metric="ci-first-pass">
-            <div class="kpi-label">CI First-Pass Rate<span class="info-icon" data-tooltip="Tasks that passed CI on the first try, out of tasks with a CI result in the selected period" tabindex="0" aria-label="Tasks that passed CI on the first try, out of tasks with a CI result in the selected period">i</span></div>
-            <div class="kpi-value" id="kpi-ci-rate"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta" id="kpi-ci-meta">passed first try / tasks with a CI result</div>
+          <div class="kpi-card" data-tile="cron-created">
+            <div class="kpi-label">Created by system crons<span class="info-icon" data-tooltip="Tasks created by system crons in the selected range, and how many of them shipped a PR" tabindex="0" aria-label="Tasks created by system crons in the selected range, and how many of them shipped a PR">i</span></div>
+            <div class="kpi-value" id="kpi-cron-created"><span class="skeleton">&nbsp;</span></div>
+            <div class="kpi-meta" id="kpi-cron-meta">-- shipped a PR</div>
           </div>
-          <div class="kpi-card" data-metric="shipwright-prs-merged">
-            <div class="kpi-label">Shipwright PRs Merged<span class="info-icon" data-tooltip="PRs authored by Shipwright that were merged in the selected period" tabindex="0" aria-label="PRs authored by Shipwright that were merged in the selected period">i</span></div>
-            <div class="kpi-value" id="kpi-shipwright-prs"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta">origin=shipwright, state=merged</div>
-          </div>
-          <div class="kpi-card" data-metric="clean-first-review">
-            <div class="kpi-label">Clean first review<span class="info-icon" data-tooltip="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed" tabindex="0" aria-label="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed">i</span></div>
-            <div class="kpi-value" id="kpi-review-rate"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta" id="kpi-review-meta">clean / reviewed merged PRs</div>
+          <div class="kpi-card" data-tile="shipwright-share">
+            <div class="kpi-label">Shipwright share<span class="info-icon" data-tooltip="Shipwright PRs as a share of all PRs merged in the selected range" tabindex="0" aria-label="Shipwright PRs as a share of all PRs merged in the selected range">i</span></div>
+            <div class="kpi-value" id="kpi-share"><span class="skeleton">&nbsp;</span></div>
+            <div class="kpi-meta" id="kpi-share-meta">-- of -- merged PRs</div>
           </div>
         </div>
       </section>
@@ -729,26 +729,26 @@ exports[`renderDashboardPage — snapshot renders full page for an owner 1`] = `
           <h2 class="section-title">Overview</h2>
           <span class="section-badge" id="task-count-badge">0 tasks</span>
         </div>
-        <div class="kpi-grid">
+        <div class="kpi-grid" data-headline="operations">
+          <div class="kpi-card" data-metric="shipwright-prs-merged">
+            <div class="kpi-label">Shipwright PRs Merged<span class="info-icon" data-tooltip="PRs authored by Shipwright that were merged in the selected range. The 7-day figure always covers the last 7 days, whatever range is selected" tabindex="0" aria-label="PRs authored by Shipwright that were merged in the selected range. The 7-day figure always covers the last 7 days, whatever range is selected">i</span></div>
+            <div class="kpi-value" id="kpi-shipwright-prs"><span class="skeleton">&nbsp;</span></div>
+            <div class="kpi-meta" id="kpi-merged-7d">-- in the last 7 days</div>
+          </div>
           <div class="kpi-card" data-metric="tasks-completed">
             <div class="kpi-label">Tasks Completed<span class="info-icon" data-tooltip="Tasks that reached merged, done, deployed or released status in the selected period" tabindex="0" aria-label="Tasks that reached merged, done, deployed or released status in the selected period">i</span></div>
             <div class="kpi-value" id="kpi-tasks"><span class="skeleton">&nbsp;</span></div>
             <div class="kpi-meta">merged, done, deployed or released in the period</div>
           </div>
-          <div class="kpi-card" data-metric="ci-first-pass">
-            <div class="kpi-label">CI First-Pass Rate<span class="info-icon" data-tooltip="Tasks that passed CI on the first try, out of tasks with a CI result in the selected period" tabindex="0" aria-label="Tasks that passed CI on the first try, out of tasks with a CI result in the selected period">i</span></div>
-            <div class="kpi-value" id="kpi-ci-rate"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta" id="kpi-ci-meta">passed first try / tasks with a CI result</div>
+          <div class="kpi-card" data-tile="cron-created">
+            <div class="kpi-label">Created by system crons<span class="info-icon" data-tooltip="Tasks created by system crons in the selected range, and how many of them shipped a PR" tabindex="0" aria-label="Tasks created by system crons in the selected range, and how many of them shipped a PR">i</span></div>
+            <div class="kpi-value" id="kpi-cron-created"><span class="skeleton">&nbsp;</span></div>
+            <div class="kpi-meta" id="kpi-cron-meta">-- shipped a PR</div>
           </div>
-          <div class="kpi-card" data-metric="shipwright-prs-merged">
-            <div class="kpi-label">Shipwright PRs Merged<span class="info-icon" data-tooltip="PRs authored by Shipwright that were merged in the selected period" tabindex="0" aria-label="PRs authored by Shipwright that were merged in the selected period">i</span></div>
-            <div class="kpi-value" id="kpi-shipwright-prs"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta">origin=shipwright, state=merged</div>
-          </div>
-          <div class="kpi-card" data-metric="clean-first-review">
-            <div class="kpi-label">Clean first review<span class="info-icon" data-tooltip="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed" tabindex="0" aria-label="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed">i</span></div>
-            <div class="kpi-value" id="kpi-review-rate"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta" id="kpi-review-meta">clean / reviewed merged PRs</div>
+          <div class="kpi-card" data-tile="shipwright-share">
+            <div class="kpi-label">Shipwright share<span class="info-icon" data-tooltip="Shipwright PRs as a share of all PRs merged in the selected range" tabindex="0" aria-label="Shipwright PRs as a share of all PRs merged in the selected range">i</span></div>
+            <div class="kpi-value" id="kpi-share"><span class="skeleton">&nbsp;</span></div>
+            <div class="kpi-meta" id="kpi-share-meta">-- of -- merged PRs</div>
           </div>
         </div>
       </section>
@@ -1229,26 +1229,26 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs snapshot matches
           <h2 class="section-title">Overview</h2>
           <span class="section-badge" id="task-count-badge">0 tasks</span>
         </div>
-        <div class="kpi-grid">
+        <div class="kpi-grid" data-headline="operations">
+          <div class="kpi-card" data-metric="shipwright-prs-merged">
+            <div class="kpi-label">Shipwright PRs Merged<span class="info-icon" data-tooltip="PRs authored by Shipwright that were merged in the selected range. The 7-day figure always covers the last 7 days, whatever range is selected" tabindex="0" aria-label="PRs authored by Shipwright that were merged in the selected range. The 7-day figure always covers the last 7 days, whatever range is selected">i</span></div>
+            <div class="kpi-value" id="kpi-shipwright-prs"><span class="skeleton">&nbsp;</span></div>
+            <div class="kpi-meta" id="kpi-merged-7d">-- in the last 7 days</div>
+          </div>
           <div class="kpi-card" data-metric="tasks-completed">
             <div class="kpi-label">Tasks Completed<span class="info-icon" data-tooltip="Tasks that reached merged, done, deployed or released status in the selected period" tabindex="0" aria-label="Tasks that reached merged, done, deployed or released status in the selected period">i</span></div>
             <div class="kpi-value" id="kpi-tasks"><span class="skeleton">&nbsp;</span></div>
             <div class="kpi-meta">merged, done, deployed or released in the period</div>
           </div>
-          <div class="kpi-card" data-metric="ci-first-pass">
-            <div class="kpi-label">CI First-Pass Rate<span class="info-icon" data-tooltip="Tasks that passed CI on the first try, out of tasks with a CI result in the selected period" tabindex="0" aria-label="Tasks that passed CI on the first try, out of tasks with a CI result in the selected period">i</span></div>
-            <div class="kpi-value" id="kpi-ci-rate"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta" id="kpi-ci-meta">passed first try / tasks with a CI result</div>
+          <div class="kpi-card" data-tile="cron-created">
+            <div class="kpi-label">Created by system crons<span class="info-icon" data-tooltip="Tasks created by system crons in the selected range, and how many of them shipped a PR" tabindex="0" aria-label="Tasks created by system crons in the selected range, and how many of them shipped a PR">i</span></div>
+            <div class="kpi-value" id="kpi-cron-created"><span class="skeleton">&nbsp;</span></div>
+            <div class="kpi-meta" id="kpi-cron-meta">-- shipped a PR</div>
           </div>
-          <div class="kpi-card" data-metric="shipwright-prs-merged">
-            <div class="kpi-label">Shipwright PRs Merged<span class="info-icon" data-tooltip="PRs authored by Shipwright that were merged in the selected period" tabindex="0" aria-label="PRs authored by Shipwright that were merged in the selected period">i</span></div>
-            <div class="kpi-value" id="kpi-shipwright-prs"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta">origin=shipwright, state=merged</div>
-          </div>
-          <div class="kpi-card" data-metric="clean-first-review">
-            <div class="kpi-label">Clean first review<span class="info-icon" data-tooltip="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed" tabindex="0" aria-label="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed">i</span></div>
-            <div class="kpi-value" id="kpi-review-rate"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta" id="kpi-review-meta">clean / reviewed merged PRs</div>
+          <div class="kpi-card" data-tile="shipwright-share">
+            <div class="kpi-label">Shipwright share<span class="info-icon" data-tooltip="Shipwright PRs as a share of all PRs merged in the selected range" tabindex="0" aria-label="Shipwright PRs as a share of all PRs merged in the selected range">i</span></div>
+            <div class="kpi-value" id="kpi-share"><span class="skeleton">&nbsp;</span></div>
+            <div class="kpi-meta" id="kpi-share-meta">-- of -- merged PRs</div>
           </div>
         </div>
       </section>
@@ -1720,7 +1720,7 @@ exports[`renderDashboardPage — cost efficiency removed readOnly page snapshot 
           <h2 class="section-title">Overview</h2>
           <span class="section-badge" id="task-count-badge">0 tasks</span>
         </div>
-        <div class="kpi-grid">
+        <div class="kpi-grid" data-headline="public">
           <div class="kpi-card" data-metric="tasks-completed">
             <div class="kpi-label">Tasks Completed<span class="info-icon" data-tooltip="Tasks that reached merged, done, deployed or released status in the selected period" tabindex="0" aria-label="Tasks that reached merged, done, deployed or released status in the selected period">i</span></div>
             <div class="kpi-value" id="kpi-tasks"><span class="skeleton">&nbsp;</span></div>

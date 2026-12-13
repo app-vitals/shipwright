@@ -76,7 +76,6 @@ describe("renderDashboardPage — structural invariants", () => {
     const html = renderDashboardPage(BASE_OPTS);
     expect(html).toContain("kpi-card");
     expect(html).toContain("Tasks Completed");
-    expect(html).toContain("CI First-Pass Rate");
   });
 
   test("omits the removed pipeline queue section", () => {
@@ -204,7 +203,7 @@ describe("renderDashboardPage — MG-1.2 clickable metrics: data-metric attribut
   });
 
   test("review labels: Clean first review replaces the SHIP IT metrics", () => {
-    const html = renderDashboardPage(BASE_OPTS);
+    const html = renderDashboardPage({ ...BASE_OPTS, readOnly: true });
     expect(html).toContain("Clean first review");
     expect(html).toContain('data-metric="clean-first-review"');
     expect(html).toContain('id="kpi-review-meta"');
@@ -300,7 +299,7 @@ describe("renderDashboardPage — info icons: approved copy", () => {
   });
 
   test("ratio tiles state what is counted out of what", () => {
-    const html = renderDashboardPage(BASE_OPTS);
+    const html = renderDashboardPage({ ...BASE_OPTS, readOnly: true });
     expect(html).toContain(
       'data-tooltip="Tasks that passed CI on the first try, out of tasks with a CI result in the selected period"',
     );
@@ -321,11 +320,9 @@ describe("renderDashboardPage — MG-1.2 clickable metric graphs", () => {
 
   test("KPI cards have data-metric attributes", () => {
     const html = renderDashboardPage(BASE_OPTS);
-    // Overview KPI cards
+    // Operations headline: only the trend-backed tiles are clickable
     expect(html).toContain('data-metric="tasks-completed"');
-    expect(html).toContain('data-metric="ci-first-pass"');
     expect(html).toContain('data-metric="shipwright-prs-merged"');
-    expect(html).toContain('data-metric="clean-first-review"');
   });
 
   test("stat-row values have data-metric attributes", () => {
@@ -769,9 +766,9 @@ describe("renderDashboardPage — corrected metric labels", () => {
   });
 
   test("ratio tiles render numerator and denominator slots", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain('id="kpi-ci-meta"');
-    expect(html).toContain('id="kpi-review-meta"');
+    const pub = renderDashboardPage({ ...BASE_OPTS, readOnly: true });
+    expect(pub).toContain('id="kpi-ci-meta"');
+    expect(pub).toContain('id="kpi-review-meta"');
   });
 
   test("Tasks Completed caption describes the real definition", () => {
@@ -831,5 +828,82 @@ describe("renderDashboardPage — tab bar", () => {
   test("range option marks the matching picker button active", () => {
     const html = renderDashboardPage({ ...BASE_OPTS, range: "90d" });
     expect(html).toContain('<button class="date-btn active" data-range="90d"');
+  });
+});
+
+const tileCount = (html: string) =>
+  (html.match(/class="kpi-card"/g) ?? []).length;
+
+describe("renderDashboardPage — headline row", () => {
+  test("operations headline has exactly four tiles with tooltips", () => {
+    const html = renderDashboardPage(BASE_OPTS);
+    expect(tileCount(html)).toBe(4);
+    for (const id of [
+      "kpi-shipwright-prs",
+      "kpi-merged-7d",
+      "kpi-tasks",
+      "kpi-cron-created",
+      "kpi-cron-meta",
+      "kpi-share",
+      "kpi-share-meta",
+    ]) {
+      expect(html).toContain(`id="${id}"`);
+    }
+    const grid = html.slice(
+      html.indexOf('data-headline="operations"'),
+      html.indexOf('aria-label="Merged PRs by repo"'),
+    );
+    expect((grid.match(/class="info-icon"/g) ?? []).length).toBe(4);
+  });
+
+  test("operations headline drops the CI first-pass and clean-review tiles", () => {
+    const html = renderDashboardPage(BASE_OPTS);
+    for (const id of ["kpi-ci-rate", "kpi-review-rate", "kpi-ci-meta"]) {
+      expect(html).not.toContain(`id="${id}"`);
+    }
+    expect(html).not.toContain('data-metric="ci-first-pass"');
+    expect(html).not.toContain('data-metric="clean-first-review"');
+    // Pipeline Quality keeps its CI figures
+    expect(html).toContain('id="ci-total"');
+  });
+
+  test("public headline has exactly its own four tiles and no operator tiles", () => {
+    const html = renderDashboardPage({ ...BASE_OPTS, readOnly: true });
+    expect(tileCount(html)).toBe(4);
+    for (const m of [
+      "tasks-completed",
+      "ci-first-pass",
+      "shipwright-prs-merged",
+      "clean-first-review",
+    ]) {
+      expect(html).toContain(`<div class="kpi-card" data-metric="${m}">`);
+    }
+    for (const id of ["kpi-cron-created", "kpi-share", "kpi-merged-7d"]) {
+      expect(html).not.toContain(`id="${id}"`);
+    }
+    for (const sec of [
+      "coverage-section",
+      "readiness-section",
+      "system-crons-section",
+    ]) {
+      expect(html).not.toContain(`id="${sec}"`);
+    }
+  });
+
+  test("section order: headline, merged PRs, coverage, readiness, crons, quality, features, efficiency, trends", () => {
+    const html = renderDashboardPage(BASE_OPTS);
+    const marks = [
+      'aria-label="Key performance indicators"',
+      'id="merged-prs-section"',
+      'id="coverage-section"',
+      'id="readiness-section"',
+      'id="system-crons-section"',
+      'id="pipeline-quality-section"',
+      'id="features-section"',
+      'aria-label="Efficiency"',
+      'aria-label="Trends"',
+    ].map((m) => html.indexOf(m));
+    expect(marks.every((i) => i >= 0)).toBe(true);
+    expect([...marks].sort((a, b) => a - b)).toEqual(marks);
   });
 });

@@ -250,6 +250,55 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
       `<button class="date-btn${r.id === range ? " active" : ""}" data-range="${r.id}" type="button">${r.label}</button>`,
   ).join("\n        ");
 
+  // Public headline: its own four tiles, public repo only. The operator
+  // headline is a different four tiles (SPEC Feature 4) and the CI first-pass /
+  // clean-first-review figures stay in the Pipeline Quality panels there.
+  const publicHeadline = `        <div class="kpi-grid" data-headline="public">
+          <div class="kpi-card" data-metric="tasks-completed">
+            <div class="kpi-label">Tasks Completed${infoIcon("Tasks that reached merged, done, deployed or released status in the selected period")}</div>
+            <div class="kpi-value" id="kpi-tasks"><span class="skeleton">&nbsp;</span></div>
+            <div class="kpi-meta">merged, done, deployed or released in the period</div>
+          </div>
+          <div class="kpi-card" data-metric="ci-first-pass">
+            <div class="kpi-label">CI First-Pass Rate${infoIcon("Tasks that passed CI on the first try, out of tasks with a CI result in the selected period")}</div>
+            <div class="kpi-value" id="kpi-ci-rate"><span class="skeleton">&nbsp;</span></div>
+            <div class="kpi-meta" id="kpi-ci-meta">passed first try / tasks with a CI result</div>
+          </div>
+          <div class="kpi-card" data-metric="shipwright-prs-merged">
+            <div class="kpi-label">Shipwright PRs Merged${infoIcon("PRs authored by Shipwright that were merged in the selected period")}</div>
+            <div class="kpi-value" id="kpi-shipwright-prs"><span class="skeleton">&nbsp;</span></div>
+            <div class="kpi-meta">origin=shipwright, state=merged</div>
+          </div>
+          <div class="kpi-card" data-metric="clean-first-review">
+            <div class="kpi-label">Clean first review${infoIcon("Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed")}</div>
+            <div class="kpi-value" id="kpi-review-rate"><span class="skeleton">&nbsp;</span></div>
+            <div class="kpi-meta" id="kpi-review-meta">clean / reviewed merged PRs</div>
+          </div>
+        </div>`;
+  const operationsHeadline = `        <div class="kpi-grid" data-headline="operations">
+          <div class="kpi-card" data-metric="shipwright-prs-merged">
+            <div class="kpi-label">Shipwright PRs Merged${infoIcon("PRs authored by Shipwright that were merged in the selected range. The 7-day figure always covers the last 7 days, whatever range is selected")}</div>
+            <div class="kpi-value" id="kpi-shipwright-prs"><span class="skeleton">&nbsp;</span></div>
+            <div class="kpi-meta" id="kpi-merged-7d">-- in the last 7 days</div>
+          </div>
+          <div class="kpi-card" data-metric="tasks-completed">
+            <div class="kpi-label">Tasks Completed${infoIcon("Tasks that reached merged, done, deployed or released status in the selected period")}</div>
+            <div class="kpi-value" id="kpi-tasks"><span class="skeleton">&nbsp;</span></div>
+            <div class="kpi-meta">merged, done, deployed or released in the period</div>
+          </div>
+          <div class="kpi-card" data-tile="cron-created">
+            <div class="kpi-label">Created by system crons${infoIcon("Tasks created by system crons in the selected range, and how many of them shipped a PR")}</div>
+            <div class="kpi-value" id="kpi-cron-created"><span class="skeleton">&nbsp;</span></div>
+            <div class="kpi-meta" id="kpi-cron-meta">-- shipped a PR</div>
+          </div>
+          <div class="kpi-card" data-tile="shipwright-share">
+            <div class="kpi-label">Shipwright share${infoIcon("Shipwright PRs as a share of all PRs merged in the selected range")}</div>
+            <div class="kpi-value" id="kpi-share"><span class="skeleton">&nbsp;</span></div>
+            <div class="kpi-meta" id="kpi-share-meta">-- of -- merged PRs</div>
+          </div>
+        </div>`;
+  const headlineTiles = readOnly ? publicHeadline : operationsHeadline;
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -286,28 +335,7 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
           <h2 class="section-title">Overview</h2>
           <span class="section-badge" id="task-count-badge">0 tasks</span>
         </div>
-        <div class="kpi-grid">
-          <div class="kpi-card" data-metric="tasks-completed">
-            <div class="kpi-label">Tasks Completed${infoIcon("Tasks that reached merged, done, deployed or released status in the selected period")}</div>
-            <div class="kpi-value" id="kpi-tasks"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta">merged, done, deployed or released in the period</div>
-          </div>
-          <div class="kpi-card" data-metric="ci-first-pass">
-            <div class="kpi-label">CI First-Pass Rate${infoIcon("Tasks that passed CI on the first try, out of tasks with a CI result in the selected period")}</div>
-            <div class="kpi-value" id="kpi-ci-rate"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta" id="kpi-ci-meta">passed first try / tasks with a CI result</div>
-          </div>
-          <div class="kpi-card" data-metric="shipwright-prs-merged">
-            <div class="kpi-label">Shipwright PRs Merged${infoIcon("PRs authored by Shipwright that were merged in the selected period")}</div>
-            <div class="kpi-value" id="kpi-shipwright-prs"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta">origin=shipwright, state=merged</div>
-          </div>
-          <div class="kpi-card" data-metric="clean-first-review">
-            <div class="kpi-label">Clean first review${infoIcon("Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed")}</div>
-            <div class="kpi-value" id="kpi-review-rate"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta" id="kpi-review-meta">clean / reviewed merged PRs</div>
-          </div>
-        </div>
+${headlineTiles}
       </section>
 
       <!-- Merged PRs by repo -->

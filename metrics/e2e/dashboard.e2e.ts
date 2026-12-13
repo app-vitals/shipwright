@@ -149,6 +149,11 @@ function makeSummaryResponse(overrides: Record<string, unknown> = {}) {
       cleanFirstReviewClean: 30,
       cleanFirstReviewRate: 78.95,
       shipwrightPrsMerged: 12,
+      mergedPrsTotal: 20,
+      shipwrightShare: 60,
+      shipwrightPrsMerged7d: 5,
+      cronTasksCreated: 9,
+      cronTasksShipped: 4,
       complexityDist: { c1: 10, c2: 15, c3: 12, c4: 4, c5: 1 },
       ...overrides,
     },
@@ -371,18 +376,96 @@ test.describe("Dashboard — page load", () => {
     await expect(panels).toHaveCount(3);
   });
 
-  test("clean first review KPI shows rate and clean-of-total meta", async ({
+  test("operations headline shows four tiles with merged, 7-day, cron and share figures", async ({
     page,
   }) => {
-    // Mock summary: cleanFirstReviewTotal 38, Clean 30, Rate 78.95.
-    await mockMetricsAPIs(page);
+    await mockMetricsAPIs(page, { summaryOverrides: { tasksCompleted: 30 } });
     await injectSessionCookie(page);
     await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
 
+    await expect(page.locator(".kpi-card")).toHaveCount(4);
+    await expect(page.locator("#kpi-shipwright-prs")).toHaveText("12");
+    await expect(page.locator("#kpi-merged-7d")).toHaveText(
+      "5 in the last 7 days",
+    );
+    await expect(page.locator("#kpi-tasks")).toHaveText("30");
+    await expect(page.locator("#kpi-cron-created")).toHaveText("9");
+    await expect(page.locator("#kpi-cron-meta")).toHaveText("4 shipped a PR");
+    await expect(page.locator("#kpi-share")).toHaveText("60%");
+    await expect(page.locator("#kpi-share-meta")).toHaveText(
+      "12 of 20 merged PRs",
+    );
+    await expect(page.locator("#kpi-ci-rate")).toHaveCount(0);
+    await expect(page.locator("#kpi-review-rate")).toHaveCount(0);
+  });
+
+  test("operations headline shows -- for null share and cron counts", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page, {
+      summaryOverrides: {
+        shipwrightShare: null,
+        cronTasksCreated: null,
+        cronTasksShipped: null,
+      },
+    });
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+
+    await expect(page.locator("#kpi-share")).toHaveText("--");
+    await expect(page.locator("#kpi-cron-created")).toHaveText("--");
+  });
+
+  test("the 7-day figure does not change when the range changes", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await expect(page.locator("#kpi-merged-7d")).toHaveText(
+      "5 in the last 7 days",
+    );
+    await page.locator('.date-btn[data-range="30d"]').click();
+    await expect(page.locator(".date-btn.active")).toHaveText("30D");
+    await expect(page.locator("#kpi-merged-7d")).toHaveText(
+      "5 in the last 7 days",
+    );
+  });
+
+  test("public headline has exactly its four tiles and no operator sections", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await page.goto(`${BASE_URL}/public/dashboard`, {
+      waitUntil: "networkidle",
+    });
+
+    await expect(page.locator(".kpi-card")).toHaveCount(4);
+    for (const m of [
+      "tasks-completed",
+      "ci-first-pass",
+      "shipwright-prs-merged",
+      "clean-first-review",
+    ]) {
+      await expect(page.locator(`.kpi-card[data-metric="${m}"]`)).toHaveCount(
+        1,
+      );
+    }
     await expect(page.locator("#kpi-review-rate")).toHaveText("79%");
     await expect(page.locator("#kpi-review-meta")).toHaveText(
       "30 of 38 reviewed merged PRs",
     );
+    await expect(page.locator("#kpi-ci-meta")).toHaveText(
+      "96 of 120 tasks with a CI result",
+    );
+    await expect(page.locator("#kpi-cron-created")).toHaveCount(0);
+    for (const id of [
+      "coverage-section",
+      "readiness-section",
+      "system-crons-section",
+    ]) {
+      await expect(page.locator(`#${id}`)).toHaveCount(0);
+    }
   });
 
   test("renders efficiency stats section", async ({ page }) => {
@@ -824,7 +907,9 @@ test.describe("Dashboard — MG-1.2 clickable metric graphs", () => {
   }) => {
     await mockMetricsAPIsWithFullTrends(page);
     await injectSessionCookie(page);
-    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await page.goto(`${BASE_URL}/public/dashboard`, {
+      waitUntil: "networkidle",
+    });
 
     const card = page.locator('[data-metric="ci-first-pass"]').first();
     await card.click();
@@ -856,7 +941,9 @@ test.describe("Dashboard — MG-1.2 clickable metric graphs", () => {
   test("clicking clean-first-review KPI card opens modal", async ({ page }) => {
     await mockMetricsAPIsWithFullTrends(page);
     await injectSessionCookie(page);
-    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await page.goto(`${BASE_URL}/public/dashboard`, {
+      waitUntil: "networkidle",
+    });
 
     const card = page.locator('[data-metric="clean-first-review"]').first();
     await card.click();
@@ -875,7 +962,9 @@ test.describe("Dashboard — MG-1.2 clickable metric graphs", () => {
     // → 75% per period. A swapped numerator/denominator would plot 133.33.
     await mockMetricsAPIsWithFullTrends(page);
     await injectSessionCookie(page);
-    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await page.goto(`${BASE_URL}/public/dashboard`, {
+      waitUntil: "networkidle",
+    });
 
     // Record Chart instances so the modal chart's data can be inspected.
     await page.evaluate(() => {
@@ -1233,9 +1322,7 @@ test.describe("Dashboard — Coverage by repo section", () => {
     ]) {
       expect(text).not.toContain(retired);
     }
-    await expect(page.locator("#kpi-ci-meta")).toHaveText(
-      "96 of 120 tasks with a CI result",
-    );
+    await expect(page.locator("#ci-first")).toHaveText("96");
     await expect(
       page.locator('[data-metric="cycle-time"] .stat-block-value'),
     ).toHaveText("4.5h");
