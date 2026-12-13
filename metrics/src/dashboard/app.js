@@ -2097,6 +2097,81 @@
     return a;
   }
 
+  // Outcome segments, in bar order. Colour comes from palette classes in
+  // styles.css; the label and count are always rendered as text too.
+  const OUTCOME_SEGMENTS = [
+    ["shipped", "Shipped"],
+    ["inFlight", "In flight"],
+    ["stuck", "Stuck"],
+    ["failed", "Failed"],
+    ["noOp", "No-op"],
+    ["pending", "Pending"],
+  ];
+
+  /** Pure: one segment per outcome with its count and share (0-100) of the cron's tasks. */
+  function buildOutcomeSegments(buckets) {
+    const counts = OUTCOME_SEGMENTS.map(([key]) => buckets?.[key]?.count ?? 0);
+    const total = counts.reduce((a, n) => a + n, 0);
+    return OUTCOME_SEGMENTS.map(([key, label], i) => ({
+      key,
+      label,
+      count: counts[i],
+      pct: total > 0 ? (counts[i] / total) * 100 : 0,
+      filter: buckets?.[key]?.filter,
+    }));
+  }
+
+  /** Pure: the repo-health line naming repos with merged PRs and no coverage. */
+  function buildNoCoverageLine(repos) {
+    if (!Array.isArray(repos) || repos.length === 0) return "";
+    return `No coverage reported for repos with merged PRs in range: ${repos.join(", ")}`;
+  }
+
+  function updateNoCoverage(data) {
+    const el = document.getElementById("no-coverage-line");
+    if (!el) return;
+    const text = buildNoCoverageLine(data?.noCoverageRepos);
+    el.textContent = text;
+    el.style.display = text ? "" : "none";
+  }
+
+  function renderOutcomeBar(buckets) {
+    const segs = buildOutcomeSegments(buckets);
+    const wrap = document.createElement("div");
+    wrap.className = "outcome-cell";
+    const bar = document.createElement("div");
+    bar.className = "outcome-bar";
+    bar.setAttribute("role", "img");
+    bar.setAttribute(
+      "aria-label",
+      segs.map((s) => `${s.label} ${s.count}`).join(", "),
+    );
+    for (const s of segs) {
+      if (s.count === 0) continue;
+      const seg = document.createElement("span");
+      seg.className = `outcome-seg outcome-seg-${s.key}`;
+      seg.dataset.segment = s.key;
+      seg.style.width = `${s.pct}%`;
+      seg.title = `${s.label}: ${s.count}`;
+      bar.appendChild(seg);
+    }
+    wrap.appendChild(bar);
+    const legend = document.createElement("ul");
+    legend.className = "outcome-legend";
+    for (const s of segs) {
+      const li = document.createElement("li");
+      li.dataset.segment = s.key;
+      const swatch = document.createElement("span");
+      swatch.className = `outcome-swatch outcome-seg-${s.key}`;
+      swatch.setAttribute("aria-hidden", "true");
+      li.appendChild(swatch);
+      li.appendChild(document.createTextNode(`${s.label} ${s.count}`));
+      legend.appendChild(li);
+    }
+    wrap.appendChild(legend);
+    return wrap;
+  }
+
   function renderSystemCronsTable(crons) {
     const tbody = document.getElementById("system-crons-tbody");
     if (!tbody) return;
@@ -2120,6 +2195,15 @@
         nameTd.appendChild(acct);
       }
       tr.appendChild(nameTd);
+
+      for (const [label, fc, field] of [
+        ["Fired", c.fires, "fired"],
+        ["Tasks created", c.tasksCreated, "tasksCreated"],
+      ]) {
+        const td = document.createElement("td");
+        td.appendChild(countLink(label, fc, "stat-value", field));
+        tr.appendChild(td);
+      }
 
       const lead = document.createElement("td");
       lead.appendChild(
@@ -2165,6 +2249,11 @@
         other.appendChild(countLink(label, c.buckets[key], "stat-label", key));
       });
       tr.appendChild(other);
+
+      const outcome = document.createElement("td");
+      outcome.className = "outcome-col";
+      outcome.appendChild(renderOutcomeBar(c.buckets));
+      tr.appendChild(outcome);
       return tr;
     });
   }
@@ -2203,6 +2292,7 @@
       showError(`Metrics error: ${firstError}`);
     } else {
       updateKPIs(summary.data);
+      updateNoCoverage(summary.data);
       updateQuality(summary.data);
       updateEfficiency(summary.data);
       drawChart(trends.data?.rows ?? []);
@@ -2390,6 +2480,8 @@
       buildLevelPopoverContent,
       readinessWindowDays,
       buildAdminTasksHref,
+      buildOutcomeSegments,
+      buildNoCoverageLine,
       normalizeAccountId,
       accountSearch,
       bootAccount,

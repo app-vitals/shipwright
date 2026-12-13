@@ -155,6 +155,7 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
         <div class="section-header">
           <h2 class="section-title">Coverage by repo</h2>
         </div>
+        <p id="no-coverage-line" class="no-coverage-line" style="display:none"></p>
         ${stagedStatus("coverage")}
         <div id="coverage-content">
           <div class="coverage-table-wrapper">
@@ -215,11 +216,14 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
             <thead>
               <tr>
                 <th>Cron</th>
+                <th>Fired${infoIcon("Times the cron fired in this range; links to the list behind the count")}</th>
+                <th>Tasks created${infoIcon("Tasks the cron created in this range; links to the list behind the count")}</th>
                 <th>Shipped${infoIcon("Tasks the cron created that reached a merged PR (or merged/deployed/released status) in this range")}</th>
                 <th>Stuck${infoIcon("Blocked, or PR open for 24h or more")}</th>
                 <th>Failed${infoIcon("Cancelled tasks")}</th>
                 <th>Follow-ons${infoIcon("Cron-origin tasks not created by the cron itself: created / shipped")}</th>
                 <th>Other${infoIcon("No-op (done without a PR), in flight (PR open under 24h), pending")}</th>
+                <th class="outcome-col">Outcome${infoIcon("What happened to the tasks the cron created; each segment is labelled with its count in the legend")}</th>
               </tr>
             </thead>
             <tbody id="system-crons-tbody"></tbody>

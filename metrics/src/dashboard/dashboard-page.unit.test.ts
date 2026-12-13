@@ -587,6 +587,24 @@ describe("renderDashboardPage system crons tile (SCM-8.4)", () => {
     expect(html).toContain('id="system-crons-empty"');
   });
 
+  test("has Fired, Tasks created and Outcome columns", () => {
+    const html = renderDashboardPage({ userName: "T" });
+    const from = html.indexOf('id="system-crons-table"');
+    const head = html.slice(from, html.indexOf("</thead>", from));
+    for (const col of ["Fired", "Tasks created", "Outcome"]) {
+      expect(head).toContain(col);
+    }
+  });
+
+  test("repo health renders a no-coverage line, omitted from the public page", () => {
+    expect(renderDashboardPage({ userName: "T" })).toContain(
+      'id="no-coverage-line"',
+    );
+    expect(
+      renderDashboardPage({ userName: "T", readOnly: true }),
+    ).not.toContain('id="no-coverage-line"');
+  });
+
   test("is omitted from the read-only public variant", () => {
     const html = renderDashboardPage({ userName: "T", readOnly: true });
     expect(html).not.toContain('id="system-crons-section"');
