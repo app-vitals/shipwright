@@ -981,3 +981,52 @@ describe("renderDashboardPage — speed and waiting row", () => {
     }
   });
 });
+
+describe("renderDashboardPage — export buttons", () => {
+  const GROUPS = [
+    "headline",
+    "merged-prs",
+    "system-crons",
+    "coverage",
+    "readiness",
+  ];
+  const buttons = (html: string) =>
+    [
+      ...html.matchAll(
+        /<a class="export-btn" data-export="([^"]+)" href="([^"]+)"/g,
+      ),
+    ].map((m) => ({ group: m[1], href: m[2] }));
+
+  test("each of the five groups has one button linking to its route and range", () => {
+    const found = buttons(renderDashboardPage({ ...BASE_OPTS, range: "30d" }));
+    expect(found.map((b) => b.group).sort()).toEqual([...GROUPS].sort());
+    for (const b of found) {
+      expect(b.href).toBe(`/metrics/export/${b.group}?preset=30d`);
+    }
+  });
+
+  test("buttons carry the base path and a platform admin's account selection", () => {
+    const accounts = [{ id: "acme", name: "Acme" }];
+    const one = buttons(
+      renderDashboardPage({
+        ...BASE_OPTS,
+        basePath: "/m",
+        accounts,
+        resolvedAccount: "acme",
+      }),
+    );
+    expect(one).toHaveLength(5);
+    expect(one[0].href).toContain("/m/metrics/export/");
+    expect(one[0].href).toContain("accountId=acme");
+    const all = buttons(
+      renderDashboardPage({ ...BASE_OPTS, accounts, resolvedAccount: null }),
+    );
+    expect(all[0].href).toContain("accountId=all");
+  });
+
+  test("public dashboard contains no export button or export link", () => {
+    const html = renderDashboardPage({ ...BASE_OPTS, readOnly: true });
+    expect(html).not.toContain("export-btn");
+    expect(html).not.toContain("/export/");
+  });
+});

@@ -227,7 +227,7 @@ exports[`renderDashboardPage — snapshot renders full page for a regular user 1
       <section class="section" aria-label="Key performance indicators">
         <div class="section-header">
           <h2 class="section-title">Overview</h2>
-          <span class="section-badge" id="task-count-badge">0 tasks</span>
+          <span class="section-badge" id="task-count-badge">0 tasks</span><a class="export-btn" data-export="headline" href="/metrics/export/headline?preset=today" aria-label="Export tasks completed as CSV" download>Export CSV</a>
         </div>
         <div class="kpi-grid" data-headline="operations">
           <div class="kpi-card" data-metric="shipwright-prs-merged">
@@ -273,7 +273,7 @@ exports[`renderDashboardPage — snapshot renders full page for a regular user 1
       <!-- Merged PRs by repo -->
       <section id="merged-prs-section" class="section" aria-label="Merged PRs by repo" data-section="mergedPrs" data-state="idle" aria-busy="false" style="--section-min-height:420px">
         <div class="section-header">
-          <h2 class="section-title">Merged PRs by repo</h2>
+          <h2 class="section-title">Merged PRs by repo</h2><a class="export-btn" data-export="merged-prs" href="/metrics/export/merged-prs?preset=today" aria-label="Export merged PRs as CSV" download>Export CSV</a>
         </div>
         <div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading merged PRs…</div>
         <div class="section-error" data-section-error role="alert" hidden>
@@ -301,6 +301,7 @@ exports[`renderDashboardPage — snapshot renders full page for a regular user 1
       <section class="section" id="coverage-section" aria-label="Coverage by repo" data-section="coverage" data-state="idle" aria-busy="false" style="--section-min-height:480px">
         <div class="section-header">
           <h2 class="section-title">Coverage by repo</h2>
+          <a class="export-btn" data-export="coverage" href="/metrics/export/coverage?preset=today" aria-label="Export coverage as CSV" download>Export CSV</a>
         </div>
         <p id="no-coverage-line" class="no-coverage-line" style="display:none"></p>
         <div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading coverage…</div>
@@ -338,6 +339,7 @@ exports[`renderDashboardPage — snapshot renders full page for a regular user 1
       <section class="section" id="readiness-section" aria-label="Readiness by repo" data-section="readiness" data-state="idle" aria-busy="false" style="--section-min-height:480px">
         <div class="section-header">
           <h2 class="section-title">Readiness by repo</h2>
+          <a class="export-btn" data-export="readiness" href="/metrics/export/readiness?preset=today" aria-label="Export readiness as CSV" download>Export CSV</a>
         </div>
         <div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading readiness…</div>
         <div class="section-error" data-section-error role="alert" hidden>
@@ -356,6 +358,7 @@ exports[`renderDashboardPage — snapshot renders full page for a regular user 1
         <div class="section-header">
           <h2 class="section-title">System crons</h2>
           <span class="section-badge" id="system-crons-meta"></span>
+          <a class="export-btn" data-export="system-crons" href="/metrics/export/system-crons?preset=today" aria-label="Export system crons as CSV" download>Export CSV</a>
         </div>
         <div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading system crons…</div>
         <div class="section-error" data-section-error role="alert" hidden>
@@ -748,7 +751,7 @@ exports[`renderDashboardPage — snapshot renders full page for an owner 1`] = `
       <section class="section" aria-label="Key performance indicators">
         <div class="section-header">
           <h2 class="section-title">Overview</h2>
-          <span class="section-badge" id="task-count-badge">0 tasks</span>
+          <span class="section-badge" id="task-count-badge">0 tasks</span><a class="export-btn" data-export="headline" href="/metrics/export/headline?preset=today" aria-label="Export tasks completed as CSV" download>Export CSV</a>
         </div>
         <div class="kpi-grid" data-headline="operations">
           <div class="kpi-card" data-metric="shipwright-prs-merged">
@@ -794,7 +797,7 @@ exports[`renderDashboardPage — snapshot renders full page for an owner 1`] = `
       <!-- Merged PRs by repo -->
       <section id="merged-prs-section" class="section" aria-label="Merged PRs by repo" data-section="mergedPrs" data-state="idle" aria-busy="false" style="--section-min-height:420px">
         <div class="section-header">
-          <h2 class="section-title">Merged PRs by repo</h2>
+          <h2 class="section-title">Merged PRs by repo</h2><a class="export-btn" data-export="merged-prs" href="/metrics/export/merged-prs?preset=today" aria-label="Export merged PRs as CSV" download>Export CSV</a>
         </div>
         <div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading merged PRs…</div>
         <div class="section-error" data-section-error role="alert" hidden>
@@ -822,6 +825,7 @@ exports[`renderDashboardPage — snapshot renders full page for an owner 1`] = `
       <section class="section" id="coverage-section" aria-label="Coverage by repo" data-section="coverage" data-state="idle" aria-busy="false" style="--section-min-height:480px">
         <div class="section-header">
           <h2 class="section-title">Coverage by repo</h2>
+          <a class="export-btn" data-export="coverage" href="/metrics/export/coverage?preset=today" aria-label="Export coverage as CSV" download>Export CSV</a>
         </div>
         <p id="no-coverage-line" class="no-coverage-line" style="display:none"></p>
         <div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading coverage…</div>
@@ -859,6 +863,7 @@ exports[`renderDashboardPage — snapshot renders full page for an owner 1`] = `
       <section class="section" id="readiness-section" aria-label="Readiness by repo" data-section="readiness" data-state="idle" aria-busy="false" style="--section-min-height:480px">
         <div class="section-header">
           <h2 class="section-title">Readiness by repo</h2>
+          <a class="export-btn" data-export="readiness" href="/metrics/export/readiness?preset=today" aria-label="Export readiness as CSV" download>Export CSV</a>
         </div>
         <div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading readiness…</div>
         <div class="section-error" data-section-error role="alert" hidden>
@@ -877,6 +882,7 @@ exports[`renderDashboardPage — snapshot renders full page for an owner 1`] = `
         <div class="section-header">
           <h2 class="section-title">System crons</h2>
           <span class="section-badge" id="system-crons-meta"></span>
+          <a class="export-btn" data-export="system-crons" href="/metrics/export/system-crons?preset=today" aria-label="Export system crons as CSV" download>Export CSV</a>
         </div>
         <div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading system crons…</div>
         <div class="section-error" data-section-error role="alert" hidden>
@@ -1269,7 +1275,7 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs snapshot matches
       <section class="section" aria-label="Key performance indicators">
         <div class="section-header">
           <h2 class="section-title">Overview</h2>
-          <span class="section-badge" id="task-count-badge">0 tasks</span>
+          <span class="section-badge" id="task-count-badge">0 tasks</span><a class="export-btn" data-export="headline" href="/metrics/export/headline?preset=today" aria-label="Export tasks completed as CSV" download>Export CSV</a>
         </div>
         <div class="kpi-grid" data-headline="operations">
           <div class="kpi-card" data-metric="shipwright-prs-merged">
@@ -1315,7 +1321,7 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs snapshot matches
       <!-- Merged PRs by repo -->
       <section id="merged-prs-section" class="section" aria-label="Merged PRs by repo" data-section="mergedPrs" data-state="idle" aria-busy="false" style="--section-min-height:420px">
         <div class="section-header">
-          <h2 class="section-title">Merged PRs by repo</h2>
+          <h2 class="section-title">Merged PRs by repo</h2><a class="export-btn" data-export="merged-prs" href="/metrics/export/merged-prs?preset=today" aria-label="Export merged PRs as CSV" download>Export CSV</a>
         </div>
         <div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading merged PRs…</div>
         <div class="section-error" data-section-error role="alert" hidden>
@@ -1343,6 +1349,7 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs snapshot matches
       <section class="section" id="coverage-section" aria-label="Coverage by repo" data-section="coverage" data-state="idle" aria-busy="false" style="--section-min-height:480px">
         <div class="section-header">
           <h2 class="section-title">Coverage by repo</h2>
+          <a class="export-btn" data-export="coverage" href="/metrics/export/coverage?preset=today" aria-label="Export coverage as CSV" download>Export CSV</a>
         </div>
         <p id="no-coverage-line" class="no-coverage-line" style="display:none"></p>
         <div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading coverage…</div>
@@ -1380,6 +1387,7 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs snapshot matches
       <section class="section" id="readiness-section" aria-label="Readiness by repo" data-section="readiness" data-state="idle" aria-busy="false" style="--section-min-height:480px">
         <div class="section-header">
           <h2 class="section-title">Readiness by repo</h2>
+          <a class="export-btn" data-export="readiness" href="/metrics/export/readiness?preset=today" aria-label="Export readiness as CSV" download>Export CSV</a>
         </div>
         <div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading readiness…</div>
         <div class="section-error" data-section-error role="alert" hidden>
@@ -1398,6 +1406,7 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs snapshot matches
         <div class="section-header">
           <h2 class="section-title">System crons</h2>
           <span class="section-badge" id="system-crons-meta"></span>
+          <a class="export-btn" data-export="system-crons" href="/metrics/export/system-crons?preset=today" aria-label="Export system crons as CSV" download>Export CSV</a>
         </div>
         <div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading system crons…</div>
         <div class="section-error" data-section-error role="alert" hidden>
