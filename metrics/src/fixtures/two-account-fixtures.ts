@@ -59,6 +59,7 @@ export function twoAccountDataset(anchor: string): TwoAccountDataset {
       startedAt: at(30),
       completedAt: at(24),
       mergedAt: at(24),
+      deployedAt: null,
       prCreatedAt: at(26),
       ciFixAttempts: 0,
       simplifyTotal: 0,

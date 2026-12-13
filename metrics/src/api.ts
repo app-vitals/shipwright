@@ -476,6 +476,7 @@ function makeSummaryHandler(
             ) / 100
           : null;
 
+      const mergedPrsTotal = toNum(row.merged_prs_total);
       const avgCycleTimeRaw = toNumOrNull(row.avg_cycle_time_hours);
       const avgCycleTimeHours = avgCycleTimeRaw === 0 ? null : avgCycleTimeRaw;
 
@@ -502,6 +503,24 @@ function makeSummaryHandler(
             cleanFirstReviewClean,
             cleanFirstReviewRate,
             shipwrightPrsMerged: toNum(row.shipwright_prs_merged),
+            mergedPrsTotal,
+            shipwrightShare:
+              mergedPrsTotal > 0
+                ? Math.round(
+                    (toNum(row.shipwright_prs_merged) / mergedPrsTotal) * 10000,
+                  ) / 100
+                : null,
+            shipwrightPrsMerged7d: toNum(row.shipwright_prs_merged_7d),
+            cronTasksCreated: toNumOrNull(row.cron_tasks_created),
+            cronTasksShipped: toNumOrNull(row.cron_tasks_shipped),
+            avgMergeToDeployedHours: toNumOrNull(
+              row.avg_merge_to_deployed_hours,
+            ),
+            mergeToDeployedTasks: toNum(row.merge_to_deployed_tasks),
+            waitingOnPersonCount: toNumOrNull(row.waiting_on_person),
+            noCoverageRepos: Array.isArray(row.no_coverage_repos)
+              ? (row.no_coverage_repos as string[])
+              : null,
             complexityDist: {
               c1: toNum(row.complexity_1),
               c2: toNum(row.complexity_2),

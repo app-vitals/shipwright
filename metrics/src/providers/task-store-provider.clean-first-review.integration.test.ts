@@ -62,7 +62,10 @@ describe("TaskStoreProvider.summary() clean first review over paginated /prs", (
     });
     expect(await cfr(provider, range)).toEqual({ total, clean });
     const prsCalls = fetchImpl.requests.filter((u) => u.includes("/prs"));
-    expect(prsCalls).toHaveLength(2);
+    // Two pages per PR read: the window read, the summary's independent
+    // 7-day read (shared with the window when the range is 7d) and the
+    // unwindowed read behind the cron table.
+    expect(prsCalls).toHaveLength(range === "7d" ? 4 : 6);
     expect(prsCalls[1]).toContain("cursor=cursor-2");
   });
 

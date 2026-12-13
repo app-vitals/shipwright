@@ -117,6 +117,18 @@ const ZERO_CRON_STATS: CronRunTokenStats = {
   byPhase: [],
 };
 
+/** Summary columns appended by operationsFields(), in the same order. */
+const OPERATIONS_COLUMNS = [
+  "merged_prs_total",
+  "shipwright_prs_merged_7d",
+  "cron_tasks_created",
+  "cron_tasks_shipped",
+  "avg_merge_to_deployed_hours",
+  "merge_to_deployed_tasks",
+  "waiting_on_person",
+  "no_coverage_repos",
+];
+
 // ─── Value helpers ────────────────────────────────────────────────────────────
 
 function num(v: unknown): number | null {
@@ -464,7 +476,14 @@ export class TaskStoreProvider implements MetricsProvider {
   ): Promise<SystemCronMetrics> {
     const view = this.forAccount(account);
     if (view !== this) return view.systemCrons(range);
-    const win = resolveQueryRange(range, this.clock);
+    return this.systemCronsFor(resolveQueryRange(range, this.clock));
+  }
+
+  /** The system-crons table for a resolved window, in this provider's scope. */
+  private async systemCronsFor(win: {
+    from: string;
+    to: string;
+  }): Promise<SystemCronMetrics> {
     const now = this.clock.now();
     const nowMs = now.getTime();
 
@@ -687,6 +706,7 @@ export class TaskStoreProvider implements MetricsProvider {
     to: string;
   }): Promise<MetricTable> {
     const [tasks, prs] = await Promise.all([this.tasks(win), this.prs(win)]);
+    const operations = await this.operationsFields(win, tasks, prs);
     const completed = tasks.filter(isCompleted);
     const blocked = tasks.filter((t) => t.status === BLOCKED_STATUS);
 
@@ -735,6 +755,7 @@ export class TaskStoreProvider implements MetricsProvider {
       "complexity_3",
       "complexity_4",
       "complexity_5",
+      ...OPERATIONS_COLUMNS,
     ];
 
     const row = [
@@ -760,9 +781,110 @@ export class TaskStoreProvider implements MetricsProvider {
       complexityCount(3),
       complexityCount(4),
       complexityCount(5),
+      ...operations,
     ];
 
     return table(columns, [row]);
+  }
+
+  /**
+   * Operations headline values (metrics-operations-tab-5.1), in
+   * OPERATIONS_COLUMNS order. Everything is read in this provider's account
+   * scope; the public (repo-scoped) provider leaves the two fleet-wide reads
+   * (cron table, sessions list) null because neither can be narrowed to a repo.
+   * A failing optional read degrades its own fields to null, never the summary.
+   */
+  private async operationsFields(
+    win: { from: string; to: string },
+    tasks: TaskRecord[],
+    prs: PrRecord[],
+  ): Promise<unknown[]> {
+    const merged = prs.filter((p) => p.state === "merged");
+
+    // Last 7 days, independent of the selected range (shares the read when the
+    // range is itself 7d).
+    const week = resolveQueryRange("7d", this.clock);
+    const weekPrs = await this.prs(week);
+    const shipwright7d = weekPrs.filter(
+      (p) => p.state === "merged" && p.origin === "shipwright",
+    ).length;
+
+    // Merge-to-deployed: only tasks carrying both timestamps.
+    const lags: number[] = [];
+    for (const t of tasks) {
+      if (!t.mergedAt || !t.deployedAt) continue;
+      const ms = Date.parse(t.deployedAt) - Date.parse(t.mergedAt);
+      if (!Number.isNaN(ms)) lags.push(ms / (1000 * 60 * 60));
+    }
+    const mergeToDeployed = lags.length
+      ? lags.reduce((a, b) => a + b, 0) / lags.length
+      : null;
+
+    const optional = async <T>(
+      what: string,
+      read: () => Promise<T>,
+    ): Promise<T | null> => {
+      try {
+        return await read();
+      } catch (err) {
+        console.warn(`[metrics] summary: ${what} unavailable`, {
+          event: "summary_operations_read_failed",
+          what,
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return null;
+      }
+    };
+
+    const fleetWide = this.repo === undefined;
+    const [crons, waiting, coverage] = await Promise.all([
+      fleetWide
+        ? optional("system crons", () => this.systemCronsFor(win))
+        : null,
+      fleetWide
+        ? optional("waiting sessions", () =>
+            this.cache.get(
+              readKey({ kind: "sessionsWaiting", scope: this.accountScope }),
+              () => this.taskStore.listWaitingSessions(this.scope()),
+            ),
+          )
+        : null,
+      optional("coverage snapshots", () =>
+        this.cache.get(
+          readKey({
+            kind: "coverageLatest",
+            scope: this.repo ?? null,
+            account: this.account,
+          }),
+          () =>
+            this.taskStore.listLatestCoverage({
+              repo: this.repo,
+              ...this.scope(),
+            }),
+        ),
+      ),
+    ]);
+
+    let noCoverage: string[] | null = null;
+    if (coverage) {
+      const covered = new Set(coverage.map((c) => c.repo));
+      noCoverage = [
+        ...new Set(merged.map((p) => p.repo).filter((r): r is string => !!r)),
+      ]
+        .filter((r) => !covered.has(r))
+        .sort();
+    }
+
+    return [
+      merged.length,
+      shipwright7d,
+      crons ? sum(crons.crons.map((c) => c.tasksCreated.count)) : null,
+      crons ? sum(crons.crons.map((c) => c.buckets.shipped.count)) : null,
+      mergeToDeployed,
+      lags.length,
+      waiting ? sum(waiting.map((w) => w.waitingTasks.length)) : null,
+      noCoverage,
+    ];
   }
 
   /**

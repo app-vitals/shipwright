@@ -69,6 +69,37 @@ export const SummaryResultSchema = z
     cleanFirstReviewClean: z.number().int(),
     cleanFirstReviewRate: z.number().nullable(),
     shipwrightPrsMerged: z.number().int(),
+    mergedPrsTotal: z.number().int().openapi({
+      description: "All merged PRs in range (the share denominator)",
+    }),
+    shipwrightShare: z.number().nullable().openapi({
+      description:
+        "shipwrightPrsMerged / mergedPrsTotal as a percentage; null when no PR merged in range",
+    }),
+    shipwrightPrsMerged7d: z.number().int().openapi({
+      description:
+        "Merged Shipwright PRs in the last 7 days, independent of the selected range",
+    }),
+    cronTasksCreated: z.number().int().nullable().openapi({
+      description:
+        "Tasks created by system crons in range (equals the system-crons table sum); null when unavailable or on the public surface",
+    }),
+    cronTasksShipped: z.number().int().nullable().openapi({
+      description: "Of cronTasksCreated, how many shipped a PR",
+    }),
+    avgMergeToDeployedHours: z.number().nullable().openapi({
+      description:
+        "Mean merge-to-deployed hours over tasks with both timestamps; null when none",
+    }),
+    mergeToDeployedTasks: z.number().int(),
+    waitingOnPersonCount: z.number().int().nullable().openapi({
+      description:
+        "Waiting tasks on the sessions waiting list. Session-scoped: waiting tasks with no session are not visible there. Null on the public surface or when unavailable",
+    }),
+    noCoverageRepos: z.array(z.string()).nullable().openapi({
+      description:
+        "Repos that merged PRs in range and have no coverage snapshot; null when coverage is unavailable",
+    }),
     complexityDist: z.object({
       c1: z.number().int(),
       c2: z.number().int(),

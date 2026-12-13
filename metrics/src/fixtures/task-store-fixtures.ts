@@ -86,6 +86,7 @@ export function createFixtureTaskStoreProvider(
       startedAt: d(2, 4),
       completedAt: d(2),
       mergedAt: d(2),
+      deployedAt: d(2, -3),
       prCreatedAt: d(2, 1),
       ciFixAttempts: 0,
       simplifyTotal: 2,
