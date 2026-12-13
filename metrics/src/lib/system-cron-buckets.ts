@@ -13,7 +13,11 @@
  *   6. pending   everything else
  */
 
-import type { PrRecord, TaskRecord } from "./task-store-client.ts";
+import {
+  type PrRecord,
+  type TaskRecord,
+  prOpenedAt,
+} from "./task-store-client.ts";
 
 /** A PR open for this long (inclusive) is stuck; younger is in flight. */
 export const IN_FLIGHT_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -47,6 +51,7 @@ export interface BucketTask {
 export interface BucketPr {
   state?: PrRecord["state"] | string;
   createdAt?: PrRecord["createdAt"];
+  prCreatedAt?: PrRecord["prCreatedAt"];
 }
 
 /** True when the task counts as shipped (PR merged or task past merge). */
@@ -67,7 +72,7 @@ export function classifyCronTask(
   // the task's own pr_open / approved status with its prCreatedAt.
   let openSince: string | null | undefined;
   if (pr) {
-    openSince = pr.state === "open" ? pr.createdAt : undefined;
+    openSince = pr.state === "open" ? prOpenedAt(pr) : undefined;
   } else if (task.status === "pr_open" || task.status === "approved") {
     openSince = task.prCreatedAt;
   }

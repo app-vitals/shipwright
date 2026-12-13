@@ -100,6 +100,39 @@ describe("TaskStoreProvider prOutcomes (PAU-1.8)", () => {
     expect(t.results[0][t.columns.indexOf("prs")]).toBe(3);
   });
 
+  test("time-to-merge uses prCreatedAt when present and falls back to createdAt", async () => {
+    const mk = (id: string, prCreatedAt: string | null): PrRecord => ({
+      id,
+      repo: "org/alpha",
+      reviewState: "approved",
+      createdAt: "2026-06-02T00:00:00.000Z",
+      prCreatedAt,
+      mergedAt: "2026-06-02T10:00:00.000Z",
+      reviewCycles: 1,
+      patchCycles: 0,
+      state: "merged",
+    });
+    const run = async (p: PrRecord) => {
+      const t = await new TaskStoreProvider(
+        new RecordedTaskStoreClient([], [p]),
+        new RecordedAdminMetricsClient(
+          cronStats([
+            baseline(
+              "fp-a",
+              "2026-06-02T00:00:00.000Z",
+              "2026-06-02T23:00:00.000Z",
+            ),
+          ]),
+        ),
+        CLOCK,
+      ).query({ kind: "prOutcomes", range: RANGE });
+      return t.results[0][t.columns.indexOf("median_time_to_merge_ms")];
+    };
+    // Opened on GitHub 4h before merge, though first recorded 10h before it.
+    expect(await run(mk("a", "2026-06-02T06:00:00.000Z"))).toBe(4 * 3600_000);
+    expect(await run(mk("b", null))).toBe(10 * 3600_000);
+  });
+
   test("no baselines (or null fingerprints) → empty table", async () => {
     const t = await provider([
       baseline(null, "2026-06-01T00:00:00.000Z", "2026-06-04T00:00:00.000Z"),

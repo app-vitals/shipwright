@@ -104,6 +104,7 @@ export type PrRecord = Pick<PullRequestSchema, "mergedAt"> &
     PrOptionalOverrides &
       Pick<
         PullRequestSchema,
+        | "prCreatedAt"
         | "commitCount"
         | "commitsDocsRefresh"
         | "commitsReviewPatch"
@@ -163,6 +164,7 @@ const PR_RECORD_KEYS = {
   authorLogin: true,
   headRef: true,
   title: true,
+  prCreatedAt: true,
   commitCount: true,
   commitsDocsRefresh: true,
   commitsReviewPatch: true,
@@ -417,6 +419,16 @@ export interface TaskStoreClient {
 /** Pick the timestamp a task is "anchored" to for window filtering. */
 export function taskAnchor(t: TaskRecord): string | null {
   return t.completedAt ?? t.mergedAt ?? t.startedAt ?? t.createdAt ?? null;
+}
+
+/**
+ * When the PR was opened on GitHub: the PR's `prCreatedAt` when known, else the
+ * task-store record's `createdAt` (first recorded, which can lag the real open).
+ */
+export function prOpenedAt(
+  p: Pick<PrRecord, "prCreatedAt" | "createdAt">,
+): string | null {
+  return p.prCreatedAt ?? p.createdAt ?? null;
 }
 
 /** Pick the timestamp a PR is "anchored" to for window filtering. */

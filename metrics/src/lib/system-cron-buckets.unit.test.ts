@@ -89,6 +89,26 @@ describe("classifyCronTask", () => {
     ).toBe("stuck");
   });
 
+  test("stuck: GitHub creation time over 24h wins over a newer task-store record", () => {
+    expect(
+      classifyCronTask(
+        task({ status: "pr_open", pr: 1 }),
+        { state: "open", createdAt: ago(HOUR), prCreatedAt: ago(30 * HOUR) },
+        NOW,
+      ),
+    ).toBe("stuck");
+  });
+
+  test("falls back to the record createdAt when prCreatedAt is null", () => {
+    expect(
+      classifyCronTask(
+        task({ status: "pr_open", pr: 1 }),
+        { state: "open", createdAt: ago(HOUR), prCreatedAt: null },
+        NOW,
+      ),
+    ).toBe("inFlight");
+  });
+
   test("stuck: task blocked, even with a young open PR", () => {
     expect(classifyCronTask(task({ status: "blocked" }), undefined, NOW)).toBe(
       "stuck",

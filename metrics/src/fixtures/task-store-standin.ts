@@ -143,6 +143,7 @@ export function generateDataset(
       headRef: `feat/standin-${i + 1}`,
       title: `Stand-in change ${i + 1}`,
       createdAt: iso(created),
+      prCreatedAt: iso(created),
       mergedAt: mergedMs === null ? null : iso(mergedMs),
       reviewCycles: Math.floor(rand() * 4),
       patchCycles: Math.floor(rand() * 3),

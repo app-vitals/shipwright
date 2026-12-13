@@ -36,6 +36,7 @@ import {
   inWindow,
   type PrRecord,
   prAnchor,
+  prOpenedAt,
   type ReadinessCatalogueRecord,
   type ReadinessSummaryRecord,
   type SystemCronRecord,
@@ -1277,8 +1278,9 @@ export class TaskStoreProvider implements MetricsProvider {
     const rows = [...windows].map(([fingerprint, w]) => {
       const inWin = prs.filter((p) => inWindow(prAnchor(p), w));
       const timesToMerge = inWin.flatMap((p) => {
-        if (!p.mergedAt || !p.createdAt) return [];
-        const ms = Date.parse(p.mergedAt) - Date.parse(p.createdAt);
+        const opened = prOpenedAt(p);
+        if (!p.mergedAt || !opened) return [];
+        const ms = Date.parse(p.mergedAt) - Date.parse(opened);
         return Number.isNaN(ms) || ms < 0 ? [] : [ms];
       });
       const count = (state: string) =>
