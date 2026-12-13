@@ -88,6 +88,7 @@
 | Name | Type | Default | Description |
 |---|---|---|---|
 | `XDG_DATA_HOME` | `string` | `$HOME/.local/share` | Override the XDG data directory. Used to locate the mise data dir (`$XDG_DATA_HOME/mise`) when seeding a fresh PVC. |
+| `DATABASE_URL` | `string` | — | Postgres connection string injected into the agent pod by an agent environment (task-scoped Postgres for the repo under test), not a Shipwright service database. Read by `plugins/shipwright/scripts/environment-check.ts` (`task-url <db>` rewrites its database name to the task's database, keeping the query string; `detect` reports only whether it is set). Never printed, since it carries credentials. Unset means no environment database. |
 
 ### Dev-only
 
