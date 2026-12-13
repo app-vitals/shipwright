@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import {
   baseDatabaseName,
   buildIntegrationEnv,
+  buildTestCommand,
   derivedDatabaseName,
   quoteIdent,
   urlForDatabase,
@@ -93,4 +94,23 @@ describe("buildIntegrationEnv", () => {
       expect((e as Error).message).not.toContain("secret");
     }
   });
+});
+
+describe("buildTestCommand", () => {
+  test("runs the integration files with no extra arguments", () =>
+    expect(buildTestCommand([])).toEqual([
+      "bun",
+      "test",
+      ".integration.test.ts",
+    ]));
+  test("passes extra arguments through, in order", () =>
+    expect(
+      buildTestCommand(["--coverage", "--coverage-dir=coverage/integration"]),
+    ).toEqual([
+      "bun",
+      "test",
+      ".integration.test.ts",
+      "--coverage",
+      "--coverage-dir=coverage/integration",
+    ]));
 });

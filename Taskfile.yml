@@ -39,6 +39,19 @@ tasks:
       - bun run scripts/check-coverage.ts
       - bun run scripts/find-hidden-dir-tests.ts
 
+  test:integration:ci:
+    desc: CI integration tests via test:integration:env (needs DATABASE_URL), lcov into coverage/integration
+    cmds:
+      - bun run test:integration:env --coverage --coverage-reporter=lcov --coverage-dir=coverage/integration task-store/src/token-seed-rotation.smoke.test.ts
+
+  test:coverage:ci:
+    desc: CI unit/smoke/content tests with coverage (integration files excluded), merged with the integration lcov, then the aggregate gate
+    cmds:
+      - bun test --coverage --coverage-reporter=lcov --coverage-dir=coverage/rest --path-ignore-patterns='**/site/**/*.spec.ts' --path-ignore-patterns='**/metrics/e2e/**' --path-ignore-patterns='**/admin/e2e/**' --path-ignore-patterns='**/preview/e2e/**' --path-ignore-patterns='**/*.canary.test.ts' --path-ignore-patterns='**/*.integration.test.ts' --path-ignore-patterns='**/token-seed-rotation.smoke.test.ts'
+      - bun run scripts/merge-lcov.ts coverage/lcov.info coverage/rest/lcov.info coverage/integration/lcov.info
+      - bun run scripts/check-coverage.ts
+      - bun run scripts/find-hidden-dir-tests.ts
+
   check-strings:
     desc: Scan entire repo for banned strings (confidential identifiers, client names)
     cmds:
