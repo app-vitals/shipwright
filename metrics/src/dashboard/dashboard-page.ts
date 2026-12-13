@@ -133,6 +133,15 @@ function infoIcon(tip: string): string {
 export const THEME_STORAGE_KEY = "shipwright-theme";
 const THEME_BOOT_SCRIPT = `(function(){var t="light";try{var s=localStorage.getItem(${JSON.stringify(THEME_STORAGE_KEY)});if(s==="dark"||s==="light"){t=s}else if(window.matchMedia&&window.matchMedia("(prefers-color-scheme: dark)").matches){t="dark"}}catch(e){}document.documentElement.setAttribute("data-theme",t)})();`;
 
+/** Export groups in page order, with the label the button names. */
+const EXPORT_BUTTON_LABELS = {
+  headline: "Export tasks completed as CSV",
+  "merged-prs": "Export merged PRs as CSV",
+  coverage: "Export coverage as CSV",
+  readiness: "Export readiness as CSV",
+  "system-crons": "Export system crons as CSV",
+} as const;
+
 export function renderDashboardPage(opts: DashboardPageOptions): string {
   const base = opts.basePath ?? "";
   const readOnly = opts.readOnly ?? false;
@@ -146,6 +155,19 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
       ? `${renderAccountSelector({ accounts: [...opts.accounts] })}${renderResolvedAccountMarker(opts.resolvedAccount ?? null)}<span hidden id="dashboard-account" data-account="${escapeHtml(opts.resolvedAccount ?? "all")}"></span>`
       : undefined;
 
+  // Export buttons (SPEC Feature 5): operator surface only. The export routes
+  // are session-only and 404 on the public surface, so the public page renders
+  // none. The link carries the range and, for a platform admin, the account
+  // selection (`all` = every account); app.js rewrites it as the range changes.
+  const exportRange = opts.range ?? "today";
+  const exportButton = (group: keyof typeof EXPORT_BUTTON_LABELS): string => {
+    if (readOnly) return "";
+    const q = new URLSearchParams({ preset: exportRange });
+    if (accountSlot) q.set("accountId", opts.resolvedAccount ?? "all");
+    const href = escapeHtml(`${base}/metrics/export/${group}?${q}`);
+    return `<a class="export-btn" data-export="${group}" href="${href}" aria-label="${EXPORT_BUTTON_LABELS[group]}" download>Export CSV</a>`;
+  };
+
   // Coverage by repo reads the authenticated-only /metrics/coverage endpoint
   // (there is no public variant), so the section is omitted when readOnly.
   const coverageSection = readOnly
@@ -154,6 +176,7 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
       <section class="section" id="coverage-section" aria-label="Coverage by repo" ${stagedAttrs("coverage", 480)}>
         <div class="section-header">
           <h2 class="section-title">Coverage by repo</h2>
+          ${exportButton("coverage")}
         </div>
         <p id="no-coverage-line" class="no-coverage-line" style="display:none"></p>
         ${stagedStatus("coverage")}
@@ -191,6 +214,7 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
       <section class="section" id="readiness-section" aria-label="Readiness by repo" ${stagedAttrs("readiness", 480)}>
         <div class="section-header">
           <h2 class="section-title">Readiness by repo</h2>
+          ${exportButton("readiness")}
         </div>
         ${stagedStatus("readiness")}
         <div id="readiness-content">
@@ -209,6 +233,7 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
         <div class="section-header">
           <h2 class="section-title">System crons</h2>
           <span class="section-badge" id="system-crons-meta"></span>
+          ${exportButton("system-crons")}
         </div>
         ${stagedStatus("system crons")}
         <div id="system-crons-content">
@@ -359,7 +384,7 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
       <section class="section" aria-label="Key performance indicators">
         <div class="section-header">
           <h2 class="section-title">Overview</h2>
-          <span class="section-badge" id="task-count-badge">0 tasks</span>
+          <span class="section-badge" id="task-count-badge">0 tasks</span>${exportButton("headline")}
         </div>
 ${headlineTiles}
       </section>
@@ -367,7 +392,7 @@ ${headlineTiles}
       <!-- Merged PRs by repo -->
       <section id="merged-prs-section" class="section" aria-label="Merged PRs by repo" ${stagedAttrs("mergedPrs", 420)}>
         <div class="section-header">
-          <h2 class="section-title">Merged PRs by repo</h2>
+          <h2 class="section-title">Merged PRs by repo</h2>${exportButton("merged-prs")}
         </div>
         ${stagedStatus("merged PRs")}
         <div id="merged-prs-content">
