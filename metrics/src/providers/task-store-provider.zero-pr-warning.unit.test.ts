@@ -103,6 +103,12 @@ describe("summary() zero-PR warning (STB-1.1)", () => {
       range: "7d",
     });
     expect(t.results[0][t.columns.indexOf("clean_first_review_total")]).toBe(0);
-    expect(warn).toHaveBeenCalledTimes(1);
+    // The diagnostic warns once; the failed cron read degrades its own fields.
+    const events = warn.mock.calls.map(
+      (c: unknown[]) => (c[1] as { event?: string } | undefined)?.event,
+    );
+    expect(events).toContain("summary_zero_prs_with_tasks");
+    expect(events).toContain("summary_operations_read_failed");
+    expect(t.results[0][t.columns.indexOf("cron_tasks_created")]).toBeNull();
   });
 });

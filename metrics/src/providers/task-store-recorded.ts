@@ -35,6 +35,7 @@ import {
   type TaskRecord,
   type TaskStoreClient,
   taskAnchor,
+  type WaitingSessionRecord,
 } from "../lib/task-store-client.ts";
 
 const EMPTY_CATALOGUE: ReadinessCatalogueRecord = {
@@ -95,6 +96,8 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     private readonly projected: boolean = true,
     /** Canned GET /readiness/catalogue body (RDY-15.2). */
     private readonly catalogue: ReadinessCatalogueRecord = EMPTY_CATALOGUE,
+    /** Canned GET /sessions?state=waiting rows (rows may carry accountId). */
+    private readonly waitingSessions: WaitingSessionRecord[] = [],
   ) {}
 
   private projectTasks(rows: TaskRecord[]): TaskRecord[] {
@@ -116,6 +119,12 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
 
   async getReadinessCatalogue(): Promise<ReadinessCatalogueRecord> {
     return this.catalogue;
+  }
+
+  async listWaitingSessions(
+    params?: AccountScope,
+  ): Promise<WaitingSessionRecord[]> {
+    return this.waitingSessions.filter((s) => inAccount(s, params?.accountId));
   }
 
   async listSystemCrons(params?: AccountScope): Promise<SystemCronRecord[]> {
@@ -287,6 +296,11 @@ export class CallCountingTaskStoreClient implements TaskStoreClient {
   ) {
     this.record("listCoverageHistory", params);
     return this.inner.listCoverageHistory(params);
+  }
+
+  listWaitingSessions(params?: AccountScope) {
+    this.record("listWaitingSessions", params);
+    return this.inner.listWaitingSessions(params);
   }
 
   getReadinessSummary(params?: AccountScope & { changeWindowDays?: number }) {

@@ -187,6 +187,32 @@ describe("TaskStoreProvider page load — one read per query shape", () => {
     expect(store.count("listPrs")).toBe(1);
   });
 
+  test("the operations headline adds one 7-day PR read only when the range is wider, and one read each for sessions and coverage", async () => {
+    const { store, provider } = setup();
+    await pageLoad(provider);
+    expect(store.count("listWaitingSessions")).toBe(1);
+    expect(store.count("listLatestCoverage")).toBe(1);
+
+    const wide = setup();
+    await wide.provider.query({ kind: "summary", range: "30d" });
+    expect(wide.store.count("listTasks")).toBe(1);
+    // The window read plus the independent last-7-days read.
+    expect(wide.store.count("listPrs")).toBe(2);
+    expect(wide.store.count("listWaitingSessions")).toBe(1);
+  });
+
+  test("the task read requests the deploy-time column", async () => {
+    const { store, provider } = setup();
+    await provider.query({ kind: "summary", range: RANGE });
+    // The recorded double projects to TASK_RECORD_FIELDS; deployedAt must survive.
+    const rows = await new RecordedTaskStoreClient(
+      [{ ...TASKS[0], deployedAt: "2026-06-05T20:00:00.000Z" }],
+      [],
+    ).listTasks({});
+    expect(rows[0].deployedAt).toBe("2026-06-05T20:00:00.000Z");
+    expect(store.count("listTasks")).toBe(1);
+  });
+
   test("the same holds when the dashboard requests kinds one after another", async () => {
     const { store, provider } = setup();
     for (const q of DASHBOARD_KINDS) await provider.query(q);

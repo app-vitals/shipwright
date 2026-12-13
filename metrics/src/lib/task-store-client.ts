@@ -51,6 +51,7 @@ export type TaskRecord = Pick<
   | "startedAt"
   | "completedAt"
   | "mergedAt"
+  | "deployedAt"
   | "prCreatedAt"
   | "ciFixAttempts"
   | "simplifyTotal"
@@ -132,6 +133,7 @@ const TASK_RECORD_KEYS = {
   startedAt: true,
   completedAt: true,
   mergedAt: true,
+  deployedAt: true,
   prCreatedAt: true,
   ciFixAttempts: true,
   simplifyTotal: true,
@@ -208,6 +210,18 @@ export interface CoverageSnapshotRecord {
   branchesPct: number | null;
   functionsPct: number | null;
   measuredAt: string;
+}
+
+/**
+ * One waiting session (GET /sessions?state=waiting) — only what the Operations
+ * headline reads. `waitingTasks` are the session's tasks waiting on a person.
+ * Session-scoped: waiting tasks with no session are not on this list.
+ */
+export interface WaitingSessionRecord {
+  id?: string;
+  accountId?: string;
+  state?: string;
+  waitingTasks: Array<{ id: string; kind: string; title?: string }>;
 }
 
 /**
@@ -399,6 +413,8 @@ export interface TaskStoreClient {
     limit?: number;
     accountId?: string;
   }): Promise<CoverageSnapshotRecord[]>;
+  /** Sessions waiting on a person (GET /sessions?state=waiting), every page. */
+  listWaitingSessions(params?: AccountScope): Promise<WaitingSessionRecord[]>;
   /** Fleet readiness roll-up (GET /readiness/summary). */
   getReadinessSummary(
     params?: AccountScope & { changeWindowDays?: number },
@@ -486,6 +502,7 @@ type PageEnvelope<T> = {
   tasks?: T[];
   prs?: T[];
   snapshots?: T[];
+  sessions?: T[];
 };
 
 /** Minimal `fetch` shape — injectable so the client is testable without
@@ -564,7 +581,7 @@ export class HttpTaskStoreClient implements TaskStoreClient {
    */
   private async fetchAllPages<T>(
     path: string,
-    dataKey: "tasks" | "prs" | "snapshots",
+    dataKey: "tasks" | "prs" | "snapshots" | "sessions",
     baseParams: Record<string, string | undefined>,
   ): Promise<T[]> {
     // Window reads (tasks/prs) are projected; coverage snapshots are not.
@@ -710,6 +727,15 @@ export class HttpTaskStoreClient implements TaskStoreClient {
       "snapshots",
       baseParams,
     );
+  }
+
+  async listWaitingSessions(
+    params: AccountScope = {},
+  ): Promise<WaitingSessionRecord[]> {
+    return this.fetchAllPages<WaitingSessionRecord>("/sessions", "sessions", {
+      state: "waiting",
+      accountId: this.account(params.accountId),
+    });
   }
 
   async getReadinessSummary(

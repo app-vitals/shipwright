@@ -77,6 +77,12 @@ class CountingTaskStoreClient implements TaskStoreClient {
     return this.inner.listCoverageHistory(params);
   }
 
+  listWaitingSessions(
+    params?: Parameters<TaskStoreClient["listWaitingSessions"]>[0],
+  ) {
+    return this.inner.listWaitingSessions(params);
+  }
+
   getReadinessSummary(
     params?: Parameters<TaskStoreClient["getReadinessSummary"]>[0],
   ) {
@@ -322,6 +328,14 @@ describe("TaskStoreProvider (integration)", () => {
       "complexity_3",
       "complexity_4",
       "complexity_5",
+      "merged_prs_total",
+      "shipwright_prs_merged_7d",
+      "cron_tasks_created",
+      "cron_tasks_shipped",
+      "avg_merge_to_deployed_hours",
+      "merge_to_deployed_tasks",
+      "waiting_on_person",
+      "no_coverage_repos",
     ]);
     const row = t.results[0];
     // QS-1.1 + QS-1.2 completed; PV-9.9 out of window.

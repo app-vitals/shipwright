@@ -64,7 +64,7 @@ All task ids are prefixed `metrics-operations-tab-`. No `@released`/`@deployed` 
 
 ### Decision Log
 
-- Waiting on a person: defaulted to the sessions waiting list, as the spec states. Verified in `task-store/src/session-service.ts` that tasks with no session never create a Session row, so sessionless waiting tasks are not counted. Confirmed with the requester; tooltip and docs state the session-scoped limit. No task-store change.
+- Waiting on a person: defaulted to the sessions waiting list, as the spec states. Verified in `task-store/src/session-service.ts` that tasks with no session never create a Session row, so sessionless waiting tasks are not counted. Confirmed with the requester; tooltip and docs state the session-scoped limit. No task-store change. Recorded for 5.1: the summary's `waitingOnPersonCount` sums `waitingTasks` over `GET /sessions?state=waiting` (account-scoped); it is session-scoped by design, so sessionless waiting tasks are not counted. It is null on the public (repo-scoped) surface, as is the cron figure, because neither read can be narrowed to a repo.
 - Simplify Fixes unit: totals everywhere (spec default).
 - Tiles with no trend: not clickable (spec default).
 - Split: one PR per feature part, serial dependencies, no bundles — confirmed with the requester.

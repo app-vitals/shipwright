@@ -102,6 +102,10 @@ export function generateDataset(
       completedAt: completed === null ? null : iso(completed),
       mergedAt:
         status === "merged" && completed !== null ? iso(completed) : null,
+      deployedAt:
+        status === "deployed" && completed !== null
+          ? iso(completed + Math.floor((1 + rand() * 5) * HOUR_MS))
+          : null,
       prCreatedAt: prCreated === null ? null : iso(prCreated),
       ciFixAttempts: Math.floor(rand() * 3),
       simplifyTotal: Math.floor(rand() * 6),
@@ -349,6 +353,12 @@ export function startTaskStoreStandIn(opts: StandInOptions = {}): StandIn {
       if (url.pathname === "/health") return json({ status: "ok" });
       if (req.headers.get("authorization") !== `Bearer ${token}`)
         return json({ error: "Unauthorized" }, 401);
+      // The summary's optional operations reads: served empty, uncounted.
+      if (url.pathname === "/sessions")
+        return json({ sessions: [], total: 0, nextCursor: null });
+      if (url.pathname === "/system-crons") return json({ systemCrons: [] });
+      if (url.pathname === "/coverage-snapshots/latest")
+        return json({ snapshots: [] });
       if (url.pathname === "/tasks" || url.pathname === "/prs") {
         const kind = url.pathname === "/tasks" ? "tasks" : "prs";
         counts[kind]++;
