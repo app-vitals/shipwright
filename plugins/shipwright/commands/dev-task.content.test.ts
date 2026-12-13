@@ -1012,6 +1012,14 @@ describe("Step 8 environment-integration pre-ship check (AEP-4.2)", () => {
     expect(r).toMatch(/ONE Bash call/);
   });
 
+  it("reference creates and drops the task db with bun, not psql/pg_isready/redis-cli", () => {
+    const r = ref();
+    expect(r).toContain("create-db");
+    expect(r).toContain("drop-db");
+    expect(r).not.toMatch(/psql "\$ADMIN_URL"/);
+    expect(r).toMatch(/never rely on `psql`, `pg_isready`/);
+  });
+
   it("the referenced script exists", () => {
     expect(
       existsSync(join(import.meta.dir, "..", "scripts", "environment-check.ts")),

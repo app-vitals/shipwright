@@ -31,12 +31,13 @@ If `lintScoped` is cached, use it: substitute `{base}`/`{head}` with `main`/`HEA
 ## Environment integration
 Check `checkName` `environment-integration`. Fail soft: every outcome is recorded and the check never blocks Step 9. Helpers:
 `bun run "${CLAUDE_PLUGIN_ROOT}/scripts/environment-check.ts"` (`detect`, `db-name <taskId>`, `task-url <db>`,
-`outcome <outcome>`).
+`create-db <db>`, `drop-db <db>`, `outcome <outcome>`). Everything uses bun only: never rely on `psql`, `pg_isready`
+or `redis-cli` being installed. The DB commands read `DATABASE_URL` and print no connection string.
 Learned skip (above) applies unchanged.
 1. `detect` reads the injected `<SERVICE>_HOST`/`_PORT`, `DATABASE_URL`, `REDIS_URL`. None → `no_services`. No integration
    test layer in `tests` / the repo → `no_integration_layer`.
-2. Wait for readiness, bounded (60 s total, poll every 2 s, e.g. `pg_isready -d "$DATABASE_URL"` or a TCP connect to
-   host:port). Not ready → `not_ready`. A required credential absent (e.g. host set but no `DATABASE_URL` password) →
+2. Wait for readiness, bounded (60 s total, poll every 2 s, e.g. a TCP connect to host:port with bun, or a
+   retried `create-db` attempt; never `pg_isready`/`redis-cli`). Not ready → `not_ready`. A required credential absent (e.g. host set but no `DATABASE_URL` password) →
    `missing_credential`.
 3. Create the task-scoped database named by `db-name {taskId}` on the `DATABASE_URL` server and point the layer at it.
    `task-url` builds the task URL with `new URL()`, so the query string (`?sslmode=...`) survives and a URL with no
@@ -44,9 +45,9 @@ Learned skip (above) applies unchanged.
    that shell exits. Register the drop first so it runs on every path, including when tests fail or time out:
 ```bash
 H="${CLAUDE_PLUGIN_ROOT}/scripts/environment-check.ts"
-DB=$(bun run "$H" db-name "{id}"); TASK_URL=$(bun run "$H" task-url "$DB"); ADMIN_URL="$DATABASE_URL"
-trap 'psql "$ADMIN_URL" -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1' EXIT
-if ! psql "$ADMIN_URL" -c "CREATE DATABASE \"$DB\"" >/dev/null; then OUTCOME=create_failed
+DB=$(bun run "$H" db-name "{id}"); TASK_URL=$(bun run "$H" task-url "$DB")
+trap 'bun run "$H" drop-db "$DB" >/dev/null 2>&1' EXIT   # DROP DATABASE IF EXISTS ... WITH (FORCE)
+if ! bun run "$H" create-db "$DB" >/dev/null; then OUTCOME=create_failed
 else
   DATABASE_URL="$TASK_URL" timeout 540 <integration command>; rc=$?
   case $rc in 0) OUTCOME=passed ;; 124) OUTCOME=over_budget ;; *) OUTCOME=failed ;; esac

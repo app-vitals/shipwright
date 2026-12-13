@@ -9,7 +9,11 @@
  *   environment-check.ts task-url <db>      -> $DATABASE_URL pointed at <db> (query kept)
  *   environment-check.ts detect             -> JSON of injected services (from env)
  *   environment-check.ts outcome <outcome>  -> JSON body fields for /verification-checks
+ *   environment-check.ts create-db <db>     -> CREATE DATABASE on the $DATABASE_URL server (Bun SQL, no psql)
+ *   environment-check.ts drop-db <db>       -> DROP DATABASE IF EXISTS ... WITH (FORCE); idempotent
  */
+
+import { SQL } from "bun";
 
 export const CHECK_NAME = "environment-integration";
 const DB_NAME_MAX = 63; // Postgres identifier limit
@@ -41,6 +45,46 @@ export function taskDatabaseUrl(adminUrl: string, db: string): string {
   const u = new URL(adminUrl);
   u.pathname = `/${encodeURIComponent(db)}`;
   return u.toString();
+}
+
+/** Quote a Postgres identifier: wrap in double quotes, doubling embedded ones. */
+export function quoteIdent(name: string): string {
+  return `"${name.replace(/"/g, '""')}"`;
+}
+
+export function createDatabaseSql(db: string): string {
+  return `CREATE DATABASE ${quoteIdent(db)}`;
+}
+
+export function dropDatabaseSql(db: string): string {
+  return `DROP DATABASE IF EXISTS ${quoteIdent(db)} WITH (FORCE)`;
+}
+
+/**
+ * Run one statement against the server in `adminUrl`. Returns 0 on success,
+ * 1 on any failure. Prints only a generic message: driver errors can echo the
+ * connection string or password, so they are never forwarded.
+ */
+export async function runAdminStatement(
+  adminUrl: string | undefined,
+  statement: string,
+  label: string,
+): Promise<number> {
+  if (!adminUrl?.trim()) {
+    console.error(`${label}: DATABASE_URL is not set`);
+    return 1;
+  }
+  let sql: SQL | undefined;
+  try {
+    sql = new SQL(adminUrl.trim());
+    await sql.unsafe(statement);
+    return 0;
+  } catch {
+    console.error(`${label}: statement failed`);
+    return 1;
+  } finally {
+    await sql?.close().catch(() => {});
+  }
 }
 
 export interface DetectedService {
@@ -125,7 +169,10 @@ export function outcomeRecord(o: EnvironmentOutcome): EnvironmentCheckRecord {
 
 if (import.meta.main) {
   const [cmd, arg] = process.argv.slice(2);
-  if (cmd === "db-name" && arg) {
+  if ((cmd === "create-db" || cmd === "drop-db") && arg) {
+    const stmt = cmd === "create-db" ? createDatabaseSql(arg) : dropDatabaseSql(arg);
+    process.exit(await runAdminStatement(process.env.DATABASE_URL, stmt, cmd));
+  } else if (cmd === "db-name" && arg) {
     console.log(taskDatabaseName(arg));
   } else if (cmd === "task-url" && arg) {
     const url = process.env.DATABASE_URL?.trim();
@@ -149,7 +196,7 @@ if (import.meta.main) {
     console.log(JSON.stringify(outcomeRecord(arg as EnvironmentOutcome)));
   } else {
     console.error(
-      "usage: environment-check.ts db-name <id> | task-url <db> | detect | outcome <outcome>",
+      "usage: environment-check.ts db-name <id> | task-url <db> | create-db <db> | drop-db <db> | detect | outcome <outcome>",
     );
     process.exit(2);
   }
