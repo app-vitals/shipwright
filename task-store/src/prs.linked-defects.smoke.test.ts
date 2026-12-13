@@ -78,7 +78,7 @@ describe("PR linkedDefects (smoke)", () => {
     expect(((await res.json()) as Record<string, unknown>).linkedDefects).toBe(
       1,
     );
-    expect(calls.get[0]).toEqual({ withLinkedDefects: true });
+    expect(calls.get[0]).toMatchObject({ withLinkedDefects: true });
   });
 
   it("GET /prs returns linkedDefects on each record", async () => {

@@ -604,6 +604,30 @@ export const PullRequestSchema = z
       description:
         "Derived on read, not stored: max(0, commitsAtMerge - commitsAtOpen). Null (not 0) when either count is unknown.",
     }),
+    mainGreen: z
+      .enum(["pass", "miss", "unknown"])
+      .nullable()
+      .optional()
+      .openapi({
+        example: "pass",
+        description:
+          "Derived on read, not stored: whether the default branch was green when the PR merged, from the recorded post-merge CI result (pass = not red, miss = red, unknown = not recorded). Null when the PR has no quality verdict (a non-Shipwright PR, or not yet evaluated). Returned by GET /prs and GET /prs/:id (not under `?fields=`).",
+      }),
+    held: z.boolean().nullable().optional().openapi({
+      example: true,
+      description:
+        "Derived on read, not stored: whether the PR held. Null until 30 days after merge, when unmerged, with no quality verdict, or when linked defects are unknown. False when mainGreen is miss or linkedDefects is above 0; true when linkedDefects is 0. Returned by GET /prs and GET /prs/:id.",
+    }),
+    strictPerfect: z.boolean().nullable().optional().openapi({
+      example: true,
+      description:
+        "Derived on read, not stored: true only when the verdict is perfect, mainGreen is pass, held is true and there was no friction (no pre-merge CI first-attempt failures, no human change requests). False as soon as any of those is a known failure; null when nothing failed but something is unknown, or with no verdict. Returned by GET /prs and GET /prs/:id.",
+    }),
+    coverageLinesDelta: z.number().nullable().optional().openapi({
+      example: 0.4,
+      description:
+        "Derived on read, not stored: lines coverage percent at the PR's merge commit minus the latest earlier snapshot on the same (default) branch; may be negative. Computed only by GET /prs/:id. GET /prs always returns null for it (no per-row snapshot lookups on a list). Null too when either snapshot is missing or the PR has no quality verdict.",
+    }),
     verdictOutcome: z
       .enum(["perfect", "missed", "closed_without_merge", "blank"])
       .nullable()

@@ -25,9 +25,17 @@
  */
 
 import { isAccountScoped } from "./account-scope.ts";
+import {
+  fireTransition,
+  type TransitionCallback,
+} from "./block-episode-recorder.ts";
 import { isUnbundledBranch, type UnbundledLookup } from "./branches-config.ts";
 import { type CiResultInput, normalizeCiResult } from "./ci-results.ts";
-import { baseRedAfterMerge, type WorkflowResult } from "./ci-verdict.ts";
+import {
+  baseRedAfterMerge,
+  isFailure,
+  type WorkflowResult,
+} from "./ci-verdict.ts";
 import { DEFAULT_CLAIM_TTL_MS } from "./claim-ttl.ts";
 import { type Clock, SystemClock } from "./clock.ts";
 import { BadRequestError, ConflictError, NotFoundError } from "./errors.ts";
@@ -68,11 +76,8 @@ import {
   keyCursorWhere,
 } from "./lib/cursor.ts";
 import type { FieldsProjection } from "./lib/fields-projection.ts";
-import {
-  fireTransition,
-  type TransitionCallback,
-} from "./block-episode-recorder.ts";
 import { buildRepoOrgWhere } from "./lib/repo-org-filter.ts";
+import { deriveOutcomeFields, type OutcomeFields } from "./outcome-fields.ts";
 import { deriveOrigin } from "./pr-origin-derivation.ts";
 import { computePrTransitionDiff } from "./pr-transition-diff.ts";
 import { computePrVerdict } from "./pr-verdict.ts";
@@ -285,6 +290,13 @@ export interface PullRequestListFilters {
    * when `fields` projects the record.
    */
   withLinkedDefects?: boolean;
+  /**
+   * Attach the list-safe derived outcome fields (`mainGreen`, `held`,
+   * `strictPerfect`) and `coverageLinesDelta: null` (quality-recording 8.2).
+   * Ignored when `fields` projects the record. Coverage is never looked up
+   * on a list.
+   */
+  withOutcomeFields?: boolean;
   limit?: number;
   /**
    * Opaque keyset cursor (see lib/cursor.ts): return PRs strictly after the
@@ -370,7 +382,16 @@ export interface PullRequestListFilters {
  */
 export type PullRequestWithLinkedDefects = PullRequest & {
   linkedDefects?: number;
-};
+} & Partial<OutcomeFields>;
+
+/** Options for PullRequestService.get. */
+export interface GetPullRequestOptions {
+  withLinkedDefects?: boolean;
+  /** Attach mainGreen, held, strictPerfect and coverageLinesDelta. */
+  withOutcomeFields?: boolean;
+  /** With withOutcomeFields: look up coverageLinesDelta from snapshots. */
+  withCoverage?: boolean;
+}
 
 export interface PullRequestListResult {
   prs: PullRequestWithLinkedDefects[];
@@ -495,7 +516,7 @@ export interface PullRequestServiceLike {
   list(filters?: PullRequestListFilters): Promise<PullRequestListResult>;
   get(
     id: string,
-    opts?: { withLinkedDefects?: boolean },
+    opts?: GetPullRequestOptions,
   ): Promise<PullRequestWithLinkedDefects | null>;
   update(id: string, data: PullRequestUpdate): Promise<PullRequest>;
   listCiResults(id: string): Promise<CiCheckResult[]>;
@@ -614,8 +635,105 @@ export class PullRequestService implements PullRequestServiceLike {
     filters: PullRequestListFilters = {},
   ): Promise<PullRequestListResult> {
     const result = await this.listRows(filters);
-    if (!filters.withLinkedDefects || filters.fields) return result;
-    return { ...result, prs: await this.withLinkedDefects(result.prs) };
+    if (filters.fields) return result;
+    let prs: PullRequestWithLinkedDefects[] = result.prs;
+    if (filters.withLinkedDefects || filters.withOutcomeFields) {
+      prs = await this.withLinkedDefects(prs);
+    }
+    if (filters.withOutcomeFields) {
+      prs = await this.withOutcomeFields(prs, false);
+    }
+    return { ...result, prs };
+  }
+
+  /**
+   * quality-recording 8.2: attach the derived outcome fields. Needs each row's
+   * `linkedDefects` (see withLinkedDefects). `ciFailures` is the number of
+   * pre-merge workflow results whose first attempt failed; null (unknown)
+   * until the PR's CI has been checked. All inputs are batched, so a list
+   * costs one extra CiCheckResult query. With `withCoverage` (single read
+   * only) each row also gets `coverageLinesDelta`.
+   */
+  private async withOutcomeFields<
+    T extends PullRequest & { linkedDefects?: number },
+  >(rows: T[], withCoverage: boolean): Promise<(T & OutcomeFields)[]> {
+    if (rows.length === 0) return [];
+    const results = await this.prisma.ciCheckResult.findMany({
+      where: {
+        prRecordId: { in: rows.map((r) => r.id) },
+        phase: "pre_merge",
+      },
+      select: { prRecordId: true, firstConclusion: true },
+    });
+    const ciFailures = new Map<string, number>();
+    for (const r of results) {
+      if (r.prRecordId === null || !isFailure(r.firstConclusion)) continue;
+      ciFailures.set(r.prRecordId, (ciFailures.get(r.prRecordId) ?? 0) + 1);
+    }
+    const now = this.clock.now();
+    return Promise.all(
+      rows.map(async (r) => {
+        const coverage = withCoverage ? await this.coverageForMerge(r) : null;
+        const fields = deriveOutcomeFields({
+          verdictOutcome: r.verdictOutcome,
+          mergedAt: r.mergedAt ? new Date(r.mergedAt) : null,
+          baseRed: r.ciBaseRed,
+          linkedDefects: r.linkedDefects,
+          frictionCounts: {
+            ciFailures:
+              r.ciCheckedAt == null ? null : (ciFailures.get(r.id) ?? 0),
+            changeRequests: r.humanChangeRequests,
+          },
+          coverageAtMerge: coverage?.atMerge,
+          priorDefaultBranchCoverage: coverage?.prior,
+          now,
+        });
+        return { ...r, ...fields };
+      }),
+    );
+  }
+
+  /**
+   * Lines coverage at the PR's merge commit and the latest earlier snapshot
+   * on the same branch. The merge commit comes from the linked task's
+   * `mergeCommit`; the default branch is the branch that merge-commit
+   * snapshot was measured on (the store keeps no repo-level default branch).
+   */
+  private async coverageForMerge(
+    pr: PullRequest,
+  ): Promise<{ atMerge: number; prior: number | null } | null> {
+    const task = await this.prisma.task.findFirst({
+      where: {
+        accountId: pr.accountId,
+        repo: pr.repo,
+        pr: pr.prNumber,
+        mergeCommit: { not: null },
+      },
+      orderBy: { updatedAt: "desc" },
+      select: { mergeCommit: true },
+    });
+    if (!task?.mergeCommit) return null;
+    const atMerge = await this.prisma.coverageSnapshot.findUnique({
+      where: {
+        accountId_repo_commitSha: {
+          accountId: pr.accountId,
+          repo: pr.repo,
+          commitSha: task.mergeCommit,
+        },
+      },
+    });
+    if (!atMerge) return null;
+    const prior = await this.prisma.coverageSnapshot.findFirst({
+      where: {
+        accountId: pr.accountId,
+        repo: pr.repo,
+        branch: atMerge.branch,
+        commitSha: { not: atMerge.commitSha },
+        measuredAt: { lt: atMerge.measuredAt },
+      },
+      orderBy: [{ measuredAt: "desc" }, { id: "desc" }],
+    });
+    return { atMerge: atMerge.linesPct, prior: prior?.linesPct ?? null };
   }
 
   /**
@@ -861,14 +979,20 @@ export class PullRequestService implements PullRequestServiceLike {
 
   async get(
     id: string,
-    opts: { withLinkedDefects?: boolean } = {},
+    opts: GetPullRequestOptions = {},
   ): Promise<PullRequestWithLinkedDefects | null> {
     const row = await this.prisma.pullRequest.findUnique({
       where: { id },
       include: { findings: true, events: true },
     });
-    if (!row || !opts.withLinkedDefects) return row;
-    return (await this.withLinkedDefects([row]))[0] ?? row;
+    if (!row || !(opts.withLinkedDefects || opts.withOutcomeFields)) return row;
+    const withDefects = (await this.withLinkedDefects([row]))[0] ?? row;
+    if (!opts.withOutcomeFields) return withDefects;
+    return (
+      (
+        await this.withOutcomeFields([withDefects], opts.withCoverage ?? false)
+      )[0] ?? withDefects
+    );
   }
 
   // ─── Writes ────────────────────────────────────────────────────────────────
