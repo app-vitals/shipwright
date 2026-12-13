@@ -3807,31 +3807,6 @@
         "additionalProperties": {},
         "description": "Partial update. Unknown fields are rejected with 422."
       },
-      "CredentialRouteGroupsWrapper": {
-        "type": "object",
-        "properties": {
-          "groups": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          }
-        },
-        "required": [
-          "groups"
-        ]
-      },
-      "SetCredentialRouteGroupBody": {
-        "type": "object",
-        "properties": {
-          "enabled": {
-            "type": "boolean"
-          }
-        },
-        "required": [
-          "enabled"
-        ]
-      },
       "McpOAuthProbeResult": {
         "type": "object",
         "properties": {
@@ -10328,103 +10303,6 @@
           },
           "404": {
             "description": "Credential route not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "Credential routes not configured",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/agents/{id}/credential-route-groups/{group}": {
-      "put": {
-        "summary": "Switch a platform credential route group on or off",
-        "description": "Temporary migration tooling (removed with the credential-hiding rollout). Switches one platform route group (`api`, `git` or `gh`) on or off for the agent and returns the groups now on; the agent's generated routes follow on its next sync, and switching off restores direct access. Idempotent. Only an admin or a `platform.ops` key may call this: agent tokens (runtime and tools), `platform.read` keys and non-admin session members get 403. 422 on an unknown group or agent.",
-        "parameters": [
-          {
-            "schema": {
-              "type": "string",
-              "example": "clx1234567890"
-            },
-            "required": true,
-            "name": "id",
-            "in": "path"
-          },
-          {
-            "schema": {
-              "type": "string",
-              "example": "api"
-            },
-            "required": true,
-            "name": "group",
-            "in": "path"
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SetCredentialRouteGroupBody"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Platform groups applied to the agent (always every group)",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/CredentialRouteGroupsWrapper"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "Bad request",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Admin or platform.ops key required",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Agent not found",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Error"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "Unknown group or agent",
             "content": {
               "application/json": {
                 "schema": {
