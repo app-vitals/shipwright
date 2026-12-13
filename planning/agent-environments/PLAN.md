@@ -164,3 +164,39 @@ Additive only (optional parameter, new implementation, rendering fixes). No rena
 
 - Saving a services block applies immediately and may restart the agent mid-task — chosen by the requester over waiting for the next deploy or sync.
 - No feature flag — approved with the task list.
+
+## Pass 3 — 2026-12-12 — specs none (more defects found running the pilot, task 4.5)
+
+### Design
+
+Two small independent fixes.
+
+- The `environment-integration` check creates and drops its task database with `psql`, which standard agents do not have, so it can only record `create_failed`. The check's helper script gains create and drop commands that use Bun's built-in SQL client; dev-task and patch call them.
+- A `postgres` service with no `PGDATA` crash-loops: the image cannot change permissions on the root of its `emptyDir` mount. The platform sets `PGDATA` to a subdirectory when the services block does not. The pilot works around this by setting it.
+
+No DB schema, API or UI changes.
+
+### Tasks
+
+| Id | Repo | Title | Depends on | HITL | Complexity | Model |
+|----|------|-------|-----------|------|-----------|-------|
+| 7.1 | shipwright | fix: create the environment check task database without psql | — | | 2 | haiku |
+| 7.2 | agent | fix: default PGDATA to a subdirectory for postgres services | — | | 1 | haiku |
+
+Task 4.5 now also depends on `agent-environments-7.1@released`.
+
+### Dependency map
+
+```
+[START]
+  ├─ 7.1 check without psql ── 4.5 pilot (HITL)
+  └─ 7.2 PGDATA default
+```
+
+### Breaking change safety
+
+Additive or behaviour fixes only. A services block that already sets `PGDATA` is unchanged. Both tasks are safe to deploy standalone.
+
+### Decision log
+
+- 7.2 does not block the pilot: the pilot's services block already sets `PGDATA` — approved by the requester.
