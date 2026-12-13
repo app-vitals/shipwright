@@ -155,3 +155,42 @@ describe("preview-test.yml", () => {
     expect(text).not.toMatch(/kubectl[^\n]*-o\s*yaml/);
   });
 });
+
+describe("install-playwright composite action", () => {
+  const action = Bun.YAML.parse(
+    readFileSync(
+      join(ROOT, ".github/actions/install-playwright/action.yml"),
+      "utf8",
+    ),
+  ) as { runs: { steps: Step[] } };
+  const steps = action.runs.steps;
+
+  it("drops the packages.microsoft.com apt source before apt-get update", () => {
+    const drop = steps.findIndex((s) =>
+      (s.run ?? "").includes("packages\\.microsoft\\.com"),
+    );
+    const install = steps.findIndex((s) =>
+      (s.run ?? "").includes("sudo apt-get update"),
+    );
+    expect(drop).toBeGreaterThanOrEqual(0);
+    expect(install).toBeGreaterThan(drop);
+    expect(steps[drop].run).toContain("/etc/apt/sources.list.d/");
+    expect(steps[drop].run).toContain("/etc/apt/sources.list");
+  });
+
+  it("does not fail when no Microsoft apt source exists", () => {
+    const drop = steps.find((s) =>
+      (s.run ?? "").includes("packages\\.microsoft\\.com"),
+    );
+    expect(drop?.run).toMatch(/\|\|\s*true/);
+    expect(drop?.run).toContain("xargs -r");
+  });
+
+  it("keeps the retry loop around the apt-get update and Playwright install", () => {
+    const install = steps.find((s) =>
+      (s.run ?? "").includes("sudo apt-get update"),
+    );
+    expect(install?.run).toContain("max_attempts=3");
+    expect(install?.run).toContain("install --with-deps");
+  });
+});
