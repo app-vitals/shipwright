@@ -265,6 +265,18 @@
             ],
             "additionalProperties": {}
           },
+          "serviceReadiness": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ServiceReadiness"
+            },
+            "example": [
+              {
+                "service": "db",
+                "state": "ready"
+              }
+            ]
+          },
           "bakedMarketplaces": {
             "type": "array",
             "items": {
@@ -362,6 +374,27 @@
           "anthropicIdentityName",
           "anthropicServiceAccountId",
           "anthropicFederationRuleId"
+        ]
+      },
+      "ServiceReadiness": {
+        "type": "object",
+        "properties": {
+          "service": {
+            "type": "string",
+            "example": "db"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "not_ready",
+              "missing"
+            ]
+          }
+        },
+        "required": [
+          "service",
+          "state"
         ]
       },
       "ServicesRejection": {
@@ -7055,6 +7088,74 @@
           },
           "404": {
             "description": "Agent not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/agents/{id}/services/{service}/reset": {
+      "post": {
+        "summary": "Reset one of the agent's services",
+        "description": "Admin-only, same access as PATCH /agents/{id}. Restarts the service's pods (a rollout restart), discarding its ephemeral data, and returns the service's readiness as read right after the restart (typically not_ready until the new pod is up; poll GET /agents/{id} `serviceReadiness`). 404 when the agent or the service is not found; 503 when this deployment has no service pods.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx1234567890"
+            },
+            "required": true,
+            "name": "id",
+            "in": "path"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "db"
+            },
+            "required": true,
+            "name": "service",
+            "in": "path"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Service restarted",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceReadiness"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Forbidden",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Agent or service not found",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "Service pods are not available",
             "content": {
               "application/json": {
                 "schema": {
