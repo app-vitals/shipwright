@@ -84,6 +84,7 @@ Run install, lint (scoped when `lintScoped` is cached), typecheck, every test la
 synchronously with a 600000 ms Bash timeout — never via a scheduled wakeup. Record every outcome to
 `/verification-checks`. Failures, timeouts, and skips never block Step 9; CI is the arbiter.
 Mechanics: [pre-ship-checks.md](../references/dev-task/pre-ship-checks.md).
+When the agent has injected services, also run the `environment-integration` check against a task-scoped database (see the reference).
 
 **Proof:** lint/test commands run; print the `PRE-SHIP CHECKS` block.
 

@@ -28,6 +28,29 @@ If `lintScoped` is cached, use it: substitute `{base}`/`{head}` with `main`/`HEA
 `git diff --name-only main...HEAD` filtered to linter extensions and existing paths. Empty list → skip lint and record
 `skipped`/`not_configured`. Absent → full lint. Report `Lint: scoped (...)` or `Lint: full (...)`.
 
+## Environment integration
+Check `checkName` `environment-integration`. Fail soft: every outcome is recorded and the check never blocks Step 9. Helpers:
+`bun run "${CLAUDE_PLUGIN_ROOT}/scripts/environment-check.ts"` (`detect`, `db-name <taskId>`, `outcome <outcome>`).
+Learned skip (above) applies unchanged.
+1. `detect` reads the injected `<SERVICE>_HOST`/`_PORT`, `DATABASE_URL`, `REDIS_URL`. None → `no_services`. No integration
+   test layer in `tests` / the repo → `no_integration_layer`.
+2. Wait for readiness, bounded (60 s total, poll every 2 s, e.g. `pg_isready -d "$DATABASE_URL"` or a TCP connect to
+   host:port). Not ready → `not_ready`. A required credential absent (e.g. host set but no `DATABASE_URL` password) →
+   `missing_credential`.
+3. Create the task-scoped database named by `db-name {taskId}` on the `DATABASE_URL` server and point the layer at it.
+   Register the drop first so it runs on every path, including when tests fail or time out:
+```bash
+DB=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/environment-check.ts" db-name "{id}")
+ADMIN_URL="$DATABASE_URL"
+trap 'psql "$ADMIN_URL" -c "DROP DATABASE IF EXISTS \"$DB\" WITH (FORCE)" >/dev/null 2>&1' EXIT
+psql "$ADMIN_URL" -c "CREATE DATABASE \"$DB\"" && DATABASE_URL="${ADMIN_URL%/*}/$DB" timeout 600 <integration command>
+```
+   The drop must happen before the step ends, including when tests fail.
+4. Record via `outcome <outcome>` using the Running and recording POST. `passed` → `ran_passed`; tests failed →
+   `ran_failed`; `no_services` / `no_integration_layer` → `skipped` + `not_configured`; `not_ready` → `skipped` +
+   `missing_dependency`; run over budget → `timed_out` + `check_timeout`; `missing_credential` → `skipped` +
+   `missing_secret`. A `ran_failed` never carries a `reasonCategory` (the server rejects it).
+
 ## Coverage
 Run changed packages with coverage; report a table; threshold from planning Project Metadata (default 90%). Below
 threshold → warn and proceed. Record `coverage_before` (null if unavailable), `coverage_after` (lowest package),

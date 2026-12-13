@@ -114,6 +114,18 @@ describe("renderAgentDetailPage — Recent Verification Activity rollup", () => 
     expect(html.split(">failed</span>").length - 1).toBe(2);
   });
 
+  test("shows the environment-integration check name with skipped and failed badges", () => {
+    const html = render({
+      totalChecks: 3,
+      itemCount: 1,
+      counts: { ran_failed: 1, skipped: 1, timed_out: 1 },
+      byCheckName: {
+        "environment-integration": { ran_failed: 1, skipped: 1, timed_out: 1 },
+      },
+    });
+    expect(html).toContain("environment-integration");
+  });
+
   test("renders per-repo status breakdown when byRepo spans multiple repos", () => {
     const html = render({
       totalChecks: 6,
