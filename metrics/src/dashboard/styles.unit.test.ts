@@ -75,3 +75,21 @@ describe("dashboard themes", () => {
     );
   });
 });
+
+describe("system-cron outcome bar", () => {
+  const rules = [...css.matchAll(/(\.outcome-[\w-]+[^{]*)\{([^}]*)\}/g)];
+
+  it("is styled", () => {
+    expect(rules.length).toBeGreaterThan(0);
+  });
+
+  it("uses only palette variables for colour", () => {
+    for (const [, sel, body] of rules) {
+      expect(body, sel).not.toMatch(/#[0-9a-f]{3,8}\b/i);
+      expect(body, sel).not.toMatch(/rgba?\(/);
+      for (const m of body.matchAll(/var\((--[\w-]+)\)/g)) {
+        expect(css, m[1]).toMatch(new RegExp(`${m[1]}:\\s*\\S`));
+      }
+    }
+  });
+});

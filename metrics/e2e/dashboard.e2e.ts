@@ -2238,3 +2238,120 @@ test.describe("Dashboard — range in the URL", () => {
     await expect(page.locator(".tab-bar")).toHaveCount(0);
   });
 });
+
+// ─── System crons: fired / created columns and outcome bar ───────────────────
+
+test.describe("Dashboard — system crons outcome bar and no-coverage line", () => {
+  const fcount = (count: number, extra: Record<string, string> = {}) => ({
+    count,
+    filter: { originKind: "cron", originRef: "entropy", ...extra },
+  });
+  const cronRow = {
+    id: "entropy",
+    accountId: "default",
+    name: "Entropy patrol",
+    enabled: true,
+    schedule: "0 7 * * *",
+    fires: fcount(7, { kind: "fires" }),
+    tasksCreated: fcount(5, { kind: "created" }),
+    buckets: {
+      shipped: fcount(2, { bucket: "shipped" }),
+      inFlight: fcount(1, { bucket: "inFlight" }),
+      stuck: fcount(1, { bucket: "stuck" }),
+      failed: fcount(0, { bucket: "failed" }),
+      noOp: fcount(1, { bucket: "noOp" }),
+      pending: fcount(0, { bucket: "pending" }),
+    },
+    followOn: { created: fcount(0), shipped: fcount(0) },
+  };
+
+  async function openCrons(page: Page): Promise<void> {
+    await mockMetricsAPIs(page, {
+      summaryOverrides: { noCoverageRepos: ["org/bare", "org/none"] },
+    });
+    await page.route("**/metrics/system-crons**", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          from: "2026-01-01T00:00:00.000Z",
+          to: "2026-01-02T00:00:00.000Z",
+          crons: [cronRow],
+          meta: {
+            generatedAt: new Date().toISOString(),
+            repoCount: 2,
+            accountId: null,
+          },
+        }),
+      }),
+    );
+    await page.route("**/dashboard", async (route) => {
+      const res = await route.fetch();
+      const html = (await res.text()).replace(
+        'window.__ADMIN_BASE__ = ""',
+        'window.__ADMIN_BASE__ = "http://admin.test"',
+      );
+      await route.fulfill({ response: res, body: html });
+    });
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await scrollToSection(page, "#system-crons-section");
+    await page.locator('#system-crons-tbody tr[data-cron="entropy"]').waitFor();
+  }
+
+  test("fired and tasks created link to the list behind each count", async ({
+    page,
+  }) => {
+    await openCrons(page);
+    const row = page.locator('tr[data-cron="entropy"]');
+    const fired = row.locator('a[data-field="fired"]');
+    await expect(fired).toHaveText("7");
+    await expect(fired).toHaveAttribute(
+      "href",
+      /^http:\/\/admin\.test\/admin\/tasks\?.*originRef=entropy.*kind=fires/,
+    );
+    const created = row.locator('a[data-field="tasksCreated"]');
+    await expect(created).toHaveText("5");
+    await expect(created).toHaveAttribute("href", /kind=created/);
+  });
+
+  test("outcome bar has a text legend with a value for every segment", async ({
+    page,
+  }) => {
+    await openCrons(page);
+    const legend = page.locator('tr[data-cron="entropy"] .outcome-legend li');
+    await expect(legend).toHaveText([
+      "Shipped 2",
+      "In flight 1",
+      "Stuck 1",
+      "Failed 0",
+      "No-op 1",
+      "Pending 0",
+    ]);
+    // Segments with no tasks are not drawn; the others are, with a width.
+    await expect(
+      page.locator('tr[data-cron="entropy"] .outcome-seg'),
+    ).toHaveCount(4);
+    await expect(
+      page.locator('tr[data-cron="entropy"] .outcome-seg-shipped').first(),
+    ).toHaveCSS("width", /^[1-9]/);
+  });
+
+  test("the no-coverage line names repos with merged PRs and no coverage", async ({
+    page,
+  }) => {
+    await openCrons(page);
+    await expect(page.locator("#no-coverage-line")).toHaveText(
+      "No coverage reported for repos with merged PRs in range: org/bare, org/none",
+    );
+  });
+
+  test("the no-coverage line is hidden when every repo has coverage", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page, { summaryOverrides: { noCoverageRepos: [] } });
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await expect(page.locator("#no-coverage-line")).toBeHidden();
+  });
+});

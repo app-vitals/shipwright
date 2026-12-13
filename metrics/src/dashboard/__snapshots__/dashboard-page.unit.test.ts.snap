@@ -285,6 +285,7 @@ exports[`renderDashboardPage — snapshot renders full page for a regular user 1
         <div class="section-header">
           <h2 class="section-title">Coverage by repo</h2>
         </div>
+        <p id="no-coverage-line" class="no-coverage-line" style="display:none"></p>
         <div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading coverage…</div>
         <div class="section-error" data-section-error role="alert" hidden>
           <span>Couldn't load coverage.</span>
@@ -349,11 +350,14 @@ exports[`renderDashboardPage — snapshot renders full page for a regular user 1
             <thead>
               <tr>
                 <th>Cron</th>
+                <th>Fired<span class="info-icon" data-tooltip="Times the cron fired in this range; links to the list behind the count" tabindex="0" aria-label="Times the cron fired in this range; links to the list behind the count">i</span></th>
+                <th>Tasks created<span class="info-icon" data-tooltip="Tasks the cron created in this range; links to the list behind the count" tabindex="0" aria-label="Tasks the cron created in this range; links to the list behind the count">i</span></th>
                 <th>Shipped<span class="info-icon" data-tooltip="Tasks the cron created that reached a merged PR (or merged/deployed/released status) in this range" tabindex="0" aria-label="Tasks the cron created that reached a merged PR (or merged/deployed/released status) in this range">i</span></th>
                 <th>Stuck<span class="info-icon" data-tooltip="Blocked, or PR open for 24h or more" tabindex="0" aria-label="Blocked, or PR open for 24h or more">i</span></th>
                 <th>Failed<span class="info-icon" data-tooltip="Cancelled tasks" tabindex="0" aria-label="Cancelled tasks">i</span></th>
                 <th>Follow-ons<span class="info-icon" data-tooltip="Cron-origin tasks not created by the cron itself: created / shipped" tabindex="0" aria-label="Cron-origin tasks not created by the cron itself: created / shipped">i</span></th>
                 <th>Other<span class="info-icon" data-tooltip="No-op (done without a PR), in flight (PR open under 24h), pending" tabindex="0" aria-label="No-op (done without a PR), in flight (PR open under 24h), pending">i</span></th>
+                <th class="outcome-col">Outcome<span class="info-icon" data-tooltip="What happened to the tasks the cron created; each segment is labelled with its count in the legend" tabindex="0" aria-label="What happened to the tasks the cron created; each segment is labelled with its count in the legend">i</span></th>
               </tr>
             </thead>
             <tbody id="system-crons-tbody"></tbody>
@@ -785,6 +789,7 @@ exports[`renderDashboardPage — snapshot renders full page for an owner 1`] = `
         <div class="section-header">
           <h2 class="section-title">Coverage by repo</h2>
         </div>
+        <p id="no-coverage-line" class="no-coverage-line" style="display:none"></p>
         <div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading coverage…</div>
         <div class="section-error" data-section-error role="alert" hidden>
           <span>Couldn't load coverage.</span>
@@ -849,11 +854,14 @@ exports[`renderDashboardPage — snapshot renders full page for an owner 1`] = `
             <thead>
               <tr>
                 <th>Cron</th>
+                <th>Fired<span class="info-icon" data-tooltip="Times the cron fired in this range; links to the list behind the count" tabindex="0" aria-label="Times the cron fired in this range; links to the list behind the count">i</span></th>
+                <th>Tasks created<span class="info-icon" data-tooltip="Tasks the cron created in this range; links to the list behind the count" tabindex="0" aria-label="Tasks the cron created in this range; links to the list behind the count">i</span></th>
                 <th>Shipped<span class="info-icon" data-tooltip="Tasks the cron created that reached a merged PR (or merged/deployed/released status) in this range" tabindex="0" aria-label="Tasks the cron created that reached a merged PR (or merged/deployed/released status) in this range">i</span></th>
                 <th>Stuck<span class="info-icon" data-tooltip="Blocked, or PR open for 24h or more" tabindex="0" aria-label="Blocked, or PR open for 24h or more">i</span></th>
                 <th>Failed<span class="info-icon" data-tooltip="Cancelled tasks" tabindex="0" aria-label="Cancelled tasks">i</span></th>
                 <th>Follow-ons<span class="info-icon" data-tooltip="Cron-origin tasks not created by the cron itself: created / shipped" tabindex="0" aria-label="Cron-origin tasks not created by the cron itself: created / shipped">i</span></th>
                 <th>Other<span class="info-icon" data-tooltip="No-op (done without a PR), in flight (PR open under 24h), pending" tabindex="0" aria-label="No-op (done without a PR), in flight (PR open under 24h), pending">i</span></th>
+                <th class="outcome-col">Outcome<span class="info-icon" data-tooltip="What happened to the tasks the cron created; each segment is labelled with its count in the legend" tabindex="0" aria-label="What happened to the tasks the cron created; each segment is labelled with its count in the legend">i</span></th>
               </tr>
             </thead>
             <tbody id="system-crons-tbody"></tbody>
@@ -1285,6 +1293,7 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs snapshot matches
         <div class="section-header">
           <h2 class="section-title">Coverage by repo</h2>
         </div>
+        <p id="no-coverage-line" class="no-coverage-line" style="display:none"></p>
         <div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading coverage…</div>
         <div class="section-error" data-section-error role="alert" hidden>
           <span>Couldn't load coverage.</span>
@@ -1349,11 +1358,14 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs snapshot matches
             <thead>
               <tr>
                 <th>Cron</th>
+                <th>Fired<span class="info-icon" data-tooltip="Times the cron fired in this range; links to the list behind the count" tabindex="0" aria-label="Times the cron fired in this range; links to the list behind the count">i</span></th>
+                <th>Tasks created<span class="info-icon" data-tooltip="Tasks the cron created in this range; links to the list behind the count" tabindex="0" aria-label="Tasks the cron created in this range; links to the list behind the count">i</span></th>
                 <th>Shipped<span class="info-icon" data-tooltip="Tasks the cron created that reached a merged PR (or merged/deployed/released status) in this range" tabindex="0" aria-label="Tasks the cron created that reached a merged PR (or merged/deployed/released status) in this range">i</span></th>
                 <th>Stuck<span class="info-icon" data-tooltip="Blocked, or PR open for 24h or more" tabindex="0" aria-label="Blocked, or PR open for 24h or more">i</span></th>
                 <th>Failed<span class="info-icon" data-tooltip="Cancelled tasks" tabindex="0" aria-label="Cancelled tasks">i</span></th>
                 <th>Follow-ons<span class="info-icon" data-tooltip="Cron-origin tasks not created by the cron itself: created / shipped" tabindex="0" aria-label="Cron-origin tasks not created by the cron itself: created / shipped">i</span></th>
                 <th>Other<span class="info-icon" data-tooltip="No-op (done without a PR), in flight (PR open under 24h), pending" tabindex="0" aria-label="No-op (done without a PR), in flight (PR open under 24h), pending">i</span></th>
+                <th class="outcome-col">Outcome<span class="info-icon" data-tooltip="What happened to the tasks the cron created; each segment is labelled with its count in the legend" tabindex="0" aria-label="What happened to the tasks the cron created; each segment is labelled with its count in the legend">i</span></th>
               </tr>
             </thead>
             <tbody id="system-crons-tbody"></tbody>

@@ -18,6 +18,8 @@ let computeFleetWeightedAvgCommits;
 let buildCoverageTrend;
 let fmtCoverageDelta;
 let buildAdminTasksHref;
+let buildOutcomeSegments;
+let buildNoCoverageLine;
 let fmtAsOfMeta;
 let resolveTheme;
 let nextTheme;
@@ -45,6 +47,8 @@ beforeAll(async () => {
     buildCoverageTrend,
     fmtCoverageDelta,
     buildAdminTasksHref,
+    buildOutcomeSegments,
+    buildNoCoverageLine,
     fmtAsOfMeta,
     resolveTheme,
     nextTheme,
@@ -1332,5 +1336,71 @@ describe("metric registry covers every rendered metric key", () => {
     for (const key of keys) {
       expect(Object.keys(METRIC_REGISTRY)).toContain(key);
     }
+  });
+});
+
+const fc = (count, bucket) => ({
+  count,
+  filter: { originKind: "cron", originRef: "c1", bucket },
+});
+
+describe("buildOutcomeSegments", () => {
+  const buckets = {
+    shipped: fc(6, "shipped"),
+    inFlight: fc(1, "inFlight"),
+    stuck: fc(1, "stuck"),
+    failed: fc(0, "failed"),
+    noOp: fc(2, "noOp"),
+    pending: fc(0, "pending"),
+  };
+
+  test("returns one segment per outcome with label, value and share of the total", () => {
+    const segs = buildOutcomeSegments(buckets);
+    expect(segs.map((s) => s.key)).toEqual([
+      "shipped",
+      "inFlight",
+      "stuck",
+      "failed",
+      "noOp",
+      "pending",
+    ]);
+    expect(segs.map((s) => s.label)).toEqual([
+      "Shipped",
+      "In flight",
+      "Stuck",
+      "Failed",
+      "No-op",
+      "Pending",
+    ]);
+    expect(segs.map((s) => s.count)).toEqual([6, 1, 1, 0, 2, 0]);
+    expect(segs[0].pct).toBe(60);
+    expect(segs[3].pct).toBe(0);
+    expect(segs.reduce((a, s) => a + s.pct, 0)).toBeCloseTo(100);
+  });
+
+  test("an all-zero cron yields zero shares, not NaN", () => {
+    const zero = Object.fromEntries(
+      Object.keys(buckets).map((k) => [k, fc(0, k)]),
+    );
+    expect(buildOutcomeSegments(zero).every((s) => s.pct === 0)).toBe(true);
+  });
+
+  test("tolerates missing buckets", () => {
+    const segs = buildOutcomeSegments({ shipped: fc(2, "shipped") });
+    expect(segs.find((s) => s.key === "shipped").count).toBe(2);
+    expect(segs.find((s) => s.key === "stuck").count).toBe(0);
+  });
+});
+
+describe("buildNoCoverageLine", () => {
+  test("names the repos with merged PRs and no coverage", () => {
+    expect(buildNoCoverageLine(["org/a", "org/b"])).toBe(
+      "No coverage reported for repos with merged PRs in range: org/a, org/b",
+    );
+  });
+  test("is empty when every repo has coverage or the read is unavailable", () => {
+    expect(buildNoCoverageLine([])).toBe("");
+    expect(buildNoCoverageLine(null)).toBe("");
+    expect(buildNoCoverageLine(undefined)).toBe("");
   });
 });
