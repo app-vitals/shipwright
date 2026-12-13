@@ -569,6 +569,26 @@ export const PullRequestSchema = z
       description:
         "The PR's total commit count when it was observed merged or closed. Null until recorded. Written via PATCH /prs/:id only when a value is supplied.",
     }),
+    humanReviewComments: z.number().int().nullable().optional().openapi({
+      example: 4,
+      description:
+        "Human review comments on the PR (quality recording 6.3). Null when never recorded — never 0 for unknown. Written via PATCH /prs/:id together with the other three human-friction fields or not at all.",
+    }),
+    humanChangeRequests: z.number().int().nullable().optional().openapi({
+      example: 1,
+      description:
+        "Human change-request reviews on the PR. Null when never recorded. Written together with the other human-friction fields.",
+    }),
+    approvalsDismissed: z.number().int().nullable().optional().openapi({
+      example: 0,
+      description:
+        "Approvals dismissed on the PR. Null when never recorded. Written together with the other human-friction fields.",
+    }),
+    humanFrictionRecordedAt: z.string().nullable().optional().openapi({
+      example: "2026-12-12T10:00:00.000Z",
+      description:
+        "ISO 8601 time the human-friction counts were recorded. Null when never recorded.",
+    }),
     commitsAfterOpen: z.number().int().nullable().optional().openapi({
       example: 3,
       description:

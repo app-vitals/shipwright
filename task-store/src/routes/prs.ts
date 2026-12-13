@@ -59,6 +59,10 @@ import { type CiResultInput, ciResultsInputError } from "../ci-results.ts";
 import { withCommitsAfterOpen } from "../commits-after-open.ts";
 import { BadRequestError, ForbiddenError, NotFoundError } from "../errors.ts";
 import { gateInputError } from "../gate.ts";
+import {
+  HUMAN_FRICTION_FIELDS,
+  humanFrictionInputError,
+} from "../human-friction.ts";
 import type {
   PrFindingDisposition,
   PrFindingSource,
@@ -307,7 +311,7 @@ const updateRoute = createRoute({
   tags: ["PRs"],
   summary: "Update pull request fields",
   description:
-    "Writable fields: `staged`, `commitSha`, `reviewedCommitSha`, `agentId`, `state`, `mergedAt`, `reviewState`, `reviewedAt`, `phase`, `readyForReviewAt`, `readyForPatchAt`, `readyForMergeAt`, `blocked`, `blockedReason`, `reasonCode` (optional string or null; the block reason code, stored as `blockedReasonCode`, wins over parsing `blockedReason` when the block opens; an unseeded code is stored as given; omit it and the code is parsed from the text), `blockedHeadSha` (string or null; null clears it, omitting leaves it unchanged; any other type returns `400`), `commitsAtOpen`, `commitsAtMerge` (non-negative integers; written only when supplied — a null or omitted value changes nothing, and a non-integer or negative value returns `400`) — `ciResults` (optional array of CI workflow results, at most 200 per call: `{commitSha, workflowName, phase: pre_merge|post_merge, firstConclusion?, finalConclusion?, attemptCount, attemptConclusions?, classification?: infra-flake|real-failure, failedJobNames?}` — one stored result per account, repo, commit and workflow name, upserted so a resend changes nothing; the verdict is derived server-side; a null `finalConclusion` is a pending run; the same call sets `ciCheckedAt` and `ciBaseRed`, which stay unset/null while a post-merge run is pending) and `ciFinalize` (boolean; with `ciResults`, completes the PR even though a run is still pending) — every other field is managed by a lifecycle endpoint instead. Returns `400` if no writable field is provided. Unlike the lifecycle endpoints, PATCH does not record a PullRequestEvent audit row; it's meant for late-stage corrections (e.g. force-setting `state=merged` after GitHub confirms it) that don't need transactional field-diff auditing. Setting `state` to `merged`/`closed`, or `reviewState` to `posted`/`approved`, clears the claim fields (`claimedBy`, `claimedAt`, `heartbeatAt`, `phase`) as a side effect so a completed PR isn't left held by a stale claim. Setting `reviewState=posted` together with `reviewedCommitSha` records the commit-level dedup marker the review phase's staged-review guard reads to decide whether re-review is needed.",
+    "Writable fields: `staged`, `commitSha`, `reviewedCommitSha`, `agentId`, `state`, `mergedAt`, `reviewState`, `reviewedAt`, `phase`, `readyForReviewAt`, `readyForPatchAt`, `readyForMergeAt`, `blocked`, `blockedReason`, `reasonCode` (optional string or null; the block reason code, stored as `blockedReasonCode`, wins over parsing `blockedReason` when the block opens; an unseeded code is stored as given; omit it and the code is parsed from the text), `blockedHeadSha` (string or null; null clears it, omitting leaves it unchanged; any other type returns `400`), `commitsAtOpen`, `commitsAtMerge` (non-negative integers; written only when supplied — a null or omitted value changes nothing, and a non-integer or negative value returns `400`), `humanReviewComments`, `humanChangeRequests`, `approvalsDismissed` (non-negative integers) and `humanFrictionRecordedAt` (ISO 8601 string) — accepted together or not at all: some-but-not-all of the four returns `400` and writes nothing — `ciResults` (optional array of CI workflow results, at most 200 per call: `{commitSha, workflowName, phase: pre_merge|post_merge, firstConclusion?, finalConclusion?, attemptCount, attemptConclusions?, classification?: infra-flake|real-failure, failedJobNames?}` — one stored result per account, repo, commit and workflow name, upserted so a resend changes nothing; the verdict is derived server-side; a null `finalConclusion` is a pending run; the same call sets `ciCheckedAt` and `ciBaseRed`, which stay unset/null while a post-merge run is pending) and `ciFinalize` (boolean; with `ciResults`, completes the PR even though a run is still pending) — every other field is managed by a lifecycle endpoint instead. Returns `400` if no writable field is provided. Unlike the lifecycle endpoints, PATCH does not record a PullRequestEvent audit row; it's meant for late-stage corrections (e.g. force-setting `state=merged` after GitHub confirms it) that don't need transactional field-diff auditing. Setting `state` to `merged`/`closed`, or `reviewState` to `posted`/`approved`, clears the claim fields (`claimedBy`, `claimedAt`, `heartbeatAt`, `phase`) as a side effect so a completed PR isn't left held by a stale claim. Setting `reviewState=posted` together with `reviewedCommitSha` records the commit-level dedup marker the review phase's staged-review guard reads to decide whether re-review is needed.",
   request: {
     params: PrIdParamSchema,
     body: {
@@ -1129,6 +1133,8 @@ export function createPrsRoutes(
     // Quality recording 1.1: commit totals at open and at merge/close.
     "commitsAtOpen",
     "commitsAtMerge",
+    // Quality recording 6.3: human-friction counts and their recorded-at time.
+    ...HUMAN_FRICTION_FIELDS,
   ];
 
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime
@@ -1163,6 +1169,12 @@ export function createPrsRoutes(
       } else if (!Number.isInteger(value) || (value as number) < 0) {
         throw new BadRequestError(`${key} must be a non-negative integer`);
       }
+    }
+    // Human friction: all four together or none (null is "not supplied").
+    const frictionError = humanFrictionInputError(body);
+    if (frictionError) throw new BadRequestError(frictionError);
+    for (const key of HUMAN_FRICTION_FIELDS) {
+      if (key in filtered && filtered[key] == null) delete filtered[key];
     }
     let ciUpdate: Pick<PullRequestUpdate, "ciResults" | "ciFinalize"> = {};
     if (body.ciResults !== undefined) {

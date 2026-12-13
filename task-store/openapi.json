@@ -2404,7 +2404,7 @@
           "PRs"
         ],
         "summary": "Update pull request fields",
-        "description": "Writable fields: `staged`, `commitSha`, `reviewedCommitSha`, `agentId`, `state`, `mergedAt`, `reviewState`, `reviewedAt`, `phase`, `readyForReviewAt`, `readyForPatchAt`, `readyForMergeAt`, `blocked`, `blockedReason`, `reasonCode` (optional string or null; the block reason code, stored as `blockedReasonCode`, wins over parsing `blockedReason` when the block opens; an unseeded code is stored as given; omit it and the code is parsed from the text), `blockedHeadSha` (string or null; null clears it, omitting leaves it unchanged; any other type returns `400`), `commitsAtOpen`, `commitsAtMerge` (non-negative integers; written only when supplied — a null or omitted value changes nothing, and a non-integer or negative value returns `400`) — `ciResults` (optional array of CI workflow results, at most 200 per call: `{commitSha, workflowName, phase: pre_merge|post_merge, firstConclusion?, finalConclusion?, attemptCount, attemptConclusions?, classification?: infra-flake|real-failure, failedJobNames?}` — one stored result per account, repo, commit and workflow name, upserted so a resend changes nothing; the verdict is derived server-side; a null `finalConclusion` is a pending run; the same call sets `ciCheckedAt` and `ciBaseRed`, which stay unset/null while a post-merge run is pending) and `ciFinalize` (boolean; with `ciResults`, completes the PR even though a run is still pending) — every other field is managed by a lifecycle endpoint instead. Returns `400` if no writable field is provided. Unlike the lifecycle endpoints, PATCH does not record a PullRequestEvent audit row; it's meant for late-stage corrections (e.g. force-setting `state=merged` after GitHub confirms it) that don't need transactional field-diff auditing. Setting `state` to `merged`/`closed`, or `reviewState` to `posted`/`approved`, clears the claim fields (`claimedBy`, `claimedAt`, `heartbeatAt`, `phase`) as a side effect so a completed PR isn't left held by a stale claim. Setting `reviewState=posted` together with `reviewedCommitSha` records the commit-level dedup marker the review phase's staged-review guard reads to decide whether re-review is needed.",
+        "description": "Writable fields: `staged`, `commitSha`, `reviewedCommitSha`, `agentId`, `state`, `mergedAt`, `reviewState`, `reviewedAt`, `phase`, `readyForReviewAt`, `readyForPatchAt`, `readyForMergeAt`, `blocked`, `blockedReason`, `reasonCode` (optional string or null; the block reason code, stored as `blockedReasonCode`, wins over parsing `blockedReason` when the block opens; an unseeded code is stored as given; omit it and the code is parsed from the text), `blockedHeadSha` (string or null; null clears it, omitting leaves it unchanged; any other type returns `400`), `commitsAtOpen`, `commitsAtMerge` (non-negative integers; written only when supplied — a null or omitted value changes nothing, and a non-integer or negative value returns `400`), `humanReviewComments`, `humanChangeRequests`, `approvalsDismissed` (non-negative integers) and `humanFrictionRecordedAt` (ISO 8601 string) — accepted together or not at all: some-but-not-all of the four returns `400` and writes nothing — `ciResults` (optional array of CI workflow results, at most 200 per call: `{commitSha, workflowName, phase: pre_merge|post_merge, firstConclusion?, finalConclusion?, attemptCount, attemptConclusions?, classification?: infra-flake|real-failure, failedJobNames?}` — one stored result per account, repo, commit and workflow name, upserted so a resend changes nothing; the verdict is derived server-side; a null `finalConclusion` is a pending run; the same call sets `ciCheckedAt` and `ciBaseRed`, which stay unset/null while a post-merge run is pending) and `ciFinalize` (boolean; with `ciResults`, completes the PR even though a run is still pending) — every other field is managed by a lifecycle endpoint instead. Returns `400` if no writable field is provided. Unlike the lifecycle endpoints, PATCH does not record a PullRequestEvent audit row; it's meant for late-stage corrections (e.g. force-setting `state=merged` after GitHub confirms it) that don't need transactional field-diff auditing. Setting `state` to `merged`/`closed`, or `reviewState` to `posted`/`approved`, clears the claim fields (`claimedBy`, `claimedAt`, `heartbeatAt`, `phase`) as a side effect so a completed PR isn't left held by a stale claim. Setting `reviewState=posted` together with `reviewedCommitSha` records the commit-level dedup marker the review phase's staged-review guard reads to decide whether re-review is needed.",
         "parameters": [
           {
             "schema": {
@@ -7513,6 +7513,38 @@
             ],
             "example": 5,
             "description": "The PR's total commit count when it was observed merged or closed. Null until recorded. Written via PATCH /prs/:id only when a value is supplied."
+          },
+          "humanReviewComments": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "example": 4,
+            "description": "Human review comments on the PR (quality recording 6.3). Null when never recorded — never 0 for unknown. Written via PATCH /prs/:id together with the other three human-friction fields or not at all."
+          },
+          "humanChangeRequests": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "example": 1,
+            "description": "Human change-request reviews on the PR. Null when never recorded. Written together with the other human-friction fields."
+          },
+          "approvalsDismissed": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "example": 0,
+            "description": "Approvals dismissed on the PR. Null when never recorded. Written together with the other human-friction fields."
+          },
+          "humanFrictionRecordedAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "example": "2026-12-12T10:00:00.000Z",
+            "description": "ISO 8601 time the human-friction counts were recorded. Null when never recorded."
           },
           "commitsAfterOpen": {
             "type": [
