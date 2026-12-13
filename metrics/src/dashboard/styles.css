@@ -1075,3 +1075,27 @@ body {
   outline: 2px solid currentColor;
   outline-offset: 2px;
 }
+
+/* ─── Tab bar ─────────────────────────────────────────────────────────── */
+.tab-bar {
+  display: flex;
+  gap: 4px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 12px;
+}
+.tab-link {
+  padding: 8px 14px;
+  color: var(--text-dim);
+  font-family: var(--sans);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+.tab-link:hover {
+  color: var(--text);
+  background: var(--surface-raised);
+}
+.tab-link.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+  background: var(--accent-soft);
+}

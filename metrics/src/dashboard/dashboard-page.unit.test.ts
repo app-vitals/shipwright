@@ -782,3 +782,57 @@ describe("renderDashboardPage — corrected metric labels", () => {
     expect(html).toContain("merged, done, deployed or released in the period");
   });
 });
+
+describe("renderDashboardPage — tab bar", () => {
+  const TWO_TABS = [
+    { id: "operations", label: "Operations" },
+    { id: "delivery", label: "Delivery" },
+  ];
+
+  test("with two tabs renders a bar of links preserving account and range", () => {
+    const html = renderDashboardPage({
+      ...BASE_OPTS,
+      tabs: TWO_TABS,
+      range: "30d",
+      accounts: [{ id: "acme", name: "Acme" }],
+      resolvedAccount: "acme",
+    });
+    const bar = /<nav class="tab-bar"[^>]*>(.*?)<\/nav>/s.exec(html)?.[1] ?? "";
+    const hrefs = [...bar.matchAll(/<a [^>]*href="([^"]+)"/g)].map((m) => m[1]);
+    expect(hrefs).toEqual([
+      "/dashboard?tab=operations&amp;range=30d&amp;account=acme",
+      "/dashboard?tab=delivery&amp;range=30d&amp;account=acme",
+    ]);
+    expect(bar).toContain('aria-current="page"');
+  });
+
+  test("with one tab no tab bar is present", () => {
+    const html = renderDashboardPage(BASE_OPTS);
+    expect(html).not.toContain("tab-bar");
+  });
+
+  test("read-only (public) page never has a tab bar", () => {
+    const html = renderDashboardPage({
+      ...BASE_OPTS,
+      readOnly: true,
+      tabs: TWO_TABS,
+    });
+    expect(html).not.toContain('class="tab-bar"');
+  });
+
+  test("an unavailable active tab resolves to Operations", () => {
+    const html = renderDashboardPage({
+      ...BASE_OPTS,
+      tabs: TWO_TABS,
+      activeTab: "nope",
+    });
+    expect(html).toMatch(
+      /class="tab-link active" href="[^"]*tab=operations[^"]*" aria-current/,
+    );
+  });
+
+  test("range option marks the matching picker button active", () => {
+    const html = renderDashboardPage({ ...BASE_OPTS, range: "90d" });
+    expect(html).toContain('<button class="date-btn active" data-range="90d"');
+  });
+});

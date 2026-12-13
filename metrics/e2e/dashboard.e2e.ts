@@ -2095,3 +2095,59 @@ test.describe("Navbar account selector (platform admin)", () => {
     await expect(page.locator("#account-select")).toHaveValue("acct_a");
   });
 });
+
+// ─── Dashboard — range in URL ────────────────────────────────────────────────
+
+test.describe("Dashboard — range in the URL", () => {
+  test("choosing a range updates the URL and a reload keeps it", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+
+    await page.locator('.date-btn[data-range="7d"]').click();
+    await expect(page).toHaveURL(/[?&]range=7d/);
+
+    await page.reload({ waitUntil: "networkidle" });
+    await expect(page.locator(".date-btn.active")).toHaveText("7D");
+  });
+
+  test("a range in the URL on first load is the active range", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard?range=30d`, {
+      waitUntil: "networkidle",
+    });
+    await expect(page.locator(".date-btn.active")).toHaveText("30D");
+  });
+
+  test("changing the range keeps the tab and account params in the URL", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard?tab=operations&account=all`, {
+      waitUntil: "networkidle",
+    });
+    await page.locator('.date-btn[data-range="90d"]').click();
+    await expect(page).toHaveURL(/tab=operations/);
+    await expect(page).toHaveURL(/account=all/);
+    await expect(page).toHaveURL(/range=90d/);
+  });
+
+  test("an unknown tab renders Operations with no tab bar", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    const res = await page.goto(`${BASE_URL}/dashboard?tab=unknown`, {
+      waitUntil: "networkidle",
+    });
+    expect(res?.status()).toBe(200);
+    await expect(page.locator("#kpi-tasks")).toBeVisible();
+    await expect(page.locator(".tab-bar")).toHaveCount(0);
+  });
+});

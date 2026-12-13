@@ -2224,6 +2224,19 @@
 
   // ─── Date Range Picker ────────────────────────────────────────────────────
 
+  // Keep the range in the page URL (reload-safe) and in the tab links.
+  function persistRangeInUrl(range) {
+    if (typeof history === "undefined" || !history.replaceState) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("range", range);
+    history.replaceState(null, "", url);
+    for (const a of document.querySelectorAll(".tab-bar a")) {
+      const href = new URL(a.getAttribute("href"), window.location.href);
+      href.searchParams.set("range", range);
+      a.setAttribute("href", href.pathname + href.search);
+    }
+  }
+
   function initDateRangePicker() {
     const picker = document.querySelector(".date-range-picker");
     if (!picker) return;
@@ -2234,6 +2247,7 @@
         b.classList.remove("active");
       btn.classList.add("active");
       currentRange = rangeFromButton(btn);
+      persistRangeInUrl(currentRange);
       refresh();
     });
   }
