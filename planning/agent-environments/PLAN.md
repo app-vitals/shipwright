@@ -274,3 +274,36 @@ CI changes only. Both tasks are safe to deploy standalone.
 ### Decision log
 
 - Separate follow-up tasks, so the script tasks and the pilot run are not disturbed — approved by the requester.
+
+## Pass 6 — 2026-12-13 — specs none (assigned image not applied, found running the pilot, task 4.5)
+
+### Design
+
+`PATCH /agents/{id}` stores `imageId` but never reconciles the workload, so an assigned or cleared image waits for some other change to the agent. Reconcile when `imageId` changes, the same way account, specialty, services and pod service account changes already do. The provisioner already handles the image and its pull Secret, both set and cleared; only the trigger is missing.
+
+- Add `reconcileAgentAfterImageChange` beside the other helpers in `admin/src/agent-account-assignment.ts`.
+- Call it from the PATCH handler in `admin/src/agents-api.ts` only when the stored value changed. A failure is returned as a warning, as for the other fields.
+- A PATCH that changes several of these fields reconciles the workload once.
+
+### Tasks
+
+| Id | Repo | Title | Depends on | HITL | Complexity | Model |
+|----|------|-------|-----------|------|-----------|-------|
+| 9.1 | agent | fix: apply an assigned agent image when it is saved | — | | 3 | sonnet |
+
+Task 4.5 now also depends on `9.1@released`. The release reaches `shipwright` through the automatic version bump.
+
+### Dependency map
+
+```
+[START]
+  └─ 9.1 reconcile on image change ── 4.5 pilot (HITL)
+```
+
+### Breaking change safety
+
+No interface change. Safe to deploy standalone.
+
+### Decision log
+
+- Re-resolving an image's tag still does not restart agents assigned to it: that is a separate, explicit action.
