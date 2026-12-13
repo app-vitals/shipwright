@@ -222,10 +222,10 @@ function expectedCounts(
  */
 function aboveFoldReady(): number | false {
   const kpis = [
-    "kpi-tasks",
-    "kpi-ci-rate",
     "kpi-shipwright-prs",
-    "kpi-review-rate",
+    "kpi-tasks",
+    "kpi-cron-created",
+    "kpi-share",
   ];
   for (const id of kpis) {
     const el = document.getElementById(id);

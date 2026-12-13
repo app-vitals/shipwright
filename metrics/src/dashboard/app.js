@@ -670,14 +670,41 @@
   function updateKPIs(data) {
     const $ = (id) => document.getElementById(id);
 
-    $("kpi-tasks").textContent = fmtInt(data.tasksCompleted);
-    $("kpi-ci-rate").textContent = fmtPct(data.ciFirstPassRate);
-    $("kpi-shipwright-prs").textContent = fmtInt(data.shipwrightPrsMerged);
-    $("kpi-review-rate").textContent = fmtPct(data.cleanFirstReviewRate);
-    $("kpi-ci-meta").textContent =
-      `${fmtInt(data.ciFirstPass)} of ${fmtInt(data.ciGatesTotal)} tasks with a CI result`;
-    $("kpi-review-meta").textContent =
-      `${fmtInt(data.cleanFirstReviewClean)} of ${fmtInt(data.cleanFirstReviewTotal)} reviewed merged PRs`;
+    // The operator and public headlines carry different tiles; skip absent ones.
+    const set = (id, text) => {
+      const el = $(id);
+      if (el) el.textContent = text;
+    };
+    set("kpi-tasks", fmtInt(data.tasksCompleted));
+    set("kpi-shipwright-prs", fmtInt(data.shipwrightPrsMerged));
+    // Public tiles
+    set("kpi-ci-rate", fmtPct(data.ciFirstPassRate));
+    set("kpi-review-rate", fmtPct(data.cleanFirstReviewRate));
+    set(
+      "kpi-ci-meta",
+      `${fmtInt(data.ciFirstPass)} of ${fmtInt(data.ciGatesTotal)} tasks with a CI result`,
+    );
+    set(
+      "kpi-review-meta",
+      `${fmtInt(data.cleanFirstReviewClean)} of ${fmtInt(data.cleanFirstReviewTotal)} reviewed merged PRs`,
+    );
+    // Operations tiles. The 7-day figure is independent of the range.
+    set(
+      "kpi-merged-7d",
+      `${fmtInt(data.shipwrightPrsMerged7d)} in the last 7 days`,
+    );
+    set("kpi-cron-created", fmtInt(data.cronTasksCreated));
+    set("kpi-cron-meta", `${fmtInt(data.cronTasksShipped)} shipped a PR`);
+    set(
+      "kpi-share",
+      data.shipwrightShare === null || data.shipwrightShare === undefined
+        ? "--"
+        : fmtPct(data.shipwrightShare),
+    );
+    set(
+      "kpi-share-meta",
+      `${fmtInt(data.shipwrightPrsMerged)} of ${fmtInt(data.mergedPrsTotal)} merged PRs`,
+    );
     $("task-count-badge").textContent = `${fmtInt(data.tasksCompleted)} tasks`;
   }
 
