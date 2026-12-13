@@ -98,7 +98,11 @@ export function outcomeRecord(o: EnvironmentOutcome): EnvironmentCheckRecord {
     case "no_integration_layer":
       return { ...base, status: "skipped", reasonCategory: "not_configured" };
     case "not_ready":
-      return { ...base, status: "skipped", reasonCategory: "missing_dependency" };
+      return {
+        ...base,
+        status: "skipped",
+        reasonCategory: "missing_dependency",
+      };
     case "over_budget":
       return { ...base, status: "timed_out", reasonCategory: "check_timeout" };
     case "missing_credential":
@@ -115,7 +119,9 @@ if (import.meta.main) {
   } else if (cmd === "outcome" && arg) {
     console.log(JSON.stringify(outcomeRecord(arg as EnvironmentOutcome)));
   } else {
-    console.error("usage: environment-check.ts db-name <id> | detect | outcome <outcome>");
+    console.error(
+      "usage: environment-check.ts db-name <id> | detect | outcome <outcome>",
+    );
     process.exit(2);
   }
 }
