@@ -2372,6 +2372,7 @@
       fmtAsOfMeta,
       resolveTheme,
       nextTheme,
+      METRIC_REGISTRY,
     };
   }
 })();

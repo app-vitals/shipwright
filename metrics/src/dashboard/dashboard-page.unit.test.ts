@@ -496,12 +496,9 @@ describe("renderDashboardPage — CPP-1.4 PR Commits panel", () => {
     expect(html).toContain('id="val-pr-commits-implementation"');
   });
 
-  test("PR Commits panel has data-metric attribute on bar-items", () => {
+  test("PR Commits panel has no clickable metric affordance (no trend series)", () => {
     const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain('data-metric="pr-commits-docs-refresh"');
-    expect(html).toContain('data-metric="pr-commits-review-patch"');
-    expect(html).toContain('data-metric="pr-commits-ci-fix"');
-    expect(html).toContain('data-metric="pr-commits-implementation"');
+    expect(html).not.toContain('data-metric="pr-commits');
   });
 
   test("PR Commits panel is peer to the CI result and Simplify panels in quality grid", () => {

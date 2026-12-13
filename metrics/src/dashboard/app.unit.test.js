@@ -32,6 +32,7 @@ let buildCoreUrls;
 let buildSectionPath;
 let accountSearch;
 let bootAccount;
+let METRIC_REGISTRY;
 
 beforeAll(async () => {
   await import("./app.js");
@@ -58,6 +59,7 @@ beforeAll(async () => {
     buildSectionPath,
     accountSearch,
     bootAccount,
+    METRIC_REGISTRY,
   } = globalThis.__dashboardAppTestExports);
 });
 
@@ -1313,5 +1315,22 @@ describe("buildLevelPopoverContent (RDY-15.4)", () => {
     expect(buildLevelPopoverContent(null, "docs-freshness", 1)).toBeNull();
     expect(buildLevelPopoverContent(catalogue, "nope", 1)).toBeNull();
     expect(buildLevelPopoverContent(catalogue, "docs-freshness", 4)).toBeNull();
+  });
+});
+
+describe("metric registry covers every rendered metric key", () => {
+  test("every data-metric in the rendered page has a registry entry", async () => {
+    const { renderDashboardPage } = await import("./dashboard-page.ts");
+    const html = renderDashboardPage({
+      userName: "T",
+      isOwner: true,
+      audience: "member",
+      basePath: "",
+    });
+    const keys = [...html.matchAll(/data-metric="([^"]+)"/g)].map((m) => m[1]);
+    expect(keys.length).toBeGreaterThan(0);
+    for (const key of keys) {
+      expect(Object.keys(METRIC_REGISTRY)).toContain(key);
+    }
   });
 });

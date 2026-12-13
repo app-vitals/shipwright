@@ -405,15 +405,15 @@ exports[`renderDashboardPage — snapshot renders full page for a regular user 1
           <!-- PR Commits -->
           <div class="quality-panel">
             <h3 class="panel-title">PR Commits</h3>
-            <div class="stat-row" data-metric="pr-commits-total">
+            <div class="stat-row">
               <span class="stat-label">Avg per PR<span class="info-icon" data-tooltip="Fleet-wide weighted-average commits per Shipwright PR" tabindex="0" aria-label="Fleet-wide weighted-average commits per Shipwright PR">i</span></span>
               <span class="stat-value" id="pr-commits-total">--</span>
             </div>
             <div class="pr-commits-breakdown" id="pr-commits-breakdown">
-              <div class="bar-item" data-metric="pr-commits-docs-refresh"><span class="bar-label">Docs refresh<span class="info-icon" data-tooltip="Avg commits for documentation updates" tabindex="0" aria-label="Avg commits for documentation updates">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-docs-refresh"></div></div><span class="bar-val" id="val-pr-commits-docs-refresh">--</span></div>
-              <div class="bar-item" data-metric="pr-commits-review-patch"><span class="bar-label">Review patch<span class="info-icon" data-tooltip="Avg commits for review feedback changes" tabindex="0" aria-label="Avg commits for review feedback changes">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-review-patch"></div></div><span class="bar-val" id="val-pr-commits-review-patch">--</span></div>
-              <div class="bar-item" data-metric="pr-commits-ci-fix"><span class="bar-label">CI fix<span class="info-icon" data-tooltip="Avg commits for CI gate fixes" tabindex="0" aria-label="Avg commits for CI gate fixes">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-ci-fix"></div></div><span class="bar-val" id="val-pr-commits-ci-fix">--</span></div>
-              <div class="bar-item" data-metric="pr-commits-implementation"><span class="bar-label">Implementation<span class="info-icon" data-tooltip="Avg commits for implementation work" tabindex="0" aria-label="Avg commits for implementation work">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-implementation"></div></div><span class="bar-val" id="val-pr-commits-implementation">--</span></div>
+              <div class="bar-item"><span class="bar-label">Docs refresh<span class="info-icon" data-tooltip="Avg commits for documentation updates" tabindex="0" aria-label="Avg commits for documentation updates">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-docs-refresh"></div></div><span class="bar-val" id="val-pr-commits-docs-refresh">--</span></div>
+              <div class="bar-item"><span class="bar-label">Review patch<span class="info-icon" data-tooltip="Avg commits for review feedback changes" tabindex="0" aria-label="Avg commits for review feedback changes">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-review-patch"></div></div><span class="bar-val" id="val-pr-commits-review-patch">--</span></div>
+              <div class="bar-item"><span class="bar-label">CI fix<span class="info-icon" data-tooltip="Avg commits for CI gate fixes" tabindex="0" aria-label="Avg commits for CI gate fixes">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-ci-fix"></div></div><span class="bar-val" id="val-pr-commits-ci-fix">--</span></div>
+              <div class="bar-item"><span class="bar-label">Implementation<span class="info-icon" data-tooltip="Avg commits for implementation work" tabindex="0" aria-label="Avg commits for implementation work">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-implementation"></div></div><span class="bar-val" id="val-pr-commits-implementation">--</span></div>
             </div>
           </div>
 
@@ -905,15 +905,15 @@ exports[`renderDashboardPage — snapshot renders full page for an owner 1`] = `
           <!-- PR Commits -->
           <div class="quality-panel">
             <h3 class="panel-title">PR Commits</h3>
-            <div class="stat-row" data-metric="pr-commits-total">
+            <div class="stat-row">
               <span class="stat-label">Avg per PR<span class="info-icon" data-tooltip="Fleet-wide weighted-average commits per Shipwright PR" tabindex="0" aria-label="Fleet-wide weighted-average commits per Shipwright PR">i</span></span>
               <span class="stat-value" id="pr-commits-total">--</span>
             </div>
             <div class="pr-commits-breakdown" id="pr-commits-breakdown">
-              <div class="bar-item" data-metric="pr-commits-docs-refresh"><span class="bar-label">Docs refresh<span class="info-icon" data-tooltip="Avg commits for documentation updates" tabindex="0" aria-label="Avg commits for documentation updates">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-docs-refresh"></div></div><span class="bar-val" id="val-pr-commits-docs-refresh">--</span></div>
-              <div class="bar-item" data-metric="pr-commits-review-patch"><span class="bar-label">Review patch<span class="info-icon" data-tooltip="Avg commits for review feedback changes" tabindex="0" aria-label="Avg commits for review feedback changes">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-review-patch"></div></div><span class="bar-val" id="val-pr-commits-review-patch">--</span></div>
-              <div class="bar-item" data-metric="pr-commits-ci-fix"><span class="bar-label">CI fix<span class="info-icon" data-tooltip="Avg commits for CI gate fixes" tabindex="0" aria-label="Avg commits for CI gate fixes">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-ci-fix"></div></div><span class="bar-val" id="val-pr-commits-ci-fix">--</span></div>
-              <div class="bar-item" data-metric="pr-commits-implementation"><span class="bar-label">Implementation<span class="info-icon" data-tooltip="Avg commits for implementation work" tabindex="0" aria-label="Avg commits for implementation work">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-implementation"></div></div><span class="bar-val" id="val-pr-commits-implementation">--</span></div>
+              <div class="bar-item"><span class="bar-label">Docs refresh<span class="info-icon" data-tooltip="Avg commits for documentation updates" tabindex="0" aria-label="Avg commits for documentation updates">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-docs-refresh"></div></div><span class="bar-val" id="val-pr-commits-docs-refresh">--</span></div>
+              <div class="bar-item"><span class="bar-label">Review patch<span class="info-icon" data-tooltip="Avg commits for review feedback changes" tabindex="0" aria-label="Avg commits for review feedback changes">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-review-patch"></div></div><span class="bar-val" id="val-pr-commits-review-patch">--</span></div>
+              <div class="bar-item"><span class="bar-label">CI fix<span class="info-icon" data-tooltip="Avg commits for CI gate fixes" tabindex="0" aria-label="Avg commits for CI gate fixes">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-ci-fix"></div></div><span class="bar-val" id="val-pr-commits-ci-fix">--</span></div>
+              <div class="bar-item"><span class="bar-label">Implementation<span class="info-icon" data-tooltip="Avg commits for implementation work" tabindex="0" aria-label="Avg commits for implementation work">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-implementation"></div></div><span class="bar-val" id="val-pr-commits-implementation">--</span></div>
             </div>
           </div>
 
@@ -1405,15 +1405,15 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs snapshot matches
           <!-- PR Commits -->
           <div class="quality-panel">
             <h3 class="panel-title">PR Commits</h3>
-            <div class="stat-row" data-metric="pr-commits-total">
+            <div class="stat-row">
               <span class="stat-label">Avg per PR<span class="info-icon" data-tooltip="Fleet-wide weighted-average commits per Shipwright PR" tabindex="0" aria-label="Fleet-wide weighted-average commits per Shipwright PR">i</span></span>
               <span class="stat-value" id="pr-commits-total">--</span>
             </div>
             <div class="pr-commits-breakdown" id="pr-commits-breakdown">
-              <div class="bar-item" data-metric="pr-commits-docs-refresh"><span class="bar-label">Docs refresh<span class="info-icon" data-tooltip="Avg commits for documentation updates" tabindex="0" aria-label="Avg commits for documentation updates">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-docs-refresh"></div></div><span class="bar-val" id="val-pr-commits-docs-refresh">--</span></div>
-              <div class="bar-item" data-metric="pr-commits-review-patch"><span class="bar-label">Review patch<span class="info-icon" data-tooltip="Avg commits for review feedback changes" tabindex="0" aria-label="Avg commits for review feedback changes">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-review-patch"></div></div><span class="bar-val" id="val-pr-commits-review-patch">--</span></div>
-              <div class="bar-item" data-metric="pr-commits-ci-fix"><span class="bar-label">CI fix<span class="info-icon" data-tooltip="Avg commits for CI gate fixes" tabindex="0" aria-label="Avg commits for CI gate fixes">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-ci-fix"></div></div><span class="bar-val" id="val-pr-commits-ci-fix">--</span></div>
-              <div class="bar-item" data-metric="pr-commits-implementation"><span class="bar-label">Implementation<span class="info-icon" data-tooltip="Avg commits for implementation work" tabindex="0" aria-label="Avg commits for implementation work">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-implementation"></div></div><span class="bar-val" id="val-pr-commits-implementation">--</span></div>
+              <div class="bar-item"><span class="bar-label">Docs refresh<span class="info-icon" data-tooltip="Avg commits for documentation updates" tabindex="0" aria-label="Avg commits for documentation updates">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-docs-refresh"></div></div><span class="bar-val" id="val-pr-commits-docs-refresh">--</span></div>
+              <div class="bar-item"><span class="bar-label">Review patch<span class="info-icon" data-tooltip="Avg commits for review feedback changes" tabindex="0" aria-label="Avg commits for review feedback changes">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-review-patch"></div></div><span class="bar-val" id="val-pr-commits-review-patch">--</span></div>
+              <div class="bar-item"><span class="bar-label">CI fix<span class="info-icon" data-tooltip="Avg commits for CI gate fixes" tabindex="0" aria-label="Avg commits for CI gate fixes">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-ci-fix"></div></div><span class="bar-val" id="val-pr-commits-ci-fix">--</span></div>
+              <div class="bar-item"><span class="bar-label">Implementation<span class="info-icon" data-tooltip="Avg commits for implementation work" tabindex="0" aria-label="Avg commits for implementation work">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-implementation"></div></div><span class="bar-val" id="val-pr-commits-implementation">--</span></div>
             </div>
           </div>
 
@@ -1820,15 +1820,15 @@ exports[`renderDashboardPage — cost efficiency removed readOnly page snapshot 
           <!-- PR Commits -->
           <div class="quality-panel">
             <h3 class="panel-title">PR Commits</h3>
-            <div class="stat-row" data-metric="pr-commits-total">
+            <div class="stat-row">
               <span class="stat-label">Avg per PR<span class="info-icon" data-tooltip="Fleet-wide weighted-average commits per Shipwright PR" tabindex="0" aria-label="Fleet-wide weighted-average commits per Shipwright PR">i</span></span>
               <span class="stat-value" id="pr-commits-total">--</span>
             </div>
             <div class="pr-commits-breakdown" id="pr-commits-breakdown">
-              <div class="bar-item" data-metric="pr-commits-docs-refresh"><span class="bar-label">Docs refresh<span class="info-icon" data-tooltip="Avg commits for documentation updates" tabindex="0" aria-label="Avg commits for documentation updates">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-docs-refresh"></div></div><span class="bar-val" id="val-pr-commits-docs-refresh">--</span></div>
-              <div class="bar-item" data-metric="pr-commits-review-patch"><span class="bar-label">Review patch<span class="info-icon" data-tooltip="Avg commits for review feedback changes" tabindex="0" aria-label="Avg commits for review feedback changes">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-review-patch"></div></div><span class="bar-val" id="val-pr-commits-review-patch">--</span></div>
-              <div class="bar-item" data-metric="pr-commits-ci-fix"><span class="bar-label">CI fix<span class="info-icon" data-tooltip="Avg commits for CI gate fixes" tabindex="0" aria-label="Avg commits for CI gate fixes">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-ci-fix"></div></div><span class="bar-val" id="val-pr-commits-ci-fix">--</span></div>
-              <div class="bar-item" data-metric="pr-commits-implementation"><span class="bar-label">Implementation<span class="info-icon" data-tooltip="Avg commits for implementation work" tabindex="0" aria-label="Avg commits for implementation work">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-implementation"></div></div><span class="bar-val" id="val-pr-commits-implementation">--</span></div>
+              <div class="bar-item"><span class="bar-label">Docs refresh<span class="info-icon" data-tooltip="Avg commits for documentation updates" tabindex="0" aria-label="Avg commits for documentation updates">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-docs-refresh"></div></div><span class="bar-val" id="val-pr-commits-docs-refresh">--</span></div>
+              <div class="bar-item"><span class="bar-label">Review patch<span class="info-icon" data-tooltip="Avg commits for review feedback changes" tabindex="0" aria-label="Avg commits for review feedback changes">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-review-patch"></div></div><span class="bar-val" id="val-pr-commits-review-patch">--</span></div>
+              <div class="bar-item"><span class="bar-label">CI fix<span class="info-icon" data-tooltip="Avg commits for CI gate fixes" tabindex="0" aria-label="Avg commits for CI gate fixes">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-ci-fix"></div></div><span class="bar-val" id="val-pr-commits-ci-fix">--</span></div>
+              <div class="bar-item"><span class="bar-label">Implementation<span class="info-icon" data-tooltip="Avg commits for implementation work" tabindex="0" aria-label="Avg commits for implementation work">i</span></span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-implementation"></div></div><span class="bar-val" id="val-pr-commits-implementation">--</span></div>
             </div>
           </div>
 
