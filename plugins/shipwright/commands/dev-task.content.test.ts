@@ -961,3 +961,60 @@ describe("dev-task — commitsAtOpen recorded after PR creation, before the CI g
     expect(hitl.indexOf("POST /prs/census")).toBeLessThan(hitl.indexOf("PATCH /prs/{id}"));
   });
 });
+
+describe("Step 8 environment-integration pre-ship check (AEP-4.2)", () => {
+  const cmd = () => readFileSync(DEV_TASK_MD_PATH, "utf-8");
+  const ref = () => readFileSync(join(REFERENCES_DIR, "pre-ship-checks.md"), "utf-8");
+  const step8 = () => {
+    const c = cmd();
+    return c.slice(c.indexOf("## Step 8:"), c.indexOf("## Step 8.5"));
+  };
+
+  it("Step 8 names the check and links the reference briefly", () => {
+    expect(step8()).toContain("environment-integration");
+    expect(step8()).toContain("pre-ship-checks.md");
+  });
+
+  it("reference documents readiness, task-scoped db, and always-drop cleanup", () => {
+    const r = ref();
+    expect(r).toContain("## Environment integration");
+    expect(r).toContain("DATABASE_URL");
+    expect(r).toContain("REDIS_URL");
+    expect(r).toContain("_HOST");
+    expect(r).toContain("environment-check.ts");
+    expect(r).toMatch(/trap .*EXIT/);
+    expect(r).toMatch(/DROP DATABASE/);
+    expect(r).toMatch(/including when tests fail/i);
+  });
+
+  it("reference maps each outcome to status and reasonCategory", () => {
+    const r = ref();
+    for (const s of [
+      "not_configured",
+      "missing_dependency",
+      "check_timeout",
+      "missing_secret",
+    ]) {
+      expect(r).toContain(s);
+    }
+    expect(r).toMatch(/`ran_failed` never carries a `reasonCategory`/);
+    expect(r).toMatch(/never blocks Step 9/);
+  });
+
+  it("reference builds the task URL with task-url and maps create/timeout failures", () => {
+    const r = ref();
+    expect(r).toContain("task-url");
+    expect(r).not.toContain("${ADMIN_URL%/*}");
+    expect(r).toContain("create_failed");
+    expect(r).toMatch(/124\) OUTCOME=over_budget/);
+    expect(r).toContain("timeout 540");
+    expect(r).not.toContain("timeout 600 ");
+    expect(r).toMatch(/ONE Bash call/);
+  });
+
+  it("the referenced script exists", () => {
+    expect(
+      existsSync(join(import.meta.dir, "..", "scripts", "environment-check.ts")),
+    ).toBe(true);
+  });
+});
