@@ -51,6 +51,7 @@ import type {
   QueryDateRange,
   SystemCronMetrics,
   SystemCronMetricsRow,
+  TrendsGroupBy,
 } from "../metrics-provider.ts";
 import {
   accountScope,
@@ -145,12 +146,35 @@ function dayBucket(ts: string): string {
   return Number.isNaN(d.getTime()) ? "Invalid Date" : DAY_FORMAT.format(d);
 }
 
+const HOUR_FORMAT = new Intl.DateTimeFormat("en-CA", {
+  timeZone: DASHBOARD_TZ,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+  hour: "2-digit",
+  hourCycle: "h23",
+});
+
+/**
+ * Hour bucket in DASHBOARD_TZ, formatted `YYYY-MM-DDTHH:00` (local wall-clock
+ * hour). Sorts lexicographically in chronological order.
+ */
+export function hourBucket(ts: string): string {
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return "Invalid Date";
+  const parts: Record<string, string> = {};
+  for (const { type, value } of HOUR_FORMAT.formatToParts(d)) {
+    parts[type] = value;
+  }
+  return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:00`;
+}
+
 /**
  * Monday-anchored ISO-week bucket (YYYY-MM-DD of that week's Monday), derived
  * from the DASHBOARD_TZ calendar day. Pure string/UTC date arithmetic on the
  * already-resolved LA calendar date — no further timezone conversion needed.
  */
-function weekBucket(ts: string): string {
+export function weekBucket(ts: string): string {
   const day = dayBucket(ts);
   const d = new Date(`${day}T00:00:00.000Z`);
   const dow = d.getUTCDay(); // 0=Sun..6=Sat
@@ -380,7 +404,7 @@ export class TaskStoreProvider implements MetricsProvider {
       case "summary":
         return this.summary(win);
       case "trends":
-        return this.trends(win);
+        return this.trends(win, q.groupBy);
       case "featuresTasks":
         return this.featuresTasks(win);
       case "featuresCi":
@@ -774,14 +798,20 @@ export class TaskStoreProvider implements MetricsProvider {
 
   // ─ Trends ─
 
-  private async trends(win: {
-    from: string;
-    to: string;
-  }): Promise<MetricTable> {
+  private async trends(
+    win: { from: string; to: string },
+    groupBy: TrendsGroupBy,
+  ): Promise<MetricTable> {
+    const bucketOf =
+      groupBy === "hour"
+        ? hourBucket
+        : groupBy === "week"
+          ? weekBucket
+          : dayBucket;
     const [tasks, prs] = await Promise.all([this.tasks(win), this.prs(win)]);
     const completed = tasks.filter(isCompleted);
 
-    // Bucket every row once: dayBucket formats a timezone date per call, so
+    // Bucket every row once: the bucket fn formats a timezone date per call, so
     // re-bucketing all rows for each period is O(periods x rows) and takes
     // minutes on a 90-day window.
     const completedByDay = new Map<string, TaskRecord[]>();
@@ -795,17 +825,17 @@ export class TaskStoreProvider implements MetricsProvider {
     };
     for (const t of completed) {
       const ts = completionTs(t);
-      if (ts) push(completedByDay, dayBucket(ts), t);
+      if (ts) push(completedByDay, bucketOf(ts), t);
     }
     for (const t of tasks) {
       if (!t.startedAt) continue;
-      const day = dayBucket(t.startedAt);
+      const day = bucketOf(t.startedAt);
       push(startedByDay, day, t);
       if (t.status === BLOCKED_STATUS) push(blockedByDay, day, t);
     }
     for (const p of prs) {
       const ts = p.mergedAt ?? p.createdAt;
-      if (ts) push(prsByDay, dayBucket(ts), p);
+      if (ts) push(prsByDay, bucketOf(ts), p);
     }
     const periods = new Set<string>([
       ...completedByDay.keys(),
