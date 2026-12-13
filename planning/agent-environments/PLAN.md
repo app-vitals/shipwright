@@ -204,3 +204,106 @@ Additive or behaviour fixes only. A services block that already sets `PGDATA` is
 ### Decision log
 
 - 7.2 does not block the pilot: the pilot's services block already sets `PGDATA` — approved by the requester.
+
+## Pass 4 — 2026-12-13 — specs none (integration check against repos with their own database setup)
+
+### Design
+
+The check creates one empty database and passes it as `DATABASE_URL`. A repo may need other variable names, more than one database and migrations. The plugin stays generic; each repo owns its setup.
+
+- **Plugin:** the contract is "`DATABASE_URL` points at an empty scratch database on a server you may create databases on". The check runs the command the repo documents for that contract (in `CLAUDE.md` or its docs), else the normal integration command. If the tests need variables `DATABASE_URL` does not cover and the repo documents no way, record `skipped` + `not_configured`, not a failure.
+- **Each repo:** one script, `test:integration:env`, that derives its sibling databases from `DATABASE_URL`, creates and migrates them, sets its own variable names, runs the integration tests and drops what it created. It also works against a developer's local Postgres. `CLAUDE.md` names it.
+
+No new config format.
+
+### Tasks
+
+| Id | Repo | Title | Depends on | HITL | Complexity | Model |
+|----|------|-------|-----------|------|-----------|-------|
+| 8.1 | shipwright | fix: run the repo's documented command in the environment integration check | — | | 2 | haiku |
+| 8.2 | shipwright | test: add an integration test command that works from DATABASE_URL | — | | 3 | sonnet |
+| 8.3 | agent | test: add an integration test command that works from DATABASE_URL | — | | 3 | sonnet |
+
+Task 4.5 now also depends on `8.1@released` and `8.3`.
+
+### Dependency map
+
+```
+[START]
+  ├─ 8.1 plugin rule ──┬─ 4.5 pilot (HITL)
+  ├─ 8.3 agent script ─┘
+  └─ 8.2 shipwright script
+```
+
+### Breaking change safety
+
+Additive: new scripts and a plugin instruction. All tasks are safe to deploy standalone.
+
+### Decision log
+
+- Repo-specific setup lives in each repo's script and docs, never in the plugin — from the requester.
+- A documented script was chosen over a new config file or having the agent read the CI workflow.
+
+## Pass 5 — 2026-12-13 — specs none (CI uses the same integration test script)
+
+### Design
+
+Tasks 8.2 and 8.3 add a `test:integration:env` script per repo but leave CI's own database setup in place, so there would be two copies. Each repo's CI integration tests run through its script instead. Repo-specific only: no plugin change. The script passes extra test arguments through so CI keeps its coverage flags.
+
+### Tasks
+
+| Id | Repo | Title | Depends on | HITL | Complexity | Model |
+|----|------|-------|-----------|------|-----------|-------|
+| 8.4 | shipwright | ci: run integration tests through the test:integration:env script | 8.2 | | 3 | sonnet |
+| 8.5 | agent | ci: run integration tests through the test:integration:env script | 8.3 | | 3 | sonnet |
+
+Task 4.5 does not depend on either.
+
+### Dependency map
+
+```
+[PRIOR PASS]
+  ├─ 8.2 ── 8.4
+  └─ 8.3 ── 8.5
+```
+
+### Breaking change safety
+
+CI changes only. Both tasks are safe to deploy standalone.
+
+### Decision log
+
+- Separate follow-up tasks, so the script tasks and the pilot run are not disturbed — approved by the requester.
+
+## Pass 6 — 2026-12-13 — specs none (assigned image not applied, found running the pilot, task 4.5)
+
+### Design
+
+`PATCH /agents/{id}` stores `imageId` but never reconciles the workload, so an assigned or cleared image waits for some other change to the agent. Reconcile when `imageId` changes, the same way account, specialty, services and pod service account changes already do. The provisioner already handles the image and its pull Secret, both set and cleared; only the trigger is missing.
+
+- Add `reconcileAgentAfterImageChange` beside the other helpers in `admin/src/agent-account-assignment.ts`.
+- Call it from the PATCH handler in `admin/src/agents-api.ts` only when the stored value changed. A failure is returned as a warning, as for the other fields.
+- A PATCH that changes several of these fields reconciles the workload once.
+
+### Tasks
+
+| Id | Repo | Title | Depends on | HITL | Complexity | Model |
+|----|------|-------|-----------|------|-----------|-------|
+| 9.1 | agent | fix: apply an assigned agent image when it is saved | — | | 3 | sonnet |
+
+Task 4.5 now also depends on `9.1@released`. The release reaches `shipwright` through the automatic version bump.
+
+### Dependency map
+
+```
+[START]
+  └─ 9.1 reconcile on image change ── 4.5 pilot (HITL)
+```
+
+### Breaking change safety
+
+No interface change. Safe to deploy standalone.
+
+### Decision log
+
+- Re-resolving an image's tag still does not restart agents assigned to it: that is a separate, explicit action.
