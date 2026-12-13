@@ -111,3 +111,8 @@ export function buildIntegrationEnv(
     },
   };
 }
+
+/** The `bun test` command: the integration files plus any extra arguments. */
+export function buildTestCommand(extraArgs: readonly string[]): string[] {
+  return ["bun", "test", ".integration.test.ts", ...extraArgs];
+}

@@ -5,7 +5,8 @@
  *
  * Creates `<name>_admin` and `<name>_ts`, runs the Prisma migrations, sets the
  * variables the integration tests read (see .github/workflows/ci.yml), runs
- * `bun test` over the *.integration.test.ts files, then drops what it created
+ * `bun test` over the *.integration.test.ts files (extra CLI arguments, such
+ * as coverage flags or more test paths, are passed through to `bun test`), then drops what it created
  * on success, failure and SIGTERM/SIGINT. Uses Bun SQL, not psql. Never prints
  * a connection string: driver and child output is not forwarded verbatim for
  * the database steps.
@@ -13,8 +14,9 @@
 import { SQL } from "bun";
 import {
   buildIntegrationEnv,
-  quoteIdent,
+  buildTestCommand,
   type IntegrationEnv,
+  quoteIdent,
 } from "./test-integration-env-lib";
 
 const root = new URL("..", import.meta.url).pathname;
@@ -111,7 +113,7 @@ async function main(): Promise<number> {
         root,
         { DATABASE_URL_SHIPWRIGHT_TASK_STORE: plan.migrate.taskStore },
       ],
-      [["bun", "test", ".integration.test.ts"], root, plan.testEnv],
+      [buildTestCommand(process.argv.slice(2)), root, plan.testEnv],
     ];
     for (const [cmd, cwd, env] of steps) {
       if (signalled) break;
