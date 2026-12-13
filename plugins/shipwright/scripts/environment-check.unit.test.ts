@@ -3,6 +3,7 @@ import {
   detectServices,
   outcomeRecord,
   taskDatabaseName,
+  taskDatabaseUrl,
 } from "./environment-check.ts";
 
 describe("taskDatabaseName", () => {
@@ -19,6 +20,27 @@ describe("taskDatabaseName", () => {
   test("is deterministic and handles empty ids", () => {
     expect(taskDatabaseName("t1")).toBe(taskDatabaseName("t1"));
     expect(taskDatabaseName("")).toMatch(/^task_[a-z0-9_]+$/);
+  });
+});
+
+describe("taskDatabaseUrl", () => {
+  test("swaps the database and keeps the query string", () => {
+    expect(
+      taskDatabaseUrl("postgres://u:p@h:5432/app?sslmode=require", "task_t1"),
+    ).toBe("postgres://u:p@h:5432/task_t1?sslmode=require");
+  });
+  test("adds the database when the URL has no path", () => {
+    expect(taskDatabaseUrl("postgres://u:p@h:5432", "task_t1")).toBe(
+      "postgres://u:p@h:5432/task_t1",
+    );
+    expect(taskDatabaseUrl("postgres://h/?sslmode=disable", "task_t1")).toBe(
+      "postgres://h/task_t1?sslmode=disable",
+    );
+  });
+  test("keeps percent-encoded credentials", () => {
+    expect(taskDatabaseUrl("postgresql://u:p%40x@h/app", "task_t1")).toBe(
+      "postgresql://u:p%40x@h/task_t1",
+    );
   });
 });
 
@@ -56,6 +78,7 @@ describe("outcomeRecord", () => {
     ["no_services", { status: "skipped", reasonCategory: "not_configured" }],
     ["no_integration_layer", { status: "skipped", reasonCategory: "not_configured" }],
     ["not_ready", { status: "skipped", reasonCategory: "missing_dependency" }],
+    ["create_failed", { status: "skipped", reasonCategory: "missing_dependency" }],
     ["over_budget", { status: "timed_out", reasonCategory: "check_timeout" }],
     ["missing_credential", { status: "skipped", reasonCategory: "missing_secret" }],
   ] as const)("%s", (outcome, expected) => {

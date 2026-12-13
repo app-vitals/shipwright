@@ -6,6 +6,7 @@
  *
  * CLI:
  *   environment-check.ts db-name <taskId>   -> task-scoped database name
+ *   environment-check.ts task-url <db>      -> $DATABASE_URL pointed at <db> (query kept)
  *   environment-check.ts detect             -> JSON of injected services (from env)
  *   environment-check.ts outcome <outcome>  -> JSON body fields for /verification-checks
  */
@@ -30,6 +31,16 @@ export function taskDatabaseName(taskId: string): string {
   if (full.length <= DB_NAME_MAX) return full;
   const hash = shortHash(taskId);
   return `${full.slice(0, DB_NAME_MAX - hash.length - 1)}_${hash}`;
+}
+
+/**
+ * Point a database URL at `db`, keeping credentials, host, port and the query
+ * string (e.g. `?sslmode=require`). Works when the URL has no database path.
+ */
+export function taskDatabaseUrl(adminUrl: string, db: string): string {
+  const u = new URL(adminUrl);
+  u.pathname = `/${encodeURIComponent(db)}`;
+  return u.toString();
 }
 
 export interface DetectedService {
@@ -73,6 +84,7 @@ export type EnvironmentOutcome =
   | "no_services"
   | "no_integration_layer"
   | "not_ready"
+  | "create_failed"
   | "over_budget"
   | "missing_credential";
 
@@ -98,6 +110,7 @@ export function outcomeRecord(o: EnvironmentOutcome): EnvironmentCheckRecord {
     case "no_integration_layer":
       return { ...base, status: "skipped", reasonCategory: "not_configured" };
     case "not_ready":
+    case "create_failed":
       return {
         ...base,
         status: "skipped",
@@ -114,6 +127,13 @@ if (import.meta.main) {
   const [cmd, arg] = process.argv.slice(2);
   if (cmd === "db-name" && arg) {
     console.log(taskDatabaseName(arg));
+  } else if (cmd === "task-url" && arg) {
+    const url = process.env.DATABASE_URL?.trim();
+    if (!url) {
+      console.error("task-url: DATABASE_URL is not set");
+      process.exit(1);
+    }
+    console.log(taskDatabaseUrl(url, arg));
   } else if (cmd === "detect") {
     // Never print DATABASE_URL/REDIS_URL: they carry credentials.
     const d = detectServices(process.env);
@@ -129,7 +149,7 @@ if (import.meta.main) {
     console.log(JSON.stringify(outcomeRecord(arg as EnvironmentOutcome)));
   } else {
     console.error(
-      "usage: environment-check.ts db-name <id> | detect | outcome <outcome>",
+      "usage: environment-check.ts db-name <id> | task-url <db> | detect | outcome <outcome>",
     );
     process.exit(2);
   }

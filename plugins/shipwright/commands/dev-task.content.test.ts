@@ -1001,6 +1001,17 @@ describe("Step 8 environment-integration pre-ship check (AEP-4.2)", () => {
     expect(r).toMatch(/never blocks Step 9/);
   });
 
+  it("reference builds the task URL with task-url and maps create/timeout failures", () => {
+    const r = ref();
+    expect(r).toContain("task-url");
+    expect(r).not.toContain("${ADMIN_URL%/*}");
+    expect(r).toContain("create_failed");
+    expect(r).toMatch(/124\) OUTCOME=over_budget/);
+    expect(r).toContain("timeout 540");
+    expect(r).not.toContain("timeout 600 ");
+    expect(r).toMatch(/ONE Bash call/);
+  });
+
   it("the referenced script exists", () => {
     expect(
       existsSync(join(import.meta.dir, "..", "scripts", "environment-check.ts")),
