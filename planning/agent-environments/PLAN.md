@@ -204,3 +204,34 @@ Additive or behaviour fixes only. A services block that already sets `PGDATA` is
 ### Decision log
 
 - 7.2 does not block the pilot: the pilot's services block already sets `PGDATA` — approved by the requester.
+
+## Pass 5 — 2026-12-13 — specs none (CI uses the same integration test script)
+
+### Design
+
+Tasks 8.2 and 8.3 add a `test:integration:env` script per repo but leave CI's own database setup in place, so there would be two copies. Each repo's CI integration tests run through its script instead. Repo-specific only: no plugin change. The script passes extra test arguments through so CI keeps its coverage flags.
+
+### Tasks
+
+| Id | Repo | Title | Depends on | HITL | Complexity | Model |
+|----|------|-------|-----------|------|-----------|-------|
+| 8.4 | shipwright | ci: run integration tests through the test:integration:env script | 8.2 | | 3 | sonnet |
+| 8.5 | agent | ci: run integration tests through the test:integration:env script | 8.3 | | 3 | sonnet |
+
+Task 4.5 does not depend on either.
+
+### Dependency map
+
+```
+[PRIOR PASS]
+  ├─ 8.2 ── 8.4
+  └─ 8.3 ── 8.5
+```
+
+### Breaking change safety
+
+CI changes only. Both tasks are safe to deploy standalone.
+
+### Decision log
+
+- Separate follow-up tasks, so the script tasks and the pilot run are not disturbed — approved by the requester.
