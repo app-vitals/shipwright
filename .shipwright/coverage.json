@@ -32,10 +32,6 @@
     {
       "path": "metrics/src/dashboard/app.js",
       "reason": "Browser-loaded dashboard client — a plain (non-module) <script>, mostly DOM manipulation and chart rendering with no in-process request seam to unit test. Its pure, injectable-fetch logic (fetchConcurrent) is unit-tested via a guarded test-only export (see app.unit.test.js); that export requires importing the whole file, which would otherwise drag ~1000 lines of untestable DOM code into the aggregate gate."
-    },
-    {
-      "path": "scripts/test-integration-env.ts",
-      "reason": "Process runner for `test:integration:env` — creates real databases, spawns prisma and bun test, handles SIGTERM; needs a live Postgres server. Pure logic (name derivation, URL building) is unit-tested in test-integration-env-lib.ts."
     }
   ],
   "excludeSubstrings": [
