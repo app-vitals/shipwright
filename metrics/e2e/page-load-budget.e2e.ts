@@ -226,6 +226,14 @@ function aboveFoldReady(): number | false {
     "kpi-tasks",
     "kpi-cron-created",
     "kpi-share",
+    // Speed and waiting row. Rendered from the same /metrics/summary response
+    // as the tiles above, so it adds no request and no time ceiling change:
+    // the 1D/7D 3s, 30D 5s and 90D 8s budgets and the request counts stay as
+    // they were. It is only added to the probe so a row that never leaves its
+    // skeleton fails the budget test.
+    "kpi-cycle-time",
+    "kpi-merge-to-deployed",
+    "kpi-waiting",
   ];
   for (const id of kpis) {
     const el = document.getElementById(id);

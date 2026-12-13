@@ -311,6 +311,11 @@ body {
   gap: 12px;
 }
 
+.kpi-grid--speed {
+  margin-top: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+}
+
 .kpi-card {
   background: var(--surface);
   padding: 1.25rem 1rem;

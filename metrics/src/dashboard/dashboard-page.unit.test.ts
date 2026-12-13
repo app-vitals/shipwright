@@ -869,7 +869,7 @@ describe("renderDashboardPage — headline row", () => {
     }
     const grid = html.slice(
       html.indexOf('data-headline="operations"'),
-      html.indexOf('aria-label="Merged PRs by repo"'),
+      html.indexOf('data-row="speed"'),
     );
     expect((grid.match(/class="info-icon"/g) ?? []).length).toBe(4);
   });
@@ -923,5 +923,61 @@ describe("renderDashboardPage — headline row", () => {
     ].map((m) => html.indexOf(m));
     expect(marks.every((i) => i >= 0)).toBe(true);
     expect([...marks].sort((a, b) => a - b)).toEqual(marks);
+  });
+});
+
+describe("renderDashboardPage — speed and waiting row", () => {
+  const row = (html: string) =>
+    html.slice(
+      html.indexOf('data-row="speed"'),
+      html.indexOf('aria-label="Merged PRs by repo"'),
+    );
+
+  test("operations renders three tiles with tooltips after the headline", () => {
+    const html = renderDashboardPage(BASE_OPTS);
+    const r = row(html);
+    expect((r.match(/class="kpi-card kpi-card--speed"/g) ?? []).length).toBe(3);
+    for (const id of [
+      "kpi-cycle-time",
+      "kpi-merge-to-deployed",
+      "kpi-merge-to-deployed-meta",
+      "kpi-waiting",
+    ]) {
+      expect(r).toContain(`id="${id}"`);
+    }
+    expect((r.match(/class="info-icon"/g) ?? []).length).toBe(3);
+    expect(html.indexOf('data-row="speed"')).toBeGreaterThan(
+      html.indexOf('data-headline="operations"'),
+    );
+    // the headline keeps exactly four tiles
+    expect(tileCount(html)).toBe(4);
+  });
+
+  test("waiting tile links to the sessions list and states the session-scoped limit", () => {
+    const html = renderDashboardPage({
+      ...BASE_OPTS,
+      adminBaseUrl: "https://admin.example.com",
+    });
+    const r = row(html);
+    expect(r).toContain('href="https://admin.example.com/admin/sessions"');
+    expect(r).toContain("no session");
+  });
+
+  test("waiting tile link is relative without an admin base URL", () => {
+    expect(row(renderDashboardPage(BASE_OPTS))).toContain(
+      'href="/admin/sessions"',
+    );
+  });
+
+  test("public surface has no speed row", () => {
+    const html = renderDashboardPage({ ...BASE_OPTS, readOnly: true });
+    expect(html).not.toContain('data-row="speed"');
+    for (const id of [
+      "kpi-cycle-time",
+      "kpi-merge-to-deployed",
+      "kpi-waiting",
+    ]) {
+      expect(html).not.toContain(`id="${id}"`);
+    }
   });
 });
