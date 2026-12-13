@@ -798,4 +798,35 @@ describe("TaskStoreProvider (integration)", () => {
       summaryTable.results[0][colIndex(summaryTable, "tasks_completed")],
     ).toBe(2);
   });
+
+  describe("trends grouping", () => {
+    const periods = async (groupBy: "hour" | "day" | "week") => {
+      const t = await buildProvider().query({
+        kind: "trends",
+        range: RANGE,
+        groupBy,
+      });
+      return t.results.map((r) => r[colIndex(t, "period")]);
+    };
+
+    test("hour grouping returns dashboard-timezone hour buckets", async () => {
+      const p = (await periods("hour")) as string[];
+      expect(p.length).toBeGreaterThan(3);
+      for (const k of p) expect(k).toMatch(/^\d{4}-\d{2}-\d{2}T\d{2}:00$/);
+      // QS-1.1 started 2026-06-02T08:00Z = 01:00 Pacific (UTC-7).
+      expect(p).toContain("2026-06-02T01:00");
+    });
+
+    test("week grouping returns Monday-anchored week buckets", async () => {
+      // All in-range fixture activity falls in the week of Mon 2026-06-01.
+      expect(await periods("week")).toEqual(["2026-06-01"]);
+    });
+
+    test("day grouping is unchanged", async () => {
+      const p = (await periods("day")) as string[];
+      for (const k of p) expect(k).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+      expect(p).toContain("2026-06-02");
+      expect(p).toContain("2026-06-03");
+    });
+  });
 });

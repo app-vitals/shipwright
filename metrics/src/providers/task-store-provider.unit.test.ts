@@ -9,6 +9,7 @@ import type { PrRecord, TaskRecord } from "../lib/task-store-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
 import {
   avgPositiveCycleHours,
+  hourBucket,
   simplifyCategoryTotals,
   TaskStoreProvider,
 } from "./task-store-provider.ts";
@@ -463,5 +464,28 @@ describe("simplifyCategoryTotals (unit)", () => {
     expect(t.dry + t.deadCode + t.naming + t.complexity + t.consistency).toBe(
       t.total,
     );
+  });
+});
+
+describe("hourBucket", () => {
+  test("formats the dashboard-timezone wall-clock hour", () => {
+    // June: Pacific daylight time (UTC-7).
+    expect(hourBucket("2026-06-02T08:30:00.000Z")).toBe("2026-06-02T01:00");
+  });
+
+  test("rolls back across the date boundary", () => {
+    expect(hourBucket("2026-06-02T03:00:00.000Z")).toBe("2026-06-01T20:00");
+  });
+
+  test("uses standard time in winter", () => {
+    expect(hourBucket("2026-01-15T08:00:00.000Z")).toBe("2026-01-15T00:00");
+  });
+
+  test("midnight renders as 00, not 24", () => {
+    expect(hourBucket("2026-06-02T07:00:00.000Z")).toBe("2026-06-02T00:00");
+  });
+
+  test("unparseable timestamp matches dayBucket's fallback", () => {
+    expect(hourBucket("nope")).toBe("Invalid Date");
   });
 });

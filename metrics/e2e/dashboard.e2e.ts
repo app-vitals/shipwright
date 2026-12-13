@@ -495,6 +495,31 @@ test.describe("Dashboard — date range picker", () => {
     await btn90d.click();
     await expect(btn90d).toHaveClass(/active/);
   });
+
+  for (const [range, groupBy] of [
+    ["today", "hour"],
+    ["90d", "week"],
+  ] as const) {
+    test(`${range} range requests ${groupBy}-grouped trends`, async ({
+      page,
+    }) => {
+      await mockMetricsAPIs(page);
+      await injectSessionCookie(page);
+      await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+
+      // Switch away first so clicking the target range always refetches.
+      const other = range === "today" ? "7d" : "today";
+      await page.locator(`[data-range="${other}"]`).click();
+      const requestPromise = page.waitForRequest(
+        (req) =>
+          req.url().includes("/metrics/trends") &&
+          req.url().includes(`preset=${range}`),
+      );
+      await page.locator(`[data-range="${range}"]`).click();
+      const url = new URL((await requestPromise).url());
+      expect(url.searchParams.get("groupBy")).toBe(groupBy);
+    });
+  }
 });
 
 // ─── Dashboard — feature breakdown panel ─────────────────────────────────────
