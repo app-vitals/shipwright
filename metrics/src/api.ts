@@ -44,6 +44,8 @@ import {
   type Caller,
   constantTimeEqual,
 } from "./lib/api-auth.ts";
+import { registerExportRoutes } from "./export-routes.ts";
+import { createExportSessionGuard } from "./lib/export-guard.ts";
 import { ErrorSchema } from "./lib/api-schemas.ts";
 import { registerWithAuthz } from "./lib/api-utils.ts";
 import { ApiError, makeOnError } from "./lib/errors.ts";
@@ -1307,6 +1309,13 @@ export function createMetricsApp(
     metricsPolicy,
     makeSystemCronsHandler(provider),
   );
+
+  // ─── CSV exports: session-only, fresh reads, 404 on the public surface ────
+  registerExportRoutes(app, {
+    provider,
+    accountsClient,
+    guard: createExportSessionGuard({ offlineMode, dashboardDevAuth }),
+  });
 
   // ─── Dashboard static files ───────────────────────────────────────────────
 

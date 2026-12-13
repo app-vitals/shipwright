@@ -12,8 +12,10 @@ import {
   assertRoutesAuthenticated,
   type PublicRoute,
 } from "@app-vitals/agent-lib/route-auth-sweep";
+import { expect } from "bun:test";
 import { createMetricsApp, createPublicMetricsApp } from "./api.ts";
 import { parseApiKeys } from "./lib/api-auth.ts";
+import { EXPORT_GROUPS } from "./metrics-provider.ts";
 import { makeAccountsClientMock } from "./lib/test-helpers.ts";
 import type { MetricsProvider } from "./metrics-provider.ts";
 
@@ -78,5 +80,21 @@ describe("metrics route authentication sweep", () => {
       createPublicMetricsApp(unreachableProvider),
       { publicRoutes: PUBLIC_APP_ROUTES },
     );
+  });
+
+  it("export routes are mounted, reject unauthenticated requests and are not on the public app", async () => {
+    const app = makeMetricsApp();
+    const registered = new Set(app.routes.map((r) => `${r.method} ${r.path}`));
+    for (const group of EXPORT_GROUPS) {
+      const path = `/metrics/export/${group}`;
+      expect(registered.has(`GET ${path}`)).toBe(true);
+      expect((await app.request(path)).status).toBe(401);
+      const bearer = await app.request(path, {
+        headers: { Authorization: "Bearer sk_sweep_key" },
+      });
+      expect([401, 403]).toContain(bearer.status);
+      const pub = createPublicMetricsApp(unreachableProvider);
+      expect((await pub.request(`/public${path}`)).status).toBe(404);
+    }
   });
 });

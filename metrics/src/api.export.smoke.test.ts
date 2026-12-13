@@ -1,0 +1,229 @@
+/**
+ * metrics/src/api.export.smoke.test.ts
+ * Smoke (metrics-operations-tab-6.2): the five CSV export routes' contracts
+ * through app.request() with the real TaskStoreProvider over the two-account
+ * recorded fixture — session-only access, account scoping, headers, body,
+ * header-only empty exports, and the 404 on the public surface.
+ */
+
+import { describe, expect, test } from "bun:test";
+import { sign } from "hono/jwt";
+import { createMetricsApp, createPublicMetricsApp } from "./api.ts";
+import {
+  ACC_A,
+  ACC_B,
+  twoAccountDataset,
+} from "./fixtures/two-account-fixtures.ts";
+import type { AdminMetricsClient } from "./lib/admin-metrics-client.ts";
+import { CSV_END_MARKER } from "./lib/csv.ts";
+import { FixedClock, makeAccountsClientMock } from "./lib/test-helpers.ts";
+import { TaskStoreProvider } from "./providers/task-store-provider.ts";
+import { RecordedTaskStoreClient } from "./providers/task-store-recorded.ts";
+
+const SECRET = "test-session-secret-at-least-32-chars!!";
+const BEARER = "sk_test_all";
+const ANCHOR = "2026-06-10T12:00:00.000Z";
+const DATA = twoAccountDataset(ANCHOR);
+const GROUPS = [
+  "merged-prs",
+  "headline",
+  "system-crons",
+  "coverage",
+  "readiness",
+] as const;
+
+const admin: AdminMetricsClient = {
+  cronRunTokenStats: async () => {
+    throw new Error("export must not read cron-run stats");
+  },
+};
+
+function buildApp(
+  tasks = DATA.tasks,
+  cronTasks = DATA.cronTasks,
+  principal: { accountId: string; role: "owner" | "member" } = {
+    accountId: ACC_A,
+    role: "member",
+  },
+) {
+  const accounts = {
+    ...makeAccountsClientMock(async () => []),
+    lookupPrincipal: async (id: string) => ({ id, ...principal }),
+    listAccounts: async () => [
+      { id: ACC_A, name: "A" },
+      { id: ACC_B, name: "B" },
+    ],
+  };
+  const provider = new TaskStoreProvider(
+    new RecordedTaskStoreClient(
+      tasks,
+      DATA.prs,
+      [],
+      DATA.systemCrons,
+      cronTasks,
+    ),
+    admin,
+    FixedClock(ANCHOR),
+    undefined,
+    0,
+  );
+  return createMetricsApp(
+    new Map([[BEARER, { name: "svc", scope: "*" }]]),
+    accounts,
+    { provider, sessionSecret: SECRET },
+  );
+}
+
+async function session(extra: Record<string, unknown> = {}) {
+  const now = Math.floor(Date.now() / 1000);
+  const jwt = await sign(
+    {
+      userId: "u1",
+      email: "u@example.com",
+      iat: now,
+      exp: now + 3600,
+      ...extra,
+    },
+    SECRET,
+    "HS256",
+  );
+  return { Cookie: `admin_session=${jwt}` };
+}
+
+/** Data lines of a CSV body, without the header and the end marker. */
+function dataLines(text: string): string[] {
+  const lines = text.split("\r\n").filter((l) => l !== "");
+  expect(lines.at(-1)?.startsWith(CSV_END_MARKER)).toBe(true);
+  return lines.slice(1, -1);
+}
+
+const path = (g: string, q = "") => `/metrics/export/${g}?preset=7d${q}`;
+
+describe("export routes — auth", () => {
+  for (const g of GROUPS) {
+    test(`${g}: session gets text/csv attachment with a header row`, async () => {
+      const res = await buildApp().request(
+        `/metrics/export/${g}?from=2026-06-03&to=2026-06-10`,
+        { headers: await session() },
+      );
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toContain("text/csv");
+      const disp = res.headers.get("content-disposition") ?? "";
+      expect(disp).toStartWith("attachment;");
+      expect(disp).toContain(g);
+      expect(disp).toContain(ACC_A);
+      expect(disp).toContain("2026-06-03");
+      expect(disp).toContain("2026-06-10");
+      const text = await res.text();
+      expect(text.split("\r\n")[0]).not.toBe("");
+    });
+
+    test(`${g}: bearer-only key is refused, no auth is 401`, async () => {
+      const app = buildApp();
+      const bearer = await app.request(path(g), {
+        headers: { Authorization: `Bearer ${BEARER}` },
+      });
+      expect([401, 403]).toContain(bearer.status);
+      expect((await app.request(path(g))).status).toBe(401);
+    });
+
+    test(`${g}: the public surface does not serve it`, async () => {
+      const pub = createPublicMetricsApp({ query: async () => ({}) as never });
+      for (const p of [`/public/metrics/export/${g}`, `/metrics/export/${g}`]) {
+        expect((await pub.request(p)).status).toBe(404);
+      }
+    });
+  }
+});
+
+describe("export routes — scoping and body", () => {
+  test("member export holds only own-account rows, no account column", async () => {
+    const res = await buildApp().request(path("headline"), {
+      headers: await session(),
+    });
+    const text = await res.text();
+    expect(text.split("\r\n")[0]).toStartWith("id,title,");
+    const lines = dataLines(text);
+    expect(lines.map((l) => l.split(",")[0]).sort()).toEqual(
+      [
+        "SC-cron-a-20260610T000000Z-o-n",
+        "SC-cron-shared-20260610T010000Z-o-n",
+        "TA-1.1",
+      ].sort(),
+    );
+  });
+
+  test("another account is 403 for a member", async () => {
+    const res = await buildApp().request(
+      path("merged-prs", `&accountId=${ACC_B}`),
+      {
+        headers: await session(),
+      },
+    );
+    expect(res.status).toBe(403);
+  });
+
+  test("admin all-accounts export has an account column; single account does not", async () => {
+    const app = buildApp();
+    const all = await (
+      await app.request(path("merged-prs"), {
+        headers: await session({ isAdmin: true }),
+      })
+    ).text();
+    expect(all.split("\r\n")[0]).toStartWith("account,repo,number,");
+    const accounts = new Set(dataLines(all).map((l) => l.split(",")[0]));
+    expect(accounts).toEqual(new Set([ACC_A, ACC_B]));
+
+    const one = await (
+      await app.request(path("merged-prs", `&accountId=${ACC_B}`), {
+        headers: await session({ isAdmin: true }),
+      })
+    ).text();
+    expect(one.split("\r\n")[0]).toStartWith("repo,number,");
+    expect(one.split("\r\n")[0]).not.toContain("account");
+    expect(dataLines(one).length).toBeGreaterThan(0);
+  });
+
+  test("merged PRs carry the linked task", async () => {
+    const text = await (
+      await buildApp().request(path("merged-prs"), { headers: await session() })
+    ).text();
+    expect(dataLines(text)).toEqual([
+      expect.stringMatching(
+        /^org\/shared,1,Change 1,shipwright,bot,.*,TA-1\.1$/,
+      ),
+    ]);
+  });
+
+  test("system crons classify outcome with the shared bucket rules", async () => {
+    const text = await (
+      await buildApp().request(path("system-crons"), {
+        headers: await session(),
+      })
+    ).text();
+    expect(text.split("\r\n")[0]).toBe(
+      "cron,repo,outcome,pr_number,created_at",
+    );
+    for (const l of dataLines(text)) expect(l).toContain(",shipped,");
+  });
+
+  test("an empty export is the header row only", async () => {
+    const text = await (
+      await buildApp([], []).request(path("headline"), {
+        headers: await session(),
+      })
+    ).text();
+    expect(dataLines(text)).toEqual([]);
+    expect(text.split("\r\n")[0]).toStartWith("id,title,");
+  });
+
+  test("a bad range is 400", async () => {
+    const res = await buildApp().request(
+      "/metrics/export/headline?from=2026-06-10",
+      {
+        headers: await session(),
+      },
+    );
+    expect(res.status).toBe(400);
+  });
+});

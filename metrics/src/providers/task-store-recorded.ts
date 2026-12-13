@@ -21,6 +21,8 @@ import {
   type AccountScope,
   type CoverageSnapshotRecord,
   type CronTaskQuery,
+  EXPORT_TASK_FIELDS,
+  type ExportTaskRecord,
   type FetchLike,
   inWindow,
   matchesRepo,
@@ -98,7 +100,32 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     private readonly catalogue: ReadinessCatalogueRecord = EMPTY_CATALOGUE,
     /** Canned GET /sessions?state=waiting rows (rows may carry accountId). */
     private readonly waitingSessions: WaitingSessionRecord[] = [],
+    /** Rows per page served by exportTaskPages (small, to exercise paging). */
+    private readonly exportPageSize: number = 2,
   ) {}
+
+  /**
+   * Export read double: every task plus the cron-origin tasks, narrowed to the
+   * account like the live store, projected to the export field list and cut
+   * into pages of `exportPageSize`.
+   */
+  async *exportTaskPages(
+    params?: AccountScope,
+  ): AsyncGenerator<ExportTaskRecord[], void, undefined> {
+    const seen = new Set<string>();
+    const rows = [...this.tasks, ...this.cronTasks].filter((t) => {
+      if (seen.has(t.id) || !inAccount(t, params?.accountId)) return false;
+      seen.add(t.id);
+      return true;
+    });
+    const projected = projectRows(
+      rows,
+      EXPORT_TASK_FIELDS,
+    ) as ExportTaskRecord[];
+    for (let i = 0; i < projected.length; i += this.exportPageSize) {
+      yield projected.slice(i, i + this.exportPageSize);
+    }
+  }
 
   private projectTasks(rows: TaskRecord[]): TaskRecord[] {
     return this.projected ? projectRows(rows, TASK_RECORD_FIELDS) : rows;
@@ -262,6 +289,11 @@ export class CallCountingTaskStoreClient implements TaskStoreClient {
   listTasks(params: Parameters<TaskStoreClient["listTasks"]>[0]) {
     this.record("listTasks", params);
     return this.inner.listTasks(params);
+  }
+
+  exportTaskPages(params?: AccountScope) {
+    this.record("exportTaskPages", params);
+    return this.inner.exportTaskPages(params);
   }
 
   listPrs(params: Parameters<TaskStoreClient["listPrs"]>[0]) {

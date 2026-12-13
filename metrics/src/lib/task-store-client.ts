@@ -195,6 +195,9 @@ export type ExportTaskRecord = Pick<
   | "deployedAt"
   | "prCreatedAt"
   | "ciFixAttempts"
+  | "source"
+  | "originKind"
+  | "originRef"
 >;
 
 const EXPORT_TASK_KEYS = {
@@ -215,6 +218,9 @@ const EXPORT_TASK_KEYS = {
   deployedAt: true,
   prCreatedAt: true,
   ciFixAttempts: true,
+  source: true,
+  originKind: true,
+  originRef: true,
 } satisfies Record<keyof ExportTaskRecord, true>;
 
 /** Every ExportTaskRecord key — the `fields` for export task reads. */
@@ -258,6 +264,13 @@ export interface CoverageSnapshotRecord {
   branchesPct: number | null;
   functionsPct: number | null;
   measuredAt: string;
+  /** Raw counts; present on the live store's snapshots, read by the export. */
+  linesCovered?: number;
+  linesTotal?: number;
+  branchesCovered?: number | null;
+  branchesTotal?: number | null;
+  functionsCovered?: number | null;
+  functionsTotal?: number | null;
 }
 
 /**
@@ -446,6 +459,11 @@ export interface TaskStoreClient {
     since: string,
     params?: AccountScope,
   ): Promise<PrRecord[]>;
+  /**
+   * Export read of tasks, one store page at a time and never cached. The
+   * caller filters by window and status.
+   */
+  exportTaskPages(params?: AccountScope): AsyncIterable<ExportTaskRecord[]>;
   /** Newest snapshot per repo (GET /coverage-snapshots/latest). */
   listLatestCoverage(params: {
     repo?: string;

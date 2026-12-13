@@ -23,6 +23,7 @@ import {
 } from "../lib/admin-metrics-client.ts";
 import { type Clock, SystemClock } from "../lib/clock.ts";
 import { CoalescingCache } from "../lib/coalescing-cache.ts";
+import type { CsvCell } from "../lib/csv.ts";
 import {
   CRON_BUCKETS,
   type CronBucket,
@@ -45,6 +46,7 @@ import {
 } from "../lib/task-store-client.ts";
 import type {
   DrillDownFilter,
+  ExportGroup,
   FilteredCount,
   MetricQuery,
   MetricsProvider,
@@ -461,6 +463,161 @@ export class TaskStoreProvider implements MetricsProvider {
     // so with all accounts selected a repo present in two accounts is counted
     // in each account's trend and cannot be de-duplicated here.
     return this.account ? summary : mergeReadinessRepos(summary);
+  }
+
+  /**
+   * Export rows (metrics-operations-tab-6.2). Reads go straight to the task
+   * store, never through the coalescing cache, so a file reflects the store as
+   * of the request. Tasks are read a page at a time and yielded as they are
+   * read. Cron outcomes reuse classifyCronTask, the system-crons buckets.
+   */
+  exportRows(
+    group: ExportGroup,
+    range: QueryDateRange,
+    account?: string | null,
+  ): AsyncIterable<CsvCell[]> {
+    const view = this.forAccount(account);
+    if (view !== this) return view.exportRows(group, range);
+    const win = resolveQueryRange(range, this.clock);
+    switch (group) {
+      case "merged-prs":
+        return this.exportMergedPrs(win);
+      case "headline":
+        return this.exportHeadline(win);
+      case "system-crons":
+        return this.exportSystemCrons(win);
+      case "coverage":
+        return this.exportCoverage(win);
+      case "readiness":
+        return this.exportReadiness();
+    }
+  }
+
+  private async *exportMergedPrs(win: {
+    from: string;
+    to: string;
+  }): AsyncGenerator<CsvCell[]> {
+    // Linked task: the task recording the PR (same repo and number).
+    const taskByPr = new Map<string, string>();
+    for await (const page of this.taskStore.exportTaskPages(this.scope())) {
+      for (const t of page) {
+        if (t.repo && t.pr != null) taskByPr.set(`${t.repo}#${t.pr}`, t.id);
+      }
+    }
+    const prs = await this.taskStore.listPrs({
+      ...win,
+      state: "merged",
+      repo: this.repo,
+      accountId: this.account,
+    });
+    const merged = prs
+      .filter((p) => p.mergedAt && inWindow(p.mergedAt, win))
+      .sort((a, b) => (a.mergedAt ?? "").localeCompare(b.mergedAt ?? ""));
+    for (const p of merged) {
+      yield [
+        p.repo,
+        p.prNumber,
+        p.title,
+        p.origin,
+        p.authorLogin,
+        p.mergedAt,
+        p.repo && p.prNumber != null
+          ? taskByPr.get(`${p.repo}#${p.prNumber}`)
+          : undefined,
+      ];
+    }
+  }
+
+  private async *exportHeadline(win: {
+    from: string;
+    to: string;
+  }): AsyncGenerator<CsvCell[]> {
+    for await (const page of this.taskStore.exportTaskPages(this.scope())) {
+      for (const t of page) {
+        if (!COMPLETED_STATUSES.has(t.status)) continue;
+        if (this.repo && t.repo !== this.repo) continue;
+        if (!inWindow(t.completedAt ?? t.mergedAt, win)) continue;
+        yield [
+          t.id,
+          t.title,
+          t.session,
+          t.repo,
+          t.source,
+          t.status,
+          t.model,
+          t.complexity,
+          t.startedAt,
+          t.prCreatedAt,
+          t.mergedAt,
+          t.deployedAt,
+          t.pr,
+        ];
+      }
+    }
+  }
+
+  private async *exportSystemCrons(win: {
+    from: string;
+    to: string;
+  }): AsyncGenerator<CsvCell[]> {
+    const nowMs = this.clock.now().getTime();
+    const prs = await this.taskStore.listPrsUpdatedSince(
+      win.from,
+      this.scope(),
+    );
+    const prByKey = new Map<string, PrRecord>();
+    for (const p of prs) prByKey.set(`${p.repo}#${p.prNumber}`, p);
+    for await (const page of this.taskStore.exportTaskPages(this.scope())) {
+      for (const t of page) {
+        if (t.source !== "system-cron" || !inWindow(t.createdAt, win)) continue;
+        const pr =
+          t.repo && t.pr != null ? prByKey.get(`${t.repo}#${t.pr}`) : undefined;
+        yield [
+          t.originRef,
+          t.repo,
+          classifyCronTask(t, pr, nowMs),
+          t.pr,
+          t.createdAt,
+        ];
+      }
+    }
+  }
+
+  private async *exportCoverage(win: {
+    from: string;
+    to: string;
+  }): AsyncGenerator<CsvCell[]> {
+    const snaps = await this.taskStore.listCoverageHistory({
+      repo: this.repo,
+      since: win.from,
+      accountId: this.account,
+    });
+    for (const s of snaps) {
+      if (!inWindow(s.measuredAt, win)) continue;
+      yield [
+        s.repo,
+        s.commitSha,
+        s.linesCovered,
+        s.linesTotal,
+        s.branchesCovered,
+        s.branchesTotal,
+        s.functionsCovered,
+        s.functionsTotal,
+        s.measuredAt,
+      ];
+    }
+  }
+
+  /** One line per repo and failing check; a repo with none gets one line with its level. */
+  private async *exportReadiness(): AsyncGenerator<CsvCell[]> {
+    const summary = await this.taskStore.getReadinessSummary(this.scope());
+    for (const r of summary.repos) {
+      if (r.failingChecks.length === 0) {
+        yield [r.repo, r.level, undefined, undefined];
+        continue;
+      }
+      for (const c of r.failingChecks) yield [r.repo, r.level, c.id, c.owner];
+    }
   }
 
   /** Static readiness catalogue; identical for every account, so one cache entry. */
