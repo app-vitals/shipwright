@@ -243,6 +243,30 @@ The dashboard renders commit data in two panels:
 
 **Light and dark theme.** The dashboard (authenticated and public) has a "Dark mode" toggle in the page controls. With no saved choice it follows the system `prefers-color-scheme` setting, and keeps following it as that changes; clicking the toggle saves the choice in `localStorage` under `shipwright-theme`. An inline script in `<head>` sets `data-theme` on `<html>` before first paint, `styles.css` holds both palettes (`:root` and `:root[data-theme="dark"]`, mirrored in `brand/tokens.json` as `color` and `colorDark`), and charts read their legend, tick and grid colours from those variables. The theme is site-wide: the choice is one `localStorage` value shared by every page on the origin. Once the pinned agent platform ships the toolbar toggle (`#vos-theme-toggle`) and the `--vos-*` theme variables, the dashboard hides its own button, lets the toolbar own the choice, and re-colours its charts on the toolbar's `vos-theme-change` event. The Shipwright admin pages (Tasks, Sessions, PRs, Queue & Activity) take their colours from `var(--vos-*, <light fallback>)`, so they render exactly as before on an older platform and follow the theme on a newer one. Until then the dashboard restyles the toolbar in dark itself.
 
+### Operations tab: sections and definitions
+
+The Operations tab (authenticated only) shows these sections in order. Each count or figure below is defined by the `/metrics/summary` field named beside it.
+
+| Section | What it shows | Definition |
+|---|---|---|
+| Headline row | Four tiles. **Shipwright PRs Merged** (`shipwrightPrsMerged`, with `shipwrightPrsMerged7d` beneath, which always covers the last 7 days whatever range is selected); **Tasks Completed** (`tasksCompleted`: tasks that reached `merged`, `done`, `deployed` or `released` in the range); **Created by system crons** (`cronTasksCreated`, with `cronTasksShipped` that shipped a PR; equals the system-crons table sum); **Shipwright share** (`shipwrightShare` = `shipwrightPrsMerged` / `mergedPrsTotal` as a percentage; no value when no PR merged in range) | Operator-only; the public headline is a different four tiles |
+| Speed and waiting row | Three tiles, described below | `avgCycleTimeHours`, `avgMergeToDeployedHours` with `mergeToDeployedTasks`, `waitingOnPersonCount` |
+| Merged PRs by repo | Stacked bar by origin and a trend line | Merged PRs in range |
+| Coverage by repo | Table and trend chart; above it the no-coverage line | `noCoverageRepos`: repos that merged PRs in range and have no coverage snapshot; the line is hidden when there are none |
+| Readiness by repo | Level bars, level change, per-cron status | `/metrics/readiness` |
+| System crons | Fired and Tasks created columns, bucket counts, and the Outcome bar | `/metrics/system-crons` buckets; the bar splits a cron's tasks into Shipped, In flight, Stuck, Failed, No-op and Pending |
+| Pipeline Quality, Features, Efficiency, Trends | Detail panels | Existing summary, features and trends fields |
+
+**Speed and waiting row.** Three tiles, all read from `/metrics/summary`; each has a tooltip stating what is counted:
+
+- **Cycle time**: `avgCycleTimeHours`, the mean hours from task start to merge over tasks completed in the range with a positive duration. It is the same value (one calculation, `avgPositiveCycleHours`) as the Efficiency panel and the trends series.
+- **Merge to deployed**: `avgMergeToDeployedHours`, the mean hours from merge to deploy over tasks in the range that have both timestamps, shown with the number of tasks it is based on (`mergeToDeployedTasks`, "based on N tasks"). When no task has both timestamps the tile shows no value (`--`), never `0h`, and says "no tasks with both timestamps".
+- **Waiting on a person**: `waitingOnPersonCount`, the tasks waiting on a person right now, linking to the sessions list (`/admin/sessions`, on `METRICS_ADMIN_APP_URL` when set). **Session-scoped limit:** the figure is the count the sessions list shows, so a waiting task with no session is not counted and is not visible on the sessions list. The value always equals the summary field.
+
+The row is authenticated-only. The public surface has no speed row (`waitingOnPersonCount` is `null` there, and `/public/metrics/summary` carries no sessions link). The row is served from the same summary response as the headline, so it adds no request and the page-load budgets (`metrics/e2e/page-load-budget.e2e.ts`) are unchanged.
+
+**CSV exports.** The Operations tab's five exports (`/metrics/export/*`, authenticated only, `404` on the public surface) are listed under the authenticated routes above, with their columns; `/metrics/export/system-crons` uses the same outcome buckets as the Outcome bar.
+
 ### `/metrics/system-crons` scope and bucket rules
 
 **Scope and token.** The tile counts system-cron tasks (`source=system-cron`) account-wide, across every repo the account has, using the service's own `METRICS_TASK_STORE_TOKEN`. An agent token would return only its assignee-or-repo slice (see [Agent repo scoping on `GET /tasks`](./task-store.md#agent-repo-scoping-on-get-tasks)), so counts from an agent's `GET /tasks` will differ from the tile by design. `meta.repoCount` and `meta.accountId` state the scope of each response; quote them with any client-facing number.

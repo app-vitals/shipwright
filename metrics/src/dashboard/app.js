@@ -665,6 +665,25 @@
     return v != null ? `${fmtNum(v)}h` : "--";
   }
 
+  // Speed and waiting row text from the summary. Merge-to-deployed shows no
+  // value (not zero) when no task has both timestamps.
+  function buildSpeedRow(data) {
+    const n = Number(data.mergeToDeployedTasks) || 0;
+    const hasM2d =
+      n > 0 &&
+      data.avgMergeToDeployedHours !== null &&
+      data.avgMergeToDeployedHours !== undefined;
+    return {
+      cycleTime: fmtHours(data.avgCycleTimeHours),
+      mergeToDeployed: hasM2d ? fmtHours(data.avgMergeToDeployedHours) : "--",
+      mergeToDeployedMeta:
+        n > 0
+          ? `based on ${n} ${n === 1 ? "task" : "tasks"}`
+          : "no tasks with both timestamps",
+      waiting: fmtInt(data.waitingOnPersonCount),
+    };
+  }
+
   // ─── Update KPI Cards ────────────────────────────────────────────────────
 
   function updateKPIs(data) {
@@ -705,6 +724,11 @@
       "kpi-share-meta",
       `${fmtInt(data.shipwrightPrsMerged)} of ${fmtInt(data.mergedPrsTotal)} merged PRs`,
     );
+    const speed = buildSpeedRow(data);
+    set("kpi-cycle-time", speed.cycleTime);
+    set("kpi-merge-to-deployed", speed.mergeToDeployed);
+    set("kpi-merge-to-deployed-meta", speed.mergeToDeployedMeta);
+    set("kpi-waiting", speed.waiting);
     $("task-count-badge").textContent = `${fmtInt(data.tasksCompleted)} tasks`;
   }
 
@@ -2482,6 +2506,7 @@
       buildAdminTasksHref,
       buildOutcomeSegments,
       buildNoCoverageLine,
+      buildSpeedRow,
       normalizeAccountId,
       accountSearch,
       bootAccount,

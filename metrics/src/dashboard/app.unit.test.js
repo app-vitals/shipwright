@@ -20,6 +20,7 @@ let fmtCoverageDelta;
 let buildAdminTasksHref;
 let buildOutcomeSegments;
 let buildNoCoverageLine;
+let buildSpeedRow;
 let fmtAsOfMeta;
 let resolveTheme;
 let nextTheme;
@@ -49,6 +50,7 @@ beforeAll(async () => {
     buildAdminTasksHref,
     buildOutcomeSegments,
     buildNoCoverageLine,
+    buildSpeedRow,
     fmtAsOfMeta,
     resolveTheme,
     nextTheme,
@@ -1402,5 +1404,46 @@ describe("buildNoCoverageLine", () => {
     expect(buildNoCoverageLine([])).toBe("");
     expect(buildNoCoverageLine(null)).toBe("");
     expect(buildNoCoverageLine(undefined)).toBe("");
+  });
+});
+
+describe("buildSpeedRow", () => {
+  test("formats cycle time, merge-to-deployed with its task count, and waiting", () => {
+    expect(
+      buildSpeedRow({
+        avgCycleTimeHours: 5.25,
+        avgMergeToDeployedHours: 2,
+        mergeToDeployedTasks: 7,
+        waitingOnPersonCount: 3,
+      }),
+    ).toEqual({
+      cycleTime: "5.3h",
+      mergeToDeployed: "2.0h",
+      mergeToDeployedMeta: "based on 7 tasks",
+      waiting: "3",
+    });
+  });
+
+  test("merge-to-deployed shows no value (not zero) when no task qualifies", () => {
+    const r = buildSpeedRow({
+      avgCycleTimeHours: null,
+      avgMergeToDeployedHours: null,
+      mergeToDeployedTasks: 0,
+      waitingOnPersonCount: 0,
+    });
+    expect(r.cycleTime).toBe("--");
+    expect(r.mergeToDeployed).toBe("--");
+    expect(r.mergeToDeployedMeta).toBe("no tasks with both timestamps");
+    expect(r.waiting).toBe("0");
+  });
+
+  test("singular task count and null waiting count", () => {
+    const r = buildSpeedRow({
+      avgMergeToDeployedHours: 1.5,
+      mergeToDeployedTasks: 1,
+      waitingOnPersonCount: null,
+    });
+    expect(r.mergeToDeployedMeta).toBe("based on 1 task");
+    expect(r.waiting).toBe("--");
   });
 });
