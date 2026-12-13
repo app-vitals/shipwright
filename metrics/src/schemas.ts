@@ -68,10 +68,9 @@ export const SummaryResultSchema = z
     simplifyAvgNaming: z.number().nullable(),
     simplifyAvgComplexity: z.number().nullable(),
     simplifyAvgConsistency: z.number().nullable(),
-    reviewsTotal: z.number().int(),
-    reviewsShipIt: z.number().int(),
-    reviewShipItRate: z.number().nullable(),
-    avgReviewIterations: z.number().nullable(),
+    cleanFirstReviewTotal: z.number().int(),
+    cleanFirstReviewClean: z.number().int(),
+    cleanFirstReviewRate: z.number().nullable(),
     shipwrightPrsMerged: z.number().int(),
     complexityDist: z.object({
       c1: z.number().int(),
@@ -95,9 +94,9 @@ const TrendsPeriodSchema = z.object({
   simplifyPasses: z.number().int(),
   simplifyFixes: z.number(),
   tasksBlocked: z.number().int(),
-  reviews: z.number().int(),
+  cleanFirstReviewTotal: z.number().int(),
   tasksStarted: z.number().int(),
-  reviewsShipIt: z.number().int(),
+  cleanFirstReviewClean: z.number().int(),
   avgActualHours: z.number().nullable(),
   avgEstimatedHours: z.number().nullable(),
   avgRetries: z.number().nullable(),
@@ -128,7 +127,6 @@ const FeatureMetricSchema = z
     avgActualH: z.number().nullable().openapi({ example: 2.5 }),
     avgEstimatedH: z.number().nullable().openapi({ example: 3.0 }),
     ciFirstPassRate: z.number().nullable().openapi({ example: 75 }),
-    reviewShipItRate: z.number().nullable().openapi({ example: 100 }),
   })
   .openapi("FeatureMetric");
 
@@ -137,18 +135,6 @@ export const FeaturesResultSchema = z
     features: z.array(FeatureMetricSchema),
   })
   .openapi("FeaturesResult");
-
-export const QueueResultSchema = z
-  .object({
-    tasksStarted: z.number().int().openapi({ example: 12 }),
-    tasksMerged: z.number().int().openapi({ example: 9 }),
-    tasksBlocked: z.number().int().openapi({ example: 1 }),
-    tasksApproved: z.number().int().openapi({ example: 9 }),
-    blockRate: z.number().nullable().openapi({ example: 8.33 }),
-    avgCycleTimeDays: z.number().nullable().openapi({ example: 1.4 }),
-    avgReviewFindings: z.number().nullable().openapi({ example: 2.1 }),
-  })
-  .openapi("QueueResult");
 
 // ─── Merged-PRs-by-repo schemas (POM-2.1) ────────────────────────────────────
 
@@ -490,178 +476,6 @@ export const SystemCronsResultSchema = z
     }),
   })
   .openapi("SystemCronsResult");
-
-// ─── Tokens schemas ───────────────────────────────────────────────────────────
-
-const TokenTotalsSchema = z
-  .object({
-    input: z.number().openapi({ example: 1000 }),
-    output: z.number().openapi({ example: 500 }),
-    cacheRead: z.number().openapi({ example: 200 }),
-    cacheCreation: z.number().openapi({ example: 100 }),
-    total: z.number().openapi({ example: 1800 }),
-    cost: z.number().openapi({ example: 0.5 }),
-  })
-  .openapi("TokenTotals");
-
-const TokensBySessionTypeSchema = z
-  .object({
-    sessionType: z.string().openapi({ example: "slack_dm" }),
-    input: z.number().openapi({ example: 400 }),
-    output: z.number().openapi({ example: 200 }),
-    cacheRead: z.number().openapi({ example: 80 }),
-    cacheCreation: z.number().openapi({ example: 40 }),
-    total: z.number().openapi({ example: 720 }),
-    cost: z.number().openapi({ example: 0.2 }),
-  })
-  .openapi("TokensBySessionType");
-
-const TokensByAgentSchema = z
-  .object({
-    agentId: z.string().openapi({ example: "agent-abc123" }),
-    agentName: z.string().optional().openapi({ example: "Bodhi" }),
-    input: z.number().openapi({ example: 1000 }),
-    output: z.number().openapi({ example: 500 }),
-    cacheRead: z.number().openapi({ example: 200 }),
-    cacheCreation: z.number().openapi({ example: 100 }),
-    total: z.number().openapi({ example: 1800 }),
-    cost: z.number().openapi({ example: 0.5 }),
-  })
-  .openapi("TokensByAgent");
-
-const TokenTrendSchema = z
-  .object({
-    date: z.string().openapi({ example: "2026-04-01" }),
-    input: z.number().openapi({ example: 300 }),
-    output: z.number().openapi({ example: 150 }),
-    cacheRead: z.number().openapi({ example: 60 }),
-    cacheCreation: z.number().openapi({ example: 30 }),
-    total: z.number().openapi({ example: 540 }),
-    cost: z.number().openapi({ example: 0.15 }),
-  })
-  .openapi("TokenTrend");
-
-const TokensByAgentBySessionTypeSchema = z
-  .object({
-    agentId: z.string(),
-    sessionType: z.string(),
-    input: z.number(),
-    output: z.number(),
-    cacheRead: z.number(),
-    cacheCreation: z.number(),
-    total: z.number(),
-    cost: z.number(),
-  })
-  .openapi("TokensByAgentBySessionType");
-
-const TokensByAgentByCronSchema = z
-  .object({
-    agentId: z.string(),
-    cronName: z.string(),
-    input: z.number(),
-    output: z.number(),
-    cacheRead: z.number(),
-    cacheCreation: z.number(),
-    total: z.number(),
-    cost: z.number(),
-  })
-  .openapi("TokensByAgentByCron");
-
-const TokensByAgentByModelSchema = z
-  .object({
-    agentId: z.string(),
-    model: z.string(),
-    input: z.number(),
-    output: z.number(),
-    cacheRead: z.number(),
-    cacheCreation: z.number(),
-    total: z.number(),
-    cost: z.number(),
-  })
-  .openapi("TokensByAgentByModel");
-
-const TokensByAgentByCronModelSchema = z
-  .object({
-    agentId: z.string(),
-    cronName: z.string(),
-    model: z.string(),
-    input: z.number(),
-    output: z.number(),
-    cacheRead: z.number(),
-    cacheCreation: z.number(),
-    total: z.number(),
-    cost: z.number(),
-  })
-  .openapi("TokensByAgentByCronModel");
-
-export const TokensResultSchema = z
-  .object({
-    totals: TokenTotalsSchema,
-    bySessionType: z.array(TokensBySessionTypeSchema),
-    byAgent: z.array(TokensByAgentSchema),
-    trends: z.array(TokenTrendSchema),
-    byAgentSessionType: z.array(TokensByAgentBySessionTypeSchema),
-    byAgentCron: z.array(TokensByAgentByCronSchema),
-    byAgentModel: z.array(TokensByAgentByModelSchema),
-    byAgentCronModel: z.array(TokensByAgentByCronModelSchema),
-  })
-  .openapi("TokensResult");
-
-// ─── Cost-efficiency schemas ──────────────────────────────────────────────────
-
-const CostEfficiencyModelRowSchema = z
-  .object({
-    modelFamily: z.string().openapi({ example: "claude-sonnet-4-6" }),
-    routedUsd: z.number().openapi({ example: 0.5 }),
-    counterfactualOpusUsd: z.number().openapi({ example: 1.2 }),
-    savingsUsd: z.number().openapi({ example: 0.7 }),
-  })
-  .openapi("CostEfficiencyModelRow");
-
-const CostEfficiencyFleetSchema = z
-  .object({
-    routedUsd: z.number().openapi({ example: 1.5 }),
-    counterfactualOpusUsd: z.number().openapi({ example: 2.3 }),
-    savingsUsd: z.number().openapi({ example: 0.8 }),
-    savingsPct: z.number().nullable().openapi({ example: 34.8 }),
-    byModel: z.array(CostEfficiencyModelRowSchema),
-  })
-  .openapi("CostEfficiencyFleet");
-
-const CostEfficiencyAgentModelRowSchema = z
-  .object({
-    agentId: z.string().openapi({ example: "agent-abc123" }),
-    modelFamily: z.string().openapi({ example: "claude-sonnet-4-6" }),
-    routedUsd: z.number().openapi({ example: 5.25 }),
-    counterfactualOpusUsd: z.number().openapi({ example: 12.5 }),
-    savingsUsd: z.number().openapi({ example: 7.25 }),
-    savingsPct: z.number().nullable().openapi({ example: 58.0 }),
-  })
-  .openapi("CostEfficiencyAgentModelRow");
-
-const CostEfficiencyCronRowSchema = z
-  .object({
-    cronKey: z.string().openapi({ example: "agent-a:morning-brief" }),
-    modelFamily: z.string().openapi({ example: "claude-sonnet-4-6" }),
-    routedUsd: z.number().openapi({ example: 0.3 }),
-    counterfactualOpusUsd: z.number().openapi({ example: 0.7 }),
-    savingsUsd: z.number().openapi({ example: 0.4 }),
-  })
-  .openapi("CostEfficiencyCronRow");
-
-export const CostEfficiencyResultSchema = z
-  .object({
-    fleet: CostEfficiencyFleetSchema,
-    byAgentModel: z.array(CostEfficiencyAgentModelRowSchema),
-    byCronModel: z.array(CostEfficiencyCronRowSchema),
-    runsWithCostData: z.number().int().openapi({ example: 10 }),
-    runsTotal: z.number().int().openapi({ example: 12 }),
-    note: z.string().openapi({
-      example:
-        "counterfactualOpusUsd is a hypothetical: what these runs would have cost if all models were claude-opus-4-8.",
-    }),
-  })
-  .openapi("CostEfficiencyResult");
 
 // ─── Response envelope schema ─────────────────────────────────────────────────
 

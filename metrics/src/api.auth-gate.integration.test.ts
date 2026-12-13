@@ -45,8 +45,8 @@ const summaryColumns = [
   "simplify_avg_naming",
   "simplify_avg_complexity",
   "simplify_avg_consistency",
-  "reviews_total",
-  "reviews_ship_it",
+  "clean_first_review_total",
+  "clean_first_review_clean",
   "complexity_1",
   "complexity_2",
   "complexity_3",
@@ -362,57 +362,6 @@ describe("METRICS_DASHBOARD_TOKEN gate", () => {
     });
 
     expect(res.status).toBe(401);
-  });
-});
-
-// ─── /metrics/cost-efficiency — private app registration ─────────────────────
-
-describe("/metrics/cost-efficiency — private app registration", () => {
-  test("valid session cookie → 200 on /metrics/cost-efficiency", async () => {
-    const cookie = await makeSessionCookie();
-    const deps: MetricsDeps = {
-      provider: makeMockProvider(),
-      sessionSecret: TEST_SESSION_SECRET,
-    };
-    const app = createMetricsApp(
-      apiKeys,
-      makeAccountsClientStub("MEMBER"),
-      deps,
-    );
-
-    const res = await app.request("/metrics/cost-efficiency", {
-      headers: { Cookie: `admin_session=${cookie}` },
-    });
-
-    expect(res.status).toBe(200);
-  });
-
-  test("no auth → 401 on /metrics/cost-efficiency", async () => {
-    const deps: MetricsDeps = {
-      provider: makeMockProvider(),
-      sessionSecret: TEST_SESSION_SECRET,
-    };
-    const app = createMetricsApp(apiKeys, noopAccountsClient, deps);
-
-    const res = await app.request("/metrics/cost-efficiency");
-
-    expect(res.status).toBe(401);
-  });
-
-  test("valid bearer token → 200 on /metrics/cost-efficiency", async () => {
-    const deps: MetricsDeps = {
-      provider: makeMockProvider(),
-      sessionSecret: TEST_SESSION_SECRET,
-    };
-    const app = createMetricsApp(apiKeys, noopAccountsClient, deps);
-
-    const res = await app.request("/metrics/cost-efficiency", {
-      headers: authHeader(ADMIN_KEY),
-    });
-
-    expect(res.status).toBe(200);
-    const body = await res.json();
-    expect(body).toBeTruthy();
   });
 });
 

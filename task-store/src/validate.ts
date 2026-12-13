@@ -35,3 +35,21 @@ export function normalizePr(
   }
   return { ok: true, value: n };
 }
+
+const CAUSED_BY_PR_RE = /^[^/\s#]+\/[^/\s#]+#[1-9]\d*$/;
+
+/**
+ * Task.causedByPr is `org/repo#number` — the PR a defect came from (not `pr`,
+ * the PR the task itself produces). Returns an error message naming the
+ * field and the expected form, or null when valid.
+ */
+export function causedByPrError(value: unknown): string | null {
+  if (
+    typeof value !== "string" ||
+    !CAUSED_BY_PR_RE.test(value) ||
+    Number(value.slice(value.indexOf("#") + 1)) > PR_MAX
+  ) {
+    return `causedByPr must be in org/repo#number format (e.g. org/repo#12), got ${JSON.stringify(value)}`;
+  }
+  return null;
+}

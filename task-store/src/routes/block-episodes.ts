@@ -1,0 +1,135 @@
+/**
+ * task-store/src/routes/block-episodes.ts
+ * Block-episode reads (pipeline-friction 3.1). Read-only; scoped to the
+ * caller's account (and repos for agent tokens). Kept off the MCP surface
+ * (mcp-server/src/tool-allowlist.ts).
+ *
+ * Routes (mounted at /block-episodes):
+ *   GET /          ?repo=&reasonCode=&resolver=&state=open|closed&from=&to=&limit=&cursor=
+ *   GET /summary   ?repo=&from=&to= — grouped by reason code and by resolver
+ */
+
+import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
+import { resolveAccountScope } from "../account-scope.ts";
+import type { TaskStoreAuthEnv } from "../auth.ts";
+import {
+  type BlockEpisodeReadServiceLike,
+  DEFAULT_LIST_LIMIT,
+} from "../block-episode-service.ts";
+import { BadRequestError } from "../errors.ts";
+import {
+  BlockEpisodeListQuerySchema,
+  BlockEpisodeListResponseSchema,
+  BlockEpisodeSummaryQuerySchema,
+  BlockSummaryResponseSchema,
+  ErrorSchema,
+} from "../openapi-schemas.ts";
+
+const listRoute = createRoute({
+  method: "get",
+  path: "/",
+  tags: ["Block Episodes"],
+  summary: "List block episodes, newest first",
+  description:
+    "Returns `{ episodes, total, limit, nextCursor }` ordered by start time descending; pass `nextCursor` back as `?cursor=` for the next page (`null` on the last; a malformed cursor is `400`). Filters: `repo`, `reasonCode`, `resolver`, `state` (`open` or `closed`), and a start-time window `from`/`to` (ISO timestamps). An open episode's `durationMs` is its elapsed time to now. Agent tokens only see their own account and in-scope repos; admin tokens may narrow with `?accountId=`. `400` on a bad timestamp, `state`, or `limit`.",
+  request: { query: BlockEpisodeListQuerySchema },
+  responses: {
+    200: {
+      content: {
+        "application/json": { schema: BlockEpisodeListResponseSchema },
+      },
+      description: "Block episodes",
+    },
+    400: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description: "Bad request",
+    },
+  },
+});
+
+const summaryRoute = createRoute({
+  method: "get",
+  path: "/summary",
+  tags: ["Block Episodes"],
+  summary: "Summarise block episodes by reason code and by resolver",
+  description:
+    "Over episodes started in the `from`/`to` window (optionally one `repo`), returns `{ byReasonCode, byResolver }`. Each group has the episode count, distinct group-key count, open count, and total, median and 90th-percentile duration in ms (nearest rank, computed in process). Open episodes count elapsed time to now. `either` and `unknown` resolvers are reported as their own buckets. Same account scoping as the list.",
+  request: { query: BlockEpisodeSummaryQuerySchema },
+  responses: {
+    200: {
+      content: { "application/json": { schema: BlockSummaryResponseSchema } },
+      description: "Block summary",
+    },
+    400: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description: "Bad request",
+    },
+  },
+});
+
+function parseDate(name: string, raw: string | undefined): Date | undefined {
+  if (!raw) return undefined;
+  const d = new Date(raw);
+  if (Number.isNaN(d.getTime())) {
+    throw new BadRequestError(`${name} must be a valid ISO timestamp`);
+  }
+  return d;
+}
+
+export function createBlockEpisodesRoutes(
+  service: BlockEpisodeReadServiceLike,
+): OpenAPIHono<TaskStoreAuthEnv> {
+  const app = new OpenAPIHono<TaskStoreAuthEnv>();
+
+  // biome-ignore lint/suspicious/noExplicitAny: service rows hold Dates; JSON serialization handles them at runtime
+  app.openapi(listRoute, async (c): Promise<any> => {
+    const q = c.req.query();
+    if (q.state && q.state !== "open" && q.state !== "closed") {
+      throw new BadRequestError("state must be 'open' or 'closed'");
+    }
+    let limit: number | undefined;
+    if (q.limit !== undefined) {
+      limit = Number(q.limit);
+      if (!Number.isInteger(limit) || limit < 1) {
+        throw new BadRequestError("limit must be a positive integer");
+      }
+    }
+    const result = await service.list(
+      {
+        repo: q.repo || undefined,
+        reasonCode: q.reasonCode || undefined,
+        resolver: q.resolver || undefined,
+        state: (q.state as "open" | "closed" | undefined) || undefined,
+        from: parseDate("from", q.from),
+        to: parseDate("to", q.to),
+        limit,
+        cursor: q.cursor,
+      },
+      { accountId: resolveAccountScope(c), repos: c.get("repos") },
+    );
+    return c.json(
+      {
+        episodes: result.episodes,
+        total: result.total,
+        limit: Math.min(limit ?? DEFAULT_LIST_LIMIT, 500),
+        nextCursor: result.nextCursor,
+      },
+      200,
+    );
+  });
+
+  app.openapi(summaryRoute, async (c) => {
+    const q = c.req.query();
+    const summary = await service.summary(
+      {
+        repo: q.repo || undefined,
+        from: parseDate("from", q.from),
+        to: parseDate("to", q.to),
+      },
+      { accountId: resolveAccountScope(c), repos: c.get("repos") },
+    );
+    return c.json(summary, 200);
+  });
+
+  return app;
+}

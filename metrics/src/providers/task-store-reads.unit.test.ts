@@ -108,7 +108,9 @@ describe("account scope", () => {
     expect(isSupersetRead(prRead({ account: null }), narrow)).toBe(false);
     expect(isSupersetRead(prRead({ account: "acct-b" }), narrow)).toBe(false);
     expect(isSupersetRead(prRead({ account: "acct-a" }), narrow)).toBe(true);
-    expect(isSupersetRead(prRead(), prRead({}, { state: "merged" }))).toBe(true);
+    expect(isSupersetRead(prRead(), prRead({}, { state: "merged" }))).toBe(
+      true,
+    );
   });
 });
 

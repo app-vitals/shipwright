@@ -386,6 +386,91 @@ describeOrSkip("ReviewPassService (integration)", () => {
     expect(await prisma.reviewFinding.count()).toBe(0);
   });
 
+  describe("setGithubReviewId (quality-recording-6.1)", () => {
+    it("sets the id on every outcome row and the read returns it", async () => {
+      await service.record(prId, multiReviewerPass());
+      const pass = await service.setGithubReviewId(
+        prId,
+        "commit:sha-1",
+        "9001",
+      );
+      expect(pass.githubReviewId).toBe("9001");
+      const rows = await prisma.reviewerOutcome.findMany({
+        where: { prRecordId: prId },
+      });
+      expect(rows).toHaveLength(3);
+      expect(rows.every((r) => r.githubReviewId === "9001")).toBe(true);
+      const [listed] = await service.list(prId);
+      expect(listed?.githubReviewId).toBe("9001");
+    });
+
+    it("a pass with no id reads back null", async () => {
+      await service.record(prId, multiReviewerPass());
+      const [listed] = await service.list(prId);
+      expect(listed?.githubReviewId).toBeNull();
+    });
+
+    it("re-sending the same id changes nothing", async () => {
+      await service.record(prId, multiReviewerPass());
+      await service.setGithubReviewId(prId, "commit:sha-1", "9001");
+      const pass = await service.setGithubReviewId(
+        prId,
+        "commit:sha-1",
+        "9001",
+      );
+      expect(pass.githubReviewId).toBe("9001");
+    });
+
+    it("a different id for a pass that already has one is ignored", async () => {
+      await service.record(prId, multiReviewerPass());
+      await service.setGithubReviewId(prId, "commit:sha-1", "9001");
+      const pass = await service.setGithubReviewId(
+        prId,
+        "commit:sha-1",
+        "9002",
+      );
+      expect(pass.githubReviewId).toBe("9001");
+      const rows = await prisma.reviewerOutcome.findMany({
+        where: { prRecordId: prId },
+      });
+      expect(rows.every((r) => r.githubReviewId === "9001")).toBe(true);
+    });
+
+    it("only the named pass is touched", async () => {
+      await service.record(prId, multiReviewerPass());
+      await service.record(prId, multiReviewerPass({ commitSha: "sha-2" }));
+      await service.setGithubReviewId(prId, "commit:sha-2", "9002");
+      const passes = await service.list(prId);
+      expect(passes.map((p) => p.githubReviewId).sort()).toEqual([
+        "9002",
+        null,
+      ] as unknown as string[]);
+    });
+
+    it("an unknown pass is a NotFoundError and writes nothing", async () => {
+      await service.record(prId, multiReviewerPass());
+      let caught: unknown;
+      try {
+        await service.setGithubReviewId(prId, "commit:nope", "9001");
+      } catch (err) {
+        caught = err;
+      }
+      expect(caught).toBeInstanceOf(NotFoundError);
+      expect(
+        await prisma.reviewerOutcome.count({
+          where: { githubReviewId: { not: null } },
+        }),
+      ).toBe(0);
+    });
+
+    it("re-recording a pass leaves its new rows without an id", async () => {
+      await service.record(prId, multiReviewerPass());
+      await service.setGithubReviewId(prId, "commit:sha-1", "9001");
+      const { pass } = await service.record(prId, multiReviewerPass());
+      expect(pass.githubReviewId).toBeNull();
+    });
+  });
+
   describe("through the app", () => {
     let ADMIN: string;
     let AGENT_B: string;

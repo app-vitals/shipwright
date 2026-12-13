@@ -226,6 +226,11 @@ export const TaskSchema = z
       description:
         "Names the origin: a document id, skill name, cron name, etc.",
     }),
+    causedByPr: z.string().nullable().optional().openapi({
+      example: "org/repo#12",
+      description:
+        "The PR this task was filed to fix a defect from, as `org/repo#number`. Distinct from `pr`, which is the PR this task itself produces. Set by the filer, never inferred; first write wins (once set, later writes are ignored). A malformed value is a 400. Counted as `linkedDefects` on the named PR.",
+    }),
     kind: z
       .enum(["dev", "prd", "initiative", "idea", "command"])
       .default("dev")
@@ -588,6 +593,11 @@ export const PullRequestSchema = z
       example: "2026-12-12T10:00:00.000Z",
       description:
         "ISO 8601 time the human-friction counts were recorded. Null when never recorded.",
+    }),
+    linkedDefects: z.number().int().nonnegative().optional().openapi({
+      example: 1,
+      description:
+        "Derived on read, not stored: the number of non-cancelled tasks whose `causedByPr` names this PR, never counting a task for this same PR (its own `pr`). Returned by GET /prs and GET /prs/:id (not under `?fields=`). Nothing is inferred - only tasks that set `causedByPr` count.",
     }),
     commitsAfterOpen: z.number().int().nullable().optional().openapi({
       example: 3,
@@ -1387,6 +1397,11 @@ export const CreateTaskBodySchema = z
     originRef: z.string().nullable().optional().openapi({
       example: "plan-session",
     }),
+    causedByPr: z.string().nullable().optional().openapi({
+      example: "org/repo#12",
+      description:
+        "The PR this task was filed to fix a defect from, as `org/repo#number`. Distinct from `pr`, which is the PR this task itself produces. Set by the filer, never inferred; first write wins (once set, later writes are ignored). A malformed value is a 400. Counted as `linkedDefects` on the named PR.",
+    }),
     kind: z
       .enum(["dev", "prd", "initiative", "idea", "command"])
       .optional()
@@ -1410,6 +1425,11 @@ export const UpdateTaskBodySchema = z
     priority: z.enum(PRIORITIES).nullable().optional().openapi({
       example: "high",
       description: "`low | medium | high`; other values are rejected with 400.",
+    }),
+    causedByPr: z.string().nullable().optional().openapi({
+      example: "org/repo#12",
+      description:
+        "The PR this task was filed to fix a defect from, as `org/repo#number`. Distinct from `pr`, which is the PR this task itself produces. Set by the filer, never inferred; first write wins (once set, later writes are ignored). A malformed value is a 400. Counted as `linkedDefects` on the named PR.",
     }),
     kind: z
       .enum(["dev", "prd", "initiative", "idea", "command"])
@@ -2214,6 +2234,7 @@ export const ReviewerOutcomeSchema = z
     postedCount: z.number().int().openapi({ example: 2 }),
     verdict: z.string().openapi({ example: "COMMENT" }),
     totalFindings: z.number().int().openapi({ example: 3 }),
+    githubReviewId: z.string().nullable().openapi({ example: "2500012345" }),
     createdAt: z
       .string()
       .datetime()
@@ -2260,6 +2281,11 @@ export const ReviewPassSchema = z
     reviewCycle: z.number().int().nullable().openapi({ example: null }),
     verdict: z.string().openapi({ example: "COMMENT" }),
     totalFindings: z.number().int().openapi({ example: 3 }),
+    githubReviewId: z.string().nullable().openapi({
+      example: "2500012345",
+      description:
+        "GitHub id of the posted review; null until set by `PUT /prs/:id/review-passes/:passKey/github-review-id`.",
+    }),
     createdAt: z
       .string()
       .datetime()
@@ -2268,6 +2294,30 @@ export const ReviewPassSchema = z
     findings: z.array(ReviewFindingSchema),
   })
   .openapi("ReviewPass");
+
+/** Path params for PUT /prs/:id/review-passes/:passKey/github-review-id */
+export const ReviewPassKeyParamSchema = z.object({
+  id: z.string().openapi({ param: { name: "id", in: "path" } }),
+  passKey: z
+    .string()
+    .min(1)
+    .openapi({
+      param: { name: "passKey", in: "path" },
+      example: "commit:9fceb02d",
+      description: "The pass key (`commit:<sha>` or `cycle:<n>`), URL-encoded.",
+    }),
+});
+
+/** Body for PUT /prs/:id/review-passes/:passKey/github-review-id */
+export const SetReviewPassGithubReviewIdBodySchema = z
+  .object({
+    githubReviewId: z
+      .string()
+      .min(1)
+      .openapi({ example: "2500012345", description: "GitHub review id." }),
+  })
+  .strict()
+  .openapi("SetReviewPassGithubReviewIdBody");
 
 /** Query params for GET /prs/:id/review-passes */
 export const ReviewPassListQuerySchema = z
@@ -2350,6 +2400,97 @@ export const CiCheckResultListResponseSchema = z
     }),
   })
   .openapi("CiCheckResultListResponse");
+
+// ─── CI result reads (pipeline-friction 3.2) ───────────────────────────────────
+
+export const CiResultSummaryQuerySchema = z
+  .object({
+    repo: z.string().optional().openapi({
+      example: "org/repo",
+      description: "Only results for this repo.",
+    }),
+    workflowName: z.string().optional().openapi({
+      example: "CI",
+      description: "Only results for this workflow name.",
+    }),
+    phase: z.enum(CI_PHASES).optional().openapi({
+      example: "post_merge",
+      description: "Only `pre_merge` or only `post_merge` results.",
+    }),
+    since: z.string().optional().openapi({
+      example: "2026-12-01T00:00:00.000Z",
+      description:
+        "ISO timestamp; only results first stored at or after it (`createdAt`).",
+    }),
+    until: z.string().optional().openapi({
+      example: "2026-12-10T00:00:00.000Z",
+      description:
+        "ISO timestamp; only results first stored before it (`createdAt`).",
+    }),
+    accountId: z.string().optional().openapi({
+      example: "acct_123",
+      description: "Admin tokens only: narrow to one account.",
+    }),
+  })
+  .openapi("CiResultSummaryQuery");
+
+export const CiResultListQuerySchema = CiResultSummaryQuerySchema.extend({
+  verdict: z.enum(["flake", "real", "unknown"]).optional().openapi({
+    example: "flake",
+    description: "Only results with this verdict.",
+  }),
+  limit: z.string().optional().openapi({
+    example: "50",
+    description: "Max results to return (default 50, at most 200).",
+  }),
+  cursor: cursorQueryParam("results"),
+}).openapi("CiResultListQuery");
+
+export const CiResultListResponseSchema = z
+  .object({
+    results: z.array(CiCheckResultSchema),
+    total: z.number().int().openapi({
+      example: 1,
+      description: "Matching results across all pages.",
+    }),
+    limit: z.number().int().openapi({ example: 50 }),
+    nextCursor: nextCursorField,
+  })
+  .openapi("CiResultListResponse");
+
+export const CiSummaryGroupSchema = z
+  .object({
+    workflowName: z.string().openapi({ example: "CI" }),
+    phase: z.enum(CI_PHASES).openapi({ example: "pre_merge" }),
+    failedFirstAttempt: z.number().int().openapi({
+      example: 5,
+      description:
+        "Results whose first attempt failed (those with a verdict): flake + real + unknown.",
+    }),
+    flake: z.number().int().openapi({ example: 3 }),
+    real: z.number().int().openapi({ example: 1 }),
+    unknown: z.number().int().openapi({ example: 1 }),
+    flakeRate: z.number().nullable().openapi({
+      example: 0.75,
+      description:
+        "flake / (flake + real); null when there are none of either.",
+    }),
+    denominator: z.number().int().openapi({
+      example: 4,
+      description:
+        "flake + real: the reruns the rate is built on. A small value means the rate is weak.",
+    }),
+    unknownShare: z.number().nullable().openapi({
+      example: 0.2,
+      description:
+        "unknown / failedFirstAttempt; null when no first attempt failed.",
+    }),
+  })
+  .openapi("CiSummaryGroup");
+
+export const CiResultSummaryResponseSchema = z
+  .object({ groups: z.array(CiSummaryGroupSchema) })
+  .openapi("CiResultSummaryResponse");
 
 // ─── Verification Check (LVB-5.1) ──────────────────────────────────────────────
 // Mirrored here rather than imported from the generated Prisma client so this
@@ -3701,3 +3842,108 @@ export const PlanDocumentListResponseSchema = z
 export const PlanDocumentIdParamSchema = z
   .object({ id: z.string().openapi({ example: "clxdoc1234567890" }) })
   .openapi("PlanDocumentIdParam");
+
+// ─── Block episodes (pipeline-friction 3.1) ───────────────────────────────────
+
+const blockEpisodeWindowQuery = {
+  repo: z.string().optional().openapi({
+    example: "org/repo",
+    description: "Only episodes for this repo.",
+  }),
+  from: z.string().optional().openapi({
+    example: "2026-12-01T00:00:00.000Z",
+    description: "ISO timestamp; only episodes started at or after it.",
+  }),
+  to: z.string().optional().openapi({
+    example: "2026-12-08T00:00:00.000Z",
+    description: "ISO timestamp; only episodes started at or before it.",
+  }),
+  accountId: z.string().optional().openapi({
+    example: "acct_123",
+    description: "Admin tokens only: narrow to one account.",
+  }),
+};
+
+/** Query params for GET /block-episodes */
+export const BlockEpisodeListQuerySchema = z
+  .object({
+    ...blockEpisodeWindowQuery,
+    reasonCode: z.string().optional().openapi({ example: "main_red" }),
+    resolver: z.string().optional().openapi({
+      example: "human",
+      description: "human | automation | either | unknown",
+    }),
+    state: z
+      .string()
+      .optional()
+      .openapi({ example: "open", description: "`open` or `closed`." }),
+    limit: z.string().optional().openapi({
+      example: "50",
+      description: "Max records (default 50, max 500).",
+    }),
+    cursor: cursorQueryParam("block episodes"),
+  })
+  .openapi("BlockEpisodeListQuery");
+
+/** Query params for GET /block-episodes/summary */
+export const BlockEpisodeSummaryQuerySchema = z
+  .object(blockEpisodeWindowQuery)
+  .openapi("BlockEpisodeSummaryQuery");
+
+export const BlockEpisodeSchema = z
+  .object({
+    id: z.string(),
+    accountId: z.string(),
+    subjectKind: z.enum(["task", "pull_request"]),
+    subjectId: z.string(),
+    repo: z.string().openapi({ example: "org/repo" }),
+    reasonCode: z.string().openapi({ example: "main_red" }),
+    reasonText: z.string().nullable(),
+    checkName: z.string().nullable(),
+    resolver: z.string().openapi({ example: "either" }),
+    hitl: z.boolean(),
+    groupKey: z.string().nullable(),
+    startTime: z.string().openapi({ example: "2026-12-01T00:00:00.000Z" }),
+    endTime: z.string().nullable(),
+    endedBy: z.enum(["auto", "human", "merged", "cancelled"]).nullable(),
+    durationMs: z.number().int().openapi({
+      description:
+        "End minus start; an open episode reports elapsed time to now.",
+    }),
+  })
+  .openapi("BlockEpisode");
+
+export const BlockEpisodeListResponseSchema = z
+  .object({
+    episodes: z
+      .array(BlockEpisodeSchema)
+      .openapi({ description: "Newest first by start time." }),
+    total: z.number().int().openapi({ example: 1 }),
+    limit: z.number().int().openapi({ example: 50 }),
+    nextCursor: nextCursorField,
+  })
+  .openapi("BlockEpisodeListResponse");
+
+export const BlockSummaryGroupSchema = z
+  .object({
+    key: z.string().openapi({ example: "main_red" }),
+    episodes: z.number().int(),
+    groupKeys: z
+      .number()
+      .int()
+      .openapi({ description: "Distinct non-null group keys." }),
+    open: z.number().int(),
+    totalDurationMs: z.number().int(),
+    medianDurationMs: z.number().int(),
+    p90DurationMs: z.number().int(),
+  })
+  .openapi("BlockSummaryGroup");
+
+export const BlockSummaryResponseSchema = z
+  .object({
+    byReasonCode: z.array(BlockSummaryGroupSchema),
+    byResolver: z.array(BlockSummaryGroupSchema).openapi({
+      description: "`either` and `unknown` are their own buckets.",
+    }),
+  })
+  .openapi("BlockSummaryResponse");

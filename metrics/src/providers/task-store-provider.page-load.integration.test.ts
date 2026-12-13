@@ -10,10 +10,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, spyOn, test } from "bun:test";
-import type {
-  ChatTokenStats,
-  CronRunTokenStats,
-} from "../lib/admin-metrics-client.ts";
+import type { CronRunTokenStats } from "../lib/admin-metrics-client.ts";
 import type {
   CoverageSnapshotRecord,
   PrRecord,
@@ -63,6 +60,8 @@ const PRS: PrRecord[] = [
     createdAt: "2026-06-05T10:00:00.000Z",
     mergedAt: "2026-06-05T12:00:00.000Z",
     commitCount: 3,
+    reviewCycles: 1,
+    patchCycles: 0,
   },
   {
     id: "pr-2",
@@ -83,6 +82,19 @@ const PRS: PrRecord[] = [
     origin: "dependency_bot",
     createdAt: "2026-06-08T10:00:00.000Z",
     mergedAt: "2026-06-08T11:00:00.000Z",
+  },
+  // Reviewed Shipwright merge in the other repo (clean-first-review scoping).
+  {
+    id: "pr-4",
+    repo: "org/beta",
+    prNumber: 4,
+    reviewState: "approved",
+    state: "merged",
+    origin: "shipwright",
+    createdAt: "2026-06-08T12:00:00.000Z",
+    mergedAt: "2026-06-08T13:00:00.000Z",
+    reviewCycles: 2,
+    patchCycles: 1,
   },
 ];
 
@@ -140,13 +152,6 @@ const CRON_STATS: CronRunTokenStats = {
     },
   ],
 };
-const CHAT_STATS: ChatTokenStats = {
-  totals: ZERO,
-  byAgent: [],
-  byModel: [],
-  daily: [],
-};
-
 /** Every MetricQuery kind the dashboard requests on one page load. */
 const DASHBOARD_KINDS: MetricQuery[] = [
   { kind: "summary", range: RANGE },
@@ -154,17 +159,7 @@ const DASHBOARD_KINDS: MetricQuery[] = [
   { kind: "trends", range: RANGE, groupBy: "day" },
   { kind: "featuresTasks", range: RANGE },
   { kind: "featuresCi", range: RANGE },
-  { kind: "featuresReviews", range: RANGE },
-  { kind: "tokensTotals", range: RANGE },
-  { kind: "tokensBySessionType", range: RANGE },
-  { kind: "tokensByAgent", range: RANGE },
-  { kind: "tokensTrends", range: RANGE },
-  { kind: "tokensByAgentBySessionType", range: RANGE },
-  { kind: "tokensByAgentByCron", range: RANGE },
-  { kind: "tokensByAgentByModel", range: RANGE },
-  { kind: "tokensByAgentByCronModel", range: RANGE },
   { kind: "mergedPrsByRepo", range: RANGE, groupBy: "day" },
-  { kind: "costEfficiency", range: RANGE },
   { kind: "coverage", range: RANGE },
 ];
 
@@ -175,7 +170,7 @@ function setup(repo?: string, tasks = TASKS, prs = PRS) {
   );
   const provider = new TaskStoreProvider(
     store,
-    new RecordedAdminMetricsClient(CRON_STATS, CHAT_STATS),
+    new RecordedAdminMetricsClient(CRON_STATS),
     clock,
     repo,
   );
@@ -255,7 +250,7 @@ describe("TaskStoreProvider merged PRs — derived from the window read", () => 
       0,
     );
     expect(count).toBe(direct.length);
-    expect(direct.length).toBe(2);
+    expect(direct.length).toBe(3);
   });
 
   test("day and week groupings share the same cached window read", async () => {
@@ -280,7 +275,7 @@ describe("TaskStoreProvider scope isolation", () => {
     const store = new CallCountingTaskStoreClient(
       new RecordedTaskStoreClient(TASKS, PRS),
     );
-    const admin = new RecordedAdminMetricsClient(CRON_STATS, CHAT_STATS);
+    const admin = new RecordedAdminMetricsClient(CRON_STATS);
     const authed = new TaskStoreProvider(store, admin, clock);
     const pub = new TaskStoreProvider(store, admin, clock, "org/alpha");
 
@@ -297,8 +292,8 @@ describe("TaskStoreProvider scope isolation", () => {
     expect(blocked(a)).toBe(1);
     expect(blocked(p)).toBe(0);
     const reviews = (t: typeof a) =>
-      t.results[0][t.columns.indexOf("reviews_total")];
-    expect(reviews(a)).toBe(3);
+      t.results[0][t.columns.indexOf("clean_first_review_total")];
+    expect(reviews(a)).toBe(2);
     expect(reviews(p)).toBe(1);
   });
 });
@@ -381,7 +376,7 @@ describe("TaskStoreProvider — projected vs full records", () => {
     );
     return new TaskStoreProvider(
       store,
-      new RecordedAdminMetricsClient(CRON_STATS, CHAT_STATS),
+      new RecordedAdminMetricsClient(CRON_STATS),
       FixedClock(NOW),
     );
   };
@@ -404,9 +399,6 @@ describe("TaskStoreProvider — projected vs full records", () => {
     const projected = build(true);
     const allKinds: MetricQuery[] = [
       ...DASHBOARD_KINDS,
-      { kind: "queueFunnel", range: RANGE },
-      { kind: "queueCycleStarted", range: RANGE },
-      { kind: "queueCycleMerged", range: RANGE },
       { kind: "prOutcomes", range: RANGE },
     ];
     // Every MetricQuery kind is covered (a new kind must be added above).

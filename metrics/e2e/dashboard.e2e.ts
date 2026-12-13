@@ -148,9 +148,9 @@ function makeSummaryResponse(overrides: Record<string, unknown> = {}) {
       simplifyAvgNaming: 3.2,
       simplifyAvgComplexity: 0.9,
       simplifyAvgConsistency: 1.5,
-      reviewsTotal: 38,
-      reviewsShipIt: 30,
-      reviewShipItRate: 78.95,
+      cleanFirstReviewTotal: 38,
+      cleanFirstReviewClean: 30,
+      cleanFirstReviewRate: 78.95,
       shipwrightPrsMerged: 12,
       complexityDist: { c1: 10, c2: 15, c3: 12, c4: 4, c5: 1 },
       avgFixCascadeDepth: null,
@@ -174,9 +174,9 @@ function makeTrendsResponse(rowCount = 3) {
     simplifyPasses: 2,
     simplifyFixes: 3,
     tasksBlocked: 0,
-    reviews: 4,
+    cleanFirstReviewTotal: 4,
     tasksStarted: 6 + i,
-    reviewsShipIt: 3,
+    cleanFirstReviewClean: 3,
     avgActualHours: 3.5,
     avgEstimatedHours: 4.0,
     avgRetries: 1.0,
@@ -212,26 +212,6 @@ function makeFeaturesResponse(features: Array<Record<string, unknown>> = []) {
   };
 }
 
-function makeQueueResponse(overrides: Record<string, unknown> = {}) {
-  return {
-    data: {
-      tasksStarted: 50,
-      tasksMerged: 42,
-      tasksBlocked: 3,
-      tasksApproved: 40,
-      blockRate: 6.0,
-      avgCycleTimeDays: 1.8,
-      avgReviewFindings: 2.5,
-      ...overrides,
-    },
-    meta: {
-      dateRange: "today",
-      generatedAt: new Date().toISOString(),
-      queryTimeMs: 30,
-    },
-  };
-}
-
 /**
  * Set up Playwright route mocking for all metrics API endpoints.
  * Intercepts API calls so tests run without live data services.
@@ -241,7 +221,6 @@ async function mockMetricsAPIs(
   options: {
     summaryOverrides?: Record<string, unknown>;
     featureRows?: Array<Record<string, unknown>>;
-    queueOverrides?: Record<string, unknown>;
   } = {},
 ): Promise<void> {
   await page.route("**/metrics/summary**", (route) => {
@@ -268,40 +247,6 @@ async function mockMetricsAPIs(
     });
   });
 
-  await page.route("**/metrics/queue**", (route) => {
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(makeQueueResponse(options.queueOverrides)),
-    });
-  });
-
-  await page.route("**/metrics/tokens**", (route) => {
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        data: {
-          totals: {
-            input: 1_000_000,
-            output: 200_000,
-            cacheRead: 50_000,
-            cacheCreation: 10_000,
-            total: 1_260_000,
-          },
-          bySessionType: [],
-          byAgent: [],
-          trends: [],
-        },
-        meta: {
-          dateRange: "today",
-          generatedAt: new Date().toISOString(),
-          queryTimeMs: 20,
-        },
-      }),
-    });
-  });
-
   // Intercept Chart.js CDN to avoid network dependency in CI
   await page.route("**/chart.js**", (route) => {
     route.fulfill({
@@ -322,9 +267,9 @@ function makeTrendsResponseWithFullFields(rowCount = 7) {
     simplifyPasses: 2,
     simplifyFixes: 3,
     tasksBlocked: 1,
-    reviews: 4,
+    cleanFirstReviewTotal: 4,
     tasksStarted: 6 + i,
-    reviewsShipIt: 3,
+    cleanFirstReviewClean: 3,
     avgActualHours: 3.5,
     avgEstimatedHours: 4.0,
     avgRetries: 1.0,
@@ -371,47 +316,6 @@ async function mockMetricsAPIsWithFullTrends(page: Page): Promise<void> {
       status: 200,
       contentType: "application/json",
       body: JSON.stringify(makeFeaturesResponse()),
-    });
-  });
-
-  await page.route("**/metrics/queue**", (route) => {
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify(makeQueueResponse()),
-    });
-  });
-
-  await page.route("**/metrics/tokens**", (route) => {
-    route.fulfill({
-      status: 200,
-      contentType: "application/json",
-      body: JSON.stringify({
-        data: {
-          totals: {
-            input: 500_000,
-            output: 100_000,
-            cacheRead: 0,
-            cacheCreation: 0,
-            total: 600_000,
-          },
-          bySessionType: [],
-          byAgent: [],
-          trends: makeTrendsResponseWithFullFields().data.rows.map((r) => ({
-            date: r.period,
-            input: 10000 + r.tasksCompleted * 1000,
-            output: 2000,
-            cacheRead: 500,
-            cacheCreation: 100,
-            total: 12600,
-          })),
-        },
-        meta: {
-          dateRange: "today",
-          generatedAt: new Date().toISOString(),
-          queryTimeMs: 20,
-        },
-      }),
     });
   });
 
@@ -464,7 +368,7 @@ test.describe("Dashboard — page load", () => {
 
     await expect(page.locator(".kpi-grid")).toBeVisible();
     const cards = page.locator(".kpi-card");
-    await expect(cards).toHaveCount(8);
+    await expect(cards).toHaveCount(4);
   });
 
   test("renders pipeline quality panels", async ({ page }) => {
@@ -476,7 +380,21 @@ test.describe("Dashboard — page load", () => {
     const panels = page.locator(
       '[aria-label="Pipeline quality"] .quality-panel',
     );
-    await expect(panels).toHaveCount(5);
+    await expect(panels).toHaveCount(4);
+  });
+
+  test("clean first review KPI shows rate and clean-of-total meta", async ({
+    page,
+  }) => {
+    // Mock summary: cleanFirstReviewTotal 38, Clean 30, Rate 78.95.
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+
+    await expect(page.locator("#kpi-review-rate")).toHaveText("79%");
+    await expect(page.locator("#kpi-review-meta")).toHaveText(
+      "30 of 38 reviewed merged PRs",
+    );
   });
 
   test("renders efficiency stats section", async ({ page }) => {
@@ -603,14 +521,12 @@ test.describe("Dashboard — feature breakdown panel", () => {
         tasksCompleted: 10,
         avgActualH: 3.5,
         ciFirstPassRate: 85.0,
-        reviewShipItRate: 90.0,
       },
       {
         prefix: "MQ",
         tasksCompleted: 8,
         avgActualH: 4.2,
         ciFirstPassRate: 75.0,
-        reviewShipItRate: 80.0,
       },
     ];
     await mockMetricsAPIs(page, { featureRows });
@@ -641,7 +557,6 @@ test.describe("Dashboard — feature breakdown panel", () => {
         tasksCompleted: 10,
         avgActualH: 3.5,
         ciFirstPassRate: 85.0,
-        reviewShipItRate: 90.0,
       },
     ];
     await mockMetricsAPIs(page, { featureRows });
@@ -653,7 +568,7 @@ test.describe("Dashboard — feature breakdown panel", () => {
     const firstRow = rows.nth(0);
     // CI pass rate cell should contain "%"
     const cells = firstRow.locator("td");
-    const ciCell = cells.nth(3); // Feature, Tasks, Avg Hrs, CI Pass, Review
+    const ciCell = cells.nth(3); // Feature, Tasks, Avg Hrs, CI Pass
     await expect(ciCell).toContainText("%");
   });
 });
@@ -692,34 +607,6 @@ test.describe("Dashboard — error handling", () => {
         body: JSON.stringify(makeFeaturesResponse()),
       }),
     );
-    await page.route("**/metrics/queue**", (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(makeQueueResponse()),
-      }),
-    );
-    await page.route("**/metrics/tokens**", (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          data: {
-            totals: {
-              input: 0,
-              output: 0,
-              cacheRead: 0,
-              cacheCreation: 0,
-              total: 0,
-            },
-            bySessionType: [],
-            byAgent: [],
-            trends: [],
-          },
-          meta: {},
-        }),
-      }),
-    );
     await page.route("**/chart.js**", (route) =>
       route.fulfill({
         status: 200,
@@ -744,34 +631,6 @@ test.describe("Dashboard — error handling", () => {
         status: 200,
         contentType: "application/json",
         body: JSON.stringify(makeFeaturesResponse()),
-      }),
-    );
-    await page.route("**/metrics/queue**", (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify(makeQueueResponse()),
-      }),
-    );
-    await page.route("**/metrics/tokens**", (route) =>
-      route.fulfill({
-        status: 200,
-        contentType: "application/json",
-        body: JSON.stringify({
-          data: {
-            totals: {
-              input: 0,
-              output: 0,
-              cacheRead: 0,
-              cacheCreation: 0,
-              total: 0,
-            },
-            bySessionType: [],
-            byAgent: [],
-            trends: [],
-          },
-          meta: {},
-        }),
       }),
     );
     await page.route("**/chart.js**", (route) =>
@@ -816,7 +675,7 @@ test.describe("Dashboard — tablet viewport (1024px)", () => {
     await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
 
     const cards = page.locator(".kpi-card");
-    await expect(cards).toHaveCount(8);
+    await expect(cards).toHaveCount(4);
     await expect(page.locator(".kpi-grid")).toBeVisible();
   });
 });
@@ -981,19 +840,60 @@ test.describe("Dashboard — MG-1.2 clickable metric graphs", () => {
     );
   });
 
-  test("clicking review-ship-it KPI card opens modal", async ({ page }) => {
+  test("clicking clean-first-review KPI card opens modal", async ({ page }) => {
     await mockMetricsAPIsWithFullTrends(page);
     await injectSessionCookie(page);
     await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
 
-    const card = page.locator('[data-metric="review-ship-it"]').first();
+    const card = page.locator('[data-metric="clean-first-review"]').first();
     await card.click();
 
     const modal = page.locator("#metric-modal");
     await expect(modal).not.toHaveAttribute("hidden");
     await expect(page.locator("#metric-modal-title")).toContainText(
-      "Review SHIP IT Rate",
+      "Clean first review",
     );
+  });
+
+  test("clean-first-review drill-down plots clean / total per period", async ({
+    page,
+  }) => {
+    // Full-trends mock rows: cleanFirstReviewTotal 4, cleanFirstReviewClean 3
+    // → 75% per period. A swapped numerator/denominator would plot 133.33.
+    await mockMetricsAPIsWithFullTrends(page);
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+
+    // Record Chart instances so the modal chart's data can be inspected.
+    await page.evaluate(() => {
+      const Base = (window as unknown as { Chart: new (...a: unknown[]) => unknown })
+        .Chart;
+      const w = window as unknown as {
+        Chart: unknown;
+        __charts: Array<{ data: { datasets: Array<{ data: unknown[] }> } }>;
+      };
+      w.__charts = [];
+      w.Chart = class extends Base {
+        constructor(...args: unknown[]) {
+          super(...args);
+          w.__charts.push(this as never);
+        }
+      };
+    });
+
+    await page.locator('[data-metric="clean-first-review"]').first().click();
+    await expect(page.locator("#metric-modal")).not.toHaveAttribute("hidden");
+
+    const data = await page.evaluate(() => {
+      const charts = (
+        window as unknown as {
+          __charts: Array<{ data: { datasets: Array<{ data: unknown[] }> } }>;
+        }
+      ).__charts;
+      return charts[charts.length - 1]?.data.datasets[0]?.data ?? [];
+    });
+    expect(data.length).toBeGreaterThan(0);
+    for (const v of data) expect(v).toBe(75);
   });
 
   test("clicking ci-gates stat opens modal", async ({ page }) => {
@@ -1836,11 +1736,9 @@ test.describe("Dashboard — staged section loading", () => {
   const DEFERRED = [
     "features",
     "merged-prs",
-    "tokens",
     "coverage",
     "readiness",
     "system-crons",
-    "cost-efficiency",
   ];
 
   test("before scrolling only summary and trends are requested; scrolling a section requests its endpoint once", async ({
@@ -1916,7 +1814,7 @@ test.describe("Dashboard — staged section loading", () => {
 
     expect(seen.filter((e) => e === "features")).toHaveLength(1);
     // Sections the page never scrolled near stay untouched.
-    for (const endpoint of ["tokens", "readiness", "system-crons"]) {
+    for (const endpoint of ["readiness", "system-crons"]) {
       expect(seen).not.toContain(endpoint);
     }
   });
@@ -1945,7 +1843,6 @@ test.describe("Dashboard — staged section loading", () => {
               tasksCompleted: 10,
               avgActualH: 3.5,
               ciFirstPassRate: 85.0,
-              reviewShipItRate: 90.0,
             },
           ]),
         ),
@@ -1999,12 +1896,12 @@ test.describe("Dashboard — staged section loading", () => {
     expect(seen).toContain("summary");
     expect(seen).toContain("trends");
 
-    await scrollToSection(page, "#cost-efficiency-section");
-    await expect(page.locator("#cost-efficiency-section")).toHaveAttribute(
+    await scrollToSection(page, "#merged-prs-section");
+    await expect(page.locator("#merged-prs-section")).toHaveAttribute(
       "data-state",
       "loaded",
     );
-    expect(seen.filter((e) => e === "cost-efficiency")).toHaveLength(1);
+    expect(seen.filter((e) => e === "merged-prs")).toHaveLength(1);
   });
 });
 

@@ -16,18 +16,15 @@ import {
 
 const CLOCK = FixedClock("2026-06-10T12:00:00.000Z");
 const ZERO = { input: 0, output: 0, cacheRead: 0, cacheCreation: 0, total: 0 };
-const admin = new RecordedAdminMetricsClient(
-  {
-    totals: ZERO,
-    byAgent: [],
-    byCron: [],
-    byModel: [],
-    daily: [],
-    byCronModel: [],
-    byPhase: [],
-  },
-  { totals: ZERO, byAgent: [], byModel: [], daily: [] },
-);
+const admin = new RecordedAdminMetricsClient({
+  totals: ZERO,
+  byAgent: [],
+  byCron: [],
+  byModel: [],
+  daily: [],
+  byCronModel: [],
+  byPhase: [],
+});
 
 const doneTask: TaskRecord = {
   id: "T-1",
@@ -105,7 +102,7 @@ describe("summary() zero-PR warning (STB-1.1)", () => {
       kind: "summary",
       range: "7d",
     });
-    expect(t.results[0][t.columns.indexOf("reviews_total")]).toBe(0);
+    expect(t.results[0][t.columns.indexOf("clean_first_review_total")]).toBe(0);
     expect(warn).toHaveBeenCalledTimes(1);
   });
 });

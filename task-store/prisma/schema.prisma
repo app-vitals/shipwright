@@ -110,6 +110,14 @@ model Task {
   hitl               Boolean?
   kind               TaskKind @default(dev)
 
+  // ─── Defect source (quality-recording 7.1) ───
+  // Nullable `org/repo#number` naming the PR this task was filed to fix a
+  // defect from. NOT the same as `pr`, which is the PR this task itself
+  // produces. Written by the filer (never inferred); first write wins - once
+  // set it is not changed. Additive, no default. Counted on the named PR's
+  // read as `linkedDefects` (non-cancelled tasks, never a task for its own PR).
+  causedByPr String?
+
   // ─── Planning provenance (PLU-2.1) ───
   // All nullable and default-free so existing rows are untouched. A task has no
   // owner of its own (ACM-5.2): the owner is its session's. planDocumentId /
@@ -140,12 +148,6 @@ model Task {
   // of the same reason* count toward SKIP_BLOCK_THRESHOLD. Cleared to null by
   // resetSkip()/unblock() alongside skipCount/lastSkippedAt.
   lastSkipReason String?
-
-  // ─── Required-dispatch gate (review-dispatch-gate-3.3) ───
-  // Consecutive gate misses on this task's dev-task runs. Defaulted so
-  // existing rows read 0; POST /tasks/:id/gate in report mode never changes
-  // it (it only appends a TaskEvent with field "gate"). Enforce mode drives it.
-  gateMissCount Int @default(0)
 
   // ─── Claim / liveness (multi-agent execution) ───
   claimedBy   String? // agent ID that claimed this task
@@ -436,16 +438,6 @@ model PullRequest {
   lastAutoBlockReason String?
   lastAutoBlockedAt   String?
 
-  // ─── Required-dispatch gate (review-dispatch-gate-3.3) ───
-  // gateHold: nullable reason that holds the PR out of review and merge after
-  // a gate miss — distinct from `blocked`, which stays reserved for a repeat
-  // miss and other human-needed blocks. gateMissCount: consecutive gate
-  // misses (defaulted 0). POST /prs/:id/gate in report mode changes neither
-  // (it only appends a PullRequestEvent with field "gate"); enforce mode
-  // drives both.
-  gateHold      String?
-  gateMissCount Int     @default(0)
-
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
@@ -557,6 +549,9 @@ model ReviewerOutcome {
 
   verdict       String // pass verdict: APPROVE | COMMENT | REQUEST_CHANGES
   totalFindings Int // pass findings after merge and verification
+
+  // GitHub id of the posted review; set after posting, repeated on each row of the pass.
+  githubReviewId String?
 
   createdAt DateTime @default(now())
 

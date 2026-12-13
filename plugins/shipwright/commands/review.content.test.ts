@@ -266,7 +266,9 @@ describe("review.md — pre-post reviewer check (Step 10.6)", () => {
 
   it("strips each entry's @model suffix before the check (bare-type files and roster)", () => {
     expect(norm(stepBlock("10.6"))).toContain('map(sub("@[^@]*$"; ""))');
-    expect(norm(stepBlock("7"))).toContain("bare subagent type, any `@model` suffix dropped");
+    expect(norm(stepBlock("7"))).toContain(
+      "bare subagent type, any `@model` suffix dropped",
+    );
   });
 
   it("runs after Step 10.5 and before the Step 11 POST", () => {
@@ -595,6 +597,44 @@ describe("review.md — kept guards (DTA-10.4 'keep in spine')", () => {
     expect(block).toContain("after every ledger POST");
     expect(block).toContain(
       "**Never update task status when posting a review**",
+    );
+  });
+
+  it("Step 11: review id write is a separate later write, after the post, the 11a pass and 11b", () => {
+    const block = norm(stepBlock("11"));
+    const post = indexOfOrFail(
+      block,
+      "gh api -X POST /repos/{org}/{repo}/pulls/{pr}/reviews",
+    );
+    const pass = indexOfOrFail(block, "**Review pass (11a)**");
+    const complete = indexOfOrFail(block, "7. Step 11b.");
+    const printed = indexOfOrFail(block, "8. Print `Posted review for #{pr}");
+    const idWrite = indexOfOrFail(block, "9. **Review id write");
+    expect(pass).toBeLessThan(complete);
+    expect(complete).toBeLessThan(idWrite);
+    expect(printed).toBeLessThan(idWrite);
+    expect(post).toBeLessThan(idWrite);
+    expect(block).toContain("scripts/parse-review-id.ts");
+    const putRoute =
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: literal shell placeholder in asserted prompt text, not JS interpolation
+      "PUT $SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/review-passes/commit%3A${headRefOid}/github-review-id";
+    expect(block).toContain(putRoute);
+    expect(block).toContain('{"githubReviewId": "$REVIEW_ID"}');
+    expect(block).toContain("Staged reviews post nothing, so send nothing");
+    expect(norm(refs["ledger-and-findings.md"] ?? "")).toContain(putRoute);
+  });
+
+  it("Step 11: a missing URL, missing PR_RECORD_ID or failed id send is a non-fatal warning that never blocks the review", () => {
+    const block = norm(stepBlock("11"));
+    expect(block).toContain(
+      "Warning: review id write failed — continuing (non-fatal)",
+    );
+    expect(block).toContain("missing or unparseable `REVIEW_URL`");
+    expect(block).toContain("missing `PR_RECORD_ID`");
+    expect(block).toContain("non-2xx, 5xx included");
+    expect(block).toContain("never blocks completing the review");
+    expect(norm(refs["ledger-and-findings.md"] ?? "")).toContain(
+      "Warning: review id write failed — continuing (non-fatal)",
     );
   });
 

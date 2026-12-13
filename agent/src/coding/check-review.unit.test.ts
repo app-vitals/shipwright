@@ -155,17 +155,6 @@ describe("getReviewCandidates", () => {
     }
   });
 
-  test("a record carrying only the legacy gateHold (blocked unset) is still a candidate", async () => {
-    const result = await getReviewCandidates(
-      makeDeps([makePr()], async () => ({
-        commitSha: null,
-        reviewState: "pending",
-        gateHold: "gate: review missing reviewers",
-      })),
-    );
-    expect(result).toHaveLength(1);
-  });
-
   // POF-1.2: forwards authorIsBot/hasAutomatedLabel/hasShipwrightLabel from
   // the fetched PrInfo (pr.author.is_bot, pr.labels) into the returned
   // WorkPrCandidate — mirrors task-store's POF-1.1 deriveOrigin() inputs so

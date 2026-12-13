@@ -45,10 +45,6 @@ type MetricQueryKind =
   | { kind: "trends"; range: QueryDateRange; groupBy: TrendsGroupBy }
   | { kind: "featuresTasks"; range: QueryDateRange }
   | { kind: "featuresCi"; range: QueryDateRange }
-  | { kind: "featuresReviews"; range: QueryDateRange }
-  | { kind: "queueFunnel"; range: QueryDateRange }
-  | { kind: "queueCycleStarted"; range: QueryDateRange }
-  | { kind: "queueCycleMerged"; range: QueryDateRange }
   | {
       kind: "mergedPrsByRepo";
       range: QueryDateRange;
@@ -57,16 +53,7 @@ type MetricQueryKind =
   // Latest coverage per repo (always "now") + a trend over `range`
   // (defaults to "today", like the other endpoints).
   | { kind: "coverage"; range?: QueryDateRange }
-  | { kind: "prOutcomes"; range: QueryDateRange }
-  | { kind: "tokensTotals"; range: QueryDateRange }
-  | { kind: "tokensBySessionType"; range: QueryDateRange }
-  | { kind: "tokensByAgent"; range: QueryDateRange }
-  | { kind: "tokensTrends"; range: QueryDateRange }
-  | { kind: "tokensByAgentBySessionType"; range: QueryDateRange }
-  | { kind: "tokensByAgentByCron"; range: QueryDateRange }
-  | { kind: "tokensByAgentByModel"; range: QueryDateRange }
-  | { kind: "tokensByAgentByCronModel"; range: QueryDateRange }
-  | { kind: "costEfficiency"; range: QueryDateRange };
+  | { kind: "prOutcomes"; range: QueryDateRange };
 
 // ─── System-cron work metrics (SCM-8.3) ─────────────────────────────────────
 

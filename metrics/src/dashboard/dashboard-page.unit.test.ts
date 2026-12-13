@@ -104,29 +104,29 @@ describe("renderDashboardPage — structural invariants", () => {
   });
 });
 
-describe("renderDashboardPage — Token Usage section", () => {
-  test("includes Token Usage section heading", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain("Token Usage");
-  });
+describe("renderDashboardPage — token usage removed", () => {
+  for (const [label, opts] of [
+    ["signed-in", BASE_OPTS],
+    ["owner", { ...BASE_OPTS, isOwner: true }],
+    ["public", { userName: "Public", isOwner: false, readOnly: true }],
+  ] as const) {
+    test(`${label} page has no Token Usage section or token metric element`, () => {
+      const html = renderDashboardPage(opts);
+      expect(html).not.toContain("Token Usage");
+      expect(html).not.toContain('aria-label="Token usage"');
+      expect(html).not.toContain('id="token-section"');
+      expect(html).not.toMatch(/data-metric="token-/);
+      expect(html).not.toMatch(/id="token-(input|output|cache|cost)"/);
+      expect(html).not.toContain("token-trends");
+      expect(html).not.toContain("data-token-series");
+      expect(html).not.toContain('data-section="tokens"');
+    });
+  }
 
-  test("includes token KPI card elements", () => {
+  test("table markup shared by other sections keeps its token-table class", () => {
     const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain('id="token-input"');
-    expect(html).toContain('id="token-output"');
-    expect(html).toContain('id="token-cache"');
-  });
-
-  test("does not include session type breakdown table", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).not.toContain('id="token-session-table"');
-    expect(html).not.toContain('id="token-session-tbody"');
-  });
-
-  test("includes agent breakdown table", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain('id="token-agent-table"');
-    expect(html).toContain('id="token-agent-tbody"');
+    expect(html).toContain('class="token-table" id="coverage-repo-table"');
+    expect(html).toContain('class="token-table" id="system-crons-table"');
   });
 });
 
@@ -203,20 +203,32 @@ describe("renderDashboardPage — MG-1.2 clickable metrics: data-metric attribut
     expect(html).toContain('data-metric="simplify-consistency"');
   });
 
-  test("reviews-total and reviews-ship-it stat-rows have data-metric attributes", () => {
+  test("review labels: Clean first review replaces the SHIP IT metrics", () => {
     const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain('data-metric="reviews-total"');
-    expect(html).toContain('data-metric="reviews-ship-it"');
+    expect(html).toContain("Clean first review");
+    expect(html).toContain('data-metric="clean-first-review"');
+    expect(html).toContain('id="kpi-review-meta"');
+    for (const removed of [
+      "SHIP IT",
+      "Review Iterations",
+      "Total reviews",
+      'data-metric="reviews-total"',
+      'data-metric="reviews-ship-it"',
+      'data-metric="review-iterations"',
+      'data-metric="review-ship-it"',
+    ]) {
+      expect(html).not.toContain(removed);
+    }
   });
 
-  test("review-iterations stat-row is labeled honestly as an iteration proxy", () => {
+  test("feature table has no review column", () => {
     const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain('data-metric="review-iterations"');
-    expect(html).toContain("Review Iterations");
-    const iterationsRow = html
-      .split('data-metric="review-iterations"')[1]
-      ?.split("</div>")[0];
-    expect(iterationsRow).not.toContain("Findings");
+    const table = html.slice(
+      html.indexOf('class="features-table"'),
+      html.indexOf('id="features-tbody"'),
+    );
+    expect(table).toContain("CI Pass");
+    expect(table).not.toContain("Review");
   });
 
   test("efficiency stat-blocks have data-metric attributes", () => {
@@ -290,34 +302,6 @@ describe("renderDashboardPage — info icons: approved copy", () => {
   });
 });
 
-describe("renderDashboardPage — TK-1.1 token table columns", () => {
-  test("agent table does not have Input or Output column headers (replaced by Cron/DM)", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    const tokenSection = html.slice(
-      html.indexOf('aria-label="Token usage"'),
-      html.indexOf('aria-label="Feature breakdown"'),
-    );
-    const agentTable = tokenSection.slice(
-      tokenSection.indexOf('id="token-agent-table"'),
-    );
-    expect(agentTable).not.toContain("<th>Input</th>");
-    expect(agentTable).not.toContain("<th>Output</th>");
-  });
-
-  test("agent table Total column is labeled 'Total' not 'Total Tokens'", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    const tokenSection = html.slice(
-      html.indexOf('aria-label="Token usage"'),
-      html.indexOf('aria-label="Feature breakdown"'),
-    );
-    const agentTable = tokenSection.slice(
-      tokenSection.indexOf('id="token-agent-table"'),
-    );
-    expect(agentTable).not.toContain("<th>Total Tokens</th>");
-    expect(agentTable).toContain("<th>Total</th>");
-  });
-});
-
 describe("renderDashboardPage — MG-1.2 clickable metric graphs", () => {
   test("includes modal container markup", () => {
     const html = renderDashboardPage(BASE_OPTS);
@@ -333,7 +317,7 @@ describe("renderDashboardPage — MG-1.2 clickable metric graphs", () => {
     expect(html).toContain('data-metric="tasks-completed"');
     expect(html).toContain('data-metric="ci-first-pass"');
     expect(html).toContain('data-metric="shipwright-prs-merged"');
-    expect(html).toContain('data-metric="review-ship-it"');
+    expect(html).toContain('data-metric="clean-first-review"');
   });
 
   test("stat-row values have data-metric attributes", () => {
@@ -342,9 +326,6 @@ describe("renderDashboardPage — MG-1.2 clickable metric graphs", () => {
     expect(html).toContain('data-metric="ci-gates"');
     expect(html).toContain('data-metric="ci-first-pass-count"');
     expect(html).toContain('data-metric="avg-fix-attempts"');
-    // Reviews
-    expect(html).toContain('data-metric="reviews-total"');
-    expect(html).toContain('data-metric="reviews-ship-it"');
     // Simplify
     expect(html).toContain('data-metric="simplify-total"');
     // Removed with the Pipeline Queue section
@@ -367,13 +348,6 @@ describe("renderDashboardPage — MG-1.2 clickable metric graphs", () => {
     expect(html).toContain('data-metric="avg-files-changed"');
   });
 
-  test("token KPI cards have data-metric attributes", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain('data-metric="token-input"');
-    expect(html).toContain('data-metric="token-output"');
-    expect(html).toContain('data-metric="token-cache"');
-  });
-
   test("simplify category bar-vals have data-metric attributes", () => {
     const html = renderDashboardPage(BASE_OPTS);
     expect(html).toContain('data-metric="simplify-dry"');
@@ -392,34 +366,6 @@ describe("renderDashboardPage — MG-1.2 clickable metric graphs", () => {
   test("snapshot matches after MG-1.2 changes", () => {
     const html = renderDashboardPage(BASE_OPTS);
     expect(html).toMatchSnapshot();
-  });
-});
-
-describe("renderDashboardPage — CCT-2.2 cost KPI and table columns", () => {
-  test("Total Cost KPI card heading is present", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain("Total Cost");
-  });
-
-  test("session type table is absent (removed in ATB-2.2)", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).not.toContain('id="token-session-table"');
-  });
-
-  test("agent table has Cost ($) column header", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    const tokenStart = html.indexOf('aria-label="Token usage"');
-    const tokenEnd = html.indexOf("</section>", tokenStart);
-    const tokenSection = html.slice(tokenStart, tokenEnd);
-    const agentTable = tokenSection.slice(
-      tokenSection.indexOf('id="token-agent-table"'),
-    );
-    expect(agentTable).toContain("<th>Cost ($)</th>");
-  });
-
-  test("Total Cost KPI card has id token-cost", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain('id="token-cost"');
   });
 });
 
@@ -468,110 +414,18 @@ describe("renderDashboardPage — basePath", () => {
   });
 });
 
-describe("renderDashboardPage — ATB-2.2 hierarchical token breakdown", () => {
-  test("By Session Type panel is removed", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).not.toContain("By Session Type");
-  });
-
-  test("agent table has Agent Cron DM/Mention Total Cost columns", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    const tokenStart = html.indexOf('aria-label="Token usage"');
-    const tokenEnd = html.indexOf("</section>", tokenStart);
-    const tokenSection = html.slice(tokenStart, tokenEnd);
-    const agentTable = tokenSection.slice(
-      tokenSection.indexOf('id="token-agent-table"'),
-    );
-    expect(agentTable).toContain("<th>Agent</th>");
-    expect(agentTable).toContain("<th>Cron</th>");
-    expect(agentTable).toContain("<th>DM/Mention</th>");
-    expect(agentTable).toContain("<th>Total</th>");
-    expect(agentTable).toContain("<th>Cost ($)</th>");
-  });
-});
-
-describe("renderDashboardPage — TK-1.2 token trends chart", () => {
-  test("includes token trends chart canvas in Token Usage section", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain('id="token-trends-chart"');
-  });
-
-  test("includes token trends toggle button for Input", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain('data-token-series="input"');
-  });
-
-  test("includes token trends toggle button for Output", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain('data-token-series="output"');
-  });
-
-  test("includes token trends toggle button for Total", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain('data-token-series="total"');
-  });
-
-  test("includes token trends toggle button for All", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toContain('data-token-series="all"');
-  });
-
-  test("token trends chart container is inside the Token Usage section", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    const tokenStart = html.indexOf('aria-label="Token usage"');
-    const tokenEnd = html.indexOf("</section>", tokenStart);
-    const tokenSection = html.slice(tokenStart, tokenEnd);
-    expect(tokenSection).toContain('id="token-trends-chart"');
-  });
-
-  test("token trends toggle buttons are inside the Token Usage section", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    const tokenStart = html.indexOf('aria-label="Token usage"');
-    const tokenEnd = html.indexOf("</section>", tokenStart);
-    const tokenSection = html.slice(tokenStart, tokenEnd);
-    expect(tokenSection).toContain('data-token-series="input"');
-    expect(tokenSection).toContain('data-token-series="output"');
-    expect(tokenSection).toContain('data-token-series="total"');
-    expect(tokenSection).toContain('data-token-series="all"');
-  });
-
-  test("snapshot matches after TK-1.2 changes", () => {
-    const html = renderDashboardPage(BASE_OPTS);
-    expect(html).toMatchSnapshot();
-  });
-});
-
-describe("renderDashboardPage — PCE-1.4 Cost Efficiency card", () => {
-  test("renders Cost Efficiency section when readOnly: true", () => {
-    const html = renderDashboardPage({ userName: "Public", readOnly: true });
-    expect(html).toContain('id="cost-efficiency-section"');
-    expect(html).toContain("Cost Efficiency");
-  });
-
-  test("does NOT render Cost Efficiency section when readOnly: false (default)", () => {
-    const html = renderDashboardPage({ userName: "Alice" });
-    expect(html).not.toContain('id="cost-efficiency-section"');
-  });
-
-  test("does NOT render Cost Efficiency section when readOnly is explicitly false", () => {
-    const html = renderDashboardPage({ userName: "Alice", readOnly: false });
-    expect(html).not.toContain('id="cost-efficiency-section"');
-  });
-
-  test("Cost Efficiency section contains model-mix bar", () => {
-    const html = renderDashboardPage({ userName: "Public", readOnly: true });
-    expect(html).toContain('class="model-mix-bar"');
-  });
-
-  test("Cost Efficiency section contains savings line elements", () => {
-    const html = renderDashboardPage({ userName: "Public", readOnly: true });
-    expect(html).toContain('id="ce-savings-line"');
-  });
-
-  test("Cost Efficiency section contains the static caveat", () => {
-    const html = renderDashboardPage({ userName: "Public", readOnly: true });
-    expect(html).toContain("all-Opus assumes identical token counts");
-  });
+describe("renderDashboardPage — cost efficiency removed", () => {
+  for (const readOnly of [true, false]) {
+    test(`readOnly: ${readOnly} renders no Cost Efficiency section or cost figure`, () => {
+      const html = renderDashboardPage({ userName: "Alice", readOnly });
+      expect(html).not.toContain("cost-efficiency");
+      expect(html).not.toContain("Cost Efficiency");
+      expect(html).not.toContain("model-mix");
+      expect(html).not.toContain("Routed Cost");
+      expect(html).not.toContain("All-Opus");
+      expect(html).not.toMatch(/id="ce-/);
+    });
+  }
 
   test("readOnly page snapshot matches", () => {
     const html = renderDashboardPage({ userName: "Public", readOnly: true });
@@ -586,17 +440,16 @@ describe("renderDashboardPage — PPL-1.2 readOnly variant", () => {
     readOnly: true,
   });
 
-  test("omits the Token Usage section and by-agent table", () => {
+  test("renders no Token Usage section", () => {
     expect(html).not.toContain("Token Usage");
     expect(html).not.toContain('id="token-agent-table"');
-    expect(html).not.toContain('id="token-input"');
   });
 
   test("keeps the pipeline KPI cards", () => {
     expect(html).toContain("Tasks Completed");
     expect(html).toContain("CI First-Pass Rate");
     expect(html).toContain("Shipwright PRs Merged");
-    expect(html).toContain("Review SHIP IT Rate");
+    expect(html).toContain("Clean first review");
   });
 
   test("keeps the pipeline metric panels", () => {
@@ -604,12 +457,6 @@ describe("renderDashboardPage — PPL-1.2 readOnly variant", () => {
     expect(html).toContain("Pipeline Quality");
     expect(html).toContain("Feature Breakdown");
     expect(html).toContain("Trends");
-  });
-
-  test("default (readOnly unset) still renders the Token Usage section", () => {
-    const full = renderDashboardPage(BASE_OPTS);
-    expect(full).toContain("Token Usage");
-    expect(full).toContain('id="token-agent-table"');
   });
 });
 
@@ -648,7 +495,7 @@ describe("renderDashboardPage — CPP-1.4 PR Commits panel", () => {
     expect(html).toContain('data-metric="pr-commits-implementation"');
   });
 
-  test("PR Commits panel is peer to CI Gates, Simplify, Reviews, Coverage in quality grid", () => {
+  test("PR Commits panel is peer to CI Gates, Simplify, Coverage in quality grid", () => {
     const html = renderDashboardPage(BASE_OPTS);
     const qualitySection = html.slice(
       html.indexOf('aria-label="Pipeline quality"'),
@@ -656,7 +503,6 @@ describe("renderDashboardPage — CPP-1.4 PR Commits panel", () => {
     );
     expect(qualitySection).toContain("CI Gates");
     expect(qualitySection).toContain("Simplify Fixes");
-    expect(qualitySection).toContain("Reviews");
     expect(qualitySection).toContain("Coverage");
     expect(qualitySection).toContain("PR Commits");
   });
@@ -808,25 +654,16 @@ describe("renderDashboardPage — staged section markers", () => {
   test("authenticated page stages every below-the-fold section with a placeholder and retry button", () => {
     const html = renderDashboardPage({ userName: "Alice" });
     expect(stagedKeys(html).sort()).toEqual(
-      [
-        "coverage",
-        "features",
-        "mergedPrs",
-        "readiness",
-        "systemCrons",
-        "tokens",
-      ].sort(),
+      ["coverage", "features", "mergedPrs", "readiness", "systemCrons"].sort(),
     );
     const retries = html.match(/<button type="button" class="section-retry"/g);
-    expect(retries?.length).toBe(6);
+    expect(retries?.length).toBe(5);
     expect(html).toContain("--section-min-height:");
   });
 
-  test("public page stages the same sections it renders (cost efficiency, no admin-only ones)", () => {
+  test("public page stages the same sections it renders (no admin-only ones)", () => {
     const html = renderDashboardPage({ userName: "Public", readOnly: true });
-    expect(stagedKeys(html).sort()).toEqual(
-      ["costEfficiency", "features", "mergedPrs"].sort(),
-    );
+    expect(stagedKeys(html).sort()).toEqual(["features", "mergedPrs"].sort());
   });
 
   test("summary KPIs, trends and summary-derived panels are not staged", () => {

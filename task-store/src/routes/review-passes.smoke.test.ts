@@ -19,6 +19,7 @@
 
 import { describe, expect, it } from "bun:test";
 import { createTaskStoreApp } from "../app.ts";
+import { NotFoundError } from "../errors.ts";
 import type { PullRequest } from "../index.ts";
 import type { PullRequestServiceLike } from "../pull-request-service.ts";
 import { type ReviewPassInput, reviewPassKey } from "../review-pass.ts";
@@ -96,6 +97,12 @@ function makeApp() {
   const recordCalls: Array<{ id: string; input: ReviewPassInput }> = [];
   const listCalls: Array<{ id: string; filter?: ListReviewPassesFilter }> = [];
   const stored = new Set<string>();
+  const ids = new Map<string, string>();
+  const setCalls: Array<{
+    id: string;
+    passKey: string;
+    githubReviewId: string;
+  }> = [];
 
   const reviewPassService: ReviewPassServiceLike = {
     async record(id, input) {
@@ -110,6 +117,7 @@ function makeApp() {
         reviewCycle: input.reviewCycle ?? null,
         verdict: input.verdict,
         totalFindings: input.totalFindings,
+        githubReviewId: null,
         createdAt: new Date("2026-12-12T12:00:00.000Z"),
         outcomes: [],
         findings: [],
@@ -119,6 +127,26 @@ function makeApp() {
     async list(id, filter) {
       listCalls.push({ id, filter });
       return [];
+    },
+    async setGithubReviewId(id, passKey, githubReviewId) {
+      setCalls.push({ id, passKey, githubReviewId });
+      if (!stored.has(`${id}|${passKey}`)) {
+        throw new NotFoundError("review pass not found");
+      }
+      const existing = ids.get(`${id}|${passKey}`);
+      if (existing === undefined) ids.set(`${id}|${passKey}`, githubReviewId);
+      return {
+        prRecordId: id,
+        passKey,
+        commitSha: null,
+        reviewCycle: null,
+        verdict: "COMMENT",
+        totalFindings: 1,
+        githubReviewId: ids.get(`${id}|${passKey}`) as string,
+        createdAt: new Date("2026-12-12T12:00:00.000Z"),
+        outcomes: [],
+        findings: [],
+      };
     },
   };
 
@@ -140,7 +168,7 @@ function makeApp() {
     reviewPassService,
     scopeResolver: async () => ({ repos: [REPO], accountId: ACCOUNT_A }),
   });
-  return { app, recordCalls, listCalls };
+  return { app, recordCalls, listCalls, setCalls };
 }
 
 type App = ReturnType<typeof makeApp>["app"];
@@ -281,5 +309,90 @@ describe("GET /prs/:id/review-passes", () => {
     expect(
       (await get(app, "/prs/pr-b/review-passes", AGENT_TOKEN)).status,
     ).toBe(404);
+  });
+});
+
+describe("PUT /prs/:id/review-passes/:passKey/github-review-id (quality-recording-6.1)", () => {
+  const PATH = "/prs/pr-a/review-passes/commit%3Asha-1/github-review-id";
+
+  function put(app: App, path: string, body: unknown, token = ADMIN_TOKEN) {
+    return app.request(path, {
+      method: "PUT",
+      headers: {
+        Authorization: `Bearer ${token}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(body),
+    });
+  }
+
+  it("200 returns the pass with the id; the decoded pass key reaches the service", async () => {
+    const { app, setCalls } = makeApp();
+    await post(app, "/prs/pr-a/review-passes", PASS);
+    const res = await put(app, PATH, { githubReviewId: "9001" });
+    expect(res.status).toBe(200);
+    expect(
+      ((await res.json()) as { githubReviewId: string }).githubReviewId,
+    ).toBe("9001");
+    expect(setCalls).toEqual([
+      { id: "pr-a", passKey: "commit:sha-1", githubReviewId: "9001" },
+    ]);
+  });
+
+  it("re-sending, or sending a different id, keeps the stored id", async () => {
+    const { app } = makeApp();
+    await post(app, "/prs/pr-a/review-passes", PASS);
+    await put(app, PATH, { githubReviewId: "9001" });
+    for (const id of ["9001", "9002"]) {
+      const res = await put(app, PATH, { githubReviewId: id });
+      expect(res.status).toBe(200);
+      expect(
+        ((await res.json()) as { githubReviewId: string }).githubReviewId,
+      ).toBe("9001");
+    }
+  });
+
+  it("404 for a pass that does not exist", async () => {
+    const { app } = makeApp();
+    const res = await put(app, PATH, { githubReviewId: "9001" });
+    expect(res.status).toBe(404);
+  });
+
+  it("404 for an unknown PR and for an agent token of another account; service not called", async () => {
+    const { app, setCalls } = makeApp();
+    expect(
+      (
+        await put(
+          app,
+          "/prs/nope/review-passes/commit%3Asha-1/github-review-id",
+          {
+            githubReviewId: "1",
+          },
+        )
+      ).status,
+    ).toBe(404);
+    expect(
+      (
+        await put(
+          app,
+          "/prs/pr-b/review-passes/commit%3Asha-1/github-review-id",
+          { githubReviewId: "1" },
+          AGENT_TOKEN,
+        )
+      ).status,
+    ).toBe(404);
+    expect(setCalls).toEqual([]);
+  });
+
+  it("400 on a missing id, an empty id or extra fields; service not called", async () => {
+    const { app, setCalls } = makeApp();
+    for (const body of [
+      {},
+      { githubReviewId: "" },
+      { githubReviewId: "1", verdict: "APPROVE" },
+    ]) {
+      expect((await put(app, PATH, body)).status).toBe(400);
+    }
+    expect(setCalls).toEqual([]);
   });
 });

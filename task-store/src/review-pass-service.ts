@@ -28,6 +28,7 @@ export interface ReviewPass {
   reviewCycle: number | null;
   verdict: string;
   totalFindings: number;
+  githubReviewId: string | null;
   createdAt: Date;
   outcomes: ReviewerOutcome[];
   findings: ReviewFinding[];
@@ -54,6 +55,11 @@ export interface ReviewPassServiceLike {
     prRecordId: string,
     filter?: ListReviewPassesFilter,
   ): Promise<ReviewPass[]>;
+  setGithubReviewId(
+    prRecordId: string,
+    passKey: string,
+    githubReviewId: string,
+  ): Promise<ReviewPass>;
 }
 
 /** Groups rows into passes, oldest pass first. */
@@ -72,6 +78,7 @@ function groupPasses(
         reviewCycle: o.reviewCycle,
         verdict: o.verdict,
         totalFindings: o.totalFindings,
+        githubReviewId: o.githubReviewId,
         createdAt: o.createdAt,
         outcomes: [],
         findings: [],
@@ -163,6 +170,38 @@ export class ReviewPassService implements ReviewPassServiceLike {
       ]);
       const [pass] = groupPasses(outcomes, findings);
       return { pass: pass as ReviewPass, created: removed.count === 0 };
+    });
+  }
+
+  /**
+   * Sets the posted review id on every outcome row of an existing pass. A pass
+   * that already has an id keeps it (resending is a no-op; a different id is
+   * ignored). Throws NotFoundError when the pass does not exist.
+   */
+  async setGithubReviewId(
+    prRecordId: string,
+    passKey: string,
+    githubReviewId: string,
+  ): Promise<ReviewPass> {
+    return await this.prisma.$transaction(async (tx) => {
+      const key = { prRecordId, passKey };
+      await tx.reviewerOutcome.updateMany({
+        where: { ...key, githubReviewId: null },
+        data: { githubReviewId },
+      });
+      const [outcomes, findings] = await Promise.all([
+        tx.reviewerOutcome.findMany({
+          where: key,
+          orderBy: { reviewerType: "asc" },
+        }),
+        tx.reviewFinding.findMany({
+          where: key,
+          orderBy: { position: "asc" },
+        }),
+      ]);
+      const [pass] = groupPasses(outcomes, findings);
+      if (!pass) throw new NotFoundError("review pass not found");
+      return pass;
     });
   }
 

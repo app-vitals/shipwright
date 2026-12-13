@@ -94,3 +94,17 @@ duplicates rows. The record is observation only: it never re-scores adherence or
 4. `curl -s -o /dev/null -w '%{http_code}' -X POST ... "$SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/review-passes" -d "$PAYLOAD"`.
    A script error, a non-2xx status (5xx included) or a missing `PR_RECORD_ID` prints
    `Warning: review pass write failed — continuing (non-fatal)` and the review goes on to 11b.
+
+## Posted review id write (Step 11, item 9)
+
+A separate, later write from the 11a pass write. The pass row is written before the review is posted, so its GitHub
+review id is added afterwards, once the review is submitted and item 8 has printed the URL.
+
+1. `REVIEW_ID=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/parse-review-id.ts" "$REVIEW_URL")` prints the numeric id from the
+   `#pullrequestreview-<id>` fragment of `REVIEW_URL`, or nothing when there is no match.
+2. `PUT $SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/review-passes/commit%3A${headRefOid}/github-review-id` with body
+   `{"githubReviewId": "$REVIEW_ID"}`. The pass key is the same `commit:<headRefOid>` the 11a POST used, URL-encoded.
+   The route is idempotent: a resend changes nothing and an id already set is kept.
+3. Staged reviews post nothing, so they send nothing. A missing or unparseable `REVIEW_URL`, a missing `PR_RECORD_ID`, or any
+   failed send (non-2xx, 5xx included) prints `Warning: review id write failed — continuing (non-fatal)`. It never blocks
+   completing the review.

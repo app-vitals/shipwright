@@ -193,7 +193,7 @@ describe("fetchConcurrent", () => {
     const errors = [];
     const entries = [
       {
-        url: "/queue",
+        url: "/features",
         parse: (r) => r.json(),
         onError: (err) => {
           errors.push(err);
@@ -1030,7 +1030,7 @@ describe("createSectionLoader", () => {
     expect(fetches).toHaveLength(1);
     expect(rendered).toEqual([["features", { rows: 1 }]]);
     expect(loader.isRequested("features")).toBe(true);
-    expect(loader.isRequested("tokens")).toBe(false);
+    expect(loader.isRequested("coverage")).toBe(false);
   });
 
   test("reloadLoaded refetches only sections that were requested", async () => {
@@ -1038,13 +1038,13 @@ describe("createSectionLoader", () => {
     const p = loader.ensureLoaded("features", "7d");
     fetches[0].d.resolve({});
     await p;
-    loader.ensureLoaded("tokens", "7d");
+    loader.ensureLoaded("coverage", "7d");
     fetches[1].d.resolve({});
     fetches.length = 0;
     loader.reloadLoaded("30d");
     expect(fetches.map((f) => [f.key, f.range])).toEqual([
       ["features", "30d"],
-      ["tokens", "30d"],
+      ["coverage", "30d"],
     ]);
   });
 
@@ -1057,13 +1057,13 @@ describe("createSectionLoader", () => {
   test("a failing section reports only its own error; others still render", async () => {
     const { loader, fetches, rendered, errors } = setup();
     const a = loader.ensureLoaded("features", "7d");
-    const b = loader.ensureLoaded("tokens", "7d");
+    const b = loader.ensureLoaded("coverage", "7d");
     fetches[0].d.reject(new Error("boom"));
     fetches[1].d.resolve({ ok: true });
     expect((await a).status).toBe("error");
     expect((await b).status).toBe("rendered");
     expect(errors).toEqual([["features", "boom"]]);
-    expect(rendered).toEqual([["tokens", { ok: true }]]);
+    expect(rendered).toEqual([["coverage", { ok: true }]]);
   });
 
   test("a throwing render is isolated to its section as an error", async () => {
@@ -1075,7 +1075,7 @@ describe("createSectionLoader", () => {
       onError: (key, err) => errors.push([key, err.message]),
     });
     const a = loader.ensureLoaded("features", "7d");
-    const b = loader.ensureLoaded("tokens", "7d");
+    const b = loader.ensureLoaded("coverage", "7d");
     fetches[0].d.resolve({});
     fetches[1].d.resolve({});
     expect((await a).status).toBe("error");
@@ -1113,14 +1113,14 @@ describe("createSectionLoader", () => {
     const a = loader.ensureLoaded("features", "7d");
     fetches[0].d.resolve({});
     await a;
-    const b = loader.ensureLoaded("tokens", "7d");
+    const b = loader.ensureLoaded("coverage", "7d");
     fetches[1].d.reject(new Error("x"));
     await b;
     expect(states).toEqual([
       ["features", "loading"],
       ["features", "loaded"],
-      ["tokens", "loading"],
-      ["tokens", "error"],
+      ["coverage", "loading"],
+      ["coverage", "error"],
     ]);
   });
 });
@@ -1189,12 +1189,10 @@ describe("account param handling", () => {
     }
     for (const key of [
       "features",
-      "tokens",
       "mergedPrs",
       "coverage",
       "readiness",
       "systemCrons",
-      "costEfficiency",
     ]) {
       expect(buildSectionPath(key, "7d", all)).toContain("accountId=all");
     }
@@ -1205,15 +1203,13 @@ describe("account param handling", () => {
     expect(buildAdminTasksHref("", {}, all)).not.toContain("account=");
   });
 
-  test("all seven staged sections carry accountId", () => {
+  test("all five staged sections carry accountId", () => {
     const keys = [
       "features",
-      "tokens",
       "mergedPrs",
       "coverage",
       "readiness",
       "systemCrons",
-      "costEfficiency",
     ];
     for (const key of keys) {
       expect(buildSectionPath(key, "7d", "acct_1")).toContain(

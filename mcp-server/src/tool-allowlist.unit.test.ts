@@ -99,6 +99,17 @@ describe("review-pass routes stay off the MCP surface (quality-recording-2.1)", 
     expect(allowedTools(tools)).toEqual([]);
   });
 
+  it("excludes the review-id write (quality-recording-6.1)", async () => {
+    const spec = (await Bun.file(
+      new URL("../../task-store/openapi.json", import.meta.url),
+    ).json()) as { paths: Record<string, Record<string, unknown>> };
+    const ops =
+      spec.paths["/prs/{id}/review-passes/{passKey}/github-review-id"] ?? {};
+    expect(Object.keys(ops)).toEqual(["put"]);
+    // generate-mcp-tools names a trailing action segment <resource>_<slug>.
+    expect(EXCLUDED_TOOLS).toContain("prs_github_review_id");
+  });
+
   it("excludes the CI results read (pipeline-friction-2.2)", () => {
     expect(EXCLUDED_TOOLS).toContain("prs_ci_results");
     const tool = {
@@ -108,5 +119,63 @@ describe("review-pass routes stay off the MCP surface (quality-recording-2.1)", 
       pathTemplate: "/prs/{id}/ci-results",
     };
     expect(allowedTools([tool])).toEqual([]);
+  });
+
+  it("keeps the block-episode routes off the MCP surface", async () => {
+    const { readFileSync } = await import("node:fs");
+    const { join } = await import("node:path");
+    const spec = JSON.parse(
+      readFileSync(
+        join(import.meta.dir, "../../task-store/openapi.json"),
+        "utf8",
+      ),
+    ) as { paths: Record<string, Record<string, unknown>> };
+    const paths = Object.keys(spec.paths).filter((p) =>
+      p.startsWith("/block-episodes"),
+    );
+    expect(paths.sort()).toEqual([
+      "/block-episodes",
+      "/block-episodes/summary",
+    ]);
+    const tools = [
+      { name: "block-episodes_list" },
+      { name: "block-episodes_summary" },
+    ].map((t) => ({
+      ...(generatedTools[0] as (typeof generatedTools)[number]),
+      ...t,
+    }));
+    expect(allowedTools(tools)).toEqual([]);
+    expect(allowedTools(generatedTools).map((t) => t.name)).not.toEqual(
+      expect.arrayContaining(["block-episodes_list"]),
+    );
+  });
+});
+
+describe("CI result reads stay off the MCP surface (pipeline-friction-3.2)", () => {
+  const readTools = [
+    { name: "ci-results_list", pathTemplate: "/ci-results" },
+    { name: "ci-results_summary", pathTemplate: "/ci-results/summary" },
+  ] as const;
+
+  it("excludes the list and summary tools from the allowlist", () => {
+    for (const { name, pathTemplate } of readTools) {
+      expect(EXCLUDED_TOOLS).toContain(name);
+      const tool = {
+        ...(generatedTools[0] as (typeof generatedTools)[number]),
+        name,
+        method: "GET",
+        pathTemplate,
+      };
+      expect(allowedTools([tool])).toEqual([]);
+    }
+  });
+
+  it("exposes no /ci-results route in the allowed tool list", () => {
+    const allowed = allowedTools(generatedTools);
+    expect(
+      allowed.filter((t) => t.pathTemplate.startsWith("/ci-results")),
+    ).toEqual([]);
+    expect(allowed.map((t) => t.name)).not.toContain("ci-results_list");
+    expect(allowed.map((t) => t.name)).not.toContain("ci-results_summary");
   });
 });

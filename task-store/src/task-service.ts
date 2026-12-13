@@ -1837,14 +1837,20 @@ export class TaskService implements TaskServiceLike {
     let updated: Task;
     try {
       updated = await this.transact(async (tx) => {
-        // Lock the row only when metadata is being merged: the
-        // read-merge-write below must not interleave with another writer's
-        // (each writer owns one top-level key, so merges commute only if
-        // serialized).
-        if (patch.metadata !== undefined) {
+        // Lock the row when metadata is being merged (the read-merge-write
+        // below must not interleave with another writer's: each writer owns
+        // one top-level key, so merges commute only if serialized) or
+        // causedByPr is being written (first-write-wins, see below).
+        if (patch.metadata !== undefined || patch.causedByPr !== undefined) {
           await tx.$queryRaw`SELECT id FROM "Task" WHERE id = ${id} FOR UPDATE`;
         }
         const existing = await tx.task.findUnique({ where: { id } });
+        // quality-recording 7.1: causedByPr is first-write-wins — once set it
+        // is never changed (the rest of the PATCH still applies). The row lock
+        // above makes two concurrent first writes serialize.
+        if (patch.causedByPr !== undefined && existing?.causedByPr != null) {
+          delete data.causedByPr;
+        }
         if (patch.metadata !== undefined) {
           if (!isJsonObject(patch.metadata)) {
             throw new BadRequestError(

@@ -20,7 +20,6 @@ import {
 const CLOCK = FixedClock("2026-06-10T12:00:00.000Z");
 const RANGE = { from: "2026-06-01", to: "2026-06-09" } as const;
 const ZERO = { input: 0, output: 0, cacheRead: 0, cacheCreation: 0, total: 0 };
-const EMPTY_CHAT = { totals: ZERO, byAgent: [], byModel: [], daily: [] };
 
 const prs = fixture.listPrs_pr_outcomes.body.prs as unknown as PrRecord[];
 
@@ -58,7 +57,7 @@ function cronStats(
 function provider(baselines: ReturnType<typeof baseline>[]) {
   return new TaskStoreProvider(
     new RecordedTaskStoreClient([], prs),
-    new RecordedAdminMetricsClient(cronStats(baselines), EMPTY_CHAT),
+    new RecordedAdminMetricsClient(cronStats(baselines)),
     CLOCK,
   );
 }
@@ -111,7 +110,7 @@ describe("TaskStoreProvider prOutcomes (PAU-1.8)", () => {
   test("admin stats failure degrades to an empty table", async () => {
     const p = new TaskStoreProvider(
       new RecordedTaskStoreClient([], prs),
-      new FaultingCronAdminMetricsClient(cronStats([]), EMPTY_CHAT),
+      new FaultingCronAdminMetricsClient(),
       CLOCK,
     );
     const t = await p.query({ kind: "prOutcomes", range: RANGE });

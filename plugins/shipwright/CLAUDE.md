@@ -215,7 +215,7 @@ dispatch). Reuse `blocked` and give it a distinct `blockedReason` prefix instead
 `hitl` is a separate concept: it marks work that needs a human to execute it. It is not a
 second way to block, and does not replace `blocked`.
 
-Worked example: the required-dispatch gate originally added a `gateHold` field on the PR. It
+Worked example: the required-dispatch gate originally added a hold field on the PR. It
 was removed in favor of `blocked=true` with a `gate:` `blockedReason`, so `/unblock` and every
 candidate provider already handle it.
 

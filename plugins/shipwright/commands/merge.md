@@ -496,7 +496,7 @@ REPO="{org}/{repo}"
 ALL_GREEN=false
 for i in $(seq 1 20); do
   RUNS_JSON=$(gh api "repos/$REPO/actions/runs?per_page=50" \
-    --jq "[.workflow_runs[] | select(.head_sha == \"$SQUASH_SHA\") | {id, name, workflow_id, run_number, status, conclusion}]")
+    --jq "[.workflow_runs[] | select(.head_sha == \"$SQUASH_SHA\") | {id, name, workflow_id, run_number, run_attempt, status, conclusion}]")
   ALL_GREEN=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/is-ci-green.ts" "$RUNS_JSON")
   [ "$ALL_GREEN" = "true" ] && break
   sleep 30
@@ -514,7 +514,9 @@ runs not yet seen). `is-ci-green.ts` dedups by `workflow_id` (latest `run_number
 ```
 ✓ Post-merge CI passed ({elapsed}m)
 ```
-Tasks stay `merged` — no further task-store writes. Proceed to Step 5.
+Tasks stay `merged`. If `RERUN_IDS` is non-empty, first re-send each rerun run's row with the
+**Send the classification** block in 4a below (`{conclusion}` = the rerun's green conclusion, same `CLASS`), so a
+passing flake is stored with its outcome. No other task-store writes. Proceed to Step 5.
 
 **Failed run** (`ALL_GREEN` is not `"true"` and a latest-per-workflow run has a terminal
 non-green `conclusion` — `failure`, `cancelled`, `timed_out`, `action_required`, `stale`, or
@@ -535,6 +537,47 @@ CLASS=$(bun run "${CLAUDE_PLUGIN_ROOT}/scripts/classify-ci-failure.ts" "$CLASS_I
 # CLASS = {"classification":"infra-flake"|"real-failure","reason":"...","scanNeverRan":true|false}
 ```
 If any of these commands fails, treat the run as a real failure (fail closed).
+
+**Send the classification.** Right after the classifier returns, send its result as the optional
+`classification` on this workflow's CI result with `PATCH /prs/$PR_RECORD_ID` `ciResults` (see
+[task-store-pr-tracking.md](../../../docs/task-store-pr-tracking.md#ci-workflow-results)). This
+writes only the failed workflow's result (`phase: post_merge`); no other result is written, and the
+watch, block and single rerun below are unchanged. Skip the send when the classifier failed closed
+(empty or `null` `classification`). The send upserts the whole row, so it carries the failed job
+names from `RUN_JSON` (`null` when it was not read) and the failed run's `run_attempt` from
+`RUNS_JSON` as `{run_attempt}` (the same entry that gave `{name}`, `{conclusion}` and `{id}`; a blank
+or non-numeric value is sent as `1`, so it never empties the body). `finalConclusion` depends on
+what happens next:
+- **`infra-flake` that 4b will rerun** (`{id}` not in `RERUN_IDS`): omit `finalConclusion`, so the
+  row stays pending (`ciBaseRed` provisional) until the rerun resolves.
+- **`real-failure`**: send the failed `{conclusion}` as `finalConclusion`.
+- **Rerun resolved** (`{id}` already in `RERUN_IDS`: an exhausted rerun here, or a passing rerun on
+  Green below): send the rerun's `{conclusion}` as `finalConclusion`, `attemptCount` 2 and
+  `attemptConclusions` `[attempt 1, rerun]`.
+```bash
+CLS=$(echo "$CLASS" | jq -r '.classification // empty' 2>/dev/null)
+FIRST="{conclusion}"; FC="{conclusion}"; ATTEMPT="{run_attempt}"; ATTEMPTS=null
+if [[ " $RERUN_IDS " == *" {id} "* ]]; then
+  FIRST=$(gh api "repos/$REPO/actions/runs/{id}/attempts/1" --jq .conclusion 2>/dev/null) || FIRST="{conclusion}"
+  ATTEMPT=2
+  ATTEMPTS=$(jq -nc --arg a "$FIRST" --arg b "{conclusion}" '[$a, $b]')
+elif [ "$CLS" = "infra-flake" ]; then
+  FC=""   # 4b reruns it: leave finalConclusion pending
+fi
+if [ -n "$PR_RECORD_ID" ] && [ -n "$CLS" ]; then
+  curl -sf -X PATCH \
+    -H "Authorization: Bearer $SHIPWRIGHT_TASK_STORE_TOKEN" \
+    -H "Content-Type: application/json" \
+    "$SHIPWRIGHT_TASK_STORE_URL/prs/$PR_RECORD_ID" \
+    -d "$(jq -nc --arg sha "$SQUASH_SHA" --arg wf "{name}" --arg c "$FIRST" --arg fc "$FC" \
+      --arg attempt "$ATTEMPT" --arg cls "$CLS" --argjson attempts "$ATTEMPTS" \
+      --argjson run "${RUN_JSON:-null}" \
+      '{ciResults: [({commitSha: $sha, workflowName: $wf, phase: "post_merge", firstConclusion: $c, attemptCount: (($attempt | tonumber?) // 1), classification: $cls, failedJobNames: (if $run then [$run.jobs[]? | select(.conclusion == "failure") | .name] else null end)} + (if $fc == "" then {} else {finalConclusion: $fc} end) + (if $attempts then {attemptConclusions: $attempts} else {} end))]}')" >/dev/null \
+    || echo "⚠ Could not send the CI classification — continuing"
+fi
+```
+A failed send (or no `PR_RECORD_ID`) prints a warning and never blocks the merge step: continue to
+4b either way.
 
 **4b. Rerun an infra flake once.** Keep a `RERUN_IDS` list (empty at the start of the watch).
 There is at most one rerun per run ID. If `classification` is `infra-flake` and `{id}` is not

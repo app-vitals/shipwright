@@ -2,26 +2,21 @@
  * metrics/src/lib/admin-metrics-client.ts
  * Slim read-only HTTP client for the admin token-aggregation endpoints.
  *
- * The metrics TaskStoreProvider sources its `tokens*` metric kinds from two
- * disjoint admin data sources:
- *   - cron-run tokens  (AgentCronRun)                      → the "cron"  session source
- *   - chat daily tokens (AgentChatTokenUsageDailyByModel)   → the "chat" session source
- * These two buckets never overlap, so summing them is the correct, no-double-
- * counting total. The admin server returns already-grouped aggregates; this
- * client just shuttles them. Mirrors accounts-client.ts (Bearer auth, trailing-
+ * The metrics TaskStoreProvider reads cron-run aggregates (AgentCronRun) for
+ * PR outcomes. The admin server returns already-grouped
+ * aggregates; this client just shuttles them. Mirrors accounts-client.ts (Bearer auth, trailing-
  * slash strip, typed error).
  */
 
 // ─── Token aggregate shapes ───────────────────────────────────────────────────
 
-/** A single rolled-up token aggregate. `costUsd` present where the source has it. */
+/** A single rolled-up token aggregate. */
 export interface TokenAggregate {
   input: number;
   output: number;
   cacheRead: number;
   cacheCreation: number;
   total: number;
-  costUsd?: number;
 }
 
 /** A token aggregate keyed by a grouping value (agent id, cron name, model, …). */
@@ -89,14 +84,6 @@ export interface ContextBaselineAggregate {
   lastSeen: string;
 }
 
-/** Chat-daily-sourced stats: per-agent + per-model + daily. */
-export interface ChatTokenStats {
-  totals: TokenAggregate;
-  byAgent: KeyedTokenAggregate[];
-  byModel: DoubleKeyedTokenAggregate[]; // key1=agentId, key2=model
-  daily: DailyTokenAggregate[];
-}
-
 // ─── Error type ───────────────────────────────────────────────────────────────
 
 export class AdminMetricsClientError extends Error {
@@ -117,11 +104,6 @@ export interface AdminMetricsClient {
     to?: string;
     accountId?: string;
   }): Promise<CronRunTokenStats>;
-  chatTokenStats(params: {
-    from?: string;
-    to?: string;
-    accountId?: string;
-  }): Promise<ChatTokenStats>;
 }
 
 // ─── HTTP implementation ──────────────────────────────────────────────────────
@@ -187,24 +169,6 @@ export class HttpAdminMetricsClient implements AdminMetricsClient {
     // Aggregated across all agents server-side; `:id` reserved for future scope.
     return this.fetch<CronRunTokenStats>(
       `/agents/all/cron-runs/stats${HttpAdminMetricsClient.query(params)}`,
-    );
-  }
-
-  async chatTokenStats(params: {
-    from?: string;
-    to?: string;
-    accountId?: string;
-  }): Promise<ChatTokenStats> {
-    // The chat-tokens endpoint uses z.string().date() (YYYY-MM-DD) — the
-    // underlying table is date-only. Slice any ISO datetime strings to the
-    // date portion before forwarding so the schema accepts them.
-    const dateParams = {
-      from: params.from ? params.from.slice(0, 10) : undefined,
-      to: params.to ? params.to.slice(0, 10) : undefined,
-      accountId: params.accountId,
-    };
-    return this.fetch<ChatTokenStats>(
-      `/agents/chat-tokens/daily/stats${HttpAdminMetricsClient.query(dateParams)}`,
     );
   }
 }

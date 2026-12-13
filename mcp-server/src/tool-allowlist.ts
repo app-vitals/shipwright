@@ -78,6 +78,10 @@ import type { GeneratedTool } from "./generated-tools.ts";
  * as `sessions_update` / `prs_census` — document registration is driven by
  * the planning skills over HTTP, not by ad hoc MCP callers.
  *
+ * pipeline-friction-3.1 added `GET /block-episodes` and
+ * `GET /block-episodes/summary` (block-episode list and summary reads); both
+ * are excluded, so regenerating the tool set never exposes them.
+ *
  * quality-recording-2.1 added `POST /prs/{id}/review-passes` (record one
  * review pass: per-reviewer outcomes and per-finding rows) and its read,
  * `GET /prs/{id}/review-passes`. Both derive the same tool name,
@@ -85,11 +89,21 @@ import type { GeneratedTool } from "./generated-tools.ts";
  * review command, not by ad hoc MCP callers, and the read is a quality
  * record kept off the public surface with it.
  *
+ * quality-recording-6.1 added `PUT /prs/{id}/review-passes/{passKey}/github-review-id`
+ * (set the posted review id on a pass). Its derived tool name,
+ * `prs_github_review_id`, is excluded: the review command writes it after
+ * posting, not ad hoc MCP callers.
+ *
  * pipeline-friction-2.2 added `GET /prs/{id}/ci-results` (the CI workflow
  * results recorded for a PR; they are written through `PATCH /prs/{id}`,
  * which already has a tool). Its derived tool name, `prs_ci_results`, is
  * excluded: the agent's PR-state pass writes them and the read is a quality
  * record kept off the public surface.
+ *
+ * pipeline-friction-3.2 added `GET /ci-results` and `GET /ci-results/summary`
+ * (the CI result list and the flake summary by workflow and phase). Their
+ * derived tool names, `ci-results_list` and `ci-results_summary`, are
+ * excluded: they are quality records kept off the public surface.
  */
 export const EXCLUDED_TOOLS: readonly string[] = [
   // tasks: pipeline-internal lifecycle
@@ -142,6 +156,17 @@ export const EXCLUDED_TOOLS: readonly string[] = [
   "prs_review_passes",
   // prs: CI workflow results (pipeline-friction-2.2, GET /prs/{id}/ci-results).
   "prs_ci_results",
+  // prs: posted GitHub review id on a review pass (quality-recording-6.1,
+  // PUT /prs/{id}/review-passes/{passKey}/github-review-id).
+  "prs_github_review_id",
+  // block-episodes: read-only list and summary (pipeline-friction-3.1) —
+  // pipeline-friction analytics, not part of the agreed public surface. The
+  // generator names tools from the path, hyphen included.
+  "block-episodes_list",
+  "block-episodes_summary",
+  // ci-results: CI result list and summary reads (pipeline-friction-3.2).
+  "ci-results_list",
+  "ci-results_summary",
 ] as const;
 
 /**

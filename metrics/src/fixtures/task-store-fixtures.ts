@@ -22,10 +22,7 @@
  *   });
  */
 
-import type {
-  ChatTokenStats,
-  CronRunTokenStats,
-} from "../lib/admin-metrics-client.ts";
+import type { CronRunTokenStats } from "../lib/admin-metrics-client.ts";
 import type { Clock } from "../lib/clock.ts";
 import type {
   CoverageSnapshotRecord,
@@ -190,56 +187,39 @@ export function createFixtureTaskStoreProvider(
     output: number,
     cacheRead: number,
     cacheCreation: number,
-    costUsd?: number,
   ) => ({
     input,
     output,
     cacheRead,
     cacheCreation,
     total: input + output + cacheRead + cacheCreation,
-    ...(costUsd !== undefined ? { costUsd } : {}),
   });
 
   const CRON_STATS: CronRunTokenStats = {
-    totals: agg(1000, 500, 200, 100, 1.5),
-    byAgent: [{ key: "agent-a", ...agg(1000, 500, 200, 100, 1.5) }],
+    totals: agg(1000, 500, 200, 100),
+    byAgent: [{ key: "agent-a", ...agg(1000, 500, 200, 100) }],
     byCron: [
-      { key1: "agent-a", key2: "ship-loop", ...agg(700, 350, 140, 70, 1.0) },
-      { key1: "agent-a", key2: "patrol", ...agg(300, 150, 60, 30, 0.5) },
+      { key1: "agent-a", key2: "ship-loop", ...agg(700, 350, 140, 70) },
+      { key1: "agent-a", key2: "patrol", ...agg(300, 150, 60, 30) },
     ],
-    byModel: [
-      { key1: "agent-a", key2: "opus", ...agg(1000, 500, 200, 100, 1.5) },
-    ],
+    byModel: [{ key1: "agent-a", key2: "opus", ...agg(1000, 500, 200, 100) }],
     daily: [
-      { period: ds(2), ...agg(600, 300, 120, 60, 0.9) },
-      { period: ds(1), ...agg(400, 200, 80, 40, 0.6) },
+      { period: ds(2), ...agg(600, 300, 120, 60) },
+      { period: ds(1), ...agg(400, 200, 80, 40) },
     ],
     byCronModel: [
       {
         key1: "agent-a:ship-loop",
         key2: "opus",
-        ...agg(700, 350, 140, 70, 1.0),
+        ...agg(700, 350, 140, 70),
       },
       {
         key1: "agent-a:patrol",
         key2: "opus",
-        ...agg(300, 150, 60, 30, 0.5),
+        ...agg(300, 150, 60, 30),
       },
     ],
     byPhase: [],
-  };
-
-  const CHAT_STATS: ChatTokenStats = {
-    totals: agg(400, 200, 80, 40, 0.6),
-    byAgent: [{ key: "agent-a", ...agg(400, 200, 80, 40, 0.6) }],
-    byModel: [
-      {
-        key1: "agent-a",
-        key2: "claude-sonnet-4-5",
-        ...agg(400, 200, 80, 40, 0.6),
-      },
-    ],
-    daily: [{ period: ds(1), ...agg(400, 200, 80, 40, 0.6) }],
   };
 
   // ─── Coverage cassette (CVT-3.1) ────────────────────────────────────────────
@@ -476,7 +456,7 @@ export function createFixtureTaskStoreProvider(
       owned(CRON_TASKS),
       READINESS,
     ),
-    new RecordedAdminMetricsClient(CRON_STATS, CHAT_STATS),
+    new RecordedAdminMetricsClient(CRON_STATS),
     clock,
     repo,
   );

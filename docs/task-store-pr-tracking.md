@@ -1,6 +1,6 @@
 # Task Store — PR Tracking & Dispatch Guards
 
-Companion to [`task-store.md`](./task-store.md). That page covers the HTTP service, task lifecycle, and dependency rules; this one covers PR origin metrics, verification checks, review passes (per-reviewer review outcomes and findings), CI workflow results and the base-red verdict, and the dispatch guards that keep the queue honest (skip tracking, the same-branch exclusivity guard, and the session archive sweep). Endpoint shapes live in [`task-store/openapi.json`](../task-store/openapi.json).
+Companion to [`task-store.md`](./task-store.md). That page covers the HTTP service, task lifecycle, and dependency rules; this one covers PR origin metrics, verification checks, review passes (per-reviewer review outcomes and findings), a pointer to the CI workflow results docs, and the dispatch guards that keep the queue honest (skip tracking, the same-branch exclusivity guard, and the session archive sweep). Endpoint shapes live in [`task-store/openapi.json`](../task-store/openapi.json).
 
 ---
 
@@ -79,6 +79,13 @@ Historical backfill via a one-time script remains out of scope.
 - **Write:** `PATCH /prs/:id` accepts all four together or none. A PATCH carrying some but not all of them (a count without the time, or the time without every count) returns `400` naming the missing fields, and nothing is written. Counts must be non-negative integers and the time an ISO 8601 string. A `null` value counts as not supplied and never overwrites a stored value.
 - **Read:** `GET /prs`, `GET /prs/:id` and the PATCH response return all four. A PR that never had them recorded reads all four as `null`, never `0`, so a record with a time but null counts cannot exist through the API.
 
+## Linked defects
+
+`Task.causedByPr` (quality recording) is a nullable string in `org/repo#number` form (for example `org/repo#12`): the PR a defect traces back to. It is **not** `Task.pr`, which is the PR the task itself produces; a defect-fix task has its own `pr` and a `causedByPr` naming the earlier PR. The column is added by an additive migration, so existing rows read back `null`. Nothing infers it and no command is required to set it; a task without it simply never counts.
+
+- **Write:** `POST /tasks`, `POST /tasks/bulk` and `PATCH /tasks/:id` accept `causedByPr`. A value that is not `org/repo#<positive integer>` is a `400` naming the expected format and nothing is written (a whole bulk batch is rejected). `null` is accepted. First write wins: once a task has a `causedByPr`, a later write to it (including `null`) is ignored and the stored value is returned unchanged, while the other fields in that PATCH still apply.
+- **Read:** `GET /prs` and `GET /prs/:id` return the derived, unstored `linkedDefects`: the number of non-cancelled tasks in the same account whose `causedByPr` names that PR. A task whose own `repo` and `pr` equal the PR it names is never counted (a PR is not a defect of itself). It is `0` when nothing links to the PR, and is not returned with `?fields=` or on the PATCH response.
+
 ## Quality verdict
 
 Each `origin=shipwright` PR gets a quality verdict when it is observed merged or closed (quality recording, Feature 3). `PullRequest` stores it in nullable columns added by an additive migration: `verdictOutcome` (`perfect` | `missed` | `closed_without_merge` | `blank`), three part results `verdictCommits` / `verdictCi` / `verdictReview` (`pass` | `miss` | `unknown`), `verdictMissedParts` (the parts that missed, in commits, ci, review order) and `verdictEvaluatedAt`. They are returned as plain columns on `GET /prs`, `GET /prs/:id` and the PATCH response (and are available to `?fields=`). Existing rows read back `null`; there is no backfill, and a PR that is not `origin=shipwright` never gets one.
@@ -112,31 +119,13 @@ A review pass records what each reviewer returned on one review of a PR, includi
 
 `GET /prs/:id/review-passes` returns `{ passes }`, oldest first. Each pass has its key, `verdict`, `totalFindings`, `outcomes` and `findings`. `?commitSha=` or `?reviewCycle=` narrow it to one pass.
 
-**Scoping.** Both routes use the same PR lookup as the other `/prs/:id/*` routes: an agent token gets `404` for a PR outside its repos or account; admin tokens are unrestricted. Neither route is on the public MCP tool surface (`prs_review_passes` is in `mcp-server/src/tool-allowlist.ts`'s exclusion list).
+`PUT /prs/:id/review-passes/:passKey/github-review-id` sets the posted review's GitHub id on an existing pass. The pass is written before the review is posted, so the id arrives in this second write. The pass is identified by the PR record and its key (`commit:<sha>` or `cycle:<n>`, URL-encoded); the body is only `{ "githubReviewId": "<id>" }` (`400` on anything else). The id is stored in the nullable `ReviewerOutcome.githubReviewId` column on every outcome row of the pass, and the pass read returns it as `githubReviewId` (`null` until set). The write is idempotent: re-sending the same id changes nothing, and a different id for a pass that already has one is ignored (the stored id is returned). `404` when the PR or the pass does not exist, with nothing written. Re-sending the whole pass with `POST` replaces its rows, which clears the id until it is set again.
+
+**Scoping.** All three routes use the same PR lookup as the other `/prs/:id/*` routes: an agent token gets `404` for a PR outside its repos or account; admin tokens are unrestricted. None of the routes is on the public MCP tool surface (`prs_review_passes` and `prs_github_review_id` are in `mcp-server/src/tool-allowlist.ts`'s exclusion list).
 
 ## CI workflow results
 
-`CiCheckResult` stores one row per account, repo, commit and workflow name (a multi-job or matrix
-workflow is one result). The agent's PR-state pass sends them with `PATCH /prs/:id` `ciResults`
-(at most 200 per call); a resend upserts the same row, so it never duplicates. Each result carries
-`phase` (`pre_merge` = final head commit, `post_merge` = merge commit), `firstConclusion`,
-`finalConclusion` (null = the run is still pending), `attemptCount`, optional `classification`
-(`infra-flake` | `real-failure`, stored as sent), and `failedJobNames` (kept only when the final
-conclusion is a failure; null when not read). Optional `attemptConclusions` gives every attempt
-for the verdict. Every field is optional on the request: a caller sending none of them is
-unaffected. `GET /prs/:id/ci-results` lists a PR's rows.
-
-The verdict is derived server-side by `workflowVerdict` (`task-store/src/ci-verdict.ts`): none
-when attempt 1 did not fail; `flake` when a later attempt passed; `real` when a later attempt
-failed; `unknown` when never rerun (cancelled/skipped/pending reruns do not count).
-
-The same write sets two PR columns from the PR's stored results via `baseRedAfterMerge`:
-`ciBaseRed` is `true` when a `post_merge` result failed with a verdict other than `flake`, `false`
-when green, flaky only, or no runs (`ciResults: []` records no CI), and `null` (provisional) while
-a `post_merge` run is pending. `ciCheckedAt` is stamped once no result is pending, or when the
-caller sends `ciFinalize: true` (the time cap passed: pending runs stay stored as pending and do
-not count toward red). `GET /prs?state=merged&ciChecked=false` lists merged PRs still needing a
-check; a complete PR drops out of it.
+CI workflow results (`CiCheckResult`) are written through `PATCH /prs/:id` `ciResults` and read back with `GET /prs/:id/ci-results`. The list (`GET /ci-results`) and summary (`GET /ci-results/summary`) reads, the verdict and the base-red result are documented in [`task-store-ci-results.md`](./task-store-ci-results.md).
 
 ---
 
@@ -198,6 +187,10 @@ within them) — `SessionRetentionReaper` only ever sets `archivedAt`/`archivedB
 A PR record that becomes blocked opens a block episode, and one that stops being blocked closes it (see [`task-store-block-episodes.md`](./task-store-block-episodes.md) for the record, the seeded reason codes and the resolvers). `PATCH /prs/:id` accepts an optional `reasonCode` (string or `null`) next to `blocked` and `blockedReason`. It is stored on the record as `blockedReasonCode`, returned wherever the PR is read, and wins over parsing `blockedReason` when the episode opens; a code outside the seeded table is stored as given with resolver `unknown`. Omitting it keeps older plugins working (the code is parsed from the text). The code is cleared when the block lifts: `PATCH` with `blocked: false`, `POST /prs/:id/unblock`, `POST /prs/:id/skip/reset` on a skip block, a closed PR, a merged PR whose patch-phase block is cleared, and a gate pass that clears a gate block.
 
 Episodes are written by `PullRequestService` through an optional `onTransition(before, after, method, actor)` callback, called after the update commits and never inside the transaction. An error it throws is logged as a warning and the update stays committed. With no callback the service is unchanged. The skip-threshold auto-block (`recordSkip`), the CI-failure-streak auto-block (`patch`), unblock, skip reset, gate enforcement and `PATCH` all fire it; a PR that merges or closes while blocked closes its episode as `merged` or `cancelled`.
+
+## Block episode reads
+
+PR blocks are recorded as block episodes (see [Block episodes](./task-store-telemetry.md#block-episodes)). `GET /block-episodes` lists them (filter by `repo`, `reasonCode`, `resolver`, `state=open|closed`, and a `from`/`to` start-time window) and `GET /block-episodes/summary` groups them by reason code and by resolver with episode, group-key and open counts plus total, median and p90 duration; open episodes count elapsed time to now. Both are scoped to the caller's account and are not exposed through MCP. Field and ordering details: [Block episode reads](./task-store-telemetry.md#block-episode-reads).
 
 ## Unbundled branches (`.shipwright/branches.json`)
 

@@ -60,10 +60,10 @@
             <div class="kpi-value" id="kpi-shipwright-prs"><span class="skeleton">&nbsp;</span></div>
             <div class="kpi-meta">origin=shipwright, state=merged</div>
           </div>
-          <div class="kpi-card" data-metric="review-ship-it">
-            <div class="kpi-label">Review SHIP IT Rate</div>
+          <div class="kpi-card" data-metric="clean-first-review">
+            <div class="kpi-label">Clean first review</div>
             <div class="kpi-value" id="kpi-review-rate"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta">SHIP IT / total reviews</div>
+            <div class="kpi-meta" id="kpi-review-meta">clean / reviewed merged PRs</div>
           </div>
         </div>
       </section>
@@ -130,19 +130,6 @@
             </div>
           </div>
 
-          <!-- Reviews -->
-          <div class="quality-panel">
-            <h3 class="panel-title">Reviews</h3>
-            <div class="stat-row">
-              <span class="stat-label">Total reviews</span>
-              <span class="stat-value" id="review-total">--</span>
-            </div>
-            <div class="stat-row">
-              <span class="stat-label">SHIP IT</span>
-              <span class="stat-value good" id="review-ship-it">--</span>
-            </div>
-          </div>
-
           <!-- Coverage -->
           <div class="quality-panel">
             <h3 class="panel-title">Coverage</h3>
@@ -200,63 +187,6 @@
           <div class="stat-block">
             <span class="stat-block-value" id="eff-files">--</span>
             <span class="stat-block-label">Avg files changed</span>
-          </div>
-        </div>
-      </section>
-
-      <!-- Token Usage -->
-      <section class="section" aria-label="Token usage">
-        <div class="section-header">
-          <h2 class="section-title">Token Usage</h2>
-        </div>
-        <div class="token-kpi-row">
-          <div class="kpi-card" data-metric="token-input">
-            <div class="kpi-label">Input Tokens</div>
-            <div class="kpi-value" id="token-input"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta">total input tokens</div>
-          </div>
-          <div class="kpi-card" data-metric="token-output">
-            <div class="kpi-label">Output Tokens</div>
-            <div class="kpi-value" id="token-output"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta">total output tokens</div>
-          </div>
-          <div class="kpi-card" data-metric="token-cache">
-            <div class="kpi-label">Cache Tokens</div>
-            <div class="kpi-value" id="token-cache"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta">cache read + creation</div>
-          </div>
-        </div>
-        <div class="token-breakdown-grid">
-          <div class="quality-panel">
-            <h3 class="panel-title">By Session Type</h3>
-            <table class="token-table" id="token-session-table">
-              <thead>
-                <tr><th>Session Type</th><th>Total Tokens</th></tr>
-              </thead>
-              <tbody id="token-session-tbody"></tbody>
-            </table>
-            <p id="token-session-empty" class="empty-state" style="display:none">No data</p>
-          </div>
-          <div class="quality-panel">
-            <h3 class="panel-title">By Agent</h3>
-            <table class="token-table" id="token-agent-table">
-              <thead>
-                <tr><th>Agent</th><th>Total Tokens</th></tr>
-              </thead>
-              <tbody id="token-agent-tbody"></tbody>
-            </table>
-            <p id="token-agent-empty" class="empty-state" style="display:none">No data</p>
-          </div>
-        </div>
-        <div class="token-trends-section">
-          <fieldset class="token-trends-toggles" aria-label="Token series">
-            <button class="token-series-btn active" data-token-series="input" type="button">Input</button>
-            <button class="token-series-btn" data-token-series="output" type="button">Output</button>
-            <button class="token-series-btn" data-token-series="total" type="button">Total</button>
-            <button class="token-series-btn" data-token-series="all" type="button">All</button>
-          </fieldset>
-          <div class="chart-container token-trends-chart-container">
-            <canvas id="token-trends-chart" aria-label="Token usage trends chart"></canvas>
           </div>
         </div>
       </section>

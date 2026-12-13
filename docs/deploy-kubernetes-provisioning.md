@@ -39,8 +39,9 @@ Setting `agent.provisioning.enabled=true` switches the admin service to the
 - A namespace-scoped **`Role`** + **`RoleBinding`** named
   `<admin>-agent-provisioner`, granting `create`, `get`, `list`, `patch`,
   `update`, and `delete` on `Deployments` (`apps`) and `create`, `get`,
-  `delete` on `Secrets`, `PersistentVolumeClaims` and `ServiceAccounts` (core)
-  — exactly the verbs the provisioner exercises (least privilege). The scope
+  `delete` on `Secrets`, `PersistentVolumeClaims` and `ServiceAccounts` (core),
+  and `create`, `get`, `list`, `patch`, `delete` on `Services` (core) and
+  `NetworkPolicies` (`networking.k8s.io`) — exactly the verbs the provisioner exercises (least privilege). The scope
   depends on `agent.provisioning.namespace`:
   - **Empty (default, same-namespace provisioning):** both live in the release
     namespace.

@@ -39,18 +39,15 @@ const snap = (
 function provider(coverage: Snap[] = [], readiness?: ReadinessSummaryRecord) {
   return new TaskStoreProvider(
     new RecordedTaskStoreClient([], [], coverage, [], [], readiness),
-    new RecordedAdminMetricsClient(
-      {
-        totals: ZERO,
-        byAgent: [],
-        byCron: [],
-        byModel: [],
-        daily: [],
-        byCronModel: [],
-        byPhase: [],
-      },
-      { totals: ZERO, byAgent: [], byModel: [], daily: [] },
-    ),
+    new RecordedAdminMetricsClient({
+      totals: ZERO,
+      byAgent: [],
+      byCron: [],
+      byModel: [],
+      daily: [],
+      byCronModel: [],
+      byPhase: [],
+    }),
     FixedClock(NOW),
   );
 }

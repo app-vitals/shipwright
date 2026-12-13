@@ -773,24 +773,7 @@ body {
   transform: translateX(-50%) translateY(0);
 }
 
-/* ─── Token Usage Section ───────────────────────────────────────────────── */
-
-.token-kpi-row {
-  display: flex;
-  gap: 1rem;
-  margin-bottom: 1.5rem;
-}
-
-.token-kpi-row .kpi-card {
-  flex: 1;
-  min-width: 0;
-}
-
-.token-breakdown-grid {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 1rem;
-}
+/* ─── Shared Data Tables (.token-table) ───────────────────────────────────────────────── */
 
 .token-table {
   width: 100%;
@@ -828,58 +811,6 @@ body {
 
 .token-table tr:last-child td {
   border-bottom: none;
-}
-
-@media (max-width: 768px) {
-  .token-kpi-row {
-    flex-direction: column;
-  }
-
-  .token-breakdown-grid {
-    grid-template-columns: 1fr;
-  }
-}
-
-/* ─── Token Trends Chart ────────────────────────────────────────────────── */
-
-.token-trends-section {
-  margin-top: 1.5rem;
-}
-
-.token-trends-toggles {
-  display: flex;
-  gap: 0.5rem;
-  margin: 0 0 0.75rem;
-  padding: 0;
-  border: 0;
-}
-
-.token-series-btn {
-  font-family: var(--sans);
-  font-size: 0.8rem;
-  font-weight: 500;
-  padding: 0.3rem 0.75rem;
-  background: var(--surface);
-  color: var(--text-dim);
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  cursor: pointer;
-  transition: all 0.15s;
-}
-
-.token-series-btn:hover {
-  background: var(--surface-raised);
-  color: var(--text);
-}
-
-.token-series-btn.active {
-  background: var(--accent);
-  color: var(--on-accent);
-  border-color: var(--accent);
-}
-
-.token-trends-chart-container {
-  min-height: 220px;
 }
 
 /* ─── Feature Breakdown Table ───────────────────────────────────────────── */

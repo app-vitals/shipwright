@@ -27,9 +27,8 @@ export interface DashboardPageOptions {
    */
   adminBaseUrl?: string;
   /**
-   * Read-only public variant. When true, the dashboard hides the token-usage
-   * section (KPI cards + by-agent table + trends) and any auth-gated admin
-   * controls. All pipeline metric panels remain visible. Default false.
+   * Read-only public variant. When true, the dashboard hides any auth-gated
+   * admin controls. All pipeline metric panels remain visible. Default false.
    */
   readOnly?: boolean;
   /**
@@ -105,61 +104,6 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
     !readOnly && opts.accounts
       ? `${renderAccountSelector({ accounts: [...opts.accounts] })}${renderResolvedAccountMarker(opts.resolvedAccount ?? null)}<span hidden id="dashboard-account" data-account="${escapeHtml(opts.resolvedAccount ?? "all")}"></span>`
       : undefined;
-
-  // Token usage is owner-only telemetry — omitted entirely in the read-only
-  // public variant. Pipeline panels above/below are unaffected.
-  const tokenSection = readOnly
-    ? ""
-    : `      <!-- Token Usage -->
-      <section id="token-section" class="section" aria-label="Token usage" ${stagedAttrs("tokens", 520)}>
-        <div class="section-header">
-          <h2 class="section-title">Token Usage</h2>
-        </div>
-        ${stagedStatus("token usage")}
-        <div class="token-kpi-row">
-          <div class="kpi-card" data-metric="token-input">
-            <div class="kpi-label">Input Tokens</div>
-            <div class="kpi-value" id="token-input"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta">total input tokens</div>
-          </div>
-          <div class="kpi-card" data-metric="token-output">
-            <div class="kpi-label">Output Tokens</div>
-            <div class="kpi-value" id="token-output"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta">total output tokens</div>
-          </div>
-          <div class="kpi-card" data-metric="token-cache">
-            <div class="kpi-label">Cache Tokens</div>
-            <div class="kpi-value" id="token-cache"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta">cache read + creation</div>
-          </div>
-          <div class="kpi-card" data-metric="token-cost">
-            <div class="kpi-label">Total Cost</div>
-            <div class="kpi-value" id="token-cost"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta">total cost (USD)</div>
-          </div>
-        </div>
-        <div class="quality-panel">
-          <h3 class="panel-title">By Agent</h3>
-          <table class="token-table" id="token-agent-table">
-            <thead>
-              <tr><th>Agent</th><th>Cron</th><th>DM/Mention</th><th>Total</th><th>Cost ($)</th></tr>
-            </thead>
-            <tbody id="token-agent-tbody"></tbody>
-          </table>
-          <p id="token-agent-empty" class="empty-state" style="display:none">No data</p>
-        </div>
-        <div class="token-trends-section">
-          <div class="token-trends-toggles" role="group" aria-label="Token series">
-            <button class="token-series-btn active" data-token-series="input" type="button">Input</button>
-            <button class="token-series-btn" data-token-series="output" type="button">Output</button>
-            <button class="token-series-btn" data-token-series="total" type="button">Total</button>
-            <button class="token-series-btn" data-token-series="all" type="button">All</button>
-          </div>
-          <div class="chart-container token-trends-chart-container">
-            <canvas id="token-trends-chart" aria-label="Token usage trends chart"></canvas>
-          </div>
-        </div>
-      </section>`;
 
   // Coverage by repo reads the authenticated-only /metrics/coverage endpoint
   // (there is no public variant), so the section is omitted when readOnly.
@@ -243,48 +187,6 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
         <p id="system-crons-empty" class="empty-state" style="display:none">No system crons are registered for this account.</p>
       </section>`;
 
-  // Cost Efficiency is public-only telemetry — rendered only in the read-only
-  // public variant. The authenticated dashboard omits it entirely.
-  const costEfficiencySection = readOnly
-    ? `      <!-- Cost Efficiency -->
-      <section class="section" id="cost-efficiency-section" aria-label="Cost efficiency" ${stagedAttrs("costEfficiency", 400)}>
-        <div class="section-header">
-          <h2 class="section-title">Cost Efficiency</h2>
-        </div>
-        ${stagedStatus("cost efficiency")}
-        <div id="ce-content">
-          <div class="model-mix-bar" id="ce-model-bar" aria-label="Model mix by cost share">
-            <div class="model-bar-segment model-bar-haiku" id="ce-bar-haiku" style="flex-basis:0%"></div>
-            <div class="model-bar-segment model-bar-sonnet" id="ce-bar-sonnet" style="flex-basis:100%"></div>
-            <div class="model-bar-segment model-bar-opus" id="ce-bar-opus" style="flex-basis:0%"></div>
-          </div>
-          <div class="model-mix-legend" id="ce-legend">
-            <span class="legend-item haiku"><span class="legend-swatch model-bar-haiku"></span><span id="ce-legend-haiku">Haiku --</span></span>
-            <span class="legend-item sonnet"><span class="legend-swatch model-bar-sonnet"></span><span id="ce-legend-sonnet">Sonnet --</span></span>
-            <span class="legend-item opus"><span class="legend-swatch model-bar-opus"></span><span id="ce-legend-opus">Opus --</span></span>
-          </div>
-          <div class="ce-kpi-row">
-            <div class="kpi-card">
-              <div class="kpi-label">Routed Cost</div>
-              <div class="kpi-value" id="ce-routed"><span class="skeleton">&nbsp;</span></div>
-              <div class="kpi-meta">actual spend</div>
-            </div>
-            <div class="kpi-card">
-              <div class="kpi-label">All-Opus Cost</div>
-              <div class="kpi-value" id="ce-opus"><span class="skeleton">&nbsp;</span></div>
-              <div class="kpi-meta">hypothetical all-opus</div>
-            </div>
-          </div>
-          <div class="ce-savings-highlight" id="ce-savings-line">
-            <span id="ce-savings-text"><span class="skeleton">&nbsp;</span></span>
-          </div>
-          <p class="ce-empty" id="ce-empty" style="display:none">No cost data for this period</p>
-          <p class="ce-limited" id="ce-limited" style="display:none">Limited sample — savings % only</p>
-          <p class="ce-caveat">all-Opus assumes identical token counts re-priced at Opus rates</p>
-        </div>
-      </section>`
-    : "";
-
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -340,10 +242,10 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
             <div class="kpi-value" id="kpi-shipwright-prs"><span class="skeleton">&nbsp;</span></div>
             <div class="kpi-meta">origin=shipwright, state=merged</div>
           </div>
-          <div class="kpi-card" data-metric="review-ship-it">
-            <div class="kpi-label">Review SHIP IT Rate${infoIcon("% of code reviews that received an immediate ship-it verdict")}</div>
+          <div class="kpi-card" data-metric="clean-first-review">
+            <div class="kpi-label">Clean first review${infoIcon("Share of merged Shipwright PRs that Shipwright reviewed and that needed no patch cycle")}</div>
             <div class="kpi-value" id="kpi-review-rate"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta">SHIP IT / total reviews</div>
+            <div class="kpi-meta" id="kpi-review-meta">clean / reviewed merged PRs</div>
           </div>
         </div>
       </section>
@@ -417,23 +319,6 @@ ${systemCronsSection}
             </div>
           </div>
 
-          <!-- Reviews -->
-          <div class="quality-panel">
-            <h3 class="panel-title">Reviews</h3>
-            <div class="stat-row" data-metric="reviews-total">
-              <span class="stat-label">Total reviews${infoIcon("Code reviews run by the shipwright review agent")}</span>
-              <span class="stat-value" id="review-total">--</span>
-            </div>
-            <div class="stat-row" data-metric="reviews-ship-it">
-              <span class="stat-label">SHIP IT${infoIcon("Reviews where no blocking issues were found")}</span>
-              <span class="stat-value good" id="review-ship-it">--</span>
-            </div>
-            <div class="stat-row" data-metric="review-iterations">
-              <span class="stat-label">Review Iterations${infoIcon("Avg review + patch cycles per PR — an iteration-count proxy, not a findings count")}</span>
-              <span class="stat-value" id="review-iterations">--</span>
-            </div>
-          </div>
-
           <!-- Coverage -->
           <div class="quality-panel">
             <h3 class="panel-title">Coverage</h3>
@@ -465,9 +350,7 @@ ${systemCronsSection}
         </div>
       </section>
 
-${tokenSection}
 
-${costEfficiencySection}
 
       <!-- Feature Breakdown -->
       <section id="features-section" class="section features-section" aria-label="Feature breakdown" ${stagedAttrs("features", 360)}>
@@ -483,7 +366,6 @@ ${costEfficiencySection}
                 <th>Tasks${infoIcon("Number of tasks shipped in this feature")}</th>
                 <th>Avg Hrs${infoIcon("Mean actual hours per task")}</th>
                 <th>CI Pass${infoIcon("CI first-pass rate for this feature's tasks")}</th>
-                <th>Review${infoIcon("SHIP IT rate for this feature's tasks")}</th>
               </tr>
             </thead>
             <tbody id="features-tbody"></tbody>

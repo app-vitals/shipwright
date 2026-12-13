@@ -27,10 +27,20 @@ const MIGRATION_SQL_PATH = join(
   "migration.sql",
 );
 
+/** Later additive migration on ReviewerOutcome (quality-recording-6.1). */
+const COLUMN_MIGRATION_SQL_PATH = join(
+  import.meta.dir,
+  "..",
+  "prisma",
+  "migrations",
+  "20261212050000_add_review_outcome_github_review_id",
+  "migration.sql",
+);
+
 const PREFIX = "rptm-";
 
-function migrationStatements(): string[] {
-  return readFileSync(MIGRATION_SQL_PATH, "utf8")
+function statementsOf(path: string): string[] {
+  return readFileSync(path, "utf8")
     .split(";")
     .map((statement) =>
       statement
@@ -42,8 +52,12 @@ function migrationStatements(): string[] {
     .filter((statement) => statement.length > 0);
 }
 
+/** Runs the table migration, then the column migration that builds on it. */
 async function runMigration(prisma: PrismaClient): Promise<void> {
-  for (const statement of migrationStatements()) {
+  for (const statement of [
+    ...statementsOf(MIGRATION_SQL_PATH),
+    ...statementsOf(COLUMN_MIGRATION_SQL_PATH),
+  ]) {
     await prisma.$executeRawUnsafe(statement);
   }
 }
@@ -183,6 +197,45 @@ describeOrSkip(
       expect(finding.file).toBeNull();
       expect(finding.line).toBeNull();
       expect(finding.commentId).toBeNull();
+    });
+
+    describe("githubReviewId column (quality-recording-6.1)", () => {
+      async function hasColumn(): Promise<boolean> {
+        const rows = await prisma.$queryRawUnsafe<unknown[]>(
+          `SELECT 1 FROM information_schema.columns
+           WHERE table_schema = current_schema()
+             AND table_name = 'ReviewerOutcome' AND column_name = 'githubReviewId';`,
+        );
+        return rows.length > 0;
+      }
+
+      it("adds a nullable column; existing rows read back with null and are otherwise unchanged", async () => {
+        await seedPr(prisma);
+        await runMigration(prisma);
+        await prisma.$executeRawUnsafe(
+          `ALTER TABLE "ReviewerOutcome" DROP COLUMN IF EXISTS "githubReviewId";`,
+        );
+        await prisma.$executeRawUnsafe(
+          `INSERT INTO "ReviewerOutcome" ("id","accountId","prRecordId","repo","passKey","commitSha","reviewerType","returnedCount","survivedCount","postedCount","verdict","totalFindings")
+           VALUES ('${PREFIX}o','acct-rptm','${PREFIX}pr','org/repo','commit:abc','abc','a:one',2,1,1,'COMMENT',1);`,
+        );
+        expect(await hasColumn()).toBe(false);
+
+        for (const statement of statementsOf(COLUMN_MIGRATION_SQL_PATH)) {
+          await prisma.$executeRawUnsafe(statement);
+        }
+
+        expect(await hasColumn()).toBe(true);
+        const row = await prisma.reviewerOutcome.findUniqueOrThrow({
+          where: { id: `${PREFIX}o` },
+        });
+        expect(row.githubReviewId).toBeNull();
+        expect(row).toMatchObject({
+          passKey: "commit:abc",
+          returnedCount: 2,
+          verdict: "COMMENT",
+        });
+      });
     });
   },
 );

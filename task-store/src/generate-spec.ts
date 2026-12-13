@@ -13,6 +13,8 @@
 
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
+import type { BlockEpisodeReadServiceLike } from "./block-episode-service.ts";
+import type { CiResultReadServiceLike } from "./ci-result-read-service.ts";
 import type { CoverageSnapshotServiceLike } from "./coverage-snapshot-service.ts";
 import type { DocumentServiceLike } from "./document-service.ts";
 import type { PatrolFindingServiceLike } from "./patrol-finding-service.ts";
@@ -20,6 +22,8 @@ import type { PullRequestServiceLike } from "./pull-request-service.ts";
 import type { ReadinessSnapshotServiceLike } from "./readiness-snapshot-service.ts";
 import type { ReadinessSummaryServiceLike } from "./readiness-summary-service.ts";
 import type { RepoCronRunServiceLike } from "./repo-cron-run-service.ts";
+import { createBlockEpisodesRoutes } from "./routes/block-episodes.ts";
+import { createCiResultReadRoutes } from "./routes/ci-result-reads.ts";
 import { createCoverageSnapshotsRoutes } from "./routes/coverage-snapshots.ts";
 import { createCronRunsRoutes } from "./routes/cron-runs.ts";
 import { createDocumentsRoutes } from "./routes/documents.ts";
@@ -240,6 +244,15 @@ const stubReadinessSnapshotService: ReadinessSnapshotServiceLike = {
   },
 };
 
+const stubCiResultReadService: CiResultReadServiceLike = {
+  async list() {
+    return { results: [], total: 0, nextCursor: null };
+  },
+  async summary() {
+    return { groups: [] };
+  },
+};
+
 const stubReadinessSummaryService: ReadinessSummaryServiceLike = {
   async summary() {
     return {} as never;
@@ -255,6 +268,15 @@ const stubCoverageSnapshotService: CoverageSnapshotServiceLike = {
   },
   async latest() {
     return [];
+  },
+};
+
+const stubBlockEpisodeService: BlockEpisodeReadServiceLike = {
+  async list() {
+    return { episodes: [], total: 0, nextCursor: null };
+  },
+  async summary() {
+    return { byReasonCode: [], byResolver: [] };
   },
 };
 
@@ -337,6 +359,7 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
   const coverageSnapshotsApp = createCoverageSnapshotsRoutes(
     stubCoverageSnapshotService,
   );
+  const blockEpisodesApp = createBlockEpisodesRoutes(stubBlockEpisodeService);
   const readinessSnapshotsApp = createReadinessSnapshotsRoutes(
     stubReadinessSnapshotService,
   );
@@ -344,6 +367,7 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
   const readinessSummaryApp = createReadinessSummaryRoutes(
     stubReadinessSummaryService,
   );
+  const ciResultReadApp = createCiResultReadRoutes(stubCiResultReadService);
   const cronRunsApp = createCronRunsRoutes(stubRepoCronRunService);
   const patrolFindingsApp = createPatrolFindingsRoutes(
     stubPatrolFindingService,
@@ -364,12 +388,14 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
     verificationChecksApp.getOpenAPI31Document(innerDocInfo);
   const coverageSnapshotsSpec =
     coverageSnapshotsApp.getOpenAPI31Document(innerDocInfo);
+  const blockEpisodesSpec = blockEpisodesApp.getOpenAPI31Document(innerDocInfo);
   const readinessSnapshotsSpec =
     readinessSnapshotsApp.getOpenAPI31Document(innerDocInfo);
   const readinessCatalogueSpec =
     readinessCatalogueApp.getOpenAPI31Document(innerDocInfo);
   const readinessSummarySpec =
     readinessSummaryApp.getOpenAPI31Document(innerDocInfo);
+  const ciResultReadSpec = ciResultReadApp.getOpenAPI31Document(innerDocInfo);
   const cronRunsSpec = cronRunsApp.getOpenAPI31Document(innerDocInfo);
   const patrolFindingsSpec =
     patrolFindingsApp.getOpenAPI31Document(innerDocInfo);
@@ -411,6 +437,13 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
       "/coverage-snapshots",
     ),
     ...prefixPaths(
+      (blockEpisodesSpec.paths ?? {}) as Record<
+        string,
+        Record<string, unknown>
+      >,
+      "/block-episodes",
+    ),
+    ...prefixPaths(
       (readinessSnapshotsSpec.paths ?? {}) as Record<
         string,
         Record<string, unknown>
@@ -430,6 +463,10 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
         Record<string, unknown>
       >,
       "/readiness",
+    ),
+    ...prefixPaths(
+      (ciResultReadSpec.paths ?? {}) as Record<string, Record<string, unknown>>,
+      "/ci-results",
     ),
     ...prefixPaths(
       (cronRunsSpec.paths ?? {}) as Record<string, Record<string, unknown>>,
@@ -467,9 +504,11 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
         ...(documentsSpec.components?.schemas ?? {}),
         ...(verificationChecksSpec.components?.schemas ?? {}),
         ...(coverageSnapshotsSpec.components?.schemas ?? {}),
+        ...(blockEpisodesSpec.components?.schemas ?? {}),
         ...(readinessSnapshotsSpec.components?.schemas ?? {}),
         ...(readinessSummarySpec.components?.schemas ?? {}),
         ...(readinessCatalogueSpec.components?.schemas ?? {}),
+        ...(ciResultReadSpec.components?.schemas ?? {}),
         ...(cronRunsSpec.components?.schemas ?? {}),
         ...(patrolFindingsSpec.components?.schemas ?? {}),
         ...(systemCronsSpec.components?.schemas ?? {}),
