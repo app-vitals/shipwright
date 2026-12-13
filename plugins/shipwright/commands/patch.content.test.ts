@@ -719,6 +719,17 @@ describe("patch — environment-integration check (AEP-4.3)", () => {
     expect(r).toMatch(/including when tests fail/i);
   });
 
+  it("shared reference states the DATABASE_URL contract and documented-command selection", () => {
+    const shared = readFileSync(
+      join(import.meta.dir, "..", "references", "dev-task", "pre-ship-checks.md"),
+      "utf8",
+    );
+    expect(shared).toMatch(/`DATABASE_URL` points at an empty scratch database on a server where databases can be created/);
+    expect(shared).toMatch(/command the target repo documents for this\s+contract/);
+    expect(shared).toMatch(/its normal integration command \(the `tests` integration layer\)/);
+    expect(shared).toMatch(/tests need variables `DATABASE_URL` does not cover and the repo documents no\s+way to supply them → `no_integration_layer`/);
+  });
+
   it("shared reference uses bun create-db/drop-db, not psql", () => {
     const shared = readFileSync(
       join(import.meta.dir, "..", "references", "dev-task", "pre-ship-checks.md"),

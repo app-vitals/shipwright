@@ -987,6 +987,25 @@ describe("Step 8 environment-integration pre-ship check (AEP-4.2)", () => {
     expect(r).toMatch(/including when tests fail/i);
   });
 
+  it("reference states the DATABASE_URL contract (empty scratch db on a creatable server)", () => {
+    const r = ref();
+    expect(r).toMatch(/\*\*Contract:\*\* `DATABASE_URL` points at an empty scratch database/);
+    expect(r).toMatch(/server where databases can be created/);
+  });
+
+  it("reference chooses the repo's documented command, else the normal integration command", () => {
+    const r = ref();
+    expect(r).toMatch(/`<integration command>` is the command the target repo documents for this\s+contract/);
+    expect(r).toMatch(/its\s+CLAUDE\.md or docs/);
+    expect(r).toMatch(/if the repo documents none, its normal integration command \(the `tests` integration layer\)/);
+  });
+
+  it("reference maps undocumented extra variables to skipped + not_configured", () => {
+    const r = ref();
+    expect(r).toMatch(/tests need variables `DATABASE_URL` does not cover and the repo documents no\s+way to supply them → `no_integration_layer`/);
+    expect(r).toMatch(/`no_integration_layer`\s+\(including the undocumented-variables case in step 1\) → `skipped` \+ `not_configured`/);
+  });
+
   it("reference maps each outcome to status and reasonCategory", () => {
     const r = ref();
     for (const s of [
