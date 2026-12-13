@@ -193,9 +193,18 @@ function expectedCounts(
   preset: Preset,
 ): { tasks: number; prs: number } {
   const { from } = resolveQueryRange(preset, SystemClock());
+  const windowPrs = expectedPages(data.prs, from);
+  // Operations summary fields add two PR reads on top of the windowed one:
+  // the raw updatedSince read shared with the system-crons table (same window
+  // start) and the last-7-days read, which reuses the window read when the
+  // range is itself 7d.
+  const weekPrs =
+    preset === "7d"
+      ? 0
+      : expectedPages(data.prs, resolveQueryRange("7d", SystemClock()).from);
   return {
     tasks: expectedPages(data.tasks, from),
-    prs: expectedPages(data.prs, from),
+    prs: windowPrs * 2 + weekPrs,
   };
 }
 
