@@ -200,6 +200,30 @@
     return acct ? `${base}&${acct}` : base;
   }
 
+  /**
+   * Href for one export button: the group's route under the metrics base with
+   * the selected range and account (same params the reads use). A custom
+   * range is not offered by the picker, but is handled like buildQuery does.
+   */
+  function buildExportHref(metricsBase, group, range, accountId) {
+    return `${metricsBase}/export/${group}?${buildQuery(range, accountId)}`;
+  }
+
+  // Point every export button at the current range and account.
+  function updateExportLinks() {
+    for (const a of document.querySelectorAll("a.export-btn[data-export]")) {
+      a.setAttribute(
+        "href",
+        buildExportHref(
+          getApiBase(),
+          a.getAttribute("data-export"),
+          currentRange,
+          currentAccount,
+        ),
+      );
+    }
+  }
+
   function groupByForRange(range) {
     if (range === "today") return "hour";
     if (range === "90d") return "week";
@@ -2360,6 +2384,7 @@
 
   // Start a fresh load of the current range, superseding any in-flight one.
   function refresh() {
+    updateExportLinks();
     return refreshScheduler.loadNow(currentRange);
   }
 
@@ -2511,6 +2536,7 @@
       accountSearch,
       bootAccount,
       buildQuery,
+      buildExportHref,
       buildCoreUrls,
       buildSectionPath,
       fmtAsOfMeta,

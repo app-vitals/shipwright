@@ -510,6 +510,48 @@ test.describe("Dashboard — page load", () => {
   });
 });
 
+// ─── Dashboard — CSV export buttons ───────────────────────────────────────────
+
+test.describe("Dashboard — CSV export buttons", () => {
+  const GROUPS = [
+    "headline",
+    "merged-prs",
+    "system-crons",
+    "coverage",
+    "readiness",
+  ];
+
+  test("each group's button downloads a file named for group, account and range", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await page.locator('.date-btn[data-range="30d"]').click();
+
+    for (const group of GROUPS) {
+      const button = page.locator(`a.export-btn[data-export="${group}"]`);
+      await expect(button).toHaveCount(1);
+      const [download] = await Promise.all([
+        page.waitForEvent("download"),
+        button.click(),
+      ]);
+      const name = download.suggestedFilename();
+      expect(name).toContain(group);
+      expect(name).toContain(".csv");
+      expect(name).toMatch(/\d{4}-\d{2}-\d{2}_to_\d{4}-\d{2}-\d{2}/);
+    }
+  });
+
+  test("public dashboard has no export button", async ({ page }) => {
+    await mockMetricsAPIs(page);
+    await page.goto(`${BASE_URL}/public/dashboard`, {
+      waitUntil: "networkidle",
+    });
+    await expect(page.locator(".export-btn")).toHaveCount(0);
+  });
+});
+
 // ─── Dashboard — date range picker ───────────────────────────────────────────
 
 test.describe("Dashboard — date range picker", () => {

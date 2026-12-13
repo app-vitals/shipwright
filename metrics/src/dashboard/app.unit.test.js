@@ -31,6 +31,7 @@ let buildLevelPopoverContent;
 let readinessWindowDays;
 let normalizeAccountId;
 let buildQuery;
+let buildExportHref;
 let buildCoreUrls;
 let buildSectionPath;
 let accountSearch;
@@ -61,6 +62,7 @@ beforeAll(async () => {
     readinessWindowDays,
     normalizeAccountId,
     buildQuery,
+    buildExportHref,
     buildCoreUrls,
     buildSectionPath,
     accountSearch,
@@ -1167,6 +1169,18 @@ describe("account param handling", () => {
     expect(buildQuery("7d", "a b")).toBe("preset=7d&accountId=a%20b");
     expect(buildQuery({ from: "f", to: "t" }, "x")).toBe(
       "from=f&to=t&accountId=x",
+    );
+  });
+
+  test("buildExportHref carries the group, range and account", () => {
+    expect(buildExportHref("/metrics", "coverage", "30d", null)).toBe(
+      "/metrics/export/coverage?preset=30d",
+    );
+    expect(buildExportHref("/metrics", "merged-prs", "7d", "acct_1")).toBe(
+      "/metrics/export/merged-prs?preset=7d&accountId=acct_1",
+    );
+    expect(buildExportHref("/m/metrics", "headline", "today", "all")).toBe(
+      "/m/metrics/export/headline?preset=today&accountId=all",
     );
   });
 
