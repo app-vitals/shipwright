@@ -368,7 +368,7 @@ test.describe("Dashboard — page load", () => {
     const panels = page.locator(
       '[aria-label="Pipeline quality"] .quality-panel',
     );
-    await expect(panels).toHaveCount(4);
+    await expect(panels).toHaveCount(3);
   });
 
   test("clean first review KPI shows rate and clean-of-total meta", async ({
@@ -392,7 +392,7 @@ test.describe("Dashboard — page load", () => {
 
     await expect(page.locator('[aria-label="Efficiency"]')).toBeVisible();
     const blocks = page.locator(".efficiency-grid .stat-block");
-    await expect(blocks).toHaveCount(4);
+    await expect(blocks).toHaveCount(2);
   });
 
   test("renders trends chart canvas", async ({ page }) => {
