@@ -182,7 +182,8 @@ describe("install-playwright composite action", () => {
     const drop = steps.find((s) =>
       (s.run ?? "").includes("packages\\.microsoft\\.com"),
     );
-    expect(drop?.run).toMatch(/xargs -r|\|\| true/);
+    expect(drop?.run).toMatch(/\|\|\s*true/);
+    expect(drop?.run).toContain("xargs -r");
   });
 
   it("keeps the retry loop around the apt-get update and Playwright install", () => {
