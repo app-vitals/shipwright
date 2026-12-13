@@ -14,7 +14,48 @@ import {
   renderResolvedAccountMarker,
 } from "../../../admin/src/coding/account-selector-ui.ts";
 
+export type DashboardRange = "today" | "7d" | "30d" | "90d";
+const RANGES: ReadonlyArray<{ id: DashboardRange; label: string }> = [
+  { id: "today", label: "1D" },
+  { id: "7d", label: "7D" },
+  { id: "30d", label: "30D" },
+  { id: "90d", label: "90D" },
+];
+
+/** A dashboard tab: `id` is the `tab` query value. */
+export interface DashboardTab {
+  id: string;
+  label: string;
+}
+
+export const OPERATIONS_TAB: DashboardTab = {
+  id: "operations",
+  label: "Operations",
+};
+
+/** Parse the `range` query value; anything unknown falls back to 1D. */
+export function parseRange(value: string | undefined | null): DashboardRange {
+  return RANGES.find((r) => r.id === value)?.id ?? "today";
+}
+
+/**
+ * The tab to render: the requested one when it is available, otherwise
+ * Operations (missing, unknown and unavailable all land there).
+ */
+export function resolveActiveTab(
+  requested: string | undefined | null,
+  available: ReadonlyArray<DashboardTab>,
+): string {
+  return available.find((t) => t.id === requested)?.id ?? OPERATIONS_TAB.id;
+}
+
 export interface DashboardPageOptions {
+  /** Tabs the server makes available (default: Operations only). One tab hides the bar. */
+  tabs?: ReadonlyArray<DashboardTab>;
+  /** Active tab id; resolved against `tabs` (default Operations). */
+  activeTab?: string;
+  /** Date range from the URL; drives the active picker button and tab links. */
+  range?: DashboardRange;
   userName: string;
   isOwner?: boolean;
   /** Path prefix the app is mounted at (e.g. "/sw"). Empty string or undefined = root. */
@@ -187,6 +228,28 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
         <p id="system-crons-empty" class="empty-state" style="display:none">No system crons are registered for this account.</p>
       </section>`;
 
+  const range = opts.range ?? "today";
+  const tabs = opts.tabs ?? [OPERATIONS_TAB];
+  const activeTab = resolveActiveTab(opts.activeTab, tabs);
+  // Tab links keep the account and range; the public page never has a bar.
+  const tabBar =
+    readOnly || tabs.length < 2
+      ? ""
+      : `<nav class="tab-bar" aria-label="Dashboard tabs">${tabs
+          .map((t) => {
+            const q = new URLSearchParams({ tab: t.id, range });
+            if (accountSlot && opts.resolvedAccount) {
+              q.set("account", opts.resolvedAccount);
+            }
+            const current = t.id === activeTab;
+            return `<a class="tab-link${current ? " active" : ""}" href="${escapeHtml(`${base}/dashboard?${q}`)}"${current ? ' aria-current="page"' : ""}>${escapeHtml(t.label)}</a>`;
+          })
+          .join("")}</nav>`;
+  const rangeButtons = RANGES.map(
+    (r) =>
+      `<button class="date-btn${r.id === range ? " active" : ""}" data-range="${r.id}" type="button">${r.label}</button>`,
+  ).join("\n        ");
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -200,15 +263,12 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
 </head>
 <body>
   ${renderShipwrightToolbar({ userName: opts.userName, activePath: `${base}/dashboard`, slotHtml: accountSlot, logoutAction: "/admin/logout", metricsUrl: `${base}/dashboard`, adminBaseUrl: opts.adminBaseUrl, audience, tasksUrl: `${base}/tasks` })}
-  <div class="app">
+  <div class="app">${tabBar}
 
     <!-- Page Controls -->
     <div class="page-controls">
       <div class="date-range-picker" role="group" aria-label="Date range">
-        <button class="date-btn active" data-range="today" type="button">1D</button>
-        <button class="date-btn" data-range="7d" type="button">7D</button>
-        <button class="date-btn" data-range="30d" type="button">30D</button>
-        <button class="date-btn" data-range="90d" type="button">90D</button>
+        ${rangeButtons}
       </div>
       <div class="page-meta">
         <button id="theme-toggle" class="theme-toggle" type="button" aria-pressed="false">Dark mode</button>

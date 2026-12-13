@@ -15,7 +15,12 @@ import { sentry } from "@sentry/hono/bun";
 import { getCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { verify } from "hono/jwt";
-import { renderDashboardPage } from "./dashboard/dashboard-page.ts";
+import {
+  OPERATIONS_TAB,
+  parseRange,
+  renderDashboardPage,
+  resolveActiveTab,
+} from "./dashboard/dashboard-page.ts";
 import {
   resolveDateRangeForMeta,
   validateCustomRange,
@@ -1310,11 +1315,20 @@ export function createMetricsApp(
   }
 
   app.get("/dashboard", async (c) => {
+    // Operations is the only tab today; `tab` falls back to it when missing,
+    // unknown or unavailable. The range lives in the URL so it survives reload.
+    const tabs = [OPERATIONS_TAB];
+    const pageView = {
+      tabs,
+      activeTab: resolveActiveTab(c.req.query("tab"), tabs),
+      range: parseRange(c.req.query("range")),
+    };
     if (offlineMode || dashboardDevAuth) {
       const body = renderDashboardPage({
         userName: offlineMode ? "Offline User" : "Dev User",
         isOwner: true,
         audience: "member",
+        ...pageView,
         basePath,
         adminBaseUrl,
       });
@@ -1375,6 +1389,7 @@ export function createMetricsApp(
           userName,
           isOwner: false,
           audience: "member",
+          ...pageView,
           basePath,
           adminBaseUrl,
         });
@@ -1413,6 +1428,7 @@ export function createMetricsApp(
     const body = renderDashboardPage({
       userName,
       isOwner: true,
+      ...pageView,
       basePath,
       adminBaseUrl,
       audience: isAdminViewer ? "admin" : "member",
