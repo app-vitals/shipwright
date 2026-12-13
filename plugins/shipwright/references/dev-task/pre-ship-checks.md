@@ -35,14 +35,18 @@ Check `checkName` `environment-integration`. Fail soft: every outcome is recorde
 or `redis-cli` being installed. The DB commands read `DATABASE_URL` and print no connection string.
 Learned skip (above) applies unchanged.
 1. `detect` reads the injected `<SERVICE>_HOST`/`_PORT`, `DATABASE_URL`, `REDIS_URL`. None → `no_services`. No integration
-   test layer in `tests` / the repo → `no_integration_layer`.
+   test layer in `tests` / the repo, or the tests need variables `DATABASE_URL` does not cover and the repo documents no
+   way to supply them → `no_integration_layer`.
 2. Wait for readiness, bounded (60 s total, poll every 2 s, e.g. a TCP connect to host:port with bun, or a
    retried `create-db` attempt; never `pg_isready`/`redis-cli`). Not ready → `not_ready`. A required credential absent (e.g. host set but no `DATABASE_URL` password) →
    `missing_credential`.
 3. Create the task-scoped database named by `db-name {taskId}` on the `DATABASE_URL` server and point the layer at it.
    `task-url` builds the task URL with `new URL()`, so the query string (`?sslmode=...`) survives and a URL with no
    database path works. Run the whole snippet in ONE Bash call (Bash `timeout: 600000`) so the EXIT trap fires when
-   that shell exits. Register the drop first so it runs on every path, including when tests fail or time out:
+   that shell exits. Register the drop first so it runs on every path, including when tests fail or time out.
+   **Contract:** `DATABASE_URL` points at an empty scratch database on a server where databases can be created (the
+   task-scoped database above). `<integration command>` is the command the target repo documents for this contract (its
+   CLAUDE.md or docs); if the repo documents none, its normal integration command (the `tests` integration layer):
 ```bash
 H="${CLAUDE_PLUGIN_ROOT}/scripts/environment-check.ts"
 DB=$(bun run "$H" db-name "{id}"); TASK_URL=$(bun run "$H" task-url "$DB")
@@ -56,7 +60,7 @@ echo "OUTCOME=$OUTCOME"
 ```
    The 540 s budget stays under the 600 s Bash cap so `timeout` (exit 124) fires first and the drop still runs.
 4. Record via `outcome <outcome>` using the Running and recording POST. `passed` → `ran_passed`; tests failed →
-   `ran_failed`; `no_services` / `no_integration_layer` → `skipped` + `not_configured`; `not_ready` /
+   `ran_failed`; `no_services` / `no_integration_layer` (including the undocumented-variables case in step 1) → `skipped` + `not_configured`; `not_ready` /
    `create_failed` (CREATE DATABASE refused: permissions, name collision) → `skipped` + `missing_dependency`;
    `over_budget` (`timeout` exit 124) → `timed_out` + `check_timeout`; `missing_credential` → `skipped` +
    `missing_secret`. A `ran_failed` never carries a `reasonCategory` (the server rejects it).
