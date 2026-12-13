@@ -159,6 +159,7 @@ beforeEach(() => {
     "SHIPWRIGHT_TASK_STORE_TOKEN",
     "SHIPWRIGHT_AGENT_PR_CI_RESULTS_ENABLED",
     "SHIPWRIGHT_AGENT_PR_CI_RESULTS_INTERVAL_MS",
+    "SHIPWRIGHT_AGENT_PR_HUMAN_FRICTION_ENABLED",
   ]) {
     saved[k] = process.env[k];
   }
@@ -166,6 +167,8 @@ beforeEach(() => {
   process.env.SHIPWRIGHT_TASK_STORE_TOKEN = "fake-token";
   delete process.env.SHIPWRIGHT_AGENT_PR_CI_RESULTS_ENABLED;
   delete process.env.SHIPWRIGHT_AGENT_PR_CI_RESULTS_INTERVAL_MS;
+  // This suite asserts exact GitHub/task-store call lists for the CI pass.
+  process.env.SHIPWRIGHT_AGENT_PR_HUMAN_FRICTION_ENABLED = "false";
 });
 afterEach(() => {
   for (const [k, v] of Object.entries(saved)) {

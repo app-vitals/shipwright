@@ -164,6 +164,13 @@ import {
   latestRunPerWorkflow,
   needsAttemptRead,
 } from "./pr-ci-results.ts";
+import {
+  countHumanFriction,
+  type FrictionComment,
+  type FrictionReview,
+  parseAgentLogins,
+  type RecordedIds,
+} from "./pr-human-friction.ts";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -261,9 +268,45 @@ export interface CiResultsDeps {
   ) => Promise<string | null>;
 }
 
+/** Minimal shape of a merged task-store PR record the human-friction pass needs. */
+export interface HumanFrictionPrRecord {
+  id: string;
+  repo: string;
+  prNumber: number;
+  mergedAt?: string | null;
+  /** Set once the three counts are stored; the pass skips a PR that has it. */
+  humanFrictionRecordedAt?: string | null;
+}
+
+/** Deps for the human-friction pass. Absent on `PrStateReconcilerDeps` means the pass is off. */
+export interface HumanFrictionDeps {
+  /** SHIPWRIGHT_AGENT_PR_HUMAN_FRICTION_ENABLED, read once at construction; false = zero calls. */
+  enabled: boolean;
+  /** Canonical logins from SHIPWRIGHT_AGENT_GITHUB_LOGINS (fallback for reviews posted before id capture). */
+  agentLogins: ReadonlySet<string>;
+  /** One page of merged PR records updated since `updatedSince`. */
+  listMergedPrs: (
+    repo: string,
+    limit: number,
+    cursor: string | null,
+    updatedSince: string,
+  ) => Promise<CursorPage<HumanFrictionPrRecord>>;
+  /** Every review on the PR (all pages). Throws on failure. */
+  ghListReviews: (repo: string, prNumber: number) => Promise<FrictionReview[]>;
+  /** Every inline review comment on the PR (all pages). Throws on failure. */
+  ghListReviewComments: (
+    repo: string,
+    prNumber: number,
+  ) => Promise<FrictionComment[]>;
+  /** Review and comment ids Shipwright recorded when posting on the PR. Throws on failure. */
+  getRecordedIds: (prId: string) => Promise<RecordedIds>;
+}
+
 export interface PrStateReconcilerDeps {
   /** CI-results pass deps; the pass is skipped when omitted. */
   ci?: CiResultsDeps;
+  /** Human-friction pass deps; the pass is skipped when omitted. */
+  humanFriction?: HumanFrictionDeps;
   /**
    * Returns the local-clone repo list, read fresh on every call so repos
    * cloned after startup are visible to the long-lived reconciler passes
@@ -1018,6 +1061,98 @@ async function runCiResultsPass(
   ciLastRunAtMs = nowMs;
 }
 
+// ─── Human friction pass ──────────────────────────────────────────────────────
+
+/** Max merged-record pages examined per repo per tick by the human-friction pass. */
+const HUMAN_FRICTION_MAX_PAGES = 4;
+/** Recency window for the human-friction pass (merged records updated within it). */
+const HUMAN_FRICTION_WINDOW_MS = 48 * 60 * 60 * 1000;
+
+/**
+ * Record one PR's human friction counts. Every fetch happens before the write,
+ * so a failed fetch throws with nothing stored and the PR is retried next tick.
+ */
+async function recordHumanFrictionForPr(
+  deps: PrStateReconcilerDeps,
+  hf: HumanFrictionDeps,
+  record: HumanFrictionPrRecord,
+): Promise<void> {
+  const reviews = await hf.ghListReviews(record.repo, record.prNumber);
+  const comments = await hf.ghListReviewComments(record.repo, record.prNumber);
+  const recorded = await hf.getRecordedIds(record.id);
+  const counts = countHumanFriction({
+    reviews,
+    comments,
+    recorded,
+    agentLogins: hf.agentLogins,
+  });
+  await deps.patchPrRecord(record.id, {
+    ...counts,
+    humanFrictionRecordedAt: deps.now(),
+  });
+}
+
+/**
+ * Fourth pass: for recently merged PRs with no human-friction recorded-at
+ * time, count human comments, change requests and dismissed approvals from
+ * GitHub (minus Shipwright's own recorded ids and non-human actors) and store
+ * them. Bounded (recency window + page cap), paged, and killable with
+ * SHIPWRIGHT_AGENT_PR_HUMAN_FRICTION_ENABLED=false (zero GitHub/task-store
+ * calls). A recorded PR is skipped; a failed fetch or write logs a warning,
+ * leaves the counts null, and moves on.
+ */
+async function recordHumanFriction(
+  deps: PrStateReconcilerDeps,
+  repo: string,
+  hf: HumanFrictionDeps,
+): Promise<void> {
+  const limit = deps.pageLimit ?? DEFAULT_PAGE_LIMIT;
+  const updatedSince = new Date(
+    Date.parse(deps.now()) - HUMAN_FRICTION_WINDOW_MS,
+  ).toISOString();
+  let cursor: string | null = null;
+  for (let page = 0; page < HUMAN_FRICTION_MAX_PAGES; page++) {
+    const result: CursorPage<HumanFrictionPrRecord> = await hf.listMergedPrs(
+      repo,
+      limit,
+      cursor,
+      updatedSince,
+    );
+    for (const record of result.items) {
+      if (record.humanFrictionRecordedAt) continue;
+      try {
+        await recordHumanFrictionForPr(deps, hf, record);
+      } catch (err) {
+        console.warn(
+          `[pr-state-reconciler] human friction skipped for ${repo}#${record.prNumber}:`,
+          err instanceof Error ? err.message : String(err),
+        );
+      }
+      await deps.delay(DEFAULT_RECONCILER_DELAY_MS);
+    }
+    cursor = result.nextCursor;
+    if (cursor === null) break;
+  }
+}
+
+async function runHumanFrictionPass(
+  deps: PrStateReconcilerDeps,
+  repos: string[],
+): Promise<void> {
+  const hf = deps.humanFriction;
+  if (!hf?.enabled) return;
+  for (const repo of repos) {
+    try {
+      await recordHumanFriction(deps, repo, hf);
+    } catch (err) {
+      console.warn(
+        `[pr-state-reconciler] human friction pass failed for ${repo}:`,
+        err instanceof Error ? err.message : String(err),
+      );
+    }
+  }
+}
+
 /**
  * Resolve the repo to check a pr_open task against, mirroring the legacy
  * check-merge.ts reconcileStalePrOpenTasks fallback: a task's own `repo`
@@ -1300,6 +1435,8 @@ export async function reconcilePrState(
   }
 
   await runCiResultsPass(deps, scopedRepos);
+
+  await runHumanFrictionPass(deps, scopedRepos);
 
   await reconcilePrOpenTasks(deps);
 }
@@ -1723,6 +1860,9 @@ function makeListTasksByBranch(opts: {
   };
 }
 
+/** Max 100-item pages read from a GitHub list endpoint per PR. */
+const GH_LIST_MAX_PAGES = 20;
+
 export function buildProductionDeps(opts: {
   ghJson: <T>(args: string[], owner: string) => Promise<T>;
   fetchFn?: (url: RequestInfo | URL, init?: RequestInit) => Promise<Response>;
@@ -1832,7 +1972,84 @@ export function buildProductionDeps(opts: {
       ? Number(ciIntervalRaw)
       : undefined;
 
+  const humanFrictionEnabled =
+    (process.env.SHIPWRIGHT_AGENT_PR_HUMAN_FRICTION_ENABLED ?? "")
+      .trim()
+      .toLowerCase() !== "false";
+
+  /** Page a GitHub list endpoint (100 per page, capped) into one array. */
+  const ghListAll = async <T>(repo: string, path: string): Promise<T[]> => {
+    const all: T[] = [];
+    for (let page = 1; page <= GH_LIST_MAX_PAGES; page++) {
+      const items = await ghJson<T[]>(
+        ["api", `${path}?per_page=100&page=${page}`],
+        ownerOfRepo(repo),
+      );
+      all.push(...items);
+      if (items.length < 100) break;
+    }
+    return all;
+  };
+
   const deps: PrStateReconcilerDeps = {
+    humanFriction: {
+      enabled: humanFrictionEnabled,
+      agentLogins: parseAgentLogins(process.env.SHIPWRIGHT_AGENT_GITHUB_LOGINS),
+      listMergedPrs: async (repo, limit, cursor, updatedSince) => {
+        const params = new URLSearchParams({
+          repo,
+          state: "merged",
+          limit: String(limit),
+          fields: "id,repo,prNumber,mergedAt,humanFrictionRecordedAt",
+          updatedSince,
+          ...(cursor !== null ? { cursor } : {}),
+        });
+        const res = await doFetch(`${baseUrl}/prs?${params}`, { headers });
+        if (!res.ok) {
+          throw new Error(`task-store GET /prs?${params} → ${res.status}`);
+        }
+        const data = (await res.json()) as {
+          prs: HumanFrictionPrRecord[];
+          nextCursor?: string | null;
+        };
+        return { items: data.prs, nextCursor: data.nextCursor ?? null };
+      },
+      ghListReviews: (repo, prNumber) =>
+        ghListAll<FrictionReview>(
+          repo,
+          `repos/${repo}/pulls/${prNumber}/reviews`,
+        ),
+      ghListReviewComments: (repo, prNumber) =>
+        ghListAll<FrictionComment>(
+          repo,
+          `repos/${repo}/pulls/${prNumber}/comments`,
+        ),
+      getRecordedIds: async (prId) => {
+        const res = await doFetch(`${baseUrl}/prs/${prId}/review-passes`, {
+          headers,
+        });
+        if (!res.ok) {
+          throw new Error(
+            `task-store GET /prs/${prId}/review-passes → ${res.status}`,
+          );
+        }
+        const data = (await res.json()) as {
+          passes: Array<{
+            githubReviewId?: string | null;
+            findings?: Array<{ commentId?: string | null }>;
+          }>;
+        };
+        const reviewIds = new Set<string>();
+        const commentIds = new Set<string>();
+        for (const pass of data.passes) {
+          if (pass.githubReviewId) reviewIds.add(pass.githubReviewId);
+          for (const f of pass.findings ?? []) {
+            if (f.commentId) commentIds.add(f.commentId);
+          }
+        }
+        return { reviewIds, commentIds };
+      },
+    },
     ci: {
       enabled: ciEnabled,
       intervalMs: ciIntervalMs,
