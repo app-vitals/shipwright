@@ -115,7 +115,16 @@ if (import.meta.main) {
   if (cmd === "db-name" && arg) {
     console.log(taskDatabaseName(arg));
   } else if (cmd === "detect") {
-    console.log(JSON.stringify(detectServices(process.env)));
+    // Never print DATABASE_URL/REDIS_URL: they carry credentials.
+    const d = detectServices(process.env);
+    console.log(
+      JSON.stringify({
+        services: d.services,
+        hasDatabaseUrl: !!d.databaseUrl,
+        hasRedisUrl: !!d.redisUrl,
+        hasServices: d.hasServices,
+      }),
+    );
   } else if (cmd === "outcome" && arg) {
     console.log(JSON.stringify(outcomeRecord(arg as EnvironmentOutcome)));
   } else {
