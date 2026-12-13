@@ -47,7 +47,7 @@ Approach: the platform repo (`app-vitals/agent`) gains account images, an allowl
 | 4.2 | shipwright | feat: add environment-integration pre-ship check to dev-task | 4.1 | | 3 | sonnet |
 | 4.3 | shipwright | feat: add environment-integration check to patch | 4.2 | | 3 | sonnet |
 | 4.4 | shipwright | docs: add agent environments guide and reason-code mapping | 4.2 | | 2 | haiku |
-| 4.5 | shipwright | chore: enable and verify agent environments on a pilot agent | 4.3 | ⚠ HITL | 2 | haiku |
+| 4.5 | shipwright | chore: enable and verify agent environments on a pilot agent | 4.3, 6.2 | ⚠ HITL | 2 | haiku |
 | 5.1 | shipwright | chore: move existing agents onto account images carrying their runtimes | 4.5 | ⚠ HITL | 2 | haiku |
 | 5.2 | agent | feat!: remove mise from agent startup, the base image and the startup probe budget | 5.1 | | 5 | opus |
 | 5.3 | shipwright | chore: adopt the mise-free platform release and drop the mise smoke checks | 5.2@released | | 2 | haiku |
@@ -115,3 +115,52 @@ The only fleet-level unknown is what individual agents have installed on their P
 - Image scanning: deferred behind a `scanStatus` field and scanner interface — approved.
 - Reason codes: reuse the existing set; no new category — from the planning conversation.
 - Consumer pairing for the mise removal includes vitals-os although the downstream lookup lists only shipwright and specialists — planner's addition from the audit.
+
+## Pass 2 — 2026-12-12 — specs none (defects found running the pilot, task 4.5)
+
+### Design
+
+Approach: one platform fix makes service pods work from the running admin, then Shipwright picks up the release through the standard bump workflow. No new flag: service pods are on wherever Kubernetes provisioning is on.
+
+Found while running task 4.5 (tasks 3.x were deployed, but no service pod could be created):
+
+- `buildProvisioner` never passes `serviceEnvironment`, and no `ServiceCredentialGenerator` implementation exists.
+- `managedReconcileTargets`, the other reconcile and provision call sites omit the agent's stored `services`; saving a services block does not reconcile.
+- A service with no `ports` renders a ClusterIP Service with no ports, which Kubernetes rejects.
+- Under the pod's read-only root and non-root uid, `postgres:16` exits at startup (data and socket directories are read-only) and `redis:7` refuses writes after its first failed snapshot. Both ran normally with writable directories. Checked locally with Docker.
+
+**Business logic**
+- A cryptographically random, URL-safe credential generator; `buildProvisioner` passes `serviceEnvironment` with the same Kubernetes client used for Deployments. An optional client injection point makes the boot wiring testable (additive).
+- Stored services are converted to the normalized list and carried on every provision and full reconcile path; null becomes an empty list so clearing removes pods.
+- Saving a services block reconciles that agent immediately; a failure returns a warning, as the specialty change does.
+- A service with no ports gets 5432 (postgres) or 6379 (redis); any other portless service gets a headless Service.
+- Postgres and Redis get `emptyDir` mounts for their data (and Postgres socket) directories; non-root and read-only root stay.
+
+**DB / Views**: no schema or UI changes.
+
+### Tasks
+
+| Id | Repo | Title | Depends on | HITL | Complexity | Model |
+|----|------|-------|-----------|------|-----------|-------|
+| 6.1 | agent | fix: create agent service pods from the running admin | — | | 4 | sonnet |
+| 6.2 | shipwright | chore: wait for the fixed @app-vitals/agent release in shipwright | 6.1@released | | 1 | haiku |
+
+Task 4.5 now also depends on 6.2 (its Depends on column lists `4.3, 6.2`).
+
+### Dependency map
+
+```
+[PRIOR PASS]
+  └─ 4.3 (deployed) ──────────────┐
+[START]                           ├─ 4.5 pilot (HITL)
+  └─ 6.1 fix ─@released─ 6.2 release gate ─┘
+```
+
+### Breaking change safety
+
+Additive only (optional parameter, new implementation, rendering fixes). No renames, removals or constraints. Both tasks are safe to deploy standalone. 6.1 keeps the wiring and the manifest fixes in one PR so that wiring never ships while the pods cannot start.
+
+### Decision log
+
+- Saving a services block applies immediately and may restart the agent mid-task — chosen by the requester over waiting for the next deploy or sync.
+- No feature flag — approved with the task list.
