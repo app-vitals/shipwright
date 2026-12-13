@@ -719,6 +719,15 @@ describe("patch — environment-integration check (AEP-4.3)", () => {
     expect(r).toMatch(/including when tests fail/i);
   });
 
+  it("shared reference uses bun create-db/drop-db, not psql", () => {
+    const shared = readFileSync(
+      join(import.meta.dir, "..", "references", "dev-task", "pre-ship-checks.md"),
+      "utf8",
+    );
+    expect(shared).toContain("drop-db");
+    expect(shared).not.toContain("psql \"$ADMIN_URL\"");
+  });
+
   it("never blocks or escalates on a skipped, failed or timed-out check", () => {
     expect(norm(refs["lane-shared.md"])).toMatch(
       /never blocks, escalates, or sets BLOCKED/,

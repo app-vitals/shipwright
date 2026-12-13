@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import {
+  createDatabaseSql,
   detectServices,
+  dropDatabaseSql,
+  quoteIdent,
+  runAdminStatement,
   outcomeRecord,
   taskDatabaseName,
   taskDatabaseUrl,
@@ -89,5 +93,40 @@ describe("outcomeRecord", () => {
   });
   test("ran_failed never carries a reasonCategory", () => {
     expect("reasonCategory" in outcomeRecord("failed")).toBe(false);
+  });
+});
+
+describe("create/drop database SQL", () => {
+  test("quoteIdent wraps in double quotes and doubles embedded quotes", () => {
+    expect(quoteIdent("task_x")).toBe('"task_x"');
+    expect(quoteIdent('a"b')).toBe('"a""b"');
+  });
+  test("create and drop quote the identifier", () => {
+    expect(createDatabaseSql("task_x")).toBe('CREATE DATABASE "task_x"');
+    expect(dropDatabaseSql('x"; DROP DATABASE y; --')).toBe(
+      'DROP DATABASE IF EXISTS "x""; DROP DATABASE y; --" WITH (FORCE)',
+    );
+  });
+});
+
+describe("runAdminStatement failure", () => {
+  test("returns 1 without DATABASE_URL", async () => {
+    expect(await runAdminStatement(undefined, "SELECT 1", "create-db")).toBe(1);
+  });
+  test("returns 1 on an unreachable server and never prints the URL", async () => {
+    const errs: string[] = [];
+    const orig = console.error;
+    console.error = (...a: unknown[]) => void errs.push(a.join(" "));
+    try {
+      const rc = await runAdminStatement(
+        "postgres://u:s3cretpw@127.0.0.1:1/db",
+        "SELECT 1",
+        "drop-db",
+      );
+      expect(rc).toBe(1);
+    } finally {
+      console.error = orig;
+    }
+    expect(errs.join("\n")).not.toContain("s3cretpw");
   });
 });
