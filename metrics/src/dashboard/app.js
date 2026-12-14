@@ -613,6 +613,13 @@
       path: (q) => `/quality/reviewers?${q}`,
       render: (res) => updateReviewers(res.data?.reviewers ?? []),
     },
+    // Quality tab only (authenticated route): the adherence section. A 502
+    // from the route rejects the load, which shows the section's own error.
+    adherence: {
+      elId: "adherence-section",
+      path: (q) => `/quality/adherence?${q}`,
+      render: (res) => updateAdherence(res.data),
+    },
     // Quality tab only: back to the plan (authenticated route).
     plan: {
       elId: "plan-section",
@@ -1011,6 +1018,62 @@
         ? fmtInt(r.ranWhenConfigured.value)
         : NOT_AVAILABLE,
     ]);
+  }
+
+  const ADHERENCE_COMMANDS = ["dev-task", "review", "patch"];
+
+  // One model per command, always in the fixed order. The rate is
+  // adherentRuns/runs; a command with no runs reads "not available". Rows are
+  // step, title, proof, followed, skipped, unmeasured. No skip reasons (not
+  // recorded) and no run-list link (no run list exists to link to).
+  function buildAdherenceModel(data) {
+    return ADHERENCE_COMMANDS.map((command) => {
+      const c = (data?.commands ?? []).find((x) => x.command === command);
+      const runs = c?.runs ?? 0;
+      return {
+        command,
+        rate:
+          runs === 0
+            ? NOT_AVAILABLE
+            : fmtPlanRate({ pass: c.adherentRuns ?? 0, known: runs }),
+        truncated: c?.truncated === true,
+        rows: runs === 0
+          ? []
+          : (c.steps ?? []).map((s) => [
+              String(s.stepNumber),
+              s.title,
+              s.proofKind,
+              fmtInt(s.followed),
+              fmtInt(s.skipped),
+              fmtInt(s.unmeasured),
+            ]),
+      };
+    });
+  }
+
+  function updateAdherence(data) {
+    for (const m of buildAdherenceModel(data)) {
+      const rate = document.getElementById(`adherence-${m.command}-rate`);
+      const tbody = document.getElementById(`adherence-${m.command}-tbody`);
+      const empty = document.getElementById(`adherence-${m.command}-empty`);
+      const table = document.getElementById(`adherence-${m.command}-table`);
+      const note = document.getElementById(`adherence-${m.command}-truncated`);
+      if (!tbody) continue;
+      if (rate) rate.textContent = m.rate;
+      if (note) note.style.display = m.truncated ? "" : "none";
+      if (table) table.style.display = m.rows.length === 0 ? "none" : "";
+      if (empty) empty.style.display = m.rows.length === 0 ? "" : "none";
+      tbody.innerHTML = "";
+      for (const cells of m.rows) {
+        const tr = document.createElement("tr");
+        for (const text of cells) {
+          const td = document.createElement("td");
+          td.textContent = text;
+          tr.appendChild(td);
+        }
+        tbody.appendChild(tr);
+      }
+    }
   }
 
   function updateReviewers(reviewers) {
@@ -3037,6 +3100,7 @@
       buildCoreUrls,
       buildSectionPath,
       buildReviewerRows,
+      buildAdherenceModel,
       buildPerfectPrFigures,
       buildPerfectPrTrend,
       fmtStageNumber,

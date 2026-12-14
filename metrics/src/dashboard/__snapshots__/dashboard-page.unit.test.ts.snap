@@ -1787,6 +1787,83 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs Quality tab snap
         <p id="reviewers-empty" class="empty-state" style="display:none">No review passes in this range</p>
       </section>
 
+      <!-- Adherence -->
+      <section id="adherence-section" class="section" aria-label="Adherence" data-section="adherence" data-state="idle" aria-busy="false" style="--section-min-height:600px">
+        <div class="section-header">
+          <h2 class="section-title">Adherence</h2>
+        </div>
+        <div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading adherence…</div>
+        <div class="section-error" data-section-error role="alert" hidden>
+          <span>Adherence: not available.</span>
+          <button type="button" class="section-retry" data-section-retry>Retry</button>
+        </div>
+        <div id="adherence-content">
+        <div class="adherence-command" data-command="dev-task">
+          <h3 class="panel-title">Dev task</h3>
+          <p class="pp-headline"><span class="pp-headline-value" id="adherence-dev-task-rate" data-field="rate">--</span> <span class="pp-headline-label">of runs followed every measured step<span class="info-icon" data-tooltip="Runs that followed every measured required step, out of runs judged" tabindex="0" aria-label="Runs that followed every measured required step, out of runs judged">i</span></span></p>
+          <p class="pp-note" id="adherence-dev-task-truncated" style="display:none">Some runs in this range were scored without their task details.</p>
+          <div class="features-table-wrapper">
+            <table class="features-table" id="adherence-dev-task-table">
+              <thead>
+                <tr>
+                  <th>Step</th>
+                  <th>Title</th>
+                  <th>Proof<span class="info-icon" data-tooltip="How the step is proven: a dispatch or API call, or task-store state" tabindex="0" aria-label="How the step is proven: a dispatch or API call, or task-store state">i</span></th>
+                  <th>Followed</th>
+                  <th>Skipped</th>
+                  <th>Unmeasured<span class="info-icon" data-tooltip="Runs where the step could not be measured; not counted as followed or skipped" tabindex="0" aria-label="Runs where the step could not be measured; not counted as followed or skipped">i</span></th>
+                </tr>
+              </thead>
+              <tbody id="adherence-dev-task-tbody"></tbody>
+            </table>
+          </div>
+          <p id="adherence-dev-task-empty" class="empty-state" style="display:none">No runs in this range</p>
+        </div>
+        <div class="adherence-command" data-command="review">
+          <h3 class="panel-title">Review</h3>
+          <p class="pp-headline"><span class="pp-headline-value" id="adherence-review-rate" data-field="rate">--</span> <span class="pp-headline-label">of runs followed every measured step<span class="info-icon" data-tooltip="Runs that followed every measured required step, out of runs judged" tabindex="0" aria-label="Runs that followed every measured required step, out of runs judged">i</span></span></p>
+          <p class="pp-note" id="adherence-review-truncated" style="display:none">Some runs in this range were scored without their task details.</p>
+          <div class="features-table-wrapper">
+            <table class="features-table" id="adherence-review-table">
+              <thead>
+                <tr>
+                  <th>Step</th>
+                  <th>Title</th>
+                  <th>Proof<span class="info-icon" data-tooltip="How the step is proven: a dispatch or API call, or task-store state" tabindex="0" aria-label="How the step is proven: a dispatch or API call, or task-store state">i</span></th>
+                  <th>Followed</th>
+                  <th>Skipped</th>
+                  <th>Unmeasured<span class="info-icon" data-tooltip="Runs where the step could not be measured; not counted as followed or skipped" tabindex="0" aria-label="Runs where the step could not be measured; not counted as followed or skipped">i</span></th>
+                </tr>
+              </thead>
+              <tbody id="adherence-review-tbody"></tbody>
+            </table>
+          </div>
+          <p id="adherence-review-empty" class="empty-state" style="display:none">No runs in this range</p>
+        </div>
+        <div class="adherence-command" data-command="patch">
+          <h3 class="panel-title">Patch</h3>
+          <p class="pp-headline"><span class="pp-headline-value" id="adherence-patch-rate" data-field="rate">--</span> <span class="pp-headline-label">of runs followed every measured step<span class="info-icon" data-tooltip="Runs that followed every measured required step, out of runs judged" tabindex="0" aria-label="Runs that followed every measured required step, out of runs judged">i</span></span></p>
+          <p class="pp-note" id="adherence-patch-truncated" style="display:none">Some runs in this range were scored without their task details.</p>
+          <div class="features-table-wrapper">
+            <table class="features-table" id="adherence-patch-table">
+              <thead>
+                <tr>
+                  <th>Step</th>
+                  <th>Title</th>
+                  <th>Proof<span class="info-icon" data-tooltip="How the step is proven: a dispatch or API call, or task-store state" tabindex="0" aria-label="How the step is proven: a dispatch or API call, or task-store state">i</span></th>
+                  <th>Followed</th>
+                  <th>Skipped</th>
+                  <th>Unmeasured<span class="info-icon" data-tooltip="Runs where the step could not be measured; not counted as followed or skipped" tabindex="0" aria-label="Runs where the step could not be measured; not counted as followed or skipped">i</span></th>
+                </tr>
+              </thead>
+              <tbody id="adherence-patch-tbody"></tbody>
+            </table>
+          </div>
+          <p id="adherence-patch-empty" class="empty-state" style="display:none">No runs in this range</p>
+        </div>
+        </div>
+      </section>
+
       <!-- Back to the plan -->
       <section class="section" id="plan-section" aria-label="Back to the plan" data-section="plan" data-state="idle" aria-busy="false" style="--section-min-height:360px">
         <div class="section-header">
