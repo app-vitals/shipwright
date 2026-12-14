@@ -120,10 +120,10 @@ function stagedAttrs(key: string, minHeight: number): string {
  * Placeholder + inline error markup shown inside a staged section. The retry
  * control is a native button, so it is keyboard reachable and operable.
  */
-function stagedStatus(label: string): string {
+function stagedStatus(label: string, errorText?: string): string {
   return `<div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading ${label}\u2026</div>
         <div class="section-error" data-section-error role="alert" hidden>
-          <span>Couldn't load ${label}.</span>
+          <span>${errorText ?? `Couldn't load ${label}.`}</span>
           <button type="button" class="section-retry" data-section-retry>Retry</button>
         </div>`;
 }
@@ -352,6 +352,63 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
           <canvas id="trends-chart" aria-label="Pipeline trends chart"></canvas>
         </div>
       </section>`;
+  // Back to the plan (SPEC Feature 2): planned complexity and model against
+  // outcomes, and the plans that miss most. Reads the authenticated-only
+  // /metrics/quality/plan route, so the public page never renders it.
+  const planHead = (first: string) =>
+    `<thead>
+              <tr>
+                <th>${first}</th>
+                <th>Tasks${infoIcon("Tasks in the selected period, including tasks with no final verdict")}</th>
+                <th>Commits${infoIcon("Tasks whose commits part was perfect, out of tasks with a known commits verdict")}</th>
+                <th>CI${infoIcon("Tasks whose CI part was perfect, out of tasks with a known CI verdict")}</th>
+                <th>Review${infoIcon("Tasks whose review part was perfect, out of tasks with a known review verdict")}</th>
+                <th>Overall${infoIcon("Tasks whose PR was perfect overall, out of tasks with a final verdict")}</th>
+              </tr>
+            </thead>`;
+  const planSection = readOnly
+    ? ""
+    : `      <!-- Back to the plan -->
+      <section class="section" id="plan-section" aria-label="Back to the plan" ${stagedAttrs("plan", 360)}>
+        <div class="section-header">
+          <h2 class="section-title">Back to the plan</h2>
+        </div>
+        ${stagedStatus("back to the plan", "Back to the plan is not available.")}
+        <div id="plan-content">
+          <h3 class="panel-title">By planned complexity</h3>
+          <div class="features-table-wrapper">
+            <table class="features-table" id="plan-complexity-table">
+              ${planHead("Complexity")}
+              <tbody id="plan-complexity-tbody"></tbody>
+            </table>
+          </div>
+          <h3 class="panel-title">By planned model</h3>
+          <div class="features-table-wrapper">
+            <table class="features-table" id="plan-model-table">
+              ${planHead("Model")}
+              <tbody id="plan-model-tbody"></tbody>
+            </table>
+          </div>
+          <h3 class="panel-title">Plans that miss most${infoIcon("Plans with ten or more tasks in the period, worst share perfect first")}</h3>
+          <div class="features-table-wrapper">
+            <table class="features-table" id="plan-plans-table">
+              <thead>
+                <tr>
+                  <th>Plan</th>
+                  <th>Plugin version</th>
+                  <th>Model</th>
+                  <th>Ran by</th>
+                  <th>Tasks</th>
+                  <th>Share perfect${infoIcon("Tasks whose PR was perfect overall, out of tasks with a final verdict")}</th>
+                </tr>
+              </thead>
+              <tbody id="plan-plans-tbody"></tbody>
+            </table>
+          </div>
+          <p id="plan-plans-empty" class="empty-state" style="display:none">No plan has ten or more tasks in this period</p>
+        </div>
+      </section>`;
+
   const qualitySections = `${pipelineQualitySection}\n\n${featuresSection}\n\n${trendsSection}`;
 
   const range = opts.range ?? "today";
@@ -459,7 +516,7 @@ ${publicQualityOn ? `${publicCleanReviewTile}\n` : ""}        </div>`;
         </div>
       </section>
 
-${qualitySections}`;
+${qualitySections}${planSection ? `\n\n${planSection}` : ""}`;
 
   return `<!DOCTYPE html>
 <html lang="en">

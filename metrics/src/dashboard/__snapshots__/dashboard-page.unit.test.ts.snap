@@ -1607,6 +1607,69 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs Quality tab snap
           <canvas id="trends-chart" aria-label="Pipeline trends chart"></canvas>
         </div>
       </section>
+
+      <!-- Back to the plan -->
+      <section class="section" id="plan-section" aria-label="Back to the plan" data-section="plan" data-state="idle" aria-busy="false" style="--section-min-height:360px">
+        <div class="section-header">
+          <h2 class="section-title">Back to the plan</h2>
+        </div>
+        <div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading back to the plan…</div>
+        <div class="section-error" data-section-error role="alert" hidden>
+          <span>Back to the plan is not available.</span>
+          <button type="button" class="section-retry" data-section-retry>Retry</button>
+        </div>
+        <div id="plan-content">
+          <h3 class="panel-title">By planned complexity</h3>
+          <div class="features-table-wrapper">
+            <table class="features-table" id="plan-complexity-table">
+              <thead>
+              <tr>
+                <th>Complexity</th>
+                <th>Tasks<span class="info-icon" data-tooltip="Tasks in the selected period, including tasks with no final verdict" tabindex="0" aria-label="Tasks in the selected period, including tasks with no final verdict">i</span></th>
+                <th>Commits<span class="info-icon" data-tooltip="Tasks whose commits part was perfect, out of tasks with a known commits verdict" tabindex="0" aria-label="Tasks whose commits part was perfect, out of tasks with a known commits verdict">i</span></th>
+                <th>CI<span class="info-icon" data-tooltip="Tasks whose CI part was perfect, out of tasks with a known CI verdict" tabindex="0" aria-label="Tasks whose CI part was perfect, out of tasks with a known CI verdict">i</span></th>
+                <th>Review<span class="info-icon" data-tooltip="Tasks whose review part was perfect, out of tasks with a known review verdict" tabindex="0" aria-label="Tasks whose review part was perfect, out of tasks with a known review verdict">i</span></th>
+                <th>Overall<span class="info-icon" data-tooltip="Tasks whose PR was perfect overall, out of tasks with a final verdict" tabindex="0" aria-label="Tasks whose PR was perfect overall, out of tasks with a final verdict">i</span></th>
+              </tr>
+            </thead>
+              <tbody id="plan-complexity-tbody"></tbody>
+            </table>
+          </div>
+          <h3 class="panel-title">By planned model</h3>
+          <div class="features-table-wrapper">
+            <table class="features-table" id="plan-model-table">
+              <thead>
+              <tr>
+                <th>Model</th>
+                <th>Tasks<span class="info-icon" data-tooltip="Tasks in the selected period, including tasks with no final verdict" tabindex="0" aria-label="Tasks in the selected period, including tasks with no final verdict">i</span></th>
+                <th>Commits<span class="info-icon" data-tooltip="Tasks whose commits part was perfect, out of tasks with a known commits verdict" tabindex="0" aria-label="Tasks whose commits part was perfect, out of tasks with a known commits verdict">i</span></th>
+                <th>CI<span class="info-icon" data-tooltip="Tasks whose CI part was perfect, out of tasks with a known CI verdict" tabindex="0" aria-label="Tasks whose CI part was perfect, out of tasks with a known CI verdict">i</span></th>
+                <th>Review<span class="info-icon" data-tooltip="Tasks whose review part was perfect, out of tasks with a known review verdict" tabindex="0" aria-label="Tasks whose review part was perfect, out of tasks with a known review verdict">i</span></th>
+                <th>Overall<span class="info-icon" data-tooltip="Tasks whose PR was perfect overall, out of tasks with a final verdict" tabindex="0" aria-label="Tasks whose PR was perfect overall, out of tasks with a final verdict">i</span></th>
+              </tr>
+            </thead>
+              <tbody id="plan-model-tbody"></tbody>
+            </table>
+          </div>
+          <h3 class="panel-title">Plans that miss most<span class="info-icon" data-tooltip="Plans with ten or more tasks in the period, worst share perfect first" tabindex="0" aria-label="Plans with ten or more tasks in the period, worst share perfect first">i</span></h3>
+          <div class="features-table-wrapper">
+            <table class="features-table" id="plan-plans-table">
+              <thead>
+                <tr>
+                  <th>Plan</th>
+                  <th>Plugin version</th>
+                  <th>Model</th>
+                  <th>Ran by</th>
+                  <th>Tasks</th>
+                  <th>Share perfect<span class="info-icon" data-tooltip="Tasks whose PR was perfect overall, out of tasks with a final verdict" tabindex="0" aria-label="Tasks whose PR was perfect overall, out of tasks with a final verdict">i</span></th>
+                </tr>
+              </thead>
+              <tbody id="plan-plans-tbody"></tbody>
+            </table>
+          </div>
+          <p id="plan-plans-empty" class="empty-state" style="display:none">No plan has ten or more tasks in this period</p>
+        </div>
+      </section>
     </main>
 
 
