@@ -742,6 +742,36 @@ test.describe("Dashboard — page load", () => {
     }
   });
 
+  test("public Pipeline Quality and Trends fill from the public routes with the switch on", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await page.route("**/chart.js**", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/javascript",
+        body: "window.Chart = class Chart { constructor(ctx, config) { this.data = config && config.data; window.__publicChart = this; } destroy() {} update() {} }; Chart.defaults = {};",
+      }),
+    );
+    await page.goto(`${QUALITY_URL}/public/dashboard`, {
+      waitUntil: "networkidle",
+    });
+    await expect(page.locator("#ci-fix-avg")).toHaveText("1.1");
+    await expect(page.locator("#simplify-total")).toHaveText("15");
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            (
+              window as unknown as {
+                __publicChart?: { data: { datasets: unknown[] } };
+              }
+            ).__publicChart?.data.datasets.length ?? 0,
+        ),
+      )
+      .toBeGreaterThanOrEqual(1);
+  });
+
   test("renders efficiency stats section", async ({ page }) => {
     await mockMetricsAPIs(page);
     await injectSessionCookie(page);
@@ -2894,6 +2924,17 @@ test.describe("Dashboard — Quality tab switch", () => {
     await expect(page.locator("#ci-fix-avg")).toHaveText("--");
     await expect(page.locator("#simplify-total")).toHaveText("--");
     await expect(page.locator("#val-dry")).toHaveText("--");
+    await page.locator("#trends-section").scrollIntoViewIfNeeded();
+    // The empty state is drawn on the canvas with no chart instance.
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            (window as unknown as { trendsChart?: unknown }).trendsChart ??
+            null,
+        ),
+      )
+      .toBeNull();
     expect(errors).toEqual([]);
   });
 
