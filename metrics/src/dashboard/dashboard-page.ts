@@ -703,10 +703,7 @@ ${stageCardsMarkup()}
   ];
   const adherenceBlocks = adherenceCommands
     .map(
-      ([
-        cmd,
-        label,
-      ]) => `        <div class="adherence-command" data-command="${cmd}">
+      ([cmd, label]) => `        <div class="adherence-command" data-command="${cmd}">
           <h3 class="panel-title">${label}</h3>
           <p class="pp-headline"><span class="pp-headline-value" id="adherence-${cmd}-rate" data-field="rate">--</span> <span class="pp-headline-label">of runs followed every measured step${infoIcon("Runs that followed every measured required step, out of runs judged")}</span></p>
           <p class="pp-note" id="adherence-${cmd}-truncated" style="display:none">Some runs in this range were scored without their task details.</p>

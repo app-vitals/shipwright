@@ -1074,17 +1074,16 @@
             ? NOT_AVAILABLE
             : fmtPlanRate({ pass: c.adherentRuns ?? 0, known: runs }),
         truncated: c?.truncated === true,
-        rows:
-          runs === 0
-            ? []
-            : (c.steps ?? []).map((s) => [
-                String(s.stepNumber),
-                s.title,
-                s.proofKind,
-                fmtInt(s.followed),
-                fmtInt(s.skipped),
-                fmtInt(s.unmeasured),
-              ]),
+        rows: runs === 0
+          ? []
+          : (c.steps ?? []).map((s) => [
+              String(s.stepNumber),
+              s.title,
+              s.proofKind,
+              fmtInt(s.followed),
+              fmtInt(s.skipped),
+              fmtInt(s.unmeasured),
+            ]),
       };
     });
   }
