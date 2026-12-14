@@ -749,7 +749,13 @@ export class TaskStoreProvider implements MetricsProvider {
         this.taskStore.listSpecs(this.scope()),
       ),
       // A failed summary read leaves findings per review not available.
-      this.reviewPassSummary(range).catch(() => null),
+      this.reviewPassSummary(range).catch((err: unknown) => {
+        console.warn("[metrics] stages: review pass summary unavailable", {
+          event: "stages_review_pass_summary_read_failed",
+          error: err instanceof Error ? err.message : String(err),
+        });
+        return null;
+      }),
       // One summary request for the window; a failure leaves the number not
       // available rather than failing the whole section. The summary has no
       // repo filter (account-wide only), so a repo-scoped provider skips it:

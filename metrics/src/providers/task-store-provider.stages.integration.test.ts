@@ -252,11 +252,24 @@ describe("TaskStoreProvider.stages", () => {
   });
 
   test("findings per review is not available when the summary read fails", async () => {
-    const { stages } = await setup("a1", checks, undefined, true).provider.stages("7d");
-    expect(stages.review.findingsPerReview.value).toBeNull();
-    expect(stages.review.findingsPerReview.numerator).toBeNull();
-    // The rest of the section still loads.
-    expect(stages.planSession.tasksPlanned.value).toBe(3);
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { stages } = await setup("a1", checks, undefined, true).provider.stages("7d");
+      expect(stages.review.findingsPerReview.value).toBeNull();
+      expect(stages.review.findingsPerReview.numerator).toBeNull();
+      // The rest of the section still loads.
+      expect(stages.planSession.tasksPlanned.value).toBe(3);
+      // The failure is logged, not swallowed silently.
+      expect(warn).toHaveBeenCalledWith(
+        "[metrics] stages: review pass summary unavailable",
+        expect.objectContaining({
+          event: "stages_review_pass_summary_read_failed",
+          error: "summary unavailable",
+        }),
+      );
+    } finally {
+      warn.mockRestore();
+    }
   });
 
   test("findings per review is not available when the summary has no passes", async () => {
