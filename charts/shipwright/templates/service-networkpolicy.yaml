@@ -8,8 +8,7 @@ Caller matrix (pod/container port: admitted callers):
   admin       3001  agent pods; ingress/gateway namespace when exposed   (library);
                     plus in-release callers: metrics pods (when metrics.enabled
                     and metrics.provider.adminUrl is set), the helm test pod
-                    (test-connection) and the agent-reconcile hook job pod
-                    (when reconcileOnUpgrade is enabled). Admin policy only.
+                    (test-connection). Admin policy only.
   chat        3000  admin pods; agent pods                               (library);
                     plus the helm test pod (test-connection probes /health)
   whisper     9000  agent pods                                           (library)
@@ -37,9 +36,6 @@ admin policy only (not via extraIngress, which fans out to every policy). */}}
 {{- $callerBase := dict "app.kubernetes.io/name" (include "shipwright.name" .) "app.kubernetes.io/instance" .Release.Name }}
 {{- $testPeer := dict "namespaceSelector" (dict "matchLabels" $ns) "podSelector" (dict "matchLabels" (merge (dict "app.kubernetes.io/component" "test-connection") $callerBase)) }}
 {{- $inRelease = append $inRelease $testPeer }}
-{{- if .Values.agent.provisioning.reconcileOnUpgrade.enabled }}
-{{- $inRelease = append $inRelease (dict "namespaceSelector" (dict "matchLabels" $ns) "podSelector" (dict "matchLabels" (merge (dict "app.kubernetes.io/component" "agent-reconcile") $callerBase))) }}
-{{- end }}
 {{- range $platformDoc := splitList "\n---\n" $platform }}
 {{- $pd := $platformDoc | trim | fromYaml }}
 {{- if eq (dig "spec" "podSelector" "matchLabels" "app.kubernetes.io/component" "" $pd) "admin" }}

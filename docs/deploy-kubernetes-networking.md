@@ -229,8 +229,7 @@ The chart ships opt-in building blocks. Wider cluster policy is yours to add.
   `networkPolicy.services.extraIngress`. Default `false` renders nothing.
   The admin policy also admits the in-release callers of admin: metrics pods
   (when `metrics.enabled` and `metrics.provider.adminUrl` is set), the
-  `helm test` pod and the post-install/post-upgrade agent-reconcile job pod
-  (when `agent.provisioning.reconcileOnUpgrade.enabled`). The `helm test` pod
+  `helm test` pod. The `helm test` pod
   is also admitted to the chat, task-store and metrics policies, because
   `test-connection` probes those services directly; it is not admitted to
   whisper or mcp-server. No other policy gains these peers. With `networking.type: ClusterIP` behind an externally
