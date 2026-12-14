@@ -352,7 +352,7 @@ function finding(accountId: string, n: number, title = `Finding ${n}`) {
     prRecordId: `q${accountId}${n}`,
     repo: "org/shared",
     passKey: "commit:abc",
-    reviewers: ["shipwright:code-reviewer", "vitals-os:security-reviewer"],
+    reviewers: ["shipwright:code-reviewer", "example:security-reviewer"],
     verification: "verified",
     posted: true,
     file: "src/a.ts",
@@ -391,7 +391,7 @@ describe("reviewers export group", () => {
     const lines = dataLines(text);
     expect(lines).toHaveLength(2);
     expect(lines[0]).toBe(
-      "org/shared,41,commit:abc,shipwright:code-reviewer;vitals-os:security-reviewer,verified,true,src/a.ts,7,Finding 41",
+      "org/shared,41,commit:abc,shipwright:code-reviewer;example:security-reviewer,verified,true,src/a.ts,7,Finding 41",
     );
     expect(lines[1]?.endsWith(",'=SUM(1)")).toBe(true);
   });
