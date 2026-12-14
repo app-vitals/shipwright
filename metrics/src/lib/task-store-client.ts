@@ -394,6 +394,31 @@ export interface ReadinessRepoCron {
   session: string | null;
 }
 
+/**
+ * One reviewer type's row of the task store's GET /review-passes/summary
+ * (metrics-quality-tab 4.3), passed through unchanged.
+ */
+export interface ReviewerSummaryRecord {
+  reviewerType: string;
+  passes: number;
+  returned: number;
+  survived: number;
+  posted: number;
+  caughtAlone: number;
+  alsoRaised: number;
+}
+
+export interface ReviewPassSummaryRecord {
+  reviewers: ReviewerSummaryRecord[];
+}
+
+/** Query of GET /review-passes/summary: `since` inclusive, `until` exclusive. */
+export interface ReviewPassSummaryQuery extends AccountScope {
+  repo?: string;
+  since?: string;
+  until?: string;
+}
+
 /** The change windows (days) GET /readiness/summary accepts. */
 export const READINESS_CHANGE_WINDOWS = [1, 7, 30, 90] as const;
 export type ReadinessChangeWindow = (typeof READINESS_CHANGE_WINDOWS)[number];
@@ -586,6 +611,10 @@ export interface TaskStoreClient {
   ): Promise<ReadinessSummaryRecord>;
   /** Static readiness catalogue (GET /readiness/catalogue). */
   getReadinessCatalogue(): Promise<ReadinessCatalogueRecord>;
+  /** Review-pass summary by reviewer type (GET /review-passes/summary). */
+  getReviewPassSummary(
+    params?: ReviewPassSummaryQuery,
+  ): Promise<ReviewPassSummaryRecord>;
 }
 
 // ─── Window filtering ─────────────────────────────────────────────────────────
@@ -1006,5 +1035,18 @@ export class HttpTaskStoreClient implements TaskStoreClient {
 
   async getReadinessCatalogue(): Promise<ReadinessCatalogueRecord> {
     return this.fetch<ReadinessCatalogueRecord>("/readiness/catalogue");
+  }
+
+  async getReviewPassSummary(
+    params: ReviewPassSummaryQuery = {},
+  ): Promise<ReviewPassSummaryRecord> {
+    return this.fetch<ReviewPassSummaryRecord>(
+      `/review-passes/summary${HttpTaskStoreClient.query({
+        repo: params.repo,
+        since: params.since,
+        until: params.until,
+        accountId: this.account(params.accountId),
+      })}`,
+    );
   }
 }

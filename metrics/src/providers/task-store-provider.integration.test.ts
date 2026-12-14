@@ -110,6 +110,12 @@ class CountingTaskStoreClient implements TaskStoreClient {
   getReadinessCatalogue() {
     return this.inner.getReadinessCatalogue();
   }
+
+  getReviewPassSummary(
+    params?: Parameters<TaskStoreClient["getReviewPassSummary"]>[0],
+  ) {
+    return this.inner.getReviewPassSummary(params);
+  }
 }
 
 // ─── Cassettes ────────────────────────────────────────────────────────────────
