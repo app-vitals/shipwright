@@ -4,10 +4,7 @@
  * NOT exported from index.ts — test-only.
  */
 
-import type {
-  AccountsClient,
-  AgentRecord,
-} from "./accounts-client.ts";
+import type { AccountsClient, AgentRecord } from "./accounts-client.ts";
 import type { Clock } from "./clock.ts";
 
 // ─── FixedClock ───────────────────────────────────────────────────────────────

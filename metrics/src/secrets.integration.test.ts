@@ -157,9 +157,9 @@ describe("createSecretsClient", () => {
         mockSecretManager({ type: "null-payload" }),
       );
 
-      await expect(
-        client.getSecret("my-api-key"),
-      ).rejects.toBeInstanceOf(SecretNotFoundError);
+      await expect(client.getSecret("my-api-key")).rejects.toBeInstanceOf(
+        SecretNotFoundError,
+      );
     });
   });
 

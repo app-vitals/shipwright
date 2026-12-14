@@ -15,7 +15,8 @@ function buildApp(
   const app = new Hono<AuthEnv>();
   app.use("/export", async (c, next) => {
     if (auth !== "none") c.set("caller", { name: "k", scope: "*" });
-    if (auth === "session") c.set("sessionUser", { userId: "u", isAdmin: false });
+    if (auth === "session")
+      c.set("sessionUser", { userId: "u", isAdmin: false });
     return next();
   });
   app.use("/export", createExportSessionGuard(opts));
@@ -40,7 +41,13 @@ describe("createExportSessionGuard", () => {
   });
 
   test("offline mode and dev-auth bypass the check", async () => {
-    expect((await buildApp({ offlineMode: true }, "bearer").request("/export")).status).toBe(200);
-    expect((await buildApp({ dashboardDevAuth: true }, "none").request("/export")).status).toBe(200);
+    expect(
+      (await buildApp({ offlineMode: true }, "bearer").request("/export"))
+        .status,
+    ).toBe(200);
+    expect(
+      (await buildApp({ dashboardDevAuth: true }, "none").request("/export"))
+        .status,
+    ).toBe(200);
   });
 });

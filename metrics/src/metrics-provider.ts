@@ -13,6 +13,7 @@ import type {
   ReadinessCatalogueRecord,
   ReadinessSummaryRecord,
 } from "./lib/task-store-client.ts";
+import type { StageNumbers } from "./lib/stage-metrics.ts";
 import type { DatePreset, DateRange, HogQLResult } from "./types.ts";
 
 /** Preset or custom date range accepted by all metric queries. */
@@ -23,6 +24,14 @@ export type TrendsGroupBy = "day" | "week" | "hour";
 
 /** Grouping granularity for the merged-PRs-by-repo endpoint (no "hour" bucket — PR merges are sparse enough that day/week are the only useful buckets). */
 type MergedPrsGroupBy = "day" | "week";
+
+/** The stage-by-stage numbers over a resolved range (Quality tab). */
+export interface StageMetrics {
+  from: string;
+  to: string;
+  stages: StageNumbers;
+  meta: { generatedAt: string };
+}
 
 /** Dashboard timezone — all date windows are anchored to LA wall clock. */
 export const DASHBOARD_TZ = "America/Los_Angeles";
@@ -176,6 +185,15 @@ export interface MetricsProvider {
     range: QueryDateRange,
     account?: string | null,
   ): Promise<SystemCronMetrics>;
+  /**
+   * Stage-by-stage numbers (Quality tab) from the existing task-store lists.
+   * Optional: the /metrics/quality/stages route answers 501 when a provider
+   * lacks it.
+   */
+  stages?(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<StageMetrics>;
   /**
    * Rows behind one export group over `range`, read fresh (never from the read
    * cache) and yielded as they are read. Cells follow EXPORT_COLUMNS[group].

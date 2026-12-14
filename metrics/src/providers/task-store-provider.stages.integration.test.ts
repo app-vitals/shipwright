@@ -1,0 +1,230 @@
+/**
+ * metrics/src/providers/task-store-provider.stages.integration.test.ts
+ * Integration: the stage numbers over recorded task-store data, and the
+ * request budget (list reads only, none per task or per PR), asserted on the
+ * call-counting recorded client.
+ */
+
+import { describe, expect, test } from "bun:test";
+import { FixedClock } from "../lib/test-helpers.ts";
+import { TaskStoreProvider } from "./task-store-provider.ts";
+import {
+  CallCountingTaskStoreClient,
+  RecordedAdminMetricsClient,
+  RecordedTaskStoreClient,
+} from "./task-store-recorded.ts";
+
+const ZERO = { input: 0, output: 0, cacheRead: 0, cacheCreation: 0, total: 0 };
+
+// Clock 2026-06-10T12:00Z; "7d" window starts 2026-06-04T07:00Z.
+type Row = Record<string, unknown>;
+const tasks = [
+  {
+    id: "T-1",
+    status: "deployed",
+    repo: "org/alpha",
+    accountId: "a1",
+    kind: "dev",
+    createdAt: "2026-06-08T00:00:00.000Z",
+    mergedAt: "2026-06-09T00:00:00.000Z",
+    deployedAt: "2026-06-09T04:00:00.000Z",
+    ciFixAttempts: 0,
+    specDocumentId: "s1",
+  },
+  {
+    id: "T-2",
+    status: "done",
+    repo: "org/alpha",
+    accountId: "a1",
+    kind: "dev",
+    createdAt: "2026-06-08T01:00:00.000Z",
+    completedAt: "2026-06-09T01:00:00.000Z",
+    ciFixAttempts: 2,
+  },
+  {
+    id: "T-3",
+    status: "cancelled",
+    repo: "org/alpha",
+    accountId: "a1",
+    kind: "dev",
+    createdAt: "2026-06-08T02:00:00.000Z",
+  },
+  {
+    id: "T-4",
+    status: "done",
+    repo: "org/beta",
+    accountId: "a2",
+    kind: "dev",
+    createdAt: "2026-06-08T03:00:00.000Z",
+    completedAt: "2026-06-09T01:00:00.000Z",
+    ciFixAttempts: 1,
+  },
+] as Row[];
+const prs = [
+  {
+    id: "p1",
+    repo: "org/alpha",
+    accountId: "a1",
+    prNumber: 1,
+    state: "merged",
+    origin: "shipwright",
+    createdAt: "2026-06-08T00:00:00.000Z",
+    mergedAt: "2026-06-09T06:00:00.000Z",
+    reviewCycles: 1,
+    patchCycles: 0,
+    readyForReviewAt: "2026-06-08T01:00:00.000Z",
+    reviewedAt: "2026-06-08T03:00:00.000Z",
+    readyForMergeAt: "2026-06-09T00:00:00.000Z",
+    verdictReview: "pass",
+  },
+  {
+    id: "p2",
+    repo: "org/alpha",
+    accountId: "a1",
+    prNumber: 2,
+    state: "merged",
+    origin: "shipwright",
+    createdAt: "2026-06-08T00:00:00.000Z",
+    mergedAt: "2026-06-09T08:00:00.000Z",
+    reviewCycles: 2,
+    patchCycles: 2,
+    verdictReview: "miss",
+    consecutiveCiFailureCount: 2,
+    lastAutoBlockedAt: "2026-06-08T12:00:00.000Z",
+  },
+  {
+    id: "p3",
+    repo: "org/beta",
+    accountId: "a2",
+    prNumber: 3,
+    state: "merged",
+    origin: "shipwright",
+    createdAt: "2026-06-08T00:00:00.000Z",
+    mergedAt: "2026-06-09T08:00:00.000Z",
+    reviewCycles: 1,
+    patchCycles: 0,
+    verdictReview: "pass",
+  },
+] as Row[];
+const specs = [
+  {
+    id: "s1",
+    repo: "org/alpha",
+    accountId: "a1",
+    createdAt: "2026-06-07T00:00:00.000Z",
+  },
+  {
+    id: "s2",
+    repo: "org/alpha",
+    accountId: "a1",
+    createdAt: "2026-01-01T00:00:00.000Z",
+  },
+  {
+    id: "s3",
+    repo: "org/beta",
+    accountId: "a2",
+    createdAt: "2026-06-07T00:00:00.000Z",
+  },
+];
+
+function setup(account?: string) {
+  const store = new CallCountingTaskStoreClient(
+    new RecordedTaskStoreClient(
+      tasks as never,
+      prs as never,
+      [],
+      [],
+      [],
+      undefined,
+      true,
+      undefined,
+      [],
+      2,
+      specs,
+    ),
+  );
+  const provider = new TaskStoreProvider(
+    store,
+    new RecordedAdminMetricsClient({
+      totals: ZERO,
+      byAgent: [],
+      byCron: [],
+      byModel: [],
+      daily: [],
+      byCronModel: [],
+      byPhase: [],
+    } as never),
+    FixedClock("2026-06-10T12:00:00.000Z"),
+    undefined,
+    0,
+    account,
+  );
+  return { store, provider };
+}
+
+describe("TaskStoreProvider.stages", () => {
+  test("one account: the table's numbers over recorded data", async () => {
+    const { provider } = setup("a1");
+    const { stages } = await provider.stages("7d");
+    expect(stages.prd.specsRegistered.value).toBe(1);
+    expect(stages.prd.plannedTasksLinkedToSpec).toMatchObject({
+      numerator: 1,
+      denominator: 3,
+    });
+    expect(stages.planSession.tasksPlanned.value).toBe(3);
+    expect(stages.planSession.cancelledOrBlocked).toMatchObject({
+      numerator: 1,
+      denominator: 3,
+    });
+    expect(stages.devTask.zeroCiFixAttempts).toMatchObject({
+      numerator: 1,
+      denominator: 2,
+    });
+    expect(stages.devTask.avgCiFixAttempts.value).toBe(1);
+    expect(stages.review.cleanFirstReview).toMatchObject({
+      numerator: 1,
+      denominator: 2,
+    });
+    expect(stages.review.timeToReviewHours.value).toBe(2);
+    expect(stages.patch.patchRoundsPerPr.value).toBe(1);
+    expect(stages.patch.blockedAfterRepeatedCiFailures.value).toBe(1);
+    expect(stages.ship.readyToMergeToMergedHours.value).toBe(6);
+    expect(stages.ship.mergedToDeployedHours.value).toBe(4);
+  });
+
+  test("numbers needing new summaries are null, never 0", async () => {
+    const { stages } = await setup("a1").provider.stages("7d");
+    expect(stages.planSession.editedAfterPlanning.value).toBeNull();
+    expect(stages.devTask.verificationChecks.value).toBeNull();
+    expect(stages.review.findingsPerReview.value).toBeNull();
+  });
+
+  test("another account is not mixed in; a range with no data yields null ratios", async () => {
+    const { provider } = setup("a2");
+    const { stages } = await provider.stages("7d");
+    expect(stages.planSession.tasksPlanned.value).toBe(1);
+    const empty = await provider.stages({
+      from: "2025-01-01",
+      to: "2025-01-02",
+    });
+    expect(empty.stages.prd.plannedTasksLinkedToSpec.value).toBeNull();
+    expect(empty.stages.ship.mergedToDeployedHours.value).toBeNull();
+  });
+
+  test("loading the stage section issues only list reads, none per task or per PR", async () => {
+    const { store, provider } = setup("a1");
+    await provider.stages("7d");
+    expect(store.count("listStageTasks")).toBe(1);
+    expect(store.count("listStagePrs")).toBe(1);
+    expect(store.count("listSpecs")).toBe(1);
+    expect(store.count("listTasks")).toBe(1);
+    // Nothing else: no read scales with the number of tasks or PRs.
+    expect(store.calls.length).toBe(4);
+    expect(store.calls.map((c) => c.method).sort()).toEqual([
+      "listSpecs",
+      "listStagePrs",
+      "listStageTasks",
+      "listTasks",
+    ]);
+  });
+});

@@ -70,7 +70,13 @@ describe("csv escaping", () => {
 describe("csvStream", () => {
   test("writes header, rows, then an end marker with the row count", async () => {
     const text = await new Response(
-      csvStream(["id", "n"], [["a", 1], ["b", -2]]),
+      csvStream(
+        ["id", "n"],
+        [
+          ["a", 1],
+          ["b", -2],
+        ],
+      ),
     ).text();
     expect(parseCsv(text)).toEqual([
       ["id", "n"],

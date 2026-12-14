@@ -32,6 +32,11 @@ import {
   projectRows,
   type ReadinessCatalogueRecord,
   type ReadinessSummaryRecord,
+  type SpecDocumentRecord,
+  STAGE_PR_FIELDS,
+  STAGE_TASK_FIELDS,
+  type StagePrRecord,
+  type StageTaskRecord,
   type SystemCronRecord,
   TASK_RECORD_FIELDS,
   type TaskRecord,
@@ -102,7 +107,52 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     private readonly waitingSessions: WaitingSessionRecord[] = [],
     /** Rows per page served by exportTaskPages (small, to exercise paging). */
     private readonly exportPageSize: number = 2,
+    /** Canned GET /documents?kind=spec rows (rows may carry accountId). */
+    private readonly specs: SpecDocumentRecord[] = [],
   ) {}
+
+  /** Tasks created in [from, to], like the live store's createdFrom/createdTo, stage-projected. */
+  async listStageTasks(params: {
+    from: string;
+    to: string;
+    repo?: string;
+    accountId?: string;
+  }): Promise<StageTaskRecord[]> {
+    const from = Date.parse(params.from);
+    const to = Date.parse(params.to);
+    const rows = this.tasks.filter((t) => {
+      if (!inAccount(t, params.accountId)) return false;
+      if (!matchesRepo(t.repo, params.repo)) return false;
+      if (((t as { kind?: string }).kind ?? "dev") !== "dev") return false;
+      const created = t.createdAt ? Date.parse(t.createdAt) : Number.NaN;
+      return created >= from && created <= to;
+    });
+    return (
+      this.projected ? projectRows(rows, STAGE_TASK_FIELDS) : rows
+    ) as StageTaskRecord[];
+  }
+
+  /** PRs in [from, to] by the listPrs anchor, stage-projected. */
+  async listStagePrs(params: {
+    from?: string;
+    to?: string;
+    repo?: string;
+    accountId?: string;
+  }): Promise<StagePrRecord[]> {
+    const rows = this.prs.filter(
+      (p) =>
+        inAccount(p, params.accountId) &&
+        matchesRepo(p.repo, params.repo) &&
+        inWindow(prAnchor(p), params),
+    );
+    return (
+      this.projected ? projectRows(rows, STAGE_PR_FIELDS) : rows
+    ) as StagePrRecord[];
+  }
+
+  async listSpecs(params?: AccountScope): Promise<SpecDocumentRecord[]> {
+    return this.specs.filter((s) => inAccount(s, params?.accountId));
+  }
 
   /**
    * Export read double: every task plus the cron-origin tasks, narrowed to the
@@ -299,6 +349,21 @@ export class CallCountingTaskStoreClient implements TaskStoreClient {
   listPrs(params: Parameters<TaskStoreClient["listPrs"]>[0]) {
     this.record("listPrs", params);
     return this.inner.listPrs(params);
+  }
+
+  listStageTasks(params: Parameters<TaskStoreClient["listStageTasks"]>[0]) {
+    this.record("listStageTasks", params);
+    return this.inner.listStageTasks(params);
+  }
+
+  listStagePrs(params: Parameters<TaskStoreClient["listStagePrs"]>[0]) {
+    this.record("listStagePrs", params);
+    return this.inner.listStagePrs(params);
+  }
+
+  listSpecs(params?: AccountScope) {
+    this.record("listSpecs", params);
+    return this.inner.listSpecs(params);
   }
 
   listSystemCrons(params?: AccountScope) {
