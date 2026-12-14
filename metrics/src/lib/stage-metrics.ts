@@ -12,6 +12,7 @@ import type {
   SpecDocumentRecord,
   StagePrRecord,
   StageTaskRecord,
+  ReviewPassSummaryRecord,
 } from "./task-store-client.ts";
 
 export type StageNumberUnit = "count" | "share" | "average" | "hours";
@@ -151,6 +152,8 @@ export interface StageInputs {
     mergedAt?: string | null;
     deployedAt?: string | null;
   }>;
+  /** Review-pass summary; null/undefined when it could not be read. */
+  reviewPasses?: ReviewPassSummaryRecord | null;
   /** Range start/end (ISO), used to count specs registered in range. */
   from: string;
   to: string;
@@ -170,6 +173,22 @@ function reviewedMerges(prs: readonly StagePrRecord[]): StagePrRecord[] {
       p.origin === "shipwright" &&
       (p.reviewCycles ?? 0) >= 1,
   );
+}
+
+/** Findings returned per review pass; not available when the summary is missing or has no passes. */
+function findingsPerReview(
+  summary: ReviewPassSummaryRecord | null | undefined,
+): StageNumber {
+  if (!summary) return unavailable("average");
+  const passes = summary.reviewers.reduce((a, r) => a + r.passes, 0);
+  if (passes <= 0) return unavailable("average");
+  const returned = summary.reviewers.reduce((a, r) => a + r.returned, 0);
+  return {
+    value: returned / passes,
+    unit: "average",
+    numerator: returned,
+    denominator: passes,
+  };
 }
 
 /** Compute every stage number the existing lists can supply. */
@@ -235,7 +254,7 @@ export function computeStageNumbers(input: StageInputs): StageNumbers {
         "hours",
         TIME_TO_REVIEW_NOTE,
       ),
-      findingsPerReview: unavailable("average"),
+      findingsPerReview: findingsPerReview(input.reviewPasses),
     },
     patch: {
       patchRoundsPerPr: averageNumber(patchRounds),

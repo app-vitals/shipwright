@@ -681,30 +681,34 @@ export class TaskStoreProvider implements MetricsProvider {
     const win = resolveQueryRange(range, this.clock);
     const accountId = this.account;
     const repo = this.repo;
-    const [plannedTasks, prs, shippedTasks, allSpecs] = await Promise.all([
-      this.cache.get(
-        readKey({
-          kind: "stageTasks",
-          ...win,
-          scope: repo ?? null,
-          account: accountId,
-        }),
-        () => this.taskStore.listStageTasks({ ...win, repo, accountId }),
-      ),
-      this.cache.get(
-        readKey({
-          kind: "stagePrs",
-          ...win,
-          scope: repo ?? null,
-          account: accountId,
-        }),
-        () => this.taskStore.listStagePrs({ ...win, repo, accountId }),
-      ),
-      this.tasks(win),
-      this.cache.get(readKey({ kind: "specs", scope: this.accountScope }), () =>
-        this.taskStore.listSpecs(this.scope()),
-      ),
-    ]);
+    const [plannedTasks, prs, shippedTasks, allSpecs, reviewPasses] =
+      await Promise.all([
+        this.cache.get(
+          readKey({
+            kind: "stageTasks",
+            ...win,
+            scope: repo ?? null,
+            account: accountId,
+          }),
+          () => this.taskStore.listStageTasks({ ...win, repo, accountId }),
+        ),
+        this.cache.get(
+          readKey({
+            kind: "stagePrs",
+            ...win,
+            scope: repo ?? null,
+            account: accountId,
+          }),
+          () => this.taskStore.listStagePrs({ ...win, repo, accountId }),
+        ),
+        this.tasks(win),
+        this.cache.get(
+          readKey({ kind: "specs", scope: this.accountScope }),
+          () => this.taskStore.listSpecs(this.scope()),
+        ),
+        // A failed summary read leaves findings per review not available.
+        this.reviewPassSummary(range).catch(() => null),
+      ]);
     const specs = repo ? allSpecs.filter((s) => s.repo === repo) : allSpecs;
     return {
       from: win.from,
@@ -714,6 +718,7 @@ export class TaskStoreProvider implements MetricsProvider {
         plannedTasks,
         prs,
         shippedTasks,
+        reviewPasses,
         from: win.from,
         to: win.to,
       }),
