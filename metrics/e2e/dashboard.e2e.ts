@@ -29,6 +29,12 @@ const BASE_URL = `http://localhost:${TEST_PORT}`;
  */
 const E2E_SESSION_SECRET = "e2e-test-session-secret-32b";
 
+/**
+ * Second test-server app with the Quality tab switch on (its public surface
+ * too); the default server at BASE_URL has it off. See test-server.ts.
+ */
+const QUALITY_URL = "http://localhost:3464";
+
 // ─── Server lifecycle ─────────────────────────────────────────────────────────
 
 let serverProcess: ChildProcess | null = null;
@@ -364,49 +370,18 @@ test.describe("Dashboard — page load", () => {
     await expect(cards).toHaveCount(4);
   });
 
-  test("renders pipeline quality panels", async ({ page }) => {
-    await mockMetricsAPIs(page);
-    await injectSessionCookie(page);
-    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
-
-    await expect(page.locator('[aria-label="Pipeline quality"]')).toBeVisible();
-    const panels = page.locator(
-      '[aria-label="Pipeline quality"] .quality-panel',
-    );
-    await expect(panels).toHaveCount(4);
-  });
-
-  test("Pipeline Quality shows Clean first review with numerator and denominator", async ({
+  test("Operations renders none of the quality sections, switch off or on", async ({
     page,
   }) => {
     await mockMetricsAPIs(page);
     await injectSessionCookie(page);
-    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
-
-    const panel = page
-      .locator('[aria-label="Pipeline quality"] .quality-panel')
-      .filter({ hasText: "Clean first review" });
-    await expect(panel).toHaveCount(1);
-    await expect(panel.locator("#cfr-rate")).toHaveText("79%");
-    await expect(panel.locator("#cfr-clean")).toHaveText("30");
-    await expect(panel.locator("#cfr-total")).toHaveText("38");
-  });
-
-  test("Clean first review panel shows no value, not 0%, with no reviewed PRs", async ({
-    page,
-  }) => {
-    await mockMetricsAPIs(page, {
-      summaryOverrides: {
-        cleanFirstReviewTotal: 0,
-        cleanFirstReviewClean: 0,
-        cleanFirstReviewRate: null,
-      },
-    });
-    await injectSessionCookie(page);
-    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
-
-    await expect(page.locator("#cfr-rate")).toHaveText("--");
-    await expect(page.locator("#cfr-total")).toHaveText("0");
+    for (const url of [BASE_URL, QUALITY_URL]) {
+      await page.goto(`${url}/dashboard`, { waitUntil: "networkidle" });
+      await expect(page.locator("#kpi-tasks")).toBeVisible();
+      await expect(page.locator("#pipeline-quality-section")).toHaveCount(0);
+      await expect(page.locator("#features-section")).toHaveCount(0);
+      await expect(page.locator("#trends-chart")).toHaveCount(0);
+    }
   });
 
   test("operations headline shows four tiles with merged, 7-day, cron and share figures", async ({
@@ -465,13 +440,44 @@ test.describe("Dashboard — page load", () => {
     );
   });
 
-  test("public headline has exactly its four tiles and no operator sections", async ({
+  test("public headline has exactly two tiles and none of the quality sections with the switch off", async ({
     page,
   }) => {
     await mockMetricsAPIs(page);
     await page.goto(`${BASE_URL}/public/dashboard`, {
       waitUntil: "networkidle",
     });
+
+    await expect(page.locator(".kpi-card")).toHaveCount(2);
+    for (const m of ["tasks-completed", "shipwright-prs-merged"]) {
+      await expect(page.locator(`.kpi-card[data-metric="${m}"]`)).toHaveCount(
+        1,
+      );
+    }
+    for (const id of [
+      "pipeline-quality-section",
+      "features-section",
+      "trends-chart",
+    ]) {
+      await expect(page.locator(`#${id}`)).toHaveCount(0);
+    }
+  });
+
+  test("public headline has exactly its four tiles, the quality sections and no operator sections with the switch on", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await page.goto(`${QUALITY_URL}/public/dashboard`, {
+      waitUntil: "networkidle",
+    });
+
+    for (const id of [
+      "pipeline-quality-section",
+      "features-section",
+      "trends-chart",
+    ]) {
+      await expect(page.locator(`#${id}`)).toHaveCount(1);
+    }
 
     await expect(page.locator(".kpi-card")).toHaveCount(4);
     for (const m of [
@@ -509,15 +515,6 @@ test.describe("Dashboard — page load", () => {
     await expect(page.locator('[aria-label="Efficiency"]')).toBeVisible();
     const blocks = page.locator(".efficiency-grid .stat-block");
     await expect(blocks).toHaveCount(2);
-  });
-
-  test("renders trends chart canvas", async ({ page }) => {
-    await mockMetricsAPIs(page);
-    await injectSessionCookie(page);
-    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
-
-    const canvas = page.locator("#trends-chart");
-    await expect(canvas).toBeVisible();
   });
 
   test("Chart.js instance is initialised on window", async ({ page }) => {
@@ -682,7 +679,7 @@ test.describe("Dashboard — date range picker", () => {
 
 // ─── Dashboard — feature breakdown panel ─────────────────────────────────────
 
-test.describe("Dashboard — feature breakdown panel", () => {
+test.describe("Dashboard — feature breakdown panel (Quality tab)", () => {
   test("renders 2 feature rows when API returns 2 features", async ({
     page,
   }) => {
@@ -708,7 +705,9 @@ test.describe("Dashboard — feature breakdown panel", () => {
     ];
     await mockMetricsAPIs(page, { featureRows });
     await injectSessionCookie(page);
-    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
     await scrollToSection(page, "#features-section");
 
     const rows = page.locator("#features-tbody tr");
@@ -718,7 +717,9 @@ test.describe("Dashboard — feature breakdown panel", () => {
   test("shows empty state when no feature data", async ({ page }) => {
     await mockMetricsAPIs(page, { featureRows: [] });
     await injectSessionCookie(page);
-    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
     await scrollToSection(page, "#features-section");
 
     const emptyMsg = page.locator("#features-empty");
@@ -738,7 +739,9 @@ test.describe("Dashboard — feature breakdown panel", () => {
     ];
     await mockMetricsAPIs(page, { featureRows });
     await injectSessionCookie(page);
-    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
     await scrollToSection(page, "#features-section");
 
     const rows = page.locator("#features-tbody tr");
@@ -774,7 +777,9 @@ test.describe("Dashboard — feature breakdown panel", () => {
     ];
     await mockMetricsAPIs(page, { featureRows });
     await injectSessionCookie(page);
-    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
     await scrollToSection(page, "#features-section");
 
     await expect(
@@ -1024,7 +1029,7 @@ test.describe("Dashboard — MG-1.2 clickable metric graphs", () => {
   }) => {
     await mockMetricsAPIsWithFullTrends(page);
     await injectSessionCookie(page);
-    await page.goto(`${BASE_URL}/public/dashboard`, {
+    await page.goto(`${QUALITY_URL}/public/dashboard`, {
       waitUntil: "networkidle",
     });
 
@@ -1058,7 +1063,7 @@ test.describe("Dashboard — MG-1.2 clickable metric graphs", () => {
   test("clicking clean-first-review KPI card opens modal", async ({ page }) => {
     await mockMetricsAPIsWithFullTrends(page);
     await injectSessionCookie(page);
-    await page.goto(`${BASE_URL}/public/dashboard`, {
+    await page.goto(`${QUALITY_URL}/public/dashboard`, {
       waitUntil: "networkidle",
     });
 
@@ -1079,7 +1084,7 @@ test.describe("Dashboard — MG-1.2 clickable metric graphs", () => {
     // → 75% per period. A swapped numerator/denominator would plot 133.33.
     await mockMetricsAPIsWithFullTrends(page);
     await injectSessionCookie(page);
-    await page.goto(`${BASE_URL}/public/dashboard`, {
+    await page.goto(`${QUALITY_URL}/public/dashboard`, {
       waitUntil: "networkidle",
     });
 
@@ -1114,18 +1119,6 @@ test.describe("Dashboard — MG-1.2 clickable metric graphs", () => {
     });
     expect(data.length).toBeGreaterThan(0);
     for (const v of data) expect(v).toBe(75);
-  });
-
-  test("clicking ci-gates stat opens modal", async ({ page }) => {
-    await mockMetricsAPIsWithFullTrends(page);
-    await injectSessionCookie(page);
-    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
-
-    const el = page.locator('[data-metric="ci-gates"]').first();
-    await el.click();
-
-    const modal = page.locator("#metric-modal");
-    await expect(modal).not.toHaveAttribute("hidden");
   });
 
   test("modal renders the metric-chart canvas", async ({ page }) => {
@@ -1439,7 +1432,6 @@ test.describe("Dashboard — Coverage by repo section", () => {
     ]) {
       expect(text).not.toContain(retired);
     }
-    await expect(page.locator("#ci-first")).toHaveText("96");
     await expect(
       page.locator('[data-metric="cycle-time"] .stat-block-value'),
     ).toHaveText("4.5h");
@@ -1967,13 +1959,8 @@ test.describe("Dashboard — staged section loading", () => {
   // A deliberately short viewport keeps the one-viewport lookahead (rootMargin
   // 100%) small, so only the sections at the very top count as "near".
   const SHORT_VIEWPORT = { width: 1280, height: 120 };
-  const DEFERRED = [
-    "features",
-    "merged-prs",
-    "coverage",
-    "readiness",
-    "system-crons",
-  ];
+  // The feature table is staged too, but only the Quality tab renders it.
+  const DEFERRED = ["merged-prs", "coverage", "readiness", "system-crons"];
 
   test("before scrolling only summary and trends are requested; scrolling a section requests its endpoint once", async ({
     page,
@@ -1989,23 +1976,24 @@ test.describe("Dashboard — staged section loading", () => {
     expect(seen.filter((e) => DEFERRED.includes(e))).toEqual([]);
     expect(seen).toContain("summary");
     expect(seen).toContain("trends");
-    await expect(page.locator("#features-section")).toHaveAttribute(
+    await expect(page.locator("#system-crons-section")).toHaveAttribute(
       "data-state",
       "idle",
     );
     await expect(
-      page.locator("#features-section [data-section-placeholder]"),
+      page.locator("#system-crons-section [data-section-placeholder]"),
     ).toBeVisible();
 
-    await scrollToSection(page, "#features-section");
-    await expect(page.locator("#features-section")).toHaveAttribute(
+    await scrollToSection(page, "#system-crons-section");
+    await expect(page.locator("#system-crons-section")).toHaveAttribute(
       "data-state",
       "loaded",
     );
     await expect(
-      page.locator("#features-section [data-section-placeholder]"),
+      page.locator("#system-crons-section [data-section-placeholder]"),
     ).toBeHidden();
-    expect(seen.filter((e) => e === "features")).toHaveLength(1);
+    expect(seen.filter((e) => e === "system-crons")).toHaveLength(1);
+    expect(seen).not.toContain("features");
   });
 
   test("changing the range without scrolling requests no never-seen sections", async ({
@@ -2036,8 +2024,8 @@ test.describe("Dashboard — staged section loading", () => {
     await injectSessionCookie(page);
     const seen = trackMetricsRequests(page);
     await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
-    await scrollToSection(page, "#features-section");
-    await expect(page.locator("#features-section")).toHaveAttribute(
+    await scrollToSection(page, "#system-crons-section");
+    await expect(page.locator("#system-crons-section")).toHaveAttribute(
       "data-state",
       "loaded",
     );
@@ -2046,14 +2034,12 @@ test.describe("Dashboard — staged section loading", () => {
     await page.locator('.date-btn[data-range="30d"]').click();
     await page.waitForLoadState("networkidle");
 
-    expect(seen.filter((e) => e === "features")).toHaveLength(1);
-    // Sections the page never scrolled near stay untouched.
-    for (const endpoint of ["readiness", "system-crons"]) {
-      expect(seen).not.toContain(endpoint);
-    }
+    expect(seen.filter((e) => e === "system-crons")).toHaveLength(1);
+    // The feature table is not on Operations, so it is never requested.
+    expect(seen).not.toContain("features");
   });
 
-  test("a failed section shows an inline error with a keyboard-operable retry, without affecting other sections", async ({
+  test("a failed section on the Quality tab shows an inline error with a keyboard-operable retry", async ({
     page,
   }) => {
     await mockMetricsAPIs(page);
@@ -2083,7 +2069,9 @@ test.describe("Dashboard — staged section loading", () => {
       });
     });
     const seen = trackMetricsRequests(page);
-    await page.goto(`${BASE_URL}/dashboard`, { waitUntil: "networkidle" });
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
     await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight));
 
     const features = page.locator("#features-section");
@@ -2479,8 +2467,6 @@ test.describe("Dashboard — system crons outcome bar and no-coverage line", () 
 // app with it on at port 3464.
 
 test.describe("Dashboard — Quality tab switch", () => {
-  const QUALITY_URL = "http://localhost:3464";
-
   test("off: ?tab=quality shows Operations and no tab bar", async ({
     page,
   }) => {
@@ -2519,5 +2505,31 @@ test.describe("Dashboard — Quality tab switch", () => {
       page.locator(".tab-link.active", { hasText: "Quality" }),
     ).toBeVisible();
     expect(operationsRequests).toEqual([]);
+  });
+
+  test("on: the Quality tab renders Pipeline Quality, the feature table and the trends chart, and Operations renders none", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await expect(page.locator("#pipeline-quality-section")).toBeVisible();
+    await expect(page.locator("#features-section")).toBeVisible();
+    await expect(page.locator("#trends-chart")).toBeVisible();
+    // Pipeline Quality keeps only CI fix attempts, simplify fixes and commits
+    // per PR: no clean-first-review or CI-first-pass rate.
+    const panels = page.locator(
+      '[aria-label="Pipeline quality"] .quality-panel',
+    );
+    await expect(panels).toHaveCount(3);
+    await expect(page.locator("#cfr-rate")).toHaveCount(0);
+    await expect(page.locator("#ci-first")).toHaveCount(0);
+
+    await page.goto(`${QUALITY_URL}/dashboard`, { waitUntil: "networkidle" });
+    await expect(page.locator("#pipeline-quality-section")).toHaveCount(0);
+    await expect(page.locator("#features-section")).toHaveCount(0);
+    await expect(page.locator("#trends-chart")).toHaveCount(0);
   });
 });

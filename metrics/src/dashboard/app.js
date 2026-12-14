@@ -568,7 +568,8 @@
     },
     mergedPrs: {
       elId: "merged-prs-section",
-      // The Pipeline Quality "commits per PR" stats derive from this feed.
+      // The Pipeline Quality "commits per PR" stats derive from this feed
+      // where both sections share a page (the public dashboard, switch on).
       triggerIds: ["merged-prs-section", "pipeline-quality-section"],
       path: (q, range) =>
         `/merged-prs?${q}&groupBy=${mergedPrsGroupByForRange(range)}`,
@@ -580,6 +581,19 @@
             : null,
         );
       },
+    },
+    // Quality tab: Pipeline Quality's commits per PR, from the same feed. Not
+    // used where the Merged PRs section is on the page (it feeds both).
+    pipelineCommits: {
+      elId: "pipeline-quality-section",
+      path: (q, range) =>
+        `/merged-prs?${q}&groupBy=${mergedPrsGroupByForRange(range)}`,
+      render: (res) =>
+        updatePRCommits(
+          res.data
+            ? computeFleetWeightedAvgCommits(res.data.repos ?? [])
+            : null,
+        ),
     },
     coverage: {
       elId: "coverage-section",
@@ -647,7 +661,11 @@
   }
 
   function initSections() {
-    const keys = Object.keys(SECTION_REGISTRY).filter((key) => sectionEl(key));
+    const keys = Object.keys(SECTION_REGISTRY).filter(
+      (key) =>
+        sectionEl(key) &&
+        (key !== "pipelineCommits" || !sectionEl("mergedPrs")),
+    );
     const byTrigger = new Map();
     for (const key of keys) {
       const { elId, triggerIds = [elId] } = SECTION_REGISTRY[key];
@@ -774,19 +792,12 @@
   function updateQuality(data) {
     const $ = (id) => document.getElementById(id);
 
-    // CI
-    $("ci-total").textContent = fmtInt(data.ciGatesTotal);
-    $("ci-first").textContent = fmtInt(data.ciFirstPass);
-    $("ci-fix-avg").textContent = fmtNum(data.avgFixAttempts);
+    // The section is absent on Operations; only the Quality tab and the
+    // public page with its switch on render it.
+    if (!$("pipeline-quality-section")) return;
 
-    // Clean first review: no value (not 0%) when nothing was reviewed.
-    $("cfr-rate").textContent =
-      data.cleanFirstReviewRate === null ||
-      data.cleanFirstReviewRate === undefined
-        ? "--"
-        : fmtPct(data.cleanFirstReviewRate);
-    $("cfr-clean").textContent = fmtInt(data.cleanFirstReviewClean);
-    $("cfr-total").textContent = fmtInt(data.cleanFirstReviewTotal);
+    // CI fix attempts
+    $("ci-fix-avg").textContent = fmtNum(data.avgFixAttempts);
 
     // Simplify
     $("simplify-total").textContent = fmtInt(data.simplifyTotalFixes);
@@ -809,6 +820,7 @@
 
   function updatePRCommits(fleetStats) {
     const $ = (id) => document.getElementById(id);
+    if (!$("pr-commits-total")) return; // section not on this page
 
     if (!fleetStats || fleetStats.avgCommitCount === null) {
       $("pr-commits-total").textContent = "--";

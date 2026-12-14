@@ -135,6 +135,9 @@ async function injectSessionCookie(page: Page): Promise<void> {
  *  - Chart.js comes from a CDN as a render-blocking script; it is stubbed (as
  *    dashboard.e2e.ts does) so network latency to a third party is not part of
  *    the budget. Chart drawing is therefore not measured; data rendering is.
+ *  - Pipeline Quality, the feature table and the trends chart live on the
+ *    Quality tab, so Operations never renders them or requests /metrics/features;
+ *    the expected request counts are unchanged by the move.
  *  - Only /metrics/summary, /metrics/trends and /metrics/merged-prs are let
  *    through. Other staged sections (system crons, coverage, readiness, ...)
  *    sit at or just below the fold, load on the one-viewport lookahead, read
