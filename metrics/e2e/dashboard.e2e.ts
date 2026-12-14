@@ -296,6 +296,46 @@ function makePlanResponse() {
   };
 }
 
+const stageNum = (over: Record<string, unknown> = {}) => ({
+  value: 3,
+  unit: "count",
+  numerator: null,
+  denominator: null,
+  ...over,
+});
+
+function defaultStages(): Record<string, unknown> {
+  const na = stageNum({ value: null });
+  return {
+    prd: { specsRegistered: stageNum(), plannedTasksLinkedToSpec: na },
+    planSession: {
+      tasksPlanned: stageNum(),
+      cancelledOrBlocked: stageNum({
+        value: 0.2,
+        unit: "share",
+        numerator: 2,
+        denominator: 10,
+      }),
+      editedAfterPlanning: na,
+    },
+    devTask: {
+      zeroCiFixAttempts: na,
+      avgCiFixAttempts: stageNum({ value: 1.5, unit: "average" }),
+      verificationChecks: na,
+    },
+    review: {
+      cleanFirstReview: na,
+      timeToReviewHours: stageNum({ value: 2, unit: "hours" }),
+      findingsPerReview: na,
+    },
+    patch: { patchRoundsPerPr: na, blockedAfterRepeatedCiFailures: na },
+    ship: {
+      readyToMergeToMergedHours: na,
+      mergedToDeployedHours: stageNum({ value: 4, unit: "hours" }),
+    },
+  };
+}
+
 async function mockMetricsAPIs(
   page: Page,
   options: {
@@ -305,6 +345,8 @@ async function mockMetricsAPIs(
     reviewersStatus?: number;
     perfectPr?: Record<string, unknown>;
     perfectPrStatus?: number;
+    stages?: Record<string, unknown>;
+    stagesStatus?: number;
   } = {},
 ): Promise<void> {
   await page.route("**/metrics/summary**", (route) => {
@@ -328,6 +370,27 @@ async function mockMetricsAPIs(
       status: 200,
       contentType: "application/json",
       body: JSON.stringify(makeFeaturesResponse(options.featureRows)),
+    });
+  });
+
+  await page.route("**/metrics/quality/stages**", (route) => {
+    if (options.stagesStatus && options.stagesStatus !== 200) {
+      route.fulfill({
+        status: options.stagesStatus,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "unavailable" }),
+      });
+      return;
+    }
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        from: "2026-11-11T08:00:00.000Z",
+        to: "2026-11-18T07:59:59.999Z",
+        stages: options.stages ?? defaultStages(),
+        meta: { generatedAt: new Date().toISOString() },
+      }),
     });
   });
 
@@ -2894,5 +2957,49 @@ test.describe("Dashboard — perfect-PR section (Quality tab)", () => {
     await injectSessionCookie(page);
     await page.goto(`${QUALITY_URL}/dashboard`, { waitUntil: "networkidle" });
     await expect(page.locator("#perfect-pr-section")).toHaveCount(0);
+  });
+});
+
+// ─── Dashboard — stage cards (Quality tab) ───────────────────────────────────
+
+test.describe("Dashboard — stage cards (Quality tab)", () => {
+  test("renders six cards; missing numbers read not available, others unaffected", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await scrollToSection(page, "#stages-section");
+
+    await expect(page.locator("[data-stage-card]")).toHaveCount(6);
+    const value = (key: string) => page.locator(`[data-stage-value="${key}"]`);
+    await expect(value("prd.specsRegistered")).toHaveText("3");
+    await expect(value("planSession.cancelledOrBlocked")).toHaveText(
+      "2/10 (20%)",
+    );
+    await expect(value("ship.mergedToDeployedHours")).toHaveText("4.0h");
+    await expect(value("prd.plannedTasksLinkedToSpec")).toHaveText(
+      "not available",
+    );
+    await expect(
+      page.locator("#stages-section .info-icon").first(),
+    ).toHaveAttribute("data-tooltip", /.+/);
+  });
+
+  test("a failed fetch shows not available and leaves the tab intact", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page, { stagesStatus: 500 });
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await scrollToSection(page, "#stages-section");
+    await expect(
+      page.locator("#stages-section [data-section-error]"),
+    ).toContainText("not available");
+    await expect(page.locator("#features-section")).toBeVisible();
   });
 });

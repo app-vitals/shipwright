@@ -1655,6 +1655,110 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs Quality tab snap
         </div>
       </section>
 
+      <!-- Stage by stage -->
+      <section class="section" id="stages-section" aria-label="Stage by stage" data-section="stages" data-state="idle" aria-busy="false" style="--section-min-height:420px">
+        <div class="section-header">
+          <h2 class="section-title">Stage by stage</h2>
+        </div>
+        <div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading stage by stage…</div>
+        <div class="section-error" data-section-error role="alert" hidden>
+          <span>Stage by stage is not available.</span>
+          <button type="button" class="section-retry" data-section-retry>Retry</button>
+        </div>
+        <div class="stage-cards" id="stages-content">
+          <div class="stage-card" id="stage-card-prd" data-stage-card="prd">
+            <h3 class="panel-title">PRD</h3>
+            <dl class="stage-numbers">
+              <div class="stage-number">
+                <dt>Specs registered<span class="info-icon" data-tooltip="Specs registered in the selected range (count)" tabindex="0" aria-label="Specs registered in the selected range (count)">i</span></dt>
+                <dd data-stage-value="prd.specsRegistered">--</dd>
+              </div>
+              <div class="stage-number">
+                <dt>Planned tasks linked to a spec<span class="info-icon" data-tooltip="Planned tasks linked to a spec, out of planned tasks in the range" tabindex="0" aria-label="Planned tasks linked to a spec, out of planned tasks in the range">i</span></dt>
+                <dd data-stage-value="prd.plannedTasksLinkedToSpec">--</dd>
+              </div>
+            </dl>
+          </div>
+          <div class="stage-card" id="stage-card-plan-session" data-stage-card="plan-session">
+            <h3 class="panel-title">Plan session</h3>
+            <dl class="stage-numbers">
+              <div class="stage-number">
+                <dt>Tasks planned<span class="info-icon" data-tooltip="Tasks planned in the selected range (count)" tabindex="0" aria-label="Tasks planned in the selected range (count)">i</span></dt>
+                <dd data-stage-value="planSession.tasksPlanned">--</dd>
+              </div>
+              <div class="stage-number">
+                <dt>Cancelled or blocked<span class="info-icon" data-tooltip="Planned tasks that were cancelled or blocked, out of planned tasks" tabindex="0" aria-label="Planned tasks that were cancelled or blocked, out of planned tasks">i</span></dt>
+                <dd data-stage-value="planSession.cancelledOrBlocked">--</dd>
+              </div>
+              <div class="stage-number">
+                <dt>Edited after planning<span class="info-icon" data-tooltip="Planned tasks edited after planning, out of planned tasks" tabindex="0" aria-label="Planned tasks edited after planning, out of planned tasks">i</span></dt>
+                <dd data-stage-value="planSession.editedAfterPlanning">--</dd>
+              </div>
+            </dl>
+          </div>
+          <div class="stage-card" id="stage-card-dev-task" data-stage-card="dev-task">
+            <h3 class="panel-title">Dev task</h3>
+            <dl class="stage-numbers">
+              <div class="stage-number">
+                <dt>Zero CI fix attempts<span class="info-icon" data-tooltip="Dev tasks that needed no CI fix attempt, out of dev tasks that opened a PR" tabindex="0" aria-label="Dev tasks that needed no CI fix attempt, out of dev tasks that opened a PR">i</span></dt>
+                <dd data-stage-value="devTask.zeroCiFixAttempts">--</dd>
+              </div>
+              <div class="stage-number">
+                <dt>Average CI fix attempts<span class="info-icon" data-tooltip="Total CI fix attempts divided by dev tasks that opened a PR" tabindex="0" aria-label="Total CI fix attempts divided by dev tasks that opened a PR">i</span></dt>
+                <dd data-stage-value="devTask.avgCiFixAttempts">--</dd>
+              </div>
+              <div class="stage-number">
+                <dt>Verification checks<span class="info-icon" data-tooltip="Verification checks that passed, out of checks run" tabindex="0" aria-label="Verification checks that passed, out of checks run">i</span></dt>
+                <dd data-stage-value="devTask.verificationChecks">--</dd>
+              </div>
+            </dl>
+          </div>
+          <div class="stage-card" id="stage-card-review" data-stage-card="review">
+            <h3 class="panel-title">Review</h3>
+            <dl class="stage-numbers">
+              <div class="stage-number">
+                <dt>Clean first review<span class="info-icon" data-tooltip="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed" tabindex="0" aria-label="Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed">i</span></dt>
+                <dd data-stage-value="review.cleanFirstReview">--</dd>
+              </div>
+              <div class="stage-number">
+                <dt>Time to review<span class="info-icon" data-tooltip="Average hours from PR opened to reviewed. Exact only for PRs reviewed once: the reviewed time is overwritten on each review cycle" tabindex="0" aria-label="Average hours from PR opened to reviewed. Exact only for PRs reviewed once: the reviewed time is overwritten on each review cycle">i</span></dt>
+                <dd data-stage-value="review.timeToReviewHours">--</dd>
+              </div>
+              <div class="stage-number">
+                <dt>Findings per review<span class="info-icon" data-tooltip="Findings returned divided by reviews run" tabindex="0" aria-label="Findings returned divided by reviews run">i</span></dt>
+                <dd data-stage-value="review.findingsPerReview">--</dd>
+              </div>
+            </dl>
+          </div>
+          <div class="stage-card" id="stage-card-patch" data-stage-card="patch">
+            <h3 class="panel-title">Patch</h3>
+            <dl class="stage-numbers">
+              <div class="stage-number">
+                <dt>Patch rounds per PR<span class="info-icon" data-tooltip="Patch rounds divided by PRs that were patched" tabindex="0" aria-label="Patch rounds divided by PRs that were patched">i</span></dt>
+                <dd data-stage-value="patch.patchRoundsPerPr">--</dd>
+              </div>
+              <div class="stage-number">
+                <dt>Blocked after repeated CI failures<span class="info-icon" data-tooltip="PRs auto-blocked after at least 2 consecutive identical CI failures, out of PRs" tabindex="0" aria-label="PRs auto-blocked after at least 2 consecutive identical CI failures, out of PRs">i</span></dt>
+                <dd data-stage-value="patch.blockedAfterRepeatedCiFailures">--</dd>
+              </div>
+            </dl>
+          </div>
+          <div class="stage-card" id="stage-card-ship" data-stage-card="ship">
+            <h3 class="panel-title">Ship</h3>
+            <dl class="stage-numbers">
+              <div class="stage-number">
+                <dt>Ready to merge to merged<span class="info-icon" data-tooltip="Average hours from approved and ready to merge until merged" tabindex="0" aria-label="Average hours from approved and ready to merge until merged">i</span></dt>
+                <dd data-stage-value="ship.readyToMergeToMergedHours">--</dd>
+              </div>
+              <div class="stage-number">
+                <dt>Merged to deployed<span class="info-icon" data-tooltip="Average hours from merged until deployed, over tasks with both timestamps" tabindex="0" aria-label="Average hours from merged until deployed, over tasks with both timestamps">i</span></dt>
+                <dd data-stage-value="ship.mergedToDeployedHours">--</dd>
+              </div>
+            </dl>
+          </div>
+        </div>
+      </section>
+
       <!-- Reviewers -->
       <section id="reviewers-section" class="section" aria-label="Reviewers" data-section="reviewers" data-state="idle" aria-busy="false" style="--section-min-height:240px">
         <div class="section-header">

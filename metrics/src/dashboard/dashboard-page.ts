@@ -136,6 +136,150 @@ function infoIcon(tip: string): string {
 }
 
 /**
+ * The six stage cards of the Quality tab (PRD, plan session, dev task, review,
+ * patch, ship). Each number has a tooltip stating what is counted and, for a
+ * ratio, its numerator and denominator. app.js fills `data-stage-value` from
+ * /metrics/quality/stages by the dotted `key`.
+ */
+export const STAGE_CARDS: ReadonlyArray<{
+  id: string;
+  title: string;
+  numbers: ReadonlyArray<{ key: string; label: string; tip: string }>;
+}> = [
+  {
+    id: "prd",
+    title: "PRD",
+    numbers: [
+      {
+        key: "prd.specsRegistered",
+        label: "Specs registered",
+        tip: "Specs registered in the selected range (count)",
+      },
+      {
+        key: "prd.plannedTasksLinkedToSpec",
+        label: "Planned tasks linked to a spec",
+        tip: "Planned tasks linked to a spec, out of planned tasks in the range",
+      },
+    ],
+  },
+  {
+    id: "plan-session",
+    title: "Plan session",
+    numbers: [
+      {
+        key: "planSession.tasksPlanned",
+        label: "Tasks planned",
+        tip: "Tasks planned in the selected range (count)",
+      },
+      {
+        key: "planSession.cancelledOrBlocked",
+        label: "Cancelled or blocked",
+        tip: "Planned tasks that were cancelled or blocked, out of planned tasks",
+      },
+      {
+        key: "planSession.editedAfterPlanning",
+        label: "Edited after planning",
+        tip: "Planned tasks edited after planning, out of planned tasks",
+      },
+    ],
+  },
+  {
+    id: "dev-task",
+    title: "Dev task",
+    numbers: [
+      {
+        key: "devTask.zeroCiFixAttempts",
+        label: "Zero CI fix attempts",
+        tip: "Dev tasks that needed no CI fix attempt, out of dev tasks that opened a PR",
+      },
+      {
+        key: "devTask.avgCiFixAttempts",
+        label: "Average CI fix attempts",
+        tip: "Total CI fix attempts divided by dev tasks that opened a PR",
+      },
+      {
+        key: "devTask.verificationChecks",
+        label: "Verification checks",
+        tip: "Verification checks that passed, out of checks run",
+      },
+    ],
+  },
+  {
+    id: "review",
+    title: "Review",
+    numbers: [
+      {
+        key: "review.cleanFirstReview",
+        label: "Clean first review",
+        tip: "Merged Shipwright PRs that needed no patch cycle after review, out of merged Shipwright PRs that were reviewed",
+      },
+      {
+        key: "review.timeToReviewHours",
+        label: "Time to review",
+        tip: "Average hours from PR opened to reviewed. Exact only for PRs reviewed once: the reviewed time is overwritten on each review cycle",
+      },
+      {
+        key: "review.findingsPerReview",
+        label: "Findings per review",
+        tip: "Findings returned divided by reviews run",
+      },
+    ],
+  },
+  {
+    id: "patch",
+    title: "Patch",
+    numbers: [
+      {
+        key: "patch.patchRoundsPerPr",
+        label: "Patch rounds per PR",
+        tip: "Patch rounds divided by PRs that were patched",
+      },
+      {
+        key: "patch.blockedAfterRepeatedCiFailures",
+        label: "Blocked after repeated CI failures",
+        tip: "PRs auto-blocked after at least 2 consecutive identical CI failures, out of PRs",
+      },
+    ],
+  },
+  {
+    id: "ship",
+    title: "Ship",
+    numbers: [
+      {
+        key: "ship.readyToMergeToMergedHours",
+        label: "Ready to merge to merged",
+        tip: "Average hours from approved and ready to merge until merged",
+      },
+      {
+        key: "ship.mergedToDeployedHours",
+        label: "Merged to deployed",
+        tip: "Average hours from merged until deployed, over tasks with both timestamps",
+      },
+    ],
+  },
+];
+
+function stageCardsMarkup(): string {
+  return STAGE_CARDS.map(
+    (
+      card,
+    ) => `          <div class="stage-card" id="stage-card-${card.id}" data-stage-card="${card.id}">
+            <h3 class="panel-title">${card.title}</h3>
+            <dl class="stage-numbers">
+${card.numbers
+  .map(
+    (n) => `              <div class="stage-number">
+                <dt>${n.label}${infoIcon(n.tip)}</dt>
+                <dd data-stage-value="${n.key}">--</dd>
+              </div>`,
+  )
+  .join("\n")}
+            </dl>
+          </div>`,
+  ).join("\n");
+}
+
+/**
  * Runs in <head> before the stylesheet paints, so a dark-theme visitor never
  * sees a light flash. Saved choice wins; otherwise follow the system setting.
  * Storage or matchMedia being unavailable falls back to light.
@@ -510,6 +654,19 @@ ${publicQualityOn ? `${publicCleanReviewTile}\n` : ""}        </div>`;
     : `${operationsHeadline}\n${speedRow}`;
 
   // Quality tab: its own container; the sections fill it in later tasks.
+  const stagesSection = readOnly
+    ? ""
+    : `      <!-- Stage by stage -->
+      <section class="section" id="stages-section" aria-label="Stage by stage" ${stagedAttrs("stages", 420)}>
+        <div class="section-header">
+          <h2 class="section-title">Stage by stage</h2>
+        </div>
+        ${stagedStatus("stage by stage", "Stage by stage is not available.")}
+        <div class="stage-cards" id="stages-content">
+${stageCardsMarkup()}
+        </div>
+      </section>`;
+
   const reviewersSection = `      <!-- Reviewers -->
       <section id="reviewers-section" class="section" aria-label="Reviewers" ${stagedAttrs("reviewers", 240)}>
         <div class="section-header">
@@ -585,7 +742,7 @@ ${publicQualityOn ? `${publicCleanReviewTile}\n` : ""}        </div>`;
 
 ${perfectPrSection}
 
-${qualitySections}
+${qualitySections}${stagesSection ? `\n\n${stagesSection}` : ""}
 
 ${reviewersSection}${planSection ? `\n\n${planSection}` : ""}`;
 

@@ -601,6 +601,12 @@
       path: (q) => `/quality/perfect-pr?${q}`,
       render: (res) => updatePerfectPr(res),
     },
+    // Quality tab only (authenticated route): the six stage cards.
+    stages: {
+      elId: "stages-section",
+      path: (q) => `/quality/stages?${q}`,
+      render: (res) => updateStages(res),
+    },
     // Quality tab only (authenticated route): the reviewers table.
     reviewers: {
       elId: "reviewers-section",
@@ -945,6 +951,49 @@
   // ─── Update Feature Breakdown ────────────────────────────────────────────
 
   const NOT_AVAILABLE = "not available";
+
+  // Text for one stage number. A missing number (null value, or no source at
+  // all) reads "not available"; a ratio shows numerator/denominator and an
+  // average or hours figure shows its unit. Never throws, so one bad number
+  // leaves the rest of the card intact.
+  function fmtStageNumber(n) {
+    if (!n || n.value == null) return NOT_AVAILABLE;
+    switch (n.unit) {
+      case "share": {
+        const pct = `${Math.round(Number(n.value) * 100)}%`;
+        return n.numerator != null && n.denominator != null
+          ? `${fmtInt(n.numerator)}/${fmtInt(n.denominator)} (${pct})`
+          : pct;
+      }
+      case "hours":
+        return fmtHours(n.value);
+      case "average":
+        return fmtNum(n.value);
+      default:
+        return fmtInt(n.value);
+    }
+  }
+
+  function stageNumberAt(stages, key) {
+    let cur = stages;
+    for (const part of key.split(".")) {
+      if (cur == null) return undefined;
+      cur = cur[part];
+    }
+    return cur;
+  }
+
+  function updateStages(res) {
+    if (!res || res.error || !res.stages) {
+      throw new Error(String(res?.error ?? "no data"));
+    }
+    for (const el of document.querySelectorAll("[data-stage-value]")) {
+      const n = stageNumberAt(res.stages, el.dataset.stageValue);
+      el.textContent = fmtStageNumber(n);
+      if (n?.note) el.title = n.note;
+      else el.removeAttribute("title");
+    }
+  }
 
   // One array of cell texts per reviewer row. A null findingsPerPass or ratio
   // (a reviewer that returned nothing) and ranWhenConfigured read "not
@@ -2982,6 +3031,7 @@
       buildReviewerRows,
       buildPerfectPrFigures,
       buildPerfectPrTrend,
+      fmtStageNumber,
       fmtPlanRate,
       buildPlanOutcomeRows,
       buildPlanRows,
