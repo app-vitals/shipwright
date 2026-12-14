@@ -4765,6 +4765,83 @@
         }
       }
     },
+    "/task-summaries/edited-after-planning": {
+      "get": {
+        "tags": [
+          "Task Summaries"
+        ],
+        "summary": "Count tasks edited after planning",
+        "description": "Returns `{ editedAfterPlanning }`: the number of distinct tasks whose `description` or `model` changed after creation (a TaskEvent on either field; creation writes none), with at least one such edit inside the `from`/`to` window on the edit time (inclusive, ISO). Optionally one `repo`. Agent tokens only see their own account and in-scope repos; admin tokens may narrow with `?accountId=`. `400` on a bad timestamp.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "org/repo",
+              "description": "Only tasks of this repo."
+            },
+            "required": false,
+            "description": "Only tasks of this repo.",
+            "name": "repo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-12-01T00:00:00.000Z",
+              "description": "ISO timestamp; only edits made at or after it."
+            },
+            "required": false,
+            "description": "ISO timestamp; only edits made at or after it.",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-12-08T00:00:00.000Z",
+              "description": "ISO timestamp; only edits made at or before it."
+            },
+            "required": false,
+            "description": "ISO timestamp; only edits made at or before it.",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "acct_123",
+              "description": "Admin tokens only: narrow to one account."
+            },
+            "required": false,
+            "description": "Admin tokens only: narrow to one account.",
+            "name": "accountId",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Edited-after-planning count",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditedAfterPlanningResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/readiness-snapshots": {
       "post": {
         "tags": [
@@ -11044,6 +11121,19 @@
           "totalDurationMs",
           "medianDurationMs",
           "p90DurationMs"
+        ]
+      },
+      "EditedAfterPlanningResponse": {
+        "type": "object",
+        "properties": {
+          "editedAfterPlanning": {
+            "type": "integer",
+            "example": 3,
+            "description": "Distinct tasks with a description or model edit in the window."
+          }
+        },
+        "required": [
+          "editedAfterPlanning"
         ]
       },
       "ReadinessSnapshot": {

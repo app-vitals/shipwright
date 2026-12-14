@@ -1,0 +1,141 @@
+/**
+ * task-store/src/routes/task-summaries.smoke.test.ts
+ *
+ * Smoke tests for GET /task-summaries/edited-after-planning via in-process
+ * app.request() (metrics-quality-tab 4.1). Wires the REAL service against a
+ * small in-memory Prisma double so the response shape and account scoping are
+ * checked end to end.
+ */
+
+import { describe, expect, it } from "bun:test";
+import { createTaskStoreApp } from "../app.ts";
+import { EditedAfterPlanningService } from "../edited-after-planning-service.ts";
+import type { SessionServiceLike } from "../session-service.ts";
+import type { TaskServiceLike } from "../task-service.ts";
+import type { TokenServiceLike } from "../token-service.ts";
+
+const ADMIN_TOKEN = "admin-token";
+const AGENT_TOKEN = "agent-token";
+
+const unimplemented = () =>
+  new Proxy(
+    {},
+    {
+      get: () => async () => {
+        throw new Error("not implemented");
+      },
+    },
+  );
+
+const tokenService = {
+  ...(unimplemented() as TokenServiceLike),
+  async validate(raw: string) {
+    if (raw === AGENT_TOKEN) return { id: "tok-2", agentId: "agent-1" };
+    return raw === ADMIN_TOKEN ? { id: "tok-1", agentId: null } : null;
+  },
+} as TokenServiceLike;
+
+interface Row {
+  accountId: string;
+  repo: string;
+  edits: { field: string; at: string }[];
+}
+
+function makeApp(rows: Row[]) {
+  const prisma = {
+    task: {
+      async count({ where }: { where: Record<string, unknown> }) {
+        const some = (
+          where.events as {
+            some: {
+              field: { in: string[] };
+              at?: { gte?: string; lte?: string };
+            };
+          }
+        ).some;
+        return rows.filter(
+          (r) =>
+            (where.accountId === undefined ||
+              r.accountId === where.accountId) &&
+            (where.repo === undefined ||
+              (typeof where.repo === "string"
+                ? r.repo === where.repo
+                : (where.repo as { in: string[] }).in.includes(r.repo))) &&
+            r.edits.some(
+              (e) =>
+                some.field.in.includes(e.field) &&
+                (!some.at?.gte || e.at >= some.at.gte) &&
+                (!some.at?.lte || e.at <= some.at.lte),
+            ),
+        ).length;
+      },
+    },
+  } as unknown as ConstructorParameters<typeof EditedAfterPlanningService>[0];
+  return createTaskStoreApp({
+    taskService: unimplemented() as TaskServiceLike,
+    tokenService,
+    sessionService: unimplemented() as SessionServiceLike,
+    editedAfterPlanningService: new EditedAfterPlanningService(prisma),
+  });
+}
+
+const admin = { Authorization: `Bearer ${ADMIN_TOKEN}` };
+const agent = { Authorization: `Bearer ${AGENT_TOKEN}` };
+const edit = (field: string, at = "2026-12-02T00:00:00.000Z") => ({
+  field,
+  at,
+});
+
+const rows = (): Row[] => [
+  { accountId: "acct-1", repo: "org/a", edits: [edit("description")] },
+  { accountId: "acct-1", repo: "org/a", edits: [edit("model"), edit("model")] },
+  { accountId: "acct-1", repo: "org/a", edits: [edit("status")] },
+  { accountId: "acct-2", repo: "org/b", edits: [edit("description")] },
+];
+
+const PATH = "/task-summaries/edited-after-planning";
+
+describe("GET /task-summaries/edited-after-planning", () => {
+  it("returns the count for an account in one request", async () => {
+    const res = await makeApp(rows()).request(`${PATH}?accountId=acct-1`, {
+      headers: admin,
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({ editedAfterPlanning: 2 });
+  });
+
+  it("never counts another account's tasks", async () => {
+    const res = await makeApp(rows()).request(`${PATH}?accountId=acct-2`, {
+      headers: admin,
+    });
+    expect(await res.json()).toEqual({ editedAfterPlanning: 1 });
+  });
+
+  it("applies the from/to window to the edit time", async () => {
+    const app = makeApp(rows());
+    const out = await app.request(
+      `${PATH}?accountId=acct-1&from=2026-12-03T00:00:00.000Z`,
+      { headers: admin },
+    );
+    expect(await out.json()).toEqual({ editedAfterPlanning: 0 });
+    const inn = await app.request(
+      `${PATH}?accountId=acct-1&from=2026-12-01T00:00:00.000Z&to=2026-12-02T00:00:00.000Z`,
+      { headers: admin },
+    );
+    expect(await inn.json()).toEqual({ editedAfterPlanning: 2 });
+  });
+
+  it("is 400 on a bad timestamp", async () => {
+    const res = await makeApp(rows()).request(`${PATH}?from=nope`, {
+      headers: admin,
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it("is 401 without a token and does not collide with GET /tasks/:id", async () => {
+    const app = makeApp(rows());
+    expect((await app.request(PATH)).status).toBe(401);
+    const res = await app.request(PATH, { headers: agent });
+    expect(res.status).toBe(200);
+  });
+});

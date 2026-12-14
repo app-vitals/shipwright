@@ -16,6 +16,7 @@
  *   * /documents/* — register/list/patch planning documents (PLU-2.2)
  *   * /verification-checks/* — record/list structured per-check verification outcomes
  *   * /block-episodes/* — read block episodes and their summary
+ *   * /task-summaries/* — task summaries (edited after planning)
  *   * /coverage-snapshots/* — record/list per-commit test-coverage snapshots
  *   * /readiness/summary — fleet readiness roll-up (RDY-4.1)
  *   * /readiness/catalogue — static readiness catalogue text (RDY-13.2)
@@ -51,6 +52,7 @@ import {
   type TaskStoreAuthEnv,
 } from "./auth.ts";
 import type { BlockEpisodeReadServiceLike } from "./block-episode-service.ts";
+import type { EditedAfterPlanningServiceLike } from "./edited-after-planning-service.ts";
 import type { CiResultReadServiceLike } from "./ci-result-read-service.ts";
 import type { CoverageSnapshotServiceLike } from "./coverage-snapshot-service.ts";
 import type { DocumentServiceLike } from "./document-service.ts";
@@ -66,6 +68,7 @@ import type { ReadinessSummaryServiceLike } from "./readiness-summary-service.ts
 import type { RepoCronRunServiceLike } from "./repo-cron-run-service.ts";
 import type { ReviewPassServiceLike } from "./review-pass-service.ts";
 import { createBlockEpisodesRoutes } from "./routes/block-episodes.ts";
+import { createTaskSummariesRoutes } from "./routes/task-summaries.ts";
 import { createCiResultReadRoutes } from "./routes/ci-result-reads.ts";
 import { createCoverageSnapshotsRoutes } from "./routes/coverage-snapshots.ts";
 import { createCronRunsRoutes } from "./routes/cron-runs.ts";
@@ -216,6 +219,13 @@ const noopBlockEpisodeService: BlockEpisodeReadServiceLike = {
   },
 };
 
+/** No-op task summary reads used when the feature is not wired up in a test context. */
+const noopEditedAfterPlanningService: EditedAfterPlanningServiceLike = {
+  async summary() {
+    return { editedAfterPlanning: 0 };
+  },
+};
+
 /** No-op CoverageSnapshotService used when the feature is not wired up in a test context. */
 const noopCoverageSnapshotService: CoverageSnapshotServiceLike = {
   async record(_data) {
@@ -317,6 +327,8 @@ export interface TaskStoreDeps {
   coverageSnapshotService?: CoverageSnapshotServiceLike;
   /** pipeline-friction-3.1: GET /block-episodes[/summary]. */
   blockEpisodeService?: BlockEpisodeReadServiceLike;
+  /** metrics-quality-tab-4.1: GET /task-summaries/edited-after-planning. */
+  editedAfterPlanningService?: EditedAfterPlanningServiceLike;
   readinessSnapshotService?: ReadinessSnapshotServiceLike;
   readinessSummaryService?: ReadinessSummaryServiceLike;
   /** pipeline-friction-3.2: GET /ci-results and /ci-results/summary. */
@@ -494,6 +506,12 @@ export function createTaskStoreApp(
     "/block-episodes",
     createBlockEpisodesRoutes(
       deps.blockEpisodeService ?? noopBlockEpisodeService,
+    ),
+  );
+  app.route(
+    "/task-summaries",
+    createTaskSummariesRoutes(
+      deps.editedAfterPlanningService ?? noopEditedAfterPlanningService,
     ),
   );
   app.route(
