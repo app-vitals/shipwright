@@ -2155,7 +2155,7 @@ const ReviewerOutcomeInputSchema = z
       description:
         "The model the review command resolved for this reviewer's dispatch; omit or null when unknown.",
     }),
-    returnedCount: countField("Findings this reviewer returned."),
+    returnedCount: countField("Merged findings naming this reviewer."),
     survivedCount: countField("Of those, findings that survived verification."),
     postedCount: countField(
       "Of those, findings posted after the confidence floor and cap.",
@@ -2550,7 +2550,7 @@ export const ReviewerSummarySchema = z
     }),
     returned: z.number().int().openapi({
       example: 20,
-      description: "Findings the reviewer returned, summed over passes.",
+      description: "Merged findings naming the reviewer, over passes where it has an outcome row.",
     }),
     survived: z.number().int().openapi({
       example: 15,

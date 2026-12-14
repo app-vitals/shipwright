@@ -176,17 +176,34 @@ describe("buildReviewPassPayload", () => {
     expect(p.totalFindings).toBe(1);
   });
 
-  it("missing or malformed saved response counts as 0 returned", () => {
+  it("returned is counted over merged findings, so survived never exceeds it", () => {
+    // Reviewer responses are missing or malformed, yet findings name both
+    // reviewers: the raw response must not decide the count.
     const p = buildReviewPassPayload(
       base({
         reviewers: [CR, SEC],
         responses: { [CR]: "not json", [SEC]: null },
-        findings: [],
-        postedComments: [],
+        verifierRan: true,
+        findings: [
+          finding({ sources: [CR, SEC], substantiated: true }),
+          finding({ title: "Dropped", sources: [CR], substantiated: false }),
+        ],
       }),
     );
+    expect(p.outcomes.map((o) => [o.returnedCount, o.survivedCount])).toEqual([
+      [2, 1],
+      [1, 1],
+    ]);
+    for (const o of p.outcomes) {
+      expect(o.survivedCount).toBeLessThanOrEqual(o.returnedCount);
+    }
+  });
+
+  it("a reviewer with no findings records zero returned", () => {
+    const p = buildReviewPassPayload(
+      base({ reviewers: [CR, SEC], findings: [], postedComments: [] }),
+    );
     expect(p.outcomes.map((o) => o.returnedCount)).toEqual([0, 0]);
-    expect(p.findings).toEqual([]);
     expect(p.totalFindings).toBe(0);
   });
 

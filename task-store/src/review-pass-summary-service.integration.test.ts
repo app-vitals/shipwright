@@ -31,10 +31,10 @@ async function resetTables(prisma: PrismaClient): Promise<void> {
   await prisma.pullRequest.deleteMany();
 }
 
-const finding = (reviewers: string[], title: string) => ({
+const finding = (reviewers: string[], title: string, dropped = false) => ({
   reviewers,
-  verification: "verified" as const,
-  posted: true,
+  verification: dropped ? ("dropped" as const) : ("verified" as const),
+  posted: !dropped,
   title,
 });
 
@@ -91,8 +91,8 @@ describeOrSkip("ReviewPassSummaryService (integration)", () => {
       findings: [
         finding([CODE, SECURITY], "shared"),
         finding([CODE], "code only 1"),
-        finding([SECURITY], "security only"),
-        finding([CODE], "code only 2"),
+        finding([SECURITY], "security only", true),
+        finding([CODE], "code only 2", true),
       ],
     });
     // second pass on the same PR, a new commit: a new pass
@@ -137,6 +137,72 @@ describeOrSkip("ReviewPassSummaryService (integration)", () => {
     });
   });
 
+  it("keeps survived at or below returned for every reviewer, whatever the stored outcome counts say", async () => {
+    const id = await pr(ACCOUNT_A, 50);
+    // Stored counts are in the old, mismatched unit (raw responses): the
+    // security reviewer "returned" 0 yet is named on two merged findings.
+    await passes.record(id, {
+      commitSha: "m1",
+      verdict: "COMMENT",
+      totalFindings: 2,
+      outcomes: [
+        {
+          reviewerType: CODE,
+          returnedCount: 1,
+          survivedCount: 2,
+          postedCount: 2,
+        },
+        {
+          reviewerType: SECURITY,
+          returnedCount: 0,
+          survivedCount: 1,
+          postedCount: 1,
+        },
+      ],
+      findings: [
+        finding([CODE, SECURITY], "shared"),
+        finding([CODE], "dropped by verification", true),
+        finding([SECURITY], "security only"),
+      ],
+    });
+    // A pass naming a reviewer on a finding but with no outcome row for it.
+    await passes.record(id, {
+      commitSha: "m2",
+      verdict: "COMMENT",
+      totalFindings: 2,
+      outcomes: [
+        {
+          reviewerType: CODE,
+          returnedCount: 2,
+          survivedCount: 2,
+          postedCount: 2,
+        },
+      ],
+      findings: [finding([CODE, TESTS], "x"), finding([CODE], "y")],
+    });
+    const { reviewers } = await service.summary(ALL, {});
+    for (const r of reviewers) {
+      expect(r.survived).toBeLessThanOrEqual(r.returned);
+    }
+    const by = Object.fromEntries(reviewers.map((r) => [r.reviewerType, r]));
+    // the shared finding counts once in returned and at most once in survived
+    expect(by[CODE]).toMatchObject({
+      passes: 2,
+      returned: 4,
+      survived: 3,
+      alsoRaised: 2,
+      caughtAlone: 2,
+    });
+    expect(by[SECURITY]).toMatchObject({
+      returned: 2,
+      survived: 2,
+      alsoRaised: 1,
+      caughtAlone: 1,
+    });
+    // no outcome row in m2: contributes to neither count
+    expect(by[TESTS]).toBeUndefined();
+  });
+
   it("lists a reviewer with no findings with zeros, ordered by type", async () => {
     await seedMain();
     const { reviewers } = await service.summary(OF_A, {});
@@ -166,9 +232,9 @@ describeOrSkip("ReviewPassSummaryService (integration)", () => {
       outcomes: [
         {
           reviewerType: CODE,
-          returnedCount: 9,
-          survivedCount: 9,
-          postedCount: 9,
+          returnedCount: 1,
+          survivedCount: 1,
+          postedCount: 1,
         },
         {
           reviewerType: "other:only-b",
@@ -195,10 +261,10 @@ describeOrSkip("ReviewPassSummaryService (integration)", () => {
       "other:only-b",
       CODE,
     ]);
-    expect(theirs.reviewers[1]?.returned).toBe(9);
+    expect(theirs.reviewers[1]?.returned).toBe(1);
     const all = await service.summary(ALL, {});
     expect(all.reviewers.find((r) => r.reviewerType === CODE)?.returned).toBe(
-      12,
+      4,
     );
     const none = await service.summary({ accountId: "", repos: null }, {});
     expect(none.reviewers).toEqual([]);

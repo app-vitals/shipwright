@@ -35,7 +35,7 @@ export interface ReviewerOutcomeInput {
   reviewerType: string;
   /** The model the review command resolved for the dispatch; null if unknown. */
   model?: string | null;
-  /** Findings the reviewer returned. */
+  /** Merged findings naming the reviewer. */
   returnedCount: number;
   /** Of those, findings that survived verification. */
   survivedCount: number;

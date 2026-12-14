@@ -3,17 +3,15 @@
 //
 // Builds the body for `POST /prs/:id/review-passes` from the review run's
 // data: the configured reviewers (with the model the command resolved for
-// each dispatch), each reviewer's saved raw response, the merged findings
+// each dispatch), the merged findings
 // with their `sources` side map and verifier verdicts, and the review comments
 // GitHub reported after posting. Pure counting and mapping only — it never
 // re-scores a finding.
 //
 // CLI (JSON arg or stdin; prints the payload, exit 1 on invalid input):
-//   bun run plugins/shipwright/scripts/build-review-pass-payload.ts '{"workspaceRoot":"/w","pr":12,"commitSha":"abc","verdict":"COMMENT","reviewers":["shipwright:code-reviewer"],"fallbackModel":"sonnet","verifierRan":false,"findings":[],"postedComments":[]}'
+//   bun run plugins/shipwright/scripts/build-review-pass-payload.ts '{"commitSha":"abc","verdict":"COMMENT","reviewers":["shipwright:code-reviewer"],"fallbackModel":"sonnet","verifierRan":false,"findings":[],"postedComments":[]}'
 
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { normalizeReviewers, reviewerResponseFile } from "./check-review-prepost";
+import { normalizeReviewers } from "./check-review-prepost";
 
 export type PassFinding = {
   title: string;
@@ -41,8 +39,12 @@ export type PassPayloadInput = {
   reviewers: string[];
   /** Model resolved by the command for entries without an `@model`. */
   fallbackModel?: string | null;
-  /** Saved raw response text per bare reviewer type; null/missing = none. */
-  responses: Record<string, string | null | undefined>;
+  /**
+   * Saved raw response text per bare reviewer type. Not used for counts: a
+   * raw response is pre-merge and can be missing or malformed, so counting it
+   * could put survived above returned.
+   */
+  responses?: Record<string, string | null | undefined>;
   /** True only when `shipwright:finding-verifier` ran and returned verdicts. */
   verifierRan: boolean;
   /** Every merged finding, including ones the verifier dropped. */
@@ -90,16 +92,6 @@ function entryModels(entries: string[]): Map<string, string | null> {
   return models;
 }
 
-function returnedCount(text: string | null | undefined): number {
-  if (typeof text !== "string") return 0;
-  try {
-    const parsed = JSON.parse(text) as { findings?: unknown };
-    return Array.isArray(parsed?.findings) ? parsed.findings.length : 0;
-  } catch {
-    return 0;
-  }
-}
-
 export function buildReviewPassPayload(input: PassPayloadInput): PassPayload {
   const types = normalizeReviewers(input.reviewers);
   const models = entryModels(input.reviewers);
@@ -138,7 +130,8 @@ export function buildReviewPassPayload(input: PassPayloadInput): PassPayload {
     return {
       reviewerType: type,
       model: models.get(type) ?? input.fallbackModel ?? null,
-      returnedCount: returnedCount(input.responses?.[type]),
+      // Same unit and same set as survived: merged findings this reviewer raised.
+      returnedCount: mine.length,
       survivedCount: mine.filter((f) => f.verification !== "dropped").length,
       postedCount: mine.filter((f) => f.posted).length,
     };
@@ -162,31 +155,9 @@ if (import.meta.main) {
   const arg = process.argv[2];
   const raw = arg && arg.length > 0 ? arg : await Bun.stdin.text();
   try {
-    const p = JSON.parse(raw) as Omit<PassPayloadInput, "responses"> & {
-      workspaceRoot?: string;
-      pr?: number;
-    };
-    if (
-      !Array.isArray(p.reviewers) ||
-      !Array.isArray(p.findings) ||
-      typeof p.workspaceRoot !== "string" ||
-      typeof p.pr !== "number"
-    ) {
-      throw new Error(
-        'Input JSON needs "reviewers", "findings" (arrays), "workspaceRoot" (string) and "pr" (number)',
-      );
-    }
-    const dir = join(p.workspaceRoot, "state", "reviews");
-    const responses: Record<string, string | null> = {};
-    for (const type of normalizeReviewers(p.reviewers)) {
-      try {
-        responses[type] = readFileSync(
-          join(dir, reviewerResponseFile(p.pr, type)),
-          "utf-8",
-        );
-      } catch {
-        responses[type] = null;
-      }
+    const p = JSON.parse(raw) as PassPayloadInput;
+    if (!Array.isArray(p.reviewers) || !Array.isArray(p.findings)) {
+      throw new Error('Input JSON needs "reviewers" and "findings" arrays');
     }
     console.log(
       JSON.stringify(
@@ -194,7 +165,6 @@ if (import.meta.main) {
           ...p,
           verifierRan: p.verifierRan === true,
           postedComments: p.postedComments ?? [],
-          responses,
         }),
       ),
     );
