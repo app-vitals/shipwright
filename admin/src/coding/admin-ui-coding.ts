@@ -17,6 +17,7 @@
  *   POST /admin/sessions/:slug/assign-to-me
  *   GET|POST /admin/settings/system-crons[/:id[/enable|disable]] — system-cron settings (SCR-1.4)
  *   GET  /admin/prs, /admin/prs/:id               — task-store PRs (list, detail)
+ *   GET  /admin/version                           — chart/image versions (unlinked, SHIPWRIGHT_VERSIONS)
  *   GET  /public/tasks                            — unauthenticated read-only board
  *
  * Auth: the platform's admin_session cookie (createUIAuthMiddleware), except
@@ -73,6 +74,7 @@ import {
   type SystemCronsFetchers,
 } from "./admin-ui-system-crons.ts";
 import type { VerificationCheckItem } from "./admin-ui-verification-cards.ts";
+import { registerVersionRoute } from "./admin-ui-version.ts";
 import {
   BOARD_COLUMN_QUERY,
   type BoardColumnPage,
@@ -341,6 +343,8 @@ export interface CodingAdminUIDeps extends CodingTaskStoreFetchers {
    * task-store chooses by repo, or asks).
    */
   listAccounts?: () => Promise<QuickAddAccount[]>;
+  /** Raw SHIPWRIGHT_VERSIONS JSON for GET /admin/version; unset/malformed → "not available". */
+  shipwrightVersions?: string | undefined;
 }
 
 /**
@@ -483,6 +487,7 @@ export function createCodingAdminUIApp(
     githubEnterpriseApi,
     githubLookup,
     coveredRepos,
+    shipwrightVersions,
     fetchCoveredRepos = (accountId: string) =>
       listAccountCoveredRepos(accountId, {
         agentService,
@@ -1712,6 +1717,10 @@ export function createCodingAdminUIApp(
     listAccounts: async () =>
       (await listAccounts?.())?.map((a) => ({ id: a.id, name: a.name })) ?? [],
   });
+
+  // ─── Version page (unlinked) ──────────────────────────────────────────────
+
+  registerVersionRoute(app, { requireAuth, html, shipwrightVersions });
 
   // ─── PRs ─────────────────────────────────────────────────────────────────
 

@@ -294,6 +294,7 @@ export const codingAdminExtension: AdminExtension = {
         // When set, the board renders unauthenticated, scoped to this repo;
         // when absent the route stays in degraded mode (no tasks).
         publicRepo: resolvePublicRepo(ctx.env),
+        shipwrightVersions: ctx.env.SHIPWRIGHT_VERSIONS,
         // The extension context doesn't expose the platform's GHE API app, so
         // the system-crons page reaches /github-enterprise/apps over loopback
         // (it forwards the caller's session cookie, so the API's own admin

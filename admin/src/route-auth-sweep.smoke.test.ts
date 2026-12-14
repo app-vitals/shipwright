@@ -93,6 +93,12 @@ describe("admin route authentication sweep", () => {
     });
   });
 
+  it("GET /admin/version is swept and is not on the public list", () => {
+    const registered = makeApp().routes.map((r) => `${r.method} ${r.path}`);
+    expect(registered).toContain("GET /admin/version");
+    expect(PUBLIC_ROUTES.map((r) => r.path)).not.toContain("/admin/version");
+  });
+
   it("the removed session-follow routes are not registered", () => {
     const registered = makeApp().routes.map((r) => `${r.method} ${r.path}`);
     expect(
