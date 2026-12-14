@@ -12,6 +12,7 @@ import {
   type CronRunRow,
   DevTaskAdherenceService,
   ENRICHMENT_CONCURRENCY,
+  enrichmentsFromFacts,
   type ModelBreakdownRow,
   mergeRunRows,
   PATCH_REQUIRED_STEPS,
@@ -809,6 +810,37 @@ describe("patch adherence (DTA-9.2)", () => {
     });
     expect(parsePrRef("DTA-9.2")).toBeNull();
     expect(parsePrRef(null)).toBeNull();
+  });
+
+  it("bulk enrichment resolves a task-id itemId to its task's PR", () => {
+    const enriched = enrichmentsFromFacts(
+      ["T-1", "T-NOPR"],
+      {
+        tasks: [
+          {
+            id: "T-1",
+            repo: "org/r",
+            pr: 7,
+            startedAt: null,
+            prCreatedAt: null,
+          },
+          {
+            id: "T-NOPR",
+            repo: "org/r",
+            pr: null,
+            startedAt: null,
+            prCreatedAt: null,
+          },
+        ],
+        prs: [{ repo: "org/r", prNumber: 7, commitsCiFix: 0, patchCycles: 2 }],
+        checks: [],
+      },
+      "patch",
+    );
+    const e = enriched.get("T-1");
+    expect(e?.task).toMatchObject({ repo: "org/r", pr: 7 });
+    expect(e?.pr?.patchCycles).toBe(2);
+    expect(enriched.get("T-NOPR")).toBeUndefined();
   });
 
   it("reproduces ~5% fix dispatch over task-bearing runs, grouped by commandVariant", () => {
