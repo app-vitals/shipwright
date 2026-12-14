@@ -1,7 +1,8 @@
 // Render-parity gate for Helm chart moves/renames (CHM-1.2).
 //
 // Renders a chart at two refs (git ref or directory) with the same values file,
-// normalizes only the `helm.sh/chart` label (it embeds the chart name/version) —
+// normalizes only the `helm.sh/chart` label (it embeds the chart name/version) and the
+// chart field of the SHIPWRIGHT_VERSIONS env —
 // both as an object key and as text inside embedded-manifest string values, e.g.
 // the Issuer carried by the cert-manager bootstrap ConfigMap — and diffs the resulting object sets and fields. Exits non-zero on any name,
 // namespace, or field change; zero when only the chart label differs.
@@ -42,10 +43,16 @@ const CHART_LABEL = "helm.sh/chart";
 // as text inside a string value; blank only its value so the rest still diffs.
 const EMBEDDED_CHART_LABEL = /^(\s*helm\.sh\/chart:).*$/gm;
 
+// The admin SHIPWRIGHT_VERSIONS env embeds .Chart.Version as its leading `chart` field, so a
+// version bump alone changes it. Blank only that value; the image tags still diff.
+const VERSIONS_CHART = /^(\{"chart":")[^"]*(")/;
+
 /** Drop every `helm.sh/chart` key, at any depth, and blank it inside embedded YAML strings. */
 export function normalize(value: Json): Json {
   if (typeof value === "string")
-    return value.replace(EMBEDDED_CHART_LABEL, "$1");
+    return value
+      .replace(EMBEDDED_CHART_LABEL, "$1")
+      .replace(VERSIONS_CHART, "$1$2");
   if (Array.isArray(value)) return value.map(normalize);
   if (value && typeof value === "object") {
     const out: Doc = {};
