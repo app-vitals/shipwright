@@ -556,6 +556,19 @@ export interface ReviewPassSummaryQuery extends AccountScope {
   until?: string;
 }
 
+/** One (checkName, status) count of GET /verification-checks/summary. */
+export interface VerificationCheckSummaryRow {
+  checkName: string;
+  status: "ran_passed" | "ran_failed" | "skipped" | "timed_out";
+  count: number;
+}
+
+export interface VerificationCheckSummaryRecord {
+  from: string;
+  to: string;
+  checks: VerificationCheckSummaryRow[];
+}
+
 /** GET /task-summaries/edited-after-planning: one count. */
 export interface EditedAfterPlanningRecord {
   editedAfterPlanning: number;
@@ -564,6 +577,12 @@ export interface EditedAfterPlanningRecord {
 /** Query of GET /task-summaries/edited-after-planning: `from` and `to` ISO, `to` inclusive. */
 export interface EditedAfterPlanningQuery extends AccountScope {
   repo?: string;
+  from: string;
+  to: string;
+}
+
+/** Query of GET /verification-checks/summary: `from` inclusive, `to` exclusive. */
+export interface VerificationCheckSummaryQuery extends AccountScope {
   from: string;
   to: string;
 }
@@ -797,6 +816,10 @@ export interface TaskStoreClient {
   getReviewPassSummary(
     params?: ReviewPassSummaryQuery,
   ): Promise<ReviewPassSummaryRecord>;
+  /** Verification checks counted by check name and status (GET /verification-checks/summary). */
+  getVerificationCheckSummary(
+    params: VerificationCheckSummaryQuery,
+  ): Promise<VerificationCheckSummaryRecord>;
   /** Edited-after-planning count (GET /task-summaries/edited-after-planning). */
   getEditedAfterPlanning(
     params: EditedAfterPlanningQuery,
@@ -1319,6 +1342,18 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     return this.fetch<EditedAfterPlanningRecord>(
       `/task-summaries/edited-after-planning${HttpTaskStoreClient.query({
         repo: params.repo,
+        from: params.from,
+        to: params.to,
+        accountId: this.account(params.accountId),
+      })}`,
+    );
+  }
+
+  async getVerificationCheckSummary(
+    params: VerificationCheckSummaryQuery,
+  ): Promise<VerificationCheckSummaryRecord> {
+    return this.fetch<VerificationCheckSummaryRecord>(
+      `/verification-checks/summary${HttpTaskStoreClient.query({
         from: params.from,
         to: params.to,
         accountId: this.account(params.accountId),

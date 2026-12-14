@@ -13,6 +13,7 @@ import type {
   StagePrRecord,
   StageTaskRecord,
   ReviewPassSummaryRecord,
+  VerificationCheckSummaryRow,
 } from "./task-store-client.ts";
 
 export type StageNumberUnit = "count" | "share" | "average" | "hours";
@@ -154,6 +155,11 @@ export interface StageInputs {
   }>;
   /** Review-pass summary; null/undefined when it could not be read. */
   reviewPasses?: ReviewPassSummaryRecord | null;
+  /**
+   * Verification-check summary rows for the range, or null when the summary
+   * could not be read (the number is then not available).
+   */
+  verificationChecks?: readonly VerificationCheckSummaryRow[] | null;
   /** Range start/end (ISO), used to count specs registered in range. */
   from: string;
   to: string;
@@ -194,6 +200,24 @@ function findingsPerReview(
     numerator: returned,
     denominator: passes,
   };
+}
+
+/**
+ * Verification checks passed out of checks run. A check ran when its status is
+ * ran_passed or ran_failed (skipped and timed-out checks did not complete).
+ * Null rows (summary unreadable) or no checks run: not available, never 0.
+ */
+export function verificationChecksNumber(
+  rows: readonly VerificationCheckSummaryRow[] | null | undefined,
+): StageNumber {
+  if (!rows) return unavailable("share");
+  let passed = 0;
+  let run = 0;
+  for (const r of rows) {
+    if (r.status === "ran_passed") passed += r.count;
+    if (r.status === "ran_passed" || r.status === "ran_failed") run += r.count;
+  }
+  return shareNumber(passed, run);
 }
 
 /** Compute every stage number the existing lists can supply. */
@@ -261,7 +285,7 @@ export function computeStageNumbers(input: StageInputs): StageNumbers {
         ciFix.length,
       ),
       avgCiFixAttempts: averageNumber(ciFix),
-      verificationChecks: unavailable("count"),
+      verificationChecks: verificationChecksNumber(input.verificationChecks),
     },
     review: {
       cleanFirstReview: shareNumber(reviewPass, verdicts.length),

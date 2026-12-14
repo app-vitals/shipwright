@@ -5,7 +5,7 @@
  * call-counting recorded client.
  */
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { TaskStoreClientError } from "../lib/task-store-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
@@ -151,7 +151,20 @@ const reviewPasses = {
   ],
 };
 
-function setup(account?: string, failSummary = false) {
+const checks: Array<{ checkName: string; status: string; count: number }> = [
+  { checkName: "lint", status: "ran_passed", count: 6 },
+  { checkName: "unit", status: "ran_passed", count: 5 },
+  { checkName: "unit", status: "ran_failed", count: 2 },
+  { checkName: "e2e", status: "skipped", count: 4 },
+  { checkName: "e2e", status: "timed_out", count: 1 },
+];
+
+function setup(
+  account?: string,
+  summary = checks,
+  repo?: string,
+  failSummary = false,
+) {
   const recorded = new RecordedTaskStoreClient(
     tasks as never,
     prs as never,
@@ -166,6 +179,7 @@ function setup(account?: string, failSummary = false) {
     [],
     reviewPasses,
     specs,
+    [...summary] as never,
   );
   if (failSummary) {
     recorded.getReviewPassSummary = async () => {
@@ -185,7 +199,7 @@ function setup(account?: string, failSummary = false) {
       byPhase: [],
     } as never),
     FixedClock("2026-06-10T12:00:00.000Z"),
-    undefined,
+    repo,
     0,
     account,
   );
@@ -225,7 +239,6 @@ describe("TaskStoreProvider.stages", () => {
   test("numbers needing new summaries are null, never 0", async () => {
     const { stages } = await setup("a1").provider.stages("7d");
     expect(stages.planSession.editedAfterPlanning.value).toBeNull();
-    expect(stages.devTask.verificationChecks.value).toBeNull();
   });
 
   test("findings per review: returned over passes from the review-pass summary", async () => {
@@ -239,7 +252,7 @@ describe("TaskStoreProvider.stages", () => {
   });
 
   test("findings per review is not available when the summary read fails", async () => {
-    const { stages } = await setup("a1", true).provider.stages("7d");
+    const { stages } = await setup("a1", checks, undefined, true).provider.stages("7d");
     expect(stages.review.findingsPerReview.value).toBeNull();
     expect(stages.review.findingsPerReview.numerator).toBeNull();
     // The rest of the section still loads.
@@ -258,6 +271,71 @@ describe("TaskStoreProvider.stages", () => {
       to: "2026-06-02T00:00:00Z",
     });
     expect(n.review.findingsPerReview.value).toBeNull();
+  });
+
+  test("verification checks: passed out of run, skipped and timed-out excluded", async () => {
+    const { stages } = await setup("a1").provider.stages("7d");
+    expect(stages.devTask.verificationChecks).toMatchObject({
+      unit: "share",
+      numerator: 11,
+      denominator: 13,
+    });
+  });
+
+  test("verification checks: not available when the summary has no runs", async () => {
+    const { stages } = await setup("a1", []).provider.stages("7d");
+    expect(stages.devTask.verificationChecks.value).toBeNull();
+    expect(stages.devTask.verificationChecks.numerator).toBeNull();
+  });
+
+  test("verification checks: a failing summary read leaves it not available, the rest intact", async () => {
+    const { store } = setup("a1");
+    const failing = new TaskStoreProvider(
+      Object.assign(Object.create(store), {
+        getVerificationCheckSummary: async () => {
+          throw new Error("summary 500");
+        },
+      }),
+      new RecordedAdminMetricsClient({
+        totals: ZERO,
+        byAgent: [],
+        byCron: [],
+        byModel: [],
+        daily: [],
+        byCronModel: [],
+        byPhase: [],
+      } as never),
+      FixedClock("2026-06-10T12:00:00.000Z"),
+      undefined,
+      0,
+      "a1",
+    );
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { stages } = await failing.stages("7d");
+      expect(stages.devTask.verificationChecks.value).toBeNull();
+      expect(stages.planSession.tasksPlanned.value).toBe(3);
+      // The failure is logged, not swallowed silently.
+      expect(warn).toHaveBeenCalledWith(
+        "[metrics] stages: verification check summary unavailable",
+        expect.objectContaining({
+          event: "stages_verification_summary_read_failed",
+          error: "summary 500",
+        }),
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("verification checks: a repo-scoped provider does not read the account-wide summary", async () => {
+    const { store, provider } = setup("a1", checks, "org/alpha");
+    const { stages } = await provider.stages("7d");
+    expect(stages.devTask.verificationChecks.value).toBeNull();
+    expect(stages.devTask.verificationChecks.numerator).toBeNull();
+    expect(store.count("getVerificationCheckSummary")).toBe(0);
+    // Repo-scoped numbers are still computed.
+    expect(stages.planSession.tasksPlanned.value).toBe(3);
   });
 
   test("another account is not mixed in; a range with no data yields null ratios", async () => {
@@ -282,10 +360,12 @@ describe("TaskStoreProvider.stages", () => {
     expect(store.count("getReviewPassSummary")).toBe(1);
     expect(store.count("getEditedAfterPlanning")).toBe(1);
     // Nothing else: no read scales with the number of tasks or PRs.
-    expect(store.calls.length).toBe(6);
+    expect(store.count("getVerificationCheckSummary")).toBe(1);
+    expect(store.calls.length).toBe(7);
     expect(store.calls.map((c) => c.method).sort()).toEqual([
       "getEditedAfterPlanning",
       "getReviewPassSummary",
+      "getVerificationCheckSummary",
       "listSpecs",
       "listStagePrs",
       "listStageTasks",
@@ -314,6 +394,7 @@ describe("TaskStoreProvider.stages: edited after planning", () => {
         [],
         undefined,
         specs,
+        [],
         summary,
       ),
     );
