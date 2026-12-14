@@ -109,6 +109,14 @@ import type { GeneratedTool } from "./generated-tools.ts";
  * list of review findings for an export). Its derived tool name,
  * `review-findings_list`, is excluded: it is a quality record kept off the
  * public surface.
+ *
+ * metrics-quality-tab 4.2 added `GET /verification-checks/summary` (check
+ * counts by name and status). Its derived tool name,
+ * `verification-checks_summary`, is excluded.
+ *
+ * metrics-quality-tab-4.3 added `GET /review-passes/summary` (the review-pass
+ * summary by reviewer type). Its derived tool name, `review-passes_summary`,
+ * is excluded: it is a quality record kept off the public surface.
  */
 export const EXCLUDED_TOOLS: readonly string[] = [
   // tasks: pipeline-internal lifecycle
@@ -174,6 +182,11 @@ export const EXCLUDED_TOOLS: readonly string[] = [
   "ci-results_summary",
   // review-findings: paged review-finding export list (metrics-quality-tab-6.3).
   "review-findings_list",
+  // verification-checks: summary by check name and status (metrics-quality-tab
+  // 4.2) — an aggregate read kept off the public surface.
+  "verification-checks_summary",
+  // review-passes: summary by reviewer type (metrics-quality-tab-4.3).
+  "review-passes_summary",
 ] as const;
 
 /**

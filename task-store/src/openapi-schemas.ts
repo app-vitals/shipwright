@@ -2516,6 +2516,67 @@ export const CiResultSummaryResponseSchema = z
   .object({ groups: z.array(CiSummaryGroupSchema) })
   .openapi("CiResultSummaryResponse");
 
+// ─── Review-pass summary (metrics-quality-tab 4.3) ─────────────────────────────
+
+export const ReviewPassSummaryQuerySchema = z
+  .object({
+    repo: z.string().optional().openapi({
+      example: "org/repo",
+      description: "Only passes for this repo.",
+    }),
+    since: z.string().optional().openapi({
+      example: "2026-12-01T00:00:00.000Z",
+      description:
+        "ISO timestamp; only rows first stored at or after it (`createdAt`).",
+    }),
+    until: z.string().optional().openapi({
+      example: "2026-12-10T00:00:00.000Z",
+      description:
+        "ISO timestamp; only rows first stored before it (`createdAt`).",
+    }),
+    accountId: z.string().optional().openapi({
+      example: "acct_123",
+      description: "Admin tokens only: narrow to one account.",
+    }),
+  })
+  .openapi("ReviewPassSummaryQuery");
+
+export const ReviewerSummarySchema = z
+  .object({
+    reviewerType: z.string().openapi({ example: "shipwright:code-reviewer" }),
+    passes: z.number().int().openapi({
+      example: 12,
+      description: "Review passes the reviewer took part in.",
+    }),
+    returned: z.number().int().openapi({
+      example: 20,
+      description: "Findings the reviewer returned, summed over passes.",
+    }),
+    survived: z.number().int().openapi({
+      example: 15,
+      description: "Of those, findings that survived verification.",
+    }),
+    posted: z.number().int().openapi({
+      example: 10,
+      description: "Of those, findings posted.",
+    }),
+    caughtAlone: z.number().int().openapi({
+      example: 4,
+      description:
+        "Merged findings whose reviewer list is exactly this reviewer.",
+    }),
+    alsoRaised: z.number().int().openapi({
+      example: 6,
+      description:
+        "Merged findings naming this reviewer and at least one other.",
+    }),
+  })
+  .openapi("ReviewerSummary");
+
+export const ReviewPassSummaryResponseSchema = z
+  .object({ reviewers: z.array(ReviewerSummarySchema) })
+  .openapi("ReviewPassSummaryResponse");
+
 // ─── Verification Check (LVB-5.1) ──────────────────────────────────────────────
 // Mirrored here rather than imported from the generated Prisma client so this
 // file stays a pure Zod-schema module (mirrors PR_ORIGIN_VALUES above).
@@ -2659,6 +2720,47 @@ export const VerificationCheckListResponseSchema = z
     nextCursor: nextCursorField,
   })
   .openapi("VerificationCheckListResponse");
+
+/** Query params for GET /verification-checks/summary */
+export const VerificationCheckSummaryQuerySchema = z
+  .object({
+    from: z.string().openapi({
+      example: "2026-12-01T00:00:00.000Z",
+      description: "ISO timestamp, inclusive lower bound on `at`. Required.",
+    }),
+    to: z.string().openapi({
+      example: "2026-12-08T00:00:00.000Z",
+      description:
+        "ISO timestamp, exclusive upper bound on `at`. Required; must be later than `from`.",
+    }),
+    accountId: z.string().optional().openapi({
+      example: "acct_123",
+      description: "Admin tokens only: narrow to one account.",
+    }),
+  })
+  .openapi("VerificationCheckSummaryQuery");
+
+export const VerificationCheckSummaryRowSchema = z
+  .object({
+    checkName: z.string().openapi({ example: "unit" }),
+    status: z
+      .enum(["ran_passed", "ran_failed", "skipped", "timed_out"])
+      .openapi({ example: "ran_passed" }),
+    count: z.number().int().openapi({ example: 12 }),
+  })
+  .openapi("VerificationCheckSummaryRow");
+
+/** Response for GET /verification-checks/summary */
+export const VerificationCheckSummaryResponseSchema = z
+  .object({
+    from: z.string().openapi({ example: "2026-12-01T00:00:00.000Z" }),
+    to: z.string().openapi({ example: "2026-12-08T00:00:00.000Z" }),
+    checks: z.array(VerificationCheckSummaryRowSchema).openapi({
+      description:
+        "One row per (checkName, status) pair with at least one check in range, sorted by checkName then status.",
+    }),
+  })
+  .openapi("VerificationCheckSummaryResponse");
 
 // ─── Coverage Snapshot (CVT-2.1) ───────────────────────────────────────────────
 

@@ -4204,6 +4204,72 @@
         }
       }
     },
+    "/verification-checks/summary": {
+      "get": {
+        "tags": [
+          "Verification Checks"
+        ],
+        "summary": "Count verification checks by check name and status over a range",
+        "description": "Returns `{ from, to, checks: [{ checkName, status, count }] }` for checks whose `at` is in `[from, to)`, from one grouped query. Both `from` and `to` are required ISO timestamps; a malformed value, or `from` not earlier than `to`, is `400`. Rows are sorted by checkName then status; pairs with no checks are omitted. Agent tokens only count rows in their own account and in the token's repos; admin tokens are unrestricted and may narrow with `?accountId=`. Kept off the MCP tool surface.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-12-01T00:00:00.000Z",
+              "description": "ISO timestamp, inclusive lower bound on `at`. Required."
+            },
+            "required": true,
+            "description": "ISO timestamp, inclusive lower bound on `at`. Required.",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-12-08T00:00:00.000Z",
+              "description": "ISO timestamp, exclusive upper bound on `at`. Required; must be later than `from`."
+            },
+            "required": true,
+            "description": "ISO timestamp, exclusive upper bound on `at`. Required; must be later than `from`.",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "acct_123",
+              "description": "Admin tokens only: narrow to one account."
+            },
+            "required": false,
+            "description": "Admin tokens only: narrow to one account.",
+            "name": "accountId",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verification check counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerificationCheckSummaryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request — missing, malformed or inverted from/to",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/verification-checks": {
       "post": {
         "tags": [
@@ -5372,6 +5438,83 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ReviewFindingListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/review-passes/summary": {
+      "get": {
+        "tags": [
+          "Review Passes"
+        ],
+        "summary": "Review-pass summary by reviewer type",
+        "description": "Returns `{ reviewers }`, one per reviewer type, ordered by type, in one request. Each has `passes` (review passes the reviewer took part in), `returned`, `survived` and `posted` (sums of the per-pass outcome counts), `caughtAlone` (merged findings whose reviewer list is exactly this reviewer) and `alsoRaised` (merged findings naming this reviewer and at least one other). A finding raised by two reviewers is `alsoRaised` for both and `caughtAlone` for neither. Finding counts cover every merged finding of the pass, whatever its verification or posted state. A reviewer with no findings appears with zero `caughtAlone` and `alsoRaised`. The range is `since` (inclusive) to `until` (exclusive) on `createdAt`; `repo` narrows to one repo. A bad timestamp is a 400. Agent tokens only see their own account's passes, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Not part of the public MCP tool surface.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "org/repo",
+              "description": "Only passes for this repo."
+            },
+            "required": false,
+            "description": "Only passes for this repo.",
+            "name": "repo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-12-01T00:00:00.000Z",
+              "description": "ISO timestamp; only rows first stored at or after it (`createdAt`)."
+            },
+            "required": false,
+            "description": "ISO timestamp; only rows first stored at or after it (`createdAt`).",
+            "name": "since",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-12-10T00:00:00.000Z",
+              "description": "ISO timestamp; only rows first stored before it (`createdAt`)."
+            },
+            "required": false,
+            "description": "ISO timestamp; only rows first stored before it (`createdAt`).",
+            "name": "until",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "acct_123",
+              "description": "Admin tokens only: narrow to one account."
+            },
+            "required": false,
+            "description": "Admin tokens only: narrow to one account.",
+            "name": "accountId",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Review-pass summary",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewPassSummaryResponse"
                 }
               }
             }
@@ -10489,6 +10632,59 @@
           }
         }
       },
+      "VerificationCheckSummaryResponse": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "example": "2026-12-01T00:00:00.000Z"
+          },
+          "to": {
+            "type": "string",
+            "example": "2026-12-08T00:00:00.000Z"
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VerificationCheckSummaryRow"
+            },
+            "description": "One row per (checkName, status) pair with at least one check in range, sorted by checkName then status."
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "checks"
+        ]
+      },
+      "VerificationCheckSummaryRow": {
+        "type": "object",
+        "properties": {
+          "checkName": {
+            "type": "string",
+            "example": "unit"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ran_passed",
+              "ran_failed",
+              "skipped",
+              "timed_out"
+            ],
+            "example": "ran_passed"
+          },
+          "count": {
+            "type": "integer",
+            "example": 12
+          }
+        },
+        "required": [
+          "checkName",
+          "status",
+          "count"
+        ]
+      },
       "VerificationCheck": {
         "type": "object",
         "properties": {
@@ -11958,6 +12154,68 @@
           "total",
           "limit",
           "nextCursor"
+        ]
+      },
+      "ReviewPassSummaryResponse": {
+        "type": "object",
+        "properties": {
+          "reviewers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewerSummary"
+            }
+          }
+        },
+        "required": [
+          "reviewers"
+        ]
+      },
+      "ReviewerSummary": {
+        "type": "object",
+        "properties": {
+          "reviewerType": {
+            "type": "string",
+            "example": "shipwright:code-reviewer"
+          },
+          "passes": {
+            "type": "integer",
+            "example": 12,
+            "description": "Review passes the reviewer took part in."
+          },
+          "returned": {
+            "type": "integer",
+            "example": 20,
+            "description": "Findings the reviewer returned, summed over passes."
+          },
+          "survived": {
+            "type": "integer",
+            "example": 15,
+            "description": "Of those, findings that survived verification."
+          },
+          "posted": {
+            "type": "integer",
+            "example": 10,
+            "description": "Of those, findings posted."
+          },
+          "caughtAlone": {
+            "type": "integer",
+            "example": 4,
+            "description": "Merged findings whose reviewer list is exactly this reviewer."
+          },
+          "alsoRaised": {
+            "type": "integer",
+            "example": 6,
+            "description": "Merged findings naming this reviewer and at least one other."
+          }
+        },
+        "required": [
+          "reviewerType",
+          "passes",
+          "returned",
+          "survived",
+          "posted",
+          "caughtAlone",
+          "alsoRaised"
         ]
       },
       "RepoCronRun": {

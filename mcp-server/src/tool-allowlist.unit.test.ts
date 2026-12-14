@@ -200,3 +200,54 @@ describe("review finding list stays off the MCP surface (metrics-quality-tab-6.3
     expect(allowed.map((t) => t.name)).not.toContain("review-findings_list");
   });
 });
+
+describe("verification-check summary stays off the MCP surface (metrics-quality-tab 4.2)", () => {
+  it("excludes the summary tool from the allowlist", () => {
+    expect(EXCLUDED_TOOLS).toContain("verification-checks_summary");
+    const tool = {
+      ...(generatedTools[0] as (typeof generatedTools)[number]),
+      name: "verification-checks_summary",
+      method: "GET",
+      pathTemplate: "/verification-checks/summary",
+    };
+    expect(allowedTools([tool])).toEqual([]);
+  });
+
+  it("exposes no /verification-checks/summary route in the allowed tool list", () => {
+    const allowed = allowedTools(generatedTools);
+    expect(
+      allowed.filter((t) =>
+        t.pathTemplate.startsWith("/verification-checks/summary"),
+      ),
+    ).toEqual([]);
+  });
+});
+
+describe("review-pass summary stays off the MCP surface (metrics-quality-tab-4.3)", () => {
+  it("excludes the summary tool from the allowlist", () => {
+    expect(EXCLUDED_TOOLS).toContain("review-passes_summary");
+    const tool = {
+      ...(generatedTools[0] as (typeof generatedTools)[number]),
+      name: "review-passes_summary",
+      method: "GET",
+      pathTemplate: "/review-passes/summary",
+    };
+    expect(allowedTools([tool])).toEqual([]);
+  });
+
+  it("exposes no /review-passes route in the allowed tool list", () => {
+    const allowed = allowedTools(generatedTools);
+    expect(
+      allowed.filter((t) => t.pathTemplate.startsWith("/review-passes")),
+    ).toEqual([]);
+  });
+
+  it("documents the route in the task-store spec", async () => {
+    const spec = (await Bun.file(
+      new URL("../../task-store/openapi.json", import.meta.url),
+    ).json()) as { paths: Record<string, Record<string, unknown>> };
+    expect(Object.keys(spec.paths["/review-passes/summary"] ?? {})).toEqual([
+      "get",
+    ]);
+  });
+});

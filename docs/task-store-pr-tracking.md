@@ -76,6 +76,8 @@ The quality-recording fields (commits after open, human friction, linked defects
 
 `POST /verification-checks` records one outcome. `GET /verification-checks` supports three mutually-exclusive query modes: `?taskId=` and `?prId=` (ordered by `at` ascending, default `limit=50`, `404` if the referenced task/PR doesn't exist), and `?repo=`+`?checkName=` together (LVB-4.4's skip-locally learning trigger — spans every task/PR that ever recorded that repo+check pair, so an unmatched pair returns `200` with an empty list rather than `404`, and is ordered by `at` **descending** so a caller can walk backward from the most recent outcome to detect a consecutive skipped/timed_out streak).
 
+`GET /verification-checks/summary?from=&to=` counts checks by `checkName` and `status` in one grouped query, for the half-open window `[from, to)` on `at`. Both bounds are required ISO timestamps; a malformed value or `from` not earlier than `to` is `400`. The response is `{ from, to, checks: [{ checkName, status, count }] }`, sorted by check name then status, with empty pairs omitted. Agent tokens count only rows in their own account and token repos; admin tokens see everything and may narrow with `?accountId=`. The route is off the MCP surface (`verification-checks_summary` is in the exclusion list).
+
 ### Environment-integration outcomes
 
 The dev-task Step 8 check named `environment-integration` (see [`agent-environments.md`](./agent-environments.md)) records one row per run, using only the existing statuses and the existing closed `reasonCategory` set (no new category). Every outcome is fail-soft and never blocks the PR.
@@ -97,7 +99,7 @@ Full request/response shapes live in the OpenAPI spec, per this doc's existing p
 
 ## Review passes
 
-A review pass records what each reviewer returned on one review of a PR (`ReviewerOutcome` per reviewer, `ReviewFinding` per merged finding), written by `POST /prs/:id/review-passes` and read back with `GET /prs/:id/review-passes`. `GET /review-findings` is a paged, account-scoped list of the finding rows over a `createdAt` window, for exports. None of these routes is on the MCP surface. The full description is in [`task-store-quality-recording.md`](./task-store-quality-recording.md#review-passes).
+A review pass records what each reviewer returned on one review of a PR (`ReviewerOutcome` per reviewer, `ReviewFinding` per merged finding), written by `POST /prs/:id/review-passes` and read back with `GET /prs/:id/review-passes`, and summarised by reviewer type with `GET /review-passes/summary`. `GET /review-findings` is a paged, account-scoped list of the finding rows over a `createdAt` window, for exports. None of these routes is on the MCP surface. The full description is in [`task-store-quality-recording.md`](./task-store-quality-recording.md#review-passes).
 
 ## CI workflow results
 

@@ -9,7 +9,7 @@
  */
 
 import { afterEach, beforeEach, describe, expect, it } from "bun:test";
-import { ForbiddenError, NotFoundError } from "./errors.ts";
+import { BadRequestError, ForbiddenError, NotFoundError } from "./errors.ts";
 import { createPrismaClient, type PrismaClient } from "./prisma-client.ts";
 import {
   type VerificationCheckScope,
@@ -159,5 +159,82 @@ describeOrSkip("VerificationCheckService scoping (integration)", () => {
       { repos: null, accountId: "acct-b" },
     );
     expect(narrowed.checks.map((c) => c.taskId)).toEqual([taskOtherAccount]);
+  });
+
+  describe("summary", () => {
+    const FROM = "2026-12-01T00:00:00.000Z";
+    const TO = "2026-12-08T00:00:00.000Z";
+
+    async function seed(
+      accountId: string,
+      repo: string,
+      checkName: string,
+      status: "ran_passed" | "ran_failed" | "skipped" | "timed_out",
+      at: string,
+    ) {
+      await prisma.verificationCheck.create({
+        data: { accountId, taskId: null, repo, checkName, status, at },
+      });
+    }
+
+    it("counts by check name and status, scoped by account, repo and range", async () => {
+      const inRange = "2026-12-03T10:00:00.000Z";
+      await seed("acct-a", REPO_A, "unit", "ran_passed", inRange);
+      await seed("acct-a", REPO_A, "unit", "ran_passed", inRange);
+      await seed("acct-a", REPO_A, "unit", "ran_failed", inRange);
+      await seed("acct-a", REPO_A, "lint", "skipped", FROM); // inclusive
+      await seed("acct-a", REPO_A, "lint", "skipped", TO); // exclusive
+      await seed(
+        "acct-a",
+        REPO_A,
+        "lint",
+        "skipped",
+        "2026-11-30T23:59:59.999Z",
+      );
+      await seed("acct-a", REPO_B, "unit", "ran_passed", inRange);
+      await seed("acct-b", REPO_A, "unit", "ran_passed", inRange);
+
+      const a = await service.summary({ from: FROM, to: TO }, scopeA);
+      expect(a.checks).toEqual([
+        { checkName: "lint", status: "skipped", count: 1 },
+        { checkName: "unit", status: "ran_failed", count: 1 },
+        { checkName: "unit", status: "ran_passed", count: 2 },
+      ]);
+
+      const b = await service.summary(
+        { from: FROM, to: TO },
+        { repos: [REPO_A], accountId: "acct-b" },
+      );
+      expect(b.checks).toEqual([
+        { checkName: "unit", status: "ran_passed", count: 1 },
+      ]);
+
+      // Admin without ?accountId= sees every account and repo.
+      const all = await service.summary(
+        { from: FROM, to: TO },
+        { repos: null, accountId: null },
+      );
+      expect(
+        all.checks.find(
+          (r) => r.checkName === "unit" && r.status === "ran_passed",
+        )?.count,
+      ).toBe(4);
+
+      // Empty repo scope = zero access.
+      const none = await service.summary(
+        { from: FROM, to: TO },
+        { repos: [], accountId: "acct-a" },
+      );
+      expect(none.checks).toEqual([]);
+    });
+
+    it("rejects malformed and inverted ranges", async () => {
+      await expect(
+        service.summary({ from: "nope", to: TO }, scopeA),
+      ).rejects.toThrow(BadRequestError);
+      await expect(
+        service.summary({ from: TO, to: FROM }, scopeA),
+      ).rejects.toThrow(BadRequestError);
+    });
   });
 });
