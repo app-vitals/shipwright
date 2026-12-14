@@ -261,6 +261,7 @@ Pipeline Quality, the feature table ("Feature Breakdown") and the Trends chart l
 
 - **Pipeline Quality** keeps only detail the perfect-PR section does not state: **CI Fix Attempts** (`avgFixAttempts`), **Simplify Fixes** (`simplifyTotalFixes` and its five categories) and **PR Commits** (commits per PR from `/metrics/merged-prs`). It shows no clean-first-review rate and no CI first-pass rate or count; those two figures are only on the public headline row (switch on).
 - **Feature Breakdown** reads `/metrics/features`; **Trends** reads `/metrics/trends`.
+- **Back to the plan** reads `/metrics/quality/plan` and renders three tables: by planned complexity, by planned model (a group with no value reads "None set") and plans that miss most (plans with ten or more tasks, worst share perfect first). Every rate shows its numerator and denominator (for example `5/10 (50%)`; no known verdicts reads `0/0`), and a plan with no stamp is labelled "unstamped" with `--` for the stamp fields. It is a staged section on the signed-in Quality tab only (the route is authenticated only). If the read fails the section shows "Back to the plan is not available." with a Retry button and the rest of the tab is unaffected.
 - The feature table and the commits-per-PR stats are fetched by their staged sections. The Quality tab makes no `/metrics/summary` or `/metrics/trends` request, so the summary-fed figures (CI fix attempts, simplify fixes) and the trends chart fill in on the public page (where those reads happen) and wait for the Quality data routes on the Quality tab.
 
 ### Operations tab: sections and definitions
@@ -350,6 +351,7 @@ staged through the `SECTION_REGISTRY` in `metrics/src/dashboard/app.js`:
 | Pipeline Quality commits per PR on the Quality tab (no Merged PRs section there) | `merged-prs` |
 | Coverage by repo, Readiness by repo, System crons (authenticated only) | `coverage`, `readiness`, `system-crons` |
 | Feature breakdown (Quality tab, and the public page with the switch on) | `features` |
+| Back to the plan (Quality tab only, never the public page) | `quality/plan` |
 
 - **First load on proximity.** An `IntersectionObserver` with
   `rootMargin: "100% 0px"` requests a section the first time it is within one
@@ -454,7 +456,7 @@ The dashboard fetches its summary and trends concurrently (`fetchConcurrent` in 
 
 Unit + integration + smoke layers (`cd metrics && bun test`). Integration tests for the task-store backend inject `RecordedTaskStoreClient` + `RecordedAdminMetricsClient` doubles (from `metrics/src/providers/task-store-recorded.ts`) over canned cassettes and a fixed clock — pre-recorded sample results, no network calls; smoke tests drive the Hono app via `app.request()`. The suite stays fully offline with no external service URLs configured.
 
-The dashboard client (`metrics/src/dashboard/app.js`) is a plain browser `<script>` (not an ES module) that largely handles DOM manipulation and chart rendering — untestable in-process without browser globals. Its pure, injectable-fetch logic (`fetchConcurrent`) is extracted and unit-tested via a test-only export (`metrics/src/dashboard/app.unit.test.js`), while the bulk of `app.js` remains excluded from coverage as its code paths require a real browser. E2E Playwright tests cover the full dashboard UI (`metrics/e2e/dashboard.e2e.ts`).
+The dashboard client (`metrics/src/dashboard/app.js`) is a plain browser `<script>` (not an ES module) that largely handles DOM manipulation and chart rendering — untestable in-process without browser globals. Its pure logic (`fetchConcurrent`, and the Back to the plan rate and row helpers `fmtPlanRate`, `buildPlanOutcomeRows` and `buildPlanRows`) is extracted and unit-tested via a test-only export (`metrics/src/dashboard/app.unit.test.js`), while the bulk of `app.js` remains excluded from coverage as its code paths require a real browser. E2E Playwright tests cover the full dashboard UI (`metrics/e2e/dashboard.e2e.ts`).
 
 E2E layer (`task e2e` → `cd metrics && bunx playwright test`): Playwright Chromium headless tests against a real running Bun server (`metrics/e2e/test-server.ts`). Session cookies are signed with a pinned test secret (`e2e-test-session-secret-32b`). Test file: `metrics/e2e/dashboard.e2e.ts`. Config: `metrics/playwright.config.ts`.
 

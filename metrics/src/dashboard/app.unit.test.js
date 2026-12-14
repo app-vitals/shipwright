@@ -36,6 +36,9 @@ let buildCoreUrls;
 let buildSectionPath;
 let accountSearch;
 let bootAccount;
+let fmtPlanRate;
+let buildPlanOutcomeRows;
+let buildPlanRows;
 let METRIC_REGISTRY;
 
 beforeAll(async () => {
@@ -67,6 +70,9 @@ beforeAll(async () => {
     buildSectionPath,
     accountSearch,
     bootAccount,
+    fmtPlanRate,
+    buildPlanOutcomeRows,
+    buildPlanRows,
     METRIC_REGISTRY,
   } = globalThis.__dashboardAppTestExports);
 });
@@ -1467,5 +1473,78 @@ describe("buildSpeedRow", () => {
     });
     expect(r.mergeToDeployedMeta).toBe("based on 1 task");
     expect(r.waiting).toBe("--");
+  });
+});
+
+describe("back to the plan row models", () => {
+  const rate = (pass, known) => ({ pass, known });
+
+  test("every rate shows numerator and denominator, even with none known", () => {
+    expect(fmtPlanRate(rate(8, 10))).toBe("8/10 (80%)");
+    expect(fmtPlanRate(rate(0, 0))).toBe("0/0");
+    expect(fmtPlanRate(undefined)).toBe("0/0");
+  });
+
+  test("outcome rows label the no-value group and carry all four rates", () => {
+    const rows = buildPlanOutcomeRows(
+      [
+        {
+          key: "high",
+          tasks: 12,
+          commits: rate(9, 10),
+          ci: rate(5, 10),
+          review: rate(1, 3),
+          overall: rate(4, 10),
+        },
+        {
+          key: null,
+          tasks: 2,
+          commits: rate(0, 0),
+          ci: rate(0, 0),
+          review: rate(0, 0),
+          overall: rate(0, 0),
+        },
+      ],
+      "None set",
+    );
+    expect(rows[0]).toEqual({
+      label: "high",
+      cells: ["12", "9/10 (90%)", "5/10 (50%)", "1/3 (33%)", "4/10 (40%)"],
+    });
+    expect(rows[1].label).toBe("None set");
+    expect(rows[1].cells.slice(1)).toEqual(["0/0", "0/0", "0/0", "0/0"]);
+  });
+
+  test("plan rows flag unstamped plans and show share perfect as n/d", () => {
+    const rows = buildPlanRows([
+      {
+        planDocumentId: "doc-1",
+        session: "SESSION-A",
+        pluginVersion: "1.2.3",
+        model: "opus",
+        ranBy: "dan",
+        stamped: true,
+        tasks: 14,
+        perfect: rate(3, 12),
+      },
+      {
+        planDocumentId: "doc-2",
+        session: null,
+        pluginVersion: null,
+        model: null,
+        ranBy: null,
+        stamped: false,
+        tasks: 10,
+        perfect: rate(2, 8),
+      },
+    ]);
+    expect(rows[0]).toEqual({
+      unstamped: false,
+      label: "SESSION-A",
+      cells: ["1.2.3", "opus", "dan", "14", "3/12 (25%)"],
+    });
+    expect(rows[1].unstamped).toBe(true);
+    expect(rows[1].label).toBe("doc-2");
+    expect(rows[1].cells).toEqual(["--", "--", "--", "10", "2/8 (25%)"]);
   });
 });
