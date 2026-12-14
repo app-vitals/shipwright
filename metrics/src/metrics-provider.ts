@@ -9,6 +9,7 @@
  */
 
 import type { CsvCell } from "./lib/csv.ts";
+import type { PerfectPrResult } from "./lib/perfect-pr.ts";
 import type { StageNumbers } from "./lib/stage-metrics.ts";
 import type {
   ReadinessCatalogueRecord,
@@ -32,6 +33,13 @@ export interface StageMetrics {
   from: string;
   to: string;
   stages: StageNumbers;
+  meta: { generatedAt: string };
+}
+
+/** The perfect-PR figures over a resolved range (Quality tab). */
+export interface PerfectPrMetrics extends PerfectPrResult {
+  from: string;
+  to: string;
   meta: { generatedAt: string };
 }
 
@@ -202,6 +210,15 @@ export interface MetricsProvider {
     range: QueryDateRange,
     account?: string | null,
   ): Promise<SystemCronMetrics>;
+  /**
+   * Perfect-PR figures (Quality tab): headline, three parts, blank and
+   * closed-without-merge counts, the strict figure and the weekly trend.
+   * Optional: the /metrics/quality/perfect-pr route answers 501 otherwise.
+   */
+  perfectPr?(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<PerfectPrMetrics>;
   /**
    * Stage-by-stage numbers (Quality tab) from the existing task-store lists.
    * Optional: the /metrics/quality/stages route answers 501 when a provider

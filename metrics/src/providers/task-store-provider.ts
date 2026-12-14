@@ -24,6 +24,7 @@ import {
 import { type Clock, SystemClock } from "../lib/clock.ts";
 import { CoalescingCache } from "../lib/coalescing-cache.ts";
 import type { CsvCell } from "../lib/csv.ts";
+import { aggregatePerfectPrs } from "../lib/perfect-pr.ts";
 import { computeStageNumbers } from "../lib/stage-metrics.ts";
 import {
   CRON_BUCKETS,
@@ -54,6 +55,7 @@ import type {
   MetricQuery,
   MetricsProvider,
   MetricTable,
+  PerfectPrMetrics,
   QueryDateRange,
   StageMetrics,
   SystemCronMetrics,
@@ -630,6 +632,39 @@ export class TaskStoreProvider implements MetricsProvider {
     return this.cache.get(readKey({ kind: "readinessCatalogue" }), () =>
       this.taskStore.getReadinessCatalogue(),
     );
+  }
+
+  /**
+   * Perfect-PR figures from one windowed PR list read with the route's own
+   * field list; no per-PR request. Aggregation lives in lib/perfect-pr.ts.
+   */
+  async perfectPr(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<PerfectPrMetrics> {
+    const view = this.forAccount(account);
+    if (view !== this) return view.perfectPr(range);
+    const win = resolveQueryRange(range, this.clock);
+    const prs = await this.cache.get(
+      readKey({
+        kind: "qualityPrs",
+        ...win,
+        scope: this.repo ?? null,
+        account: this.account,
+      }),
+      () =>
+        this.taskStore.listQualityPrs({
+          ...win,
+          repo: this.repo,
+          accountId: this.account,
+        }),
+    );
+    return {
+      from: win.from,
+      to: win.to,
+      ...aggregatePerfectPrs(prs, { ...win, weekOf: weekBucket }),
+      meta: { generatedAt: this.clock.now().toISOString() },
+    };
   }
 
   /**

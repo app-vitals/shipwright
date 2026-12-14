@@ -17,6 +17,7 @@ import {
   AdminMetricsClientError,
   type CronRunTokenStats,
 } from "../lib/admin-metrics-client.ts";
+import { qualityPrAnchor } from "../lib/perfect-pr.ts";
 import {
   type AccountScope,
   type CoverageSnapshotRecord,
@@ -33,6 +34,8 @@ import {
   type PrRecord,
   prAnchor,
   projectRows,
+  QUALITY_PR_FIELDS,
+  type QualityPrRecord,
   type ReadinessCatalogueRecord,
   type ReadinessSummaryRecord,
   type ReviewPassSummaryQuery,
@@ -159,6 +162,24 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     return (
       this.projected ? projectRows(rows, STAGE_PR_FIELDS) : rows
     ) as StagePrRecord[];
+  }
+
+  /** PRs placed in [from, to] by their verdict anchor, quality-projected. */
+  async listQualityPrs(params: {
+    from: string;
+    to: string;
+    repo?: string;
+    accountId?: string;
+  }): Promise<QualityPrRecord[]> {
+    const rows = this.prs.filter(
+      (p) =>
+        inAccount(p, params.accountId) &&
+        matchesRepo(p.repo, params.repo) &&
+        inWindow(qualityPrAnchor(p as QualityPrRecord), params),
+    );
+    return (
+      this.projected ? projectRows(rows, QUALITY_PR_FIELDS) : rows
+    ) as QualityPrRecord[];
   }
 
   async listSpecs(params?: AccountScope): Promise<SpecDocumentRecord[]> {
@@ -427,6 +448,11 @@ export class CallCountingTaskStoreClient implements TaskStoreClient {
   listStagePrs(params: Parameters<TaskStoreClient["listStagePrs"]>[0]) {
     this.record("listStagePrs", params);
     return this.inner.listStagePrs(params);
+  }
+
+  listQualityPrs(params: Parameters<TaskStoreClient["listQualityPrs"]>[0]) {
+    this.record("listQualityPrs", params);
+    return this.inner.listQualityPrs(params);
   }
 
   listSpecs(params?: AccountScope) {

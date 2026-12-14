@@ -66,6 +66,7 @@ import {
   FeaturesResultSchema,
   MergedPrsQuerySchema,
   MergedPrsResultSchema,
+  PerfectPrResultSchema,
   PrOutcomesResultSchema,
   ReadinessCatalogueSchema,
   ReadinessQuerySchema,
@@ -386,6 +387,37 @@ const stagesRoute = createRoute({
     },
     501: {
       description: "Provider does not support stage metrics",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+  },
+});
+
+const perfectPrRoute = createRoute({
+  method: "get",
+  path: "/metrics/quality/perfect-pr",
+  summary: "Quality tab: the perfect pull request",
+  description:
+    "Perfect-PR figures for Shipwright-origin PRs in a range and account. Headline is perfect / (perfect + missed); a blank verdict is in neither side. Each of the three parts (commits, ci, review) is pass / (pass + miss) with unknown reported separately. Also returns the blank and closed-without-merge counts, the stricter 30-day outcome as known-perfect out of known, and a weekly trend with one bucket per week. A merged PR is placed by its merge time, a PR closed without merge by its verdict's evaluation time. trend.releases is always empty for now. Answers 404 while the Quality tab switch is off.",
+  request: { query: DateRangeQuerySchema },
+  responses: {
+    200: {
+      description: "Perfect-PR figures",
+      content: { "application/json": { schema: PerfectPrResultSchema } },
+    },
+    400: {
+      description: "Invalid parameters",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    401: {
+      description: "Unauthorized",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    500: {
+      description: "Query error",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    501: {
+      description: "Provider does not support perfect-PR metrics",
       content: { "application/json": { schema: ErrorSchema } },
     },
   },
@@ -906,6 +938,35 @@ function makeSystemCronsHandler(
   };
 }
 
+// ─── /metrics/quality/perfect-pr ──────────────────────────────────────────
+
+function makePerfectPrHandler(
+  provider: MetricsProvider,
+): AppHandler<typeof perfectPrRoute> {
+  return async (c) => {
+    const { preset, from, to } = c.req.valid("query");
+
+    if ((from && !to) || (!from && to)) {
+      return c.json({ error: "custom range requires both from and to" }, 400);
+    }
+    if (from && to) {
+      const rangeError = validateCustomRange(from, to);
+      if (rangeError) return c.json({ error: rangeError }, 400);
+    }
+    const perfectPr = scoped(provider, c).perfectPr;
+    if (!perfectPr) {
+      return c.json({ error: "perfect-PR metrics not supported" }, 501);
+    }
+
+    try {
+      const result = await perfectPr(resolveDateRange(preset, from, to));
+      return c.json(result, 200);
+    } catch (err) {
+      return handleQueryError(c, err);
+    }
+  };
+}
+
 // ─── /metrics/quality/stages ──────────────────────────────────────────────
 
 function makeStagesHandler(
@@ -1341,6 +1402,7 @@ function scoped(
   const {
     systemCrons,
     stages,
+    perfectPr,
     readiness,
     readinessCatalogue,
     reviewPassSummary,
@@ -1354,6 +1416,8 @@ function scoped(
     systemCrons:
       systemCrons && ((range) => systemCrons.call(provider, range, account)),
     stages: stages && ((range) => stages.call(provider, range, account)),
+    perfectPr:
+      perfectPr && ((range) => perfectPr.call(provider, range, account)),
     readiness:
       readiness &&
       ((_account, changeWindowDays) =>
@@ -1563,6 +1627,12 @@ export function createMetricsApp(
   // answers 404 otherwise). The status route gives the guard and the auth
   // sweep something minimal to hit; the data routes sit next to it.
   if (qualityTabEnabled) {
+    registerWithAuthz(
+      app,
+      perfectPrRoute,
+      metricsPolicy,
+      makePerfectPrHandler(provider),
+    );
     registerWithAuthz(
       app,
       stagesRoute,

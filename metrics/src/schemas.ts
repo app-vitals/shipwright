@@ -594,6 +594,69 @@ export const StageResultSchema = z
   })
   .openapi("StageResult");
 
+// ─── Perfect PR (Quality tab) ─────────────────────────────────────────────────
+
+const PartTallySchema = z
+  .object({
+    pass: z.number().int(),
+    miss: z.number().int(),
+    unknown: z.number().int().openapi({
+      description: "Reported separately; never counted as pass or miss.",
+    }),
+    rate: z.number().nullable().openapi({
+      description: "pass / (pass + miss); null when nothing is known.",
+    }),
+  })
+  .openapi("PerfectPrPart");
+
+const WeekBucketSchema = z
+  .object({
+    week: z.string().openapi({ example: "2026-11-09" }),
+    perfect: z.number().int(),
+    missed: z.number().int(),
+    final: z.number().int().openapi({ description: "perfect + missed" }),
+    blank: z.number().int(),
+    closedWithoutMerge: z.number().int(),
+  })
+  .openapi("PerfectPrWeek");
+
+export const PerfectPrResultSchema = z
+  .object({
+    from: z.string().openapi({ example: "2026-11-11T08:00:00.000Z" }),
+    to: z.string().openapi({ example: "2026-11-18T07:59:59.999Z" }),
+    headline: z.object({
+      perfect: z.number().int(),
+      missed: z.number().int(),
+      final: z.number().int(),
+      rate: z.number().nullable().openapi({
+        description:
+          "perfect / (perfect + missed); blank and closed-without-merge are in neither side.",
+      }),
+    }),
+    parts: z.object({
+      commits: PartTallySchema,
+      ci: PartTallySchema,
+      review: PartTallySchema,
+    }),
+    blank: z.number().int(),
+    closedWithoutMerge: z.number().int(),
+    strict: z.object({
+      perfect: z.number().int(),
+      known: z.number().int(),
+      rate: z.number().nullable(),
+    }),
+    trend: z.object({
+      weeks: z.array(WeekBucketSchema),
+      releases: z.array(
+        z.object({ version: z.string(), firstSeenAt: z.string() }),
+      ),
+    }),
+    meta: z.object({
+      generatedAt: z.string().openapi({ example: "2026-11-18T12:00:00.000Z" }),
+    }),
+  })
+  .openapi("PerfectPrResult");
+
 // ─── Back to the plan (metrics-quality-tab-5.10) ──────────────────────────────
 
 const RateSchema = z
