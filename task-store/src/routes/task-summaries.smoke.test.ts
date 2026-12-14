@@ -10,6 +10,7 @@
 import { describe, expect, it } from "bun:test";
 import { createTaskStoreApp } from "../app.ts";
 import { EditedAfterPlanningService } from "../edited-after-planning-service.ts";
+import type { ScopeResolver } from "../auth.ts";
 import type { SessionServiceLike } from "../session-service.ts";
 import type { TaskServiceLike } from "../task-service.ts";
 import type { TokenServiceLike } from "../token-service.ts";
@@ -41,7 +42,7 @@ interface Row {
   edits: { field: string; at: string }[];
 }
 
-function makeApp(rows: Row[]) {
+function makeApp(rows: Row[], scopeResolver?: ScopeResolver) {
   const prisma = {
     task: {
       async count({ where }: { where: Record<string, unknown> }) {
@@ -76,6 +77,7 @@ function makeApp(rows: Row[]) {
     tokenService,
     sessionService: unimplemented() as SessionServiceLike,
     editedAfterPlanningService: new EditedAfterPlanningService(prisma),
+    scopeResolver,
   });
 }
 
@@ -137,5 +139,30 @@ describe("GET /task-summaries/edited-after-planning", () => {
     expect((await app.request(PATH)).status).toBe(401);
     const res = await app.request(PATH, { headers: agent });
     expect(res.status).toBe(200);
+  });
+
+  it("hands an agent token its own account and repos to the service", async () => {
+    // No resolver: the agent has no account/repos, so ?accountId= is ignored
+    // and nothing is counted.
+    const none = await makeApp(rows()).request(`${PATH}?accountId=acct-1`, {
+      headers: agent,
+    });
+    expect(none.status).toBe(200);
+    expect(await none.json()).toEqual({ editedAfterPlanning: 0 });
+
+    // Resolver grants org/a in acct-1: only those tasks count, even when the
+    // client asks for another account.
+    const scoped = (): ReturnType<typeof makeApp> =>
+      makeApp(rows(), async () => ({ repos: ["org/a"], accountId: "acct-1" }));
+    const mine = await scoped().request(`${PATH}?accountId=acct-2`, {
+      headers: agent,
+    });
+    expect(await mine.json()).toEqual({ editedAfterPlanning: 2 });
+
+    // Repos narrow within the account: org/b is outside the agent's scope.
+    const other = await scoped().request(`${PATH}?repo=org/b`, {
+      headers: agent,
+    });
+    expect(await other.json()).toEqual({ editedAfterPlanning: 0 });
   });
 });
