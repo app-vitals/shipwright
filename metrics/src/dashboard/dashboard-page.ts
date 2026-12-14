@@ -695,6 +695,48 @@ ${stageCardsMarkup()}
         <p id="reviewers-empty" class="empty-state" style="display:none">No review passes in this range</p>
       </section>`;
 
+  const adherenceCommands: Array<[string, string]> = [
+    ["dev-task", "Dev task"],
+    ["review", "Review"],
+    ["patch", "Patch"],
+  ];
+  const adherenceBlocks = adherenceCommands
+    .map(
+      ([cmd, label]) => `        <div class="adherence-command" data-command="${cmd}">
+          <h3 class="panel-title">${label}</h3>
+          <p class="pp-headline"><span class="pp-headline-value" id="adherence-${cmd}-rate" data-field="rate">--</span> <span class="pp-headline-label">of runs followed every measured step${infoIcon("Runs that followed every measured required step, out of runs judged")}</span></p>
+          <p class="pp-note" id="adherence-${cmd}-truncated" style="display:none">Some runs in this range were scored without their task details.</p>
+          <div class="features-table-wrapper">
+            <table class="features-table" id="adherence-${cmd}-table">
+              <thead>
+                <tr>
+                  <th>Step</th>
+                  <th>Title</th>
+                  <th>Proof${infoIcon("How the step is proven: a dispatch or API call, or task-store state")}</th>
+                  <th>Followed</th>
+                  <th>Skipped</th>
+                  <th>Unmeasured${infoIcon("Runs where the step could not be measured; not counted as followed or skipped")}</th>
+                </tr>
+              </thead>
+              <tbody id="adherence-${cmd}-tbody"></tbody>
+            </table>
+          </div>
+          <p id="adherence-${cmd}-empty" class="empty-state" style="display:none">No runs in this range</p>
+        </div>`,
+    )
+    .join("\n");
+
+  const adherenceSection = `      <!-- Adherence -->
+      <section id="adherence-section" class="section" aria-label="Adherence" ${stagedAttrs("adherence", 600)}>
+        <div class="section-header">
+          <h2 class="section-title">Adherence</h2>
+        </div>
+        ${stagedStatus("adherence", "Adherence: not available.")}
+        <div id="adherence-content">
+${adherenceBlocks}
+        </div>
+      </section>`;
+
   const perfectPrSection = `      <!-- Perfect PR -->
       <section id="perfect-pr-section" class="section" aria-label="Perfect PR" ${stagedAttrs("perfectPr", 520)}>
         <div class="section-header">
@@ -748,7 +790,9 @@ ${perfectPrSection}
 
 ${qualitySections}${stagesSection ? `\n\n${stagesSection}` : ""}
 
-${reviewersSection}${planSection ? `\n\n${planSection}` : ""}`;
+${reviewersSection}
+
+${adherenceSection}${planSection ? `\n\n${planSection}` : ""}`;
 
   return `<!DOCTYPE html>
 <html lang="en">

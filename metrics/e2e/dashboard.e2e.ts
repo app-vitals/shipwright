@@ -343,6 +343,8 @@ async function mockMetricsAPIs(
     featureRows?: Array<Record<string, unknown>>;
     reviewerRows?: Array<Record<string, unknown>>;
     reviewersStatus?: number;
+    adherence?: Record<string, unknown>;
+    adherenceStatus?: number;
     perfectPr?: Record<string, unknown>;
     perfectPrStatus?: number;
     stages?: Record<string, unknown>;
@@ -390,6 +392,48 @@ async function mockMetricsAPIs(
         to: "2026-11-18T07:59:59.999Z",
         stages: options.stages ?? defaultStages(),
         meta: { generatedAt: new Date().toISOString() },
+      }),
+    });
+  });
+
+  await page.route("**/metrics/quality/adherence**", (route) => {
+    if (options.adherenceStatus && options.adherenceStatus !== 200) {
+      route.fulfill({
+        status: options.adherenceStatus,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "adherence not available" }),
+      });
+      return;
+    }
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify({
+        data: options.adherence ?? {
+          from: null,
+          to: null,
+          accountId: null,
+          commands: ["dev-task", "review", "patch"].map((command) => ({
+            command,
+            runs: 10,
+            adherentRuns: 7,
+            steps: [
+              {
+                stepNumber: "1",
+                title: `${command} claim`,
+                proofKind: "apiCall",
+                followed: 8,
+                skipped: 1,
+                unmeasured: 1,
+              },
+            ],
+          })),
+        },
+        meta: {
+          dateRange: "today",
+          generatedAt: new Date().toISOString(),
+          queryTimeMs: 1,
+        },
       }),
     });
   });
@@ -2860,6 +2904,53 @@ test.describe("Dashboard — reviewers table (Quality tab)", () => {
     await injectSessionCookie(page);
     await page.goto(`${QUALITY_URL}/dashboard`, { waitUntil: "networkidle" });
     await expect(page.locator("#reviewers-section")).toHaveCount(0);
+  });
+});
+
+// ─── Dashboard — adherence section (Quality tab) ─────────────────────────────
+
+test.describe("Dashboard — adherence section (Quality tab)", () => {
+  test("renders one rate and one step table per command", async ({ page }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await scrollToSection(page, "#adherence-section");
+    for (const command of ["dev-task", "review", "patch"]) {
+      await expect(page.locator(`#adherence-${command}-rate`)).toHaveText(
+        "7/10 (70%)",
+      );
+      const rows = page.locator(`#adherence-${command}-tbody tr`);
+      await expect(rows).toHaveCount(1);
+      await expect(rows.first()).toContainText("8");
+    }
+    await expect(page.locator("#adherence-section")).not.toContainText(
+      /reason/i,
+    );
+  });
+
+  test("an admin error shows not available and other sections still render", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page, { adherenceStatus: 502 });
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await scrollToSection(page, "#adherence-section");
+    await expect(
+      page.locator("#adherence-section [data-section-error]"),
+    ).toContainText("not available");
+    await expect(page.locator("#features-section")).toBeVisible();
+    await expect(page.locator("#reviewers-section")).toBeVisible();
+  });
+
+  test("Operations has no adherence section", async ({ page }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard`, { waitUntil: "networkidle" });
+    await expect(page.locator("#adherence-section")).toHaveCount(0);
   });
 });
 

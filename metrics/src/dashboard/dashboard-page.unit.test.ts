@@ -756,6 +756,7 @@ describe("renderDashboardPage — staged section markers", () => {
 
   test("the Quality tab stages the perfect-PR section, the feature table, the reviewers table and back to the plan", () => {
     expect(stagedKeys(renderDashboardPage(QUALITY_OPTS)).sort()).toEqual([
+      "adherence",
       "features",
       "perfectPr",
       "plan",
@@ -1427,5 +1428,43 @@ describe("renderDashboardPage — back-to-the-plan export button", () => {
       '<a class="export-btn" data-export="quality/plan" href="/metrics/export/quality/plan?preset=',
     );
     expect(section).toContain('aria-label="Export back to the plan as CSV"');
+  });
+});
+
+describe("renderDashboardPage — adherence section", () => {
+  const section = (html: string) => {
+    const start = html.indexOf('id="adherence-section"');
+    return start < 0 ? "" : html.slice(start, html.indexOf("</section>", start));
+  };
+
+  test("the Quality tab renders one rate and one step table per command", () => {
+    const s = section(renderDashboardPage(QUALITY_OPTS));
+    expect(s.length).toBeGreaterThan(0);
+    for (const command of ["dev-task", "review", "patch"]) {
+      expect(s).toContain(`data-command="${command}"`);
+      expect(s).toContain(`id="adherence-${command}-tbody"`);
+      expect(s).toContain(`id="adherence-${command}-rate"`);
+    }
+    expect((s.match(/<table/g) ?? []).length).toBe(3);
+    for (const col of ["Step", "Followed", "Skipped", "Unmeasured"]) {
+      expect(s).toContain(col);
+    }
+  });
+
+  test("shows no skip reason column", () => {
+    expect(section(renderDashboardPage(QUALITY_OPTS))).not.toMatch(/reason/i);
+  });
+
+  test("a failed section says not available and offers retry", () => {
+    const s = section(renderDashboardPage(QUALITY_OPTS));
+    expect(s).toContain("data-section-error");
+    expect(s).toContain("Adherence: not available.");
+    expect(s).toContain("data-section-retry");
+  });
+
+  test("Operations and the public page have no adherence section", () => {
+    for (const opts of [PUBLIC_ON_OPTS, PUBLIC_OFF_OPTS]) {
+      expect(renderDashboardPage(opts)).not.toContain("adherence-section");
+    }
   });
 });

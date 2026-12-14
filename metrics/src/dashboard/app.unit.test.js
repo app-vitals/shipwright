@@ -41,6 +41,7 @@ let fmtStageNumber;
 let accountSearch;
 let bootAccount;
 let fmtPlanRate;
+let buildAdherenceModel;
 let buildPlanOutcomeRows;
 let buildPlanRows;
 let fmtEditedShare;
@@ -80,6 +81,7 @@ beforeAll(async () => {
     accountSearch,
     bootAccount,
     fmtPlanRate,
+    buildAdherenceModel,
     buildPlanOutcomeRows,
     buildPlanRows,
     fmtEditedShare,
@@ -1801,5 +1803,64 @@ describe("back to the plan row models", () => {
     expect(fmtEditedShare({ edited: 0, tasks: 10 })).toBe("0/10");
     expect(fmtEditedShare(null)).toBe("not available");
     expect(fmtEditedShare(undefined)).toBe("not available");
+  });
+});
+
+describe("buildAdherenceModel", () => {
+  const step = (over = {}) => ({
+    stepNumber: "1",
+    title: "Claim the task",
+    proofKind: "apiCall",
+    followed: 8,
+    skipped: 1,
+    unmeasured: 1,
+    ...over,
+  });
+
+  test("always yields dev-task, review and patch in that order", () => {
+    const m = buildAdherenceModel({
+      commands: [{ command: "patch", runs: 2, adherentRuns: 1, steps: [] }],
+    });
+    expect(m.map((c) => c.command)).toEqual(["dev-task", "review", "patch"]);
+  });
+
+  test("rate is adherentRuns/runs with numerator and denominator", () => {
+    const [dev] = buildAdherenceModel({
+      commands: [
+        { command: "dev-task", runs: 10, adherentRuns: 7, steps: [step()] },
+      ],
+    });
+    expect(dev.rate).toBe("7/10 (70%)");
+    expect(dev.rows).toEqual([
+      ["1", "Claim the task", "apiCall", "8", "1", "1"],
+    ]);
+  });
+
+  test("a command with no runs shows not available and no rows", () => {
+    const [dev, review] = buildAdherenceModel({
+      commands: [{ command: "dev-task", runs: 0, adherentRuns: 0, steps: [] }],
+    });
+    expect(dev.rate).toBe("not available");
+    expect(dev.rows).toEqual([]);
+    expect(review.rate).toBe("not available");
+  });
+
+  test("a truncated command is flagged", () => {
+    const [dev] = buildAdherenceModel({
+      commands: [
+        {
+          command: "dev-task",
+          runs: 3,
+          adherentRuns: 3,
+          steps: [],
+          truncated: true,
+        },
+      ],
+    });
+    expect(dev.truncated).toBe(true);
+  });
+
+  test("missing data yields three empty commands", () => {
+    expect(buildAdherenceModel(null)).toHaveLength(3);
   });
 });
