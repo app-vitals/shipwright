@@ -218,6 +218,11 @@ export interface AdherenceFactsInput {
     prNumber: number;
   })[];
   checks: { taskId: string | null; status: string }[];
+  /**
+   * True when a read stopped at its page cap with rows left; runs whose facts
+   * fell past the cap are scored unenriched (see DevTaskAdherenceReport).
+   */
+  truncated?: boolean;
 }
 
 /**
@@ -599,6 +604,12 @@ interface DevTaskAdherenceReport {
   gate?: GateReport;
   /** Review only: per-run posted-comment/dispatch adherence table. */
   postedComments?: { rows: PostedCommentRow[]; summary: PostedCommentSummary };
+  /**
+   * Bulk mode only: true when the window's task-store facts read hit its page
+   * cap, so some runs are scored unenriched rather than measured. Absent
+   * otherwise (including every non-bulk report).
+   */
+  truncated?: true;
 }
 
 export const ADHERENCE_DISCLAIMER =
@@ -1665,25 +1676,33 @@ export class DevTaskAdherenceService {
    * Bulk enrichment: one getAdherenceFacts read for the window, mapped per
    * itemId. No task-bearing runs = no read; a missing fetcher or a failed
    * read leaves every run unenriched (its task-store steps unmeasured), like
-   * a failed per-run read.
+   * a failed per-run read. `truncated` carries the read's page-cap flag.
    */
   private async bulkEnrichments(
     rows: CronRunRow[],
     command: AdherenceCommand,
     from: string | undefined,
     accountId: string | undefined,
-  ): Promise<Map<string, RunEnrichment | undefined>> {
+  ): Promise<{
+    enrichments: Map<string, RunEnrichment | undefined>;
+    truncated: boolean;
+  }> {
     const itemIds = new Set(rows.flatMap((r) => (r.itemId ? [r.itemId] : [])));
     const get = this.fetchers.getAdherenceFacts;
-    if (itemIds.size === 0 || !get) return new Map();
+    if (itemIds.size === 0 || !get) {
+      return { enrichments: new Map(), truncated: false };
+    }
     try {
       const facts = await get(
         from ? { since: from } : {},
         ...accountArg(accountId),
       );
-      return enrichmentsFromFacts(itemIds, facts, command);
+      return {
+        enrichments: enrichmentsFromFacts(itemIds, facts, command),
+        truncated: facts.truncated === true,
+      };
     } catch {
-      return new Map();
+      return { enrichments: new Map(), truncated: false };
     }
   }
 
@@ -1751,9 +1770,10 @@ export class DevTaskAdherenceService {
     >();
     const reviewerCache = new Map<string, Promise<string | null>>();
     const postedCache = new Map<string, Promise<PostedReview | null>>();
-    const bulkFacts = bulk
+    const bulkRead = bulk
       ? await this.bulkEnrichments(rows, command, from, accountId)
       : undefined;
+    const bulkFacts = bulkRead?.enrichments;
     const enrichments = new Map<string, RunEnrichment | undefined>();
     const runs: RunAdherence[] = new Array(rows.length);
     let next = 0;
@@ -1814,6 +1834,6 @@ export class DevTaskAdherenceService {
     const report = buildReport(steps, runs, enrichments, command, rawRows);
     if (!bulk) return report;
     const { gate: _gate, postedComments: _posted, ...stepsOnly } = report;
-    return stepsOnly;
+    return bulkRead?.truncated ? { ...stepsOnly, truncated: true } : stepsOnly;
   }
 }
