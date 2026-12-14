@@ -1790,7 +1790,7 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs Quality tab snap
       <!-- Adherence -->
       <section id="adherence-section" class="section" aria-label="Adherence" data-section="adherence" data-state="idle" aria-busy="false" style="--section-min-height:600px">
         <div class="section-header">
-          <h2 class="section-title">Adherence</h2>
+          <h2 class="section-title">Adherence</h2><a class="export-btn" data-export="quality/adherence" href="/metrics/export/quality/adherence?preset=today" aria-label="Export adherence as CSV" download>Export CSV</a>
         </div>
         <div class="section-placeholder" data-section-placeholder aria-hidden="true">Loading adherence…</div>
         <div class="section-error" data-section-error role="alert" hidden>

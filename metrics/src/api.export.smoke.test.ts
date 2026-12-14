@@ -52,6 +52,7 @@ function buildApp(
     enabled?: boolean;
     prs?: unknown[];
     findings?: unknown[];
+    adherence?: AdminMetricsClient["adherenceSummary"];
   } = {},
 ) {
   const accounts = {
@@ -81,7 +82,7 @@ function buildApp(
       undefined,
       (quality.findings ?? []) as never,
     ),
-    admin,
+    quality.adherence ? { ...admin, adherenceSummary: quality.adherence } : admin,
     FixedClock(ANCHOR),
     undefined,
     0,
@@ -520,5 +521,98 @@ describe("quality plan export group", () => {
       })
     ).text();
     expect(text.split("\r\n")[0]).toBe(`account,${PLAN_HEADER}`);
+  });
+});
+
+// ─── Quality export group: adherence (metrics-quality-tab-6.2) ──────────────
+
+const ADHERENCE_PATH = "/metrics/export/quality/adherence?preset=7d";
+const ADHERENCE_HEADER =
+  "command,step,proof_kind,followed,skipped,unmeasured";
+
+function adherenceApp(enabled = true) {
+  return buildApp(DATA.tasks, DATA.cronTasks, undefined, {
+    enabled,
+    adherence: async () => ({
+      from: null,
+      to: null,
+      accountId: ACC_A,
+      commands: [
+        {
+          command: "dev-task",
+          runs: 5,
+          adherentRuns: 3,
+          steps: [
+            {
+              stepNumber: "6",
+              title: "Simplify",
+              proofKind: "print",
+              followed: 4,
+              skipped: 1,
+              unmeasured: 0,
+            },
+            {
+              stepNumber: "9",
+              title: "=Push",
+              proofKind: "agent",
+              followed: 5,
+              skipped: 0,
+              unmeasured: 2,
+            },
+          ],
+        },
+        { command: "review", runs: 0, adherentRuns: 0, steps: [] },
+      ],
+    }),
+  });
+}
+
+describe("quality adherence export group", () => {
+  test("switch on: documented header, one line per command and step", async () => {
+    const res = await adherenceApp().request(ADHERENCE_PATH, {
+      headers: await session(),
+    });
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toContain("text/csv");
+    expect(res.headers.get("content-disposition") ?? "").toContain(
+      "adherence",
+    );
+    const text = await res.text();
+    expect(text.split("\r\n")[0]).toBe(ADHERENCE_HEADER);
+    expect(dataLines(text)).toEqual([
+      "dev-task,Simplify,print,4,1,0",
+      "dev-task,'=Push,agent,5,0,2",
+    ]);
+  });
+
+  test("switch off: 404 for a session", async () => {
+    const res = await adherenceApp(false).request(ADHERENCE_PATH, {
+      headers: await session(),
+    });
+    expect(res.status).toBe(404);
+  });
+
+  test("bearer-only is refused", async () => {
+    const res = await adherenceApp().request(ADHERENCE_PATH, {
+      headers: { Authorization: `Bearer ${BEARER}` },
+    });
+    expect([401, 403]).toContain(res.status);
+  });
+
+  test("another account is 403 for a member", async () => {
+    const res = await adherenceApp().request(
+      `${ADHERENCE_PATH}&accountId=${ACC_B}`,
+      { headers: await session() },
+    );
+    expect(res.status).toBe(403);
+  });
+
+  test("admin all-accounts export prepends the account column", async () => {
+    const text = await (
+      await adherenceApp().request(ADHERENCE_PATH, {
+        headers: await session({ isAdmin: true }),
+      })
+    ).text();
+    expect(text.split("\r\n")[0]).toBe(`account,${ADHERENCE_HEADER}`);
   });
 });
