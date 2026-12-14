@@ -135,7 +135,11 @@ describe("adherenceSummary", () => {
     expect(out.from).toBe("2026-01-01T00:00:00.000Z");
     expect(calls).toHaveLength(3);
     for (const c of calls) {
-      expect(c.options).toEqual({ accountId: "acct-1", bulk: true });
+      expect(c.options).toEqual({
+        accountId: "acct-1",
+        bulk: true,
+        skipCost: true,
+      });
     }
   });
 

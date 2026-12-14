@@ -1441,6 +1441,24 @@ export interface AdherenceReportOptions {
    * no `gate` or `postedComments`.
    */
   bulk?: boolean;
+  /**
+   * With `bulk`: the window's facts, already read (DevTaskAdherenceService
+   * .readFacts), instead of reading them again. The summary reads them once
+   * and shares them across its commands. `null` = the read failed.
+   */
+  facts?: BulkFacts | null;
+  /**
+   * Leave out the per-model token breakdown (cost inputs), one fewer
+   * relation read over every run in the window. For callers that reduce the
+   * report to step counts (the summary), which never read cost.
+   */
+  skipCost?: boolean;
+}
+
+/** The result of one bulk task-store read for a window. */
+export interface BulkFacts {
+  facts: AdherenceFactsInput;
+  truncated: boolean;
 }
 
 /** Trailing accountId argument for a per-run fetcher; empty when unfiltered. */
@@ -1683,26 +1701,43 @@ export class DevTaskAdherenceService {
     command: AdherenceCommand,
     from: string | undefined,
     accountId: string | undefined,
+    preread?: BulkFacts | null,
   ): Promise<{
     enrichments: Map<string, RunEnrichment | undefined>;
     truncated: boolean;
   }> {
     const itemIds = new Set(rows.flatMap((r) => (r.itemId ? [r.itemId] : [])));
-    const get = this.fetchers.getAdherenceFacts;
-    if (itemIds.size === 0 || !get) {
+    if (itemIds.size === 0) {
       return { enrichments: new Map(), truncated: false };
     }
+    const read =
+      preread !== undefined ? preread : await this.readFacts(from, accountId);
+    if (!read) return { enrichments: new Map(), truncated: false };
+    return {
+      enrichments: enrichmentsFromFacts(itemIds, read.facts, command),
+      truncated: read.truncated,
+    };
+  }
+
+  /**
+   * One bulk getAdherenceFacts read for the window; null when there is no
+   * fetcher or the read failed (every run is then unenriched, like a failed
+   * per-run read).
+   */
+  async readFacts(
+    from: string | undefined,
+    accountId: string | undefined,
+  ): Promise<BulkFacts | null> {
+    const get = this.fetchers.getAdherenceFacts;
+    if (!get) return null;
     try {
       const facts = await get(
         from ? { since: from } : {},
         ...accountArg(accountId),
       );
-      return {
-        enrichments: enrichmentsFromFacts(itemIds, facts, command),
-        truncated: facts.truncated === true,
-      };
+      return { facts, truncated: facts.truncated === true };
     } catch {
-      return { enrichments: new Map(), truncated: false };
+      return null;
     }
   }
 
@@ -1721,7 +1756,7 @@ export class DevTaskAdherenceService {
     command: AdherenceCommand = "dev-task",
     options: AdherenceReportOptions = {},
   ): Promise<DevTaskAdherenceReport> {
-    const { accountId, bulk = false } = options;
+    const { accountId, bulk = false, facts, skipCost = false } = options;
     const steps = COMMAND_STEPS[command] ?? this.steps;
     const startedAt: { gte?: Date; lt?: Date } = {};
     if (from) startedAt.gte = new Date(from);
@@ -1748,15 +1783,19 @@ export class DevTaskAdherenceService {
         skillUsage: {
           select: { kind: true, name: true, invocations: true, model: true },
         },
-        modelBreakdown: {
-          select: {
-            inputTokens: true,
-            outputTokens: true,
-            cacheReadTokens: true,
-            cacheCreationTokens: true,
-            costUsd: true,
-          },
-        },
+        ...(skipCost
+          ? {}
+          : {
+              modelBreakdown: {
+                select: {
+                  inputTokens: true,
+                  outputTokens: true,
+                  cacheReadTokens: true,
+                  cacheCreationTokens: true,
+                  costUsd: true,
+                },
+              },
+            }),
       },
       orderBy: { startedAt: "asc" },
     });
@@ -1771,7 +1810,7 @@ export class DevTaskAdherenceService {
     const reviewerCache = new Map<string, Promise<string | null>>();
     const postedCache = new Map<string, Promise<PostedReview | null>>();
     const bulkRead = bulk
-      ? await this.bulkEnrichments(rows, command, from, accountId)
+      ? await this.bulkEnrichments(rows, command, from, accountId, facts)
       : undefined;
     const bulkFacts = bulkRead?.enrichments;
     const enrichments = new Map<string, RunEnrichment | undefined>();
@@ -1921,10 +1960,15 @@ export function buildAdherenceSummary(
  * given, then reduced to counts.
  */
 export async function adherenceSummary(
-  service: Pick<DevTaskAdherenceService, "report">,
+  service: Pick<DevTaskAdherenceService, "report"> &
+    Partial<Pick<DevTaskAdherenceService, "readFacts">>,
   window: { from?: string; to?: string; accountId?: string },
 ): Promise<AdherenceSummary> {
   const { from, to, accountId } = window;
+  // The three commands read the same window of task-store facts: read once.
+  const facts = service.readFacts
+    ? await service.readFacts(from, accountId)
+    : undefined;
   const commands = await Promise.all(
     SUMMARY_COMMANDS.map(async (command) =>
       buildAdherenceSummary(
@@ -1932,6 +1976,8 @@ export async function adherenceSummary(
         await service.report(from, to, undefined, command, {
           ...(accountId ? { accountId } : {}),
           bulk: true,
+          skipCost: true,
+          ...(facts !== undefined ? { facts } : {}),
         }),
       ),
     ),

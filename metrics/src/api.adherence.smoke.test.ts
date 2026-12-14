@@ -12,7 +12,10 @@ import type {
   AdherenceSummary,
   AdminMetricsClient,
 } from "./lib/admin-metrics-client.ts";
-import { AdminMetricsClientError } from "./lib/admin-metrics-client.ts";
+import {
+  AdminMetricsClientError,
+  AdminMetricsTimeoutError,
+} from "./lib/admin-metrics-client.ts";
 import { FixedClock, makeAccountsClientMock } from "./lib/test-helpers.ts";
 import type { MetricsProvider } from "./metrics-provider.ts";
 import { TaskStoreProvider } from "./providers/task-store-provider.ts";
@@ -112,6 +115,39 @@ describe("GET /metrics/quality/adherence", () => {
     const body = await res.json();
     expect(body.data).toEqual(SUMMARY);
     expect(body.meta.dateRange).toBeDefined();
+  });
+
+  test("answers the 7-, 30- and 90-day presets from the recorded admin response", async () => {
+    const { app, calls } = makeApp();
+    for (const preset of ["7d", "30d", "90d"]) {
+      const res = await app.request(
+        `/metrics/quality/adherence?preset=${preset}`,
+        AUTH,
+      );
+      expect([preset, res.status]).toEqual([preset, 200]);
+      expect((await res.json()).data).toEqual(SUMMARY);
+    }
+    const span = (i: number) =>
+      Date.parse(calls[i]?.to as string) - Date.parse(calls[i]?.from as string);
+    expect(Math.round(span(0) / 86_400_000)).toBe(7);
+    expect(Math.round(span(1) / 86_400_000)).toBe(30);
+    expect(Math.round(span(2) / 86_400_000)).toBe(90);
+  });
+
+  test("an admin timeout is a 504 whose error names the timeout, not a dropped connection", async () => {
+    const { app } = makeApp({
+      adherence: async () => {
+        throw new AdminMetricsTimeoutError(8000, "/agents/all/x");
+      },
+    });
+    const res = await app.request(
+      "/metrics/quality/adherence?preset=30d",
+      AUTH,
+    );
+    expect(res.status).toBe(504);
+    const body = await res.json();
+    expect(body.error).toContain("timed out");
+    expect(JSON.stringify(body)).not.toContain("socket");
   });
 
   test("passes the resolved window to the admin call", async () => {

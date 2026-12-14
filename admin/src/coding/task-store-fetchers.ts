@@ -98,7 +98,40 @@ export interface PrOutcome {
 }
 
 /** Page size of the bulk adherence reads (getAdherenceFacts). */
-export const ADHERENCE_FACTS_PAGE_LIMIT = 200;
+export const ADHERENCE_FACTS_PAGE_LIMIT = 1000;
+
+/**
+ * Columns of the bulk task / PR reads (`?fields=` projection, which lifts the
+ * page limit to 1000): only what enrichmentsFromFacts and the outcome metrics
+ * read, so a long window moves a fraction of the bytes in a fifth of the pages.
+ */
+export const ADHERENCE_FACT_TASK_FIELDS = [
+  "repo",
+  "startedAt",
+  "pr",
+  "prCreatedAt",
+  "mergedAt",
+  "deployedAt",
+  "ciFixAttempts",
+  "simplifyTotal",
+].join(",");
+export const ADHERENCE_FACT_PR_FIELDS = [
+  "repo",
+  "prNumber",
+  "accountId",
+  "state",
+  "mergedAt",
+  "prCreatedAt",
+  "commitCount",
+  "commitsCiFix",
+  "patchCycles",
+  "reviewCycles",
+  "commitSha",
+  "consecutiveCiFailureCount",
+  "reviewState",
+  "reviewedCommitSha",
+  "agentId",
+].join(",");
 /**
  * Max pages per bulk adherence read. Bounds the request count of one report
  * (three reads, so at most 3 × this) whatever the number of runs; a window
@@ -294,12 +327,24 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
       window: { since?: string },
       accountId?: string,
     ): Promise<AdherenceFacts> => {
-      const updated = new URLSearchParams(
-        window.since ? { updatedSince: window.since } : {},
-      );
+      const updated = (fields: string) =>
+        new URLSearchParams({
+          ...(window.since ? { updatedSince: window.since } : {}),
+          fields,
+        });
       const [tasks, prs, checks] = await Promise.all([
-        getPagedRows<AdherenceFactTask>("/tasks", "tasks", updated, accountId),
-        getPagedRows<AdherenceFactPr>("/prs", "prs", updated, accountId),
+        getPagedRows<AdherenceFactTask>(
+          "/tasks",
+          "tasks",
+          updated(ADHERENCE_FACT_TASK_FIELDS),
+          accountId,
+        ),
+        getPagedRows<AdherenceFactPr>(
+          "/prs",
+          "prs",
+          updated(ADHERENCE_FACT_PR_FIELDS),
+          accountId,
+        ),
         getPagedRows<AdherenceFactCheck>(
           "/verification-checks",
           "checks",

@@ -14,7 +14,9 @@
 
 import { describe, expect, test } from "bun:test";
 import {
+  ADMIN_REQUEST_TIMEOUT_MS,
   AdminMetricsClientError,
+  AdminMetricsTimeoutError,
   type CronRunTokenStats,
   type FetchLike,
   HttpAdminMetricsClient,
@@ -211,5 +213,69 @@ describe("HttpAdminMetricsClient adherenceSummary", () => {
     await expect(client.adherenceSummary({})).rejects.toBeInstanceOf(
       AdminMetricsClientError,
     );
+  });
+});
+
+describe("HttpAdminMetricsClient timeouts and dropped connections", () => {
+  test("an admin that never answers fails with a timeout error naming the limit", async () => {
+    const neverAnswers: FetchLike = (_url, init) =>
+      new Promise((_resolve, reject) => {
+        init?.signal?.addEventListener("abort", () =>
+          reject(new Error("aborted")),
+        );
+      });
+    const client = new HttpAdminMetricsClient(
+      "http://admin.test",
+      "k",
+      neverAnswers,
+      20,
+    );
+    const err = await client.adherenceSummary({}).catch((e) => e);
+    expect(err).toBeInstanceOf(AdminMetricsTimeoutError);
+    expect(err.message).toContain("timed out after 20ms");
+    expect(err.statusCode).toBe(504);
+  });
+
+  test("a fetch that ignores the abort signal still times out", async () => {
+    const client = new HttpAdminMetricsClient(
+      "http://admin.test",
+      "k",
+      () => new Promise(() => {}),
+      20,
+    );
+    const err = await client.cronRunTokenStats({}).catch((e) => e);
+    expect(err).toBeInstanceOf(AdminMetricsTimeoutError);
+  });
+
+  test("a dropped connection becomes a typed 502 error, not a raw TypeError", async () => {
+    const client = new HttpAdminMetricsClient("http://admin.test", "k", () =>
+      Promise.reject(
+        new TypeError("socket connection was closed unexpectedly"),
+      ),
+    );
+    const err = await client.adherenceSummary({}).catch((e) => e);
+    expect(err).toBeInstanceOf(AdminMetricsClientError);
+    expect(err).not.toBeInstanceOf(AdminMetricsTimeoutError);
+    expect(err.statusCode).toBe(502);
+  });
+
+  test("the request carries an abort signal and the default timeout is under the server's 10s idle timeout", async () => {
+    let signal: AbortSignal | undefined;
+    const client = new HttpAdminMetricsClient(
+      "http://admin.test",
+      "k",
+      async (_url, init) => {
+        signal = init?.signal;
+        return {
+          ok: true,
+          status: 200,
+          text: async () => "",
+          json: async () => ({ commands: [] }),
+        };
+      },
+    );
+    await client.adherenceSummary({});
+    expect(signal).toBeDefined();
+    expect(ADMIN_REQUEST_TIMEOUT_MS).toBeLessThan(10_000);
   });
 });

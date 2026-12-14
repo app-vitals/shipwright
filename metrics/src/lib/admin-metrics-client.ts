@@ -123,6 +123,25 @@ export class AdminMetricsClientError extends Error {
   }
 }
 
+/**
+ * The admin service did not answer within the client's timeout. Its own
+ * Bun.serve idle timeout is 10s (the default; the platform's startAdmin()
+ * does not set one) and it drops the socket silently, so the client gives up
+ * first and says so.
+ */
+export class AdminMetricsTimeoutError extends AdminMetricsClientError {
+  constructor(
+    public readonly timeoutMs: number,
+    path: string,
+  ) {
+    super(504, `admin request timed out after ${timeoutMs}ms: ${path}`);
+    this.name = "AdminMetricsTimeoutError";
+  }
+}
+
+/** Default client timeout; below the admin server's 10s idle timeout. */
+export const ADMIN_REQUEST_TIMEOUT_MS = 8000;
+
 // ─── Slim interface ───────────────────────────────────────────────────────────
 
 export interface AdminMetricsClient {
@@ -145,7 +164,7 @@ export interface AdminMetricsClient {
  * platform `fetch`. Mirrors task-store-client.ts's `FetchLike`. */
 export type FetchLike = (
   input: string,
-  init?: { headers?: Record<string, string> },
+  init?: { headers?: Record<string, string>; signal?: AbortSignal },
 ) => Promise<{
   ok: boolean;
   status: number;
@@ -157,10 +176,17 @@ export class HttpAdminMetricsClient implements AdminMetricsClient {
   private readonly baseUrl: string;
   private readonly apiKey: string;
   private readonly fetchImpl: FetchLike;
+  private readonly timeoutMs: number;
 
-  constructor(baseUrl: string, apiKey: string, fetchImpl?: FetchLike) {
+  constructor(
+    baseUrl: string,
+    apiKey: string,
+    fetchImpl?: FetchLike,
+    timeoutMs: number = ADMIN_REQUEST_TIMEOUT_MS,
+  ) {
     this.baseUrl = baseUrl.replace(/\/$/, "");
     this.apiKey = apiKey;
+    this.timeoutMs = timeoutMs;
     this.fetchImpl = fetchImpl ?? (globalThis.fetch as unknown as FetchLike);
   }
 
@@ -172,16 +198,41 @@ export class HttpAdminMetricsClient implements AdminMetricsClient {
   }
 
   private async fetch<T>(path: string): Promise<T> {
-    const res = await this.fetchImpl(`${this.baseUrl}${path}`, {
-      headers: this.headers(),
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const timedOut = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        controller.abort();
+        reject(new AdminMetricsTimeoutError(this.timeoutMs, path));
+      }, this.timeoutMs);
     });
-    if (!res.ok) {
+    // The timer covers the body read too: a stalled body is a timeout.
+    const request = (async () => {
+      const res = await this.fetchImpl(`${this.baseUrl}${path}`, {
+        headers: this.headers(),
+        signal: controller.signal,
+      });
+      if (!res.ok) {
+        throw new AdminMetricsClientError(
+          res.status,
+          await res.text().catch(() => "unknown error"),
+        );
+      }
+      return (await res.json()) as T;
+    })();
+    request.catch(() => {}); // a late failure after the timeout is not unhandled
+    try {
+      return await Promise.race([request, timedOut]);
+    } catch (e) {
+      if (e instanceof AdminMetricsClientError) throw e;
+      // A dropped connection or refused socket: typed, so callers degrade.
       throw new AdminMetricsClientError(
-        res.status,
-        await res.text().catch(() => "unknown error"),
+        502,
+        `admin request failed: ${e instanceof Error ? e.message : String(e)}`,
       );
+    } finally {
+      clearTimeout(timer);
     }
-    return res.json() as Promise<T>;
   }
 
   private static query(params: Record<string, string | undefined>): string {
