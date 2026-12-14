@@ -4,7 +4,7 @@
  */
 
 import { describe, expect, mock, test } from "bun:test";
-import { OpenAPIHono, createRoute, z } from "@hono/zod-openapi";
+import { createRoute, OpenAPIHono, z } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import {
   type AuthEnv,

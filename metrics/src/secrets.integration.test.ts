@@ -5,9 +5,9 @@
 
 import { describe, expect, it } from "bun:test";
 import {
+  createSecretsClient,
   type SecretManagerClient,
   SecretNotFoundError,
-  createSecretsClient,
 } from "./secrets.ts";
 
 const TEST_PROJECT = "test-project-id";

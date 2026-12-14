@@ -9,11 +9,11 @@
  */
 
 import type { CsvCell } from "./lib/csv.ts";
+import type { StageNumbers } from "./lib/stage-metrics.ts";
 import type {
   ReadinessCatalogueRecord,
   ReadinessSummaryRecord,
 } from "./lib/task-store-client.ts";
-import type { StageNumbers } from "./lib/stage-metrics.ts";
 import type { DatePreset, DateRange, HogQLResult } from "./types.ts";
 
 /** Preset or custom date range accepted by all metric queries. */
