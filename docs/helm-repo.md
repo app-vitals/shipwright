@@ -173,6 +173,9 @@ the vendored `.tgz` committed) and stays the one **deployable** chart.
 - **Where templates live.** The platform templates are named templates in the
   library. The matching files under `charts/shipwright/templates/` are
   one-line includes, e.g. `{{ include "agent-platform.admin.service" . }}`.
+  The exception is `admin-deployment.yaml`, which prepends a
+  `SHIPWRIGHT_VERSIONS` entry to `admin.extraEnv` before including the library
+  template (see [`platform/library-chart.md`](platform/library-chart.md#consuming-it)).
   Shared templates (httproute, ingress, health checks, tenant network policy,
   PostgreSQL initdb and db-bootstrap) take an *extension list* from
   `shipwright.platformExtensions`, which is how Shipwright adds its own
