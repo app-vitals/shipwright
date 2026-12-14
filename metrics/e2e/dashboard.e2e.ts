@@ -772,6 +772,90 @@ test.describe("Dashboard — page load", () => {
       .toBeGreaterThanOrEqual(1);
   });
 
+  test("public page reads summary and trends once and keeps the Tasks series after both sections scroll into view", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await page.route("**/chart.js**", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/javascript",
+        body: "window.Chart = class Chart { constructor(ctx, config) { this.data = config && config.data; window.__publicChart = this; } destroy() {} update() {} }; Chart.defaults = {};",
+      }),
+    );
+    // Record every summary/trends read the page issues. Counted in the page at
+    // the fetch() call, so a lazy read triggered by an observer callback is
+    // recorded synchronously, before the barrier below resolves.
+    await page.addInitScript(() => {
+      const w = window as unknown as { __readPaths: string[] };
+      w.__readPaths = [];
+      const orig = window.fetch.bind(window);
+      window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
+        const raw =
+          typeof input === "string"
+            ? input
+            : input instanceof URL
+              ? input.href
+              : input.url;
+        const path = new URL(raw, location.href).pathname;
+        if (/\/public\/metrics\/(summary|trends)$/.test(path)) {
+          w.__readPaths.push(path);
+        }
+        return orig(input, init);
+      };
+    });
+    // Waits for a fresh IntersectionObserver's first callback on the element.
+    // Observers are notified in creation order, so the page's own section
+    // observers have run (and issued any lazy read) by the time it resolves.
+    const observerBarrier = (selector: string) =>
+      page.evaluate(
+        (sel) =>
+          new Promise<void>((resolve) => {
+            const el = document.querySelector(sel);
+            if (!el) return resolve();
+            const io = new IntersectionObserver(() => {
+              io.disconnect();
+              resolve();
+            });
+            io.observe(el);
+          }),
+        selector,
+      );
+    const summaryRes = page.waitForResponse((r) =>
+      /\/public\/metrics\/summary(\?|$)/.test(r.url()),
+    );
+    const trendsRes = page.waitForResponse((r) =>
+      /\/public\/metrics\/trends(\?|$)/.test(r.url()),
+    );
+    await page.goto(`${QUALITY_URL}/public/dashboard`, {
+      waitUntil: "networkidle",
+    });
+    await summaryRes;
+    await trendsRes;
+    await page.locator("#pipeline-quality-section").scrollIntoViewIfNeeded();
+    await observerBarrier("#pipeline-quality-section");
+    await page.locator("#trends-section").scrollIntoViewIfNeeded();
+    await observerBarrier("#trends-section");
+    await page.waitForLoadState("networkidle");
+
+    const paths = await page.evaluate(
+      () => (window as unknown as { __readPaths: string[] }).__readPaths,
+    );
+    expect(paths.filter((p) => p.endsWith("/summary"))).toHaveLength(1);
+    expect(paths.filter((p) => p.endsWith("/trends"))).toHaveLength(1);
+    // The start-up chart (throughput series included) is the one on screen;
+    // a quality-only redraw would drop "Tasks".
+    const labels = await page.evaluate(
+      () =>
+        (
+          window as unknown as {
+            __publicChart?: { data: { datasets: Array<{ label: string }> } };
+          }
+        ).__publicChart?.data.datasets.map((d) => d.label) ?? [],
+    );
+    expect(labels).toContain("Tasks");
+  });
+
   test("renders efficiency stats section", async ({ page }) => {
     await mockMetricsAPIs(page);
     await injectSessionCookie(page);
