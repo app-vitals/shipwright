@@ -699,6 +699,22 @@ const PlanRowSchema = z
     }),
     tasks: z.number().int(),
     perfect: RateSchema,
+    editedAfterPlanning: z
+      .object({
+        edited: z.number().int().openapi({
+          example: 3,
+          description: "The plan's tasks edited after planning in the period.",
+        }),
+        tasks: z.number().int().openapi({
+          example: 12,
+          description: "The plan's tasks in the period (the denominator).",
+        }),
+      })
+      .nullable()
+      .openapi({
+        description:
+          "Edited after planning out of the plan's tasks; null when the task store's summary is missing or its call fails (not available).",
+      }),
   })
   .openapi("BackToThePlanPlan");
 

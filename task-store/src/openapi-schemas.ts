@@ -4126,6 +4126,11 @@ export const EditedAfterPlanningQuerySchema = z
       example: "org/repo",
       description: "Only tasks of this repo.",
     }),
+    planDocumentId: z.string().optional().openapi({
+      example: "clx0plan",
+      description:
+        "Only tasks stamped with this plan document (Task.planDocumentId).",
+    }),
     from: z.string().optional().openapi({
       example: "2026-12-01T00:00:00.000Z",
       description: "ISO timestamp; only edits made at or after it.",

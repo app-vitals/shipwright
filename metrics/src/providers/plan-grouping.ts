@@ -37,6 +37,15 @@ export interface OutcomeGroup extends OutcomeCounts {
   key: string | null;
 }
 
+/**
+ * Tasks of a plan edited after planning, out of the plan's tasks in range.
+ * Null on a PlanRow when the summary is missing or its call failed.
+ */
+export interface EditedShare {
+  edited: number;
+  tasks: number;
+}
+
 export interface PlanRow {
   planDocumentId: string;
   session: string | null;
@@ -48,6 +57,8 @@ export interface PlanRow {
   tasks: number;
   /** Share perfect: tasks whose PR verdict is perfect, out of known. */
   perfect: Rate;
+  /** Edited after planning out of the plan's tasks; null when not available. */
+  editedAfterPlanning: EditedShare | null;
 }
 
 export function emptyCounts(): OutcomeCounts {
@@ -190,6 +201,8 @@ export function listPlans(
       stamped: pluginVersion !== null || model !== null || ranBy !== null,
       tasks: counts.tasks,
       perfect: counts.overall,
+      // Filled in by the provider from the task store's per-plan summary.
+      editedAfterPlanning: null,
     });
   }
   return rows.sort(

@@ -14,6 +14,10 @@
  * an ISO string written by `Date.toISOString()`, so it compares correctly as a
  * string. Both bounds are inclusive. One query: `Task.count` with an `events:
  * some` filter, which is distinct by construction.
+ *
+ * `planDocumentId` narrows to the tasks stamped with one plan document (the
+ * per-plan share on the back-to-the-plan table); it is a plain equality on
+ * Task.planDocumentId and composes with the other filters.
  */
 
 import type { PrismaClient } from "./prisma-client.ts";
@@ -31,6 +35,8 @@ export interface EditedAfterPlanningScope {
 
 export interface EditedAfterPlanningQuery {
   repo?: string;
+  /** Only tasks stamped with this plan document. */
+  planDocumentId?: string;
   /** Edit-time window, inclusive on both ends. */
   from?: Date;
   to?: Date;
@@ -79,6 +85,7 @@ export class EditedAfterPlanningService
           : scope.repos !== null
             ? { repo: { in: scope.repos } }
             : {}),
+        ...(q.planDocumentId ? { planDocumentId: q.planDocumentId } : {}),
         events: {
           some: { field: { in: [...EDITED_AFTER_PLANNING_FIELDS] }, ...at },
         },

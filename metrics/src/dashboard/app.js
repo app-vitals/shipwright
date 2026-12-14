@@ -2506,6 +2506,13 @@
     }));
   }
 
+  // Edited after planning as edited out of the plan's tasks; a missing share
+  // (no summary, or its call failed) reads "not available".
+  function fmtEditedShare(share) {
+    if (!share) return "not available";
+    return `${share.edited ?? 0}/${share.tasks ?? 0}`;
+  }
+
   // Row models for the plans table. A plan with no stamp is labelled
   // "unstamped" and its missing stamp fields read "--".
   function buildPlanRows(plans) {
@@ -2520,6 +2527,7 @@
           p.ranBy || "--",
           String(p.tasks ?? 0),
           fmtPlanRate(p.perfect),
+          fmtEditedShare(p.editedAfterPlanning),
         ],
       };
     });
@@ -3035,6 +3043,7 @@
       fmtPlanRate,
       buildPlanOutcomeRows,
       buildPlanRows,
+      fmtEditedShare,
       fmtAsOfMeta,
       resolveTheme,
       nextTheme,

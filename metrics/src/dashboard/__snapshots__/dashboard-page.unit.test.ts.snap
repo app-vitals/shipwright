@@ -1841,6 +1841,7 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs Quality tab snap
                   <th>Ran by</th>
                   <th>Tasks</th>
                   <th>Share perfect<span class="info-icon" data-tooltip="Tasks whose PR was perfect overall, out of tasks with a final verdict" tabindex="0" aria-label="Tasks whose PR was perfect overall, out of tasks with a final verdict">i</span></th>
+                  <th>Edited after planning<span class="info-icon" data-tooltip="Tasks in the plan edited after planning, out of the plan's tasks in the period; not available when the task store has no summary for the plan" tabindex="0" aria-label="Tasks in the plan edited after planning, out of the plan's tasks in the period; not available when the task store has no summary for the plan">i</span></th>
                 </tr>
               </thead>
               <tbody id="plan-plans-tbody"></tbody>

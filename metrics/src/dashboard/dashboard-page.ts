@@ -547,6 +547,7 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
                   <th>Ran by</th>
                   <th>Tasks</th>
                   <th>Share perfect${infoIcon("Tasks whose PR was perfect overall, out of tasks with a final verdict")}</th>
+                  <th>Edited after planning${infoIcon("Tasks in the plan edited after planning, out of the plan's tasks in the period; not available when the task store has no summary for the plan")}</th>
                 </tr>
               </thead>
               <tbody id="plan-plans-tbody"></tbody>

@@ -39,6 +39,7 @@ const tokenService = {
 interface Row {
   accountId: string;
   repo: string;
+  planDocumentId?: string;
   edits: { field: string; at: string }[];
 }
 
@@ -62,6 +63,8 @@ function makeApp(rows: Row[], scopeResolver?: ScopeResolver) {
               (typeof where.repo === "string"
                 ? r.repo === where.repo
                 : (where.repo as { in: string[] }).in.includes(r.repo))) &&
+            (where.planDocumentId === undefined ||
+              r.planDocumentId === where.planDocumentId) &&
             r.edits.some(
               (e) =>
                 some.field.in.includes(e.field) &&
@@ -91,6 +94,30 @@ const edit = (field: string, at = "2026-12-02T00:00:00.000Z") => ({
 const rows = (): Row[] => [
   { accountId: "acct-1", repo: "org/a", edits: [edit("description")] },
   { accountId: "acct-1", repo: "org/a", edits: [edit("model"), edit("model")] },
+  { accountId: "acct-1", repo: "org/a", edits: [edit("status")] },
+  { accountId: "acct-2", repo: "org/b", edits: [edit("description")] },
+];
+
+/** Plan-stamped rows, for the planDocumentId filter only. */
+const planRows = (): Row[] => [
+  {
+    accountId: "acct-1",
+    repo: "org/a",
+    planDocumentId: "plan-1",
+    edits: [edit("description")],
+  },
+  {
+    accountId: "acct-1",
+    repo: "org/a",
+    planDocumentId: "plan-1",
+    edits: [edit("model"), edit("model")],
+  },
+  {
+    accountId: "acct-1",
+    repo: "org/a",
+    planDocumentId: "plan-2",
+    edits: [edit("model")],
+  },
   { accountId: "acct-1", repo: "org/a", edits: [edit("status")] },
   { accountId: "acct-2", repo: "org/b", edits: [edit("description")] },
 ];
@@ -164,5 +191,64 @@ describe("GET /task-summaries/edited-after-planning", () => {
       headers: agent,
     });
     expect(await other.json()).toEqual({ editedAfterPlanning: 0 });
+  });
+
+  it("counts one plan's edited tasks with planDocumentId, in the caller's account", async () => {
+    const app = makeApp(planRows());
+    const plan1 = await app.request(
+      `${PATH}?accountId=acct-1&planDocumentId=plan-1`,
+      { headers: admin },
+    );
+    expect(plan1.status).toBe(200);
+    expect(await plan1.json()).toEqual({ editedAfterPlanning: 2 });
+
+    const plan2 = await app.request(
+      `${PATH}?accountId=acct-1&planDocumentId=plan-2`,
+      { headers: admin },
+    );
+    expect(await plan2.json()).toEqual({ editedAfterPlanning: 1 });
+  });
+
+  it("combines planDocumentId with the window and never crosses accounts", async () => {
+    const app = makeApp(planRows());
+    const windowed = await app.request(
+      `${PATH}?accountId=acct-1&planDocumentId=plan-1&from=2026-12-03T00:00:00.000Z`,
+      { headers: admin },
+    );
+    expect(await windowed.json()).toEqual({ editedAfterPlanning: 0 });
+
+    // plan-1 exists only in acct-1: acct-2 asking for it gets nothing.
+    const other = await app.request(
+      `${PATH}?accountId=acct-2&planDocumentId=plan-1`,
+      { headers: admin },
+    );
+    expect(await other.json()).toEqual({ editedAfterPlanning: 0 });
+  });
+
+  it("returns 0 for an unknown plan and ignores an empty planDocumentId", async () => {
+    const app = makeApp(planRows());
+    const unknown = await app.request(
+      `${PATH}?accountId=acct-1&planDocumentId=nope`,
+      { headers: admin },
+    );
+    expect(unknown.status).toBe(200);
+    expect(await unknown.json()).toEqual({ editedAfterPlanning: 0 });
+
+    const empty = await app.request(
+      `${PATH}?accountId=acct-1&planDocumentId=`,
+      { headers: admin },
+    );
+    expect(await empty.json()).toEqual({ editedAfterPlanning: 3 });
+  });
+
+  it("keeps an agent's repo scope on a plan-filtered count", async () => {
+    const scoped = makeApp(planRows(), async () => ({
+      repos: ["org/b"],
+      accountId: "acct-1",
+    }));
+    const res = await scoped.request(`${PATH}?planDocumentId=plan-1`, {
+      headers: agent,
+    });
+    expect(await res.json()).toEqual({ editedAfterPlanning: 0 });
   });
 });
