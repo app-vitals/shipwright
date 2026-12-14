@@ -517,7 +517,16 @@
     return body;
   }
 
-  function buildCoreUrls(apiBase, range, accountId) {
+  // The tab the server rendered (`window.__ACTIVE_TAB__`); the Operations
+  // summary and trends are requested only there.
+  function activeTab() {
+    return (
+      (typeof window !== "undefined" && window.__ACTIVE_TAB__) || "operations"
+    );
+  }
+
+  function buildCoreUrls(apiBase, range, accountId, tab = "operations") {
+    if (tab !== "operations") return [];
     const q = buildQuery(range, accountId);
     return [
       `${apiBase}/summary?${q}`,
@@ -530,10 +539,14 @@
   async function fetchAll(range, signal) {
     const fetchImpl = (url) => fetch(url, { signal });
     const entry = (url) => ({ url, parse: (r) => r.json() });
-    const [summary, trends] = await fetchConcurrent(
-      buildCoreUrls(getApiBase(), range, currentAccount).map(entry),
-      fetchImpl,
+    const urls = buildCoreUrls(
+      getApiBase(),
+      range,
+      currentAccount,
+      activeTab(),
     );
+    if (urls.length === 0) return { summary: null, trends: null };
+    const [summary, trends] = await fetchConcurrent(urls.map(entry), fetchImpl);
     return { summary, trends };
   }
 
@@ -2351,6 +2364,7 @@
 
   function renderDashboard(data) {
     const { summary, trends } = data;
+    if (!summary || !trends) return; // Quality tab: no Operations render
     const firstError = summary.error || trends.error;
     if (firstError) {
       showError(`Metrics error: ${firstError}`);
@@ -2515,7 +2529,7 @@
       );
       initThemeToggle();
       initDateRangePicker();
-      initMetricClicks();
+      if (activeTab() === "operations") initMetricClicks();
       initMergedPrsRepoSelect();
       initCoverageRepoSelect();
       initSections();

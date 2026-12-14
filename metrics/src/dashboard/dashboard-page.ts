@@ -28,6 +28,13 @@ export interface DashboardTab {
   label: string;
 }
 
+export const QUALITY_TAB: DashboardTab = { id: "quality", label: "Quality" };
+
+/** The tabs a deployment offers: Quality only when its switch is on. */
+export function buildDashboardTabs(qualityTabEnabled: boolean): DashboardTab[] {
+  return qualityTabEnabled ? [OPERATIONS_TAB, QUALITY_TAB] : [OPERATIONS_TAB];
+}
+
 export const OPERATIONS_TAB: DashboardTab = {
   id: "operations",
   label: "Operations",
@@ -262,7 +269,11 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
 
   const range = opts.range ?? "today";
   const tabs = opts.tabs ?? [OPERATIONS_TAB];
-  const activeTab = resolveActiveTab(opts.activeTab, tabs);
+  // The public page never has a bar and only ever shows Operations content.
+  const activeTab = readOnly
+    ? OPERATIONS_TAB.id
+    : resolveActiveTab(opts.activeTab, tabs);
+  const isQuality = activeTab === QUALITY_TAB.id;
   // Tab links keep the account and range; the public page never has a bar.
   const tabBar =
     readOnly || tabs.length < 2
@@ -353,6 +364,13 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
     ? publicHeadline
     : `${operationsHeadline}\n${speedRow}`;
 
+  // Quality tab: its own container; the sections fill it in later tasks.
+  const qualityContent = `      <section class="section" id="quality-tab" aria-label="Quality">
+        <div class="section-header">
+          <h2 class="section-title">Quality</h2>
+        </div>
+      </section>`;
+
   return `<!DOCTYPE html>
 <html lang="en">
 <head>
@@ -382,7 +400,10 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
 
     <!-- Main -->
     <main class="main">
-
+${
+  isQuality
+    ? qualityContent
+    : `
       <!-- KPI Cards -->
       <section class="section" aria-label="Key performance indicators">
         <div class="section-header">
@@ -547,10 +568,14 @@ ${systemCronsSection}
           <canvas id="trends-chart" aria-label="Pipeline trends chart"></canvas>
         </div>
       </section>
-
+`
+}
     </main>
 
-    <!-- Metric Graph Modal -->
+${
+  isQuality
+    ? ""
+    : `    <!-- Metric Graph Modal -->
     <div id="metric-modal" class="metric-modal" role="dialog" aria-modal="true" aria-labelledby="metric-modal-title" hidden>
       <div class="metric-modal-backdrop"></div>
       <div class="metric-modal-box">
@@ -562,11 +587,12 @@ ${systemCronsSection}
           <canvas id="metric-chart" aria-label="Metric trend chart"></canvas>
         </div>
       </div>
-    </div>
+    </div>`
+}
 
   </div>
 
-  <script>window.__METRICS_BASE__ = ${JSON.stringify(base)}; window.__ADMIN_BASE__ = ${JSON.stringify(opts.adminBaseUrl ?? "")}; window.__IS_ADMIN__ = ${audience === "admin" ? "true" : "false"};</script>
+  <script>window.__METRICS_BASE__ = ${JSON.stringify(base)}; window.__ADMIN_BASE__ = ${JSON.stringify(opts.adminBaseUrl ?? "")}; window.__IS_ADMIN__ = ${audience === "admin" ? "true" : "false"}; window.__ACTIVE_TAB__ = ${JSON.stringify(activeTab)};</script>
   <script src="${base}/dashboard/chart.js"></script>
   <script src="${base}/dashboard/app.js"></script>
 </body>

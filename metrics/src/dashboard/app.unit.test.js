@@ -1195,6 +1195,14 @@ describe("account param handling", () => {
     }
   });
 
+  test("core fetches are Operations-only: the Quality tab requests no summary or trends", () => {
+    expect(buildCoreUrls("/metrics", "30d", null, "quality")).toEqual([]);
+    expect(buildCoreUrls("/metrics", "30d", null, "operations")).toHaveLength(
+      2,
+    );
+    expect(buildCoreUrls("/metrics", "30d", null)).toHaveLength(2);
+  });
+
   test("bootAccount: a selector marker resolving to all sends an explicit accountId=all", () => {
     // No marker (pinned owner/member, public, failed account list): no param.
     expect(bootAccount(null)).toBeNull();

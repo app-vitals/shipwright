@@ -1,6 +1,7 @@
 /**
  * Playwright configuration for Metrics Dashboard E2E tests.
- * Runs headless Chromium against a local Bun.serve instance.
+ * Runs headless Chromium against a local Bun.serve instance. e2e/test-server.ts
+ * serves the default (Quality tab off) app on 3461 and a Quality-tab-on app on 3464.
  */
 
 import { defineConfig } from "@playwright/test";
