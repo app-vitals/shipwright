@@ -589,6 +589,18 @@ export interface ReviewPassSummaryQuery extends AccountScope {
   until?: string;
 }
 
+/** GET /task-summaries/edited-after-planning: one count. */
+export interface EditedAfterPlanningRecord {
+  editedAfterPlanning: number;
+}
+
+/** Query of GET /task-summaries/edited-after-planning: `from` and `to` ISO, `to` inclusive. */
+export interface EditedAfterPlanningQuery extends AccountScope {
+  repo?: string;
+  from: string;
+  to: string;
+}
+
 /** The change windows (days) GET /readiness/summary accepts. */
 export const READINESS_CHANGE_WINDOWS = [1, 7, 30, 90] as const;
 export type ReadinessChangeWindow = (typeof READINESS_CHANGE_WINDOWS)[number];
@@ -828,6 +840,10 @@ export interface TaskStoreClient {
   getReviewPassSummary(
     params?: ReviewPassSummaryQuery,
   ): Promise<ReviewPassSummaryRecord>;
+  /** Edited-after-planning count (GET /task-summaries/edited-after-planning). */
+  getEditedAfterPlanning(
+    params: EditedAfterPlanningQuery,
+  ): Promise<EditedAfterPlanningRecord>;
 }
 
 // ─── Window filtering ─────────────────────────────────────────────────────────
@@ -1359,6 +1375,19 @@ export class HttpTaskStoreClient implements TaskStoreClient {
         repo: params.repo,
         since: params.since,
         until: params.until,
+        accountId: this.account(params.accountId),
+      })}`,
+    );
+  }
+
+  async getEditedAfterPlanning(
+    params: EditedAfterPlanningQuery,
+  ): Promise<EditedAfterPlanningRecord> {
+    return this.fetch<EditedAfterPlanningRecord>(
+      `/task-summaries/edited-after-planning${HttpTaskStoreClient.query({
+        repo: params.repo,
+        from: params.from,
+        to: params.to,
         accountId: this.account(params.accountId),
       })}`,
     );
