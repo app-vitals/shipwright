@@ -174,33 +174,34 @@ Agents learn they were wrong only after a PR, review or CI round-trip, because t
 
 ---
 
-### Feature 5: Remove mise from the agent runtime
+### Feature 5: Make mise an on-demand tool and keep caches
 
 **Priority**: Medium
-**Description**: Once account images carry runtimes, stop installing toolchains with mise at startup and remove it from the agent image, gated on an audit of what still depends on it.
+**Revised**: 2026-12-14. The first version removed mise from the agent image; it now stays as an optional tool.
+**Description**: Databases and caches come from per-agent services, and runtimes needed at startup come from the agent image. mise stays in the base image for repos that pin versions and for one-off tools, but the platform no longer installs anything with it at startup. Downloads and installs stay on the persistent volume.
 
 **User Stories**:
 - As an account admin, I want agents to start fast and reproducibly so that boot does not depend on network installs.
+- As a developer, I want a repo's pinned tool versions to be honoured, and nothing to be downloaded again after a restart.
 
 **Requirements**:
-- An audit lists every dependency on mise: the seeded `workspace/mise.toml`, per-repo `mise.toml` files that agents rely on, `mise install` at startup, and the `startupProbe` sized for it.
-- Existing agents are moved onto account images carrying their runtimes before removal.
-- After the audit is clear: remove the startup `mise install`, the seeded `mise.toml`, mise from the image, and shrink the startup probe.
-- Agents still relying on a per-repo `mise.toml` after the cutover fail with a clear message, not a silent missing tool.
+- Cache and data directories are set on the persistent volume by their own startup step, independent of mise, including tools that default to the home directory.
+- Startup does not run `mise install` and no `mise.toml` is seeded. Existing files and installed tools are left untouched.
+- mise stays in the image with its data directory, shims and shell activation; a declared tool that is missing is installed on demand, never silently absent.
+- The startup probe budget is reduced.
 
 **Acceptance Criteria**:
-- [ ] The mise audit (recorded in the plan's Mise audit section) lists each dependency and its disposition, including consumers of the mise binary in other repos.
-- [ ] No agent in the fleet is left without the runtimes its repos need (verified before removal).
-- [ ] After removal, agent startup does not invoke `mise` and the startup probe budget is reduced.
-- [ ] `ensureAgentHome` no longer seeds `workspace/mise.toml` and its tests are updated.
-- [ ] The workspace documentation that describes mise-based tooling is updated.
+- [ ] After a restart, a repeated dependency install and an installed mise tool are served from the volume.
+- [ ] Agent startup does not run `mise install` and the startup probe budget is reduced.
+- [ ] A tool declared in a `mise.toml` can be installed and used without any platform change.
+- [ ] Runtime guidance says where tools come from and when to use mise.
 
-**Technical Considerations**: mise references found: startup `mise install` and `startupProbe` comment in `agent-manifest.ts`, `mise` directory and `workspace/mise.toml` seeding in runtime setup, and the Shipwright workspace guidance. This feature is last in sequence and strictly gated on Feature 1 plus the audit. It spans both repos.
+**Technical Considerations**: the cache directories are currently set inside the startup mise step (`runMiseStartup`), so they must be split out before the boot install is removed. Content baked into the image must stay visible.
 
 **Source Map**:
 - `app-vitals/agent`: `admin/src/agent-manifest.ts` — startupProbe and read-only rootfs notes
 - `app-vitals/agent`: `runtime/setup.integration.test.ts` — mise seeding tests
-- `app-vitals/agent`: `runtime/Dockerfile` — mise installation
+- `app-vitals/agent`: `runtime/Dockerfile` — mise and base tools
 - `app-vitals/shipwright`: `agent/Dockerfile` — derived image layers
 - `app-vitals/shipwright`: `docs/` — agent runtime documentation
 
@@ -224,7 +225,7 @@ Agents learn they were wrong only after a PR, review or CI round-trip, because t
 - Account service allowlist and compose-style per-agent services with save-time validation
 - Long-lived per-agent service pods with NetworkPolicy, limits and reconcile
 - Dev-task and patch verification against those services, recorded in `VerificationCheck`
-- mise removal, gated on an audit
+- mise on demand instead of at startup, with caches kept on the persistent volume
 
 **Out of Scope** (later phases; expect rework as phase 1 teaches us things):
 - Repo-level service detection and parsing of `docker-compose.yml` or GHA `services:`, and repo-to-service mapping
@@ -236,7 +237,7 @@ Agents learn they were wrong only after a PR, review or CI round-trip, because t
 
 ## Priorities & Sequence
 
-Features 1, 2 and 3 are the platform track in `app-vitals/agent` and land first. Feature 2 needs the registration and digest-resolution code from Feature 1. Feature 3 needs Features 1 and 2. Feature 4 is the Shipwright track and is blocked on the platform release containing Features 1–3. Feature 5 comes last and is gated on Feature 1 plus its audit. The first phase ends when Features 1–4 work together on a real agent.
+Features 1, 2 and 3 are the platform track in `app-vitals/agent` and land first. Feature 2 needs the registration and digest-resolution code from Feature 1. Feature 3 needs Features 1 and 2. Feature 4 is the Shipwright track and is blocked on the platform release containing Features 1–3. Feature 5 comes last and is gated on Feature 1. The first phase ends when Features 1–4 work together on a real agent.
 
 ## Testing Strategy
 
@@ -246,7 +247,7 @@ Features 1, 2 and 3 are the platform track in `app-vitals/agent` and land first.
 | Feature 2: Service allowlist and per-agent services | unit / integration | Validator is pure; allowlist registration touches the database |
 | Feature 3: Per-agent service pods | unit / integration | Manifest rendering is pure; provision and reconcile use a Kubernetes client double |
 | Feature 4: Verification against live services | unit | Check-recording logic and content tests; end-to-end proven by phase criteria |
-| Feature 5: Remove mise | unit | Existing setup and manifest tests updated |
+| Feature 5: mise on demand | unit / integration | Setup, cache directory and manifest tests |
 
 ## Resolved Decisions
 
@@ -258,7 +259,7 @@ Features 1, 2 and 3 are the platform track in `app-vitals/agent` and land first.
 - **Service lifetime**: Long-lived per agent, provisioned with the agent, on ephemeral storage. Per-task environments are not built. — Rationale: no per-task boot cost or teardown machinery; data hygiene handled by task-scoped databases, ephemeral storage and a reset action.
 - **Input format**: A compose-style `services:` block, validated at save, with unsafe keys failing closed. — Rationale: matches what people already write and keeps the data shape ready for repo-level parsing later.
 - **Image resolution order**: Agent assignment, then the `SHIPWRIGHT_AGENT_IMAGES` specialty map, then the default image. — Rationale: existing deployments keep working unchanged; this deliberately reverses the earlier rule that image names are purely deploy config.
-- **mise**: Removed after account images land and an audit is clear, never before. — Rationale: removing it first would break agents that rely on per-repo `mise.toml`.
+- **mise**: Kept in the base image as an on-demand tool; not used to assemble the runtime at startup (revised 2026-12-14). — Rationale: developers expect pinned versions to be honoured; images and services cover what every run needs.
 - **Image scanning**: Deferred. Each image and allowlist entry carries a `scanStatus` and a scanner interface exists; no scanner is built in phase 1. — Rationale: nothing in the admin service can scan an image today, and a real scanner needs its own in-cluster job and security design.
 - **Derived-image check**: Not done in phase 1. — Rationale: a label proves nothing against a malicious image, the real controls are the registry allowlist and digest pinning, and baking a label touches the base-image contract and needs paired consumer tasks.
 - **Permissions and isolation**: The provisioner Role gains namespace-scoped `services` and `networkpolicies`; each service gets an ingress-only policy admitting its agent, and tenant agents also get an egress policy to their own services. — Rationale: the existing Role and client cover only deployments, secrets, PVCs and ServiceAccounts; NetworkPolicies combine additively so tenant restrictions are not weakened.
@@ -269,4 +270,4 @@ Features 1, 2 and 3 are the platform track in `app-vitals/agent` and land first.
 
 ## Success Criteria
 
-An account admin registers an agent image and approves Postgres and Redis, assigns the image and a compose-style services block to an agent, and the agent's provisioner creates the services in-cluster. That agent runs dev-task on a repo with an integration layer, connects to Postgres and Redis over the injected env vars, and the run appears as a `VerificationCheck` in the admin verification views with a real pass or fail. No image outside the allowlist is ever pulled, no service is reachable from anything but its owning agent, pull credentials appear nowhere an agent can read, and agents with no image or services assigned behave exactly as they did before. mise is removed once the audit is clear.
+An account admin registers an agent image and approves Postgres and Redis, assigns the image and a compose-style services block to an agent, and the agent's provisioner creates the services in-cluster. That agent runs dev-task on a repo with an integration layer, connects to Postgres and Redis over the injected env vars, and the run appears as a `VerificationCheck` in the admin verification views with a real pass or fail. No image outside the allowlist is ever pulled, no service is reachable from anything but its owning agent, pull credentials appear nowhere an agent can read, and agents with no image or services assigned behave exactly as they did before. mise stays available on demand and startup no longer installs tools with it.
