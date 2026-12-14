@@ -27,6 +27,7 @@ import { PullRequestService } from "./pull-request-service.ts";
 import { SessionService } from "./session-service.ts";
 import { TaskService } from "./task-service.ts";
 import { TaskTokenService } from "./token-service.ts";
+import { VerificationCheckService } from "./verification-check-service.ts";
 
 const TEST_DB = process.env.DATABASE_URL_SHIPWRIGHT_TASK_STORE_TEST;
 const describeOrSkip = TEST_DB ? describe : describe.skip;
@@ -62,6 +63,7 @@ describeOrSkip(
         tokenService,
         sessionService,
         pullRequestService: new PullRequestService(prisma),
+        verificationCheckService: new VerificationCheckService(prisma),
       });
       fetchers = createTaskStoreFetchers({
         url: "http://task-store.test",
@@ -187,6 +189,48 @@ describeOrSkip(
       expect(
         (await fetchers.fetchDistinctTaskValues(ACCT_B)).repos.sort(),
       ).toEqual(["org/b-only", REPO].sort());
+    });
+
+    it("bulk adherence facts carry only the requested account's tasks, PRs and checks", async () => {
+      for (const [taskId, accountId] of [
+        ["A-1", ACCT_A],
+        ["B-1", ACCT_B],
+      ] as const) {
+        await prisma.verificationCheck.create({
+          data: {
+            taskId,
+            accountId,
+            repo: REPO,
+            checkName: "unit",
+            status: "ran_passed",
+            at: "2026-01-05T00:00:00.000Z",
+          },
+        });
+      }
+      // Recorded before the window: excluded by `since`.
+      await prisma.verificationCheck.create({
+        data: {
+          taskId: "A-1",
+          accountId: ACCT_A,
+          repo: REPO,
+          checkName: "lint",
+          status: "ran_passed",
+          at: "2025-12-01T00:00:00.000Z",
+        },
+      });
+
+      const since = "2026-01-01T00:00:00.000Z";
+      const a = await fetchers.getAdherenceFacts({ since }, ACCT_A);
+      expect(a.tasks.map((t) => t.id)).toEqual(["A-1"]);
+      expect(a.prs.map((p) => p.accountId)).toEqual([ACCT_A]);
+      expect(a.checks.map((c) => [c.taskId, c.checkName])).toEqual([
+        ["A-1", "unit"],
+      ]);
+      expect(a.truncated).toBe(false);
+
+      const all = await fetchers.getAdherenceFacts({ since });
+      expect(all.tasks.map((t) => t.id).sort()).toEqual(["A-1", "B-1", "D-1"]);
+      expect(all.checks.map((c) => c.taskId).sort()).toEqual(["A-1", "B-1"]);
     });
   },
 );

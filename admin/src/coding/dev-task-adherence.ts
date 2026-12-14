@@ -93,6 +93,16 @@
  * unaddressed-findings gate's false positive can force a re-review, inflating
  * repeatReviewRate without the review itself having been wrong.
  *
+ * Account filter and bulk enrichment (metrics-quality-tab 4.4): report()
+ * takes optional AdherenceReportOptions. `accountId` keeps only runs whose
+ * cron belongs to that account's agents and passes the account to every
+ * task-store read. `bulk` reads the window's task-store facts once
+ * (getAdherenceFacts: tasks and PRs updated since `from`, checks recorded
+ * since it, paged and capped) instead of per run, so requests do not grow
+ * with the run count; step scoring is the same, and the per-run gate and
+ * posted-review reads are skipped (no `gate`/`postedComments`). With no
+ * options the detailed report is unchanged.
+ *
  * IMPORTANT: a dispatch proves a step *started*, not that it was done well.
  * Steps with neither a dispatch nor task-store proof (7, 10) are reported
  * as "unmeasured" and excluded from adherence rates.
@@ -196,17 +206,54 @@ export const ADHERENCE_COMMANDS: readonly AdherenceCommand[] = [
   "review",
 ];
 
-/** Subset of the task-store fetchers the report uses; all optional. */
+/**
+ * Task-store facts for a whole window, read in bulk (see
+ * AdherenceFetchers.getAdherenceFacts). Rows not keyed by an itemId of the
+ * window are ignored.
+ */
+export interface AdherenceFactsInput {
+  tasks: (RunEnrichment["task"] & { id: string; repo?: string | null })[];
+  prs: (NonNullable<RunEnrichment["pr"]> & {
+    repo: string;
+    prNumber: number;
+  })[];
+  checks: { taskId: string | null; status: string }[];
+}
+
+/**
+ * Subset of the task-store fetchers the report uses; all optional. The
+ * per-run reads take a trailing `accountId`, passed only when the report is
+ * filtered to an account (the task store then answers for that account only).
+ */
 export interface AdherenceFetchers {
   getTask?: (
     itemId: string,
+    accountId?: string,
   ) => Promise<(RunEnrichment["task"] & { repo?: string | null }) | null>;
-  getPrByNumber?: (repo: string, pr: number) => Promise<RunEnrichment["pr"]>;
-  getVerificationChecks?: (itemId: string) => Promise<{ status: string }[]>;
+  getPrByNumber?: (
+    repo: string,
+    pr: number,
+    accountId?: string,
+  ) => Promise<RunEnrichment["pr"]>;
+  getVerificationChecks?: (
+    itemId: string,
+    accountId?: string,
+  ) => Promise<{ status: string }[]>;
   /** Task audit events, oldest first (GET /tasks/:id/events); gate outcomes. */
-  getTaskEvents?: (taskId: string) => Promise<GateEventRow[]>;
+  getTaskEvents?: (
+    taskId: string,
+    accountId?: string,
+  ) => Promise<GateEventRow[]>;
   /** PR audit events, oldest first (GET /prs/:id/events); gate outcomes. */
-  getPrEvents?: (prId: string) => Promise<GateEventRow[]>;
+  getPrEvents?: (prId: string, accountId?: string) => Promise<GateEventRow[]>;
+  /**
+   * Bulk mode: every task-store fact the step scoring needs for a window, in
+   * a bounded number of requests that does not grow with the run count.
+   */
+  getAdherenceFacts?: (
+    window: { since?: string },
+    accountId?: string,
+  ) => Promise<AdherenceFactsInput>;
   /** The agent's phaseMethodology.review value; null/absent = default reviewer. */
   getReviewSubagentType?: (agentId: string) => Promise<string | null>;
   /**
@@ -1369,6 +1416,95 @@ export function buildReport(
   };
 }
 
+/** Options of DevTaskAdherenceService.report; omitted = the detailed report. */
+export interface AdherenceReportOptions {
+  /**
+   * Only runs of this account's agents, and every task-store read narrowed to
+   * the account. Omitted = every account, exactly as before.
+   */
+  accountId?: string;
+  /**
+   * Read the task-store facts once for the window (getAdherenceFacts) instead
+   * of per run, so requests stay bounded. Step scoring is unchanged; the
+   * per-run gate and posted-review reads are skipped, so the report carries
+   * no `gate` or `postedComments`.
+   */
+  bulk?: boolean;
+}
+
+/** Trailing accountId argument for a per-run fetcher; empty when unfiltered. */
+function accountArg(accountId: string | undefined): [] | [string] {
+  return accountId ? [accountId] : [];
+}
+
+/**
+ * Enrichment per itemId built from bulk facts, matching what the per-run
+ * reads would return: the first task / PR record seen for an id (the per-run
+ * PR lookup takes the first row of the same list), a task's checks, and for
+ * patch/review the PR named by the itemId (or by its task).
+ */
+export function enrichmentsFromFacts(
+  itemIds: Iterable<string>,
+  facts: AdherenceFactsInput,
+  command: AdherenceCommand,
+): Map<string, RunEnrichment | undefined> {
+  const tasks = new Map<string, AdherenceFactsInput["tasks"][number]>();
+  for (const t of facts.tasks) if (!tasks.has(t.id)) tasks.set(t.id, t);
+  const prs = new Map<string, AdherenceFactsInput["prs"][number]>();
+  for (const p of facts.prs) {
+    const key = `${p.repo}#${p.prNumber}`;
+    if (!prs.has(key)) prs.set(key, p);
+  }
+  const checks = new Map<string, { status: string }[]>();
+  for (const c of facts.checks) {
+    if (!c.taskId) continue;
+    const list = checks.get(c.taskId) ?? [];
+    list.push(c);
+    checks.set(c.taskId, list);
+  }
+  const prFor = (repo: string, pr: number) => prs.get(`${repo}#${pr}`) ?? null;
+
+  const out = new Map<string, RunEnrichment | undefined>();
+  for (const itemId of itemIds) {
+    if (command === "dev-task") {
+      const task = tasks.get(itemId);
+      out.set(
+        itemId,
+        task
+          ? {
+              task,
+              checks: checks.get(itemId) ?? [],
+              pr:
+                task.repo && task.pr != null ? prFor(task.repo, task.pr) : null,
+            }
+          : undefined,
+      );
+      continue;
+    }
+    let ref = parsePrRef(itemId);
+    if (!ref) {
+      const t = tasks.get(itemId);
+      if (t?.repo && t.pr != null) ref = { repo: t.repo, pr: t.pr };
+    }
+    out.set(
+      itemId,
+      ref
+        ? {
+            task: {
+              repo: ref.repo,
+              startedAt: null,
+              pr: ref.pr,
+              prCreatedAt: null,
+            },
+            checks: [],
+            pr: prFor(ref.repo, ref.pr),
+          }
+        : undefined,
+    );
+  }
+  return out;
+}
+
 export class DevTaskAdherenceService {
   constructor(
     private readonly prisma: PrismaClient,
@@ -1384,14 +1520,15 @@ export class DevTaskAdherenceService {
     itemId: string | null,
     cache: Map<string, Promise<RunEnrichment | undefined>>,
     command: AdherenceCommand,
+    accountId: string | undefined,
   ): Promise<RunEnrichment | undefined> {
     if (!itemId) return Promise.resolve(undefined);
     let pending = cache.get(itemId);
     if (!pending) {
       pending =
         command !== "dev-task"
-          ? this.fetchPatchEnrichment(itemId)
-          : this.fetchEnrichment(itemId);
+          ? this.fetchPatchEnrichment(itemId, accountId)
+          : this.fetchEnrichment(itemId, accountId);
       cache.set(itemId, pending);
     }
     return pending;
@@ -1406,6 +1543,7 @@ export class DevTaskAdherenceService {
     itemId: string | null,
     enrichment: RunEnrichment | undefined,
     cache: Map<string, Promise<ReturnType<typeof latestGateOutcome>>>,
+    accountId: string | undefined,
   ): Promise<ReturnType<typeof latestGateOutcome>> {
     const unrecorded = { outcome: "unrecorded" as const };
     const { getTaskEvents, getPrEvents } = this.fetchers;
@@ -1423,7 +1561,7 @@ export class DevTaskAdherenceService {
       const id = target.id;
       pending = (async () => {
         try {
-          return latestGateOutcome(await get(id));
+          return latestGateOutcome(await get(id, ...accountArg(accountId)));
         } catch {
           return unrecorded;
         }
@@ -1472,17 +1610,19 @@ export class DevTaskAdherenceService {
   /** PR-record enrichment for a patch or review run; undefined on any failure. */
   private async fetchPatchEnrichment(
     itemId: string,
+    accountId: string | undefined,
   ): Promise<RunEnrichment | undefined> {
     const { getTask, getPrByNumber } = this.fetchers;
     if (!getPrByNumber) return undefined;
+    const acct = accountArg(accountId);
     try {
       let ref = parsePrRef(itemId);
       if (!ref && getTask) {
-        const t = await getTask(itemId);
+        const t = await getTask(itemId, ...acct);
         if (t?.repo && t.pr != null) ref = { repo: t.repo, pr: t.pr };
       }
       if (!ref) return undefined;
-      const pr = await getPrByNumber(ref.repo, ref.pr);
+      const pr = await getPrByNumber(ref.repo, ref.pr, ...acct);
       return {
         task: {
           repo: ref.repo,
@@ -1500,18 +1640,20 @@ export class DevTaskAdherenceService {
 
   private async fetchEnrichment(
     itemId: string,
+    accountId: string | undefined,
   ): Promise<RunEnrichment | undefined> {
     const { getTask, getVerificationChecks, getPrByNumber } = this.fetchers;
     if (!getTask) return undefined;
+    const acct = accountArg(accountId);
     try {
-      const task = await getTask(itemId);
+      const task = await getTask(itemId, ...acct);
       if (!task) return undefined;
       const checks = getVerificationChecks
-        ? await getVerificationChecks(itemId)
+        ? await getVerificationChecks(itemId, ...acct)
         : [];
       const pr =
         getPrByNumber && task.repo && task.pr != null
-          ? await getPrByNumber(task.repo, task.pr)
+          ? await getPrByNumber(task.repo, task.pr, ...acct)
           : null;
       return { task, checks, pr };
     } catch {
@@ -1520,17 +1662,47 @@ export class DevTaskAdherenceService {
   }
 
   /**
+   * Bulk enrichment: one getAdherenceFacts read for the window, mapped per
+   * itemId. No task-bearing runs = no read; a missing fetcher or a failed
+   * read leaves every run unenriched (its task-store steps unmeasured), like
+   * a failed per-run read.
+   */
+  private async bulkEnrichments(
+    rows: CronRunRow[],
+    command: AdherenceCommand,
+    from: string | undefined,
+    accountId: string | undefined,
+  ): Promise<Map<string, RunEnrichment | undefined>> {
+    const itemIds = new Set(rows.flatMap((r) => (r.itemId ? [r.itemId] : [])));
+    const get = this.fetchers.getAdherenceFacts;
+    if (itemIds.size === 0 || !get) return new Map();
+    try {
+      const facts = await get(
+        from ? { since: from } : {},
+        ...accountArg(accountId),
+      );
+      return enrichmentsFromFacts(itemIds, facts, command);
+    } catch {
+      return new Map();
+    }
+  }
+
+  /**
    * Report over non-skipped runs of `command`'s phase cron (default
    * dev-task) with startedAt in [from, to). When `agentId` is given, only that
    * agent's runs are included; omitted is fleet-wide. For patch the steps come
-   * from patch.json (the service's own `steps` are dev-task's).
+   * from patch.json (the service's own `steps` are dev-task's). `options`
+   * adds an account filter and bulk enrichment (AdherenceReportOptions);
+   * omitted, the report is the detailed one, unchanged.
    */
   async report(
     from?: string,
     to?: string,
     agentId?: string,
     command: AdherenceCommand = "dev-task",
+    options: AdherenceReportOptions = {},
   ): Promise<DevTaskAdherenceReport> {
+    const { accountId, bulk = false } = options;
     const steps = COMMAND_STEPS[command] ?? this.steps;
     const startedAt: { gte?: Date; lt?: Date } = {};
     if (from) startedAt.gte = new Date(from);
@@ -1541,6 +1713,7 @@ export class DevTaskAdherenceService {
         skipped: false,
         phaseCron: { name: PHASE_CRON_NAME[command] },
         ...(agentId ? { agentId } : {}),
+        ...(accountId ? { cron: { agent: { accountId } } } : {}),
         ...(from || to ? { startedAt } : {}),
       },
       select: {
@@ -1578,6 +1751,9 @@ export class DevTaskAdherenceService {
     >();
     const reviewerCache = new Map<string, Promise<string | null>>();
     const postedCache = new Map<string, Promise<PostedReview | null>>();
+    const bulkFacts = bulk
+      ? await this.bulkEnrichments(rows, command, from, accountId)
+      : undefined;
     const enrichments = new Map<string, RunEnrichment | undefined>();
     const runs: RunAdherence[] = new Array(rows.length);
     let next = 0;
@@ -1585,7 +1761,11 @@ export class DevTaskAdherenceService {
       while (next < rows.length) {
         const i = next++;
         const row = rows[i];
-        const enrichment = await this.enrich(row.itemId, cache, command);
+        const enrichment = bulkFacts
+          ? row.itemId
+            ? bulkFacts.get(row.itemId)
+            : undefined
+          : await this.enrich(row.itemId, cache, command, accountId);
         if (row.itemId) enrichments.set(row.itemId, enrichment);
         const configured = await this.configuredReviewers(
           command,
@@ -1600,6 +1780,9 @@ export class DevTaskAdherenceService {
           command,
           configured,
         );
+        // Bulk mode stops at step scoring: the gate and posted-review reads
+        // are per run, so they are skipped and their sections omitted.
+        if (bulk) continue;
         if (command === "review") {
           runs[i].postedComment = scorePostedComment({
             reviewerTypes: requiredReviewerTypes(configured),
@@ -1613,6 +1796,7 @@ export class DevTaskAdherenceService {
             row.itemId,
             enrichment,
             gateCache,
+            accountId,
           );
           runs[i].gate = gate.outcome;
           if (gate.phase) runs[i].gatePhase = gate.phase;
@@ -1627,6 +1811,9 @@ export class DevTaskAdherenceService {
         worker,
       ),
     );
-    return buildReport(steps, runs, enrichments, command, rawRows);
+    const report = buildReport(steps, runs, enrichments, command, rawRows);
+    if (!bulk) return report;
+    const { gate: _gate, postedComments: _posted, ...stepsOnly } = report;
+    return stepsOnly;
   }
 }

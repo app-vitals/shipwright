@@ -97,6 +97,43 @@ export interface PrOutcome {
   agentId?: string | null;
 }
 
+/** Page size of the bulk adherence reads (getAdherenceFacts). */
+export const ADHERENCE_FACTS_PAGE_LIMIT = 200;
+/**
+ * Max pages per bulk adherence read. Bounds the request count of one report
+ * (three reads, so at most 3 × this) whatever the number of runs; a window
+ * with more rows than fit is flagged `truncated` and the rest go unenriched.
+ */
+export const ADHERENCE_FACTS_MAX_PAGES = 25;
+
+/** A task row of the bulk adherence read (GET /tasks). */
+export type AdherenceFactTask = TaskLifecycle & { id: string };
+/** A PR record row of the bulk adherence read (GET /prs). */
+export type AdherenceFactPr = PrOutcome & {
+  repo: string;
+  prNumber: number;
+  accountId?: string;
+};
+/** A verification-check row of the bulk adherence read. */
+export interface AdherenceFactCheck {
+  taskId: string | null;
+  status: string;
+  checkName?: string;
+}
+
+/**
+ * Task-store facts the adherence report needs for a window, read in bulk:
+ * tasks and PR records updated since the window start and verification
+ * checks recorded since it.
+ */
+export interface AdherenceFacts {
+  tasks: AdherenceFactTask[];
+  prs: AdherenceFactPr[];
+  checks: AdherenceFactCheck[];
+  /** True when a read hit ADHERENCE_FACTS_MAX_PAGES with more pages left. */
+  truncated: boolean;
+}
+
 /**
  * multi-account-3.2: the task-store refused an admin create because it could
  * not choose the account (422) or its account lookup failed (503). The
@@ -214,7 +251,72 @@ export function createTaskStoreFetchers(config: TaskStoreFetchersConfig) {
     return out;
   }
 
+  /**
+   * Pages a list route by nextCursor up to ADHERENCE_FACTS_MAX_PAGES;
+   * `truncated` when the cap stopped it with pages left.
+   */
+  async function getPagedRows<T>(
+    p: string,
+    key: string,
+    params: URLSearchParams,
+    accountId: string | undefined,
+  ): Promise<{ rows: T[]; truncated: boolean }> {
+    const rows: T[] = [];
+    let cursor: string | null = null;
+    for (let page = 0; page < ADHERENCE_FACTS_MAX_PAGES; page++) {
+      const next = new URLSearchParams(params);
+      next.set("limit", String(ADHERENCE_FACTS_PAGE_LIMIT));
+      if (cursor) next.set("cursor", cursor);
+      const body = await getJson<Record<string, unknown>>(
+        p,
+        next,
+        accountId,
+        p,
+      );
+      rows.push(...((body[key] as T[] | undefined) ?? []));
+      cursor = (body.nextCursor as string | null | undefined) ?? null;
+      if (!cursor) return { rows, truncated: false };
+    }
+    return { rows, truncated: true };
+  }
+
   return {
+    /**
+     * Bulk adherence reads for a window (metrics-quality-tab 4.4): tasks and
+     * PR records updated since `since`, and verification checks recorded
+     * since it, each paged and capped, so the request count does not grow
+     * with the number of runs. A run in the window updates its task or PR
+     * record (claim) at or after its start, so `updatedSince` covers it.
+     * No `since` reads every row (checks since the epoch). Throws on any
+     * failed read.
+     */
+    getAdherenceFacts: async (
+      window: { since?: string },
+      accountId?: string,
+    ): Promise<AdherenceFacts> => {
+      const updated = new URLSearchParams(
+        window.since ? { updatedSince: window.since } : {},
+      );
+      const [tasks, prs, checks] = await Promise.all([
+        getPagedRows<AdherenceFactTask>("/tasks", "tasks", updated, accountId),
+        getPagedRows<AdherenceFactPr>("/prs", "prs", updated, accountId),
+        getPagedRows<AdherenceFactCheck>(
+          "/verification-checks",
+          "checks",
+          new URLSearchParams({
+            since: window.since ?? new Date(0).toISOString(),
+          }),
+          accountId,
+        ),
+      ]);
+      return {
+        tasks: tasks.rows,
+        prs: prs.rows,
+        checks: checks.rows,
+        truncated: tasks.truncated || prs.truncated || checks.truncated,
+      };
+    },
+
     fetchTaskStoreTasks: <T>(params: URLSearchParams, accountId?: string) =>
       getJson<T>("/tasks", params, accountId, "/tasks"),
 
