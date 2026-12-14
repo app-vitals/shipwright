@@ -5,7 +5,7 @@
  * call-counting recorded client.
  */
 
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { FixedClock } from "../lib/test-helpers.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
 import {
@@ -135,7 +135,7 @@ const checks: Array<{ checkName: string; status: string; count: number }> = [
   { checkName: "e2e", status: "timed_out", count: 1 },
 ];
 
-function setup(account?: string, summary = checks) {
+function setup(account?: string, summary = checks, repo?: string) {
   const store = new CallCountingTaskStoreClient(
     new RecordedTaskStoreClient(
       tasks as never,
@@ -166,7 +166,7 @@ function setup(account?: string, summary = checks) {
       byPhase: [],
     } as never),
     FixedClock("2026-06-10T12:00:00.000Z"),
-    undefined,
+    repo,
     0,
     account,
   );
@@ -246,8 +246,31 @@ describe("TaskStoreProvider.stages", () => {
       0,
       "a1",
     );
-    const { stages } = await failing.stages("7d");
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { stages } = await failing.stages("7d");
+      expect(stages.devTask.verificationChecks.value).toBeNull();
+      expect(stages.planSession.tasksPlanned.value).toBe(3);
+      // The failure is logged, not swallowed silently.
+      expect(warn).toHaveBeenCalledWith(
+        "[metrics] stages: verification check summary unavailable",
+        expect.objectContaining({
+          event: "stages_verification_summary_read_failed",
+          error: "summary 500",
+        }),
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("verification checks: a repo-scoped provider does not read the account-wide summary", async () => {
+    const { store, provider } = setup("a1", checks, "org/alpha");
+    const { stages } = await provider.stages("7d");
     expect(stages.devTask.verificationChecks.value).toBeNull();
+    expect(stages.devTask.verificationChecks.numerator).toBeNull();
+    expect(store.count("getVerificationCheckSummary")).toBe(0);
+    // Repo-scoped numbers are still computed.
     expect(stages.planSession.tasksPlanned.value).toBe(3);
   });
 

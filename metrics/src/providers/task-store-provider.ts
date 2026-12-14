@@ -708,24 +708,37 @@ export class TaskStoreProvider implements MetricsProvider {
           () => this.taskStore.listSpecs(this.scope()),
         ),
         // One summary request for the window; a failure leaves the number not
-        // available rather than failing the whole section.
-        this.cache
-          .get(
-            readKey({
-              kind: "verificationCheckSummary",
-              since: win.from,
-              until,
-              account: accountId,
-            }),
-            () =>
-              this.taskStore.getVerificationCheckSummary({
-                from: win.from,
-                to: until,
-                ...this.scope(),
+        // available rather than failing the whole section. The summary has no
+        // repo filter (account-wide only), so a repo-scoped provider skips it:
+        // account-wide counts must not sit beside repo-scoped numbers.
+        repo
+          ? null
+          : this.cache
+              .get(
+                readKey({
+                  kind: "verificationCheckSummary",
+                  since: win.from,
+                  until,
+                  account: accountId,
+                }),
+                () =>
+                  this.taskStore.getVerificationCheckSummary({
+                    from: win.from,
+                    to: until,
+                    ...this.scope(),
+                  }),
+              )
+              .then((r) => r.checks)
+              .catch((err: unknown) => {
+                console.warn(
+                  "[metrics] stages: verification check summary unavailable",
+                  {
+                    event: "stages_verification_summary_read_failed",
+                    error: err instanceof Error ? err.message : String(err),
+                  },
+                );
+                return null;
               }),
-          )
-          .then((r) => r.checks)
-          .catch(() => null),
       ]);
     const specs = repo ? allSpecs.filter((s) => s.repo === repo) : allSpecs;
     return {
