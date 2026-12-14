@@ -946,7 +946,9 @@
         : `${fmtInt(r.shareUpheld.survived)}/${fmtInt(r.shareUpheld.returned)}`,
       fmtInt(r.caughtAlone),
       fmtInt(r.alsoRaised),
-      r.ranWhenConfigured?.available ? fmtInt(r.ranWhenConfigured.value) : NOT_AVAILABLE,
+      r.ranWhenConfigured?.available
+        ? fmtInt(r.ranWhenConfigured.value)
+        : NOT_AVAILABLE,
     ]);
   }
 

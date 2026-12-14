@@ -1243,8 +1243,12 @@ describe("renderDashboardPage — reviewers table", () => {
     for (const opts of [PUBLIC_ON_OPTS, PUBLIC_OFF_OPTS]) {
       expect(renderDashboardPage(opts)).not.toContain("reviewers-section");
     }
-    expect(renderDashboardPage({ ...QUALITY_OPTS, tabs: undefined, activeTab: undefined })).not.toContain(
-      "reviewers-section",
-    );
+    expect(
+      renderDashboardPage({
+        ...QUALITY_OPTS,
+        tabs: undefined,
+        activeTab: undefined,
+      }),
+    ).not.toContain("reviewers-section");
   });
 });
