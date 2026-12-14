@@ -34,9 +34,10 @@ describeOrSkip("EditedAfterPlanningService (integration)", () => {
     accountId: string,
     edits: { field: string; at: string }[],
     repo = "org/one",
+    planDocumentId: string | null = null,
   ) {
     const t = await prisma.task.create({
-      data: { accountId, title: "t", status: "pending", repo },
+      data: { accountId, title: "t", status: "pending", repo, planDocumentId },
     });
     for (const e of edits) {
       await prisma.taskEvent.create({
@@ -138,6 +139,33 @@ describeOrSkip("EditedAfterPlanningService (integration)", () => {
     });
     expect(await svc.summary({}, { accountId: A, repos: [] })).toEqual({
       editedAfterPlanning: 0,
+    });
+  });
+
+  it("counts only the tasks stamped with one plan document", async () => {
+    const e = [{ field: "description", at: "2026-12-02T00:00:00.000Z" }];
+    await task(A, e, "org/one", "plan-x");
+    await task(A, e, "org/one", "plan-x");
+    await task(A, e, "org/one", "plan-y");
+    await task(A, e, "org/one", null);
+    expect(await svc.summary({ planDocumentId: "plan-x" }, OF_A)).toEqual({
+      editedAfterPlanning: 2,
+    });
+    expect(await svc.summary({ planDocumentId: "plan-y" }, OF_A)).toEqual({
+      editedAfterPlanning: 1,
+    });
+    expect(await svc.summary({}, OF_A)).toEqual({ editedAfterPlanning: 4 });
+  });
+
+  it("never counts another account's tasks for a plan document", async () => {
+    const e = [{ field: "model", at: "2026-12-02T00:00:00.000Z" }];
+    await task(A, e, "org/one", "plan-shared");
+    await task(B, e, "org/one", "plan-shared");
+    expect(await svc.summary({ planDocumentId: "plan-shared" }, OF_A)).toEqual({
+      editedAfterPlanning: 1,
+    });
+    expect(await svc.summary({ planDocumentId: "plan-shared" }, ALL)).toEqual({
+      editedAfterPlanning: 2,
     });
   });
 });

@@ -6,7 +6,7 @@
  * with GET /tasks/:id.
  *
  * Routes (mounted at /task-summaries):
- *   GET /edited-after-planning   ?repo=&from=&to=
+ *   GET /edited-after-planning   ?repo=&planDocumentId=&from=&to=
  */
 
 import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
@@ -26,7 +26,7 @@ const editedAfterPlanningRoute = createRoute({
   tags: ["Task Summaries"],
   summary: "Count tasks edited after planning",
   description:
-    "Returns `{ editedAfterPlanning }`: the number of distinct tasks whose `description` or `model` changed after creation (a TaskEvent on either field; creation writes none), with at least one such edit inside the `from`/`to` window on the edit time (inclusive, ISO). Optionally one `repo`. Agent tokens only see their own account and in-scope repos; admin tokens may narrow with `?accountId=`. `400` on a bad timestamp.",
+    "Returns `{ editedAfterPlanning }`: the number of distinct tasks whose `description` or `model` changed after creation (a TaskEvent on either field; creation writes none), with at least one such edit inside the `from`/`to` window on the edit time (inclusive, ISO). Optionally one `repo` and one `planDocumentId` (only the tasks stamped with that plan document). Agent tokens only see their own account and in-scope repos; admin tokens may narrow with `?accountId=`. `400` on a bad timestamp.",
   request: { query: EditedAfterPlanningQuerySchema },
   responses: {
     200: {
@@ -61,6 +61,7 @@ export function createTaskSummariesRoutes(
     const summary = await service.summary(
       {
         repo: q.repo || undefined,
+        planDocumentId: q.planDocumentId || undefined,
         from: parseDate("from", q.from),
         to: parseDate("to", q.to),
       },

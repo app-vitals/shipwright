@@ -4837,7 +4837,7 @@
           "Task Summaries"
         ],
         "summary": "Count tasks edited after planning",
-        "description": "Returns `{ editedAfterPlanning }`: the number of distinct tasks whose `description` or `model` changed after creation (a TaskEvent on either field; creation writes none), with at least one such edit inside the `from`/`to` window on the edit time (inclusive, ISO). Optionally one `repo`. Agent tokens only see their own account and in-scope repos; admin tokens may narrow with `?accountId=`. `400` on a bad timestamp.",
+        "description": "Returns `{ editedAfterPlanning }`: the number of distinct tasks whose `description` or `model` changed after creation (a TaskEvent on either field; creation writes none), with at least one such edit inside the `from`/`to` window on the edit time (inclusive, ISO). Optionally one `repo` and one `planDocumentId` (only the tasks stamped with that plan document). Agent tokens only see their own account and in-scope repos; admin tokens may narrow with `?accountId=`. `400` on a bad timestamp.",
         "parameters": [
           {
             "schema": {
@@ -4848,6 +4848,17 @@
             "required": false,
             "description": "Only tasks of this repo.",
             "name": "repo",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "clx0plan",
+              "description": "Only tasks stamped with this plan document (Task.planDocumentId)."
+            },
+            "required": false,
+            "description": "Only tasks stamped with this plan document (Task.planDocumentId).",
+            "name": "planDocumentId",
             "in": "query"
           },
           {

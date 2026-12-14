@@ -816,13 +816,15 @@ export class TaskStoreProvider implements MetricsProvider {
   }
 
   /**
-   * Edited-after-planning count for the window: one summary request. A
-   * missing summary (404) or a failed call resolves to null (unavailable), so
-   * the stage card degrades without failing the stages route.
+   * Edited-after-planning count for the window: one summary request. With
+   * `planDocumentId`, the count is that plan's tasks only. A missing summary
+   * (404) or a failed call resolves to null (unavailable), so the stage card
+   * and a plan's row degrade without failing the whole route.
    */
   private async editedAfterPlanningCount(
     win: { from: string; to: string },
     repo: string | undefined,
+    planDocumentId?: string,
   ): Promise<number | null> {
     try {
       const summary = await this.cache.get(
@@ -832,10 +834,12 @@ export class TaskStoreProvider implements MetricsProvider {
           to: win.to,
           scope: repo ?? null,
           account: this.account,
+          planDocumentId,
         }),
         () =>
           this.taskStore.getEditedAfterPlanning({
             repo,
+            planDocumentId,
             from: win.from,
             to: win.to,
             accountId: this.account,
@@ -1029,6 +1033,16 @@ export class TaskStoreProvider implements MetricsProvider {
       ),
     ]);
     const index = verdictIndex(prs);
+    // One summary request per listed plan, in parallel (plans are few). A
+    // plan whose request fails keeps a null share; the others still show.
+    const plans = listPlans(tasks, documents, index);
+    const shares = await Promise.all(
+      plans.map((p) =>
+        this.editedAfterPlanningCount(win, this.repo, p.planDocumentId).then(
+          (edited) => (edited === null ? null : { edited, tasks: p.tasks }),
+        ),
+      ),
+    );
     return {
       from: win.from,
       to: win.to,
@@ -1036,7 +1050,7 @@ export class TaskStoreProvider implements MetricsProvider {
         t.complexity == null ? null : String(t.complexity),
       ),
       byModel: groupOutcomes(tasks, index, (t) => t.model ?? null),
-      plans: listPlans(tasks, documents, index),
+      plans: plans.map((p, i) => ({ ...p, editedAfterPlanning: shares[i] })),
       meta: {
         generatedAt: this.clock.now().toISOString(),
         accountId: this.account ?? null,

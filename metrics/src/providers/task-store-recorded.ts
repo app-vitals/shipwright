@@ -146,6 +146,14 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     ),
     /** Canned GET /review-findings rows (rows may carry accountId), oldest first. */
     private readonly reviewFindings: ReviewFindingRecord[] = [],
+    /**
+     * Per-plan edited-after-planning bodies keyed by planDocumentId (an Error
+     * replays a failed call). A plan not listed here gets the window body.
+     */
+    private readonly editedAfterPlanningByPlan: Record<
+      string,
+      EditedAfterPlanningRecord | Error
+    > = {},
   ) {}
 
   /** Tasks created in [from, to], like the live store's createdFrom/createdTo, stage-projected. */
@@ -346,8 +354,14 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
   }
 
   async getEditedAfterPlanning(
-    _params: EditedAfterPlanningQuery,
+    params: EditedAfterPlanningQuery,
   ): Promise<EditedAfterPlanningRecord> {
+    const planned =
+      params.planDocumentId === undefined
+        ? undefined
+        : this.editedAfterPlanningByPlan[params.planDocumentId];
+    if (planned instanceof Error) throw planned;
+    if (planned) return planned;
     if (this.editedAfterPlanning instanceof Error)
       throw this.editedAfterPlanning;
     return this.editedAfterPlanning;

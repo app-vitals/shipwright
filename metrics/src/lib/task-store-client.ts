@@ -637,6 +637,8 @@ export interface EditedAfterPlanningRecord {
 /** Query of GET /task-summaries/edited-after-planning: `from` and `to` ISO, `to` inclusive. */
 export interface EditedAfterPlanningQuery extends AccountScope {
   repo?: string;
+  /** Count only the tasks stamped with this plan document. */
+  planDocumentId?: string;
   from: string;
   to: string;
 }
@@ -1478,6 +1480,7 @@ export class HttpTaskStoreClient implements TaskStoreClient {
     return this.fetch<EditedAfterPlanningRecord>(
       `/task-summaries/edited-after-planning${HttpTaskStoreClient.query({
         repo: params.repo,
+        planDocumentId: params.planDocumentId,
         from: params.from,
         to: params.to,
         accountId: this.account(params.accountId),

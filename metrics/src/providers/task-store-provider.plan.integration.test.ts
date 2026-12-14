@@ -14,6 +14,10 @@ import type {
   TaskRecord,
   VerdictPrRecord,
 } from "../lib/task-store-client.ts";
+import {
+  type EditedAfterPlanningRecord,
+  TaskStoreClientError,
+} from "../lib/task-store-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
 import {
@@ -74,6 +78,7 @@ function makeProvider(
   prs: Pr[],
   documents: Array<PlanDocumentRecord & { accountId?: string }>,
   account?: string,
+  editedByPlan: Record<string, EditedAfterPlanningRecord | Error> = {},
 ) {
   const client = new CallCountingTaskStoreClient(
     new RecordedTaskStoreClient(
@@ -88,6 +93,12 @@ function makeProvider(
       [],
       2,
       documents,
+      undefined, // reviewPasses
+      undefined, // specs
+      undefined, // verificationChecks
+      undefined, // editedAfterPlanning (the window body; unused here)
+      undefined, // reviewFindings
+      editedByPlan,
     ),
   );
   const admin = new RecordedAdminMetricsClient({
@@ -261,5 +272,71 @@ describe("backToThePlan() account scope", () => {
     const one = await provider.backToThePlan("7d", "acc-a");
     expect(one.plans.map((p) => p.planDocumentId)).toEqual(["pa"]);
     expect(one.meta.accountId).toBe("acc-a");
+  });
+});
+
+describe("backToThePlan() edited-after-planning share", () => {
+  const two = () => [...planTasks("ok", 10), ...planTasks("bad", 10)];
+  const docs = () => [doc("ok"), doc("bad")];
+
+  test("success: each plan shows its edited count out of its tasks in range", async () => {
+    const { provider, client } = makeProvider(
+      [...planTasks("ok", 10), ...planTasks("other", 12)],
+      [],
+      [doc("ok"), doc("other")],
+      undefined,
+      {
+        ok: { editedAfterPlanning: 3 },
+        other: { editedAfterPlanning: 0 },
+      },
+    );
+    const { plans } = await provider.backToThePlan("7d");
+    expect(
+      plans.find((p) => p.planDocumentId === "ok")?.editedAfterPlanning,
+    ).toEqual({ edited: 3, tasks: 10 });
+    expect(
+      plans.find((p) => p.planDocumentId === "other")?.editedAfterPlanning,
+    ).toEqual({ edited: 0, tasks: 12 });
+
+    // One per-plan request per listed plan, each narrowed by planDocumentId
+    // to the same window.
+    const calls = client.calls.filter(
+      (c) => c.method === "getEditedAfterPlanning",
+    );
+    expect(calls).toHaveLength(2);
+    expect(
+      calls
+        .map((c) => (c.params as { planDocumentId: string }).planDocumentId)
+        .sort(),
+    ).toEqual(["ok", "other"]);
+    for (const c of calls) {
+      expect(c.params).toMatchObject({
+        from: expect.any(String),
+        to: expect.any(String),
+      });
+    }
+  });
+
+  test("failure: a plan whose summary call fails is not available; the others still show", async () => {
+    const { provider } = makeProvider(two(), [], docs(), undefined, {
+      ok: { editedAfterPlanning: 4 },
+      bad: new TaskStoreClientError(500, "store down"),
+    });
+    const res = await provider.backToThePlan("7d");
+    expect(res.plans).toHaveLength(2);
+    expect(
+      res.plans.find((p) => p.planDocumentId === "ok")?.editedAfterPlanning,
+    ).toEqual({ edited: 4, tasks: 10 });
+    expect(
+      res.plans.find((p) => p.planDocumentId === "bad")?.editedAfterPlanning,
+    ).toBeNull();
+    // The plan's other figures are unaffected by its failed summary.
+    expect(res.plans.find((p) => p.planDocumentId === "bad")?.tasks).toBe(10);
+  });
+
+  test("a missing summary (404) leaves every plan's share not available", async () => {
+    const { provider } = makeProvider(two(), [], docs());
+    const { plans } = await provider.backToThePlan("7d");
+    expect(plans.map((p) => p.editedAfterPlanning)).toEqual([null, null]);
   });
 });

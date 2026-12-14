@@ -50,6 +50,7 @@ const RESULT: BackToThePlan = {
       stamped: false,
       tasks: 10,
       perfect: rate(4, 10),
+      editedAfterPlanning: { edited: 3, tasks: 10 },
     },
   ],
   meta: { generatedAt: "2026-11-18T12:00:00.000Z", accountId: null },
@@ -86,6 +87,7 @@ describe("GET /metrics/quality/plan", () => {
     const body = await res.json();
     expect(BackToThePlanResultSchema.safeParse(body).success).toBe(true);
     expect(body.plans[0].perfect).toEqual({ pass: 4, known: 10 });
+    expect(body.plans[0].editedAfterPlanning).toEqual({ edited: 3, tasks: 10 });
     expect(body.byModel[0].key).toBeNull();
     expect(seen).toEqual(["7d"]);
   });

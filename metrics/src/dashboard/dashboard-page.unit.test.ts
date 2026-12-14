@@ -1399,6 +1399,7 @@ describe("renderDashboardPage — back to the plan", () => {
       "Ran by",
       "Tasks",
       "Share perfect",
+      "Edited after planning",
     ]) {
       expect(head).toContain(`<th>${col}`);
     }

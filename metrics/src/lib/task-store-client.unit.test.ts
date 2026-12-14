@@ -515,6 +515,34 @@ describe("HttpTaskStoreClient readiness summary (RDY-5.1)", () => {
     });
   });
 
+  test("getEditedAfterPlanning passes planDocumentId to narrow to one plan", async () => {
+    const urls: string[] = [];
+    const client = new HttpTaskStoreClient(
+      "http://store",
+      "tok",
+      async (input) => {
+        urls.push(input);
+        return {
+          ok: true,
+          status: 200,
+          text: async () => "",
+          json: async () => ({ editedAfterPlanning: 2 }),
+        };
+      },
+    );
+    await client.getEditedAfterPlanning({
+      planDocumentId: "doc-7",
+      from: "2026-06-01T00:00:00.000Z",
+      to: "2026-06-02T00:00:00.000Z",
+    });
+    const url = new URL(urls[0] as string);
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      planDocumentId: "doc-7",
+      from: "2026-06-01T00:00:00.000Z",
+      to: "2026-06-02T00:00:00.000Z",
+    });
+  });
+
   test("a non-2xx response throws TaskStoreClientError", async () => {
     const client = new HttpTaskStoreClient("http://store", "tok", async () => ({
       ok: false,

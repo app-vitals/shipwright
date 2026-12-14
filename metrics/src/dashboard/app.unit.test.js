@@ -43,6 +43,7 @@ let bootAccount;
 let fmtPlanRate;
 let buildPlanOutcomeRows;
 let buildPlanRows;
+let fmtEditedShare;
 let METRIC_REGISTRY;
 
 beforeAll(async () => {
@@ -81,6 +82,7 @@ beforeAll(async () => {
     fmtPlanRate,
     buildPlanOutcomeRows,
     buildPlanRows,
+    fmtEditedShare,
     METRIC_REGISTRY,
   } = globalThis.__dashboardAppTestExports);
 });
@@ -1763,6 +1765,7 @@ describe("back to the plan row models", () => {
         stamped: true,
         tasks: 14,
         perfect: rate(3, 12),
+        editedAfterPlanning: { edited: 5, tasks: 14 },
       },
       {
         planDocumentId: "doc-2",
@@ -1773,15 +1776,30 @@ describe("back to the plan row models", () => {
         stamped: false,
         tasks: 10,
         perfect: rate(2, 8),
+        editedAfterPlanning: null,
       },
     ]);
     expect(rows[0]).toEqual({
       unstamped: false,
       label: "SESSION-A",
-      cells: ["1.2.3", "opus", "dan", "14", "3/12 (25%)"],
+      cells: ["1.2.3", "opus", "dan", "14", "3/12 (25%)", "5/14"],
     });
     expect(rows[1].unstamped).toBe(true);
     expect(rows[1].label).toBe("doc-2");
-    expect(rows[1].cells).toEqual(["--", "--", "--", "10", "2/8 (25%)"]);
+    expect(rows[1].cells).toEqual([
+      "--",
+      "--",
+      "--",
+      "10",
+      "2/8 (25%)",
+      "not available",
+    ]);
+  });
+
+  test("the edited-after-planning share is numerator over the plan's tasks, or not available", () => {
+    expect(fmtEditedShare({ edited: 3, tasks: 12 })).toBe("3/12");
+    expect(fmtEditedShare({ edited: 0, tasks: 10 })).toBe("0/10");
+    expect(fmtEditedShare(null)).toBe("not available");
+    expect(fmtEditedShare(undefined)).toBe("not available");
   });
 });
