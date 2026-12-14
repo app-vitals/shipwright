@@ -293,6 +293,34 @@ assert_fails "fails when the live index is unreachable" wait_for_live_index "fil
 } > "$T/live-big.yaml"
 assert_eq "returns 0 for a large index listing the version first" "0" "$(wait_for_live_index "file://$T/live-big.yaml" 1.32.999 1 0 >/dev/null 2>&1; echo $?)"
 
+# Live index behind a 301 (PAGES_URL now redirects to the custom domain).
+RD="$T/redirect"; mkdir -p "$RD"
+cp "$T/live.yaml" "$RD/new-index.yaml"
+cat > "$RD/server.py" <<'PY'
+import http.server, sys
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        if self.path == "/old/index.yaml":
+            self.send_response(301); self.send_header("Location", "/new/index.yaml"); self.end_headers()
+        elif self.path == "/new/index.yaml":
+            body = open(sys.argv[1], "rb").read()
+            self.send_response(200); self.send_header("Content-Length", str(len(body))); self.end_headers(); self.wfile.write(body)
+        else:
+            self.send_response(404); self.end_headers()
+    def log_message(self, *a): pass
+srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+print(srv.server_address[1], flush=True)
+srv.serve_forever()
+PY
+python3 "$RD/server.py" "$RD/new-index.yaml" > "$RD/port" &
+RD_PID=$!
+trap 'kill $RD_PID 2>/dev/null || true; rm -rf "$T"' EXIT
+for _ in $(seq 50); do [ -s "$RD/port" ] && break; sleep 0.1; done
+RD_URL="http://127.0.0.1:$(cat "$RD/port")/old/index.yaml"
+assert_eq "returns 0 when the live index sits behind a 301 redirect" "0" "$(wait_for_live_index "$RD_URL" 1.32.7 1 0 >/dev/null 2>&1; echo $?)"
+assert_fails "still fails for a missing version through the redirect" wait_for_live_index "$RD_URL" 1.32.8 2 0
+kill $RD_PID 2>/dev/null || true
+
 echo "=== compact_gh_pages_history (guarded) ==="
 CB="$T/cbare.git"; git init -q --bare "$CB"
 CW="$T/cwork"; git clone -q "$CB" "$CW" 2>/dev/null

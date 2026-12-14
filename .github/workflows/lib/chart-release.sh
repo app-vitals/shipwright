@@ -398,7 +398,7 @@ wait_for_live_index() {
   for ((i = 1; i <= attempts; i++)); do
     # Capture before grepping: piping curl into `grep -q` under pipefail fails
     # when grep exits on the first match and curl gets SIGPIPE (exit 23).
-    if body=$(curl -fsS "$url" 2>/dev/null) && grep -qx "    version: ${version}" <<<"$body"; then
+    if body=$(curl -fsSL "$url" 2>/dev/null) && grep -qx "    version: ${version}" <<<"$body"; then
       echo "Chart ${version} is listed in ${url}."
       return 0
     fi
