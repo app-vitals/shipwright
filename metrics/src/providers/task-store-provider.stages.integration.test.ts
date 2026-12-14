@@ -128,6 +128,29 @@ const specs = [
   },
 ];
 
+const reviewPasses = {
+  reviewers: [
+    {
+      reviewerType: "a",
+      passes: 2,
+      returned: 5,
+      survived: 3,
+      posted: 3,
+      caughtAlone: 1,
+      alsoRaised: 1,
+    },
+    {
+      reviewerType: "b",
+      passes: 2,
+      returned: 3,
+      survived: 2,
+      posted: 2,
+      caughtAlone: 0,
+      alsoRaised: 1,
+    },
+  ],
+};
+
 const checks: Array<{ checkName: string; status: string; count: number }> = [
   { checkName: "lint", status: "ran_passed", count: 6 },
   { checkName: "unit", status: "ran_passed", count: 5 },
@@ -136,25 +159,34 @@ const checks: Array<{ checkName: string; status: string; count: number }> = [
   { checkName: "e2e", status: "timed_out", count: 1 },
 ];
 
-function setup(account?: string, summary = checks, repo?: string) {
-  const store = new CallCountingTaskStoreClient(
-    new RecordedTaskStoreClient(
-      tasks as never,
-      prs as never,
-      [],
-      [],
-      [],
-      undefined,
-      true,
-      undefined,
-      [],
-      2,
-      [],
-      undefined,
-      specs,
-      [...summary] as never,
-    ),
+function setup(
+  account?: string,
+  summary = checks,
+  repo?: string,
+  failSummary = false,
+) {
+  const recorded = new RecordedTaskStoreClient(
+    tasks as never,
+    prs as never,
+    [],
+    [],
+    [],
+    undefined,
+    true,
+    undefined,
+    [],
+    2,
+    [],
+    reviewPasses,
+    specs,
+    [...summary] as never,
   );
+  if (failSummary) {
+    recorded.getReviewPassSummary = async () => {
+      throw new Error("summary unavailable");
+    };
+  }
+  const store = new CallCountingTaskStoreClient(recorded);
   const provider = new TaskStoreProvider(
     store,
     new RecordedAdminMetricsClient({
@@ -207,7 +239,51 @@ describe("TaskStoreProvider.stages", () => {
   test("numbers needing new summaries are null, never 0", async () => {
     const { stages } = await setup("a1").provider.stages("7d");
     expect(stages.planSession.editedAfterPlanning.value).toBeNull();
-    expect(stages.review.findingsPerReview.value).toBeNull();
+  });
+
+  test("findings per review: returned over passes from the review-pass summary", async () => {
+    const { stages } = await setup("a1").provider.stages("7d");
+    expect(stages.review.findingsPerReview).toMatchObject({
+      value: 2,
+      unit: "average",
+      numerator: 8,
+      denominator: 4,
+    });
+  });
+
+  test("findings per review is not available when the summary read fails", async () => {
+    const warn = spyOn(console, "warn").mockImplementation(() => {});
+    try {
+      const { stages } = await setup("a1", checks, undefined, true).provider.stages("7d");
+      expect(stages.review.findingsPerReview.value).toBeNull();
+      expect(stages.review.findingsPerReview.numerator).toBeNull();
+      // The rest of the section still loads.
+      expect(stages.planSession.tasksPlanned.value).toBe(3);
+      // The failure is logged, not swallowed silently.
+      expect(warn).toHaveBeenCalledWith(
+        "[metrics] stages: review pass summary unavailable",
+        expect.objectContaining({
+          event: "stages_review_pass_summary_read_failed",
+          error: "summary unavailable",
+        }),
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  test("findings per review is not available when the summary has no passes", async () => {
+    const { computeStageNumbers } = await import("../lib/stage-metrics.ts");
+    const n = computeStageNumbers({
+      specs: [],
+      plannedTasks: [],
+      prs: [],
+      shippedTasks: [],
+      reviewPasses: { reviewers: [] },
+      from: "2026-06-01T00:00:00Z",
+      to: "2026-06-02T00:00:00Z",
+    });
+    expect(n.review.findingsPerReview.value).toBeNull();
   });
 
   test("verification checks: passed out of run, skipped and timed-out excluded", async () => {
@@ -294,12 +370,14 @@ describe("TaskStoreProvider.stages", () => {
     expect(store.count("listStagePrs")).toBe(1);
     expect(store.count("listSpecs")).toBe(1);
     expect(store.count("listTasks")).toBe(1);
+    expect(store.count("getReviewPassSummary")).toBe(1);
     expect(store.count("getEditedAfterPlanning")).toBe(1);
     // Nothing else: no read scales with the number of tasks or PRs.
     expect(store.count("getVerificationCheckSummary")).toBe(1);
-    expect(store.calls.length).toBe(6);
+    expect(store.calls.length).toBe(7);
     expect(store.calls.map((c) => c.method).sort()).toEqual([
       "getEditedAfterPlanning",
+      "getReviewPassSummary",
       "getVerificationCheckSummary",
       "listSpecs",
       "listStagePrs",
