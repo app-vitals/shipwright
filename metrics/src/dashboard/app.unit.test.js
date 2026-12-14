@@ -35,6 +35,8 @@ let buildExportHref;
 let buildCoreUrls;
 let buildSectionPath;
 let buildReviewerRows;
+let buildPerfectPrFigures;
+let buildPerfectPrTrend;
 let fmtStageNumber;
 let accountSearch;
 let bootAccount;
@@ -71,6 +73,8 @@ beforeAll(async () => {
     buildCoreUrls,
     buildSectionPath,
     buildReviewerRows,
+    buildPerfectPrFigures,
+    buildPerfectPrTrend,
     fmtStageNumber,
     accountSearch,
     bootAccount,
@@ -1567,6 +1571,145 @@ describe("buildReviewerRows", () => {
     expect(buildSectionPath("reviewers", "7d", "acct_1")).toBe(
       "/quality/reviewers?preset=7d&accountId=acct_1",
     );
+  });
+});
+
+describe("perfect-PR figures", () => {
+  const part = (pass, miss, unknown) => ({
+    pass,
+    miss,
+    unknown,
+    rate: pass + miss ? pass / (pass + miss) : null,
+  });
+  const data = (over = {}) => ({
+    headline: { perfect: 6, missed: 4, final: 10, rate: 0.6 },
+    parts: {
+      commits: part(9, 1, 2),
+      ci: part(8, 2, 0),
+      review: part(7, 3, 1),
+    },
+    blank: 3,
+    closedWithoutMerge: 2,
+    strict: { perfect: 4, known: 5, rate: 0.8 },
+    ...over,
+  });
+
+  test("headline and each part show numerator and denominator", () => {
+    const f = buildPerfectPrFigures(data());
+    expect(f.headline).toBe("6/10 (60%)");
+    expect(f.parts).toEqual([
+      { key: "commits", label: "Commits", rate: "9/10 (90%)", unknown: "2" },
+      { key: "ci", label: "CI", rate: "8/10 (80%)", unknown: "0" },
+      { key: "review", label: "Review", rate: "7/10 (70%)", unknown: "1" },
+    ]);
+  });
+
+  test("blank and closed counts are separate from the headline", () => {
+    const f = buildPerfectPrFigures(data());
+    expect(f.blank).toBe("3");
+    expect(f.closedWithoutMerge).toBe("2");
+  });
+
+  test("strict is known-perfect out of known with a not-yet-known note", () => {
+    const f = buildPerfectPrFigures(data());
+    expect(f.strict).toBe("4/5 (80%)");
+    expect(f.strictNote).toContain("Not yet known");
+  });
+
+  test("no verdicts reads 0/0 rather than a percentage", () => {
+    const f = buildPerfectPrFigures(
+      data({
+        headline: { perfect: 0, missed: 0, final: 0, rate: null },
+        strict: { perfect: 0, known: 0, rate: null },
+      }),
+    );
+    expect(f.headline).toBe("0/0");
+    expect(f.strict).toBe("0/0");
+  });
+
+  test("the section path carries the range and account", () => {
+    expect(buildSectionPath("perfectPr", "7d", "acct_1")).toBe(
+      "/quality/perfect-pr?preset=7d&accountId=acct_1",
+    );
+  });
+});
+
+describe("perfect-PR weekly trend", () => {
+  const week = (w, perfect, missed) => ({
+    week: w,
+    perfect,
+    missed,
+    final: perfect + missed,
+    blank: 0,
+    closedWithoutMerge: 0,
+  });
+  const trend = (releases = []) => ({
+    weeks: [
+      week("2026-11-02", 2, 3),
+      week("2026-11-09", 4, 1),
+      week("2026-11-16", 5, 0),
+    ],
+    releases,
+  });
+
+  test("two series differ by dash and marker shape, not only colour", () => {
+    const t = buildPerfectPrTrend(trend());
+    expect(t.empty).toBe(false);
+    const [perfect, missed] = t.series;
+    expect(perfect.label).toBe("Perfect");
+    expect(missed.label).toBe("Missed");
+    expect(perfect.dashed).toBe(false);
+    expect(missed.dashed).toBe(true);
+    expect(perfect.marker).not.toBe(missed.marker);
+    expect(perfect.points).toHaveLength(3);
+    // higher count plots higher (smaller y)
+    expect(perfect.points[2].y).toBeLessThan(perfect.points[0].y);
+  });
+
+  test("series use palette classes only", () => {
+    const t = buildPerfectPrTrend(trend());
+    for (const s of t.series) expect(s.cls).toMatch(/^pp-series-/);
+  });
+
+  test("a data table row exists for every week", () => {
+    const t = buildPerfectPrTrend(trend());
+    expect(t.rows).toEqual([
+      ["2026-11-02", "2", "3", "5", "0", "0"],
+      ["2026-11-09", "4", "1", "5", "0", "0"],
+      ["2026-11-16", "5", "0", "5", "0", "0"],
+    ]);
+    expect(t.ariaLabel).toContain("3 weeks");
+  });
+
+  test("no releases means no markers and no error", () => {
+    expect(buildPerfectPrTrend(trend([])).releases).toEqual([]);
+    expect(buildPerfectPrTrend({ weeks: trend().weeks }).releases).toEqual([]);
+  });
+
+  test("a release inside the range gets a marker; one before it is dropped", () => {
+    const t = buildPerfectPrTrend(
+      trend([
+        { version: "v1.2.0", firstSeenAt: "2026-11-10T12:00:00.000Z" },
+        { version: "v0.9.0", firstSeenAt: "2026-10-01T00:00:00.000Z" },
+      ]),
+    );
+    expect(t.releases.map((r) => r.version)).toEqual(["v1.2.0"]);
+    const x = t.releases[0].x;
+    expect(x).toBeGreaterThan(t.series[0].points[1].x);
+    expect(x).toBeLessThan(t.series[0].points[2].x);
+  });
+
+  test("no weeks is empty, with no series", () => {
+    expect(buildPerfectPrTrend({ weeks: [], releases: [] }).empty).toBe(true);
+    expect(buildPerfectPrTrend(undefined).empty).toBe(true);
+  });
+
+  test("a single week plots without dividing by zero", () => {
+    const t = buildPerfectPrTrend({
+      weeks: [week("2026-11-02", 1, 1)],
+      releases: [],
+    });
+    for (const p of t.series[0].points) expect(Number.isFinite(p.x)).toBe(true);
   });
 });
 
