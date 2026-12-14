@@ -16,6 +16,7 @@
  *   * /documents/* — register/list/patch planning documents (PLU-2.2)
  *   * /verification-checks/* — record/list structured per-check verification outcomes
  *   * /block-episodes/* — read block episodes and their summary
+ *   * /review-findings — paged review-finding list for export
  *   * /task-summaries/* — task summaries (edited after planning)
  *   * /coverage-snapshots/* — record/list per-commit test-coverage snapshots
  *   * /readiness/summary — fleet readiness roll-up (RDY-4.1)
@@ -67,6 +68,7 @@ import type { PullRequestServiceLike } from "./pull-request-service.ts";
 import type { ReadinessSnapshotServiceLike } from "./readiness-snapshot-service.ts";
 import type { ReadinessSummaryServiceLike } from "./readiness-summary-service.ts";
 import type { RepoCronRunServiceLike } from "./repo-cron-run-service.ts";
+import type { ReviewFindingReadServiceLike } from "./review-finding-read-service.ts";
 import type { ReviewPassServiceLike } from "./review-pass-service.ts";
 import type { ReviewPassSummaryServiceLike } from "./review-pass-summary-service.ts";
 import { createBlockEpisodesRoutes } from "./routes/block-episodes.ts";
@@ -80,6 +82,7 @@ import { createPrsRoutes } from "./routes/prs.ts";
 import { createReadinessCatalogueRoutes } from "./routes/readiness-catalogue.ts";
 import { createReadinessSnapshotsRoutes } from "./routes/readiness-snapshots.ts";
 import { createReadinessSummaryRoutes } from "./routes/readiness-summary.ts";
+import { createReviewFindingsRoutes } from "./routes/review-findings.ts";
 import { createReviewPassSummaryRoutes } from "./routes/review-pass-summary.ts";
 import { createSessionsRoutes } from "./routes/sessions.ts";
 import { createSystemCronsRoutes } from "./routes/system-crons.ts";
@@ -171,6 +174,9 @@ const noopVerificationCheckService: VerificationCheckServiceLike = {
   async listByRepoAndCheck(_repo, _checkName, _opts?) {
     return { checks: [], total: 0 };
   },
+  async summary() {
+    return { checks: [] };
+  },
 };
 
 /** Disabled DocumentService used when the feature is not wired up in a test context. */
@@ -219,6 +225,13 @@ const noopBlockEpisodeService: BlockEpisodeReadServiceLike = {
   },
   async summary() {
     return { byReasonCode: [], byResolver: [] };
+  },
+};
+
+/** Empty ReviewFindingReadService used when the feature is not wired up in a test context. */
+const noopReviewFindingReadService: ReviewFindingReadServiceLike = {
+  async list() {
+    return { findings: [], total: 0, nextCursor: null };
   },
 };
 
@@ -345,6 +358,8 @@ export interface TaskStoreDeps {
   reviewPassSummaryService?: ReviewPassSummaryServiceLike;
   /** pipeline-friction-3.2: GET /ci-results and /ci-results/summary. */
   ciResultReadService?: CiResultReadServiceLike;
+  /** metrics-quality-tab-6.3: GET /review-findings. */
+  reviewFindingReadService?: ReviewFindingReadServiceLike;
   repoCronRunService?: RepoCronRunServiceLike;
   patrolFindingService?: PatrolFindingServiceLike;
   systemCronService?: SystemCronServiceLike;
@@ -549,6 +564,12 @@ export function createTaskStoreApp(
     "/ci-results",
     createCiResultReadRoutes(
       deps.ciResultReadService ?? noopCiResultReadService,
+    ),
+  );
+  app.route(
+    "/review-findings",
+    createReviewFindingsRoutes(
+      deps.reviewFindingReadService ?? noopReviewFindingReadService,
     ),
   );
   app.route(

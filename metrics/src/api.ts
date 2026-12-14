@@ -16,11 +16,12 @@ import { getCookie } from "hono/cookie";
 import { createMiddleware } from "hono/factory";
 import { verify } from "hono/jwt";
 import {
-  OPERATIONS_TAB,
+  buildDashboardTabs,
   parseRange,
   renderDashboardPage,
   resolveActiveTab,
 } from "./dashboard/dashboard-page.ts";
+import { registerExportRoutes } from "./export-routes.ts";
 import {
   resolveDateRangeForMeta,
   validateCustomRange,
@@ -44,11 +45,10 @@ import {
   type Caller,
   constantTimeEqual,
 } from "./lib/api-auth.ts";
-import { registerExportRoutes } from "./export-routes.ts";
-import { createExportSessionGuard } from "./lib/export-guard.ts";
 import { ErrorSchema } from "./lib/api-schemas.ts";
 import { registerWithAuthz } from "./lib/api-utils.ts";
 import { ApiError, makeOnError } from "./lib/errors.ts";
+import { createExportSessionGuard } from "./lib/export-guard.ts";
 import {
   createSessionMiddleware,
   SESSION_COOKIE,
@@ -59,6 +59,7 @@ import type {
   TrendsGroupBy,
 } from "./metrics-provider.ts";
 import {
+  BackToThePlanResultSchema,
   CoverageResultSchema,
   DateRangeQuerySchema,
   FeaturesResultSchema,
@@ -114,7 +115,22 @@ export interface MetricsDeps {
    * from `@sentry/bun` only when SENTRY_DSN is set.
    */
   sentryClient?: ErrorCapturingClient;
+  /**
+   * Quality tab switch (SHIPWRIGHT_METRICS_QUALITY_TAB_ENABLED, read once in
+   * server.ts). Off by default: the tab is not offered and every Quality
+   * data/export route answers 404. Never affects recording.
+   */
+  qualityTabEnabled?: boolean;
 }
+
+/**
+ * Route prefixes that belong to the Quality tab. All answer 404 while the
+ * switch is off; later Quality routes register under these.
+ */
+export const QUALITY_ROUTE_PREFIXES = [
+  "/metrics/quality",
+  "/metrics/export/quality",
+] as const;
 
 // ─── Route definitions (inlined) ─────────────────────────────────────────────
 
@@ -274,6 +290,37 @@ const prOutcomesRoute = createRoute({
     },
     500: {
       description: "Query error",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+  },
+});
+
+const backToThePlanRoute = createRoute({
+  method: "get",
+  path: "/metrics/quality/plan",
+  summary: "Back to the plan: outcomes by planned complexity and model",
+  description:
+    "Tasks in range grouped by planned complexity and by planned model, each with pass-out-of-known for the three verdict parts and the overall verdict, plus plans with ten or more tasks (session, plugin version, model, who ran it, task count, share perfect; a plan with no stamp is listed unstamped). A task takes the verdict of its pull request; a task with no pull request or no final verdict is counted in the task total and in no rate. Only served while the Quality tab is enabled.",
+  request: { query: DateRangeQuerySchema },
+  responses: {
+    200: {
+      description: "Back-to-the-plan figures",
+      content: { "application/json": { schema: BackToThePlanResultSchema } },
+    },
+    400: {
+      description: "Invalid parameters",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    401: {
+      description: "Unauthorized",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    500: {
+      description: "Query error",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    501: {
+      description: "Not supported by this provider",
       content: { "application/json": { schema: ErrorSchema } },
     },
   },
@@ -794,6 +841,35 @@ function makeSystemCronsHandler(
   };
 }
 
+// ─── /metrics/quality/plan (metrics-quality-tab-5.10) ─────────────────────
+
+function makeBackToThePlanHandler(
+  provider: MetricsProvider,
+): AppHandler<typeof backToThePlanRoute> {
+  return async (c) => {
+    const { preset, from, to } = c.req.valid("query");
+
+    if ((from && !to) || (!from && to)) {
+      return c.json({ error: "custom range requires both from and to" }, 400);
+    }
+    if (from && to) {
+      const rangeError = validateCustomRange(from, to);
+      if (rangeError) return c.json({ error: rangeError }, 400);
+    }
+    const plan = scoped(provider, c).backToThePlan;
+    if (!plan) {
+      return c.json({ error: "back-to-the-plan metrics not supported" }, 501);
+    }
+
+    try {
+      const result = await plan(resolveDateRange(preset, from, to));
+      return c.json(result, 200);
+    } catch (err) {
+      return handleQueryError(c, err);
+    }
+  };
+}
+
 // ─── /metrics/readiness (RDY-5.1) ─────────────────────────────────────────
 
 function makeReadinessCatalogueHandler(
@@ -1127,9 +1203,13 @@ function scoped(
 ): MetricsProvider {
   const account = c.get("accountId");
   if (account === undefined) return provider;
-  const { systemCrons, readiness, readinessCatalogue } = provider;
+  const { systemCrons, readiness, readinessCatalogue, backToThePlan } =
+    provider;
   return {
     query: (q) => provider.query({ ...q, account }),
+    backToThePlan:
+      backToThePlan &&
+      ((range) => backToThePlan.call(provider, range, account)),
     systemCrons:
       systemCrons && ((range) => systemCrons.call(provider, range, account)),
     readiness:
@@ -1181,6 +1261,7 @@ export function createMetricsApp(
   const basePath = deps?.basePath ?? process.env.METRICS_BASE_PATH ?? "";
   const adminBaseUrl =
     deps?.adminBaseUrl ?? process.env.METRICS_ADMIN_APP_URL ?? "";
+  const qualityTabEnabled = deps?.qualityTabEnabled ?? false;
 
   const app = new OpenAPIHono<AuthEnv>({
     defaultHook: (result, c) => {
@@ -1264,6 +1345,17 @@ export function createMetricsApp(
     return next();
   });
 
+  // Quality routes guard: while the switch is off nothing about quality is
+  // served. Runs after auth: an unauthenticated caller gets 401 as on every
+  // other /metrics/* path, an authenticated one gets 404.
+  if (!qualityTabEnabled) {
+    for (const prefix of QUALITY_ROUTE_PREFIXES) {
+      for (const path of [prefix, `${prefix}/*`]) {
+        app.use(path, async (c) => c.json({ error: "Not found" }, 404));
+      }
+    }
+  }
+
   // Metrics combined-auth middleware accepts either an admin bearer token
   // (scope === "*", scoped tokens already 403'd above) or an OWNER session
   // cookie. The kind="custom" policy documents that this dual gate is
@@ -1322,6 +1414,19 @@ export function createMetricsApp(
     makeSystemCronsHandler(provider),
   );
 
+  // Quality routes: only registered while the switch is on (the guard above
+  // answers 404 otherwise). The status route gives the guard and the auth
+  // sweep something minimal to hit; the data routes sit next to it.
+  if (qualityTabEnabled) {
+    app.get("/metrics/quality/status", (c) => c.json({ enabled: true }, 200));
+    registerWithAuthz(
+      app,
+      backToThePlanRoute,
+      metricsPolicy,
+      makeBackToThePlanHandler(provider),
+    );
+  }
+
   // ─── CSV exports: session-only, fresh reads, 404 on the public surface ────
   registerExportRoutes(app, {
     provider,
@@ -1355,9 +1460,10 @@ export function createMetricsApp(
   }
 
   app.get("/dashboard", async (c) => {
-    // Operations is the only tab today; `tab` falls back to it when missing,
-    // unknown or unavailable. The range lives in the URL so it survives reload.
-    const tabs = [OPERATIONS_TAB];
+    // `tab` falls back to Operations when missing, unknown or unavailable
+    // (Quality is only available with its switch on). The range lives in the
+    // URL so it survives reload.
+    const tabs = buildDashboardTabs(qualityTabEnabled);
     const pageView = {
       tabs,
       activeTab: resolveActiveTab(c.req.query("tab"), tabs),
@@ -1638,6 +1744,7 @@ export function createPublicMetricsApp(
   basePath = "",
   dashboardDir: string = join(import.meta.dir, "dashboard"),
   sentryClient?: ErrorCapturingClient,
+  qualityTabEnabled = false,
 ): OpenAPIHono<AuthEnv> {
   // Base for the public dashboard's assets + client API calls. The public routes
   // are registered literally under "/public/*", so the rendered base must resolve
@@ -1718,6 +1825,8 @@ export function createPublicMetricsApp(
       readOnly: true,
       audience: "public",
       basePath: publicBase,
+      // Same switch as the signed-in app; a read-only page never renders a bar.
+      tabs: buildDashboardTabs(qualityTabEnabled),
     });
     return new Response(body, {
       headers: { "Content-Type": "text/html; charset=utf-8" },

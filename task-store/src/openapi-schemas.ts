@@ -2721,6 +2721,47 @@ export const VerificationCheckListResponseSchema = z
   })
   .openapi("VerificationCheckListResponse");
 
+/** Query params for GET /verification-checks/summary */
+export const VerificationCheckSummaryQuerySchema = z
+  .object({
+    from: z.string().openapi({
+      example: "2026-12-01T00:00:00.000Z",
+      description: "ISO timestamp, inclusive lower bound on `at`. Required.",
+    }),
+    to: z.string().openapi({
+      example: "2026-12-08T00:00:00.000Z",
+      description:
+        "ISO timestamp, exclusive upper bound on `at`. Required; must be later than `from`.",
+    }),
+    accountId: z.string().optional().openapi({
+      example: "acct_123",
+      description: "Admin tokens only: narrow to one account.",
+    }),
+  })
+  .openapi("VerificationCheckSummaryQuery");
+
+export const VerificationCheckSummaryRowSchema = z
+  .object({
+    checkName: z.string().openapi({ example: "unit" }),
+    status: z
+      .enum(["ran_passed", "ran_failed", "skipped", "timed_out"])
+      .openapi({ example: "ran_passed" }),
+    count: z.number().int().openapi({ example: 12 }),
+  })
+  .openapi("VerificationCheckSummaryRow");
+
+/** Response for GET /verification-checks/summary */
+export const VerificationCheckSummaryResponseSchema = z
+  .object({
+    from: z.string().openapi({ example: "2026-12-01T00:00:00.000Z" }),
+    to: z.string().openapi({ example: "2026-12-08T00:00:00.000Z" }),
+    checks: z.array(VerificationCheckSummaryRowSchema).openapi({
+      description:
+        "One row per (checkName, status) pair with at least one check in range, sorted by checkName then status.",
+    }),
+  })
+  .openapi("VerificationCheckSummaryResponse");
+
 // ─── Coverage Snapshot (CVT-2.1) ───────────────────────────────────────────────
 
 export const CoverageSnapshotSchema = z
@@ -4032,6 +4073,49 @@ export const BlockSummaryResponseSchema = z
     }),
   })
   .openapi("BlockSummaryResponse");
+
+// ─── Review findings export list (metrics quality tab 6.3) ────────────────────
+
+/** Query params for GET /review-findings */
+export const ReviewFindingListQuerySchema = z
+  .object({
+    repo: z.string().optional().openapi({
+      example: "org/repo",
+      description: "Only findings for this repo.",
+    }),
+    from: z.string().optional().openapi({
+      example: "2026-12-01T00:00:00.000Z",
+      description: "ISO timestamp; only findings created at or after it.",
+    }),
+    to: z.string().optional().openapi({
+      example: "2026-12-08T00:00:00.000Z",
+      description: "ISO timestamp; only findings created before it.",
+    }),
+    accountId: z.string().optional().openapi({
+      example: "acct_123",
+      description: "Admin tokens only: narrow to one account.",
+    }),
+    limit: z.string().optional().openapi({
+      example: "100",
+      description: "Max findings per page (default 100, at most 500).",
+    }),
+    cursor: cursorQueryParam("review findings"),
+  })
+  .openapi("ReviewFindingListQuery");
+
+export const ReviewFindingListResponseSchema = z
+  .object({
+    findings: z.array(ReviewFindingSchema).openapi({
+      description: "Oldest first by `createdAt`, then `id`.",
+    }),
+    total: z.number().int().openapi({
+      example: 1,
+      description: "Matching findings across all pages.",
+    }),
+    limit: z.number().int().openapi({ example: 100 }),
+    nextCursor: nextCursorField,
+  })
+  .openapi("ReviewFindingListResponse");
 
 // ─── Task summaries (metrics-quality-tab 4.1) ────────────────────────────────
 

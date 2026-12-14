@@ -16,6 +16,7 @@ import {
   type DashboardPageOptions,
   renderDashboardPage,
   THEME_STORAGE_KEY,
+  buildDashboardTabs,
 } from "./dashboard-page.ts";
 
 const appJs = readFileSync(new URL("./app.js", import.meta.url), "utf8");
@@ -1065,5 +1066,69 @@ describe("renderDashboardPage — export buttons", () => {
     const html = renderDashboardPage({ ...BASE_OPTS, readOnly: true });
     expect(html).not.toContain("export-btn");
     expect(html).not.toContain("/export/");
+  });
+});
+
+describe("renderDashboardPage — Quality tab", () => {
+  test("buildDashboardTabs offers Quality only when enabled", () => {
+    expect(buildDashboardTabs(false).map((t) => t.id)).toEqual(["operations"]);
+    expect(buildDashboardTabs(true)).toEqual([
+      { id: "operations", label: "Operations" },
+      { id: "quality", label: "Quality" },
+    ]);
+  });
+
+  test("the bar has exactly two links and the Quality link is current", () => {
+    const html = renderDashboardPage({
+      ...BASE_OPTS,
+      tabs: buildDashboardTabs(true),
+      activeTab: "quality",
+    });
+    const bar = /<nav class="tab-bar"[^>]*>(.*?)<\/nav>/s.exec(html)?.[1] ?? "";
+    expect([...bar.matchAll(/<a /g)]).toHaveLength(2);
+    expect(bar).toMatch(/class="tab-link active"[^>]*>Quality</);
+  });
+
+  test("Quality renders its container and no Operations sections", () => {
+    const html = renderDashboardPage({
+      ...BASE_OPTS,
+      tabs: buildDashboardTabs(true),
+      activeTab: "quality",
+    });
+    expect(html).toContain('id="quality-tab"');
+    expect(html).toContain('window.__ACTIVE_TAB__ = "quality"');
+    for (const id of [
+      "kpi-tasks",
+      "merged-prs-section",
+      "coverage-section",
+      "readiness-section",
+      "system-crons-section",
+      "pipeline-quality-section",
+      "features-section",
+      "trends-chart",
+    ]) {
+      expect(html).not.toContain(`id="${id}"`);
+    }
+  });
+
+  test("Operations renders no Quality container", () => {
+    const html = renderDashboardPage({
+      ...BASE_OPTS,
+      tabs: buildDashboardTabs(true),
+    });
+    expect(html).not.toContain('id="quality-tab"');
+    expect(html).toContain('id="kpi-tasks"');
+    expect(html).toContain('window.__ACTIVE_TAB__ = "operations"');
+  });
+
+  test("the public page never shows a bar or Quality content", () => {
+    const html = renderDashboardPage({
+      ...BASE_OPTS,
+      readOnly: true,
+      tabs: buildDashboardTabs(true),
+      activeTab: "quality",
+    });
+    expect(html).not.toContain('class="tab-bar"');
+    expect(html).not.toContain('id="quality-tab"');
   });
 });

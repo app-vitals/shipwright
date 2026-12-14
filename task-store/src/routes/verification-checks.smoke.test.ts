@@ -247,6 +247,39 @@ function makePrismaDouble(opts: DoubleOpts = {}): PrismaClient {
             : matched.slice(start);
         return Promise.resolve(limited);
       },
+      groupBy({
+        where,
+      }: {
+        where: {
+          accountId?: string;
+          repo?: { in: string[] };
+          at?: { gte: string; lt: string };
+        };
+      }) {
+        const counts = new Map<string, Record<string, unknown>>();
+        for (const r of rows) {
+          if (where.accountId !== undefined && r.accountId !== where.accountId)
+            continue;
+          if (where.repo && !where.repo.in.includes(r.repo as string)) continue;
+          const at = r.at as string;
+          if (where.at && !(at >= where.at.gte && at < where.at.lt)) continue;
+          const key = `${r.checkName}\u0000${r.status}`;
+          const entry = counts.get(key) ?? {
+            checkName: r.checkName,
+            status: r.status,
+            _count: { _all: 0 },
+          };
+          (entry._count as { _all: number })._all += 1;
+          counts.set(key, entry);
+        }
+        return Promise.resolve(
+          [...counts.values()].sort(
+            (a, b) =>
+              String(a.checkName).localeCompare(String(b.checkName)) ||
+              String(a.status).localeCompare(String(b.status)),
+          ),
+        );
+      },
       count({ where }: { where: Record<string, unknown> }) {
         const matched = rows.filter((r) =>
           Object.entries(where).every(([k, v]) => r[k] === v),
@@ -839,5 +872,98 @@ describe("/verification-checks routes (smoke)", () => {
     );
     const body = (await res.json()) as { checks: Array<{ taskId: string }> };
     expect(body.checks.map((c) => c.taskId)).toEqual(["task-3"]);
+  });
+
+  // ─── GET /verification-checks/summary ─────────────────────────────────────
+
+  const RANGE = "from=2026-09-24T00:00:00.000Z&to=2026-09-25T00:00:00.000Z";
+
+  async function seedSummary(app: ReturnType<typeof makeApp>) {
+    await post(app, adminAuth(), { taskId: "task-1", checkName: "unit" });
+    await post(app, adminAuth(), { taskId: "task-1", checkName: "unit" });
+    await post(app, adminAuth(), {
+      taskId: "task-1",
+      checkName: "lint",
+      status: "ran_failed",
+    });
+    await post(app, adminAuth(), { taskId: "task-2", repo: "other/repo" });
+    await post(app, adminAuth(), { taskId: "task-3" });
+  }
+
+  it("summary: no bearer token — 401", async () => {
+    const res = await makeApp().request(
+      `/verification-checks/summary?${RANGE}`,
+    );
+    expect(res.status).toBe(401);
+  });
+
+  it("summary: agent sees only its account and repos, grouped by name and status", async () => {
+    const app = scopedApp();
+    await seedSummary(app);
+    const res = await app.request(`/verification-checks/summary?${RANGE}`, {
+      headers: agentAuth(),
+    });
+    expect(res.status).toBe(200);
+    expect(await res.json()).toEqual({
+      from: "2026-09-24T00:00:00.000Z",
+      to: "2026-09-25T00:00:00.000Z",
+      checks: [
+        { checkName: "lint", status: "ran_failed", count: 1 },
+        { checkName: "unit", status: "ran_passed", count: 2 },
+      ],
+    });
+  });
+
+  it("summary: admin may narrow with ?accountId=", async () => {
+    const app = scopedApp();
+    await seedSummary(app);
+    const res = await app.request(
+      `/verification-checks/summary?${RANGE}&accountId=acct-b`,
+      { headers: adminAuth() },
+    );
+    const body = (await res.json()) as { checks: unknown[] };
+    expect(body.checks).toEqual([
+      { checkName: "unit", status: "ran_passed", count: 1 },
+    ]);
+  });
+
+  it("summary: excludes rows outside the half-open range", async () => {
+    const app = scopedApp();
+    await seedSummary(app);
+    const res = await app.request(
+      "/verification-checks/summary?from=2026-09-24T12:00:00.001Z&to=2026-09-25T00:00:00.000Z",
+      { headers: agentAuth() },
+    );
+    expect(((await res.json()) as { checks: unknown[] }).checks).toEqual([]);
+    const end = await app.request(
+      "/verification-checks/summary?from=2026-09-24T00:00:00.000Z&to=2026-09-24T12:00:00.000Z",
+      { headers: agentAuth() },
+    );
+    expect(((await end.json()) as { checks: unknown[] }).checks).toEqual([]);
+  });
+
+  it("summary: 400 for missing, malformed or inverted bounds", async () => {
+    const app = makeApp();
+    for (const q of [
+      "",
+      "from=2026-09-24T00:00:00.000Z",
+      "to=2026-09-25T00:00:00.000Z",
+      "from=nope&to=2026-09-25T00:00:00.000Z",
+      "from=2026-09-24T00:00:00.000Z&to=nope",
+      "from=2026-09-25T00:00:00.000Z&to=2026-09-24T00:00:00.000Z",
+      "from=2026-09-24T00:00:00.000Z&to=2026-09-24T00:00:00.000Z",
+    ]) {
+      const res = await app.request(`/verification-checks/summary?${q}`, {
+        headers: adminAuth(),
+      });
+      expect(res.status).toBe(400);
+    }
+  });
+
+  it("summary: does not collide with the list route", async () => {
+    const res = await makeApp().request("/verification-checks", {
+      headers: adminAuth(),
+    });
+    expect(res.status).toBe(400);
   });
 });

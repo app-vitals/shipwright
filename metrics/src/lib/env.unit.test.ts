@@ -8,6 +8,7 @@ import {
   getCacheTtlMs,
   getPublicMode,
   getPublicRepo,
+  getQualityTabEnabled,
   getTaskStoreAccountId,
   validatePublicModeEnv,
   validateRequiredEnv,
@@ -225,4 +226,32 @@ describe("getTaskStoreAccountId", () => {
       getTaskStoreAccountId({ METRICS_TASK_STORE_ACCOUNT_ID: "all" }),
     ).toBeUndefined();
   });
+});
+
+describe("getQualityTabEnabled", () => {
+  const KEY = "SHIPWRIGHT_METRICS_QUALITY_TAB_ENABLED";
+  beforeEach(() => {
+    delete process.env[KEY];
+  });
+  afterEach(() => {
+    delete process.env[KEY];
+  });
+
+  it("is off by default", () => {
+    expect(getQualityTabEnabled()).toBe(false);
+  });
+
+  for (const on of ["true", "1"]) {
+    it(`is on for ${on}`, () => {
+      process.env[KEY] = on;
+      expect(getQualityTabEnabled()).toBe(true);
+    });
+  }
+
+  for (const off of ["false", "0", "", "TRUE", "yes"]) {
+    it(`is off for ${JSON.stringify(off)}`, () => {
+      process.env[KEY] = off;
+      expect(getQualityTabEnabled()).toBe(false);
+    });
+  }
 });
