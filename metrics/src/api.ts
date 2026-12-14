@@ -32,7 +32,10 @@ import {
   AccountsClientError,
   type PrincipalRecord,
 } from "./lib/accounts-client.ts";
-import { AdminMetricsClientError } from "./lib/admin-metrics-client.ts";
+import {
+  AdminMetricsClientError,
+  AdminMetricsTimeoutError,
+} from "./lib/admin-metrics-client.ts";
 import {
   ACCOUNT_COOKIE,
   AccountSelectionError,
@@ -461,7 +464,7 @@ const adherenceRoute = createRoute({
   path: "/metrics/quality/adherence",
   summary: "Quality tab: skill adherence summary",
   description:
-    'The admin service\'s summarised adherence report passed through: per command (dev-task, review, patch) the judged `runs`, `adherentRuns` and per required step the `followed`, `skipped` and `unmeasured` counts. Scoped to the picker\'s account via `accountId`. Range is `preset` or `from`/`to` (the end day is included). Answers 502 `{ error: "adherence not available" }` when the admin call fails, so the page can show "not available". Authenticated only; 404 while the Quality tab is off.',
+    'The admin service\'s summarised adherence report passed through: per command (dev-task, review, patch) the judged `runs`, `adherentRuns` and per required step the `followed`, `skipped` and `unmeasured` counts. Scoped to the picker\'s account via `accountId`. Range is `preset` or `from`/`to` (the end day is included). Answers 502 `{ error: "adherence not available" }` when the admin call fails, so the page can show "not available", and 504 `{ error: "adherence summary timed out waiting for the admin service" }` when the admin service does not answer within the client timeout. Authenticated only; 404 while the Quality tab is off.',
   request: { query: DateRangeQuerySchema },
   responses: {
     200: {
@@ -486,6 +489,10 @@ const adherenceRoute = createRoute({
     },
     502: {
       description: "Adherence not available (the admin call failed)",
+      content: { "application/json": { schema: ErrorSchema } },
+    },
+    504: {
+      description: "The admin service did not answer in time (timeout)",
       content: { "application/json": { schema: ErrorSchema } },
     },
   },
@@ -1195,6 +1202,15 @@ function makeAdherenceHandler(
         200,
       );
     } catch (err) {
+      if (err instanceof AdminMetricsTimeoutError) {
+        console.error(`[metrics] adherence summary timed out: ${err.message}`);
+        return c.json(
+          {
+            error: "adherence summary timed out waiting for the admin service",
+          },
+          504,
+        );
+      }
       if (err instanceof AdminMetricsClientError) {
         console.error(`[metrics] adherence summary failed: ${err.message}`);
         return c.json({ error: "adherence not available" }, 502);
