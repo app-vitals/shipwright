@@ -168,6 +168,9 @@ const noopVerificationCheckService: VerificationCheckServiceLike = {
   async listByRepoAndCheck(_repo, _checkName, _opts?) {
     return { checks: [], total: 0 };
   },
+  async summary() {
+    return { checks: [] };
+  },
 };
 
 /** Disabled DocumentService used when the feature is not wired up in a test context. */

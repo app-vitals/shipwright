@@ -105,6 +105,10 @@ import type { GeneratedTool } from "./generated-tools.ts";
  * derived tool names, `ci-results_list` and `ci-results_summary`, are
  * excluded: they are quality records kept off the public surface.
  *
+ * metrics-quality-tab 4.2 added `GET /verification-checks/summary` (check
+ * counts by name and status). Its derived tool name,
+ * `verification-checks_summary`, is excluded.
+ *
  * metrics-quality-tab-4.3 added `GET /review-passes/summary` (the review-pass
  * summary by reviewer type). Its derived tool name, `review-passes_summary`,
  * is excluded: it is a quality record kept off the public surface.
@@ -171,6 +175,9 @@ export const EXCLUDED_TOOLS: readonly string[] = [
   // ci-results: CI result list and summary reads (pipeline-friction-3.2).
   "ci-results_list",
   "ci-results_summary",
+  // verification-checks: summary by check name and status (metrics-quality-tab
+  // 4.2) — an aggregate read kept off the public surface.
+  "verification-checks_summary",
   // review-passes: summary by reviewer type (metrics-quality-tab-4.3).
   "review-passes_summary",
 ] as const;

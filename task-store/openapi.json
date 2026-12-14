@@ -4204,6 +4204,72 @@
         }
       }
     },
+    "/verification-checks/summary": {
+      "get": {
+        "tags": [
+          "Verification Checks"
+        ],
+        "summary": "Count verification checks by check name and status over a range",
+        "description": "Returns `{ from, to, checks: [{ checkName, status, count }] }` for checks whose `at` is in `[from, to)`, from one grouped query. Both `from` and `to` are required ISO timestamps; a malformed value, or `from` not earlier than `to`, is `400`. Rows are sorted by checkName then status; pairs with no checks are omitted. Agent tokens only count rows in their own account and in the token's repos; admin tokens are unrestricted and may narrow with `?accountId=`. Kept off the MCP tool surface.",
+        "parameters": [
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-12-01T00:00:00.000Z",
+              "description": "ISO timestamp, inclusive lower bound on `at`. Required."
+            },
+            "required": true,
+            "description": "ISO timestamp, inclusive lower bound on `at`. Required.",
+            "name": "from",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "2026-12-08T00:00:00.000Z",
+              "description": "ISO timestamp, exclusive upper bound on `at`. Required; must be later than `from`."
+            },
+            "required": true,
+            "description": "ISO timestamp, exclusive upper bound on `at`. Required; must be later than `from`.",
+            "name": "to",
+            "in": "query"
+          },
+          {
+            "schema": {
+              "type": "string",
+              "example": "acct_123",
+              "description": "Admin tokens only: narrow to one account."
+            },
+            "required": false,
+            "description": "Admin tokens only: narrow to one account.",
+            "name": "accountId",
+            "in": "query"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Verification check counts",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VerificationCheckSummaryResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Bad request — missing, malformed or inverted from/to",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/verification-checks": {
       "post": {
         "tags": [
@@ -10467,6 +10533,59 @@
             "description": "ACM-8.6: accepted and ignored (see `ownerId`)."
           }
         }
+      },
+      "VerificationCheckSummaryResponse": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "example": "2026-12-01T00:00:00.000Z"
+          },
+          "to": {
+            "type": "string",
+            "example": "2026-12-08T00:00:00.000Z"
+          },
+          "checks": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VerificationCheckSummaryRow"
+            },
+            "description": "One row per (checkName, status) pair with at least one check in range, sorted by checkName then status."
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "checks"
+        ]
+      },
+      "VerificationCheckSummaryRow": {
+        "type": "object",
+        "properties": {
+          "checkName": {
+            "type": "string",
+            "example": "unit"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ran_passed",
+              "ran_failed",
+              "skipped",
+              "timed_out"
+            ],
+            "example": "ran_passed"
+          },
+          "count": {
+            "type": "integer",
+            "example": 12
+          }
+        },
+        "required": [
+          "checkName",
+          "status",
+          "count"
+        ]
       },
       "VerificationCheck": {
         "type": "object",

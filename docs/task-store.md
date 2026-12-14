@@ -199,6 +199,8 @@ An edge can require a specific deployment stage instead of the default rules abo
 
 PR origin metrics, verification checks, review passes, skip tracking (reason-aware auto-block), the same-branch exclusivity guard, and the session archive sweep are documented in [`task-store-pr-tracking.md`](./task-store-pr-tracking.md).
 
+`GET /verification-checks/summary?from=&to=` returns verification checks counted by check name and status in one request: `{ from, to, checks: [{ checkName, status, count }] }` over `at` in `[from, to)`. Both bounds are required ISO timestamps (`400` if malformed or inverted). Agent tokens see only their account and token repos; admin tokens may narrow with `?accountId=`. It is off the MCP surface.
+
 ### Review passes
 
 `POST /prs/:id/review-passes` records one review pass on a PR in one transaction: a `ReviewerOutcome` row per configured reviewer (`reviewerType`, `model`, and `returnedCount` / `survivedCount` / `postedCount`, zero stored as `0`, plus the pass `verdict` and `totalFindings`) and a `ReviewFinding` row per merged finding (`reviewers`, `verification` of `verified` / `dropped` / `unverified`, `posted`, `file`, `line`, `title`, `commentId`). The pass is keyed by the PR record plus the reviewed `commitSha`, or `reviewCycle` when no commit is sent: re-sending a pass replaces it (no duplicates, `200`), a new commit is a new pass (`201`). `GET /prs/:id/review-passes` reads them back. These tables are separate from the `PrFinding` findings ledger, which this path never writes, and both routes are off the MCP surface. Details in [`task-store-pr-tracking.md`](./task-store-pr-tracking.md#review-passes).
