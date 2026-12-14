@@ -195,7 +195,7 @@ export const EXPORT_GROUPS = Object.keys(EXPORT_COLUMNS) as ExportGroup[];
  * only while the Quality tab switch is on. The slug is the route suffix under
  * /metrics/export/.
  */
-export type QualityExportGroup = "quality/perfect-pr";
+export type QualityExportGroup = "quality/perfect-pr" | "quality/reviewers";
 
 export const QUALITY_EXPORT_COLUMNS: Record<
   QualityExportGroup,
@@ -218,6 +218,17 @@ export const QUALITY_EXPORT_COLUMNS: Record<
     "outcome",
     "parts_missed",
     "tasks",
+  ],
+  "quality/reviewers": [
+    "repo",
+    "pr_number",
+    "pass",
+    "reviewers",
+    "verification",
+    "posted",
+    "file",
+    "line",
+    "title",
   ],
 };
 

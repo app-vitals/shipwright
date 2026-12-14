@@ -1318,6 +1318,16 @@ describe("renderDashboardPage — stage cards", () => {
 });
 
 describe("renderDashboardPage — reviewers table", () => {
+  test("has an export button for the reviewer findings export", () => {
+    const html = renderDashboardPage(QUALITY_OPTS);
+    const start = html.indexOf('id="reviewers-section"');
+    const section = html.slice(start, html.indexOf("</section>", start));
+    expect(section).toContain(
+      '<a class="export-btn" data-export="quality/reviewers" href="/metrics/export/quality/reviewers?preset=',
+    );
+    expect(section).toContain('aria-label="Export reviewer findings as CSV"');
+  });
+
   test("the Quality tab renders the reviewers table with its columns", () => {
     const html = renderDashboardPage(QUALITY_OPTS);
     const start = html.indexOf('id="reviewers-section"');

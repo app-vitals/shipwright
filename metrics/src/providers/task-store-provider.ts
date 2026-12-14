@@ -500,6 +500,52 @@ export class TaskStoreProvider implements MetricsProvider {
         return this.exportReadiness();
       case "quality/perfect-pr":
         return this.exportPerfectPrs(win);
+      case "quality/reviewers":
+        return this.exportReviewerFindings(win);
+    }
+  }
+
+  /**
+   * One line per review finding created in the range, read a page at a time
+   * and yielded as read. The store's findings carry the PR record id, so the
+   * PR number comes from a PR page walk (id -> number; null if unresolved).
+   */
+  private async *exportReviewerFindings(win: {
+    from: string;
+    to: string;
+  }): AsyncGenerator<CsvCell[]> {
+    const prNumbers = new Map<string, number>();
+    for await (const page of this.taskStore.exportPrPages({
+      repo: this.repo,
+      accountId: this.account,
+    })) {
+      for (const p of page) {
+        if (p.id && p.prNumber != null) prNumbers.set(p.id, p.prNumber);
+      }
+    }
+    // The reader's `to` is exclusive; the range's end is inclusive, so step
+    // one millisecond past it.
+    const to = new Date(Date.parse(win.to) + 1).toISOString();
+    for await (const page of this.taskStore.exportReviewFindingPages({
+      repo: this.repo,
+      accountId: this.account,
+      from: win.from,
+      to,
+    })) {
+      for (const f of page) {
+        if (this.repo && f.repo !== this.repo) continue;
+        yield [
+          f.repo,
+          prNumbers.get(f.prRecordId),
+          f.passKey,
+          f.reviewers.join(";"),
+          f.verification,
+          f.posted,
+          f.file,
+          f.line,
+          f.title,
+        ];
+      }
     }
   }
 

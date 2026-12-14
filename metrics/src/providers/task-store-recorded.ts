@@ -42,6 +42,7 @@ import {
   type QualityPrRecord,
   type ReadinessCatalogueRecord,
   type ReadinessSummaryRecord,
+  type ReviewFindingRecord,
   type ReviewPassSummaryQuery,
   type ReviewPassSummaryRecord,
   type SpecDocumentRecord,
@@ -143,6 +144,8 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
       404,
       "no edited-after-planning summary",
     ),
+    /** Canned GET /review-findings rows (rows may carry accountId), oldest first. */
+    private readonly reviewFindings: ReviewFindingRecord[] = [],
   ) {}
 
   /** Tasks created in [from, to], like the live store's createdFrom/createdTo, stage-projected. */
@@ -280,6 +283,28 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     ) as ExportPrRecord[];
     for (let i = 0; i < projected.length; i += this.exportPageSize) {
       yield projected.slice(i, i + this.exportPageSize);
+    }
+  }
+
+  /** Export read double: findings in [from, to) cut into pages of `exportPageSize`. */
+  async *exportReviewFindingPages(params?: {
+    repo?: string;
+    accountId?: string;
+    from?: string;
+    to?: string;
+  }): AsyncGenerator<ReviewFindingRecord[], void, undefined> {
+    const from = params?.from ? Date.parse(params.from) : undefined;
+    const to = params?.to ? Date.parse(params.to) : undefined;
+    const rows = this.reviewFindings.filter((f) => {
+      if (!inAccount(f, params?.accountId)) return false;
+      if (!matchesRepo(f.repo, params?.repo)) return false;
+      const t = Date.parse(f.createdAt);
+      if (from !== undefined && t < from) return false;
+      if (to !== undefined && t >= to) return false;
+      return true;
+    });
+    for (let i = 0; i < rows.length; i += this.exportPageSize) {
+      yield rows.slice(i, i + this.exportPageSize);
     }
   }
 
@@ -494,6 +519,13 @@ export class CallCountingTaskStoreClient implements TaskStoreClient {
   exportPrPages(params?: Parameters<TaskStoreClient["exportPrPages"]>[0]) {
     this.record("exportPrPages", params);
     return this.inner.exportPrPages(params);
+  }
+
+  exportReviewFindingPages(
+    params?: Parameters<TaskStoreClient["exportReviewFindingPages"]>[0],
+  ) {
+    this.record("exportReviewFindingPages", params);
+    return this.inner.exportReviewFindingPages(params);
   }
 
   listPrs(params: Parameters<TaskStoreClient["listPrs"]>[0]) {

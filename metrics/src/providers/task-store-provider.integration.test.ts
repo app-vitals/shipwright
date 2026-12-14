@@ -61,6 +61,12 @@ class CountingTaskStoreClient implements TaskStoreClient {
     return this.inner.exportPrPages(params);
   }
 
+  exportReviewFindingPages(
+    params?: Parameters<TaskStoreClient["exportReviewFindingPages"]>[0],
+  ) {
+    return this.inner.exportReviewFindingPages(params);
+  }
+
   getEditedAfterPlanning(
     params: Parameters<TaskStoreClient["getEditedAfterPlanning"]>[0],
   ) {

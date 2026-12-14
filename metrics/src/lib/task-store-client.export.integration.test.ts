@@ -31,6 +31,16 @@ const prPages: Record<string, unknown> = JSON.parse(
   ),
 );
 
+const findingPages: Record<string, unknown> = JSON.parse(
+  readFileSync(
+    new URL(
+      "../fixtures/task-store/export-review-findings-pages.json",
+      import.meta.url,
+    ).pathname,
+    "utf-8",
+  ),
+);
+
 function pagedFetch(source: Record<string, unknown> = pages) {
   const calls: { url: string; headers?: Record<string, string> }[] = [];
   const fetch: FetchLike = async (input, init) => {
@@ -142,5 +152,48 @@ describe("HttpTaskStoreClient.exportPrPages", () => {
     for (const f of ["title", "commitsAtOpen", "commitsAtMerge"]) {
       expect(EXPORT_PR_FIELDS as string[]).toContain(f);
     }
+  });
+});
+
+describe("HttpTaskStoreClient.exportReviewFindingPages", () => {
+  test("spans several pages and yields every finding exactly once, in order", async () => {
+    const { fetch, calls } = pagedFetch(findingPages);
+    const client = new HttpTaskStoreClient("http://store", "tok", fetch);
+    const ids: string[] = [];
+    let pageCount = 0;
+    for await (const page of client.exportReviewFindingPages({
+      accountId: "a1",
+    })) {
+      pageCount++;
+      for (const f of page) ids.push(f.id);
+    }
+    expect(ids).toEqual(["f1", "f2", "f3", "f4", "f5"]);
+    expect(pageCount).toBe(3);
+    expect(calls).toHaveLength(3);
+  });
+
+  test("requests /review-findings with limit, window, account, cursor and no-cache", async () => {
+    const { fetch, calls } = pagedFetch(findingPages);
+    const client = new HttpTaskStoreClient("http://store", "tok", fetch);
+    for await (const _ of client.exportReviewFindingPages({
+      accountId: "a1",
+      repo: "org/alpha",
+      from: "2026-06-01T00:00:00.000Z",
+      to: "2026-06-08T00:00:00.000Z",
+    })) {
+      // drain
+    }
+    const first = new URL(calls[0]?.url ?? "");
+    expect(first.pathname).toBe("/review-findings");
+    expect(first.searchParams.get("limit")).toBe("500");
+    expect(first.searchParams.get("accountId")).toBe("a1");
+    expect(first.searchParams.get("repo")).toBe("org/alpha");
+    expect(first.searchParams.get("from")).toBe("2026-06-01T00:00:00.000Z");
+    expect(first.searchParams.get("to")).toBe("2026-06-08T00:00:00.000Z");
+    expect(first.searchParams.has("cursor")).toBe(false);
+    expect(calls[0]?.headers?.["Cache-Control"]).toBe("no-cache");
+    expect(calls[1] && new URL(calls[1].url).searchParams.get("cursor")).toBe(
+      "c1",
+    );
   });
 });
