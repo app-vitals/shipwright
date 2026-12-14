@@ -105,7 +105,6 @@ and omits all of this.
 
 ## Review pass record (Step 11a)
 
-The pass payload reads the data this file defines: the configured roster (each entry's resolved `model`), the saved
-`pr_{pr}_reviewer_{type}.json` responses for per-reviewer returned counts, and the merged `sources` side map for each
-finding's `reviewers`. Keep verifier-dropped findings long enough to hand to the builder with `substantiated: false`.
+The pass payload reads the data this file defines: the configured roster (each entry's resolved `model`) and the merged `sources` side map for
+each finding's `reviewers`, which also gives the per-reviewer returned counts (merged findings naming the reviewer). Keep verifier-dropped findings long enough to hand to the builder with `substantiated: false`.
 Mechanics: [ledger-and-findings.md](ledger-and-findings.md).

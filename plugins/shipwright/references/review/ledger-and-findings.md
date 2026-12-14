@@ -80,15 +80,16 @@ duplicates rows. The record is observation only: it never re-scores adherence or
 
 1. Fetch the posted comments: `gh api "/repos/{org}/{repo}/pulls/{pr}/reviews/$(jq -r .id /tmp/pr_post_{pr}.json)/comments"`
    and keep `{id, path, line}` per comment (`[]` when the fetch fails; findings then record no `commentId`).
-2. Build the payload from main-thread data. Pass `workspaceRoot`, `pr`, `commitSha` (`headRefOid`), `verdict`
+2. Build the payload from main-thread data. Pass `commitSha` (`headRefOid`), `verdict`
    (`verdictLabel`), `reviewers` (configured entries, `type[@model]`), `fallbackModel` (the model the command resolved for
    dispatch, per step7-dispatch.md), `verifierRan`, `findings[]` and `postedComments`. Each `findings[]` entry is
    `{title, file, line, sources, posted, substantiated}`: every merged finding including those the verifier dropped, `sources`
    from the merge `sources` side map (a single reviewer: its own type), `posted` true when Step 8 kept it, and
    `substantiated` the verifier's verdict (`null` when none). `verifierRan` is true only when the verifier returned
    verdicts; skipped (single reviewer, one surviving response) or failed means every finding records `unverified`.
-3. The script reads each reviewer's saved `pr_{pr}_reviewer_{type}.json` for `returnedCount`; a missing or malformed file
-   counts 0. It emits one outcome per configured reviewer (zero counts as `0`), the merged `totalFindings` (verifier drops
+3. The script counts each reviewer's `returnedCount` as the merged findings naming it in `sources`, so `survivedCount`
+   (of those, not dropped) and `postedCount` (of those, posted) share its unit. It emits one outcome per configured
+   reviewer (zero counts as `0`), the merged `totalFindings` (verifier drops
    excluded), and one finding row each with `reviewers`, `verification` (`verified|dropped|unverified`), `posted` and
    `commentId` (matched by `path` and `line`; null for findings folded into the body).
 4. `curl -s -o /dev/null -w '%{http_code}' -X POST ... "$SHIPWRIGHT_TASK_STORE_URL/prs/${PR_RECORD_ID}/review-passes" -d "$PAYLOAD"`.

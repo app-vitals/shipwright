@@ -9,7 +9,7 @@
 // re-scores a finding.
 //
 // CLI (JSON arg or stdin; prints the payload, exit 1 on invalid input):
-//   bun run plugins/shipwright/scripts/build-review-pass-payload.ts '{"workspaceRoot":"/w","pr":12,"commitSha":"abc","verdict":"COMMENT","reviewers":["shipwright:code-reviewer"],"fallbackModel":"sonnet","verifierRan":false,"findings":[],"postedComments":[]}'
+//   bun run plugins/shipwright/scripts/build-review-pass-payload.ts '{"commitSha":"abc","verdict":"COMMENT","reviewers":["shipwright:code-reviewer"],"fallbackModel":"sonnet","verifierRan":false,"findings":[],"postedComments":[]}'
 
 import { normalizeReviewers } from "./check-review-prepost";
 

@@ -4394,7 +4394,7 @@ export interface paths {
     };
     /**
      * Review-pass summary by reviewer type
-     * @description Returns `{ reviewers }`, one per reviewer type, ordered by type, in one request. Each has `passes` (review passes the reviewer took part in), `returned`, `survived` and `posted` (sums of the per-pass outcome counts), `caughtAlone` (merged findings whose reviewer list is exactly this reviewer) and `alsoRaised` (merged findings naming this reviewer and at least one other). A finding raised by two reviewers is `alsoRaised` for both and `caughtAlone` for neither. Finding counts cover every merged finding of the pass, whatever its verification or posted state. A reviewer with no findings appears with zero `caughtAlone` and `alsoRaised`. The range is `since` (inclusive) to `until` (exclusive) on `createdAt`; `repo` narrows to one repo. A bad timestamp is a 400. Agent tokens only see their own account's passes, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Not part of the public MCP tool surface.
+     * @description Returns `{ reviewers }`, one per reviewer type, ordered by type, in one request. Each has `passes` (review passes the reviewer took part in), `returned` (merged findings naming the reviewer), `survived` (of those, not dropped by verification) and `posted` (of those, posted), counted over passes where the reviewer has an outcome row, `caughtAlone` (merged findings whose reviewer list is exactly this reviewer) and `alsoRaised` (merged findings naming this reviewer and at least one other). A finding raised by two reviewers is `alsoRaised` for both and `caughtAlone` for neither. Finding counts cover every merged finding of the pass, whatever its verification or posted state. A reviewer with no findings appears with zero `caughtAlone` and `alsoRaised`. The range is `since` (inclusive) to `until` (exclusive) on `createdAt`; `repo` narrows to one repo. A bad timestamp is a 400. Agent tokens only see their own account's passes, in their repos; admin tokens are unrestricted and may narrow with `?accountId=`. Not part of the public MCP tool surface.
      */
     get: {
       parameters: {
@@ -6795,7 +6795,7 @@ export interface components {
        */
       model?: string | null;
       /**
-       * @description Findings this reviewer returned.
+       * @description Merged findings naming this reviewer.
        * @example 0
        */
       returnedCount: number;
@@ -7977,7 +7977,7 @@ export interface components {
        */
       passes: number;
       /**
-       * @description Findings the reviewer returned, summed over passes.
+       * @description Merged findings naming the reviewer, over passes where it has an outcome row.
        * @example 20
        */
       returned: number;
