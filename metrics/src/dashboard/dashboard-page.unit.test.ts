@@ -6,17 +6,18 @@
  *   bun test --update-snapshots metrics/src/dashboard/dashboard-page.test.ts
  */
 
-import { readFileSync } from "node:fs";
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import {
   renderAccountSelector,
   renderResolvedAccountMarker,
 } from "../../../admin/src/coding/account-selector-ui.ts";
 import {
+  buildDashboardTabs,
   type DashboardPageOptions,
   renderDashboardPage,
+  STAGE_CARDS,
   THEME_STORAGE_KEY,
-  buildDashboardTabs,
 } from "./dashboard-page.ts";
 
 const appJs = readFileSync(new URL("./app.js", import.meta.url), "utf8");
@@ -758,6 +759,7 @@ describe("renderDashboardPage — staged section markers", () => {
       "features",
       "plan",
       "reviewers",
+      "stages",
     ]);
   });
 
@@ -1208,6 +1210,55 @@ describe("renderDashboardPage — Quality tab", () => {
     });
     expect(html).not.toContain('class="tab-bar"');
     expect(html).not.toContain('id="quality-tab"');
+  });
+});
+
+describe("renderDashboardPage — stage cards", () => {
+  const html = renderDashboardPage(QUALITY_OPTS);
+  const start = html.indexOf('id="stages-section"');
+  const section = html.slice(start, html.indexOf("</section>", start));
+
+  test("the Quality tab renders the six stage cards", () => {
+    expect(start).toBeGreaterThan(-1);
+    for (const id of [
+      "prd",
+      "plan-session",
+      "dev-task",
+      "review",
+      "patch",
+      "ship",
+    ]) {
+      expect(section).toContain(`id="stage-card-${id}"`);
+    }
+    expect(section.match(/data-stage-card=/g)).toHaveLength(6);
+  });
+
+  test("every number has a tooltip and starts as not yet loaded", () => {
+    const total = STAGE_CARDS.reduce((n, c) => n + c.numbers.length, 0);
+    expect(section.match(/data-stage-value=/g)).toHaveLength(total);
+    expect(section.match(/class="info-icon"/g)).toHaveLength(total);
+    for (const n of STAGE_CARDS.flatMap((c) => c.numbers)) {
+      expect(n.tip.length).toBeGreaterThan(0);
+      expect(section).toContain(`data-stage-value="${n.key}"`);
+    }
+  });
+
+  test("ratio tooltips state numerator and denominator", () => {
+    const tip = (key: string) =>
+      STAGE_CARDS.flatMap((c) => c.numbers).find((n) => n.key === key)?.tip;
+    expect(tip("review.cleanFirstReview")).toContain("out of");
+    expect(tip("devTask.zeroCiFixAttempts")).toContain("out of");
+  });
+
+  test("a failed section says not available and offers retry", () => {
+    expect(section).toContain("Stage by stage is not available.");
+    expect(section).toContain("data-section-retry");
+  });
+
+  test("Operations and the public page have no stage cards", () => {
+    for (const opts of [PUBLIC_ON_OPTS, PUBLIC_OFF_OPTS]) {
+      expect(renderDashboardPage(opts)).not.toContain("stages-section");
+    }
   });
 });
 
