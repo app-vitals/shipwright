@@ -4,7 +4,7 @@
 
 # agent-platform library chart
 
-`charts/agent-platform` is a Helm **library chart**: the templates every agent platform deployment shares (admin, agent provisioning, chat, voice, networking, cert-manager, bundled PostgreSQL, NOTES). It has `type: library`, so it renders nothing on its own. A consumer chart (for example the Shipwright chart) depends on it and includes the templates it wants from stub files. The per-helper reference lives in the [chart README](../charts/agent-platform/README.md); this page covers the contract consumers rely on.
+`charts/agent-platform` is a Helm **library chart**: the templates every agent platform deployment shares (admin, agent provisioning, chat, voice, networking, cert-manager, bundled PostgreSQL, NOTES). It has `type: library`, so it renders nothing on its own. A consumer chart (for example the Shipwright chart) depends on it and includes the templates it wants from one-line stub files. The per-helper reference lives in the [chart README](../charts/agent-platform/README.md); this page covers the contract consumers rely on.
 
 ## Where it is published
 
@@ -34,8 +34,6 @@ Then add one stub file per manifest. Each stub only includes the library templat
 # templates/admin-deployment.yaml
 {{ include "agent-platform.admin.deployment" . }}
 ```
-
-The Shipwright chart's `admin-deployment.yaml` is the one stub with logic. It prepends a `SHIPWRIGHT_VERSIONS` entry (JSON of the chart version and image tags) to `admin.extraEnv` on a deep copy of `.Values`, then includes the library template with that copy. The library's `admin.extraEnv` is not `tpl`-rendered, so the entry is added in the stub. Operator-supplied `admin.extraEnv` entries follow it and can override it.
 
 Templates read the consumer's `.Values`, so the consumer's `values.yaml` must define the keys they use (`admin`, `auth`, `agent`, `chat`, `postgresql`, `networking`, ...). `tests/fixtures/consumer` in the chart directory is a complete working example.
 
