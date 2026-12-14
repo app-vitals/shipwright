@@ -504,6 +504,11 @@ metrics:
     # -- Repo slug the public surface is hard-scoped to, never user-selectable
     # (injects SHIPWRIGHT_METRICS_PUBLIC_REPO). e.g. "app-vitals/shipwright".
     repo: ""
+  # -- Quality tab on the metrics dashboard. Off by default.
+  qualityTab:
+    # -- Enable the Quality tab (injects SHIPWRIGHT_METRICS_QUALITY_TAB_ENABLED=true).
+    # When false the env var is omitted entirely.
+    enabled: false
   # -- Optional Sentry error reporting for the metrics service. Leave
   # dsn.existingSecret empty to disable (no Sentry init, no middleware mounted).
   sentry:

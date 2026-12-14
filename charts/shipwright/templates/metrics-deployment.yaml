@@ -162,6 +162,11 @@ spec:
             - name: SHIPWRIGHT_METRICS_PUBLIC_REPO
               value: {{ required "metrics.public.repo is required when metrics.public.enabled=true" .Values.metrics.public.repo | quote }}
             {{- end }}
+            {{- if .Values.metrics.qualityTab.enabled }}
+            # Quality tab on the dashboard. Omitted unless metrics.qualityTab.enabled=true.
+            - name: SHIPWRIGHT_METRICS_QUALITY_TAB_ENABLED
+              value: "true"
+            {{- end }}
             {{- if .Values.metrics.sentry.dsn.existingSecret }}
             - name: SENTRY_DSN
               valueFrom:
