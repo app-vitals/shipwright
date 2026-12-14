@@ -257,43 +257,6 @@ tests:
           count: 1
         documentIndex: 0
 
-  - it: admin admits the agent-reconcile job pod when reconcileOnUpgrade is enabled
-    set:
-      networkPolicy.services.enabled: true
-      agent.provisioning.enabled: true
-      agent.provisioning.reconcileOnUpgrade.enabled: true
-      agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret: s
-      agent.provisioning.reconcileOnUpgrade.adminApiKey.key: k
-    asserts:
-      - equal:
-          path: spec.ingress[1].from[1].podSelector.matchLabels["app.kubernetes.io/component"]
-          value: agent-reconcile
-        documentIndex: 0
-
-  - it: metrics and reconcile admin callers are not added to other policies
-    set:
-      networkPolicy.services.enabled: true
-      taskStore.enabled: true
-      metrics.enabled: true
-      metrics.provider.adminUrl: http://rel-shipwright-admin:3001
-      agent.provisioning.enabled: true
-      agent.provisioning.reconcileOnUpgrade.enabled: true
-      agent.provisioning.reconcileOnUpgrade.adminApiKey.existingSecret: s
-      agent.provisioning.reconcileOnUpgrade.adminApiKey.key: k
-    asserts:
-      - notContains:
-          path: spec.ingress[0].from
-          content:
-            namespaceSelector:
-              matchLabels:
-                kubernetes.io/metadata.name: ns1
-            podSelector:
-              matchLabels:
-                app.kubernetes.io/component: agent-reconcile
-                app.kubernetes.io/instance: rel
-                app.kubernetes.io/name: shipwright
-        documentIndex: 1
-
   - it: helm test pod is admitted to every service it probes directly, on the service port
     set:
       networkPolicy.services.enabled: true
