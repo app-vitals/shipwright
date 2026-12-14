@@ -222,3 +222,39 @@ describe("computeStageNumbers", () => {
     expect(n.ship.mergedToDeployedHours.value).toBe(6);
   });
 });
+
+describe("editedAfterPlanning input", () => {
+  const base = {
+    specs: [],
+    plannedTasks: [],
+    prs: [],
+    shippedTasks: [],
+    from: "2026-06-01T00:00:00.000Z",
+    to: "2026-06-30T00:00:00.000Z",
+  };
+
+  test("a supplied summary count is shown as a count", () => {
+    const n = computeStageNumbers({ ...base, editedAfterPlanning: 3 });
+    expect(n.planSession.editedAfterPlanning).toEqual({
+      value: 3,
+      unit: "count",
+      numerator: null,
+      denominator: null,
+    });
+  });
+
+  test("a zero count is shown as 0, not unavailable", () => {
+    const n = computeStageNumbers({ ...base, editedAfterPlanning: 0 });
+    expect(n.planSession.editedAfterPlanning.value).toBe(0);
+  });
+
+  test("a missing summary (undefined or null) is unavailable", () => {
+    expect(
+      computeStageNumbers({ ...base }).planSession.editedAfterPlanning,
+    ).toEqual(unavailable("count"));
+    expect(
+      computeStageNumbers({ ...base, editedAfterPlanning: null }).planSession
+        .editedAfterPlanning,
+    ).toEqual(unavailable("count"));
+  });
+});

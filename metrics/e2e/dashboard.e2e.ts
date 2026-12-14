@@ -219,6 +219,42 @@ function makeFeaturesResponse(features: Array<Record<string, unknown>> = []) {
  * Set up Playwright route mocking for all metrics API endpoints.
  * Intercepts API calls so tests run without live data services.
  */
+function makePerfectPrResponse(
+  over: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const wk = (week: string, perfect: number, missed: number) => ({
+    week,
+    perfect,
+    missed,
+    final: perfect + missed,
+    blank: 0,
+    closedWithoutMerge: 0,
+  });
+  return {
+    from: "2026-11-02T08:00:00.000Z",
+    to: "2026-11-23T07:59:59.999Z",
+    headline: { perfect: 6, missed: 4, final: 10, rate: 0.6 },
+    parts: {
+      commits: { pass: 9, miss: 1, unknown: 2, rate: 0.9 },
+      ci: { pass: 8, miss: 2, unknown: 0, rate: 0.8 },
+      review: { pass: 7, miss: 3, unknown: 1, rate: 0.7 },
+    },
+    blank: 3,
+    closedWithoutMerge: 2,
+    strict: { perfect: 4, known: 5, rate: 0.8 },
+    trend: {
+      weeks: [
+        wk("2026-11-02", 2, 3),
+        wk("2026-11-09", 4, 1),
+        wk("2026-11-16", 5, 0),
+      ],
+      releases: [],
+    },
+    meta: { generatedAt: new Date().toISOString() },
+    ...over,
+  };
+}
+
 function makePlanResponse() {
   const rate = (pass: number, known: number) => ({ pass, known });
   const group = (key: string | null, tasks: number) => ({
@@ -307,6 +343,8 @@ async function mockMetricsAPIs(
     featureRows?: Array<Record<string, unknown>>;
     reviewerRows?: Array<Record<string, unknown>>;
     reviewersStatus?: number;
+    perfectPr?: Record<string, unknown>;
+    perfectPrStatus?: number;
     stages?: Record<string, unknown>;
     stagesStatus?: number;
   } = {},
@@ -376,6 +414,22 @@ async function mockMetricsAPIs(
           queryTimeMs: 1,
         },
       }),
+    });
+  });
+
+  await page.route("**/metrics/quality/perfect-pr**", (route) => {
+    if (options.perfectPrStatus && options.perfectPrStatus !== 200) {
+      route.fulfill({
+        status: options.perfectPrStatus,
+        contentType: "application/json",
+        body: JSON.stringify({ error: "unavailable" }),
+      });
+      return;
+    }
+    route.fulfill({
+      status: 200,
+      contentType: "application/json",
+      body: JSON.stringify(options.perfectPr ?? makePerfectPrResponse()),
     });
   });
 
@@ -2806,6 +2860,103 @@ test.describe("Dashboard — reviewers table (Quality tab)", () => {
     await injectSessionCookie(page);
     await page.goto(`${QUALITY_URL}/dashboard`, { waitUntil: "networkidle" });
     await expect(page.locator("#reviewers-section")).toHaveCount(0);
+  });
+});
+
+// ─── Dashboard — perfect-PR section (Quality tab) ────────────────────────────
+
+test.describe("Dashboard — perfect-PR section (Quality tab)", () => {
+  async function openQuality(page: Page) {
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard?tab=quality`, {
+      waitUntil: "networkidle",
+    });
+    await scrollToSection(page, "#perfect-pr-section");
+  }
+
+  test("renders the headline, parts, counts, strict figure and trend", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page);
+    await openQuality(page);
+
+    await expect(page.locator("#perfect-pr-headline")).toHaveText("6/10 (60%)");
+    const rows = page.locator("#perfect-pr-parts-tbody tr");
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(0)).toContainText("9/10 (90%)");
+    await expect(rows.nth(2)).toContainText("7/10 (70%)");
+    await expect(rows.nth(0).locator("td").nth(2)).toHaveText("2");
+    await expect(page.locator("#perfect-pr-blank")).toHaveText("3");
+    await expect(page.locator("#perfect-pr-closed")).toHaveText("2");
+    await expect(page.locator("#perfect-pr-strict")).toHaveText("4/5 (80%)");
+    await expect(page.locator("#perfect-pr-strict-note")).toContainText(
+      "Not yet known",
+    );
+    await expect(page.locator("#perfect-pr-trend svg")).toBeVisible();
+    await expect(page.locator("#perfect-pr-trend [data-series]")).toHaveCount(
+      2,
+    );
+    await expect(page.locator("#perfect-pr-trend [data-release]")).toHaveCount(
+      0,
+    );
+    await expect(page.locator("#perfect-pr-trend-tbody tr")).toHaveCount(3);
+  });
+
+  test("a release inside the range draws a marker", async ({ page }) => {
+    await mockMetricsAPIs(page, {
+      perfectPr: makePerfectPrResponse({
+        trend: {
+          weeks: [
+            {
+              week: "2026-11-02",
+              perfect: 1,
+              missed: 1,
+              final: 2,
+              blank: 0,
+              closedWithoutMerge: 0,
+            },
+            {
+              week: "2026-11-09",
+              perfect: 2,
+              missed: 0,
+              final: 2,
+              blank: 0,
+              closedWithoutMerge: 0,
+            },
+          ],
+          releases: [
+            { version: "v1.2.0", firstSeenAt: "2026-11-05T00:00:00.000Z" },
+          ],
+        },
+      }),
+    });
+    await openQuality(page);
+    await expect(
+      page.locator('#perfect-pr-trend [data-release="v1.2.0"]'),
+    ).toHaveCount(1);
+  });
+
+  test("a failed route shows not available and the rest of the tab renders", async ({
+    page,
+  }) => {
+    await mockMetricsAPIs(page, { perfectPrStatus: 500 });
+    await openQuality(page);
+    await expect(page.locator("#perfect-pr-section")).toHaveAttribute(
+      "data-state",
+      "error",
+    );
+    await expect(
+      page.locator("#perfect-pr-section [data-section-error]"),
+    ).toContainText("not available");
+    await expect(page.locator("#features-section")).toBeVisible();
+    await expect(page.locator("#pipeline-quality-section")).toBeVisible();
+  });
+
+  test("Operations has no perfect-PR section", async ({ page }) => {
+    await mockMetricsAPIs(page);
+    await injectSessionCookie(page);
+    await page.goto(`${QUALITY_URL}/dashboard`, { waitUntil: "networkidle" });
+    await expect(page.locator("#perfect-pr-section")).toHaveCount(0);
   });
 });
 

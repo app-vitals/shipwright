@@ -691,11 +691,56 @@ ${stageCardsMarkup()}
         <p id="reviewers-empty" class="empty-state" style="display:none">No review passes in this range</p>
       </section>`;
 
+  const perfectPrSection = `      <!-- Perfect PR -->
+      <section id="perfect-pr-section" class="section" aria-label="Perfect PR" ${stagedAttrs("perfectPr", 520)}>
+        <div class="section-header">
+          <h2 class="section-title">Perfect PR</h2>
+        </div>
+        ${stagedStatus("perfect PR", "Perfect PR: not available.")}
+        <div id="perfect-pr-content">
+          <p class="pp-headline"><span class="pp-headline-value" id="perfect-pr-headline" data-field="headline">--</span> <span class="pp-headline-label">perfect out of final${infoIcon("Perfect PRs out of perfect plus missed; blank and closed-without-merge are in neither side")}</span></p>
+          <div class="features-table-wrapper">
+            <table class="features-table" id="perfect-pr-parts-table">
+              <thead>
+                <tr>
+                  <th>Part</th>
+                  <th>Perfect out of known${infoIcon("PRs whose part passed, out of PRs with a known verdict for it")}</th>
+                  <th>Unknown${infoIcon("PRs with no verdict for this part yet; not counted in the rate")}</th>
+                </tr>
+              </thead>
+              <tbody id="perfect-pr-parts-tbody"></tbody>
+            </table>
+          </div>
+          <ul class="pp-counts">
+            <li>Blank verdict: <span id="perfect-pr-blank" data-field="blank">--</span></li>
+            <li>Closed without merge: <span id="perfect-pr-closed" data-field="closedWithoutMerge">--</span></li>
+          </ul>
+          <p class="pp-strict">Strict (30-day outcome): <span id="perfect-pr-strict" data-field="strict">--</span></p>
+          <p class="pp-note" id="perfect-pr-strict-note">Not yet known: PRs whose 30 days have not elapsed are left out; strict counts known-perfect out of PRs with a known 30-day outcome.</p>
+          <h3 class="panel-title">Weekly trend${infoIcon("Perfect and missed PRs per week; release markers show where a release first appeared")}</h3>
+          <div id="perfect-pr-trend"></div>
+          <p id="perfect-pr-trend-empty" class="empty-state" style="display:none">No weeks in this range</p>
+          <details class="pp-data" id="perfect-pr-trend-data">
+            <summary>Weekly data</summary>
+            <div class="features-table-wrapper">
+              <table class="features-table" id="perfect-pr-trend-table">
+                <thead>
+                  <tr><th>Week</th><th>Perfect</th><th>Missed</th><th>Final</th><th>Blank</th><th>Closed</th></tr>
+                </thead>
+                <tbody id="perfect-pr-trend-tbody"></tbody>
+              </table>
+            </div>
+          </details>
+        </div>
+      </section>`;
+
   const qualityContent = `      <section class="section" id="quality-tab" aria-label="Quality">
         <div class="section-header">
           <h2 class="section-title">Quality</h2>
         </div>
       </section>
+
+${perfectPrSection}
 
 ${qualitySections}${stagesSection ? `\n\n${stagesSection}` : ""}
 

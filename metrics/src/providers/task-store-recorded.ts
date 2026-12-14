@@ -22,6 +22,8 @@ import {
   type AccountScope,
   type CoverageSnapshotRecord,
   type CronTaskQuery,
+  type EditedAfterPlanningQuery,
+  type EditedAfterPlanningRecord,
   EXPORT_TASK_FIELDS,
   type ExportTaskRecord,
   type FetchLike,
@@ -49,6 +51,7 @@ import {
   TASK_RECORD_FIELDS,
   type TaskRecord,
   type TaskStoreClient,
+  TaskStoreClientError,
   taskAnchor,
   VERDICT_PR_FIELDS,
   type VerdictPrRecord,
@@ -127,6 +130,17 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     private readonly specs: SpecDocumentRecord[] = [],
     /** Canned GET /verification-checks/summary rows (metrics-quality-tab 5.4). */
     private readonly verificationChecks: VerificationCheckSummaryRecord["checks"] = [],
+    /**
+     * Canned GET /task-summaries/edited-after-planning body. An Error is
+     * thrown instead, to replay a failed call. The default replays a missing
+     * summary (the store's 404).
+     */
+    private readonly editedAfterPlanning:
+      | EditedAfterPlanningRecord
+      | Error = new TaskStoreClientError(
+      404,
+      "no edited-after-planning summary",
+    ),
   ) {}
 
   /** Tasks created in [from, to], like the live store's createdFrom/createdTo, stage-projected. */
@@ -284,6 +298,14 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
       to: params.to,
       checks: this.verificationChecks,
     };
+  }
+
+  async getEditedAfterPlanning(
+    _params: EditedAfterPlanningQuery,
+  ): Promise<EditedAfterPlanningRecord> {
+    if (this.editedAfterPlanning instanceof Error)
+      throw this.editedAfterPlanning;
+    return this.editedAfterPlanning;
   }
 
   async listWaitingSessions(
@@ -526,6 +548,11 @@ export class CallCountingTaskStoreClient implements TaskStoreClient {
   getVerificationCheckSummary(params: VerificationCheckSummaryQuery) {
     this.record("getVerificationCheckSummary", params);
     return this.inner.getVerificationCheckSummary(params);
+  }
+
+  getEditedAfterPlanning(params: EditedAfterPlanningQuery) {
+    this.record("getEditedAfterPlanning", params);
+    return this.inner.getEditedAfterPlanning(params);
   }
 }
 

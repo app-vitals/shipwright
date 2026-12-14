@@ -668,9 +668,44 @@ export class TaskStoreProvider implements MetricsProvider {
   }
 
   /**
+   * Edited-after-planning count for the window: one summary request. A
+   * missing summary (404) or a failed call resolves to null (unavailable), so
+   * the stage card degrades without failing the stages route.
+   */
+  private async editedAfterPlanningCount(
+    win: { from: string; to: string },
+    repo: string | undefined,
+  ): Promise<number | null> {
+    try {
+      const summary = await this.cache.get(
+        readKey({
+          kind: "editedAfterPlanning",
+          from: win.from,
+          to: win.to,
+          scope: repo ?? null,
+          account: this.account,
+        }),
+        () =>
+          this.taskStore.getEditedAfterPlanning({
+            repo,
+            from: win.from,
+            to: win.to,
+            accountId: this.account,
+          }),
+      );
+      return typeof summary.editedAfterPlanning === "number"
+        ? summary.editedAfterPlanning
+        : null;
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Stage-by-stage numbers from list reads only: one paged read each of the
    * created-in-range dev tasks, the PRs and the windowed tasks (ship times),
-   * plus one specs read. No per-task and no per-PR request.
+   * plus one specs read and one edited-after-planning summary. No per-task and
+   * no per-PR request.
    */
   async stages(
     range: QueryDateRange,
@@ -682,64 +717,70 @@ export class TaskStoreProvider implements MetricsProvider {
     const accountId = this.account;
     const repo = this.repo;
     const until = new Date(new Date(win.to).getTime() + 1).toISOString();
-    const [plannedTasks, prs, shippedTasks, allSpecs, checks] =
-      await Promise.all([
-        this.cache.get(
-          readKey({
-            kind: "stageTasks",
-            ...win,
-            scope: repo ?? null,
-            account: accountId,
-          }),
-          () => this.taskStore.listStageTasks({ ...win, repo, accountId }),
-        ),
-        this.cache.get(
-          readKey({
-            kind: "stagePrs",
-            ...win,
-            scope: repo ?? null,
-            account: accountId,
-          }),
-          () => this.taskStore.listStagePrs({ ...win, repo, accountId }),
-        ),
-        this.tasks(win),
-        this.cache.get(
-          readKey({ kind: "specs", scope: this.accountScope }),
-          () => this.taskStore.listSpecs(this.scope()),
-        ),
-        // One summary request for the window; a failure leaves the number not
-        // available rather than failing the whole section. The summary has no
-        // repo filter (account-wide only), so a repo-scoped provider skips it:
-        // account-wide counts must not sit beside repo-scoped numbers.
-        repo
-          ? null
-          : this.cache
-              .get(
-                readKey({
-                  kind: "verificationCheckSummary",
-                  since: win.from,
-                  until,
-                  account: accountId,
-                }),
-                () =>
-                  this.taskStore.getVerificationCheckSummary({
-                    from: win.from,
-                    to: until,
-                    ...this.scope(),
-                  }),
-              )
-              .then((r) => r.checks)
-              .catch((err: unknown) => {
-                console.warn(
-                  "[metrics] stages: verification check summary unavailable",
-                  {
-                    event: "stages_verification_summary_read_failed",
-                    error: err instanceof Error ? err.message : String(err),
-                  },
-                );
-                return null;
+    const [
+      plannedTasks,
+      prs,
+      shippedTasks,
+      allSpecs,
+      checks,
+      editedAfterPlanning,
+    ] = await Promise.all([
+      this.cache.get(
+        readKey({
+          kind: "stageTasks",
+          ...win,
+          scope: repo ?? null,
+          account: accountId,
+        }),
+        () => this.taskStore.listStageTasks({ ...win, repo, accountId }),
+      ),
+      this.cache.get(
+        readKey({
+          kind: "stagePrs",
+          ...win,
+          scope: repo ?? null,
+          account: accountId,
+        }),
+        () => this.taskStore.listStagePrs({ ...win, repo, accountId }),
+      ),
+      this.tasks(win),
+      this.cache.get(readKey({ kind: "specs", scope: this.accountScope }), () =>
+        this.taskStore.listSpecs(this.scope()),
+      ),
+      // One summary request for the window; a failure leaves the number not
+      // available rather than failing the whole section. The summary has no
+      // repo filter (account-wide only), so a repo-scoped provider skips it:
+      // account-wide counts must not sit beside repo-scoped numbers.
+      repo
+        ? null
+        : this.cache
+            .get(
+              readKey({
+                kind: "verificationCheckSummary",
+                since: win.from,
+                until,
+                account: accountId,
               }),
-      ]);
+              () =>
+                this.taskStore.getVerificationCheckSummary({
+                  from: win.from,
+                  to: until,
+                  ...this.scope(),
+                }),
+            )
+            .then((r) => r.checks)
+            .catch((err: unknown) => {
+              console.warn(
+                "[metrics] stages: verification check summary unavailable",
+                {
+                  event: "stages_verification_summary_read_failed",
+                  error: err instanceof Error ? err.message : String(err),
+                },
+              );
+              return null;
+            }),
+      this.editedAfterPlanningCount(win, repo),
+    ]);
     const specs = repo ? allSpecs.filter((s) => s.repo === repo) : allSpecs;
     return {
       from: win.from,
@@ -752,6 +793,7 @@ export class TaskStoreProvider implements MetricsProvider {
         verificationChecks: checks,
         from: win.from,
         to: win.to,
+        editedAfterPlanning,
       }),
       meta: { generatedAt: this.clock.now().toISOString() },
     };

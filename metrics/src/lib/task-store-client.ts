@@ -569,6 +569,18 @@ export interface VerificationCheckSummaryRecord {
   checks: VerificationCheckSummaryRow[];
 }
 
+/** GET /task-summaries/edited-after-planning: one count. */
+export interface EditedAfterPlanningRecord {
+  editedAfterPlanning: number;
+}
+
+/** Query of GET /task-summaries/edited-after-planning: `from` and `to` ISO, `to` inclusive. */
+export interface EditedAfterPlanningQuery extends AccountScope {
+  repo?: string;
+  from: string;
+  to: string;
+}
+
 /** Query of GET /verification-checks/summary: `from` inclusive, `to` exclusive. */
 export interface VerificationCheckSummaryQuery extends AccountScope {
   from: string;
@@ -808,6 +820,10 @@ export interface TaskStoreClient {
   getVerificationCheckSummary(
     params: VerificationCheckSummaryQuery,
   ): Promise<VerificationCheckSummaryRecord>;
+  /** Edited-after-planning count (GET /task-summaries/edited-after-planning). */
+  getEditedAfterPlanning(
+    params: EditedAfterPlanningQuery,
+  ): Promise<EditedAfterPlanningRecord>;
 }
 
 // ─── Window filtering ─────────────────────────────────────────────────────────
@@ -1315,6 +1331,19 @@ export class HttpTaskStoreClient implements TaskStoreClient {
         repo: params.repo,
         since: params.since,
         until: params.until,
+        accountId: this.account(params.accountId),
+      })}`,
+    );
+  }
+
+  async getEditedAfterPlanning(
+    params: EditedAfterPlanningQuery,
+  ): Promise<EditedAfterPlanningRecord> {
+    return this.fetch<EditedAfterPlanningRecord>(
+      `/task-summaries/edited-after-planning${HttpTaskStoreClient.query({
+        repo: params.repo,
+        from: params.from,
+        to: params.to,
         accountId: this.account(params.accountId),
       })}`,
     );

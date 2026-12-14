@@ -754,9 +754,10 @@ describe("renderDashboardPage — staged section markers", () => {
     );
   });
 
-  test("the Quality tab stages the feature table, the reviewers table and back to the plan", () => {
+  test("the Quality tab stages the perfect-PR section, the feature table, the reviewers table and back to the plan", () => {
     expect(stagedKeys(renderDashboardPage(QUALITY_OPTS)).sort()).toEqual([
       "features",
+      "perfectPr",
       "plan",
       "reviewers",
       "stages",
@@ -1210,6 +1211,53 @@ describe("renderDashboardPage — Quality tab", () => {
     });
     expect(html).not.toContain('class="tab-bar"');
     expect(html).not.toContain('id="quality-tab"');
+  });
+});
+
+describe("renderDashboardPage — perfect-PR section", () => {
+  const html = renderDashboardPage(QUALITY_OPTS);
+  const start = html.indexOf('id="perfect-pr-section"');
+  const section = html.slice(start, html.indexOf("</section>", start));
+
+  test("is the first section on the Quality tab, above Pipeline Quality", () => {
+    expect(start).toBeGreaterThan(-1);
+    expect(start).toBeLessThan(html.indexOf('id="pipeline-quality-section"'));
+    expect(start).toBeGreaterThan(html.indexOf('id="quality-tab"'));
+  });
+
+  test("has slots for the headline, parts, counts, strict figure and trend", () => {
+    for (const id of [
+      "perfect-pr-headline",
+      "perfect-pr-parts-tbody",
+      "perfect-pr-blank",
+      "perfect-pr-closed",
+      "perfect-pr-strict",
+      "perfect-pr-strict-note",
+      "perfect-pr-trend",
+      "perfect-pr-trend-tbody",
+    ]) {
+      expect(section).toContain(`id="${id}"`);
+    }
+    expect(section).toContain("Not yet known");
+  });
+
+  test("a failed section says not available and offers retry", () => {
+    expect(section).toContain("data-section-error");
+    expect(section).toContain("Perfect PR: not available.");
+    expect(section).toContain("data-section-retry");
+  });
+
+  test("Operations and the public page have no perfect-PR section", () => {
+    for (const opts of [PUBLIC_ON_OPTS, PUBLIC_OFF_OPTS]) {
+      expect(renderDashboardPage(opts)).not.toContain("perfect-pr-section");
+    }
+    expect(
+      renderDashboardPage({
+        ...QUALITY_OPTS,
+        tabs: undefined,
+        activeTab: undefined,
+      }),
+    ).not.toContain("perfect-pr-section");
   });
 });
 
