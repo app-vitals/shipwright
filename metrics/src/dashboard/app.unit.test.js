@@ -35,6 +35,7 @@ let buildExportHref;
 let buildCoreUrls;
 let buildSectionPath;
 let buildReviewerRows;
+let fmtStageNumber;
 let accountSearch;
 let bootAccount;
 let fmtPlanRate;
@@ -70,6 +71,7 @@ beforeAll(async () => {
     buildCoreUrls,
     buildSectionPath,
     buildReviewerRows,
+    fmtStageNumber,
     accountSearch,
     bootAccount,
     fmtPlanRate,
@@ -1475,6 +1477,48 @@ describe("buildSpeedRow", () => {
     });
     expect(r.mergeToDeployedMeta).toBe("based on 1 task");
     expect(r.waiting).toBe("--");
+  });
+});
+
+describe("fmtStageNumber", () => {
+  const num = (over) => ({
+    value: 1,
+    unit: "count",
+    numerator: null,
+    denominator: null,
+    ...over,
+  });
+
+  test("a ratio shows numerator/denominator and percentage", () => {
+    expect(
+      fmtStageNumber(
+        num({ value: 0.5, unit: "share", numerator: 5, denominator: 10 }),
+      ),
+    ).toBe("5/10 (50%)");
+  });
+
+  test("count, average and hours units", () => {
+    expect(fmtStageNumber(num({ value: 12 }))).toBe("12");
+    expect(fmtStageNumber(num({ value: 1.25, unit: "average" }))).toBe("1.3");
+    expect(fmtStageNumber(num({ value: 2.5, unit: "hours" }))).toBe("2.5h");
+  });
+
+  test("a zero value is a number, not not available", () => {
+    expect(fmtStageNumber(num({ value: 0 }))).toBe("0");
+  });
+
+  test("null value or missing number reads not available", () => {
+    expect(fmtStageNumber(num({ value: null, unit: "share" }))).toBe(
+      "not available",
+    );
+    expect(fmtStageNumber(undefined)).toBe("not available");
+    expect(fmtStageNumber(null)).toBe("not available");
+  });
+
+  test("the stages section path carries the range and account", () => {
+    expect(buildSectionPath("stages", "7d", "acct_1")).toBe(
+      "/quality/stages?preset=7d&accountId=acct_1",
+    );
   });
 });
 
