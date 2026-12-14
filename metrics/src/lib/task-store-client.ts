@@ -556,6 +556,25 @@ export interface ReviewPassSummaryQuery extends AccountScope {
   until?: string;
 }
 
+/** One (checkName, status) count of GET /verification-checks/summary. */
+export interface VerificationCheckSummaryRow {
+  checkName: string;
+  status: "ran_passed" | "ran_failed" | "skipped" | "timed_out";
+  count: number;
+}
+
+export interface VerificationCheckSummaryRecord {
+  from: string;
+  to: string;
+  checks: VerificationCheckSummaryRow[];
+}
+
+/** Query of GET /verification-checks/summary: `from` inclusive, `to` exclusive. */
+export interface VerificationCheckSummaryQuery extends AccountScope {
+  from: string;
+  to: string;
+}
+
 /** The change windows (days) GET /readiness/summary accepts. */
 export const READINESS_CHANGE_WINDOWS = [1, 7, 30, 90] as const;
 export type ReadinessChangeWindow = (typeof READINESS_CHANGE_WINDOWS)[number];
@@ -785,6 +804,10 @@ export interface TaskStoreClient {
   getReviewPassSummary(
     params?: ReviewPassSummaryQuery,
   ): Promise<ReviewPassSummaryRecord>;
+  /** Verification checks counted by check name and status (GET /verification-checks/summary). */
+  getVerificationCheckSummary(
+    params: VerificationCheckSummaryQuery,
+  ): Promise<VerificationCheckSummaryRecord>;
 }
 
 // ─── Window filtering ─────────────────────────────────────────────────────────
@@ -1292,6 +1315,18 @@ export class HttpTaskStoreClient implements TaskStoreClient {
         repo: params.repo,
         since: params.since,
         until: params.until,
+        accountId: this.account(params.accountId),
+      })}`,
+    );
+  }
+
+  async getVerificationCheckSummary(
+    params: VerificationCheckSummaryQuery,
+  ): Promise<VerificationCheckSummaryRecord> {
+    return this.fetch<VerificationCheckSummaryRecord>(
+      `/verification-checks/summary${HttpTaskStoreClient.query({
+        from: params.from,
+        to: params.to,
         accountId: this.account(params.accountId),
       })}`,
     );

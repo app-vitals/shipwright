@@ -132,6 +132,12 @@ class CountingTaskStoreClient implements TaskStoreClient {
   ) {
     return this.inner.getReviewPassSummary(params);
   }
+
+  getVerificationCheckSummary(
+    params: Parameters<TaskStoreClient["getVerificationCheckSummary"]>[0],
+  ) {
+    return this.inner.getVerificationCheckSummary(params);
+  }
 }
 
 // ─── Cassettes ────────────────────────────────────────────────────────────────

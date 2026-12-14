@@ -52,6 +52,8 @@ import {
   taskAnchor,
   VERDICT_PR_FIELDS,
   type VerdictPrRecord,
+  type VerificationCheckSummaryQuery,
+  type VerificationCheckSummaryRecord,
   type WaitingSessionRecord,
 } from "../lib/task-store-client.ts";
 
@@ -123,6 +125,8 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     private readonly reviewPasses: ReviewPassSummaryRecord = { reviewers: [] },
     /** Canned GET /documents?kind=spec rows (rows may carry accountId). */
     private readonly specs: SpecDocumentRecord[] = [],
+    /** Canned GET /verification-checks/summary rows (metrics-quality-tab 5.4). */
+    private readonly verificationChecks: VerificationCheckSummaryRecord["checks"] = [],
   ) {}
 
   /** Tasks created in [from, to], like the live store's createdFrom/createdTo, stage-projected. */
@@ -270,6 +274,16 @@ export class RecordedTaskStoreClient implements TaskStoreClient {
     _params?: ReviewPassSummaryQuery,
   ): Promise<ReviewPassSummaryRecord> {
     return this.reviewPasses;
+  }
+
+  async getVerificationCheckSummary(
+    params: VerificationCheckSummaryQuery,
+  ): Promise<VerificationCheckSummaryRecord> {
+    return {
+      from: params.from,
+      to: params.to,
+      checks: this.verificationChecks,
+    };
   }
 
   async listWaitingSessions(
@@ -507,6 +521,11 @@ export class CallCountingTaskStoreClient implements TaskStoreClient {
   getReviewPassSummary(params?: ReviewPassSummaryQuery) {
     this.record("getReviewPassSummary", params);
     return this.inner.getReviewPassSummary(params);
+  }
+
+  getVerificationCheckSummary(params: VerificationCheckSummaryQuery) {
+    this.record("getVerificationCheckSummary", params);
+    return this.inner.getVerificationCheckSummary(params);
   }
 }
 

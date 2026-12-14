@@ -681,30 +681,52 @@ export class TaskStoreProvider implements MetricsProvider {
     const win = resolveQueryRange(range, this.clock);
     const accountId = this.account;
     const repo = this.repo;
-    const [plannedTasks, prs, shippedTasks, allSpecs] = await Promise.all([
-      this.cache.get(
-        readKey({
-          kind: "stageTasks",
-          ...win,
-          scope: repo ?? null,
-          account: accountId,
-        }),
-        () => this.taskStore.listStageTasks({ ...win, repo, accountId }),
-      ),
-      this.cache.get(
-        readKey({
-          kind: "stagePrs",
-          ...win,
-          scope: repo ?? null,
-          account: accountId,
-        }),
-        () => this.taskStore.listStagePrs({ ...win, repo, accountId }),
-      ),
-      this.tasks(win),
-      this.cache.get(readKey({ kind: "specs", scope: this.accountScope }), () =>
-        this.taskStore.listSpecs(this.scope()),
-      ),
-    ]);
+    const until = new Date(new Date(win.to).getTime() + 1).toISOString();
+    const [plannedTasks, prs, shippedTasks, allSpecs, checks] =
+      await Promise.all([
+        this.cache.get(
+          readKey({
+            kind: "stageTasks",
+            ...win,
+            scope: repo ?? null,
+            account: accountId,
+          }),
+          () => this.taskStore.listStageTasks({ ...win, repo, accountId }),
+        ),
+        this.cache.get(
+          readKey({
+            kind: "stagePrs",
+            ...win,
+            scope: repo ?? null,
+            account: accountId,
+          }),
+          () => this.taskStore.listStagePrs({ ...win, repo, accountId }),
+        ),
+        this.tasks(win),
+        this.cache.get(
+          readKey({ kind: "specs", scope: this.accountScope }),
+          () => this.taskStore.listSpecs(this.scope()),
+        ),
+        // One summary request for the window; a failure leaves the number not
+        // available rather than failing the whole section.
+        this.cache
+          .get(
+            readKey({
+              kind: "verificationCheckSummary",
+              since: win.from,
+              until,
+              account: accountId,
+            }),
+            () =>
+              this.taskStore.getVerificationCheckSummary({
+                from: win.from,
+                to: until,
+                ...this.scope(),
+              }),
+          )
+          .then((r) => r.checks)
+          .catch(() => null),
+      ]);
     const specs = repo ? allSpecs.filter((s) => s.repo === repo) : allSpecs;
     return {
       from: win.from,
@@ -714,6 +736,7 @@ export class TaskStoreProvider implements MetricsProvider {
         plannedTasks,
         prs,
         shippedTasks,
+        verificationChecks: checks,
         from: win.from,
         to: win.to,
       }),
