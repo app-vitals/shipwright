@@ -199,6 +199,8 @@ export type ExportTaskRecord = Pick<
   | "source"
   | "originKind"
   | "originRef"
+  | "planDocumentId"
+  | "specDocumentId"
 >;
 
 const EXPORT_TASK_KEYS = {
@@ -222,6 +224,8 @@ const EXPORT_TASK_KEYS = {
   source: true,
   originKind: true,
   originRef: true,
+  planDocumentId: true,
+  specDocumentId: true,
 } satisfies Record<keyof ExportTaskRecord, true>;
 
 /** Every ExportTaskRecord key — the `fields` for export task reads. */
