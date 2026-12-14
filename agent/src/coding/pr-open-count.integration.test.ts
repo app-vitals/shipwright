@@ -74,8 +74,17 @@ function makeHarness(
       new Response(JSON.stringify(b), { status: 200 });
     if (u.pathname === "/prs" && (init?.method ?? "GET") === "GET") {
       const state = u.searchParams.get("state");
+      // Honor the `fields` projection like the real task store: only the
+      // named keys come back, so a key dropped from the list is absent.
+      const fields = u.searchParams.get("fields")?.split(",");
+      const project = (p: Stored) =>
+        fields
+          ? Object.fromEntries(
+              Object.entries(p).filter(([k]) => fields.includes(k)),
+            )
+          : p;
       return json({
-        prs: stored.filter((p) => p.state === state),
+        prs: stored.filter((p) => p.state === state).map(project),
         nextCursor: null,
       });
     }
@@ -148,6 +157,13 @@ describe("count at open on the PR-state tick", () => {
     const h = makeHarness([{ state: "merged" }]);
     await reconcilePrState(h.deps);
     expect(h.patches).toEqual([{ id: "pr-1", body: { commitsAtOpen: 2 } }]);
+  });
+
+  test("merged record with a recorded count is not re-fetched or re-patched", async () => {
+    const h = makeHarness([{ state: "merged", commitsAtOpen: 2 }]);
+    await reconcilePrState(h.deps);
+    expect(h.patches).toEqual([]);
+    expect(h.ghCalls).toEqual([]);
   });
 
   test("fetch failure leaves the count null and the pass completes", async () => {
