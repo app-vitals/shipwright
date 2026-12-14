@@ -113,6 +113,10 @@ import type { GeneratedTool } from "./generated-tools.ts";
  * metrics-quality-tab 4.2 added `GET /verification-checks/summary` (check
  * counts by name and status). Its derived tool name,
  * `verification-checks_summary`, is excluded.
+ * metrics-quality-tab-4.1 added `GET /task-summaries/edited-after-planning`
+ * (count of tasks whose description or model changed after creation). Its
+ * derived tool name, `task-summaries_edited_after_planning`, is excluded: it
+ * is a quality record for the metrics dashboard, kept off the public surface.
  *
  * metrics-quality-tab-4.3 added `GET /review-passes/summary` (the review-pass
  * summary by reviewer type). Its derived tool name, `review-passes_summary`,
@@ -185,6 +189,8 @@ export const EXCLUDED_TOOLS: readonly string[] = [
   // verification-checks: summary by check name and status (metrics-quality-tab
   // 4.2) — an aggregate read kept off the public surface.
   "verification-checks_summary",
+  // task-summaries: edited-after-planning count (metrics-quality-tab-4.1).
+  "task-summaries_edited_after_planning",
   // review-passes: summary by reviewer type (metrics-quality-tab-4.3).
   "review-passes_summary",
 ] as const;

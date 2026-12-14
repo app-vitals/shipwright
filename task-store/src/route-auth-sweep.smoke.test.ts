@@ -51,6 +51,7 @@ function makeApp() {
     verificationCheckService: unreachable(),
     documentService: unreachable(),
     coverageSnapshotService: unreachable(),
+    editedAfterPlanningService: unreachable(),
     readinessSnapshotService: unreachable(),
     readinessSummaryService: unreachable(),
     repoCronRunService: unreachable(),

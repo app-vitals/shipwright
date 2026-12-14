@@ -4116,3 +4116,37 @@ export const ReviewFindingListResponseSchema = z
     nextCursor: nextCursorField,
   })
   .openapi("ReviewFindingListResponse");
+
+// ─── Task summaries (metrics-quality-tab 4.1) ────────────────────────────────
+
+/** Query params for GET /task-summaries/edited-after-planning */
+export const EditedAfterPlanningQuerySchema = z
+  .object({
+    repo: z.string().optional().openapi({
+      example: "org/repo",
+      description: "Only tasks of this repo.",
+    }),
+    from: z.string().optional().openapi({
+      example: "2026-12-01T00:00:00.000Z",
+      description: "ISO timestamp; only edits made at or after it.",
+    }),
+    to: z.string().optional().openapi({
+      example: "2026-12-08T00:00:00.000Z",
+      description: "ISO timestamp; only edits made at or before it.",
+    }),
+    accountId: z.string().optional().openapi({
+      example: "acct_123",
+      description: "Admin tokens only: narrow to one account.",
+    }),
+  })
+  .openapi("EditedAfterPlanningQuery");
+
+export const EditedAfterPlanningResponseSchema = z
+  .object({
+    editedAfterPlanning: z.number().int().openapi({
+      example: 3,
+      description:
+        "Distinct tasks with a description or model edit in the window.",
+    }),
+  })
+  .openapi("EditedAfterPlanningResponse");
