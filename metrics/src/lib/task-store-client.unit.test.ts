@@ -481,6 +481,40 @@ describe("HttpTaskStoreClient readiness summary (RDY-5.1)", () => {
     expect(urls[1]).toBe("http://store/review-passes/summary");
   });
 
+  test("getEditedAfterPlanning reads GET /task-summaries/edited-after-planning with repo, range and account", async () => {
+    const urls: string[] = [];
+    const body = { editedAfterPlanning: 3 };
+    const client = new HttpTaskStoreClient(
+      "http://store",
+      "tok",
+      async (input) => {
+        urls.push(input);
+        return {
+          ok: true,
+          status: 200,
+          text: async () => "",
+          json: async () => body,
+        };
+      },
+    );
+    expect(
+      await client.getEditedAfterPlanning({
+        repo: "o/r",
+        from: "2026-06-01T00:00:00.000Z",
+        to: "2026-06-02T00:00:00.000Z",
+        accountId: "acc1",
+      }),
+    ).toEqual(body);
+    const url = new URL(urls[0] as string);
+    expect(url.pathname).toBe("/task-summaries/edited-after-planning");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      repo: "o/r",
+      from: "2026-06-01T00:00:00.000Z",
+      to: "2026-06-02T00:00:00.000Z",
+      accountId: "acc1",
+    });
+  });
+
   test("a non-2xx response throws TaskStoreClientError", async () => {
     const client = new HttpTaskStoreClient("http://store", "tok", async () => ({
       ok: false,

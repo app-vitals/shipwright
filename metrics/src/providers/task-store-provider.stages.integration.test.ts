@@ -6,6 +6,7 @@
  */
 
 import { describe, expect, test } from "bun:test";
+import { TaskStoreClientError } from "../lib/task-store-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
 import {
@@ -220,13 +221,100 @@ describe("TaskStoreProvider.stages", () => {
     expect(store.count("listStagePrs")).toBe(1);
     expect(store.count("listSpecs")).toBe(1);
     expect(store.count("listTasks")).toBe(1);
+    expect(store.count("getEditedAfterPlanning")).toBe(1);
     // Nothing else: no read scales with the number of tasks or PRs.
-    expect(store.calls.length).toBe(4);
+    expect(store.calls.length).toBe(5);
     expect(store.calls.map((c) => c.method).sort()).toEqual([
+      "getEditedAfterPlanning",
       "listSpecs",
       "listStagePrs",
       "listStageTasks",
       "listTasks",
     ]);
+  });
+});
+
+describe("TaskStoreProvider.stages: edited after planning", () => {
+  function editedSetup(
+    summary: { editedAfterPlanning: number } | Error | undefined,
+    account = "a1",
+  ) {
+    const store = new CallCountingTaskStoreClient(
+      new RecordedTaskStoreClient(
+        tasks as never,
+        prs as never,
+        [],
+        [],
+        [],
+        undefined,
+        true,
+        undefined,
+        [],
+        2,
+        [],
+        undefined,
+        specs,
+        summary,
+      ),
+    );
+    const provider = new TaskStoreProvider(
+      store,
+      new RecordedAdminMetricsClient({
+        totals: ZERO,
+        byAgent: [],
+        byCron: [],
+        byModel: [],
+        daily: [],
+        byCronModel: [],
+        byPhase: [],
+      } as never),
+      FixedClock("2026-06-10T12:00:00.000Z"),
+      undefined,
+      0,
+      account,
+    );
+    return { store, provider };
+  }
+
+  test("success: the summary count is shown on the plan-session card", async () => {
+    const { provider } = editedSetup({ editedAfterPlanning: 4 });
+    const { stages } = await provider.stages("7d");
+    expect(stages.planSession.editedAfterPlanning).toMatchObject({
+      value: 4,
+      unit: "count",
+    });
+  });
+
+  test("a zero summary is shown as 0", async () => {
+    const { provider } = editedSetup({ editedAfterPlanning: 0 });
+    const { stages } = await provider.stages("7d");
+    expect(stages.planSession.editedAfterPlanning.value).toBe(0);
+  });
+
+  test("failure: a failed summary call is unavailable and the route still answers", async () => {
+    const { provider } = editedSetup(new Error("task store 500"));
+    const { stages } = await provider.stages("7d");
+    expect(stages.planSession.editedAfterPlanning.value).toBeNull();
+    // The rest of the stage numbers are unaffected.
+    expect(stages.planSession.tasksPlanned.value).toBe(3);
+  });
+
+  test("a missing summary (404) is unavailable", async () => {
+    const { provider } = editedSetup(
+      new TaskStoreClientError(404, "not found"),
+    );
+    const { stages } = await provider.stages("7d");
+    expect(stages.planSession.editedAfterPlanning.value).toBeNull();
+  });
+
+  test("one summary request per stages computation, scoped to the range and account", async () => {
+    const { store, provider } = editedSetup({ editedAfterPlanning: 4 });
+    const res = await provider.stages("7d");
+    expect(store.count("getEditedAfterPlanning")).toBe(1);
+    expect(
+      store.calls.find((c) => c.method === "getEditedAfterPlanning"),
+    ).toMatchObject({
+      params: { accountId: "a1", from: res.from, to: res.to },
+    });
   });
 });
