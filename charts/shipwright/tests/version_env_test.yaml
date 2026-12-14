@@ -1,0 +1,82 @@
+suite: SHIPWRIGHT_VERSIONS admin env (VER-1.1)
+# The admin Deployment carries a JSON map of the chart version and the image tag of every
+# enabled Shipwright component. Tags only: no repositories, registries or other config.
+templates:
+  - templates/admin-deployment.yaml
+tests:
+  - it: renders the chart version and default component tags
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_VERSIONS
+            value: '{"chart":"1.32.0","images":{"admin":"admin-v1.370.0","agent":"agent-v1.510.0","metrics":"metrics-v1.204.0"}}'
+  - it: follows overridden image tags
+    set:
+      admin.image.tag: a1
+      metrics.image.tag: m1
+      agent.image.tag: g1
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_VERSIONS
+            value: '{"chart":"1.32.0","images":{"admin":"a1","agent":"g1","metrics":"m1"}}'
+  - it: adds optional components only when enabled
+    set:
+      taskStore.enabled: true
+      mcpServer.enabled: true
+      chat.enabled: true
+      agent.voice.enabled: true
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_VERSIONS
+            value: '{"chart":"1.32.0","images":{"admin":"admin-v1.370.0","agent":"agent-v1.510.0","chat":"1.73.0","mcpServer":"mcp-server-v0.35.0","metrics":"metrics-v1.204.0","taskStore":"task-store-v1.266.0","whisper":"v2.0.1"}}'
+  - it: omits whisper when voice uses another provider
+    set:
+      agent.voice.enabled: true
+      agent.voice.provider: groq
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "SHIPWRIGHT_VERSIONS")].value
+          pattern: whisper
+  - it: lists per-type agent image overrides under agentTypes
+    set:
+      agent.provisioning.images.coding.repository: ghcr.io/acme/agent-coding
+      agent.provisioning.images.coding.tag: v1
+    asserts:
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_VERSIONS
+            value: '{"chart":"1.32.0","images":{"admin":"admin-v1.370.0","agent":"agent-v1.510.0","agentTypes":{"coding":"v1"},"metrics":"metrics-v1.204.0"}}'
+  - it: never includes a registry or repository
+    set:
+      taskStore.enabled: true
+      mcpServer.enabled: true
+      chat.enabled: true
+      agent.voice.enabled: true
+      agent.provisioning.images.coding.repository: ghcr.io/acme/agent-coding
+      agent.provisioning.images.coding.tag: v1
+    asserts:
+      - notMatchRegex:
+          path: spec.template.spec.containers[0].env[?(@.name == "SHIPWRIGHT_VERSIONS")].value
+          pattern: "ghcr\\.io|docker\\.io|onerahmet|repository"
+  - it: lets an operator extraEnv entry override SHIPWRIGHT_VERSIONS
+    set:
+      admin.extraEnv:
+        - name: SHIPWRIGHT_VERSIONS
+          value: custom
+    asserts:
+      - notContains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_VERSIONS
+            value: '{"chart":"1.32.0","images":{"admin":"admin-v1.370.0","agent":"agent-v1.510.0","metrics":"metrics-v1.204.0"}}'
+      - contains:
+          path: spec.template.spec.containers[0].env
+          content:
+            name: SHIPWRIGHT_VERSIONS
+            value: custom
