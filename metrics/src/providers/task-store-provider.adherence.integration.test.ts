@@ -5,7 +5,10 @@
  */
 
 import { describe, expect, test } from "bun:test";
-import type { AdherenceSummary } from "../lib/admin-metrics-client.ts";
+import type {
+  AdherenceSummary,
+  AdminMetricsClient,
+} from "../lib/admin-metrics-client.ts";
 import { AdminMetricsClientError } from "../lib/admin-metrics-client.ts";
 import { FixedClock } from "../lib/test-helpers.ts";
 import { TaskStoreProvider } from "./task-store-provider.ts";
@@ -60,6 +63,23 @@ describe("TaskStoreProvider.adherenceSummary", () => {
   test("returns the admin summary for the range", async () => {
     const p = make(new RecordedAdminMetricsClient(CRON, SUMMARY));
     expect(await p.adherenceSummary("7d")).toEqual(SUMMARY);
+  });
+
+  test("each account gets its own cached summary from one provider", async () => {
+    const calls: Array<string | undefined> = [];
+    const admin: AdminMetricsClient = {
+      cronRunTokenStats: async () => CRON,
+      adherenceSummary: async (params) => {
+        calls.push(params.accountId);
+        return { ...SUMMARY, accountId: params.accountId ?? null };
+      },
+    };
+    const p = make(admin);
+    const all = await p.adherenceSummary("7d", null);
+    const acct9 = await p.adherenceSummary("7d", "acct-9");
+    expect(all.accountId).toBeNull();
+    expect(acct9.accountId).toBe("acct-9");
+    expect(calls).toEqual([undefined, "acct-9"]);
   });
 
   test("an admin failure propagates so the route can answer not available", async () => {
