@@ -146,6 +146,9 @@ const FeatureMetricSchema = z
     avgActualH: z.number().nullable().openapi({ example: 2.5 }),
     avgEstimatedH: z.number().nullable().openapi({ example: 3.0 }),
     ciFirstPassRate: z.number().nullable().openapi({ example: 75 }),
+    cleanFirstReviewTotal: z.number().int().openapi({ example: 4 }),
+    cleanFirstReviewClean: z.number().int().openapi({ example: 3 }),
+    cleanFirstReviewRate: z.number().nullable().openapi({ example: 75 }),
   })
   .openapi("FeatureMetric");
 

@@ -673,12 +673,24 @@ function makeFeaturesHandler(
             ? Math.round((ci.firstPass / ci.total) * 10000) / 100
             : null;
 
+        const cleanFirstReviewTotal = toNum(row.clean_first_review_total);
+        const cleanFirstReviewClean = toNum(row.clean_first_review_clean);
+        const cleanFirstReviewRate =
+          cleanFirstReviewTotal > 0
+            ? Math.round(
+                (cleanFirstReviewClean / cleanFirstReviewTotal) * 10000,
+              ) / 100
+            : null;
+
         return {
           prefix,
           tasksCompleted: toNum(row.tasks_completed),
           avgActualH,
           avgEstimatedH,
           ciFirstPassRate,
+          cleanFirstReviewTotal,
+          cleanFirstReviewClean,
+          cleanFirstReviewRate,
         };
       });
 

@@ -766,6 +766,15 @@
     $("ci-first").textContent = fmtInt(data.ciFirstPass);
     $("ci-fix-avg").textContent = fmtNum(data.avgFixAttempts);
 
+    // Clean first review: no value (not 0%) when nothing was reviewed.
+    $("cfr-rate").textContent =
+      data.cleanFirstReviewRate === null ||
+      data.cleanFirstReviewRate === undefined
+        ? "--"
+        : fmtPct(data.cleanFirstReviewRate);
+    $("cfr-clean").textContent = fmtInt(data.cleanFirstReviewClean);
+    $("cfr-total").textContent = fmtInt(data.cleanFirstReviewTotal);
+
     // Simplify
     $("simplify-total").textContent = fmtInt(data.simplifyTotalFixes);
     const cats = [
@@ -924,6 +933,13 @@
           text:
             f.ciFirstPassRate !== null && f.ciFirstPassRate !== undefined
               ? fmtPct(f.ciFirstPassRate)
+              : "--",
+        },
+        {
+          text:
+            f.cleanFirstReviewRate !== null &&
+            f.cleanFirstReviewRate !== undefined
+              ? `${fmtPct(f.cleanFirstReviewRate)} (${fmtInt(f.cleanFirstReviewClean)} of ${fmtInt(f.cleanFirstReviewTotal)})`
               : "--",
         },
       ];
