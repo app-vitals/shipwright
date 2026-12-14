@@ -56,13 +56,14 @@ const PUBLIC_APP_ROUTES: PublicRoute[] = [
   })),
 ];
 
-function makeMetricsApp() {
+function makeMetricsApp(qualityTabEnabled = false) {
   return createMetricsApp(
     parseApiKeys("admin:sk_sweep_key:*"),
     makeAccountsClientMock(async () => []),
     {
       provider: unreachableProvider,
       sessionSecret: "sweep-session-secret-32-bytes-min",
+      qualityTabEnabled,
     },
   );
 }
@@ -70,6 +71,19 @@ function makeMetricsApp() {
 describe("metrics route authentication sweep", () => {
   it("authenticated app: no route answers unauthenticated requests unless declared public", async () => {
     await assertRoutesAuthenticated(makeMetricsApp(), {
+      publicRoutes: PUBLIC_ROUTES,
+      loginPath: "/admin/login",
+    });
+  });
+
+  it("authenticated app with the Quality tab on: Quality routes are mounted and reject unauthenticated requests", async () => {
+    const app = makeMetricsApp(true);
+    expect(
+      app.routes.some(
+        (r) => r.method === "GET" && r.path.startsWith("/metrics/quality/"),
+      ),
+    ).toBe(true);
+    await assertRoutesAuthenticated(app, {
       publicRoutes: PUBLIC_ROUTES,
       loginPath: "/admin/login",
     });

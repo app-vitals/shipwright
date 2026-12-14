@@ -535,7 +535,7 @@ exports[`renderDashboardPage — snapshot renders full page for a regular user 1
 
   </div>
 
-  <script>window.__METRICS_BASE__ = ""; window.__ADMIN_BASE__ = ""; window.__IS_ADMIN__ = false;</script>
+  <script>window.__METRICS_BASE__ = ""; window.__ADMIN_BASE__ = ""; window.__IS_ADMIN__ = false; window.__ACTIVE_TAB__ = "operations";</script>
   <script src="/dashboard/chart.js"></script>
   <script src="/dashboard/app.js"></script>
 </body>
@@ -1077,7 +1077,7 @@ exports[`renderDashboardPage — snapshot renders full page for an owner 1`] = `
 
   </div>
 
-  <script>window.__METRICS_BASE__ = ""; window.__ADMIN_BASE__ = ""; window.__IS_ADMIN__ = false;</script>
+  <script>window.__METRICS_BASE__ = ""; window.__ADMIN_BASE__ = ""; window.__IS_ADMIN__ = false; window.__ACTIVE_TAB__ = "operations";</script>
   <script src="/dashboard/chart.js"></script>
   <script src="/dashboard/app.js"></script>
 </body>
@@ -1619,7 +1619,7 @@ exports[`renderDashboardPage — MG-1.2 clickable metric graphs snapshot matches
 
   </div>
 
-  <script>window.__METRICS_BASE__ = ""; window.__ADMIN_BASE__ = ""; window.__IS_ADMIN__ = false;</script>
+  <script>window.__METRICS_BASE__ = ""; window.__ADMIN_BASE__ = ""; window.__IS_ADMIN__ = false; window.__ACTIVE_TAB__ = "operations";</script>
   <script src="/dashboard/chart.js"></script>
   <script src="/dashboard/app.js"></script>
 </body>
@@ -2052,7 +2052,7 @@ exports[`renderDashboardPage — cost efficiency removed readOnly page snapshot 
 
   </div>
 
-  <script>window.__METRICS_BASE__ = ""; window.__ADMIN_BASE__ = ""; window.__IS_ADMIN__ = false;</script>
+  <script>window.__METRICS_BASE__ = ""; window.__ADMIN_BASE__ = ""; window.__IS_ADMIN__ = false; window.__ACTIVE_TAB__ = "operations";</script>
   <script src="/dashboard/chart.js"></script>
   <script src="/dashboard/app.js"></script>
 </body>

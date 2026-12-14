@@ -20,6 +20,7 @@
  *   * /readiness/summary — fleet readiness roll-up (RDY-4.1)
  *   * /readiness/catalogue — static readiness catalogue text (RDY-13.2)
  *   * /prs/:id/review-passes — record/list per-reviewer review outcomes and findings
+ *   * /review-passes/summary — per-reviewer-type review-pass summary
  *   * /readiness-snapshots/* — record/list per-commit agent-readiness snapshots
  *   * /cron-runs/* — append/list per-repo system-cron run records
  *   * /patrol-findings/* — batch-upsert/list cross-run patrol findings
@@ -65,6 +66,7 @@ import type { ReadinessSnapshotServiceLike } from "./readiness-snapshot-service.
 import type { ReadinessSummaryServiceLike } from "./readiness-summary-service.ts";
 import type { RepoCronRunServiceLike } from "./repo-cron-run-service.ts";
 import type { ReviewPassServiceLike } from "./review-pass-service.ts";
+import type { ReviewPassSummaryServiceLike } from "./review-pass-summary-service.ts";
 import { createBlockEpisodesRoutes } from "./routes/block-episodes.ts";
 import { createCiResultReadRoutes } from "./routes/ci-result-reads.ts";
 import { createCoverageSnapshotsRoutes } from "./routes/coverage-snapshots.ts";
@@ -75,6 +77,7 @@ import { createPrsRoutes } from "./routes/prs.ts";
 import { createReadinessCatalogueRoutes } from "./routes/readiness-catalogue.ts";
 import { createReadinessSnapshotsRoutes } from "./routes/readiness-snapshots.ts";
 import { createReadinessSummaryRoutes } from "./routes/readiness-summary.ts";
+import { createReviewPassSummaryRoutes } from "./routes/review-pass-summary.ts";
 import { createSessionsRoutes } from "./routes/sessions.ts";
 import { createSystemCronsRoutes } from "./routes/system-crons.ts";
 import { createTasksRoutes } from "./routes/tasks.ts";
@@ -168,6 +171,9 @@ const noopVerificationCheckService: VerificationCheckServiceLike = {
   async listSince(_since, _opts?) {
     return { checks: [], total: 0 };
   },
+  async summary() {
+    return { checks: [] };
+  },
 };
 
 /** Disabled DocumentService used when the feature is not wired up in a test context. */
@@ -255,6 +261,13 @@ const noopCiResultReadService: CiResultReadServiceLike = {
   },
 };
 
+/** Empty ReviewPassSummaryService used when the feature is not wired up in a test context. */
+const noopReviewPassSummaryService: ReviewPassSummaryServiceLike = {
+  async summary() {
+    return { reviewers: [] };
+  },
+};
+
 /** Empty ReadinessSummaryService used when the feature is not wired up in a test context. */
 const noopReadinessSummaryService: ReadinessSummaryServiceLike = {
   async summary() {
@@ -322,6 +335,8 @@ export interface TaskStoreDeps {
   blockEpisodeService?: BlockEpisodeReadServiceLike;
   readinessSnapshotService?: ReadinessSnapshotServiceLike;
   readinessSummaryService?: ReadinessSummaryServiceLike;
+  /** metrics-quality-tab-4.3: GET /review-passes/summary. */
+  reviewPassSummaryService?: ReviewPassSummaryServiceLike;
   /** pipeline-friction-3.2: GET /ci-results and /ci-results/summary. */
   ciResultReadService?: CiResultReadServiceLike;
   repoCronRunService?: RepoCronRunServiceLike;
@@ -522,6 +537,12 @@ export function createTaskStoreApp(
     "/ci-results",
     createCiResultReadRoutes(
       deps.ciResultReadService ?? noopCiResultReadService,
+    ),
+  );
+  app.route(
+    "/review-passes",
+    createReviewPassSummaryRoutes(
+      deps.reviewPassSummaryService ?? noopReviewPassSummaryService,
     ),
   );
   app.route(

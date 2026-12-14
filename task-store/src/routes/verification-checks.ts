@@ -17,6 +17,9 @@
  * taskId/prId in the body, GET takes them as alternative query params.
  *
  * Routes:
+ *   GET  /verification-checks/summary  counts by checkName and status over a
+ *                              from/to window (registered before any
+ *                              parameterised path; off the MCP surface)
  *   POST /verification-checks  record one outcome
  *                              {taskId? | prId?, repo, checkName, status,
  *                               reasonCategory?, learnedFromCategory?,
@@ -53,6 +56,8 @@ import {
   VerificationCheckListQuerySchema,
   VerificationCheckListResponseSchema,
   VerificationCheckSchema,
+  VerificationCheckSummaryQuerySchema,
+  VerificationCheckSummaryResponseSchema,
 } from "../openapi-schemas.ts";
 import type {
   VerificationCheckScope,
@@ -129,6 +134,28 @@ const listRoute = createRoute({
   },
 });
 
+const summaryRoute = createRoute({
+  method: "get",
+  path: "/summary",
+  tags: ["Verification Checks"],
+  summary: "Count verification checks by check name and status over a range",
+  description:
+    "Returns `{ from, to, checks: [{ checkName, status, count }] }` for checks whose `at` is in `[from, to)`, from one grouped query. Both `from` and `to` are required ISO timestamps; a malformed value, or `from` not earlier than `to`, is `400`. Rows are sorted by checkName then status; pairs with no checks are omitted. Agent tokens only count rows in their own account and in the token's repos; admin tokens are unrestricted and may narrow with `?accountId=`. Kept off the MCP tool surface.",
+  request: { query: VerificationCheckSummaryQuerySchema },
+  responses: {
+    200: {
+      content: {
+        "application/json": { schema: VerificationCheckSummaryResponseSchema },
+      },
+      description: "Verification check counts",
+    },
+    400: {
+      content: { "application/json": { schema: ErrorSchema } },
+      description: "Bad request — missing, malformed or inverted from/to",
+    },
+  },
+});
+
 // ─── Factory ──────────────────────────────────────────────────────────────────
 
 /** Caller scope: repos null = admin; accountId null = admin without ?accountId=. */
@@ -140,6 +167,20 @@ export function createVerificationChecksRoutes(
   service: VerificationCheckServiceLike,
 ): OpenAPIHono<TaskStoreAuthEnv> {
   const app = new OpenAPIHono<TaskStoreAuthEnv>();
+
+  // ─── Summary ───────────────────────────────────────────────────────────────
+  // Registered first so a future "/:id" route can never shadow it; "/summary"
+  // does not collide with the "/" list route.
+  // biome-ignore lint/suspicious/noExplicitAny: handler returns plain JSON; matches sibling handlers
+  app.openapi(summaryRoute, async (c): Promise<any> => {
+    const from = c.req.query("from");
+    const to = c.req.query("to");
+    if (!from || !to) {
+      throw new BadRequestError("from and to are required");
+    }
+    const result = await service.summary({ from, to }, callerScope(c));
+    return c.json({ from, to, checks: result.checks }, 200);
+  });
 
   // ─── Record ────────────────────────────────────────────────────────────────
   // biome-ignore lint/suspicious/noExplicitAny: service returns Prisma types; JSON serialization handles Date→string correctly at runtime

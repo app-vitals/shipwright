@@ -52,6 +52,16 @@ export function getPublicMode(): boolean {
 }
 
 /**
+ * Check if the Quality dashboard tab is enabled.
+ * Reads SHIPWRIGHT_METRICS_QUALITY_TAB_ENABLED — true if the value is "true" or "1", false otherwise.
+ * Read once at startup (server.ts) and passed through MetricsDeps.
+ */
+export function getQualityTabEnabled(): boolean {
+  const val = process.env.SHIPWRIGHT_METRICS_QUALITY_TAB_ENABLED;
+  return val === "true" || val === "1";
+}
+
+/**
  * Get the public repository for metrics.
  * Reads SHIPWRIGHT_METRICS_PUBLIC_REPO — returns the string or undefined.
  */
