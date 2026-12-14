@@ -19,6 +19,7 @@ import { resolveAccountLookupFromEnv } from "./account-lookup.ts";
 import { createTaskStoreApp } from "./app.ts";
 import { createScopeResolver } from "./auth.ts";
 import { BlockEpisodeService } from "./block-episode-service.ts";
+import { EditedAfterPlanningService } from "./edited-after-planning-service.ts";
 import { CiResultReadService } from "./ci-result-read-service.ts";
 import { checkClaimTtlBuffer } from "./claim-ttl-buffer-check.ts";
 import { CoverageSnapshotService } from "./coverage-snapshot-service.ts";
@@ -35,6 +36,7 @@ import { PullRequestService } from "./pull-request-service.ts";
 import { ReadinessSnapshotService } from "./readiness-snapshot-service.ts";
 import { ReadinessSummaryService } from "./readiness-summary-service.ts";
 import { RepoCronRunService } from "./repo-cron-run-service.ts";
+import { ReviewFindingReadService } from "./review-finding-read-service.ts";
 import { ReviewPassService } from "./review-pass-service.ts";
 import { ReviewPassSummaryService } from "./review-pass-summary-service.ts";
 import { SessionPlanService } from "./session-plan-service.ts";
@@ -265,6 +267,7 @@ async function startServer(): Promise<void> {
   );
   const coverageSnapshotService = new CoverageSnapshotService(prisma);
   const blockEpisodeService = new BlockEpisodeService(prisma);
+  const editedAfterPlanningService = new EditedAfterPlanningService(prisma);
   const readinessSnapshotService = new ReadinessSnapshotService(prisma);
   const reviewPassService = new ReviewPassService(prisma);
   const repoCronRunService = new RepoCronRunService(prisma);
@@ -290,6 +293,7 @@ async function startServer(): Promise<void> {
   );
 
   const ciResultReadService = new CiResultReadService(prisma);
+  const reviewFindingReadService = new ReviewFindingReadService(prisma);
   const reviewPassSummaryService = new ReviewPassSummaryService(prisma);
 
   const readinessSummaryService = new ReadinessSummaryService(
@@ -340,9 +344,11 @@ async function startServer(): Promise<void> {
     documentService,
     coverageSnapshotService,
     blockEpisodeService,
+    editedAfterPlanningService,
     readinessSnapshotService,
     readinessSummaryService,
     ciResultReadService,
+    reviewFindingReadService,
     reviewPassSummaryService,
     repoCronRunService,
     patrolFindingService,

@@ -57,6 +57,20 @@ class CountingTaskStoreClient implements TaskStoreClient {
     return this.inner.exportTaskPages(params);
   }
 
+  listPlanTasks(params: Parameters<TaskStoreClient["listPlanTasks"]>[0]) {
+    return this.inner.listPlanTasks(params);
+  }
+
+  listVerdictPrs(params?: Parameters<TaskStoreClient["listVerdictPrs"]>[0]) {
+    return this.inner.listVerdictPrs(params);
+  }
+
+  listPlanDocuments(
+    params?: Parameters<TaskStoreClient["listPlanDocuments"]>[0],
+  ) {
+    return this.inner.listPlanDocuments(params);
+  }
+
   listSystemCrons() {
     return this.inner.listSystemCrons();
   }

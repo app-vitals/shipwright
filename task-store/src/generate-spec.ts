@@ -14,6 +14,7 @@
 import { writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import type { BlockEpisodeReadServiceLike } from "./block-episode-service.ts";
+import type { EditedAfterPlanningServiceLike } from "./edited-after-planning-service.ts";
 import type { CiResultReadServiceLike } from "./ci-result-read-service.ts";
 import type { CoverageSnapshotServiceLike } from "./coverage-snapshot-service.ts";
 import type { DocumentServiceLike } from "./document-service.ts";
@@ -22,8 +23,10 @@ import type { PullRequestServiceLike } from "./pull-request-service.ts";
 import type { ReadinessSnapshotServiceLike } from "./readiness-snapshot-service.ts";
 import type { ReadinessSummaryServiceLike } from "./readiness-summary-service.ts";
 import type { RepoCronRunServiceLike } from "./repo-cron-run-service.ts";
+import type { ReviewFindingReadServiceLike } from "./review-finding-read-service.ts";
 import type { ReviewPassSummaryServiceLike } from "./review-pass-summary-service.ts";
 import { createBlockEpisodesRoutes } from "./routes/block-episodes.ts";
+import { createTaskSummariesRoutes } from "./routes/task-summaries.ts";
 import { createCiResultReadRoutes } from "./routes/ci-result-reads.ts";
 import { createCoverageSnapshotsRoutes } from "./routes/coverage-snapshots.ts";
 import { createCronRunsRoutes } from "./routes/cron-runs.ts";
@@ -33,6 +36,7 @@ import { createPrsRoutes } from "./routes/prs.ts";
 import { createReadinessCatalogueRoutes } from "./routes/readiness-catalogue.ts";
 import { createReadinessSnapshotsRoutes } from "./routes/readiness-snapshots.ts";
 import { createReadinessSummaryRoutes } from "./routes/readiness-summary.ts";
+import { createReviewFindingsRoutes } from "./routes/review-findings.ts";
 import { createReviewPassSummaryRoutes } from "./routes/review-pass-summary.ts";
 import { createSessionsRoutes } from "./routes/sessions.ts";
 import { createSystemCronsRoutes } from "./routes/system-crons.ts";
@@ -282,12 +286,24 @@ const stubCoverageSnapshotService: CoverageSnapshotServiceLike = {
   },
 };
 
+const stubReviewFindingReadService: ReviewFindingReadServiceLike = {
+  async list() {
+    return { findings: [], total: 0, nextCursor: null };
+  },
+};
+
 const stubBlockEpisodeService: BlockEpisodeReadServiceLike = {
   async list() {
     return { episodes: [], total: 0, nextCursor: null };
   },
   async summary() {
     return { byReasonCode: [], byResolver: [] };
+  },
+};
+
+const stubEditedAfterPlanningService: EditedAfterPlanningServiceLike = {
+  async summary() {
+    return { editedAfterPlanning: 0 };
   },
 };
 
@@ -371,6 +387,9 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
     stubCoverageSnapshotService,
   );
   const blockEpisodesApp = createBlockEpisodesRoutes(stubBlockEpisodeService);
+  const taskSummariesApp = createTaskSummariesRoutes(
+    stubEditedAfterPlanningService,
+  );
   const readinessSnapshotsApp = createReadinessSnapshotsRoutes(
     stubReadinessSnapshotService,
   );
@@ -379,6 +398,9 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
     stubReadinessSummaryService,
   );
   const ciResultReadApp = createCiResultReadRoutes(stubCiResultReadService);
+  const reviewFindingsApp = createReviewFindingsRoutes(
+    stubReviewFindingReadService,
+  );
   const reviewPassSummaryApp = createReviewPassSummaryRoutes(
     stubReviewPassSummaryService,
   );
@@ -403,6 +425,7 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
   const coverageSnapshotsSpec =
     coverageSnapshotsApp.getOpenAPI31Document(innerDocInfo);
   const blockEpisodesSpec = blockEpisodesApp.getOpenAPI31Document(innerDocInfo);
+  const taskSummariesSpec = taskSummariesApp.getOpenAPI31Document(innerDocInfo);
   const readinessSnapshotsSpec =
     readinessSnapshotsApp.getOpenAPI31Document(innerDocInfo);
   const readinessCatalogueSpec =
@@ -410,6 +433,8 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
   const readinessSummarySpec =
     readinessSummaryApp.getOpenAPI31Document(innerDocInfo);
   const ciResultReadSpec = ciResultReadApp.getOpenAPI31Document(innerDocInfo);
+  const reviewFindingsSpec =
+    reviewFindingsApp.getOpenAPI31Document(innerDocInfo);
   const reviewPassSummarySpec =
     reviewPassSummaryApp.getOpenAPI31Document(innerDocInfo);
   const cronRunsSpec = cronRunsApp.getOpenAPI31Document(innerDocInfo);
@@ -460,6 +485,13 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
       "/block-episodes",
     ),
     ...prefixPaths(
+      (taskSummariesSpec.paths ?? {}) as Record<
+        string,
+        Record<string, unknown>
+      >,
+      "/task-summaries",
+    ),
+    ...prefixPaths(
       (readinessSnapshotsSpec.paths ?? {}) as Record<
         string,
         Record<string, unknown>
@@ -483,6 +515,13 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
     ...prefixPaths(
       (ciResultReadSpec.paths ?? {}) as Record<string, Record<string, unknown>>,
       "/ci-results",
+    ),
+    ...prefixPaths(
+      (reviewFindingsSpec.paths ?? {}) as Record<
+        string,
+        Record<string, unknown>
+      >,
+      "/review-findings",
     ),
     ...prefixPaths(
       (reviewPassSummarySpec.paths ?? {}) as Record<
@@ -528,10 +567,12 @@ export function buildTaskStoreSpec(): Record<string, unknown> {
         ...(verificationChecksSpec.components?.schemas ?? {}),
         ...(coverageSnapshotsSpec.components?.schemas ?? {}),
         ...(blockEpisodesSpec.components?.schemas ?? {}),
+        ...(taskSummariesSpec.components?.schemas ?? {}),
         ...(readinessSnapshotsSpec.components?.schemas ?? {}),
         ...(readinessSummarySpec.components?.schemas ?? {}),
         ...(readinessCatalogueSpec.components?.schemas ?? {}),
         ...(ciResultReadSpec.components?.schemas ?? {}),
+        ...(reviewFindingsSpec.components?.schemas ?? {}),
         ...(reviewPassSummarySpec.components?.schemas ?? {}),
         ...(cronRunsSpec.components?.schemas ?? {}),
         ...(patrolFindingsSpec.components?.schemas ?? {}),

@@ -63,6 +63,7 @@ function makeApp(opts: { quality?: boolean; provider?: MetricsProvider } = {}) {
       undefined,
       [],
       2,
+      [],
       SUMMARY,
     ),
   );

@@ -14,6 +14,7 @@ import type {
   ReadinessSummaryRecord,
   ReviewPassSummaryRecord,
 } from "./lib/task-store-client.ts";
+import type { OutcomeGroup, PlanRow } from "./providers/plan-grouping.ts";
 import type { DatePreset, DateRange, HogQLResult } from "./types.ts";
 
 /** Preset or custom date range accepted by all metric queries. */
@@ -104,6 +105,21 @@ export interface SystemCronMetrics {
   };
 }
 
+// ─── Back to the plan (metrics-quality-tab-5.10) ────────────────────────────
+
+/** Planning choices against outcomes, and the plans whose tasks miss most. */
+export interface BackToThePlan {
+  from: string;
+  to: string;
+  /** Tasks and verdict rates per planned complexity (key null = none set). */
+  byComplexity: OutcomeGroup[];
+  /** Tasks and verdict rates per planned model (key null = none set). */
+  byModel: OutcomeGroup[];
+  /** Plans with ten or more tasks in range, worst share perfect first. */
+  plans: PlanRow[];
+  meta: { generatedAt: string; accountId: string | null };
+}
+
 // ─── CSV exports (metrics-operations-tab-6.2) ───────────────────────────────
 
 /** The five export groups; the slug is the route suffix and file-name part. */
@@ -177,6 +193,14 @@ export interface MetricsProvider {
     range: QueryDateRange,
     account?: string | null,
   ): Promise<SystemCronMetrics>;
+  /**
+   * Back-to-the-plan figures over `range` (metrics-quality-tab-5.10).
+   * Optional: the /metrics/quality/plan route answers 501 otherwise.
+   */
+  backToThePlan?(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<BackToThePlan>;
   /**
    * Rows behind one export group over `range`, read fresh (never from the read
    * cache) and yielded as they are read. Cells follow EXPORT_COLUMNS[group].

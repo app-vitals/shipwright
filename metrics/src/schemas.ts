@@ -540,6 +540,65 @@ export const SystemCronsResultSchema = z
   })
   .openapi("SystemCronsResult");
 
+// ─── Back to the plan (metrics-quality-tab-5.10) ──────────────────────────────
+
+const RateSchema = z
+  .object({
+    pass: z.number().int().openapi({ example: 7 }),
+    known: z.number().int().openapi({ example: 9 }),
+  })
+  .openapi("PassOutOfKnown", {
+    description:
+      "A rate as its numerator and denominator: tasks that passed out of tasks with a known result.",
+  });
+
+const OutcomeGroupSchema = z
+  .object({
+    key: z.string().nullable().openapi({
+      example: "3",
+      description:
+        "The planned complexity or model; null for tasks that carry none.",
+    }),
+    tasks: z.number().int().openapi({
+      description:
+        "Every task in the group, including tasks with no pull request or no final verdict.",
+    }),
+    commits: RateSchema,
+    ci: RateSchema,
+    review: RateSchema,
+    overall: RateSchema,
+  })
+  .openapi("BackToThePlanGroup");
+
+const PlanRowSchema = z
+  .object({
+    planDocumentId: z.string(),
+    session: z.string().nullable(),
+    pluginVersion: z.string().nullable(),
+    model: z.string().nullable(),
+    ranBy: z.string().nullable(),
+    stamped: z.boolean().openapi({
+      description: "False when the plan carries no stamp (unstamped).",
+    }),
+    tasks: z.number().int(),
+    perfect: RateSchema,
+  })
+  .openapi("BackToThePlanPlan");
+
+export const BackToThePlanResultSchema = z
+  .object({
+    from: z.string().openapi({ example: "2026-11-11T08:00:00.000Z" }),
+    to: z.string().openapi({ example: "2026-11-18T07:59:59.999Z" }),
+    byComplexity: z.array(OutcomeGroupSchema),
+    byModel: z.array(OutcomeGroupSchema),
+    plans: z.array(PlanRowSchema),
+    meta: z.object({
+      generatedAt: z.string().openapi({ example: "2026-11-18T12:00:00.000Z" }),
+      accountId: z.string().nullable(),
+    }),
+  })
+  .openapi("BackToThePlanResult");
+
 // ─── Response envelope schema ─────────────────────────────────────────────────
 
 const MetaSchema = z

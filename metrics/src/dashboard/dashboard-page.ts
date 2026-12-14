@@ -267,6 +267,93 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
         <p id="system-crons-empty" class="empty-state" style="display:none">No system crons are registered for this account.</p>
       </section>`;
 
+  // Quality sections (SPEC Feature 2): Pipeline Quality, the feature table and
+  // the trends chart. They render on the Quality tab, and on the public page
+  // only when its switch is on; Operations never renders them.
+  const pipelineQualitySection = `      <!-- Pipeline Quality -->
+      <section class="section" id="pipeline-quality-section" aria-label="Pipeline quality">
+        <div class="section-header">
+          <h2 class="section-title">Pipeline Quality</h2>
+        </div>
+        <div class="quality-grid">
+
+          <!-- CI fix attempts -->
+          <div class="quality-panel">
+            <h3 class="panel-title">CI Fix Attempts</h3>
+            <div class="stat-row" data-metric="avg-fix-attempts">
+              <span class="stat-label">Avg fix attempts${infoIcon("Mean number of fix attempts per task with a CI result")}</span>
+              <span class="stat-value" id="ci-fix-avg">--</span>
+            </div>
+          </div>
+
+          <!-- Simplify -->
+          <div class="quality-panel">
+            <h3 class="panel-title">Simplify Fixes</h3>
+            <div class="stat-row" data-metric="simplify-total">
+              <span class="stat-label">Total fixes${infoIcon("Total simplifications applied automatically after implementation in the selected period; the five categories below add up to this")}</span>
+              <span class="stat-value" id="simplify-total">--</span>
+            </div>
+            <div class="simplify-breakdown" id="simplify-breakdown">
+              <div class="bar-item" data-metric="simplify-dry"><span class="bar-label">DRY${infoIcon("Duplicated code extractions applied")}</span><div class="bar-track"><div class="bar-fill" id="bar-dry"></div></div><span class="bar-val" id="val-dry">--</span></div>
+              <div class="bar-item" data-metric="simplify-dead"><span class="bar-label">Dead code${infoIcon("Unused imports, variables, or functions removed")}</span><div class="bar-track"><div class="bar-fill" id="bar-dead"></div></div><span class="bar-val" id="val-dead">--</span></div>
+              <div class="bar-item" data-metric="simplify-naming"><span class="bar-label">Naming${infoIcon("Variable and function name improvements applied")}</span><div class="bar-track"><div class="bar-fill" id="bar-naming"></div></div><span class="bar-val" id="val-naming">--</span></div>
+              <div class="bar-item" data-metric="simplify-complexity"><span class="bar-label">Complexity${infoIcon("Over-engineered patterns simplified")}</span><div class="bar-track"><div class="bar-fill" id="bar-complexity"></div></div><span class="bar-val" id="val-complexity">--</span></div>
+              <div class="bar-item" data-metric="simplify-consistency"><span class="bar-label">Consistency${infoIcon("Style or pattern inconsistencies corrected")}</span><div class="bar-track"><div class="bar-fill" id="bar-consistency"></div></div><span class="bar-val" id="val-consistency">--</span></div>
+            </div>
+          </div>
+
+          <!-- PR Commits -->
+          <div class="quality-panel">
+            <h3 class="panel-title">PR Commits</h3>
+            <div class="stat-row">
+              <span class="stat-label">Avg per PR${infoIcon("Fleet-wide weighted-average commits per Shipwright PR")}</span>
+              <span class="stat-value" id="pr-commits-total">--</span>
+            </div>
+            <div class="pr-commits-breakdown" id="pr-commits-breakdown">
+              <div class="bar-item"><span class="bar-label">Docs refresh${infoIcon("Avg commits for documentation updates")}</span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-docs-refresh"></div></div><span class="bar-val" id="val-pr-commits-docs-refresh">--</span></div>
+              <div class="bar-item"><span class="bar-label">Review patch${infoIcon("Avg commits for review feedback changes")}</span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-review-patch"></div></div><span class="bar-val" id="val-pr-commits-review-patch">--</span></div>
+              <div class="bar-item"><span class="bar-label">CI fix${infoIcon("Avg commits for CI gate fixes")}</span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-ci-fix"></div></div><span class="bar-val" id="val-pr-commits-ci-fix">--</span></div>
+              <div class="bar-item"><span class="bar-label">Implementation${infoIcon("Avg commits for implementation work")}</span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-implementation"></div></div><span class="bar-val" id="val-pr-commits-implementation">--</span></div>
+            </div>
+          </div>
+
+        </div>
+      </section>`;
+
+  const featuresSection = `      <!-- Feature Breakdown -->
+      <section id="features-section" class="section features-section" aria-label="Feature breakdown" ${stagedAttrs("features", 360)}>
+        <div class="section-header">
+          <h2 class="section-title">Feature Breakdown</h2>
+        </div>
+        ${stagedStatus("feature breakdown")}
+        <div class="features-table-wrapper">
+          <table class="features-table">
+            <thead>
+              <tr>
+                <th>Feature${infoIcon("Planning session or feature group name")}</th>
+                <th>Tasks${infoIcon("Number of tasks shipped in this feature")}</th>
+                <th>Avg Hrs${infoIcon("Mean cycle time (start to merge) per task")}</th>
+                <th>CI Pass${infoIcon("CI first-pass rate for this feature's tasks")}</th>
+                <th>Clean first review${infoIcon(CLEAN_FIRST_REVIEW_TOOLTIP)}</th>
+              </tr>
+            </thead>
+            <tbody id="features-tbody"></tbody>
+          </table>
+        </div>
+        <p id="features-empty" class="empty-state" style="display:none">No feature data for this period</p>
+      </section>`;
+
+  const trendsSection = `      <!-- Trends -->
+      <section class="section" aria-label="Trends">
+        <div class="section-header">
+          <h2 class="section-title">Trends</h2>
+        </div>
+        <div class="chart-container">
+          <canvas id="trends-chart" aria-label="Pipeline trends chart"></canvas>
+        </div>
+      </section>`;
+  const qualitySections = `${pipelineQualitySection}\n\n${featuresSection}\n\n${trendsSection}`;
+
   const range = opts.range ?? "today";
   const tabs = opts.tabs ?? [OPERATIONS_TAB];
   // The public page never has a bar and only ever shows Operations content.
@@ -293,31 +380,32 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
       `<button class="date-btn${r.id === range ? " active" : ""}" data-range="${r.id}" type="button">${r.label}</button>`,
   ).join("\n        ");
 
-  // Public headline: its own four tiles, public repo only. The operator
-  // headline is a different four tiles (SPEC Feature 4) and the CI first-pass /
-  // clean-first-review figures stay in the Pipeline Quality panels there.
+  // Public headline: its own tiles, public repo only. With the Quality switch
+  // off it is tasks completed and Shipwright PRs merged; with it on, the CI
+  // first-pass and clean-first-review tiles join, alongside the quality sections.
+  const publicQualityOn = readOnly && tabs.some((t) => t.id === QUALITY_TAB.id);
+  const publicQualityTiles = `          <div class="kpi-card" data-metric="ci-first-pass">
+            <div class="kpi-label">CI First-Pass Rate${infoIcon("Tasks that passed CI on the first try, out of tasks with a CI result in the selected period")}</div>
+            <div class="kpi-value" id="kpi-ci-rate"><span class="skeleton">&nbsp;</span></div>
+            <div class="kpi-meta" id="kpi-ci-meta">passed first try / tasks with a CI result</div>
+          </div>`;
+  const publicCleanReviewTile = `          <div class="kpi-card" data-metric="clean-first-review">
+            <div class="kpi-label">Clean first review${infoIcon(CLEAN_FIRST_REVIEW_TOOLTIP)}</div>
+            <div class="kpi-value" id="kpi-review-rate"><span class="skeleton">&nbsp;</span></div>
+            <div class="kpi-meta" id="kpi-review-meta">clean / reviewed merged PRs</div>
+          </div>`;
   const publicHeadline = `        <div class="kpi-grid" data-headline="public">
           <div class="kpi-card" data-metric="tasks-completed">
             <div class="kpi-label">Tasks Completed${infoIcon("Tasks that reached merged, done, deployed or released status in the selected period")}</div>
             <div class="kpi-value" id="kpi-tasks"><span class="skeleton">&nbsp;</span></div>
             <div class="kpi-meta">merged, done, deployed or released in the period</div>
           </div>
-          <div class="kpi-card" data-metric="ci-first-pass">
-            <div class="kpi-label">CI First-Pass Rate${infoIcon("Tasks that passed CI on the first try, out of tasks with a CI result in the selected period")}</div>
-            <div class="kpi-value" id="kpi-ci-rate"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta" id="kpi-ci-meta">passed first try / tasks with a CI result</div>
-          </div>
-          <div class="kpi-card" data-metric="shipwright-prs-merged">
+${publicQualityOn ? `${publicQualityTiles}\n` : ""}          <div class="kpi-card" data-metric="shipwright-prs-merged">
             <div class="kpi-label">Shipwright PRs Merged${infoIcon("PRs authored by Shipwright that were merged in the selected period")}</div>
             <div class="kpi-value" id="kpi-shipwright-prs"><span class="skeleton">&nbsp;</span></div>
             <div class="kpi-meta">origin=shipwright, state=merged</div>
           </div>
-          <div class="kpi-card" data-metric="clean-first-review">
-            <div class="kpi-label">Clean first review${infoIcon(CLEAN_FIRST_REVIEW_TOOLTIP)}</div>
-            <div class="kpi-value" id="kpi-review-rate"><span class="skeleton">&nbsp;</span></div>
-            <div class="kpi-meta" id="kpi-review-meta">clean / reviewed merged PRs</div>
-          </div>
-        </div>`;
+${publicQualityOn ? `${publicCleanReviewTile}\n` : ""}        </div>`;
   const operationsHeadline = `        <div class="kpi-grid" data-headline="operations">
           <div class="kpi-card" data-metric="shipwright-prs-merged">
             <div class="kpi-label">Shipwright PRs Merged${infoIcon("PRs authored by Shipwright that were merged in the selected range. The 7-day figure always covers the last 7 days, whatever range is selected")}</div>
@@ -369,7 +457,9 @@ export function renderDashboardPage(opts: DashboardPageOptions): string {
         <div class="section-header">
           <h2 class="section-title">Quality</h2>
         </div>
-      </section>`;
+      </section>
+
+${qualitySections}`;
 
   return `<!DOCTYPE html>
 <html lang="en">
@@ -441,106 +531,9 @@ ${coverageSection}
 ${readinessSection}
 
 ${systemCronsSection}
-
-      <!-- Pipeline Quality -->
-      <section class="section" id="pipeline-quality-section" aria-label="Pipeline quality">
-        <div class="section-header">
-          <h2 class="section-title">Pipeline Quality</h2>
-        </div>
-        <div class="quality-grid">
-
-          <!-- Tasks with a CI result -->
-          <div class="quality-panel">
-            <h3 class="panel-title">Tasks with a CI result</h3>
-            <div class="stat-row" data-metric="ci-gates">
-              <span class="stat-label">Tasks with a CI result${infoIcon("Completed tasks in the period that recorded a CI outcome")}</span>
-              <span class="stat-value" id="ci-total">--</span>
-            </div>
-            <div class="stat-row" data-metric="ci-first-pass-count">
-              <span class="stat-label">First-pass${infoIcon("Tasks with a CI result that passed without any fix attempts")}</span>
-              <span class="stat-value" id="ci-first">--</span>
-            </div>
-            <div class="stat-row" data-metric="avg-fix-attempts">
-              <span class="stat-label">Avg fix attempts${infoIcon("Mean number of fix attempts per task with a CI result")}</span>
-              <span class="stat-value" id="ci-fix-avg">--</span>
-            </div>
-          </div>
-
-          <!-- Clean first review -->
-          <div class="quality-panel">
-            <h3 class="panel-title">Clean first review</h3>
-            <div class="stat-row" data-metric="clean-first-review">
-              <span class="stat-label">Clean first review${infoIcon(CLEAN_FIRST_REVIEW_TOOLTIP)}</span>
-              <span class="stat-value" id="cfr-rate">--</span>
-            </div>
-            <div class="stat-row">
-              <span class="stat-label">Clean${infoIcon("Merged Shipwright PRs that were reviewed and had no patch cycle")}</span>
-              <span class="stat-value" id="cfr-clean">--</span>
-            </div>
-            <div class="stat-row">
-              <span class="stat-label">Reviewed merged PRs${infoIcon("Merged Shipwright PRs in the period that Shipwright reviewed")}</span>
-              <span class="stat-value" id="cfr-total">--</span>
-            </div>
-          </div>
-
-          <!-- Simplify -->
-          <div class="quality-panel">
-            <h3 class="panel-title">Simplify Fixes</h3>
-            <div class="stat-row" data-metric="simplify-total">
-              <span class="stat-label">Total fixes${infoIcon("Total simplifications applied automatically after implementation in the selected period; the five categories below add up to this")}</span>
-              <span class="stat-value" id="simplify-total">--</span>
-            </div>
-            <div class="simplify-breakdown" id="simplify-breakdown">
-              <div class="bar-item" data-metric="simplify-dry"><span class="bar-label">DRY${infoIcon("Duplicated code extractions applied")}</span><div class="bar-track"><div class="bar-fill" id="bar-dry"></div></div><span class="bar-val" id="val-dry">--</span></div>
-              <div class="bar-item" data-metric="simplify-dead"><span class="bar-label">Dead code${infoIcon("Unused imports, variables, or functions removed")}</span><div class="bar-track"><div class="bar-fill" id="bar-dead"></div></div><span class="bar-val" id="val-dead">--</span></div>
-              <div class="bar-item" data-metric="simplify-naming"><span class="bar-label">Naming${infoIcon("Variable and function name improvements applied")}</span><div class="bar-track"><div class="bar-fill" id="bar-naming"></div></div><span class="bar-val" id="val-naming">--</span></div>
-              <div class="bar-item" data-metric="simplify-complexity"><span class="bar-label">Complexity${infoIcon("Over-engineered patterns simplified")}</span><div class="bar-track"><div class="bar-fill" id="bar-complexity"></div></div><span class="bar-val" id="val-complexity">--</span></div>
-              <div class="bar-item" data-metric="simplify-consistency"><span class="bar-label">Consistency${infoIcon("Style or pattern inconsistencies corrected")}</span><div class="bar-track"><div class="bar-fill" id="bar-consistency"></div></div><span class="bar-val" id="val-consistency">--</span></div>
-            </div>
-          </div>
-
-          <!-- PR Commits -->
-          <div class="quality-panel">
-            <h3 class="panel-title">PR Commits</h3>
-            <div class="stat-row">
-              <span class="stat-label">Avg per PR${infoIcon("Fleet-wide weighted-average commits per Shipwright PR")}</span>
-              <span class="stat-value" id="pr-commits-total">--</span>
-            </div>
-            <div class="pr-commits-breakdown" id="pr-commits-breakdown">
-              <div class="bar-item"><span class="bar-label">Docs refresh${infoIcon("Avg commits for documentation updates")}</span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-docs-refresh"></div></div><span class="bar-val" id="val-pr-commits-docs-refresh">--</span></div>
-              <div class="bar-item"><span class="bar-label">Review patch${infoIcon("Avg commits for review feedback changes")}</span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-review-patch"></div></div><span class="bar-val" id="val-pr-commits-review-patch">--</span></div>
-              <div class="bar-item"><span class="bar-label">CI fix${infoIcon("Avg commits for CI gate fixes")}</span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-ci-fix"></div></div><span class="bar-val" id="val-pr-commits-ci-fix">--</span></div>
-              <div class="bar-item"><span class="bar-label">Implementation${infoIcon("Avg commits for implementation work")}</span><div class="bar-track"><div class="bar-fill" id="bar-pr-commits-implementation"></div></div><span class="bar-val" id="val-pr-commits-implementation">--</span></div>
-            </div>
-          </div>
-
-        </div>
-      </section>
+${publicQualityOn ? `\n${pipelineQualitySection}\n\n${featuresSection}\n` : ""}
 
 
-
-      <!-- Feature Breakdown -->
-      <section id="features-section" class="section features-section" aria-label="Feature breakdown" ${stagedAttrs("features", 360)}>
-        <div class="section-header">
-          <h2 class="section-title">Feature Breakdown</h2>
-        </div>
-        ${stagedStatus("feature breakdown")}
-        <div class="features-table-wrapper">
-          <table class="features-table">
-            <thead>
-              <tr>
-                <th>Feature${infoIcon("Planning session or feature group name")}</th>
-                <th>Tasks${infoIcon("Number of tasks shipped in this feature")}</th>
-                <th>Avg Hrs${infoIcon("Mean cycle time (start to merge) per task")}</th>
-                <th>CI Pass${infoIcon("CI first-pass rate for this feature's tasks")}</th>
-                <th>Clean first review${infoIcon(CLEAN_FIRST_REVIEW_TOOLTIP)}</th>
-              </tr>
-            </thead>
-            <tbody id="features-tbody"></tbody>
-          </table>
-        </div>
-        <p id="features-empty" class="empty-state" style="display:none">No feature data for this period</p>
-      </section>
 
       <!-- Efficiency -->
       <section class="section" aria-label="Efficiency">
@@ -558,17 +551,7 @@ ${systemCronsSection}
           </div>
         </div>
       </section>
-
-      <!-- Trends -->
-      <section class="section" aria-label="Trends">
-        <div class="section-header">
-          <h2 class="section-title">Trends</h2>
-        </div>
-        <div class="chart-container">
-          <canvas id="trends-chart" aria-label="Pipeline trends chart"></canvas>
-        </div>
-      </section>
-`
+${publicQualityOn ? `\n${trendsSection}\n` : ""}`
 }
     </main>
 

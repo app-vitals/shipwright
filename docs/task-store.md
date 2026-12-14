@@ -203,7 +203,7 @@ PR origin metrics, verification checks, review passes, skip tracking (reason-awa
 
 ### Review passes
 
-`POST /prs/:id/review-passes` records one review pass on a PR in one transaction: a `ReviewerOutcome` row per configured reviewer (`reviewerType`, `model`, and `returnedCount` / `survivedCount` / `postedCount`, zero stored as `0`, plus the pass `verdict` and `totalFindings`) and a `ReviewFinding` row per merged finding (`reviewers`, `verification` of `verified` / `dropped` / `unverified`, `posted`, `file`, `line`, `title`, `commentId`). The pass is keyed by the PR record plus the reviewed `commitSha`, or `reviewCycle` when no commit is sent: re-sending a pass replaces it (no duplicates, `200`), a new commit is a new pass (`201`). `GET /prs/:id/review-passes` reads them back. These tables are separate from the `PrFinding` findings ledger, which this path never writes, and both routes are off the MCP surface. Details in [`task-store-pr-tracking.md`](./task-store-pr-tracking.md#review-passes).
+`POST /prs/:id/review-passes` records one review pass on a PR in one transaction: a `ReviewerOutcome` row per configured reviewer (`reviewerType`, `model`, and `returnedCount` / `survivedCount` / `postedCount`, zero stored as `0`, plus the pass `verdict` and `totalFindings`) and a `ReviewFinding` row per merged finding (`reviewers`, `verification` of `verified` / `dropped` / `unverified`, `posted`, `file`, `line`, `title`, `commentId`). The pass is keyed by the PR record plus the reviewed `commitSha`, or `reviewCycle` when no commit is sent: re-sending a pass replaces it (no duplicates, `200`), a new commit is a new pass (`201`). `GET /prs/:id/review-passes` reads them back. These tables are separate from the `PrFinding` findings ledger, which this path never writes, and both routes are off the MCP surface. `GET /review-findings` lists the finding rows for an export. Details in [`task-store-quality-recording.md`](./task-store-quality-recording.md#review-passes).
 
 ### Required-dispatch gate outcomes
 
@@ -340,6 +340,10 @@ Every system cron (docs-freshness, test-readiness, entropy, environments, securi
 Coverage snapshots, readiness snapshots, repo cron runs, patrol findings and block episodes (including the `GET /block-episodes` reads) are documented in [`task-store-telemetry.md`](./task-store-telemetry.md).
 
 Each block that opens writes one `BlockEpisode` row, recorded by an optional after-commit `onTransition` callback on `TaskService`, `PullRequestService` and `StaleClaimReaper`. Writes that set a block accept an optional `reasonCode` (stored as `blockedReasonCode`); the seeded reason codes, their resolvers, the field and the callback contract are in [`task-store-block-episodes.md`](./task-store-block-episodes.md).
+
+### Task summaries
+
+`GET /task-summaries/edited-after-planning?repo=&from=&to=` (metrics-quality-tab 4.1) returns `{ editedAfterPlanning }`: the number of distinct tasks whose `description` or `model` changed after creation, in one request. It reads the TaskEvent audit trail: every update writes one event per changed audited field and creation writes none, so any `description` or `model` event is a post-creation edit. A task with several edits counts once. `from` and `to` (ISO, inclusive) window the **edit time** (the event's `at`), not the task's `createdAt`, so the number answers "tasks edited in this period". Optional `repo` narrows to one repo. It is scoped to the caller's account (agent tokens also to their in-scope repos; admin tokens are unrestricted and may narrow with `?accountId=`), so another account's tasks are never counted. `400` on a bad timestamp. It lives under its own prefix, so it never collides with `GET /tasks/:id`, and it is kept off the public MCP tool surface (`task-summaries_edited_after_planning` is in `mcp-server/src/tool-allowlist.ts`'s exclusion list).
 
 ### Planning documents (schema)
 

@@ -46,6 +46,7 @@ import {
   type TaskStoreClient,
 } from "../lib/task-store-client.ts";
 import type {
+  BackToThePlan,
   DrillDownFilter,
   ExportGroup,
   FilteredCount,
@@ -57,6 +58,7 @@ import type {
   SystemCronMetricsRow,
   TrendsGroupBy,
 } from "../metrics-provider.ts";
+import { groupOutcomes, listPlans, verdictIndex } from "./plan-grouping.ts";
 import {
   accountScope,
   deriveSubset,
@@ -658,6 +660,61 @@ export class TaskStoreProvider implements MetricsProvider {
           ...this.scope(),
         }),
     );
+  }
+
+  /**
+   * Back to the plan (metrics-quality-tab-5.10): tasks in range grouped by
+   * planned complexity and model, and plans with ten or more tasks. Tasks are
+   * read with the plan route's own field list, PRs with only their verdict
+   * fields (no window: a task can sit on an old PR), and plan documents in one
+   * unpaged read. The grouping lives in plan-grouping.ts.
+   */
+  async backToThePlan(
+    range: QueryDateRange,
+    account?: string | null,
+  ): Promise<BackToThePlan> {
+    const view = this.forAccount(account);
+    if (view !== this) return view.backToThePlan(range);
+    const win = resolveQueryRange(range, this.clock);
+    const [tasks, prs, documents] = await Promise.all([
+      this.cache.get(
+        readKey({
+          kind: "planTasks",
+          from: win.from,
+          to: win.to,
+          scope: this.repo ?? null,
+          account: this.account,
+        }),
+        () =>
+          this.taskStore.listPlanTasks({
+            ...win,
+            repo: this.repo,
+            ...this.scope(),
+          }),
+      ),
+      this.cache.get(
+        readKey({ kind: "verdictPrs", scope: this.accountScope }),
+        () => this.taskStore.listVerdictPrs(this.scope()),
+      ),
+      this.cache.get(
+        readKey({ kind: "planDocuments", scope: this.accountScope }),
+        () => this.taskStore.listPlanDocuments(this.scope()),
+      ),
+    ]);
+    const index = verdictIndex(prs);
+    return {
+      from: win.from,
+      to: win.to,
+      byComplexity: groupOutcomes(tasks, index, (t) =>
+        t.complexity == null ? null : String(t.complexity),
+      ),
+      byModel: groupOutcomes(tasks, index, (t) => t.model ?? null),
+      plans: listPlans(tasks, documents, index),
+      meta: {
+        generatedAt: this.clock.now().toISOString(),
+        accountId: this.account ?? null,
+      },
+    };
   }
 
   async systemCrons(
