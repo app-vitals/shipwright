@@ -14,7 +14,6 @@ import { createRoute, OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { resolveAccountScope } from "../account-scope.ts";
 import type { TaskStoreAuthEnv } from "../auth.ts";
-import { BadRequestError } from "../errors.ts";
 import {
   ErrorSchema,
   ReviewPassSummaryQuerySchema,
@@ -48,12 +47,6 @@ const summaryRoute = createRoute({
 });
 
 function summaryFilter(c: Context<TaskStoreAuthEnv>): ReviewPassSummaryFilter {
-  for (const key of ["since", "until"] as const) {
-    const v = c.req.query(key);
-    if (v && Number.isNaN(new Date(v).getTime())) {
-      throw new BadRequestError(`${key} must be a valid ISO timestamp`);
-    }
-  }
   return {
     ...(c.req.query("repo") ? { repo: c.req.query("repo") } : {}),
     ...(c.req.query("since") ? { since: c.req.query("since") } : {}),
