@@ -132,6 +132,17 @@ const qualityApp = createMetricsApp(apiKeys, noopAccountsClient, {
   provider: createFixtureTaskStoreProvider(),
   qualityTabEnabled: true,
 });
+// Public surface with the same switch on: four tiles plus the quality sections.
+qualityApp.route(
+  "/",
+  createPublicMetricsApp(
+    createFixtureTaskStoreProvider("org/alpha"),
+    "",
+    undefined,
+    undefined,
+    true,
+  ),
+);
 qualityApp.get("/health", (c) => c.json({ status: "ok" }, 200));
 Bun.serve({ port: qualityPort, fetch: qualityApp.fetch });
 console.log(`[metrics-e2e] Quality-tab server running on :${qualityPort}`);
