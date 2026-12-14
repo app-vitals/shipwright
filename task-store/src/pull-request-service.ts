@@ -1220,7 +1220,7 @@ export class PullRequestService implements PullRequestServiceLike {
   /**
    * Verdict columns to write alongside an update() (quality recording 3.1), or
    * {} when nothing should change. Evaluates when the PR transitions to
-   * merged/closed, and again when commitsAtMerge arrives for an already
+   * merged/closed, and again when a commit count (open or merge) arrives for an already
    * terminal PR whose outcome is still blank. Only origin=shipwright PRs get a
    * verdict, and perfect/missed/closed_without_merge are final: later activity
    * never rewrites the outcome, the parts or the missed list.
@@ -1230,7 +1230,7 @@ export class PullRequestService implements PullRequestServiceLike {
     data: Partial<PullRequest>,
   ): Promise<Prisma.PullRequestUpdateInput> {
     const transition = data.state === "merged" || data.state === "closed";
-    const lateCount = data.commitsAtMerge != null;
+    const lateCount = data.commitsAtMerge != null || data.commitsAtOpen != null;
     if (!transition && !lateCount) return {};
 
     const existing = await this.prisma.pullRequest.findUnique({

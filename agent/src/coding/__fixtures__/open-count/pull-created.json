@@ -1,0 +1,8 @@
+{
+  "number": 1,
+  "state": "open",
+  "created_at": "2026-07-15T10:00:00Z",
+  "commits": 3,
+  "head": { "sha": "ccc3333" },
+  "merge_commit_sha": null
+}

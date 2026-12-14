@@ -184,3 +184,16 @@ PR blocks are recorded as block episodes (see [Block episodes](./task-store-tele
 A repo can list branches that do not bundle their tasks: `{"unbundled": ["branch", ...]}`. For a listed branch, a same-branch `pr_open` or `approved` dependency no longer satisfies a task (the dependency must be merged, as for a cross-branch edge) in both the ready set and `blockedBy`, and the PR blocked rollup (`GET /prs?blocked=true`) looks only at the task that owns the PR (the most recently created task linked to it) instead of every linked task. The same-branch exclusivity guard still serializes tasks on the branch.
 
 The task store has no GitHub access, so it reads the file from `$SHIPWRIGHT_TASK_STORE_REPO_CONFIG_DIR/<org>/<repo>/.shipwright/branches.json` (cached 60s per repo). With the variable unset or the file missing or empty, behavior is unchanged; a malformed file is ignored with a logged warning. Loader: `task-store/src/branches-config.ts`.
+
+---
+
+## Count at open from the PR-state check
+
+`commitsAtOpen` does not depend on the agent following the post-create command step. The background PR-state check (`agent/src/coding/pr-state-reconciler.ts`) records it for `origin=shipwright` records whose `commitsAtOpen` is still null:
+
+- **Open records:** the scan fetches the PR's GitHub `created_at` and its commits (up to GitHub's 250-commit cap) and PATCHes `commitsAtOpen` with the number of commits whose committer date is at or before the PR creation time. Commits pushed later (the CI fix loop) are excluded even when the check first sees the PR minutes afterwards.
+- **Found merged or closed in the same visit:** the count rides the same PATCH as the state change.
+- **Recently merged records:** the bounded merge-count backfill pass fills a null count the same way. The task-store re-evaluates a blank verdict when `commitsAtOpen` (or `commitsAtMerge`) arrives, so the commits part is no longer unknown.
+- **First write wins:** a non-null `commitsAtOpen` (including `0`) is never re-fetched or overwritten, and other origins are never touched.
+- **Failure:** a failed fetch leaves the count null (never `0`) and does not fail the pass; the next tick retries.
+- **Known limit (accepted):** a branch rebased before the PR was opened carries rewritten committer dates, so some commits can be dated after creation and the count reads low.
